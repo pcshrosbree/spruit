@@ -1,0 +1,26 @@
+- name: "Design"
+  href: ../../../design/README.md
+- name: "Overview"
+  href: ../../../design/overview.md
+- name: "Core model and invariants"
+  href: ../../../design/invariants.md
+- name: "Architecture and packages"
+  href: ../../../design/architecture.md
+- name: "The per-partition hybrid reader"
+  href: ../../../design/reader.md
+- name: "Partition groups and merge"
+  href: ../../../design/groups-and-merge.md
+- name: "Coordination and checkpoints"
+  href: ../../../design/coordination.md
+- name: "Other brokers"
+  href: ../../../design/other-brokers.md
+- name: "Platform facts"
+  href: ../../../design/platform-facts.md
+- name: ".NET and F#"
+  href: ../../../design/dotnet.md
+- name: "Rust"
+  href: ../../../design/rust.md
+- name: "Performance"
+  href: ../../../design/performance.md
+- name: "Testing strategy"
+  href: ../../../design/testing-strategy.md

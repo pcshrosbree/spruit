@@ -1,0 +1,126 @@
+/* Spruit's palette and type (docs/brand/README.md) on DocFX's modern template, which is built on
+   Bootstrap: each brand role sets the Bootstrap variables that play it, in the light and dark
+   themes. Bootstrap reads some colours as "r, g, b" triples, so those are given twice. */
+
+/* IBM Plex, self-hosted. The files are unmodified from IBM's release; fonts/OFL.txt is their
+   licence, the SIL Open Font License 1.1. */
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/IBMPlexSans-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/IBMPlexSans-Italic.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("fonts/IBMPlexSans-SemiBold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/IBMPlexMono-Regular.woff2") format("woff2");
+}
+
+:root {
+  --bs-font-sans-serif: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --bs-font-monospace: "IBM Plex Mono", SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  --bs-body-font-family: var(--bs-font-sans-serif);
+}
+
+/* Light theme: base #F5F4EE, water #17625A, sandstone #885037, text #102B2C, muted #4F6260. */
+:root,
+[data-bs-theme="light"] {
+  --bs-body-bg: #f5f4ee;
+  --bs-body-bg-rgb: 245, 244, 238;
+  --bs-body-color: #102b2c;
+  --bs-body-color-rgb: 16, 43, 44;
+  --bs-emphasis-color: #102b2c;
+  --bs-emphasis-color-rgb: 16, 43, 44;
+  --bs-heading-color: #102b2c;
+  --bs-secondary-color: #4f6260;
+  --bs-secondary-color-rgb: 79, 98, 96;
+  --bs-link-color: #17625a;
+  --bs-link-color-rgb: 23, 98, 90;
+  --bs-link-hover-color: #885037;
+  --bs-link-hover-color-rgb: 136, 80, 55;
+  --bs-code-color: #885037;
+  --bs-secondary-bg: rgba(16, 43, 44, 0.08);
+  --bs-tertiary-bg: rgba(16, 43, 44, 0.04);
+  --bs-border-color: rgba(16, 43, 44, 0.18);
+}
+
+/* Dark theme: base #102B2C, water #B9E8DB, sandstone #E6AD8A, text #F5F4EE, muted #A9C1BC. */
+[data-bs-theme="dark"] {
+  --bs-body-bg: #102b2c;
+  --bs-body-bg-rgb: 16, 43, 44;
+  --bs-body-color: #f5f4ee;
+  --bs-body-color-rgb: 245, 244, 238;
+  --bs-emphasis-color: #f5f4ee;
+  --bs-emphasis-color-rgb: 245, 244, 238;
+  --bs-heading-color: #f5f4ee;
+  --bs-secondary-color: #a9c1bc;
+  --bs-secondary-color-rgb: 169, 193, 188;
+  --bs-link-color: #b9e8db;
+  --bs-link-color-rgb: 185, 232, 219;
+  --bs-link-hover-color: #e6ad8a;
+  --bs-link-hover-color-rgb: 230, 173, 138;
+  --bs-code-color: #e6ad8a;
+  --bs-secondary-bg: rgba(245, 244, 238, 0.1);
+  --bs-tertiary-bg: rgba(245, 244, 238, 0.05);
+  --bs-border-color: rgba(245, 244, 238, 0.2);
+}
+
+/* Headings in IBM Plex Sans SemiBold. */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-weight: 600;
+}
+
+/* The logo is the horizontal lockup, which already spells the name, so the template's text
+   beside it is hidden; it stays in the page as the image's alternative text. */
+.navbar .navbar-brand {
+  font-size: 0;
+}
+.navbar .navbar-brand > img {
+  height: 2.5rem;
+  width: auto;
+}
+
+/* Each theme shows its own lockup (main.js adds the dark one), and each its own documentation
+   glyphs: a page gives a glyph as two images, the light one with class "only-light" and the
+   dark one with class "only-dark". */
+.navbar .navbar-brand > img.logo-dark,
+img.only-dark {
+  display: none;
+}
+[data-bs-theme="dark"] .navbar .navbar-brand > img.logo-light,
+[data-bs-theme="dark"] img.only-light {
+  display: none;
+}
+[data-bs-theme="dark"] .navbar .navbar-brand > img.logo-dark,
+[data-bs-theme="dark"] img.only-dark {
+  display: inline;
+}
+
+/* A documentation glyph in running text sits on the line, at its native 24 px. */
+img.glyph {
+  width: 24px;
+  height: 24px;
+  vertical-align: -6px;
+}

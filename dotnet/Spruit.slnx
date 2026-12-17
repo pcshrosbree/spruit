@@ -1,0 +1,17 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path="../.editorconfig" />
+    <File Path="../global.json" />
+    <File Path="../NuGet.Config" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Spruit.Core/Spruit.Core.csproj" />
+    <Project Path="src/Spruit.EventHubs/Spruit.EventHubs.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Spruit.Core.Tests/Spruit.Core.Tests.csproj" />
+    <Project Path="tests/Spruit.EventHubs.Tests/Spruit.EventHubs.Tests.csproj" />
+  </Folder>
+</Solution>

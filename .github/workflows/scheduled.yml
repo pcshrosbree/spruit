@@ -1,0 +1,59 @@
+# Daily checks whose result can change while the repository does not: new security
+# advisories against the locked Rust dependencies, and external links that have rotted.
+# They run off the pull-request path so an outside change never blocks a pull request
+# that did not cause it.
+
+name: Scheduled
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scheduled
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  supply-chain:
+    name: Supply chain
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Rust toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: just@1.59.0,cargo-deny@0.22.3
+      - name: cargo deny
+        run: just rust-deny
+
+  links:
+    name: External links
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: just@1.59.0,lychee@0.24.2
+      - name: Check every link, external URLs included
+        env:
+          # Authenticated requests to github.com are rate-limited far less strictly.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: just links online

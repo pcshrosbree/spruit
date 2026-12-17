@@ -1,0 +1,7 @@
+# The docs tests take the same relaxations as the tests under dotnet/tests (root .editorconfig).
+[Spruit.Docs.Tests/**.cs]
+# Test names are Method_Scenario_Expected.
+dotnet_diagnostic.CA1707.severity = none
+# Tests run without a SynchronizationContext and do not write ConfigureAwait.
+dotnet_diagnostic.CA2007.severity = none
+dotnet_diagnostic.MA0004.severity = none

@@ -1,0 +1,28 @@
+# typos configuration: https://github.com/crate-ci/typos
+
+[default]
+extend-ignore-identifiers-re = [
+    # Hex literals and hex-like identifiers.
+    "0x[0-9a-fA-F]+",
+]
+
+[default.extend-identifiers]
+# Valid identifiers that typos would otherwise split and flag. Keep this list short and sorted.
+PNGs = "PNGs"
+
+[default.extend-words]
+# Valid words that typos would otherwise flag. Keep this list short and sorted.
+
+[files]
+extend-exclude = [
+    "target/",
+    "bin/",
+    "obj/",
+    "node_modules/",
+    "*.lock",
+    # Binary golden data and brand artwork.
+    "testdata/**/*.avro",
+    "testdata/**/*.bin",
+    "docs/brand/**/*.svg",
+    "docs/brand/**/*.png",
+]

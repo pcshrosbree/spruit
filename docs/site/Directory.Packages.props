@@ -1,0 +1,9 @@
+<Project>
+  <!-- The package versions of dotnet/, plus the packages only the docs tests use. -->
+  <Import Project="$(MSBuildThisFileDirectory)../../dotnet/Directory.Packages.props" />
+
+  <ItemGroup Label="Docs tests">
+    <!-- The Markdown parser DocFX itself uses, so links and heading ids are read as DocFX reads them. -->
+    <PackageVersion Include="Markdig" Version="1.6.0" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Spruit's hybrid reader for Azure Event Hubs with Capture: each partition read as one continuous stream, from the Capture archive to the live tail.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Spruit.Core\Spruit.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Spruit.EventHubs.Tests" />
+  </ItemGroup>
+</Project>

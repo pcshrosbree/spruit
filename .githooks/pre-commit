@@ -1,0 +1,55 @@
+#!/bin/sh
+# pre-commit: fast checks on the areas a commit touches. Tests run in pre-push and CI.
+#
+#   always             just lint      (spelling, Markdown, shell scripts, workflows)
+#   Markdown staged    just links     (local links and anchors, offline)
+#   Rust staged        just rust-fmt-check rust-clippy
+#   .NET staged        just dotnet-format-check
+#
+# The checks read the working tree, so unstaged edits to a staged file are checked
+# too. Nothing is reformatted or re-staged: fix what a check reports and commit again
+# (`just rust-fmt` and `just dotnet-format` apply the formatting).
+#
+# Enable with `just hooks-install`. CI runs the same checks, so `git commit --no-verify`
+# only moves a failure later.
+
+set -eu
+
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+cd "$(git rev-parse --show-toplevel)"
+
+if ! command -v just >/dev/null 2>&1; then
+    echo "pre-commit: 'just' is not installed, and every check runs through it." >&2
+    echo "  Install it: https://just.systems/man/en/packages.html" >&2
+    exit 1
+fi
+
+STAGED=$(git diff --cached --name-only)
+if [ -z "$STAGED" ]; then
+    exit 0
+fi
+
+. "$SCRIPT_DIR/lib/areas.sh"
+. "$SCRIPT_DIR/lib/parallel.sh"
+
+echo "pre-commit: running checks..."
+
+par_start "lint" "just lint"
+
+if printf '%s\n' "$STAGED" | touches '\.md$'; then
+    par_start "links" "just links"
+fi
+
+if printf '%s\n' "$STAGED" | touches "$RUST_CODE"; then
+    par_start "rust" "just rust-fmt-check rust-clippy"
+fi
+
+if printf '%s\n' "$STAGED" | touches "$DOTNET_CODE"; then
+    par_start "dotnet" "just dotnet-format-check"
+fi
+
+if ! par_wait; then
+    echo "pre-commit: checks failed; fix the issues above and commit again." >&2
+    exit 1
+fi
+echo "pre-commit: all checks passed."

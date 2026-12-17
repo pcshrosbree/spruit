@@ -1,0 +1,8 @@
+# Files Fantomas must not reformat: verbatim copies whose bytes are pinned elsewhere, and
+# files that are not ours. Product and test code never goes here.
+
+# CI may restore NuGet packages into the checkout, and some packages ship F# source as
+# content. Without this line, `fantomas check .` would judge third-party files.
+.nuget/
+# The Rust build's output.
+rust/target/

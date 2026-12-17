@@ -1,0 +1,50 @@
+# LF line endings for every text file, on every platform.
+* text=auto eol=lf
+
+# Text, declared explicitly (redundant with the line above; kept for clarity).
+*.md       text eol=lf
+*.txt      text eol=lf
+*.rs       text eol=lf
+*.toml     text eol=lf
+*.cs       text eol=lf
+*.fs       text eol=lf
+*.fsi      text eol=lf
+*.fsx      text eol=lf
+*.csproj   text eol=lf
+*.fsproj   text eol=lf
+*.slnx     text eol=lf
+*.props    text eol=lf
+*.targets  text eol=lf
+*.json     text eol=lf
+*.yml      text eol=lf
+*.yaml     text eol=lf
+*.xml      text eol=lf
+*.svg      text eol=lf
+*.sh       text eol=lf
+*.ps1      text eol=lf
+*.just     text eol=lf
+justfile   text eol=lf
+
+# Binary: never touch line endings, never diff as text.
+*.png      binary
+*.jpg      binary
+*.jpeg     binary
+*.gif      binary
+*.ico      binary
+*.woff2    binary
+*.woff     binary
+*.pdf      binary
+*.snk      binary
+*.dll      binary
+*.exe      binary
+*.pdb      binary
+*.nupkg    binary
+*.snupkg   binary
+*.gz       binary
+*.zip      binary
+
+# Golden test data. Capture blobs are Avro container files; recorded messages kept
+# as raw bytes use .bin. Tests compare them byte for byte, so they must never pass
+# through line-ending conversion.
+*.avro     binary
+*.bin      binary

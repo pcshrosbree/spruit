@@ -1,0 +1,283 @@
+# CI for pull requests and pushes to main. Every job calls the same just recipes a
+# contributor runs locally; the workflow only installs tools and picks recipes.
+#
+# Jobs:
+#   changes       which areas the change touches (same path rules as the git hooks)
+#   lint          spelling, Markdown, shell scripts, workflows, local links  (always)
+#   rust          fmt, clippy, tests, docs on Linux; clippy and tests on Windows and macOS
+#   dotnet        format, build, tests (net10.0 and net11.0) on Linux, Windows and macOS
+#   supply-chain  cargo deny: advisories, licences, bans, sources
+#   coverage      Rust and .NET coverage reports, uploaded as an artifact (not a gate)
+#   ci-ok         the one required status check: fails if any gating job failed
+#
+# A job for an area the change does not touch is skipped, and ci-ok counts a skip as
+# a pass. Pushes to main run every job.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A newer push to a pull request supersedes its older run. Runs on main are never
+  # cancelled, so every commit that lands on main gets a complete result.
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  changes:
+    name: Changed areas
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.areas.outputs.rust }}
+      dotnet: ${{ steps.areas.outputs.dotnet }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Classify changed paths
+        id: areas
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "Not a pull request: every area runs."
+            { echo "rust=true"; echo "dotnet=true"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A pull_request checkout is the merge commit; its first parent is the base tip.
+          changed=$(git diff --name-only HEAD^1 HEAD)
+          printf 'Changed files:\n%s\n' "$changed"
+          . .githooks/lib/areas.sh
+          rust=false
+          dotnet=false
+          if printf '%s\n' "$changed" | touches "$RUST_CODE|$SHARED"; then rust=true; fi
+          if printf '%s\n' "$changed" | touches "$DOTNET_CODE|$SHARED"; then dotnet=true; fi
+          echo "rust=$rust dotnet=$dotnet"
+          { echo "rust=$rust"; echo "dotnet=$dotnet"; } >> "$GITHUB_OUTPUT"
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: just@1.59.0,typos@1.53.0,shellcheck@0.12.0,lychee@0.24.2
+      - name: Install markdownlint-cli
+        run: npm install --global markdownlint-cli@0.50.1
+      - name: Install actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/$archive" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/$archive"
+          echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/actionlint"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/actionlint" actionlint
+          echo "$RUNNER_TEMP/actionlint" >> "$GITHUB_PATH"
+      - name: Lint
+        run: just repo-check
+      - name: Local links
+        run: just links
+
+  rust:
+    name: Rust (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        # rust-test comes last: everything after it is passed to nextest.
+        include:
+          - os: ubuntu-latest
+            recipes: rust-fmt-check rust-clippy rust-doc rust-test --profile ci
+          - os: windows-latest
+            recipes: rust-clippy rust-test --profile ci
+          - os: macos-latest
+            recipes: rust-clippy rust-test --profile ci
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Rust toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust
+          # Pull requests restore the cache; only main writes it.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: just@1.59.0,cargo-nextest@0.9.154
+      - name: Check
+        env:
+          RECIPES: ${{ matrix.recipes }}
+        run: |
+          read -ra recipes <<< "$RECIPES"
+          just "${recipes[@]}"
+
+  dotnet:
+    name: .NET (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.dotnet == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            recipes: dotnet-check
+          - os: windows-latest
+            recipes: dotnet-build dotnet-test
+          - os: macos-latest
+            recipes: dotnet-build dotnet-test
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          # The SDK pinned by global.json, plus the .NET 10 runtime for the net10.0 tests.
+          global-json-file: global.json
+          dotnet-version: 10.0.x
+      - name: Restore the NuGet cache
+        id: nuget-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', '.config/dotnet-tools.json', 'dotnet/**/*.props', 'dotnet/**/*.csproj', 'dotnet/**/*.fsproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: just@1.59.0
+      - name: Check
+        env:
+          RECIPES: ${{ matrix.recipes }}
+        run: |
+          read -ra recipes <<< "$RECIPES"
+          just "${recipes[@]}"
+      - name: Save the NuGet cache
+        if: github.ref == 'refs/heads/main' && steps.nuget-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: ${{ steps.nuget-cache.outputs.cache-primary-key }}
+
+  supply-chain:
+    name: Supply chain
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Rust toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: just@1.59.0,cargo-deny@0.22.3
+      # The advisory database changes independently of this repository, so this job can
+      # fail on an unchanged lockfile. It is a separate job so such a failure is not
+      # mistaken for a code failure; the scheduled workflow runs it daily as well.
+      - name: cargo deny
+        run: just rust-deny
+
+  coverage:
+    name: Coverage
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.dotnet == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Rust toolchain from rust-toolchain.toml
+        if: needs.changes.outputs.rust == 'true'
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: needs.changes.outputs.rust == 'true'
+        with:
+          workspaces: rust
+          key: coverage
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: needs.changes.outputs.dotnet == 'true'
+        with:
+          global-json-file: global.json
+          dotnet-version: 10.0.x
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: just@1.59.0,cargo-nextest@0.9.154,cargo-llvm-cov@0.9.4
+      - name: Rust coverage
+        if: needs.changes.outputs.rust == 'true'
+        run: just rust-coverage
+      - name: .NET coverage
+        if: needs.changes.outputs.dotnet == 'true'
+        run: |
+          just dotnet-coverage
+          summary=dotnet/TestResults/coverage-report/Summary.txt
+          if [ -f "$summary" ]; then
+            { echo '### .NET coverage'; echo '```text'; cat "$summary"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload coverage reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: |
+            rust/target/llvm-cov/html/
+            rust/target/llvm-cov/lcov.info
+            dotnet/TestResults/coverage-report/
+          if-no-files-found: warn
+          retention-days: 30
+
+  ci-ok:
+    name: CI result
+    if: always()
+    needs: [changes, lint, rust, dotnet, supply-chain]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail if a gating job failed or was cancelled
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          read -ra results <<< "$RESULTS"
+          for result in "${results[@]}"; do
+            case "$result" in
+              success | skipped) ;;
+              *) echo "A gating job ended '$result'."; exit 1 ;;
+            esac
+          done

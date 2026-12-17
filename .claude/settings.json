@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Read",
+      "Edit",
+      "Write",
+      "Bash(just:*)",
+      "Bash(cargo fmt:*)",
+      "Bash(cargo clippy:*)",
+      "Bash(cargo build:*)",
+      "Bash(cargo check:*)",
+      "Bash(cargo test:*)",
+      "Bash(cargo nextest:*)",
+      "Bash(cargo doc:*)",
+      "Bash(cargo deny:*)",
+      "Bash(cargo llvm-cov:*)",
+      "Bash(cargo tree:*)",
+      "Bash(cargo metadata:*)",
+      "Bash(dotnet build:*)",
+      "Bash(dotnet test:*)",
+      "Bash(dotnet restore:*)",
+      "Bash(dotnet format:*)",
+      "Bash(dotnet csharpier:*)",
+      "Bash(dotnet fantomas:*)",
+      "Bash(dotnet tool restore)",
+      "Bash(dotnet pack:*)",
+      "Bash(dotnet list:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git grep:*)",
+      "Bash(git branch:*)",
+      "Bash(git worktree list:*)",
+      "Bash(typos:*)",
+      "Bash(shellcheck:*)",
+      "Bash(actionlint:*)"
+    ],
+    "ask": [
+      "Bash(git push:*)",
+      "Bash(gh pr create:*)",
+      "Bash(gh pr merge:*)",
+      "Bash(gh issue create:*)",
+      "Bash(gh release:*)",
+      "Bash(gh project:*)",
+      "Bash(dotnet nuget push:*)",
+      "Bash(cargo publish:*)"
+    ],
+    "deny": [
+      "Read(./**/.env)",
+      "Read(./**/*.pfx)",
+      "Read(./**/*.snk)",
+      "Read(./**/appsettings.*.local.json)"
+    ]
+  }
+}

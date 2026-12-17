@@ -1,0 +1,109 @@
+{
+  "$schema": "https://raw.githubusercontent.com/dotnet/docfx/main/schemas/docfx.schema.json",
+  "metadata": [
+    {
+      "src": [
+        {
+          "src": "../../dotnet/src",
+          "files": [
+            "*/*.csproj"
+          ]
+        }
+      ],
+      "dest": "obj/api/dotnet",
+      "outputFormat": "apiPage",
+      "properties": {
+        "TargetFramework": "net10.0",
+        "EnableSourceLink": "false",
+        "EnableSourceControlManagerQueries": "false"
+      }
+    }
+  ],
+  "build": {
+    "content": [
+      {
+        "src": "src",
+        "dest": "",
+        "files": [
+          "**/*.md",
+          "**/toc.yml"
+        ]
+      },
+      {
+        "src": "../design",
+        "dest": "concepts",
+        "files": [
+          "*.md"
+        ]
+      },
+      {
+        "src": "../../spec",
+        "dest": "specification",
+        "files": [
+          "**/*.md"
+        ]
+      },
+      {
+        "src": "../decisions",
+        "dest": "decisions",
+        "files": [
+          "*.md"
+        ],
+        "exclude": [
+          "0000-template.md"
+        ]
+      },
+      {
+        "src": "obj/api/dotnet",
+        "dest": "api/dotnet",
+        "files": [
+          "**/*.yml"
+        ]
+      }
+    ],
+    "resource": [
+      {
+        "src": "obj/cargo/doc",
+        "dest": "api/rust",
+        "files": [
+          "**"
+        ]
+      },
+      {
+        "src": "../brand",
+        "dest": "brand",
+        "files": [
+          "logo/lockup-horizontal.svg",
+          "logo/lockup-horizontal-dark.svg",
+          "icon/spruit-icon-32.png",
+          "docs-icons/*-24.svg",
+          "docs-icons/*-24-dark.svg"
+        ]
+      }
+    ],
+    "output": "_site",
+    "template": [
+      "default",
+      "modern",
+      "template"
+    ],
+    "globalMetadata": {
+      "_appTitle": "Spruit",
+      "_appName": "Spruit",
+      "_appLogoPath": "brand/logo/lockup-horizontal.svg",
+      "_appFaviconPath": "brand/icon/spruit-icon-32.png",
+      "_appFooter": "Copyright © 2026 Peter Shrosbree and the Spruit contributors. <a href=\"https://github.com/pcshrosbree/spruit\">Source on GitHub</a>.",
+      "_enableSearch": true,
+      "_gitContribute": {
+        "repo": "https://github.com/pcshrosbree/spruit",
+        "branch": "main"
+      }
+    },
+    "sitemap": {
+      "baseUrl": "https://pcshrosbree.github.io/spruit/"
+    }
+  },
+  "rules": {
+    "InvalidFileLink": "info"
+  }
+}

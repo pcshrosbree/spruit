@@ -1,0 +1,5 @@
+<Project>
+  <!-- The docs tests take the shared .NET settings of dotnet/: the analyzers, warnings as errors,
+       and xUnit v3 on Microsoft.Testing.Platform for a project whose name ends in .Tests. -->
+  <Import Project="$(MSBuildThisFileDirectory)../../dotnet/Directory.Build.props" />
+</Project>

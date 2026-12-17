@@ -1,0 +1,36 @@
+- name: "Decision records"
+  href: ../../../decisions/README.md
+- name: "0001. Record design decisions"
+  href: ../../../decisions/0001-record-decisions.md
+- name: "0002. One repository for both implementations"
+  href: ../../../decisions/0002-single-repository.md
+- name: "0003. Licensing"
+  href: ../../../decisions/0003-licensing.md
+- name: "0004. Coding conventions, tooling and workflow"
+  href: ../../../decisions/0004-conventions.md
+- name: "0005. .NET SDK and target frameworks"
+  href: ../../../decisions/0005-dotnet-sdk-and-targets.md
+- name: "0006. Rust toolchain and minimum supported version"
+  href: ../../../decisions/0006-rust-toolchain-and-msrv.md
+- name: "0007. Keep the connector interface internal"
+  href: ../../../decisions/0007-connector-interface-stays-internal.md
+- name: "0008. Pull-based primary API"
+  href: ../../../decisions/0008-pull-based-primary-api.md
+- name: "0009. Rust output is columnar"
+  href: ../../../decisions/0009-rust-output-is-columnar.md
+- name: "0010. AMQP transport"
+  href: ../../../decisions/0010-amqp-transport.md
+- name: "0011. Rust runtime and credentials"
+  href: ../../../decisions/0011-rust-runtime-and-credentials.md
+- name: "0012. Hand-written Avro decoder"
+  href: ../../../decisions/0012-hand-written-avro-decoder.md
+- name: "0013. Mixed-broker groups through connectors"
+  href: ../../../decisions/0013-mixed-broker-groups-through-connectors.md
+- name: "0014. Chained sources not precluded"
+  href: ../../../decisions/0014-chained-sources-not-precluded.md
+- name: "0015. F# package priorities"
+  href: ../../../decisions/0015-fsharp-package-priorities.md
+- name: "0016. Groups are the unit of assignment"
+  href: ../../../decisions/0016-groups-are-the-unit-of-assignment.md
+- name: "0017. Checkpoints per partition, committed per group"
+  href: ../../../decisions/0017-checkpoints-per-partition-committed-per-group.md

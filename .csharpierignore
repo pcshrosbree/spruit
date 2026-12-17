@@ -1,0 +1,7 @@
+# Files CSharpier must not reformat: verbatim copies whose bytes are pinned elsewhere, and
+# files that are not ours. CSharpier already skips bin/, obj/ and what .gitignore lists.
+
+# CI may restore NuGet packages into the checkout; their contents are not ours.
+.nuget/
+# The Rust build's output.
+rust/target/

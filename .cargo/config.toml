@@ -1,0 +1,18 @@
+# Cargo configuration shared by everything under this repository.
+# Reference: https://doc.rust-lang.org/cargo/reference/config.html
+#
+# The Cargo workspace is rust/, not the repository root; run cargo from rust/
+# or use the `rust-*` recipes in just/rust.just. Cargo finds this file from
+# rust/ because it searches the parent directories.
+#
+# Keep this file small. Lints belong in rust/Cargo.toml under
+# [workspace.lints], not in rustflags here: a rustflags entry changes the build
+# fingerprint, applies to dependencies as well, and is not visible to
+# downstream users of the crates.
+#
+# No target-specific rustflags or linker settings: Spruit's crates are plain
+# libraries built for the host target.
+
+[alias]
+# `cargo lint` runs the same Clippy command as `just rust-clippy`.
+lint = "clippy --workspace --all-targets --all-features -- -D warnings"

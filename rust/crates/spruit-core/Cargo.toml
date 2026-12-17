@@ -1,0 +1,23 @@
+[package]
+name = "spruit-core"
+description = "Broker-independent core of Spruit: stream items, partition groups, deterministic merge and checkpoint interfaces."
+readme = "README.md"
+keywords = ["event-hubs", "streaming", "watermark", "merge", "checkpoint"]
+categories = ["asynchronous", "data-structures"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+# docs.rs builds the documentation with every feature, and with `--cfg docsrs` so that code can
+# mark feature-gated items for the docs.
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[lints]
+workspace = true

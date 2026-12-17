@@ -1,0 +1,40 @@
+# lychee configuration for `just links` (local links, offline) and
+# `just links online` (external URLs too; run by the scheduled workflow).
+
+# Accepted HTTP statuses. 403 is accepted because some documentation hosts refuse
+# automated clients outright, and a 403 there says nothing about whether the page exists.
+accept = ["100..=103", "200..=299", "403"]
+
+# A slow host must not fail the run on one hiccup; a dead one still fails after retries.
+timeout = 20
+max_retries = 3
+retry_wait_time = 2
+
+# Be polite to the hosts we cite most.
+max_concurrency = 16
+host_concurrency = 4
+
+# Check `#section` anchors, within a page and across pages.
+include_fragments = "anchor-only"
+
+# Links inside code blocks are samples, not links.
+include_verbatim = false
+
+# Build output and vendored files are not documentation.
+exclude_path = [
+    "(^|/)target/",
+    "(^|/)bin/",
+    "(^|/)obj/",
+    "(^|/)node_modules/",
+]
+
+exclude = [
+    # Placeholder targets in templates and worked examples.
+    "(^|/)NNNN-",
+    "/issues/NNN$",
+    # Addresses that exist only in examples.
+    "^https?://localhost",
+    "^https?://127\\.0\\.0\\.1",
+    "\\.example\\.(com|org|net)",
+    "^mailto:",
+]

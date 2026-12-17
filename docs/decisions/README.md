@@ -1,0 +1,24 @@
+# Decision records
+
+Design decisions for Spruit, one per file. [Decision 0001](0001-record-decisions.md) explains
+how they work. To add one, copy [the template](0000-template.md) to the next free number.
+
+| No. | Decision | Status |
+| --- | --- | --- |
+| [0001](0001-record-decisions.md) | Record design decisions | Accepted |
+| [0002](0002-single-repository.md) | One repository for both implementations | Accepted |
+| [0003](0003-licensing.md) | Licensing: MIT for .NET, MIT OR Apache-2.0 for Rust | Accepted |
+| [0004](0004-conventions.md) | Coding conventions, tooling and workflow | Accepted |
+| [0005](0005-dotnet-sdk-and-targets.md) | .NET SDK and target frameworks | Proposed |
+| [0006](0006-rust-toolchain-and-msrv.md) | Rust toolchain and minimum supported version | Proposed |
+| [0007](0007-connector-interface-stays-internal.md) | Keep the connector interface internal until a second connector exists | Accepted |
+| [0008](0008-pull-based-primary-api.md) | Pull-based primary API: `IAsyncEnumerable` and `Stream` of stream items | Accepted |
+| [0009](0009-rust-output-is-columnar.md) | Rust output is columnar on Arrow, with no row structs | Accepted |
+| [0010](0010-amqp-transport.md) | AMQP transport: AMQP Lite and fe2o3-amqp behind narrow interfaces | Accepted |
+| [0011](0011-rust-runtime-and-credentials.md) | Rust runtime and credentials: tokio and azure_identity | Accepted |
+| [0012](0012-hand-written-avro-decoder.md) | Hand-written Avro decoder with a generic fallback | Accepted |
+| [0013](0013-mixed-broker-groups-through-connectors.md) | Mixed-broker groups through per-broker connectors, never a multiplexing source | Accepted |
+| [0014](0014-chained-sources-not-precluded.md) | Chained sources: neither built nor precluded | Accepted |
+| [0015](0015-fsharp-package-priorities.md) | F# package priorities | Accepted |
+| [0016](0016-groups-are-the-unit-of-assignment.md) | Groups are the unit of assignment; the fencing token is also the AMQP epoch | Accepted |
+| [0017](0017-checkpoints-per-partition-committed-per-group.md) | Checkpoints are stored per partition and committed per group | Accepted |

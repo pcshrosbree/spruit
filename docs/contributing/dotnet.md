@@ -1,0 +1,366 @@
+# .NET coding conventions (C# and F#)
+
+> **TL;DR:** These are the rules for writing and reviewing C# and F# in Spruit, everything under `dotnet/`. Read "Rules at a glance" first. "Stop and report" lists the changes that are the maintainers' decision, not the author's. The shared rules (comments, function length, locks, tests) come first, then the C# and F# sections. "Before you finish" lists the `just` recipes to run before opening a pull request.
+
+The rules are written to be followed literally, by people and by coding tools alike. Where a rule gives a number, the number is the rule. A rule binds new files and changed lines; do not churn existing code only to meet it.
+
+Behaviour (the event model, the seam and merge rules, gaps and watermarks) is set by the specification in `spec/` and the records in `docs/decisions/`, not by this page. Where code and specification disagree, the specification wins until it is changed.
+
+## Rules at a glance
+
+- **Which rule wins.** The specification and decision records, then this page, then the upstream guides. See [Which rule wins](#which-rule-wins).
+- **Stop and report.** Some changes are the maintainers' to decide. See [Stop and report](#stop-and-report).
+- **Hot paths.** No allocation, lock, boxing, interface dispatch or thrown exception on a hot path unless the design says so. See [Hot paths](#hot-paths).
+- **Function length.** A product function over 50 code lines may not grow; no new one over 80. Tests: 100 and 150. See [Function length](#function-length).
+- **Comments** say why, about the code as it is, with no history. See [Comments and documentation](#comments-and-documentation).
+- **Untrusted input.** Capture blobs, AMQP frames and HTTP responses are bounded before use. See [Untrusted input](#untrusted-input).
+- **C#:** `var` only when the type is named; seal classes; `!` only with a reason; `ConfigureAwait(false)` on every `await` in a library; catch-all only at a containment boundary; suppressions name their rule and reason. See [C# conventions](#c-conventions).
+- **F#:** Fantomas formats; errors are values or specific exceptions, never `failwith`; nulls stay at the edges; match every case of a repository union. See [F# conventions](#f-conventions).
+- **Tests.** xUnit v3 on Microsoft.Testing.Platform; Shouldly in C#, Unquote in F#, CsCheck for properties; a test counts once you have seen it fail. See [Tests](#tests).
+- **Before you finish.** Run the recipes. See [Before you finish](#before-you-finish).
+
+## Which rule wins
+
+When two rules disagree, the one higher in this list wins:
+
+1. **The specification and the decision records** in `spec/` and `docs/decisions/`.
+2. **This page.** For a language's style and idiom, its own section here wins over the shared sections.
+3. **The upstream guides** listed under [Upstream references](#upstream-references). For C#, dotnet/runtime's coding style ranks above Microsoft's general conventions; for F#, Microsoft's F# style guide, then Fantomas's defaults.
+
+Where this page departs from an upstream guide, it says so.
+
+## Scope
+
+| Area | What it is | How the rules apply |
+| --- | --- | --- |
+| Libraries | the packable projects under `dotnet/src/` | All rules, plus [Hot paths](#hot-paths) on the read and merge paths |
+| Tests | the `*.Tests` projects under `dotnet/tests/` | The test rules, and the product rules where they make sense |
+
+The libraries are C#. The F# package (`Spruit.FSharp`, a surface over the C# core) comes after the per-partition reader, and the F# rules here are ready for it.
+
+## Stop and report
+
+Data-structure and contract design is the maintainers' decision. Stop and report, instead of fixing, when the only fix you can find:
+
+- **changes a public signature:** a public member's name, parameters, return type or accessibility, in any package. That includes every line in a `PublicAPI.Shipped.txt` or `PublicAPI.Unshipped.txt`, and an `internal` member granted to another product assembly by `InternalsVisibleTo` (a grant to a test project does not count);
+- **changes a data shape other code depends on:** a struct's layout, a record's fields, a union's cases, or a field moved into a shared or lazily created wrapper;
+- **changes a wire or file format,** or anything the specification or the golden test data fixes: the .NET and Rust implementations must produce identical item streams from the same inputs;
+- **adds an allocation, lock or boxing step to a [hot path](#hot-paths)**, or an interface dispatch the design does not name; or
+- **needs new unsafe code:** in C#, a pointer dereference, pointer arithmetic, `fixed`, `stackalloc` into a pointer, or a call to `Unsafe.*`, `MemoryMarshal.*` or `NativeMemory.*`, even inside a type already declared `unsafe`; in F#, `NativePtr`, `NativeInterop`, `Unsafe.*`, `MemoryMarshal` or `Marshal` code, a P/Invoke, or a `#nowarn` of a safety warning.
+
+Report the conflict, the fixes you tried, and the options with their costs. Local refactors stay yours: extracting a private helper, regrouping private fields, renaming a local.
+
+**Three things need a maintainer's approval**, not only a reviewer's: new unsafe code whose comment does not prove its obligations; a new allocation, lock or boxing step on a hot path (copying a large struct counts); and a function over the freeze line that grows.
+
+## Comments and documentation
+
+Comments are for the reader of the code as it is now.
+
+- **Say why:** the invariant, the trade-off, the reason a simpler form would be wrong. Do not restate what the code says.
+- **Write plain, complete sentences**, with a capital letter and a full stop.
+- **No history:** who wrote what, which review asked for it, what the code did before. That belongs in the commit message, the pull request and the decision records. When a reason is told as a story, keep the reason in the present tense and drop the story.
+- **No dates**, and no "yet" or "now" that will silently go stale. State the condition instead.
+- **No capitals for emphasis**, and no banner blocks.
+- **No codes a reader cannot resolve from the repository**, such as review rounds or finding numbers.
+- **Allowed references**, each written once: a decision record or a section of the specification that makes the behaviour correct, or the issue that tracks an open limitation (`See #123 for the archive-tier case.`). When the issue closes, the comment changes with the code that closes it.
+- **A design that needs pages of prose** belongs in `spec/` or a decision record, linked once from the type's doc comment.
+- **Doc comments on every public item**, saying what it is for and what it guarantees, in one to three sentences for most items. The build fails on a public item without one. Internal and private members get one only when the name and signature do not tell the reader enough. C# uses XML doc comments (`<summary>`, `<inheritdoc/>` on implementations); F# uses `///` with the same XML tags and no Markdown headings or bold.
+- **A borrowed buffer's lifetime is documented** where it is handed out: say how long a `ReadOnlyMemory<byte>`, span or array the caller receives stays valid, and who owns it.
+
+Bring a whole file's comments into line in a comment-only pull request, not inside a behaviour change.
+
+## Function length
+
+- **A function already over 50 code lines may not grow.** To add behaviour, extract a named helper first, then add.
+- **A new function over 80 code lines is not allowed.**
+- **Test functions** have a higher pair: 100 and 150.
+- **A code line** is a line of the function's body with a token on it. The body's own braces, blank lines and comment-only lines do not count. Methods, constructors, accessors, operators, module-level and class-level `let` functions, and tests count as functions. A value binding that is a data literal is not a function.
+- **Nested functions and lambdas count toward the enclosing function**, so nesting a helper does not shorten anything; extracting means a member or a module-level helper.
+- **Nesting deeper than four levels** in a changed product function needs an explanation in the pull request.
+
+Split by cohesion: a helper does one nameable thing. Meziantou's MA0051 reports long methods as a suggestion only; this rule, checked in review, is the one that counts.
+
+## Locks and callbacks
+
+- **No `await` inside a lock**, and no lock held across a call that can block.
+- **Do not call code you do not control while holding a lock**, unless the type's doc comment states the lock order and what the callee may not do (synchronous, bounded, no retained buffers, no re-entry).
+- **Enter multiple locks in the same order** on every path.
+- **Every shared mutable field has a stated threading model** in its doc comment or the type's: who writes it, who reads it, and what orders them.
+- **Prefer atomics** for a counter or a flag: `Interlocked` for read-modify-write, `Volatile.Read` and `Volatile.Write` for publication. A protocol of several words takes a lock or a documented ordering argument.
+
+## Hot paths
+
+A hot path is code that runs per event, per Avro record or block, per AMQP message, or per merge step, and anything such code calls, except a branch the code marks and keeps cold (a failure path, or one-time setup). When in doubt, treat it as hot and ask.
+
+On a hot path:
+
+- **No heap allocation in steady state.** In C# that also means no boxing, no capturing or non-static lambda, no LINQ, no string formatting or interpolation, no `params` array, and no iterator or `async` state machine per item. In F#: `voption` rather than `option`, struct tuples for short returns, no `Seq` in the per-item loop, no `sprintf` or `%A`, no closure capturing a struct.
+- **No lock** unless the design says so.
+- **No interface or virtual dispatch** unless the design says so. A seam on a hot path is a `struct` implementing the interface, passed as a constrained generic argument (`TSink : struct, ISink`), so the JIT specialises the call away. A call through an interface-typed field is dispatch, whatever type implements it.
+- **No exception thrown in steady state.**
+- **Every new hot method has a steady-state allocation test.**
+- **Cap every `stackalloc`** with a named constant, never `stackalloc` in a loop (CA2014), and use `Span<T>` for synchronous buffers and `Memory<T>` only where a buffer must be stored or survive an `await`. Pooled buffers (`ArrayPool<T>`) have one owner who returns them.
+
+Off hot paths, clarity wins. Measure before optimising, with BenchmarkDotNet in Release, no debugger attached, consuming every result; `[MethodImpl(MethodImplOptions.AggressiveInlining)]` goes only where a benchmark shows the gain.
+
+## Untrusted input
+
+Capture blobs, AMQP frames, and HTTP and storage responses are untrusted bytes, and may be malformed or hostile.
+
+- **Check every length, offset and count** read from the input against the bytes actually present, with checked arithmetic, before you allocate, index or slice.
+- **Bound the work:** cap allocation, decompression, decoding and retained output, and charge a budget that refuses when it runs out.
+- **Keep the bounds through a refactor**, and test each refusal with a small injected budget.
+- Never throw an unexpected exception type on bad input: return or throw the documented error.
+
+## Build settings
+
+Everything below is set in `dotnet/Directory.Build.props`, `dotnet/Directory.Packages.props` and the root `.editorconfig`, so a new project inherits it.
+
+| Setting | Libraries (`dotnet/src`) | Tests (`dotnet/tests`) |
+| --- | --- | --- |
+| Target frameworks | `net10.0;net11.0` | `net10.0;net11.0` |
+| SDK | 11.0.101, `rollForward: latestPatch` (`global.json`) | the same |
+| `Nullable` | enable | enable |
+| Warnings as errors | all | all |
+| `AnalysisLevel` | `latest-all` | `latest-recommended` |
+| `EnforceCodeStyleInBuild` | yes | yes |
+| Third-party analyzers (C#) | Meziantou, IDisposableAnalyzers, VS Threading, PublicApiAnalyzers | Meziantou, IDisposableAnalyzers, VS Threading |
+| `GenerateDocumentationFile` | yes | no |
+| Package validation, AOT and trimming analysis | yes | no |
+
+- **A test project** is any project whose name ends in `.Tests`. It is an executable on Microsoft.Testing.Platform and is never packed.
+- **Severity changes** go in the root `.editorconfig`, each with a comment saying why: the `[*.cs]` section for libraries, the `[dotnet/tests/**.cs]` section for tests. For a single site, suppress it there with its reason instead (see [Suppressions](#suppressions)).
+- **Packages:** versions live in `dotnet/Directory.Packages.props` (central package management); a project file names a package without a version. Analyzer references use `PrivateAssets="all"`. The only package source is nuget.org (`NuGet.Config`). Check a new dependency's licence first: the .NET packages are MIT-licensed.
+- **Package metadata** (authors, licence `MIT`, icon, repository, Source Link) is set once for every packable project. Each packable project keeps a `README.md` beside its project file, which becomes the package's page on nuget.org.
+- **Public API:** each library tracks its public surface in `PublicAPI.Shipped.txt` and `PublicAPI.Unshipped.txt`. A new public member goes into `PublicAPI.Unshipped.txt`; the build fails without it (RS0016).
+- **Warnings raised by an MSBuild task** (`warning :` with no code, such as Source Link's "no remote" warning) are not made errors by `TreatWarningsAsErrors`. Read the build's warnings yourself.
+- **Solution:** `dotnet/Spruit.slnx`.
+
+## Formatting
+
+- **C#** and the MSBuild files: [CSharpier](https://csharpier.com/), `printWidth: 120` (`.csharpierrc.yaml`). `.csharpierignore` lists only files that must not be reformatted.
+- **F#:** [Fantomas](https://fsprojects.github.io/fantomas/), configured in one place, the root `.editorconfig`'s `[*.{fs,fsi,fsx}]` section. `.fantomasignore` lists only files that are not ours or whose bytes are pinned.
+- **Both** are pinned in `.config/dotnet-tools.json`. `just dotnet-format` formats; `just dotnet-format-check` checks, and CI runs it. Do not hand-format against either tool; if the result reads badly, restructure the code.
+- LF line endings, UTF-8 and four-space indentation everywhere (root `.editorconfig`); two spaces in MSBuild, JSON, YAML and Markdown files.
+
+## C# conventions
+
+### Naming
+
+| Element | Convention | Example |
+| --- | --- | --- |
+| Namespace | PascalCase, matching the folder | `Spruit.EventHubs` |
+| Class, struct, record, enum, delegate | PascalCase | `CaptureBlobIndex` |
+| Interface | PascalCase with an `I` prefix | `ICheckpointStore` |
+| Method, local function, property, event | PascalCase | `ReadBlock` |
+| Async method | PascalCase with an `Async` suffix | `ReadBlockAsync` |
+| Constant (any visibility, fields and locals) | PascalCase | `MaxBlockSize` |
+| Private or internal instance field | `_camelCase` | `_partitionId` |
+| Private or internal static field | `s_camelCase` | `s_sharedPool` |
+| Thread-static field | `t_camelCase` | `t_scratch` |
+| Parameter, local | camelCase | `sequenceNumber` |
+| Primary-constructor parameter | camelCase, no `_` | `options` |
+| Type parameter | `T`, or `T` plus a descriptive name | `TSink` |
+| Flags enum | plural | `ReaderOptions` |
+
+- The field prefixes are dotnet/runtime's convention, and the build enforces them (IDE1006). Naming rules cannot see `[ThreadStatic]`, so a `t_` field carries `#pragma warning disable IDE1006 // Thread-static fields are named t_camelCase.` and its restore.
+- **Acronyms in Spruit's own names are PascalCase**, two letters included: `AmqpLink`, `SasToken`. Framework names keep their own casing (`System.IO`).
+- No abbreviations a newcomer would have to guess. Booleans read as assertions: `isLive`, `hasGap`. Use `nameof(...)` rather than a string literal that names a member.
+
+### Layout
+
+CSharpier owns layout. What it does not decide:
+
+- **File-scoped namespaces**, `using` directives at the top, outside the namespace, `System.*` first. The build enforces the first two.
+- **Fields first**, then constructors, properties and methods.
+- **Always write the access modifier.** Modifier order: access, then `static`, then `readonly`. No `this.` unless it is needed.
+- **One type per file** by default; a small type that exists only to serve the main one may share its file. Large types split into `partial` files by responsibility, named `Type.Responsibility.cs`.
+- **File length:** aim under 500 lines; split a file approaching 1,000 lines by cohesion.
+- **Non-ASCII characters in string and character literals** are written as `\uXXXX` escapes.
+
+### `var`
+
+In a new file, use `var` only when the type is named on the right-hand side: a `new` expression or an explicit cast. Otherwise write the type, including in `foreach`. Target-typed `new()` is fine when the type is named on the left. In an existing file, follow the file's style. Review checks this; the build does not. This is stricter than Microsoft's conventions, which also allow `var` for literals.
+
+### Types
+
+- **Seal every non-static class** unless it is designed for derivation. CA1852 reports this only in an assembly without `InternalsVisibleTo`, so review is the check.
+- **Prefer `internal` to `public`.** A type is public only when a user of the package needs it.
+- **Records** for immutable data with value equality; `readonly record struct` for small immutable values.
+- **`readonly`** on fields assigned only during construction, and on structs that are never mutated.
+- **Collection expressions** (`[1, 2, 3]`, `[]`) for initialising collections.
+- **Public API parameters** take the least specific type the method needs; on a hot path, the concrete type or a span. Never return `null` for a collection.
+
+### Nullability
+
+- Do not null-check a non-nullable parameter of a private or internal method.
+- **At a public API**, check with `ArgumentNullException.ThrowIfNull(x)` and the other throw helpers (CA1510 to CA1513).
+- Prefer `is null` and `is not null`.
+- **The null-forgiving operator `!`** is allowed only where you can state why the value cannot be null, in a comment on that line or the one above. Prefer fixing the flow analysis (`[NotNullWhen(true)]`, `[MemberNotNull]`). In tests, `null!` to exercise argument validation needs no comment.
+
+### Strings
+
+- **Always pass a `StringComparison`**, usually `Ordinal`; culture-aware comparison only for text shown to a user (MA0001, MA0006).
+- **Numbers for machines** (files, protocols, logs that are parsed) are formatted with `CultureInfo.InvariantCulture`.
+- Write `""`, not `string.Empty`.
+
+### Exceptions
+
+- **Rethrow with `throw;`**, never `throw ex;`.
+- **Standard types:** `ArgumentException` and its family for bad arguments, `InvalidOperationException` for bad state, `NotSupportedException` for an unsupported operation. Never throw `Exception`, `SystemException`, `NullReferenceException` or `IndexOutOfRangeException`.
+- **No exceptions for normal flow.** When failure is an expected outcome, such as a gap or an expired position, return it: the `Try` pattern or a result type.
+- **Catch the specific exception** you can handle; use `when` filters rather than catch-and-rethrow. A catch that ends in `throw;` is fine.
+- **A catch-all (`catch` or `catch (Exception)`) is allowed only at a containment boundary**, with a comment naming which: the dispatch of a user callback or observer the library does not control, the top of a thread or loop the library owns, or a best-effort dispose or diagnostic path whose failure must not mask the real result.
+- Exception messages are full sentences ending in a full stop.
+
+### Async
+
+- **`ConfigureAwait(false)` on every `await` in a library**: library code may run under a caller's `SynchronizationContext`. Not in tests. The build enforces it (CA2007, MA0004).
+- **Never block on a task** (`.Result`, `.Wait()`, `.GetAwaiter().GetResult()`) in code that can be async. No `async void`.
+- **Cancellation:** a public async method takes a `CancellationToken` as its last parameter and passes it on. In xUnit v3 tests, pass `TestContext.Current.CancellationToken`.
+- **No synchronous I/O inside an async method** (CA1849, VSTHRD103).
+
+### Disposal
+
+- `using` declarations for anything `IDisposable` whose lifetime is the scope.
+- **The owner disposes.** A type that owns a disposable field is itself disposable. A type handed a disposable it does not own does not dispose it.
+- A sealed type implements a plain `Dispose()`; `Dispose` is idempotent and does not throw.
+
+### Locks
+
+- **New locks use `System.Threading.Lock`** (`private readonly Lock _gate = new();`), entered with the `lock` statement. The field's declared type must be `Lock`; typed as `object`, the statement falls back to `Monitor`.
+- Where a protocol needs `Monitor.Wait` and `Monitor.Pulse`, lock a private `object` and use `Monitor` throughout.
+- One-time initialisation: a `static readonly` field, `Lazy<T>` or `LazyInitializer`.
+
+### Unsafe code and interop
+
+- **Each unsafe operation, or tight group sharing one invariant, has a `// SAFETY:` comment** immediately above it, proving that site's obligations: why the pointer is valid and aligned, why the length is in bounds, why the memory outlives the use.
+- Declare `unsafe` on the smallest scope that compiles. Pin for the shortest span.
+- A P/Invoke that needs marshalling uses `[LibraryImport]`; one that loads a library by name sets `[DefaultDllImportSearchPaths]`.
+
+### Suppressions
+
+- **Every `#pragma warning disable` names its rule IDs and carries a reason**, and is restored as close after the code as possible: `#pragma warning disable CA1031 // Observer dispatch: a user callback must not stop the reader.`
+- **Never write a bare `#pragma warning disable`.**
+- Prefer `[SuppressMessage("Category", "ID:Title", Justification = "...")]` on the narrowest member when a whole member is exempt.
+
+## F# conventions
+
+### Formatting and layout
+
+- **Run `just dotnet-format` before every commit.** Do not add `.editorconfig` settings or `.fantomasignore` entries for product code.
+- **One concern per file**; split a file approaching 1,000 lines. F# compiles files in project order: pure types and logic early, wiring late.
+- **Each compiled `.fs` file starts with a namespace**, with modules inside it.
+- **`[<RequireQualifiedAccess>]`** on modules and unions whose names could clash. **`[<AutoOpen>]`** only for a private helper module or for extension members.
+- **`open` statements** in layers: `System.*`, then third-party, then Spruit's own, a blank line between layers, alphabetical within a layer.
+- **Visibility:** `private` by default; `internal` when another file or the test project needs it; public only for what a user of the package consumes.
+- **No side effects in module-level `let` bindings**: a failure there becomes a `TypeInitializationException` cached for the life of the process.
+
+### Naming
+
+| Element | Convention | Example |
+| --- | --- | --- |
+| Namespace, module, type, union case, property, method | PascalCase | `StreamItem.Gap` |
+| Function or non-literal value in a module or class | camelCase | `tryRead` |
+| Literal (`[<Literal>]`) | PascalCase | `MaxBlockSize` |
+| Parameter, local | camelCase | `sequenceNumber` |
+| Interface | `I` prefix | `ICheckpointStore` |
+| F# `exception` declaration | PascalCase with an `Exception` suffix | `SchemaMismatchException` |
+| Generic parameter | `'T`, or a meaningful PascalCase name | `'Key` |
+
+Acronyms are written as words (`Amqp`, `Sas`); two-letter acronyms follow the .NET design guidelines (`IO`). Test names are backtick sentences that state the behaviour.
+
+### Types and pattern matching
+
+- **Unions and records model the domain.** A closed set of cases is a union, not a class hierarchy or an enum. Name union fields: `| OutOfRange of value: int64 * min: int64 * max: int64`.
+- **No type abbreviation for a domain value** (`type SequenceNumber = int64` gives no safety); use a single-case struct wrapper or a unit of measure.
+- **Seams:** an injected dependency is a function parameter or a record of functions, with the reason written at the seam. An interface is for a capability several types implement. This departs from the style guide, which prefers interfaces; a function lets a test stand in one behaviour.
+- **Match exhaustively.** Where each case of a union defined in this repository does something different, write every case, so a new case fails to compile until it is handled. A wildcard is fine in a predicate that picks out one or two cases, and over enums and primitives. Never suppress FS0025.
+- **Mutable structs reached through a byref** are bound with `let x = &...`, never copied with a plain `let`.
+
+### Functions
+
+- **Annotate public functions and members:** every parameter's type, and the return type unless it is `unit`.
+- **No partial application or point-free definitions in public APIs.**
+- **Pipelines** for transformation chains, one stage per line; `>>` only where the composed function is named and reused.
+- **Mutable locals:** `let mutable` for a local no closure captures; an explicit `ref` cell for a value a closure shares or whose address goes to `Interlocked` or `Volatile`.
+
+### Errors and nulls
+
+- **Expected failures are values:** a union or `Result<'T, 'Error>`, never `Result` nested in `Result`. A `string` error only for messages a person reads.
+- **Specific failures** that must be exceptions are F# `exception` declarations with named fields, or `nullArg`, `invalidArg` and `invalidOp`. **No `failwith` or `failwithf` in product code**; in tests it is fine for a test's own setup.
+- **Catch specific exceptions.** A `with _ ->` that drops the cause needs a comment saying why.
+- **No `null` in F# domain code**, and no `[<AllowNullLiteral>]` on F# types. The first line that receives a .NET value that may be null checks it (`Option.ofObj`, `ValueOption.ofObj`), and nothing past that line sees a null. F#'s `| null` types appear only at that boundary.
+
+### The surface over the C# core
+
+- The F# package wraps the C# core; it does not reimplement it. In order of value: stream items as a union so a caller must handle gaps; pipe-friendly modules with curried functions; units of measure on sequence numbers, offsets and ticks; a small computation expression for configuration. No custom operators.
+- **Ownership:** a buffer handed to a callback is valid only until the callback returns; a consumer that keeps any of it copies it first. Disposables have one owner; use `use` for a local.
+- **Async code** uses `task { }` and accepts a `CancellationToken`; never block on a task in product code.
+
+### Compiler warnings
+
+F# libraries turn on these opt-in warnings (in `dotnet/Directory.Build.props`), so each is an error there:
+
+- FS3180, a captured `mutable` becomes a heap cell: use a `ref` cell, or restructure. Build Debug and Release when you check: it can appear in one and not the other.
+- FS0052, a struct copied to protect it: bind a returned struct to a `let` before calling a member on it.
+- FS3559, a type inferred as `obj`: annotate.
+- FS3366, `arr.[i]`: write `arr[i]`.
+- FS1182, an unused value: delete it, or name it `_name`.
+- FS3560, a copy-and-update expression that sets every field: construct the record.
+- FS3390, malformed XML documentation.
+
+No new `#nowarn` without a comment giving the reason; prefer a scoped `#nowarn` … `#warnon` pair.
+
+### Gotchas
+
+- With central package management on, the F# SDK adds no implicit `FSharp.Core` reference. `dotnet/Directory.Build.props` adds it to every F# project, so the central pin applies.
+- F# cannot see members a C# library declares in a C# 14 `extension` block, such as CsCheck 5's `Gen<T>.Array`; the compiler reports FS0039. Call the compiled static accessor (`GenExtensions.get_Array`) or add a small F# type extension that forwards to it.
+- `fantomas check` exits 0 when formatted, 99 when a file needs formatting, and 1 on an error.
+
+## Tests
+
+- **Framework:** xUnit v3 (`xunit.v3.mtp-v2`) on Microsoft.Testing.Platform, not VSTest (`global.json` sets the runner). Every test project runs on both target frameworks.
+- **Layout:** one test project per package, `dotnet/tests/<Package>.Tests`, referencing only its package. Test projects may see internals through `InternalsVisibleTo`.
+- **Assertions:** Shouldly in C# (`result.ShouldBe(expected)`, `Should.Throw<T>(...)`), not `Assert.Equal`. In F#, Unquote (`test <@ ... @>`) where the expression can be quoted, and xUnit's `Assert` where it cannot (FS3155). No new Shouldly in F#.
+- **Property tests:** CsCheck, in both languages. Not FsCheck. Use them for the invariants: ordering, continuity, round trips, the merge.
+- **Names:** C# tests are `Method_Scenario_Expected` (`Seek_ExpiredSequenceNumber_ReturnsGap`). F# tests are backtick sentences, written as functions (`let ``an expired position yields a gap`` () =`).
+- **Skip** only for an environmental precondition the test cannot meet, with xUnit's `Assert.Skip`, `Assert.SkipUnless` or `Assert.SkipWhen`, naming the precondition. Never skip, filter out or weaken a test to make a run pass.
+- **Do not sleep to wait.** No `Thread.Sleep` or `Task.Delay` to wait for something to happen; wait on the condition itself, with a bound, or inject a clock.
+- **Process-global state** (environment variables, statics, `EventSource`, `Meter`): xUnit runs test classes in parallel within one process. Inject the dependency instead (a `Func<string, string?>` for environment variables); use `[Collection]` only for state that cannot be injected, never to hide a flaky test.
+- **Test doubles** are hand-written: fakes behind the internal transport interfaces, functions or records of functions in F#, injected clocks. No mocking library.
+- **A test counts only once it has been seen to fail.** For each guard a test protects, break the guard and watch the test go red. One guard per test case: a payload that trips several guards lets a broken guard hide behind the others.
+- **Coverage:** coverlet's Microsoft.Testing.Platform extension (`coverlet.MTP`; `coverlet.collector` and `coverlet.msbuild` work only with VSTest), merged and rendered by ReportGenerator. `just dotnet-coverage` writes `dotnet/TestResults/coverage-report/index.html`.
+- **Crash evidence:** `Microsoft.Testing.Extensions.CrashDump` writes a crash sequence log naming the test that was running, and `TrxReport` keeps the results that finished.
+
+### Running and filtering tests
+
+- Run everything with `just dotnet-test`. Run one project's tests with `just dotnet-test-method <project> <substring>` or `just dotnet-test-class <project> <substring>`, or directly: `dotnet test --project dotnet/tests/Spruit.Core.Tests -c Release -- --filter-method "*Seek*"`.
+- **Filter with xUnit's own flags after `--`** (`--filter-method`, `--filter-class`, `--filter-trait`). Never combine the VSTest `--filter` with any `--filter-*` flag: every test host throws and the run exits 134.
+- **Read the exit code, not only the counts.** `Zero tests ran` with exit 8 is a filter that matched nothing; with exit 5 it is an unknown or duplicated option, not a test failure; exit 2 is a failed test; exit 9 is fewer tests than `--minimum-expected-tests`.
+- **`--minimum-expected-tests` counts the whole run**, not each test project, under the .NET 11 SDK. `just dotnet-test` sets it to 1, which fails a run where no test ran at all; it does not catch one project that ran none.
+- **Always pass `-c`.** The .NET 11 SDK takes the default configuration from a `Configuration` environment variable, and `DOTNET_TEST_RUNNER` overrides `global.json`'s runner. The recipes pass `-c Release`; keep both variables unset in CI.
+- VSTest-era `dotnet test` options that Microsoft.Testing.Platform does not define are forwarded to every test host, which rejects them: exit 5, zero tests.
+
+## Before you finish
+
+1. `just dotnet-format`, then `just dotnet-format-check`.
+2. `just dotnet-build`, and read the warnings, not only the errors: warnings raised by MSBuild tasks do not fail the build.
+3. The tests for what you touched with `just dotnet-test-class` or `just dotnet-test-method`, then `just dotnet-test`; read the exit code.
+4. If you changed a library's public surface, check its `PublicAPI.Unshipped.txt`, and stop and report if a signature changed.
+5. Check [Function length](#function-length) on every function you changed, and read your diff's comments once against [Comments and documentation](#comments-and-documentation).
+6. Or run `just dotnet-check` for the format check, build and tests together.
+
+In your summary, list every allocation, lock or boxing step you added on a hot path, every `!` and suppression, with its reason, and say how you saw each new test fail.
+
+## Upstream references
+
+- [dotnet/runtime coding style](https://github.com/dotnet/runtime/blob/main/docs/coding-guidelines/coding-style.md): the field prefixes, `var`, sealing, layout.
+- [C# identifier naming rules](https://learn.microsoft.com/dotnet/csharp/fundamentals/coding-style/identifier-names) and [.NET coding conventions](https://learn.microsoft.com/dotnet/csharp/fundamentals/coding-style/coding-conventions).
+- [Framework Design Guidelines](https://learn.microsoft.com/dotnet/standard/design-guidelines/), for public API.
+- [Best practices for exceptions](https://learn.microsoft.com/dotnet/standard/exceptions/best-practices-for-exceptions) and the [ConfigureAwait FAQ](https://devblogs.microsoft.com/dotnet/configureawait-faq/).
+- [`Memory<T>` and `Span<T>` usage guidelines](https://learn.microsoft.com/dotnet/standard/memory-and-spans/memory-t-usage-guidelines).
+- [Code analysis rules](https://learn.microsoft.com/dotnet/fundamentals/code-analysis/overview).
+- Microsoft's [F# style guide](https://learn.microsoft.com/dotnet/fsharp/style-guide/): formatting, conventions and component design guidelines.
+- [Fantomas documentation](https://fsprojects.github.io/fantomas/docs/) and [CSharpier documentation](https://csharpier.com/).
+- [Microsoft.Testing.Platform](https://learn.microsoft.com/dotnet/core/testing/microsoft-testing-platform-intro) and [xUnit v3](https://xunit.net/docs/getting-started/v3/whats-new).

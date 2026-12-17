@@ -1,0 +1,15 @@
+- name: "Guide"
+  href: guide/
+  topicHref: guide/index.md
+- name: "Concepts"
+  href: concepts/
+  topicHref: ../../design/README.md
+- name: "Specification"
+  href: specification/
+  topicHref: ../../../spec/README.md
+- name: "Decisions"
+  href: decisions/
+  topicHref: ../../decisions/README.md
+- name: "API reference"
+  href: api/
+  topicHref: api/index.md

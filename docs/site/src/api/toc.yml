@@ -1,0 +1,10 @@
+- name: "API reference"
+  href: index.md
+- name: ".NET"
+  href: ../../obj/api/dotnet/toc.yml
+- name: "Rust"
+  items:
+  - name: "spruit-core"
+    href: ../../obj/cargo/doc/spruit_core/index.html
+  - name: "spruit-eventhubs"
+    href: ../../obj/cargo/doc/spruit_eventhubs/index.html

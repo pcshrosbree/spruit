@@ -1,0 +1,10 @@
+# Pins the Rust toolchain so local builds and CI use the same compiler.
+#
+# Bumping the pin is a deliberate, reviewed change of its own: update `channel`
+# here and `rust-version` in rust/Cargo.toml together, run `just rust-check`,
+# and read the release notes for new lints that `-D warnings` will turn into
+# errors.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy", "rust-src", "llvm-tools-preview"]
+profile = "minimal"

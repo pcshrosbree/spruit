@@ -1,0 +1,69 @@
+# Rust
+target/
+**/*.rs.bk
+*.profraw
+*.profdata
+mutants.out/
+mutants.out.old/
+
+# Cargo cache (keep .cargo/config.toml)
+.cargo/registry/
+.cargo/git/
+.cargo/advisory-db/
+
+# .NET
+**/bin/
+**/obj/
+*.user
+*.userosscache
+*.suo
+*.nupkg
+*.snupkg
+*.trx
+**/TestResults/
+**/BenchmarkDotNet.Artifacts/
+.vs/
+packages/
+artifacts/
+
+# Documentation site output (docs/site/build.sh); its intermediate files are under docs/site/obj/
+docs/site/_site/
+
+# Coverage output
+coverage/
+lcov.info
+*.cobertura.xml
+
+# Editors and IDEs
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.fake/
+.ionide/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Local environment and secrets (never commit)
+.env
+.env.*
+!.env.example
+*.pfx
+local.settings.json
+
+# lychee's request cache: regenerated on demand
+.lycheecache
+
+# Node (left behind by npx-run linters)
+node_modules/
+package-lock.json
+
+# Python
+__pycache__/
+.venv/

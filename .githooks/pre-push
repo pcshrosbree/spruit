@@ -1,0 +1,67 @@
+#!/bin/sh
+# pre-push: run the test suites of the languages that the pushed commits touch.
+# Formatting and lint ran at commit time; CI runs everything again, on Linux, Windows
+# and macOS.
+#
+#   Rust, spec/ or testdata/ changed    just rust-test
+#   .NET, spec/ or testdata/ changed    just dotnet-test
+#
+# Enable with `just hooks-install`. `git push --no-verify` skips the hook; CI still runs.
+
+set -eu
+
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+cd "$(git rev-parse --show-toplevel)"
+
+if ! command -v just >/dev/null 2>&1; then
+    echo "pre-push: 'just' is not installed, and every check runs through it." >&2
+    echo "  Install it: https://just.systems/man/en/packages.html" >&2
+    exit 1
+fi
+
+. "$SCRIPT_DIR/lib/areas.sh"
+
+ZERO=0000000000000000000000000000000000000000
+CHANGED=""
+
+# git passes one line per ref being pushed: <local ref> <local sha> <remote ref> <remote sha>.
+while read -r _local_ref local_sha _remote_ref _remote_sha; do
+    [ -z "$local_sha" ] && continue
+    [ "$local_sha" = "$ZERO" ] && continue    # a branch deletion pushes no commits
+
+    # Files changed by the commits that no remote has yet. Bounding by `--not --remotes`
+    # rather than by the remote branch tip keeps commits merged in from main out of
+    # the set, so a merge of main does not run every suite.
+    FILES=$(git log --format= --name-only "$local_sha" --not --remotes)
+    CHANGED="$CHANGED
+$FILES"
+done
+
+run_rust=false
+run_dotnet=false
+if printf '%s\n' "$CHANGED" | touches "$RUST_CODE|$SHARED"; then
+    run_rust=true
+fi
+if printf '%s\n' "$CHANGED" | touches "$DOTNET_CODE|$SHARED"; then
+    run_dotnet=true
+fi
+
+if [ "$run_rust" = false ] && [ "$run_dotnet" = false ]; then
+    exit 0
+fi
+
+failed=0
+if [ "$run_rust" = true ]; then
+    echo "pre-push: just rust-test"
+    just rust-test || failed=1
+fi
+if [ "$run_dotnet" = true ]; then
+    echo "pre-push: just dotnet-test"
+    just dotnet-test || failed=1
+fi
+
+if [ "$failed" -ne 0 ]; then
+    echo "pre-push: tests failed; the push was stopped." >&2
+    exit 1
+fi
+echo "pre-push: tests passed."

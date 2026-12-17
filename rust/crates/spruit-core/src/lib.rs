@@ -1,0 +1,40 @@
+// The crate documentation starts with the README, so its examples run as doctests and crates.io
+// and docs.rs show the same introduction; the design detail below follows it.
+#![doc = include_str!("../README.md")]
+//!
+//! ## In more detail
+//!
+//! Spruit reads a partition of an event broker as one continuous stream:
+//! history from the broker's archive, then recent events live, with the
+//! switch between the two invisible to the consumer. This crate holds the
+//! parts of that design that know nothing about any particular broker.
+//!
+//! The types below are planned, not written. Their exact rules will be set by
+//! the specification in the repository's `spec/` directory, which the .NET and
+//! Rust implementations share.
+//!
+//! - **The event type.** The lowest common denominator of what every source
+//!   delivers: sequence number, offset, enqueued time, partition key, system
+//!   properties, application properties and body bytes. Events are columnar
+//!   from the start, held in Arrow arrays rather than one struct per event.
+//! - **Stream items.** A stream yields an enum of four cases: event batches,
+//!   watermarks, mode changes and gaps. A gap carries its known bounds and its
+//!   reason, so a break in continuity is never silent.
+//! - **Partition groups.** A named, configured set of partition sources that
+//!   yields one merged, watermarked stream.
+//! - **The deterministic merge.** Events are ordered by enqueued time, then
+//!   source id, then sequence number. Watermarks decide only when an event may
+//!   be released, never the order, so replaying from the archive gives the
+//!   same order as reading live.
+//! - **Coordination and checkpoints.** The interfaces for assigning groups to
+//!   service instances and for storing per-partition checkpoints, committed
+//!   together per group.
+//!
+//! Connectors, such as `spruit-eventhubs`, build on this crate. Adapters build
+//! on it too and never see a broker.
+
+#![doc(
+    html_logo_url = "https://raw.githubusercontent.com/pcshrosbree/spruit/main/docs/brand/icon/spruit-icon-128.png",
+    html_favicon_url = "https://raw.githubusercontent.com/pcshrosbree/spruit/main/docs/brand/icon/spruit-icon-32.png"
+)]
+#![forbid(unsafe_code)]

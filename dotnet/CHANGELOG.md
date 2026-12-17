@@ -1,0 +1,12 @@
+# Changelog
+
+Notable changes to Spruit's NuGet packages, `Spruit.Core` and `Spruit.EventHubs`. The format is
+based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and each package's
+versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
+
+The packages are versioned independently of each other and of the Rust crates, so a release's
+heading names the package and its version, such as `## [Spruit.Core 0.1.0] - YYYY-MM-DD`. In
+`[Unreleased]`, each entry starts with the package it changes. Breaking changes come first in
+each section. The Rust crates keep their own changelogs, beside each crate.
+
+## [Unreleased]

@@ -1,0 +1,25 @@
+# cargo-nextest configuration for the Spruit Rust workspace.
+# Reference: https://nexte.st/docs/configuration/
+#
+# Nextest reads this file from the workspace root (rust/), not the repository
+# root. Nextest does not run doctests; `just rust-test` runs them separately.
+
+[profile.default]
+# Stop at the first failure for quick local feedback. A count of failures is
+# only complete with `--no-fail-fast`; compare counts only between such runs.
+fail-fast = true
+# Report a test as slow after this period. It is not terminated.
+slow-timeout = { period = "60s" }
+# No retries: a test that passes only on a retry is a bug to fix, not to hide.
+retries = 0
+
+[profile.ci]
+# Run every test so the report holds every failure.
+fail-fast = false
+slow-timeout = { period = "120s" }
+retries = 0
+failure-output = "immediate-final"
+
+[profile.ci.junit]
+# Written to rust/target/nextest/ci/junit.xml.
+path = "junit.xml"

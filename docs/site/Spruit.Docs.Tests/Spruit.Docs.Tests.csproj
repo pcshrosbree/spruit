@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Checks of the documentation site's sources: the navigation, urls.txt, and every relative
+       link, anchor and code include. Not in dotnet/Spruit.slnx: `just docs-test` runs it. The
+       checks read files only, so one target framework is enough. -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Markdig" />
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+</Project>

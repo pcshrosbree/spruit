@@ -1,0 +1,5 @@
+# rustfmt reads this file for every crate under rust/.
+#
+# Spruit uses rustfmt's defaults and does not customise formatting. The style
+# edition follows each crate's `edition` in Cargo.toml. CI enforces formatting
+# with `just rust-fmt-check` (`cargo fmt --all -- --check`).

@@ -1,0 +1,73 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/spruit-core",
+    "crates/spruit-eventhubs",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+# Keep equal to `channel` in rust-toolchain.toml at the repository root.
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/pcshrosbree/spruit"
+# The crates are skeletons. Remove this when a crate is ready for its first
+# release.
+publish = false
+
+# Shared dependency versions. A crate names a dependency here once and takes it
+# with `name.workspace = true`. Check a dependency's licence against
+# rust/deny.toml before adding it.
+[workspace.dependencies]
+
+# Workspace lints. Each crate opts in with `[lints] workspace = true`.
+# docs/contributing/rust.md explains each setting. Add a lint to these tables;
+# never replace a table, and never weaken a lint crate-wide to quiet one site.
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)'] }
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+# The crates are safe Rust. A module that genuinely needs `unsafe` takes a
+# reasoned `#[allow(unsafe_code, reason = "...")]`, which is a design decision
+# for the maintainers (see docs/contributing/rust.md, "Stop and report").
+unsafe_code = "deny"
+
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "warn"
+
+[workspace.lints.clippy]
+# Every `allow` or `expect` attribute carries `reason = "..."`.
+allow_attributes_without_reason = "warn"
+# Unsafe code, should a module ever be allowed it: one operation per block,
+# each with its own `// SAFETY:` comment.
+undocumented_unsafe_blocks = "warn"
+multiple_unsafe_ops_per_block = "warn"
+# Escape hatches. `expect` is allowed when its message states the invariant;
+# `unwrap` is not (tests are exempt through rust/clippy.toml).
+unwrap_used = "warn"
+# Ownership and copying.
+redundant_clone = "warn"
+implicit_clone = "warn"
+clone_on_ref_ptr = "warn"
+assigning_clones = "warn"
+needless_pass_by_value = "warn"
+large_types_passed_by_value = "warn"
+unnecessary_to_owned = "warn"
+inefficient_to_string = "warn"
+# Needless indirection.
+redundant_allocation = "warn"
+box_collection = "warn"
+vec_box = "warn"
+rc_buffer = "warn"
+
+# These profiles apply only to builds made in this workspace (tests,
+# benchmarks, tools). A downstream crate that depends on Spruit uses its own.
+[profile.release]
+lto = true
+codegen-units = 1
+
+[profile.bench]
+# Keep line tables so a profiler can attribute time in a benchmark.
+debug = "line-tables-only"

@@ -1,0 +1,23 @@
+[package]
+name = "spruit-eventhubs"
+description = "Spruit's Azure Event Hubs connector: one partition read as a single stream, from Capture blobs and then live over AMQP."
+readme = "README.md"
+keywords = ["azure", "event-hubs", "amqp", "avro", "streaming"]
+categories = ["asynchronous", "api-bindings"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+# docs.rs builds the documentation with every feature, and with `--cfg docsrs` so that code can
+# mark feature-gated items for the docs.
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[lints]
+workspace = true

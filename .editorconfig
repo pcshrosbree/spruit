@@ -1,0 +1,156 @@
+root = true
+
+[*]
+indent_style = space
+indent_size = 4
+end_of_line = lf
+charset = utf-8
+trim_trailing_whitespace = true
+insert_final_newline = true
+
+[*.md]
+indent_size = 2
+
+[*.{yaml,yml}]
+indent_size = 2
+
+[*.json]
+indent_size = 2
+
+[*.{csproj,fsproj,props,targets,slnx,xml,config}]
+indent_size = 2
+
+[justfile]
+indent_size = 4
+
+[*.just]
+indent_size = 4
+
+# Rust: rustfmt decides layout (see rustfmt.toml); these match its defaults so editors agree.
+[*.rs]
+indent_size = 4
+max_line_length = 100
+
+# ---------------------------------------------------------------------------------------------
+# F#: Fantomas's defaults, which follow Microsoft's F# style guide, plus two house settings for
+# every F# file. The bracket style is Fantomas 8's own default, written out so the style does
+# not move if that default changes. The blank-line limit is tighter than the default of 100.
+# Indentation, LF endings and the final newline come from [*] above. Do not add other F#
+# settings or other .editorconfig files with F# sections.
+# ---------------------------------------------------------------------------------------------
+[*.{fs,fsi,fsx}]
+fsharp_multiline_bracket_style = aligned
+fsharp_keep_max_number_of_blank_lines = 2
+
+# ---------------------------------------------------------------------------------------------
+# C#: code style and analyzer severities. CSharpier owns layout (.csharpierrc.yaml); these
+# settings cover what it does not decide. dotnet/Directory.Build.props sets the analysis level
+# and turns on EnforceCodeStyleInBuild, so a rule set to warning here fails the build.
+# Every change to a severity carries a comment saying why.
+# ---------------------------------------------------------------------------------------------
+[*.cs]
+
+# === Code style ===
+dotnet_sort_system_directives_first = true
+dotnet_separate_import_directive_groups = false
+csharp_using_directive_placement = outside_namespace:warning
+csharp_style_namespace_declarations = file_scoped:warning
+csharp_prefer_braces = true:warning
+dotnet_style_qualification_for_field = false:warning
+dotnet_style_qualification_for_property = false:warning
+dotnet_style_qualification_for_method = false:warning
+dotnet_style_qualification_for_event = false:warning
+dotnet_style_require_accessibility_modifiers = always:warning
+csharp_preferred_modifier_order = public,private,protected,internal,file,static,extern,new,virtual,abstract,sealed,override,readonly,unsafe,required,volatile,async:warning
+# `var` only when the type is named on the right-hand side. Not enforced: the rule is checked
+# in review, because the analyzer cannot tell a named type from an inferred one in every case.
+csharp_style_var_for_built_in_types = false
+csharp_style_var_when_type_is_apparent = true
+csharp_style_var_elsewhere = false
+
+# === Naming ===
+# Private and internal instance fields: _camelCase. Static: s_camelCase. Thread-static:
+# t_camelCase. Constants: PascalCase. These are the dotnet/runtime conventions. The build reports
+# a naming rule only when IDE1006 itself has a severity.
+dotnet_diagnostic.IDE1006.severity = warning
+dotnet_naming_rule.constants_are_pascal_case.symbols = constants
+dotnet_naming_rule.constants_are_pascal_case.style = pascal_case
+dotnet_naming_rule.constants_are_pascal_case.severity = warning
+dotnet_naming_symbols.constants.applicable_kinds = field, local
+dotnet_naming_symbols.constants.required_modifiers = const
+dotnet_naming_style.pascal_case.capitalization = pascal_case
+
+# Naming rules cannot match an attribute, so the rule below also covers [ThreadStatic] fields.
+# Name such a field t_camelCase and suppress IDE1006 on it with the reason.
+dotnet_naming_rule.static_fields_are_s_camel_case.symbols = static_fields
+dotnet_naming_rule.static_fields_are_s_camel_case.style = s_camel_case
+dotnet_naming_rule.static_fields_are_s_camel_case.severity = warning
+dotnet_naming_symbols.static_fields.applicable_kinds = field
+dotnet_naming_symbols.static_fields.applicable_accessibilities = private, internal, private_protected
+dotnet_naming_symbols.static_fields.required_modifiers = static
+dotnet_naming_style.s_camel_case.capitalization = camel_case
+dotnet_naming_style.s_camel_case.required_prefix = s_
+
+dotnet_naming_rule.instance_fields_are_underscore_camel_case.symbols = instance_fields
+dotnet_naming_rule.instance_fields_are_underscore_camel_case.style = underscore_camel_case
+dotnet_naming_rule.instance_fields_are_underscore_camel_case.severity = warning
+dotnet_naming_symbols.instance_fields.applicable_kinds = field
+dotnet_naming_symbols.instance_fields.applicable_accessibilities = private, internal, private_protected
+dotnet_naming_style.underscore_camel_case.capitalization = camel_case
+dotnet_naming_style.underscore_camel_case.required_prefix = _
+
+# === Analyzer severities (library code) ===
+
+# CA1062: validate arguments of public methods. Off: nullable reference types already say
+# which arguments may be null, and public entry points call ArgumentNullException.ThrowIfNull.
+dotnet_diagnostic.CA1062.severity = none
+# CA2007 and MA0004: ConfigureAwait(false) on every await. Library code may run under a
+# caller's SynchronizationContext.
+dotnet_diagnostic.CA2007.severity = warning
+dotnet_diagnostic.MA0004.severity = warning
+# MA0001 and MA0006: always pass a StringComparison.
+dotnet_diagnostic.MA0001.severity = warning
+dotnet_diagnostic.MA0006.severity = warning
+# CA1851: possible multiple enumeration of an IEnumerable.
+dotnet_diagnostic.CA1851.severity = warning
+# IDE0290: use a primary constructor. A style preference, not enforced.
+dotnet_diagnostic.IDE0290.severity = none
+# IDE0130: namespace does not match the folder. A suggestion: a folder may group files
+# without adding a namespace level.
+dotnet_diagnostic.IDE0130.severity = suggestion
+# MA0003: name the argument. A suggestion: it helps for literals, and is noise elsewhere.
+dotnet_diagnostic.MA0003.severity = suggestion
+# MA0007: trailing comma after the last value. CSharpier decides layout.
+dotnet_diagnostic.MA0007.severity = suggestion
+# MA0026: TODO comments. A suggestion, so a TODO does not fail the build.
+dotnet_diagnostic.MA0026.severity = suggestion
+# MA0048: file name must match the type name. Off: a small type that serves only the main one
+# may share its file.
+dotnet_diagnostic.MA0048.severity = none
+# MA0049: type name matches its namespace. Off.
+dotnet_diagnostic.MA0049.severity = none
+# MA0051: method length. A suggestion: the function-length rule in docs/contributing/dotnet.md
+# counts code lines only, and is checked in review.
+dotnet_diagnostic.MA0051.severity = suggestion
+# MA0056: overridable member called in a constructor. A suggestion: classes are sealed by
+# default, so the call cannot reach a derived type.
+dotnet_diagnostic.MA0056.severity = suggestion
+# CA1031: catch of a general exception type. A suggestion: a catch-all is allowed at a
+# documented containment boundary, which review checks.
+dotnet_diagnostic.CA1031.severity = suggestion
+# CA1032: standard exception constructors. A suggestion: a domain exception may need only one.
+dotnet_diagnostic.CA1032.severity = suggestion
+# CA1056: URI-like properties should not be strings. A suggestion.
+dotnet_diagnostic.CA1056.severity = suggestion
+# CA1308: normalise strings to upper case. A suggestion: lower-case comparison may be intended.
+dotnet_diagnostic.CA1308.severity = suggestion
+# CA1805: do not initialise unnecessarily. A suggestion.
+dotnet_diagnostic.CA1805.severity = suggestion
+
+# === Test projects ===
+[dotnet/tests/**.cs]
+# Test names are Method_Scenario_Expected.
+dotnet_diagnostic.CA1707.severity = none
+# Tests run without a SynchronizationContext and do not write ConfigureAwait.
+dotnet_diagnostic.CA2007.severity = none
+dotnet_diagnostic.MA0004.severity = none

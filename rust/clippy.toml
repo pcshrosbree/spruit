@@ -1,0 +1,7 @@
+# Clippy configuration for the Spruit workspace. The lint levels are in
+# rust/Cargo.toml under [workspace.lints.clippy]; this file only tunes them.
+# Clippy reads the minimum supported Rust version from `rust-version`.
+
+# `clippy::unwrap_used` is on for product code. Tests may unwrap: a panic is
+# how a test reports failure.
+allow-unwrap-in-tests = true

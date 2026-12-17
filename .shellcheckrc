@@ -1,0 +1,11 @@
+# ShellCheck configuration, read by `just lint` and by ad-hoc `shellcheck <file>` runs.
+#
+# `just lint` passes `--severity=warning`, so style and info findings are not enforced.
+# Pass it yourself on an ad-hoc run to match; this file cannot set the severity.
+
+# Resolve `. "$SCRIPT_DIR/lib/foo.sh"` relative to the directory of the file being
+# checked, so sourced helpers are followed.
+source-path=SCRIPTDIR
+
+# Follow sourced files without needing -x on the command line.
+external-sources=true

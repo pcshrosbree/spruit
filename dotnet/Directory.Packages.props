@@ -1,0 +1,44 @@
+<Project>
+  <!-- Central package management: every package version is set here, and project files name
+       packages without a version. Check a new dependency's licence before adding it: the .NET
+       packages are MIT-licensed. -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup Label="Build tooling">
+    <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="11.0.101" />
+  </ItemGroup>
+
+  <ItemGroup Label="Analyzers">
+    <PackageVersion Include="Meziantou.Analyzer" Version="3.0.357" />
+    <PackageVersion Include="IDisposableAnalyzers" Version="4.0.8" />
+    <PackageVersion Include="Microsoft.VisualStudio.Threading.Analyzers" Version="18.13.4" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
+  </ItemGroup>
+
+  <ItemGroup Label="Libraries">
+    <!-- F# projects reference FSharp.Core explicitly: with central package management on, the
+         F# SDK adds no implicit reference, and the project would compile against the
+         compiler's own copy. -->
+    <PackageVersion Include="FSharp.Core" Version="11.0.102" />
+  </ItemGroup>
+
+  <ItemGroup Label="Tests">
+    <!-- xunit.v3.mtp-v2 is xUnit v3 on Microsoft.Testing.Platform 2.x, which coverlet.MTP
+         also targets. -->
+    <PackageVersion Include="xunit.v3.mtp-v2" Version="4.0.4" />
+    <!-- coverlet.MTP is the Microsoft.Testing.Platform coverage extension. coverlet.collector
+         and coverlet.msbuild work only with VSTest. -->
+    <PackageVersion Include="coverlet.MTP" Version="10.1.1" />
+    <!-- TrxReport writes the TRX as tests finish, so a test-host crash keeps the results that
+         completed. CrashDump adds the crash-report option and a sequence log that names the
+         test that was running. These two pins also set the Microsoft.Testing.Platform version
+         the test projects resolve, so they move together. -->
+    <PackageVersion Include="Microsoft.Testing.Extensions.TrxReport" Version="2.5.3" />
+    <PackageVersion Include="Microsoft.Testing.Extensions.CrashDump" Version="2.5.3" />
+    <PackageVersion Include="Shouldly" Version="4.3.0" />
+    <PackageVersion Include="CsCheck" Version="5.0.2" />
+    <PackageVersion Include="Unquote" Version="7.0.1" />
+  </ItemGroup>
+</Project>
