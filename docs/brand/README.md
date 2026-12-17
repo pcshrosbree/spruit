@@ -54,6 +54,7 @@ the SVG wherever it is accepted.
 | --- | --- | --- | --- |
 | `lockup-horizontal` | `Horizontal lockup` | 232 × 76 | Light: Water mark, Text wordmark |
 | `lockup-horizontal-dark` | `spruit-horizontal-dark` | 232 × 76 | Dark: Foam mark, off-white wordmark |
+| `lockup-stacked` | `lockup-stacked-light` | 136 × 119 | Light: Water mark, Text wordmark |
 | `lockup-stacked-dark` | `Stacked lockup` | 136 × 119 | Dark: Foam mark, off-white wordmark |
 | `wordmark` | `Wordmark · spruit` | 200 × 72 | Light |
 | `wordmark-dark` | `spruit-wordmark-dark` | 200 × 72 | Dark |
@@ -139,6 +140,4 @@ are not stored here.
 
 ## Missing
 
-- **A light-theme stacked lockup.** Only the dark one exists, so the stacked lockup cannot be
-  used on light backgrounds. Its name here would be `logo/lockup-stacked`. Nothing uses the
-  stacked lockup yet.
+Nothing known. Every logo has a light and a dark variant, in SVG and PNG.

@@ -35,6 +35,8 @@ MAPPING: dict[str, str] = {
     # Logo, light theme
     "Horizontal lockup.png": "logo/lockup-horizontal.png",
     "Horizontal lockup.svg": "logo/lockup-horizontal.svg",
+    "lockup-stacked-light.png": "logo/lockup-stacked.png",
+    "lockup-stacked-light.svg": "logo/lockup-stacked.svg",
     "Wordmark · spruit.png": "logo/wordmark.png",
     "Wordmark · spruit.svg": "logo/wordmark.svg",
     "Confluence mark.png": "logo/confluence-mark.png",
