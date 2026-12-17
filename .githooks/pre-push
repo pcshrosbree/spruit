@@ -4,9 +4,15 @@
 # and macOS.
 #
 #   Rust, spec/ or testdata/ changed    just rust-test
-#   .NET, spec/ or testdata/ changed    just dotnet-test
+#   .NET, spec/ or testdata/ changed    just dotnet-test docs-test
 #
-# Enable with `just hooks-install`. `git push --no-verify` skips the hook; CI still runs.
+# Scope: the pushed commits only choose which suites run. The suites run on the current
+# working tree, not on the pushed commits, so pushing a branch other than the one checked
+# out, or pushing with uncommitted changes, tests the working tree instead. CI tests the
+# commits themselves when they reach a pull request or main.
+#
+# Enable with `just hooks-install`. `git push --no-verify` skips the hook; CI still runs on
+# the pull request.
 
 set -eu
 
@@ -29,10 +35,17 @@ while read -r _local_ref local_sha _remote_ref _remote_sha; do
     [ -z "$local_sha" ] && continue
     [ "$local_sha" = "$ZERO" ] && continue    # a branch deletion pushes no commits
 
-    # Files changed by the commits that no remote has yet. Bounding by `--not --remotes`
-    # rather than by the remote branch tip keeps commits merged in from main out of
-    # the set, so a merge of main does not run every suite.
-    FILES=$(git log --format= --name-only "$local_sha" --not --remotes)
+    # Files changed by the commits that no remote has yet, one per line (see git_paths in
+    # lib/areas.sh). Bounding by `--not --remotes` rather than by the remote branch tip keeps
+    # commits merged in from main out of the set. Each commit counts for its own changes:
+    # - an ordinary commit lists renames as a deletion plus an addition, so both areas count;
+    # - a merge lists only the files whose merged content differs from every parent
+    #   (--diff-merges=dense-combined), such as a conflict resolution or an edit made in the
+    #   merge itself, and not the changes it brings in from the merged branch. Those count
+    #   through their own commits when this push carries them too, and a merge of main that
+    #   already reached a remote runs no suite.
+    FILES=$(git_paths log -z --format= --name-only --no-renames \
+        --diff-merges=dense-combined "$local_sha" --not --remotes)
     CHANGED="$CHANGED
 $FILES"
 done
@@ -56,8 +69,8 @@ if [ "$run_rust" = true ]; then
     just rust-test || failed=1
 fi
 if [ "$run_dotnet" = true ]; then
-    echo "pre-push: just dotnet-test"
-    just dotnet-test || failed=1
+    echo "pre-push: just dotnet-test docs-test"
+    just dotnet-test docs-test || failed=1
 fi
 
 if [ "$failed" -ne 0 ]; then

@@ -1,18 +1,22 @@
 # Testing strategy
 
-> **Status:** design; not implemented yet. How to write and run tests (layout, commands,
-> golden-data rules, coverage) is in the contributor guide,
-> [Testing](../contributing/testing.md). This page says what the design needs tested, and why.
+> **Status:** design; not implemented yet. This page explains what the design needs tested,
+> and why. How to write and run tests (layout, commands, golden-data rules, coverage) is in the
+> contributor guide, [Testing](../contributing/testing.md).
 
-Spruit has two implementations of one specification, in .NET and in Rust, and they are only
-worth having if they agree. The reader switches between Capture blobs and the live hub over
-AMQP. The point where it switches is the *seam*, and the reader is only worth having if the
-consumer cannot see the seam. The strategy follows from these two needs.
+Spruit has two implementations of one specification, in .NET and in Rust. They must produce the same
+output for the same input, or the second implementation is not worth having. The reader switches
+between Capture blobs and the live hub over AMQP, and the point where it switches is the *seam*.
+Wherever continuity can be proven, the events must flow across the seam as if from one source:
+none lost, none repeated, every field the same. The consumer may still observe the switch through
+its mode-change item ([invariant 9](invariants.md)), and any gap the reader reports
+([invariant 7](invariants.md)). The strategy follows from these two needs.
 
 ## Golden data
 
-Small real Capture blobs and recorded AMQP messages covering the same range of events, with
-their expected outputs, checked in under [`testdata/`](../../testdata/README.md).
+The golden data will be a set of small real Capture blobs and recorded AMQP messages covering
+the same range of events. They will be checked in with their expected outputs under
+[`testdata/`](../../testdata/README.md) once the spikes have produced them.
 
 ## Differential fidelity
 
@@ -22,38 +26,47 @@ match. This is the acceptance test for the reader ([invariant 8](invariants.md),
 
 ## Cross-implementation
 
-.NET and Rust give identical item streams from the golden inputs.
+Run the .NET and Rust implementations on the same golden inputs. They must give identical item
+streams: the same items in the same order.
 
 ## Deterministic merge
 
-Property tests that vary when events arrive, and whether each partition is read from Capture
-blobs or over AMQP, and assert that the merged output stays identical
-([invariant 11](invariants.md)).
+Property tests merge the same events many times. Each run varies when events arrive, and
+whether each partition is read from Capture blobs or over AMQP. Under the Wait stall policy,
+the merged events, and their order, must be identical in every run
+([invariant 11](invariants.md)). Mode-change items depend on when each source switches, so
+they are checked separately, and runs that carry on through a stall are tested for their gap
+items, not for order ([Stall policy](groups-and-merge.md#stall-policy)).
 
 ## Fault injection
 
-- Sequence holes.
+- Sequence holes: skipped sequence numbers ([invariant 3](invariants.md)).
 - Missing blobs and late blobs.
-- Retention expiry at the seam.
+- Retention expiry at the seam: the hub no longer holds the events needed to check continuity
+  at the switch.
 - Throttling and disconnects.
 - Storage errors.
 - Archive-tier blobs.
 - Schema mismatch.
 - Source flapping: repeated switches between Capture blobs and AMQP.
+- A stalled live link: the AMQP source delivers nothing while Capture keeps writing, and while
+  Capture stops too.
 
 ## Fakes
 
-An in-memory blob store and an in-memory AMQP source behind the transport interfaces, so most
-tests run without Azure. Azurite covers blob storage locally.
+Most tests will run without Azure, using an in-memory blob store and an in-memory AMQP source
+behind the transport interfaces. Azurite, the local Azure Storage emulator, covers blob storage
+locally.
 
 ## Models
 
 The seam protocol and the ownership and fencing protocol are small enough to model, for example
-in TLA+ (a formal specification language), before coding. See
+in TLA+, before coding. See
 [The per-partition reader](reader.md#states) and
 [Coordination and checkpoints](coordination.md#coordinator).
 
 ## Benchmarks
 
-A harness that reports MB/s and events/s per source and for the merge. See
+A benchmark harness, still to be written, will report MB/s and events/s for Capture blob reads, for AMQP reads and for
+the merge. See
 [Performance](performance.md).

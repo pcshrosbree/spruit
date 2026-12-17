@@ -1,15 +1,17 @@
 # Partition groups and merge
 
-> **TL;DR:** A partition group is a configured set of partitions merged into one stream, ordered by enqueued time, source and sequence number. Watermarks decide only when an event is released, so a replay from blobs gives the same order as reading live. Each group also chooses what to do when one source stalls.
+> **TL;DR:** A partition group is a configured set of partitions merged into one stream, ordered by enqueued time, source and sequence number. Watermarks decide only when an event is released, never its order. Each group is configured either to wait for a stalled source or to carry on and report a gap. A replay from blobs gives the same order as reading live, unless the group carried on through a stall.
 
 > **Status:** design; not implemented yet. The exact merge rules go into
-> [`spec/`](../../spec/README.md) once the spikes have been run.
+> [`spec/`](../../spec/README.md) once the spikes have been run. Spikes are early experiments
+> against the real service.
 
 ## Partition groups
 
-A group is a named set of partition sources, configured explicitly. It yields one merged,
-watermarked stream. It is the unit of assignment; the coordinator never assigns bare
-partitions ([decision 0016](../decisions/0016-groups-are-the-unit-of-assignment.md)).
+A group is a named set of partition sources ([invariant 1](invariants.md)), configured explicitly.
+It yields one merged stream that carries [watermarks](#merge). It is the unit of assignment; the
+coordinator never assigns bare partitions
+([decision 0016](../decisions/0016-groups-are-the-unit-of-assignment.md)).
 
 | Shape | Use |
 | --- | --- |
@@ -21,21 +23,39 @@ Grouping is configuration, not automatic balancing. If a query joins on a key, a
 that key must land in the same group. Across several hubs, that depends on how producers choose
 a hub for each event.
 
-A group may span hubs, namespaces and subscriptions. It may also, once a second connector
-exists, hold partitions from different brokers; see
+A group may span hubs, namespaces and subscriptions. Once a second connector exists, a group
+may also hold partitions from different brokers; see
 [Other brokers](other-brokers.md#mixed-broker-groups).
 
 ## Merge
 
-- K-way merge keyed on enqueued time, then source id, then sequence number
+- A k-way merge orders events by a three-part key: enqueued time, then source id, then
+  sequence number
   ([invariant 11](invariants.md)).
 - A *watermark* at time W is a promise that the partition will deliver no further event
   enqueued before W ([invariant 10](invariants.md)).
-- An event is released only when every other source in the group has a buffered event with a
-  greater key or a watermark at or past it.
-- Idle partitions would stall the merge. In live mode, the watermark is derived from the hub's
-  last-enqueued information. In archive mode, it is derived from the next blob, including empty
-  ones.
+- An event is released only when no other source in the group can still deliver an event with
+  a smaller key. Each source delivers its events in key order (see the running maximum below),
+  so this holds for a source when its next unreleased event has a greater key, or, when it holds
+  none, when its watermark rules out a smaller key: a watermark later than the event's enqueued
+  time, or equal to it when that source's id sorts after the event's source id. A watermark
+  equal to the enqueued time still allows an event at that same time, which would sort first if
+  its source id were smaller.
+- Idle partitions would stall the merge, so a watermark must be able to advance without a new
+  event. It may advance only to a time that is a lower bound of every event the partition can
+  still deliver. Evidence of progress is not enough: the hub's last enqueued event can be ahead
+  of events the reader has not read yet. Which signals give such a bound is an open question
+  for the specification:
+  - In live mode, a reader that has delivered the hub's last enqueued event has a bound only up
+    to that event's effective merge time: its enqueued time, or, where enqueued times can go
+    backwards, the running maximum below. Watermarks then bound effective times, not raw ones. Advancing past it, so that an idle partition does
+    not hold the group back, needs a bound from the hub's clock that is not yet established.
+  - In archive mode, a blob's name, or an empty blob, bounds the events still to come only if
+    spike A in the [roadmap](../../ROADMAP.md) confirms how Capture names and fills blobs, and
+    only once every earlier blob has been read.
+
+  Until a bound is established, an idle partition's watermark stops advancing, and the group's
+  [stall policy](#stall-policy) decides what the merged stream does.
 - Read-ahead follows the merge frontier in time, under a global memory budget. The merge
   consumes from whichever partition is furthest behind, so buffering by bytes per partition
   wastes memory on partitions that are hours ahead ([invariant 13](invariants.md)).
@@ -43,20 +63,21 @@ exists, hold partitions from different brokers; see
   punctuations (Trill's progress markers), and let the engine merge. See
   [.NET and F#](dotnet.md#rx-and-trill).
 
-Because watermarks decide only when an event is released and never its order, replaying a
-group from blobs yields the same order as reading it live. Across hubs the order is still
-deterministic, the same on every replay, but it may not match the real order of events,
-because enqueued times come from different brokers' clocks ([invariant 12](invariants.md)).
+Watermarks decide only when an event is released, never its order. So, unless the group carried
+on through a stall (see [Stall policy](#stall-policy)), the order is deterministic: the same on
+every replay, and replaying a group from blobs yields the same order as reading it live, across
+hubs too. Across hubs, though, enqueued times come from different brokers' clocks, so the order
+may not match the real order of events ([invariant 12](invariants.md)).
 
-Whether enqueued time is non-decreasing within one Event Hubs partition is still to be
-confirmed. If it is not, the merge key needs a per-partition running maximum, the same remedy
-the design already requires of brokers whose timestamps can go backwards (see
-[Other brokers](other-brokers.md#mixed-broker-groups)).
+Whether enqueued time can go backwards within one Event Hubs partition is still to be
+confirmed. If it can, the merge key needs a per-partition running maximum: the greatest enqueued
+time seen so far in that partition. The design already requires a running maximum when a
+broker's timestamps can go backwards (see [Other brokers](other-brokers.md#mixed-broker-groups)).
 
 ## Stall policy
 
 Each group needs an explicit stall policy. If one backend is unavailable, its watermark stops
-and the merged stream waits. The choices are:
+advancing, and the merged stream waits unless the policy is to carry on. The choices are:
 
 - **Wait.** Preserves order.
 - **Carry on and emit a gap item**, the stream item that reports a break to the consumer

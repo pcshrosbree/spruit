@@ -23,6 +23,8 @@ updates:
     directories:
       - /dotnet
       - /
+      # The docs tests' packages and the DocFX tool manifest.
+      - /docs/site
     schedule:
       interval: weekly
     cooldown:
@@ -52,5 +54,6 @@ updates:
       prefix: chore
       include: scope
     groups:
-      github-actions:
+      github-actions-minor-and-patch:
         patterns: ["*"]
+        update-types: [minor, patch]

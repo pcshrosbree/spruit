@@ -1,28 +1,39 @@
 # Documentation site
 
-The source of Spruit's documentation site, published on GitHub Pages at
+> **TL;DR:** This folder holds the DocFX source of Spruit's documentation site. The recipe
+> `just docs-check` runs the docs tests, builds the site and checks it in a browser. A new page
+> also needs an entry in its section's `toc.yml` and a line in `urls.txt`.
+
+This folder holds the source of Spruit's documentation site, published on GitHub Pages at
 <https://pcshrosbree.github.io/spruit/>. The site is built with [DocFX](https://dotnet.github.io/docfx/)
 and publishes the design, the specification, the decision records and the API reference of both
-implementations. Each text has one copy in this repository: the site reads `docs/design/`,
-`spec/` and `docs/decisions/` where they are. Only the pages that exist solely on the site, and
-the navigation, live here. The writing conventions, and the rules for guide pages and their
-examples, are in the [documentation guide](../contributing/documentation.md).
+implementations. The design, the specification and the decision records each have one copy in
+this repository, and the site reads them where they are: from `docs/design/`, `spec/` and
+`docs/decisions/`. This folder holds only the pages
+written for the site, the navigation, the template, and the files that build and test the site.
+The writing conventions, and the rules for guide pages and their examples, are in the
+[documentation guide](../contributing/documentation.md).
 
 The site's workflow is [`.github/workflows/pages.yml`](../../.github/workflows/pages.yml). It
-builds and checks the site on every pull request that touches the documentation or the code the
-API reference is built from, and deploys it on a push to `main`.
+builds and checks the site on every pull request that touches the documentation, the code the
+API reference is built from, or the shared build files, and deploys it on a push to `main`.
+Before the first deployment, set the repository's GitHub Pages source to **GitHub Actions**
+(*Settings → Pages → Build and deployment → Source*); until then the deploy job fails.
 
 ## Layout
+
+Paths in the first table are relative to this folder, `docs/site/`. In the second table, `src/`
+is `docs/site/src/`, the other source paths start at the repository root, and the published paths
+are relative to the site's root.
 
 | Path | What it is |
 | --- | --- |
 | `src/` | The pages that exist only on the site, and the navigation. `src/toc.yml` is the top bar; each section's `toc.yml` (`src/concepts/toc.yml` and so on) is its sidebar. |
-| `template/` | Extends DocFX's modern template with Spruit's palette and type, IBM Plex (self-hosted in `template/public/fonts/` with its licence, the SIL Open Font License), the light and dark lockups (`template/public/main.js` adds the dark one, and the stylesheet shows the one that matches the theme), an icon link to the repository, and the link rewriting described below. |
+| `template/` | Extends DocFX's modern template with Spruit's palette, the IBM Plex typefaces, the light and dark lockups (the logo mark set with the Spruit wordmark), an icon link to the repository, and the link rewriting described below. The fonts are self-hosted in `template/public/fonts/`, with their licence, the SIL Open Font License. `template/public/main.js` adds the dark lockup, and the stylesheet shows the lockup that matches the theme. |
 | `docfx.json` | The DocFX build: which folders become which section, the .NET API metadata, and the resources. |
-| `dotnet-tools.json` | The DocFX version the build uses, restored with `dotnet tool restore`. It is kept apart from the repository's `.config/dotnet-tools.json`, so that the .NET checks do not download DocFX, and a DocFX update does not touch their cache. |
-| `Spruit.Docs.Tests/` | The docs tests (xUnit v3 on Microsoft.Testing.Platform): the navigation, `urls.txt`, and every relative link, anchor and code include. `Directory.Build.props` and `Directory.Packages.props` here give it the settings and package versions of `dotnet/`. It is not in `dotnet/Spruit.slnx`. |
-| `urls.txt` | The page URLs the site must keep serving: add to it, never remove from it. `UrlInventoryTests` requires it to hold the site's first URLs, which the test lists itself, and the URL of every page now in the build. It cannot tell when a later page's line and the page are deleted together. |
-| `build.sh` | Builds the site into `_site/`. See below. |
+| `dotnet-tools.json` | The DocFX version the build uses, restored with `dotnet tool restore`. It is separate from the repository's `.config/dotnet-tools.json`, so that the .NET checks do not download DocFX, and a DocFX update does not touch their cache. |
+| `Spruit.Docs.Tests/` | The docs tests (xUnit v3 on Microsoft.Testing.Platform): the navigation, `urls.txt`, and every relative link, anchor and code include. The `Directory.Build.props` and `Directory.Packages.props` in `docs/site/` give the test project the build settings and package versions of `dotnet/`. It is not part of `dotnet/Spruit.slnx`. |
+| `urls.txt` | The page URLs the site must keep serving: add to it, never remove from it. `UrlInventoryTests` keeps its own list of the site's first URLs. It requires `urls.txt` to hold every URL on that list and the URL of every page now in the build. It cannot notice when a later page and its line are deleted together. |
 | `check-site.mjs` | Serves `_site/` under `/spruit/`, as GitHub Pages does, and checks it in headless Chrome. See below. |
 
 | Section | Built from | Published at |
@@ -31,48 +42,24 @@ API reference is built from, and deploys it on a push to `main`.
 | Concepts | `docs/design/` | `concepts/` |
 | Specification | `spec/` | `specification/` |
 | Decisions | `docs/decisions/`, except the template | `decisions/` |
-| API reference | `src/api/`; the .NET reference from `dotnet/src`; rustdoc's output for `rust/crates` | `api/`, `api/dotnet/`, `api/rust/` |
-
-## The build
-
-`build.sh` runs these steps:
-
-1. **Rust API reference.** `cargo doc --workspace --all-features --no-deps` writes to
-   `obj/cargo/doc/`, with rustdoc warnings as errors. DocFX publishes that folder as
-   `api/rust/`, so it checks the site's links into it.
-2. **DocFX.** The metadata step generates the .NET API reference from the projects in
-   `dotnet/src`, for `net10.0`, into `obj/api/dotnet/`. The build step then builds the site with
-   `--warningsAsErrors`.
-3. **Clean-up.** The template's source maps, which no page loads, are removed.
-4. **404 page.** GitHub Pages answers every missing address under the site, such as
-   `/spruit/concepts/missing.html`, with `404.html`, so that page's links must not depend on
-   the address. The build gives it the base `/spruit/` and makes its two contents paths
-   absolute, and fails if the template's 404 page changes so that it cannot.
-
-**Links to repository files.** A design page may link to a file that is not on the site, such
-as a contributor guide. DocFX leaves such a link as written and warns about it, so `docfx.json`
-lowers that warning (`InvalidFileLink`) to information, and the template
-(`template/conceptual.extension.js`) points the link at the file on GitHub. In return,
-`LinkTests` checks that every relative link names a published page, a rustdoc page of a crate
-that exists, or a file or folder in the repository; and every anchor and code include.
-
-## The checks
-
-`check-site.mjs` checks the built site:
-
-- every URL in `urls.txt` is served. A DocFX page must hold one article with text and must not
-  redirect; a URL under `api/rust/` must be a rustdoc page;
-- the top bar lists the five sections in order, as `toc.json` does, and each link shows;
-- the palette, the logo and the home page's nine documentation glyphs follow the reader's light
-  or dark preference, and IBM Plex Sans, the logo and the glyphs load;
-- once the search index is ready, a search for "invariants" lists the invariants page;
-- at a nested missing address, the 404 page is answered with status 404, and its styles,
-  scripts, fonts, logo and top bar all load.
+| API reference: landing page | `src/api/` | `api/` |
+| API reference: .NET | `dotnet/src` | `api/dotnet/` |
+| API reference: Rust | rustdoc's output for `rust/crates` | `api/rust/` |
 
 ## Build and check
 
-Prerequisites: the .NET SDK named in `global.json` and the .NET 10 runtime, the Rust toolchain,
-`just`, Node 22 or later, and Chrome or Chromium. `build.sh` restores DocFX itself.
+Every recipe needs `just`, and on Windows PowerShell 7 (`pwsh`). Beyond that:
+
+| Recipe | Needs |
+| --- | --- |
+| `just docs-test` | the .NET SDK named in `global.json` and the .NET 10 runtime |
+| `just docs-serve` | the .NET SDK |
+| `just docs-build` | the .NET SDK and the Rust toolchain |
+| `just docs-check` | all of those, Node 22 or later, and Chrome or Chromium |
+
+The build restores DocFX itself. The build is the `docs-build` task of
+[`tools/tasks.cs`](../../tools/tasks.cs), a C# program that the .NET SDK runs, so it needs no Bash
+on Windows, no GNU sed, and no git: it also builds from a source archive.
 
 ```sh
 just docs-test      # the docs tests
@@ -81,8 +68,12 @@ just docs-check     # both, then check-site.mjs in Chrome (just docs-check chrom
 just docs-serve     # serve the built site at http://localhost:8080/
 ```
 
-`check-site.mjs` takes the site folder, then optionally the browser to run, a Chrome profile
-folder and a folder for screenshots:
+Without a browser argument, `docs-check` runs Chrome from its standard place on Windows and
+macOS, and `google-chrome` from the path elsewhere. To run another browser, pass its name or
+full path, such as `just docs-check chromium`.
+
+`check-site.mjs` takes the site folder first. Its optional arguments, in order, are the browser to
+run, a Chrome profile folder and a folder for screenshots:
 
 ```sh
 node docs/site/check-site.mjs docs/site/_site google-chrome
@@ -90,9 +81,52 @@ node docs/site/check-site.mjs docs/site/_site google-chrome
 
 ## Adding a page
 
-1. Add the page under `src/`, or, for a design page, a decision or part of the specification,
-   in its own folder.
-2. List it once in its section's `toc.yml`.
-3. Add its URL to `urls.txt`.
+1. Add the page in its folder, from the repository root: `docs/site/src/` for a page written only
+   for the site, `docs/design/` for a design page, `docs/decisions/` for a decision record,
+   `spec/` for part of the specification.
+2. List it once in its section's `toc.yml`, `docs/site/src/<section>/toc.yml` (for a design
+   page, `docs/site/src/concepts/toc.yml`).
+3. Add its URL to `docs/site/urls.txt`.
 
 `just docs-test` fails until all three are done.
+
+## The build
+
+`just docs-build` runs these steps:
+
+1. **Rust API reference.** `cargo doc --workspace --all-features --no-deps` writes to
+   `obj/cargo/doc/`, with rustdoc warnings as errors. DocFX publishes that folder as
+   `api/rust/`. The docs tests check that each link into it names a crate in `rust/crates`;
+   they do not check the page within the crate.
+2. **DocFX.** The metadata step generates the .NET API reference from the projects in
+   `dotnet/src`, for `net10.0`, into `obj/api/dotnet/`. The build step then builds the site with
+   `--warningsAsErrors`.
+3. **Clean-up.** The template's source maps, which no page loads, are removed.
+4. **404 page.** GitHub Pages answers every missing address under the site, such as
+   `/spruit/concepts/missing.html`, with `404.html`, so that page's links must work from any
+   address. The build sets the page's base URL to `/spruit/` and makes its two paths to the
+   tables of contents (`docfx:navrel` and `docfx:tocrel`) absolute. If a change to the
+   template's 404 page prevents any of these edits, the build fails.
+
+**Links to repository files.** A design page may link to a file that is not on the site, such
+as a contributor guide. DocFX leaves such a link as written and gives an `InvalidFileLink`
+warning. `docfx.json` lowers that warning to information, and the template
+(`template/conceptual.extension.js`) points the link at the file on GitHub. To make up for the
+lowered warning, `LinkTests` checks that every relative link names a published page, a rustdoc
+page of a crate that exists (the crate only, not the page within it), or a file or folder in
+the repository. It also checks every anchor into a Markdown page,
+and that every code include names a file that exists and, when it names a region, a file that
+has that region complete: its opening and closing markers, in order.
+
+## The browser checks
+
+`check-site.mjs` checks the built site:
+
+- every URL in `urls.txt` is served. A DocFX page must hold one article with text and must not
+  redirect; a URL under `api/rust/` must be a rustdoc page;
+- the top bar lists the five sections in the order of `toc.json`, and each link is visible;
+- the palette, the logo and the home page's nine documentation glyphs follow the reader's light
+  or dark preference. IBM Plex Sans, the logo and the glyphs load;
+- once the search index is ready, a search for "invariants" lists the invariants page;
+- at a nested missing address, the 404 page is served with status 404, and its styles,
+  scripts, fonts, logo and top bar all load.

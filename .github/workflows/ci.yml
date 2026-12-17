@@ -5,7 +5,8 @@
 #   changes       which areas the change touches (same path rules as the git hooks)
 #   lint          spelling, Markdown, shell scripts, workflows, local links  (always)
 #   rust          fmt, clippy, tests, docs on Linux; clippy and tests on Windows and macOS
-#   dotnet        format, build, tests (net10.0 and net11.0) on Linux, Windows and macOS
+#   dotnet        format, build, tests (net10.0 and net11.0) on Linux; build, tasks build and
+#                 tests through the coverage task on Windows and macOS
 #   supply-chain  cargo deny: advisories, licences, bans, sources
 #   coverage      Rust and .NET coverage reports, uploaded as an artifact (not a gate)
 #   ci-ok         the one required status check: fails if any gating job failed
@@ -65,9 +66,16 @@ jobs:
             exit 0
           fi
           # A pull_request checkout is the merge commit; its first parent is the base tip.
-          changed=$(git diff --name-only HEAD^1 HEAD)
-          printf 'Changed files:\n%s\n' "$changed"
+          # One path per line, from git's -z output (see git_paths in .githooks/lib/areas.sh).
           . .githooks/lib/areas.sh
+          changed=$(git_paths diff -z --no-renames --name-only HEAD^1 HEAD)
+          # File names come from the pull request. The runner reads no workflow commands between
+          # stop-commands and the random token, so no name can act as one.
+          token=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+          echo "::stop-commands::$token"
+          echo "Changed files:"
+          printf '%s\n' "$changed"
+          echo "::$token::"
           rust=false
           dotnet=false
           if printf '%s\n' "$changed" | touches "$RUST_CODE|$SHARED"; then rust=true; fi
@@ -87,7 +95,7 @@ jobs:
         with:
           tool: just@1.59.0,typos@1.53.0,shellcheck@0.12.0,lychee@0.24.2
       - name: Install markdownlint-cli
-        run: npm install --global markdownlint-cli@0.50.1
+        run: npm install --global --ignore-scripts markdownlint-cli@0.50.1
       - name: Install actionlint
         env:
           ACTIONLINT_VERSION: 1.7.12
@@ -137,11 +145,23 @@ jobs:
         with:
           tool: just@1.59.0,cargo-nextest@0.9.154
       - name: Check
+        if: runner.os != 'Windows'
         env:
           RECIPES: ${{ matrix.recipes }}
         run: |
           read -ra recipes <<< "$RECIPES"
           just "${recipes[@]}"
+      # On Windows the recipes start from PowerShell, as on a contributor's machine. A bash step
+      # would put Git for Windows' Unix tools on PATH and hide a recipe that needs them.
+      - name: Check (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          RECIPES: ${{ matrix.recipes }}
+        run: |
+          $recipes = $env:RECIPES -split ' '
+          just @recipes
+          exit $LASTEXITCODE
 
   dotnet:
     name: .NET (${{ matrix.os }})
@@ -151,12 +171,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # docs-test runs the documentation site's tests, which count as .NET code (areas.sh)
+          # but are not in dotnet/Spruit.slnx, so dotnet-check alone would not run them.
           - os: ubuntu-latest
-            recipes: dotnet-check
+            recipes: dotnet-check docs-test
+          # dotnet-coverage runs the same tests through tools/tasks.cs, so the task program runs
+          # on Windows and macOS too, not only compiles.
           - os: windows-latest
-            recipes: dotnet-build dotnet-test
+            recipes: dotnet-build dotnet-tasks-build dotnet-coverage
           - os: macos-latest
-            recipes: dotnet-build dotnet-test
+            recipes: dotnet-build dotnet-tasks-build dotnet-coverage
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -173,17 +197,31 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', '.config/dotnet-tools.json', 'dotnet/**/*.props', 'dotnet/**/*.csproj', 'dotnet/**/*.fsproj') }}
-          restore-keys: nuget-${{ runner.os }}-
+          # NuGet.Config is part of the key and of the fallback prefix, so a change of package
+          # source never reuses packages restored from the old source.
+          key: nuget-${{ runner.os }}-${{ hashFiles('NuGet.Config') }}-${{ hashFiles('global.json', '.config/dotnet-tools.json', 'dotnet/**/*.props', 'dotnet/**/*.csproj', 'dotnet/**/*.fsproj', 'docs/site/*.props', 'docs/site/**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-${{ hashFiles('NuGet.Config') }}-
       - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: just@1.59.0
       - name: Check
+        if: runner.os != 'Windows'
         env:
           RECIPES: ${{ matrix.recipes }}
         run: |
           read -ra recipes <<< "$RECIPES"
           just "${recipes[@]}"
+      # On Windows the recipes start from PowerShell, as on a contributor's machine. A bash step
+      # would put Git for Windows' Unix tools on PATH and hide a recipe that needs them.
+      - name: Check (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          RECIPES: ${{ matrix.recipes }}
+        run: |
+          $recipes = $env:RECIPES -split ' '
+          just @recipes
+          exit $LASTEXITCODE
       - name: Save the NuGet cache
         if: github.ref == 'refs/heads/main' && steps.nuget-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -238,7 +276,11 @@ jobs:
           dotnet-version: 10.0.x
       - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
-          tool: just@1.59.0,cargo-nextest@0.9.154,cargo-llvm-cov@0.9.4
+          tool: just@1.59.0
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        if: needs.changes.outputs.rust == 'true'
+        with:
+          tool: cargo-nextest@0.9.154,cargo-llvm-cov@0.9.4
       - name: Rust coverage
         if: needs.changes.outputs.rust == 'true'
         run: just rust-coverage
@@ -267,6 +309,8 @@ jobs:
     if: always()
     needs: [changes, lint, rust, dotnet, supply-chain]
     runs-on: ubuntu-latest
+    # It reads only the other jobs' results.
+    permissions: {}
     timeout-minutes: 5
     steps:
       - name: Fail if a gating job failed or was cancelled

@@ -3,9 +3,13 @@
 #
 #   docs-test    the navigation, urls.txt, and every relative link, anchor and code include
 #   docs-build   rustdoc for the crates, then DocFX (with the .NET API reference); warnings fail
-#   check-site   every URL in urls.txt, the top bar, search and the 404 page, in headless Chrome
+#   docs-check   both, then every URL in urls.txt, the top bar, search and the 404 page, in
+#                headless Chrome (this workflow runs check-site.mjs directly for that last step)
 #
-# Pull requests build and check the site; only a push to main deploys it.
+# Pull requests build and check the site. A push to main deploys it, and so does a manual run
+# on main. The deploy job needs
+# the repository's Pages source set to "GitHub Actions" before the first deployment
+# (docs/site/README.md).
 
 name: Docs
 
@@ -17,8 +21,20 @@ on:
       - 'dotnet/src/**'
       - 'dotnet/samples/**'
       - 'rust/crates/**'
-      - 'just/docs.just'
+      - 'just/**'
+      - 'tools/tasks.cs'
       - '.github/workflows/pages.yml'
+      # Shared build inputs of the docs tests, rustdoc and the .NET API reference.
+      - 'global.json'
+      - 'NuGet.Config'
+      - '.editorconfig'
+      - 'dotnet/Directory.Build.props'
+      - 'dotnet/Directory.Packages.props'
+      - 'rust/Cargo.toml'
+      - 'rust/Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.cargo/config.toml'
+      - 'justfile'
   push:
     branches: [main]
     paths:
@@ -27,16 +43,29 @@ on:
       - 'dotnet/src/**'
       - 'dotnet/samples/**'
       - 'rust/crates/**'
-      - 'just/docs.just'
+      - 'just/**'
+      - 'tools/tasks.cs'
       - '.github/workflows/pages.yml'
+      # Shared build inputs of the docs tests, rustdoc and the .NET API reference.
+      - 'global.json'
+      - 'NuGet.Config'
+      - '.editorconfig'
+      - 'dotnet/Directory.Build.props'
+      - 'dotnet/Directory.Packages.props'
+      - 'rust/Cargo.toml'
+      - 'rust/Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.cargo/config.toml'
+      - 'justfile'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  # A newer push to a pull request supersedes its older run. Runs on main are never cancelled, so
-  # a deployment is never cut off part-way.
+  # A newer push to a pull request cancels its older run. On main a running deployment is never
+  # cancelled, so it is never cut off part-way; a run still waiting to start can be replaced by a
+  # newer one, which deploys the newer commit.
   group: pages-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 

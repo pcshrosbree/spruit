@@ -1,7 +1,9 @@
 # Decision records
 
 Design decisions for Spruit, one per file. [Decision 0001](0001-record-decisions.md) explains
-how they work. To add one, copy [the template](0000-template.md) to the next free number.
+how decision records work. To add a record, copy [the template](0000-template.md) to a new
+file. Name it with the next free four-digit number, a hyphen and a short title. For example, if
+the last record is 0018, name the new one `0019-short-title.md`.
 
 | No. | Decision | Status |
 | --- | --- | --- |
@@ -22,3 +24,4 @@ how they work. To add one, copy [the template](0000-template.md) to the next fre
 | [0015](0015-fsharp-package-priorities.md) | F# package priorities | Accepted |
 | [0016](0016-groups-are-the-unit-of-assignment.md) | Groups are the unit of assignment; the fencing token is also the AMQP epoch | Accepted |
 | [0017](0017-checkpoints-per-partition-committed-per-group.md) | Checkpoints are stored per partition and committed per group | Accepted |
+| [0018](0018-dotnet-amqp-transport-microsoft-azure-amqp.md) | .NET AMQP transport: Microsoft.Azure.Amqp behind a narrow interface; supersedes 0010 once accepted | Proposed |

@@ -49,6 +49,7 @@ public sealed class UrlInventoryTests
         "decisions/0015-fsharp-package-priorities.html",
         "decisions/0016-groups-are-the-unit-of-assignment.html",
         "decisions/0017-checkpoints-per-partition-committed-per-group.html",
+        "decisions/0018-dotnet-amqp-transport-microsoft-azure-amqp.html",
         "decisions/README.html",
         "guide/index.html",
         "index.html",

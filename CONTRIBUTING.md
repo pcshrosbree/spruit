@@ -1,9 +1,10 @@
 # Contributing to Spruit
 
-> **TL;DR:** Open an issue before a large change. Install the .NET SDK, the Rust toolchain
-> and `just`, run `just hooks-install`, and run `just check` before you push. Commits follow
-> Conventional Commits. Contributions to `dotnet/` are accepted under MIT; contributions
-> anywhere else under MIT OR Apache-2.0.
+> **TL;DR:** Open an issue before a feature or a large change. Install the required tools listed
+> under [Setting up](#setting-up), run `just hooks-install`, and run the checks for what you changed before you push:
+> `just check`, or `just rust-check` or `just dotnet-check` with one language's tools.
+> Commits follow Conventional Commits. Unless you state otherwise, contributions to `dotnet/`
+> are licensed under MIT, and contributions anywhere else under MIT OR Apache-2.0.
 
 Thank you for your interest in Spruit. This page covers what you need to get started; the
 guides in [`docs/contributing/`](docs/contributing/) hold the detail.
@@ -18,33 +19,52 @@ Do not report security vulnerabilities in public issues or pull requests. Follow
 
 ## Before you start
 
-- **Bugs, questions and documentation problems:** open an issue with the matching template.
-  Search the existing issues first.
+- **Reporting a bug or a documentation problem, or asking a question:** search the existing
+  issues first. If none covers it, open an issue with the matching template.
 - **Features and larger changes:** open an issue to discuss the idea before you write code.
-  Spruit is at an early stage and much of its design is still being decided; a change that
+  Spruit is at an early stage, and much of its design is still being decided. A change that
   makes a design decision needs a [decision record](docs/decisions/README.md).
-- **Small fixes** (typos, broken links, an obvious bug with a test) can go straight to a pull
-  request.
+- **Small fixes** (typos, broken links, or a fix for an obvious bug, with a test) can go
+  straight to a pull request.
 
 ## Setting up
 
-You need:
+Fork the repository and clone your fork. If you are a maintainer, you can clone the repository
+itself. Install only what the work you plan needs.
 
-- the .NET SDK version named in [`global.json`](global.json);
-- the Rust toolchain named in [`rust-toolchain.toml`](rust-toolchain.toml), installed through
-  [rustup](https://rustup.rs/), which reads that file;
-- [`just`](https://just.systems/), which runs every build, test and check;
-- [`cargo-nextest`](https://nexte.st/) and [`cargo-deny`](https://embarkstudios.github.io/cargo-deny/)
-  for the Rust checks.
+- **Everyone:** git, and [`just`](https://just.systems/), which runs every build, test and
+  check. On Windows, also PowerShell 7 (`pwsh` on `PATH`) and Git for Windows.
+- **Rust:** the Rust toolchain named in [`rust-toolchain.toml`](rust-toolchain.toml), installed
+  through [rustup](https://rustup.rs/), which reads that file, plus
+  [`cargo-nextest`](https://nexte.st/) and [`cargo-deny`](https://embarkstudios.github.io/cargo-deny/).
+  Run `just rust-check`.
+- **.NET:** the .NET SDK version named in [`global.json`](global.json), and the .NET 10 runtime,
+  because the tests also run on `net10.0`. Run `just dotnet-check`.
+- **Both languages:** everything above. Run `just check`.
+- **The documentation site:** the .NET SDK, the .NET 10 runtime and the Rust toolchain, Node 22
+  or later, and Chrome
+  or Chromium; [the site's guide](docs/site/README.md) says which recipe needs which. Run
+  `just docs-check`.
 
-The repository checks also use [`typos`](https://github.com/crate-ci/typos),
+The repository checks use [`typos`](https://github.com/crate-ci/typos),
 [`markdownlint-cli`](https://github.com/igorshubovych/markdownlint-cli),
 [`shellcheck`](https://www.shellcheck.net/), [`actionlint`](https://github.com/rhysd/actionlint)
-and [`lychee`](https://lychee.cli.rs/). Locally, a missing one is skipped with a warning; CI
-runs them all.
+and [`lychee`](https://lychee.cli.rs/). CI runs them all. On your machine, `just repo-check`,
+the `just lint-*` recipes, `just links` and the git hooks skip a missing tool with a warning.
+They need a git clone, because they take their file lists from git.
+
+On Linux and macOS, `just` runs the recipes with Bash, which both systems have. On Windows it
+runs them in PowerShell 7, and you need no Bash: the repository checks and the git hooks are
+`sh` scripts, which Git for Windows runs with its own shell, and `just dotnet-coverage` and
+`just docs-build` run [`tools/tasks.cs`](tools/tasks.cs), a C# program that the .NET SDK runs.
+PowerShell reports any failing command's exit code as 1, so on Windows a failing recipe exits
+with 1 rather than with the tool's own code.
 
 Then turn on the git hooks, which run the fast checks when you commit and the tests when you
-push:
+push. The hooks run from whichever branch is checked out, and a branch can add a hook that
+runs during the checkout itself. So before you check out a branch you do not trust, turn
+them off with `git config --unset core.hooksPath`, read its `.githooks/`, and turn them back
+on with `just hooks-install`:
 
 ```sh
 just hooks-install
@@ -53,7 +73,7 @@ just hooks-install
 ## Everyday commands
 
 ```sh
-just check          # everything: repository lint, Rust and .NET checks
+just check          # repo-check, rust-check and dotnet-check, in that order
 just rust-check     # Rust: format, clippy, tests, docs, cargo deny
 just dotnet-check   # .NET: format, build, tests on every target framework
 just repo-check     # spelling, Markdown, shell scripts, workflows
@@ -62,29 +82,39 @@ just docs-check     # the documentation site: tests, build and a check in Chrome
 just --list         # every recipe
 ```
 
-CI runs the same recipes, so a green `just check` on your machine predicts a green CI run.
-`just check` leaves out `docs-check`, which needs Node and Chrome; CI runs it when a change
-touches the documentation or the code the API reference is built from.
+CI runs the same recipes. `just check` runs `repo-check`, `rust-check` and `dotnet-check` on
+your machine, and nothing else. CI also runs:
+
+- `just links`, on every change;
+- the documentation site's checks (`just docs-test`, `just docs-build` and the check in
+  Chrome), when a change touches `docs/`, `spec/` or the code the API reference is built from;
+- the coverage reports and CodeQL code scanning;
+- the Rust and .NET jobs on Windows and macOS as well as Linux;
+- any check that `just check` skipped locally because its tool is missing.
+
+So run `just links` too before you push, and `just docs-check` when you change the
+documentation; it needs Node and Chrome.
 
 ## Making a change
 
-1. Fork the repository (or, as a maintainer, create a branch) and branch from `main`.
-2. Make the change, with tests. A change to `spec/` or `testdata/` updates both
-   implementations in the same pull request.
+1. Create a branch from `main`.
+2. Make the change, with tests. If you change `spec/` or `testdata/`, update both
+   implementations in the same pull request; it is squash-merged, so all of it lands in one
+   commit. The first specification, written before any implementation exists, is the one
+   exception ([roadmap](ROADMAP.md), stage 2).
 3. Commit with a [Conventional Commits](https://www.conventionalcommits.org/) message.
-4. Push and open a pull request. Fill in the template and link the issue.
+4. Run `just check`, or with one language's tools `just rust-check` or `just dotnet-check`
+   (CI runs the rest), then push and open a pull request. Fill in the template and link the issue, if there is one.
 5. CI must pass, and a maintainer reviews the change. Pull requests are squash-merged.
 
 **Change log.** Say in your pull request whether it changes Spruit's behaviour, and whether the
 change is breaking. A change is breaking if code that built and ran against the last release now
-fails to compile, throws, or gives a different result with no error; a fix that makes a throwing
-or wrong case right is not breaking. You do not need to edit the change logs
-([`dotnet/CHANGELOG.md`](dotnet/CHANGELOG.md) for the NuGet packages, and a `CHANGELOG.md` beside
-each Rust crate). The maintainer adds each entry, and a separate pull request brings the change
-logs up to date before each release.
+fails to compile, throws, or gives a different result with no error. A fix is not breaking if it
+corrects a case that used to throw or give a wrong result.
 
-[The git workflow guide](docs/contributing/git-workflow.md) covers branches, commit messages,
-commit signing, the hooks, pull requests and CI in full.
+You do not need to edit the change logs ([`dotnet/CHANGELOG.md`](dotnet/CHANGELOG.md) for the
+NuGet packages, and a `CHANGELOG.md` beside each Rust crate). The maintainer adds each entry, and
+a separate pull request brings the change logs up to date before each release.
 
 ## Guides
 
@@ -110,3 +140,7 @@ Spruit's licence depends on the area of the repository, as set out in
   contribution intentionally submitted for inclusion in the work by you, as defined in the
   Apache-2.0 license, shall be dual licensed as above, without any additional terms or
   conditions.
+- **Third-party material** keeps its own licence: the IBM Plex fonts in
+  [`docs/site/template/public/fonts/`](docs/site/template/public/fonts/) are under the SIL Open
+  Font License 1.1, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), adapted from the Contributor
+  Covenant 2.1, is under CC BY 4.0.

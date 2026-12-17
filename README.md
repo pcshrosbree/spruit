@@ -9,13 +9,6 @@
 
 <p align="center">
   <a href="https://github.com/pcshrosbree/spruit/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/pcshrosbree/spruit/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="https://www.nuget.org/packages/Spruit.Core"><img alt="NuGet: Spruit.Core" src="https://img.shields.io/nuget/v/Spruit.Core?logo=nuget&label=Spruit.Core"></a>
-  <a href="https://www.nuget.org/packages/Spruit.EventHubs"><img alt="NuGet: Spruit.EventHubs" src="https://img.shields.io/nuget/v/Spruit.EventHubs?logo=nuget&label=Spruit.EventHubs"></a>
-  <a href="https://crates.io/crates/spruit-core"><img alt="crates.io: spruit-core" src="https://img.shields.io/crates/v/spruit-core?logo=rust&label=spruit-core"></a>
-  <a href="https://crates.io/crates/spruit-eventhubs"><img alt="crates.io: spruit-eventhubs" src="https://img.shields.io/crates/v/spruit-eventhubs?logo=rust&label=spruit-eventhubs"></a>
-  <a href="https://docs.rs/spruit-core"><img alt="docs.rs" src="https://img.shields.io/docsrs/spruit-core?logo=docsdotrs&label=docs.rs"></a>
-</p>
-<p align="center">
   <a href="https://dotnet.microsoft.com/download"><img alt=".NET 10 | 11" src="https://img.shields.io/badge/.NET-10%20%7C%2011-512BD4?logo=dotnet"></a>
   <a href="docs/decisions/0006-rust-toolchain-and-msrv.md"><img alt="Rust 1.100+" src="https://img.shields.io/badge/rust-1.100%2B-B7410E?logo=rust"></a>
   <a href="#licence"><img alt="Licence (.NET): MIT" src="https://img.shields.io/badge/licence%20(.NET)-MIT-blue"></a>
@@ -24,33 +17,45 @@
 
 ---
 
-Spruit is a client library for .NET and Rust that reads each Azure Event Hubs partition as one
-continuous stream of events, reaching back as far as the partition's
+Spruit is a client library for .NET and Rust, now being designed, that will read each Azure
+Event Hubs partition as one continuous stream of events, reaching back as far as the partition's
 [Capture](https://learn.microsoft.com/azure/event-hubs/event-hubs-capture-overview) archive goes.
 Old events come from the Capture blobs in Azure Storage, recent ones from the hub over AMQP, and
-the switch between the two is invisible to the consumer.
+the switch between the two is automatic. Every switch yields a mode-change item, which the
+consumer may watch for or ignore.
+
+> **Status: design and set-up.** Nothing is usable yet. The first milestones are spikes (short
+> experiments) against real Capture files, then a written specification, then the per-partition
+> reader in both languages. See [the roadmap](ROADMAP.md), [the design](docs/design/README.md)
+> and [the decision log](docs/decisions/README.md); the design and the decisions are also on
+> [the documentation site](https://pcshrosbree.github.io/spruit/).
 
 The name is Afrikaans and South African English for a small stream. Most English speakers say
-"sproot"; either pronunciation is fine.
-
-> **Status: design and set-up.** Nothing is usable yet. The first milestones are spikes against
-> real Capture files, then a written specification, then the per-partition reader in both
-> languages. See [the decision log](docs/decisions/README.md).
+"sproot", which differs from the Afrikaans pronunciation; either is fine.
 
 ## Why
 
-- Reading blobs is much faster than reading from the hub, and it does not use the hub's egress
-  allowance.
-- Capture keeps history long after the hub's retention (at most 7 or 90 days) has expired.
-- Existing clients make you choose one source and stitch the two together by hand.
+- Reading blobs is expected to be much faster than reading from the hub; spike B in the
+  [roadmap](ROADMAP.md) measures it ([Performance](docs/design/performance.md)). Blob reads do not use the hub's
+  egress allowance.
+- Capture keeps history long after the hub's retention period has ended, for as long as the
+  storage account keeps the blobs. A Standard hub keeps
+  events for at most 7 days, Premium and Dedicated for 90; a compacted hub eventually keeps only
+  the latest event per key.
+- Blob reads are not bound by the hub's limits on concurrent readers. A consumer that can accept
+  running about one Capture window behind the hub can read from the blobs alone; that lag is a
+  target while Capture and storage are healthy, not a bound.
+- With existing clients, you read each source separately and stitch the two together by hand.
 
 ## What is planned
 
 - A per-partition hybrid reader that moves between the archive and the live hub as often as
-  it needs to, proving continuity at each seam and reporting any gap it cannot prove away.
+  it needs to. At each seam (a switch between the two) it proves continuity where it can,
+  and reports a gap wherever it cannot.
 - Starting anywhere: earliest, latest, a sequence number or a time.
 - Partition groups: partitions from several hubs, namespaces and subscriptions merged into one
-  deterministic, watermarked stream.
+  deterministic, watermarked stream (unless a group is set to carry on through a stall; see
+  [Stall policy](docs/design/groups-and-merge.md#stall-policy)).
 - A coordinator that assigns groups to service instances and stores checkpoints.
 - Adapters for F#, Reactive Extensions and Trill (.NET), and Arrow record batches (Rust).
 
@@ -59,30 +64,45 @@ The name is Afrikaans and South African English for a small stream. Most English
 | `Spruit.Core` | `spruit-core` | Event type, stream items, groups, merge, interfaces |
 | `Spruit.EventHubs` | `spruit-eventhubs` | Hybrid reader for Event Hubs with Capture |
 
-More packages follow once the reader passes its fidelity tests.
+More packages follow once the reader passes its fidelity tests, which check that reading the
+same range from Capture and from the hub gives identical events.
 
 ## Repository layout
 
 | Path | Contents |
 | --- | --- |
-| [`spec/`](spec/README.md) | Event model, stream items, seam and merge rules: the source of truth for both languages |
-| [`testdata/`](testdata/README.md) | Golden Capture blobs, recorded AMQP messages and expected outputs |
-| `dotnet/` | .NET and F# packages and their tests |
-| `rust/` | Rust crates and their tests |
-| [`tools/`](tools/README.md) | Capture inspector, event generator, benchmark harness |
+| [`docs/design/`](docs/design/README.md) | The design: how Spruit is meant to work, and why |
 | [`docs/decisions/`](docs/decisions/README.md) | Decision records |
-| [`docs/contributing/`](CONTRIBUTING.md) | Coding, testing and workflow conventions |
+| [`spec/`](spec/README.md) | Planned: event model, stream items, seam and merge rules, the source of truth for both languages |
+| [`testdata/`](testdata/README.md) | Planned: golden Capture blobs, recorded AMQP messages and expected outputs |
+| `dotnet/` | .NET packages and their tests; for now, skeletons of `Spruit.Core` and `Spruit.EventHubs`. F# packages are planned |
+| `rust/` | Rust crates and their tests; for now, skeletons of `spruit-core` and `spruit-eventhubs` |
+| [`tools/`](tools/README.md) | `tasks.cs`, the contributor tasks for .NET coverage and the docs build, and the brand-asset importer. Planned: a Capture inspector, an event generator and a benchmark harness |
+| [`docs/contributing/`](docs/contributing/) | Coding, testing and workflow conventions; start with [CONTRIBUTING.md](CONTRIBUTING.md) |
+| [`docs/site/`](docs/site/README.md) | Source of the documentation site |
 | [`docs/brand/`](docs/brand/README.md) | Logo, icons and other brand assets |
 
 ## Building
 
-You need the .NET SDK named in [`global.json`](global.json), the Rust toolchain named in
-[`rust-toolchain.toml`](rust-toolchain.toml) and [`just`](https://github.com/casey/just).
+Everyone needs git and [`just`](https://github.com/casey/just), and on Windows PowerShell 7
+(`pwsh`). Beyond that, install only the language you work on:
+
+- **Rust:** the toolchain named in [`rust-toolchain.toml`](rust-toolchain.toml),
+  [`cargo-nextest`](https://nexte.st/) and [`cargo-deny`](https://embarkstudios.github.io/cargo-deny/);
+- **.NET:** the SDK named in [`global.json`](global.json), and the .NET 10 runtime for the
+  `net10.0` tests.
+
+[CONTRIBUTING.md](CONTRIBUTING.md#setting-up) lists these and the optional lint tools.
 
 ```sh
-just check      # every format check, lint, build and test, both languages
-just --list     # all recipes
+just check         # repository lints, then the Rust and .NET checks: needs both languages
+just rust-check    # Rust only
+just dotnet-check  # .NET only
+just --list        # all recipes
 ```
+
+`just check` does not run everything CI runs; [CONTRIBUTING.md](CONTRIBUTING.md#everyday-commands)
+lists the rest.
 
 ## Contributing
 
@@ -106,7 +126,14 @@ test data, tools and documentation, are licensed under either of
 
 at your option.
 
-Contributions to `dotnet/` are accepted under the MIT licence. Unless you explicitly state
-otherwise, any other contribution intentionally submitted for inclusion in the work by you, as
-defined in the Apache-2.0 licence, shall be dual licensed as above, without any additional
-terms or conditions.
+**Third-party material** keeps its own licence and is not covered by the grants above:
+
+- the IBM Plex fonts in [`docs/site/template/public/fonts/`](docs/site/template/public/fonts/),
+  under the SIL Open Font License 1.1 ([OFL.txt](docs/site/template/public/fonts/OFL.txt));
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), adapted from the Contributor Covenant 2.1, under the
+  Creative Commons Attribution 4.0 International licence (CC BY 4.0).
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in
+`dotnet/` by you shall be licensed under the MIT licence, and any other contribution
+intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 licence,
+shall be dual licensed as above, without any additional terms or conditions.

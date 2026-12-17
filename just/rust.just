@@ -23,7 +23,9 @@ rust-clippy:
     cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
 # Nextest skips doctests, so they run separately afterwards. Extra arguments
-# go to nextest, for example `just rust-test --profile ci`.
+# go to nextest, for example `just rust-test --profile ci`. They reach the shell unquoted, so
+# an argument with spaces or shell characters, such as a filterset given with -E, does not
+# survive: run `cargo nextest run` in rust/ for those.
 [doc('Run the tests with nextest, then the doctests.')]
 [group('rust')]
 [working-directory('rust')]

@@ -13,5 +13,6 @@ import 'just/docs.just'
 default:
     @just --list
 
-# Run every format check, lint, build and test, both languages.
+# CI runs more than this recipe: links, the docs site, coverage and CodeQL (CONTRIBUTING.md).
+# Run the repository lints, then every Rust and .NET format check, lint, build and test.
 check: repo-check rust-check dotnet-check

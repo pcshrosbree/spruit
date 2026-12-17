@@ -6,9 +6,11 @@ labels: enhancement
 
 ## Description
 
-<!-- What would you like Spruit to do, and why? What problem does it solve for you? -->
+<!-- What would you like Spruit to do, and what problem would that solve for you? -->
 
 ## Languages
+
+<!-- Tick each implementation the feature is for. -->
 
 - [ ] .NET
 - [ ] Rust

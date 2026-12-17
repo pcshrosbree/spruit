@@ -1,8 +1,9 @@
 # Git workflow
 
-> **TL;DR:** Branch from `main`, write Conventional Commits, sign your commits, run
-> `just hooks-install` once, and open a pull request. CI must pass (the **CI result** check),
-> a maintainer reviews, and the pull request is squash-merged.
+> **TL;DR:** Branch from `main`, run `just hooks-install` once per clone, and write
+> Conventional Commits. Maintainers sign every commit; contributors should sign theirs too.
+> Open a pull request: CI must pass (the **CI result** check), a maintainer reviews, and the
+> pull request is squash-merged.
 
 ## Branches
 
@@ -34,10 +35,10 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/):
 | `test` | Adding or updating tests |
 | `chore` | Maintenance: build, CI, tooling, dependencies |
 
-- **Scope** is optional and names the area: `rust`, `dotnet`, `spec`, `testdata`, `tools` or
-  `ci`. Leave it out when a change spans the implementations, as a spec change does.
-- **Summary:** imperative mood ("add", not "added"), no full stop, at most about 72
-  characters.
+- **Scope** is optional and names the area: `rust`, `dotnet`, `spec`, `testdata`, `tools`,
+  `ci`, `docs`, `decisions`, `brand` or `deps` (Dependabot uses `deps`). When a change spans both implementations, leave out the scope and its parentheses.
+- **Summary:** imperative mood ("add", not "added"), no full stop; aim for 72 characters or
+  fewer.
 - **Body:** say what changed and why; the diff shows how. Wrap at 72 characters. For a change
   in several parts, a list works well:
 
@@ -49,18 +50,19 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/):
   - Add golden blobs for both codecs
   ```
 
-- **Breaking changes** add `!` after the type or scope (`feat(dotnet)!: ...`) and a
+- **Breaking changes** add `!` after the type or scope (`feat(dotnet)!: ...`). They also add a
   `BREAKING CHANGE:` footer that says what users must do.
 - **Issues:** reference them in the footer, `Fixes #123` or `Refs #123`.
 
-Keep each commit to one logical change. A change to `spec/` or `testdata/` and the matching
-changes to both implementations land together, in one commit, so `main` never holds a spec
-that one implementation does not follow.
+Keep each commit to one logical change. When you change `spec/` or `testdata/`, put the
+matching changes to both implementations in the same pull request; it is squash-merged, so
+`main` never holds a spec that one implementation does not follow. The one exception is the first specification, written
+before any implementation exists ([roadmap](../../ROADMAP.md), stage 2).
 
 ## Commit identity and signing
 
-Commit under your own name and an email address that is verified on your GitHub account, as
-configured in git (`user.name`, `user.email`). Do not override the author with `--author` or
+Commit under your own name and an email address that is verified on your GitHub account. Set
+them in git as `user.name` and `user.email`. Do not override the author with `--author` or
 environment variables.
 
 **Maintainers sign every commit and every tag** with GPG. **Contributors should sign their
@@ -72,17 +74,18 @@ One-time set-up with a GPG key:
 ```sh
 gpg --full-generate-key                          # if you do not have a key
 gpg --list-secret-keys --keyid-format=long       # note the key ID
-git config --global user.signingkey <KEY_ID>
-git config --global commit.gpgsign true
-git config --global tag.gpgSign true
+git config user.signingkey <KEY_ID>             # in this clone; add --global for every repository
+git config commit.gpgsign true
+git config tag.gpgSign true
 ```
 
 Then add the public key (`gpg --armor --export <KEY_ID>`) to your GitHub account under
-*Settings → SSH and GPG keys*. On Windows, [Gpg4win](https://gpg4win.org/) provides `gpg`. To
-sign with an SSH key instead, see GitHub's guide to
+*Settings → SSH and GPG keys*. On Windows, [Gpg4win](https://gpg4win.org/) provides `gpg`.
+Contributors who sign with an SSH key instead can follow GitHub's guide to
 [commit signature verification](https://docs.github.com/en/authentication/managing-commit-signature-verification).
 
-A squash merge made on GitHub is signed by GitHub, so `main` stays verified.
+GitHub signs the commit it creates for a squash merge, so the commit on `main` shows as
+*Verified*.
 
 ## Git hooks
 
@@ -94,65 +97,110 @@ just hooks-install        # sets core.hooksPath to .githooks
 
 | Hook | Runs | When |
 | --- | --- | --- |
-| `pre-commit` | `just lint` | Always: spelling, Markdown, shell scripts, workflows |
-| | `just links` | A Markdown file is staged: local links and anchors, offline |
+| `pre-commit` | `just repo-check`'s checks (spelling, Markdown, shell scripts, workflows; a missing tool is skipped) | Always |
+| | `just links` (local links and anchors, offline) | A Markdown file is staged |
 | | `just rust-fmt-check rust-clippy` | Rust code or configuration is staged |
 | | `just dotnet-format-check` | .NET code or configuration is staged |
-| `pre-push` | `just rust-test` | The pushed commits touch Rust, `spec/` or `testdata/` |
-| | `just dotnet-test` | The pushed commits touch .NET, `spec/` or `testdata/` |
+| `pre-push` | `just rust-test` | The pushed commits touch Rust or a shared file |
+| | `just dotnet-test docs-test` | The pushed commits touch .NET (the docs tests included) or a shared file |
+
+The shared files, which run both suites, are `spec/`, `testdata/`, `justfile`,
+`.github/workflows/ci.yml` and `.githooks/lib/areas.sh`.
 
 - The hooks check; they never reformat or re-stage files. Run `just rust-fmt` or
-  `just dotnet-format` to apply formatting, then commit again.
+  `just dotnet-format` to apply formatting, stage the result, then commit again.
 - They read the working tree, so unstaged edits to a staged file are checked as well.
+- `pre-push` decides which suites to run from the files changed by the pushed commits that no
+  remote branch has yet, but runs them on the working tree you push from, not on the pushed
+  commits. If you push a branch other than the one checked out, or have uncommitted changes,
+  its result describes the working tree. CI runs on pull requests, where it tests the merge of
+  the branch into `main`, and on pushes to `main`. A push to any other branch does not start
+  it, though it can be started by hand on any branch.
 - Which paths count as Rust, .NET or shared is defined once, in
   [`.githooks/lib/areas.sh`](../../.githooks/lib/areas.sh), and CI uses the same file.
+  `pre-commit` uses the Rust and .NET areas only; `pre-push` and CI also count the shared
+  files, such as `spec/`, `testdata/`, `justfile` and `.github/workflows/ci.yml`, for both
+  languages. `.editorconfig` counts as .NET, because the C# analysers read it, though it holds
+  settings for other files too. So without the .NET SDK, committing an `.editorconfig` change,
+  or pushing a shared file, fails the hook; use `--no-verify` and let CI run those checks.
 - `--no-verify` skips a hook, but CI runs every check again, so it only moves a failure later.
 
 ## Pull requests
 
 1. Push your branch and open a pull request against `main`.
-2. **Title:** a Conventional Commits summary. Pull requests are squash-merged, and the title
-   becomes the commit message on `main`.
-3. **Description:** fill in the template: what changes and why, the linked issue
-   (`Fixes #123` closes it on merge), the areas affected and how you tested.
+2. **Title:** a complete Conventional Commits first line, such as
+   `feat(rust): decode deflate-compressed Capture blocks`. Pull requests are squash-merged, and
+   the title becomes the commit message on `main`.
+3. **Description:** fill in the template: what changes and why, the areas affected and how you
+   tested. Link the issue, if there is one; `Fixes #123` closes it on merge.
 4. Keep a pull request to one concern. Split unrelated changes.
-5. Update the documentation in the same pull request when behaviour that users see changes.
+5. If you change behaviour that users see, update the documentation in the same pull request.
 6. **CI must pass.** The required check is **CI result**, which summarises the other jobs.
 7. A maintainer reviews every pull request ([`CODEOWNERS`](../../.github/CODEOWNERS)). A
-   review applies to the commit it was given on; a new push needs a new look.
+   review applies to the commit it was given on. After a new push, a maintainer reviews the
+   change again.
 8. If `main` moves and your branch conflicts, rebase onto `main` or merge `main` in. Either
    is fine, because the pull request is squash-merged.
 
 ## Continuous integration
 
-CI runs on GitHub Actions. Every check runs through the same `just` recipes you run locally;
-the workflows only install tools and choose recipes.
+CI runs on GitHub Actions. The build, test and lint checks run through the same `just` recipes
+you run locally, and for those the workflows only install tools and choose recipes. Two checks
+are the workflows' own: the Docs workflow runs `check-site.mjs` directly, and CodeQL runs
+through its own actions.
 
 | Workflow | Job | What it runs | Gates merge |
 | --- | --- | --- | --- |
 | [`ci.yml`](../../.github/workflows/ci.yml) | Lint | `just repo-check`, `just links` | Yes |
 | | Rust | Linux: format, clippy, docs, tests. Windows and macOS: clippy, tests | Yes |
-| | .NET | Linux: `just dotnet-check`. Windows and macOS: build and tests. Both target frameworks | Yes |
+| | .NET | Both target frameworks on every platform. Linux: `just dotnet-check` and the documentation site's tests (`just docs-test`). Windows and macOS: build, `tools/tasks.cs` build, and the tests through `just dotnet-coverage` | Yes |
 | | Supply chain | `just rust-deny`: advisories, licences, bans, sources | Yes |
 | | Coverage | `just rust-coverage`, `just dotnet-coverage`; reports uploaded as an artifact | No |
-| [`codeql.yml`](../../.github/workflows/codeql.yml) | CodeQL | Code scanning of C#, Rust and the workflows | Reported in the Security tab |
-| [`scheduled.yml`](../../.github/workflows/scheduled.yml) | Daily | `just rust-deny` and `just links online` (external URLs) | No |
+| [`pages.yml`](../../.github/workflows/pages.yml) | Docs | `just docs-test`, `just docs-build` and the check in Chrome, when a change touches `docs/`, `spec/`, the code the API reference is built from, the recipes, or the shared build files (the README, the roadmap and the other root documents do not). On `main`, it then deploys the site to GitHub Pages | No |
+| [`codeql.yml`](../../.github/workflows/codeql.yml) | CodeQL | Code scanning of C#, Rust, JavaScript, Python and the workflows; findings appear in the Security tab | No |
+| [`scheduled.yml`](../../.github/workflows/scheduled.yml) | Supply chain | Daily: `just rust-deny`, so a new advisory is seen without a code change | No |
+| | External links | Daily: `just links online`, every link including external URLs | No |
 
 - **Path scoping.** On a pull request, the Rust jobs run only when the change touches Rust,
-  `spec/`, `testdata/` or the build files, and likewise for .NET. A skipped job counts as
-  passed. A push to `main` runs every job.
-- **Cancellation.** A new push to a pull request cancels its older run. Runs on `main` are
-  never cancelled, so every commit on `main` gets a complete result.
+  `spec/`, `testdata/` or the build files, and likewise for .NET.
+  [`.githooks/lib/areas.sh`](../../.githooks/lib/areas.sh) defines which files count.
+  A skipped job counts as passed. A push to `main` runs every job in `ci.yml`.
+- **Cancellation.** A new push to a pull request cancels its older run. Runs of `ci.yml` on
+  `main` are never cancelled, so every push to `main` gets a complete result for the commit it
+  pushed.
 - **Caching.** Pull requests restore the Rust and NuGet caches; only `main` writes them.
 - **Advisories.** A new security advisory can fail the supply-chain job on an unchanged
   lockfile. It is a separate job so that such a failure is not mistaken for a code failure.
 - **External links** are checked daily, not on pull requests, so an outside site going down
   never blocks an unrelated change.
-- **Security.** Workflows run with read-only permissions and need no secrets. Every
-  third-party action is pinned to a full commit SHA, and Dependabot keeps the pins current.
+- **Security.** Workflows need no secrets. Their permissions are read-only by default. Only two jobs take
+  more: the Pages deploy job (`pages: write` and `id-token: write`) and CodeQL
+  (`security-events: write`). Every third-party action is
+  pinned to a full commit SHA. Dependabot keeps the action pins, the Cargo and NuGet packages,
+  the .NET tool manifests and the .NET SDK in `global.json` current. The Rust toolchain in
+  `rust-toolchain.toml` and the tool versions written into the workflows (such as `just`,
+  `cargo-nextest`, `lychee` and `actionlint`) are updated by hand.
 
 ## Scripts and tools
 
-Prefer a `just` recipe, or a tool written in Rust or C#, to a shell script. A script that
-contributors run must work on Linux, macOS and Windows: if you add a shell script, add a
-PowerShell version beside it, and say in the pull request if you could not test it on Windows.
+Everything a contributor runs must work on Linux, macOS and Windows, without Bash on Windows and
+without PowerShell on Linux and macOS. The justfile runs recipes with Bash on Linux and macOS,
+which both have, and with PowerShell 7 (`pwsh`) on Windows. `just` is the entry point.
+
+- **Shared checks** are one-command recipes: one command that runs the same under Bash and under
+  PowerShell (`pwsh`), the justfile's `windows-shell`. Quote a glob, so that the tool expands it.
+- **POSIX `sh`** only in `.githooks/`, and in a script that git runs: git runs the hooks, and an
+  alias that starts with `!`, with its own `sh` on every platform. Every check recipe in
+  [`just/repo.just`](../../just/repo.just), such as `just repo-check`, `just lint-markdown` and
+  `just links`, runs [`.githooks/lib/repo-check.sh`](../../.githooks/lib/repo-check.sh) through
+  such an alias.
+- **C#** for tooling that only .NET needs, or that both languages need, as a file-based program
+  run with `dotnet run --file <file>.cs -- <arguments>`, such as [`tools/tasks.cs`](../../tools/tasks.cs). Keep it in
+  `tools/`, where no `Directory.Build.props` applies, so that it builds as a plain program.
+- **Rust** for tooling that only Rust needs.
+- No script needs the SDK of a language that its work does not involve.
+- Two older tools keep their own languages: [`docs/site/check-site.mjs`](../../docs/site/check-site.mjs),
+  run with Node, which the documentation site needs anyway, and the maintainers' brand-asset
+  importer, [`tools/brand/import.py`](../../tools/brand/import.py), in Python.
+
+If you could not run a change to a recipe or a tool on Windows, say so in the pull request.

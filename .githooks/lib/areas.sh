@@ -3,9 +3,13 @@
 # the CI workflow, so local checks and CI agree on what a change needs.
 #
 #   . .githooks/lib/areas.sh
+#   PATHS=$(git_paths diff -z --name-only --no-renames HEAD^1 HEAD)
 #   printf '%s\n' "$PATHS" | touches "$RUST_CODE"
 #
-# Paths are relative to the repository root, one per line, as git prints them.
+# Paths are relative to the repository root, one per line. git_paths takes them from git's -z
+# output, which no quoting changes, so a name with a double quote, a backslash or a character
+# outside ASCII matches the patterns as written. A name that contains a newline is out of scope:
+# it would be read as two paths.
 
 # The variables below are read by the scripts that source this file.
 # shellcheck disable=SC2034
@@ -13,14 +17,35 @@
 # Rust sources, toolchain and Rust-only configuration.
 RUST_CODE='^(rust/|\.cargo/|rust-toolchain\.toml$|rustfmt\.toml$|clippy\.toml$|deny\.toml$|just/rust\.just$)'
 
-# .NET sources, SDK pin, package sources, tool manifest and formatting configuration.
-DOTNET_CODE='^(dotnet/|global\.json$|NuGet\.Config$|\.config/dotnet-tools\.json$|\.editorconfig$|\.csharpier[a-z]*(\.[a-z]+)?$|\.fantomasignore$|just/dotnet\.just$)'
+# .NET sources, SDK pin, package sources, tool manifest and formatting configuration, and the
+# C# contributor tools in tools/, so that the .NET format check covers them.
+DOTNET_CODE='^(dotnet/|tools/.*\.cs$|global\.json$|NuGet\.Config$|\.config/dotnet-tools\.json$|\.editorconfig$|\.csharpier[a-z]*(\.[a-z]+)?$|\.fantomasignore$|just/dotnet\.just$|docs/site/Spruit\.Docs\.Tests/|docs/site/(Directory\.(Build|Packages)\.props|\.editorconfig)$)'
 
 # Inputs that both implementations' tests read, and the files that drive the checks.
 # A change here runs both languages' tests.
 SHARED='^(spec/|testdata/|justfile$|\.github/workflows/ci\.yml$|\.githooks/lib/areas\.sh$)'
 
+# git_paths ARGS...: run `git ARGS...`, whose arguments include -z, and print the paths it lists
+# one per line. Fails if git fails, so that a failed listing never reads as "nothing changed". The
+# output passes through a file because sh has no pipefail to report git's status from a pipe.
+git_paths() {
+    _git_paths_file=$(mktemp) || return 1
+    if git "$@" >"$_git_paths_file"; then
+        # LC_ALL=C: BSD tr rejects bytes that are not valid in the locale's encoding, and a
+        # path may hold any bytes.
+        LC_ALL=C tr '\000' '\n' <"$_git_paths_file"
+        _git_paths_status=$?
+    else
+        _git_paths_status=1
+    fi
+    rm -f "$_git_paths_file"
+    return "$_git_paths_status"
+}
+
 # touches REGEX: succeed if any path on stdin matches REGEX.
+# grep reads all of stdin rather than stopping at the first match (as `grep -q` would): a
+# producer still writing into the pipe would otherwise die of SIGPIPE, and under `pipefail`
+# the pipeline would fail even though a path matched.
 touches() {
-    grep -Eq "$1"
+    grep -E -- "$1" >/dev/null
 }

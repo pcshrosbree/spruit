@@ -1,113 +1,59 @@
 # Repository-wide checks: spelling, Markdown, shell scripts, workflows, links and git hooks.
 # Imported by the root justfile. Every recipe runs from the repository root.
 #
-# A missing tool is skipped with a warning on a contributor's machine and is an error
-# when the CI environment variable is set, because CI installs every tool. So a green
-# in CI means every check ran; a local green means every installed check ran.
+# The checks run in .githooks/lib/repo-check.sh, a POSIX sh script, which the git hooks run too.
+# Git runs an alias that starts with `!` with its own sh on every platform, so these recipes need
+# no Bash on Windows; they need a git clone, because the file lists come from git. The script
+# skips a missing tool with a warning on a contributor's machine. When the CI environment
+# variable is set, a missing tool is an error, because CI installs every tool. So a green in CI
+# means every check ran; a local green means every installed check ran.
+#
+# A recipe argument is written into the command line in single quotes, which Bash and PowerShell
+# both take literally. A value that contains a single quote is not supported.
 
-# Lint the repository: typos, markdownlint, shellcheck, and actionlint when present
+repo_check := "git -c 'alias.spruit-repo-check=!sh .githooks/lib/repo-check.sh' spruit-repo-check"
+
+# Lint the repository: typos, markdownlint, shellcheck and actionlint
 [group('repo')]
 lint:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    cd "$(git rev-parse --show-toplevel)"
-    failed=0
-    have() {
-        if command -v "$1" >/dev/null 2>&1; then return 0; fi
-        if [ -n "${CI:-}" ]; then
-            echo "ERROR: $1 not found; CI requires it." >&2
-            failed=1
-        else
-            echo "WARN: $1 not found; skipping it. Install: $2" >&2
-        fi
-        return 1
-    }
-    # Existing files that match the pathspecs: tracked or untracked, never ignored.
-    collect() {
-        found=()
-        while IFS= read -r -d '' f; do
-            if [ -f "$f" ]; then found+=("$f"); fi
-        done < <(git ls-files -z -co --exclude-standard -- "$@")
-    }
+    @{{ repo_check }} lint
 
-    if have typos "cargo install typos-cli --locked"; then
-        echo "== typos"
-        typos || failed=1
-    fi
+# Check spelling with typos
+[group('repo')]
+lint-typos:
+    @{{ repo_check }} typos
 
-    if have markdownlint "npm install --global markdownlint-cli"; then
-        collect '*.md'
-        if [ "${#found[@]}" -gt 0 ]; then
-            echo "== markdownlint (${#found[@]} files)"
-            markdownlint --config .markdownlint.json -- "${found[@]}" || failed=1
-        fi
-    fi
+# Check Markdown style with markdownlint: every Markdown file that git does not ignore
+[group('repo')]
+lint-markdown:
+    @{{ repo_check }} markdown
 
-    if have shellcheck "https://github.com/koalaman/shellcheck#installing"; then
-        collect '*.sh' '.githooks/*' 'tools/*' 'scripts/*'
-        scripts=()
-        if [ "${#found[@]}" -gt 0 ]; then
-            for f in "${found[@]}"; do
-                # .sh files, plus other scripts with an sh or bash shebang.
-                first=""
-                IFS= read -r first < "$f" || true
-                if [[ "$f" == *.sh ]] || [[ "$first" =~ ^\#!.*[/\ ](bash|sh)([[:space:]]|$) ]]; then
-                    scripts+=("$f")
-                fi
-            done
-        fi
-        if [ "${#scripts[@]}" -gt 0 ]; then
-            echo "== shellcheck (${#scripts[@]} files)"
-            shellcheck --severity=warning -- "${scripts[@]}" || failed=1
-        fi
-    fi
+# Check the shell scripts with shellcheck: every *.sh file, and every file with an sh or bash
+# shebang under .githooks/, tools/ and scripts/
+[group('repo')]
+lint-shell:
+    @{{ repo_check }} shell
 
-    if [ -d .github/workflows ] && have actionlint "https://github.com/rhysd/actionlint#quick-start"; then
-        echo "== actionlint"
-        actionlint || failed=1
-    fi
-
-    if [ "$failed" -ne 0 ]; then
-        echo "lint: FAILED" >&2
-        exit 1
-    fi
-    echo "lint: passed"
+# Check the GitHub workflows with actionlint
+[group('repo')]
+lint-actions:
+    @{{ repo_check }} actions
 
 # Check Markdown links: local files and anchors only, or `just links online` to fetch URLs too
 [group('repo')]
 links mode="offline":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    cd "$(git rev-parse --show-toplevel)"
-    case "{{ mode }}" in
-        offline) args=(--offline) ;;
-        online) args=() ;;
-        *) echo "usage: just links [offline|online]" >&2; exit 2 ;;
-    esac
-    if ! command -v lychee >/dev/null 2>&1; then
-        if [ -n "${CI:-}" ]; then
-            echo "ERROR: lychee not found; CI requires it." >&2
-            exit 1
-        fi
-        echo "WARN: lychee not found; skipping. Install: cargo install lychee --locked" >&2
-        exit 0
-    fi
-    found=()
-    while IFS= read -r -d '' f; do
-        if [ -f "$f" ]; then found+=("$f"); fi
-    done < <(git ls-files -z -co --exclude-standard -- '*.md')
-    if [ "${#found[@]}" -eq 0 ]; then
-        echo "links: no Markdown files"
-        exit 0
-    fi
-    lychee --config lychee.toml --no-progress --root-dir "$PWD" ${args[@]+"${args[@]}"} -- "${found[@]}"
+    @{{ repo_check }} links '{{ mode }}'
 
 # Use the repository's git hooks (.githooks) in this clone
 [group('repo')]
 hooks-install:
+    @echo "The hooks run from whichever branch is checked out, and a branch can add one that runs during the checkout: before checking out a branch you do not trust, run git config --unset core.hooksPath."
+    @echo "Replacing this clone's core.hooksPath, if set (its value follows; nothing if unset):"
+    -@git config --get core.hooksPath
     git config core.hooksPath .githooks
-    @echo "Git hooks installed: core.hooksPath = .githooks"
+    @echo "Git hooks installed: core.hooksPath = .githooks."
 
-# Every repository-wide check (currently the same as lint)
+# The same check as `just lint`; `just check` and CI run it under this name
 [group('repo')]
+[doc('Every repository-wide check: the same as just lint')]
 repo-check: lint

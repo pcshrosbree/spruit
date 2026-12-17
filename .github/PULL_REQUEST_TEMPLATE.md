@@ -8,7 +8,7 @@
 
 ## Areas affected
 
-- [ ] `spec/` or `testdata/` (both implementations must follow)
+- [ ] `spec/` or `testdata/`
 - [ ] `rust/`
 - [ ] `dotnet/`
 - [ ] `tools/`
@@ -17,23 +17,26 @@
 
 ## Change log
 
-<!-- The maintainer writes the change-log entries; tell them what to say. -->
+<!-- The maintainer writes the change-log entries. If this changes behaviour a user can see,
+     suggest wording for the entry here. -->
 
 - [ ] This changes behaviour a user can see
-- [ ] This change is breaking (code that built and ran before now fails to build, throws, or gives a different result)
+- [ ] This change is breaking, as [CONTRIBUTING.md](https://github.com/pcshrosbree/spruit/blob/main/CONTRIBUTING.md#making-a-change) defines it
 
 ## Testing
 
-<!-- How was this tested? Tick what you ran. -->
+<!-- How was this tested? If you ran `just check`, tick it; otherwise, tick each recipe you ran. -->
 
-- [ ] `just check` (everything), or:
+- [ ] `just check` (`repo-check`, `rust-check` and `dotnet-check`)
 - [ ] `just rust-check`
 - [ ] `just dotnet-check`
 - [ ] `just repo-check`
-- [ ] New or changed behaviour has tests, and a new test was seen to fail without the change
+- [ ] `just links`
+- [ ] `just docs-check` (documentation changes)
 
 ## Checklist
 
 - [ ] The title follows [Conventional Commits](https://www.conventionalcommits.org/), for example `fix(rust): ...`
-- [ ] A change to `spec/` or `testdata/` updates both implementations in this pull request
-- [ ] A design decision has a record in `docs/decisions/`
+- [ ] New or changed behaviour has tests, and a new test was seen to fail without the change
+- [ ] If this changes `spec/` or `testdata/`, it updates both implementations in this pull request, which lands as one commit (the first specification, before any implementation exists, is exempt)
+- [ ] Any design decision in this change has a record in `docs/decisions/`

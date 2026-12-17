@@ -6,8 +6,9 @@
 //!
 //! Spruit reads a partition of an event broker as one continuous stream:
 //! history from the broker's archive, then recent events live, with the
-//! switch between the two invisible to the consumer. This crate holds the
-//! parts of that design that know nothing about any particular broker.
+//! switch between the two made automatically. Each switch yields a
+//! mode-change item, which the consumer may ignore. This crate holds the parts
+//! of that design that know nothing about any particular broker.
 //!
 //! The types below are planned, not written. Their exact rules will be set by
 //! the specification in the repository's `spec/` directory, which the .NET and

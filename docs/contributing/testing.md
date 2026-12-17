@@ -1,22 +1,29 @@
 # Testing
 
-> **TL;DR:** Unit tests sit beside the code, integration tests in each crate's `tests/` and
-> each project's `.Tests` project. Golden inputs and expected outputs in `testdata/` are
-> shared, and both implementations must produce identical results from them. Every new test
-> must be seen to fail. Coverage is measured and reported, not gated.
+> **TL;DR:** In Rust, unit tests sit beside the code and integration tests in each crate's
+> `tests/`; in .NET, both go in each library's `.Tests` project. Golden inputs and expected
+> outputs in `testdata/` will be shared, and both implementations must produce identical results
+> from them. Every new test must be seen to fail when the code it guards is broken. Coverage is measured and reported, with no threshold. On Windows and macOS the .NET tests run
+> through the coverage task, so there a failure to collect coverage fails CI.
 
 ## Commands
 
 ```sh
 just rust-test       # Rust: nextest, then the doctests
-just dotnet-test     # .NET: every test project, on net10.0 and net11.0
+just dotnet-test     # .NET: the test projects in dotnet/Spruit.slnx, on net10.0 and net11.0
+just docs-test       # the documentation site's tests (docs/site/Spruit.Docs.Tests)
 just rust-coverage   # Rust coverage report (cargo-llvm-cov)
 just dotnet-coverage # .NET coverage report (coverlet and ReportGenerator)
-just check           # everything CI checks
+just check           # repo-check, rust-check and dotnet-check
 ```
 
-Extra arguments to `just rust-test` go to nextest, for example
-`just rust-test --profile ci` (run every test even after a failure) or a test-name filter.
+`just check` does not run everything CI runs: CI also checks links, the documentation site and
+coverage, runs CodeQL, and runs the tests on Windows and macOS. See
+[CONTRIBUTING.md](../../CONTRIBUTING.md#everyday-commands).
+
+Extra arguments to `just rust-test` go to nextest. For example, `just rust-test --profile ci`
+makes nextest run every test even after a failure, and `just rust-test <name>` makes it run only
+the tests whose names match.
 For .NET, `just dotnet-test-method` and `just dotnet-test-class` run a subset; see the
 [.NET guide](dotnet.md).
 
@@ -41,11 +48,12 @@ hold each language's details.
 - **A test must be able to fail.** Before you rely on a new test, break the code it guards
   (delete the check, invert the condition) and watch the test fail. A test that cannot fail
   proves nothing. [cargo-mutants](https://mutants.rs/) automates this for Rust.
-- Give each test case one reason to fail. An input that breaks several rules at once still
-  fails when one of those checks is removed, so it cannot show that each check works.
+- Give each test case one reason to fail. If an input breaks several rules at once, removing
+  the check under test still leaves another check to reject it. The test passes anyway, so it
+  cannot show that the check under test works.
 - Use property tests for invariants: [`proptest`](https://proptest-rs.github.io/proptest/) in
   Rust and [CsCheck](https://github.com/AnthonyLloyd/CsCheck) in C# and F#.
-- Tests do not need Azure or the network; the few that do are opt-in (see
+- Tests run without Azure or the network, except the few opt-in live tests (see
   [Live tests](#live-tests)). Tests do not depend on timing either: no sleeps aimed at a race
   window. Control time and ordering through the code under test instead.
 
@@ -82,12 +90,16 @@ In C# and F#, put the same three paragraphs in the test's XML doc comment, insid
 
 ## Shared golden data and cross-implementation tests
 
-Spruit has two implementations of one specification, in [`spec/`](../../spec/README.md). The
-shared tests keep them identical.
+> **Status:** planned. Today each package and crate has only a smoke test; the specification,
+> the golden data and the tests below are written once the spikes have been run. This section
+> describes the tests to write.
 
-- **Golden data.** `testdata/` holds small, real Capture blobs and recorded AMQP messages for
-  the same ranges, with the expected output for each. These files are the source of truth for
-  both implementations. When you add a file, record in the
+The .NET and Rust implementations will share one specification, in
+[`spec/`](../../spec/README.md). The shared tests keep their behaviour identical.
+
+- **Golden data.** `testdata/` will hold small, real Capture blobs and recorded AMQP messages
+  for the same ranges, with the expected output for each range. These files are the source of
+  truth for both implementations. When you add a file, record in the
   [testdata README](../../testdata/README.md) where it came from and how it was made.
 - **Cross-implementation tests.** The .NET and Rust readers must produce identical item
   streams from the same golden inputs. Each implementation's tests compare its output with
@@ -96,22 +108,24 @@ shared tests keep them identical.
 - **Differential fidelity.** Reading the same range from Capture blobs and from the live hub
   must give identical events, field by field. Recorded inputs make this repeatable without
   Azure.
-- **Deterministic merge.** Property tests vary arrival timing and source mode and check that
-  the merged output is identical every time.
+- **Deterministic merge.** Property tests vary arrival timing and source mode (archive or live)
+  and check that the merged events and their order are identical every time, under the Wait
+  stall policy. Mode-change items and runs that carry on through a stall are checked separately.
 - **Fault injection.** Tests cover sequence holes, missing and late blobs, retention expiry at
-  the seam, throttling, disconnects, storage errors, archive-tier blobs, schema mismatches and
-  a source that flaps between modes.
-- **Fakes.** In-memory blob and AMQP sources stand behind the internal transport interfaces,
-  so most tests run without Azure. [Azurite](https://github.com/Azure/Azurite) covers blob
-  storage locally.
+  the seam (the switch between archive and live), throttling, disconnects, storage errors,
+  archive-tier blobs, schema mismatches, a source that switches repeatedly between modes, and a
+  live link that stalls while Capture keeps writing.
+- **Fakes.** In-memory blob and AMQP sources will stand behind the internal transport
+  interfaces, so most tests run without Azure. [Azurite](https://github.com/Azure/Azurite)
+  covers blob storage locally.
 
 Rules for golden data:
 
 - Keep files small: just enough events to show the behaviour under test.
 - Never commit secrets or private data. Remove connection strings, keys, SAS tokens, account
   and namespace names, and any real payloads before a file is added.
-- Change an expected output only with the spec change or bug fix that explains it, in the same
-  pull request, and update both implementations there.
+- Change an expected output only in the same pull request as the spec change or bug fix that
+  explains it. Update both implementations in that pull request.
 - Binary files (`.avro`, `.bin`) are stored byte for byte; [`.gitattributes`](../../.gitattributes)
   stops git from converting them.
 
@@ -124,10 +138,11 @@ comment which variables it needs.
 
 ## Flaky tests
 
-A test that sometimes fails without a code change is a bug. Do not retry it, mark it ignored or
-filter it out to get a green run. Open an issue with the failing output; if the test must be
-disabled while the issue is fixed, the skip names the issue, and the pull request that adds the
-skip says so. Nextest is configured with no retries, and CI retries nothing.
+A test that sometimes fails without a code change is a bug. Do not retry it, skip it, mark it
+ignored or filter it out to get a green run. Open an issue with the failing output, and fix the
+test or the code it tests. A test is skipped only when an environmental precondition it needs
+is not met, such as the configuration of a [live test](#live-tests). Nextest is configured with
+no retries, and CI retries nothing.
 
 ## Coverage
 
@@ -137,16 +152,18 @@ skip says so. Nextest is configured with no retries, and CI retries nothing.
 - .NET coverage comes from coverlet on Microsoft.Testing.Platform, merged across both target
   frameworks by ReportGenerator. `just dotnet-coverage` writes the report to
   `dotnet/TestResults/coverage-report/`.
-- CI runs both on every change to code and uploads the reports as the `coverage` artifact. The
-  .NET summary also appears on the run's summary page.
-- There is no coverage threshold. Coverage shows what no test runs; it does not show that the
-  tests that run are good. Review uncovered lines in the code you change, and add tests where
+- CI runs the Rust report when a change touches Rust, and the .NET report when it touches .NET,
+  using the same path rules as the test jobs; a change to `spec/` or `testdata/` runs both. It
+  uploads the reports as the `coverage` artifact. The .NET summary also appears on the run's
+  summary page.
+- There is no coverage threshold. Coverage shows which code no test runs. It does not show
+  whether the tests that do run check the right things. Review uncovered lines in the code you change, and add tests where
   they matter.
 
 ## Benchmarks and models
 
 - Benchmarks report MB/s and events/s per source and for the merge. They are measurements, not
-  tests: they do not run in CI, and a result quoted in a pull request names the machine and the
+  tests. They do not run in CI, and a result quoted in a pull request names the machine and the
   command.
 - The seam protocol and the ownership and fencing protocol are small enough to model, for
   example in TLA+. A model, once added, lives beside the specification it checks.

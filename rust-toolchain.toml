@@ -1,9 +1,11 @@
 # Pins the Rust toolchain so local builds and CI use the same compiler.
 #
 # Bumping the pin is a deliberate, reviewed change of its own: update `channel`
-# here and `rust-version` in rust/Cargo.toml together, run `just rust-check`,
-# and read the release notes for new lints that `-D warnings` will turn into
-# errors.
+# here and `rust-version` in rust/Cargo.toml together. When the minor version
+# changes, also update `MINIMUM_RUST` in both crates' smoke tests
+# (rust/crates/*/tests/smoke.rs), which expect `rust-version`. Run
+# `just rust-check`, and read the release notes for new lints that
+# `-D warnings` will turn into errors.
 [toolchain]
 channel = "1.100.1"
 components = ["rustfmt", "clippy", "rust-src", "llvm-tools-preview"]

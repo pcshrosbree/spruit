@@ -76,7 +76,7 @@ internal sealed class Site
     /// <summary>The .NET API reference's table of contents, which DocFX's metadata step writes.</summary>
     public string DotnetApiToc => Path.Combine(Folder, "obj", "api", "dotnet", "toc.yml");
 
-    /// <summary>The folder build.sh has rustdoc write the Rust API reference to.</summary>
+    /// <summary>The folder the site build (just docs-build) has rustdoc write the Rust API reference to.</summary>
     public string RustDoc => Path.Combine(Folder, "obj", "cargo", "doc");
 
     /// <summary>A path relative to a folder, with forward slashes.</summary>

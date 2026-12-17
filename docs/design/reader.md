@@ -1,9 +1,10 @@
 # The per-partition hybrid reader
 
-> **TL;DR:** The reader reads one partition from Capture blobs until they run out, then switches to the live hub, checking at each switch that no event was lost or repeated. It returns to the blobs when it falls far behind, and reports any break it cannot prove away as a gap.
+> **TL;DR:** The reader reads one partition from Capture blobs until they run out. Then, if the consumer needs events sooner than Capture writes them, it switches to the live hub; otherwise it waits for the next blob. It can also start on the hub. It returns to the blobs when it falls far behind, when the hub no longer retains its position, or when the live link stalls while Capture keeps writing. At each switch it checks that no event was lost or repeated. If it cannot confirm this, it reports a gap.
 
 > **Status:** design; not implemented yet. The exact rules go into [`spec/`](../../spec/README.md)
-> once the spikes against real Capture files and a real hub have been run.
+> once the spikes have been run. Spikes are early experiments against real Capture files and a
+> real hub.
 
 The reader presents one partition ([invariant 1](invariants.md)) as one continuous stream. It
 reads old events from Capture blobs and recent ones from the hub over AMQP. The point where it
@@ -11,18 +12,21 @@ moves between the two is the *seam*, and at each seam the reader checks continui
 
 ## States
 
-1. **Seeking.** Resolve the requested start (earliest, latest, sequence number, time) to a
-   blob and record, or to a live position.
-2. **Archive.** Read blobs in name order, decode, emit.
-3. **Seam check.** When no newer blob exists, open AMQP at the last delivered sequence number,
-   inclusive, and verify the overlap ([invariant 4](invariants.md)).
+1. **Seeking.** Resolve the requested start to a blob and record, or to a live position. The
+   start can be the earliest or latest event, a sequence number or a time. For a live position,
+   go straight to step 4.
+2. **Archive.** Read blobs in time order, which is name order for the default name format (see
+   [Seeking](#seeking)). Decode and emit their events.
+3. **Seam check.** When the archive is exhausted (see [Archive mode](#archive-mode)), open AMQP at
+   the last delivered sequence number, inclusive, and verify the overlap: the first event returned
+   must be the last event already delivered ([invariant 4](invariants.md)).
 4. **Live.** Receive over AMQP.
 5. **Back to Archive.** When lag behind the hub's tail exceeds a threshold, or the hub reports
-   the position is no longer retained, return to step 2 using the reverse seam check
-   ([invariant 5](invariants.md)).
+   the position is no longer retained, run the reverse seam check: find the last delivered event
+   in the blobs ([invariant 5](invariants.md)). Then return to step 2.
 
 If a check fails in either direction, the reader emits a *gap item*, the stream item that
-reports the break to the consumer ([invariant 7](invariants.md)). It then continues from the
+reports a possible break to the consumer ([invariant 7](invariants.md)). It then continues from the
 best known position.
 
 ## Attaching
@@ -30,51 +34,101 @@ best known position.
 - Read the capture configuration (destination account, container, name format, window
   settings) from Azure Resource Manager, or accept it as explicit configuration. The name
   format is customisable, so never hard-code the default path.
-- Report how far back history goes: the first event of the first blob, and the hub's own
-  earliest retained sequence number.
+- Report how far back history goes: the first event of the earliest blob that holds events,
+  and the hub's own earliest retained sequence number.
 
 ## Seeking
 
-- **By time.** Blob names are times, so this is a prefix listing. Start one blob earlier than
-  the target, because a blob named T holds events enqueued before T. Then skip events enqueued
-  before the target time.
-- **By sequence number.** Blob names do not carry sequence ranges. Binary-search the blob list.
-  For each blob the search examines, read only its first Avro block, with a ranged GET.
+These rules rest on two assumptions about Capture: how a blob's name relates to the enqueued
+times of its events, and that consecutive blobs do not overlap. Spike A in the
+[roadmap](../../ROADMAP.md) checks both; until then they are assumptions, not facts.
+
+- **By time.** With the default name format, and any format whose time fields run from year
+  down to second, blob names sort in time order, so this is a prefix listing. Start one blob
+  earlier than the target, because a blob named T holds events enqueued before T. Then skip
+  events enqueued before the target time. A name format that does not sort by time cannot use
+  a prefix listing; how the reader seeks then is an open question for the spikes.
+- **By sequence number.** Blob names do not carry sequence ranges. Binary-search the blob list
+  by each blob's first sequence number, leaving out blobs with no records. For each blob the
+  search examines, read only its first Avro block, with a ranged GET.
 - **Index.** Cache one entry per blob: name, first sequence number, first enqueued time, size
-  and ETag. Avro has no footer, so a blob's last sequence number is bounded by the next blob's
-  first. The index may be persisted as a sidecar.
+  and ETag. A blob with no records has no first sequence number or time, and its entry says so.
+  Avro has no footer, so the index does not hold a blob's last sequence number; it is lower than
+  the first sequence number of the next blob that holds events. The index may be persisted in a
+  sidecar file. See [Archive mode](#archive-mode) for when blobs with no records appear.
 
 ## Archive mode
 
 - After the last listed blob, list again before deciding the archive is exhausted. New blobs
-  appear every window.
-- An empty window produces a file with a header and no records. Skip it, but count it as
-  evidence of cadence: Capture ran for that window ([invariant 6](invariants.md)).
-- A blob in the archive access tier cannot be read without rehydration. Report it as a gap or
-  an error according to configuration.
+  appear as Capture writes each window. When Capture skips empty windows (its
+  `skipEmptyArchives` setting), a window with no events adds no blob.
+- When Capture is set to write empty files, an empty window produces a file with a header and
+  no records. Skip it, but count it as evidence that Capture ran for that window
+  ([invariant 6](invariants.md)). When `skipEmptyArchives` is on, the reader cannot tell a
+  window with no events from a blob that is missing. The only check left between blobs is
+  invariant 6's sequence-number threshold, a heuristic that raises a warning: sequence numbers
+  have holes ([invariant 3](invariants.md)), so it cannot prove continuity. How this case meets
+  [invariant 7](invariants.md), which forbids silent gaps, is an open question.
+- A blob in Azure Storage's archive access tier cannot be read without rehydration. Report it as a
+  gap item ([invariant 7](invariants.md)). Configuration decides whether the reader then carries
+  on or ends the stream with an error.
 
 ## Switching policy
 
-- Go live only when the archive is exhausted.
-- Return to the archive only when lag exceeds a few Capture windows, or when the hub no longer
-  retains the position (see [States](#states)). The lag threshold gives hysteresis: without it
-  the reader would flap between sources.
+- Switch from archive to live only when the archive is exhausted and the consumer needs events
+  sooner than Capture will write them. The consumer sets how far behind the hub it accepts
+  being. While the reader stays within that, it waits for the next blob instead of opening a
+  receiver.
+- A consumer that accepts a lag of about one Capture window never needs an event receiver. That window
+  is up to its time limit (60 to 900 seconds, set per hub), or less when its size limit closes
+  it first, plus the time to list and read the new blob. That figure holds while Capture and
+  storage are healthy: a Capture delay or a storage outage lengthens the lag, so the setting is
+  a target, not a bound. Such a consumer is free of the hub's
+  limits on readers: a fixed number of consumer groups per hub, one exclusive reader or five
+  non-exclusive ones per partition in each consumer group, and an egress allowance shared by all
+  readers ([Platform facts](platform-facts.md)). Blob reads count against none of these, so any
+  number of such consumers, such as analysis jobs, backfills and replays, can read a partition,
+  bounded only by the storage account's own limits. The reader can still learn the partition's
+  newest sequence number from the hub's management requests, to tell a quiet partition from a
+  stalled Capture; that these take no receiver slot is an assumption for the spikes to confirm.
+- Return to the archive only when lag behind the hub's newest event exceeds a few Capture
+  windows, when the hub no longer retains the position (see [States](#states)), or when the live
+  link has stalled (next point). The lag threshold stops the reader switching back and forth
+  between sources when it is only slightly behind.
+- **A stalled live link.** AMQP receivers have been seen to get no events for 10 to 15 minutes
+  while the partition went on receiving them
+  ([Platform facts](platform-facts.md#observed-behaviour-not-in-the-documentation)). A quiet
+  receiver alone cannot tell this from a partition with no new events. So when the live link
+  has delivered nothing for a set time, the reader lists the archive. If Capture holds an event
+  later than the last one delivered, the link has stalled: the reader closes the receiver,
+  switches to the archive with the check of [invariant 5](invariants.md), and reads on from the
+  blobs. It returns to live under the rule above, with the usual overlap check
+  ([invariant 4](invariants.md)). If Capture holds nothing newer, the reader keeps the
+  receiver and checks again after the next Capture window. Where they work, the hub's
+  management requests give a second signal: a newest sequence number above the last one
+  delivered also shows a stall. If Capture stops writing during the stall too, and the
+  management requests do not answer or show nothing newer, the reader cannot tell a stall
+  from a quiet partition; it can only wait, and the group's
+  [stall policy](groups-and-merge.md#stall-policy) decides what the merged stream does.
 - Emit a mode-change item on every switch, telling the consumer that the reader has switched
   source ([invariant 9](invariants.md)).
 
 ## Fidelity
 
-The two sources must produce identical events ([invariant 8](invariants.md)).
+The reader must produce the same output for a given event whether it reads it from Capture or
+over AMQP ([invariant 8](invariants.md)).
 
-- Blob records give body bytes and two maps whose values are long, double, string or bytes
-  (see the [Avro record schema](platform-facts.md#avro-record-schema)). AMQP gives richer
+- Blob records give body bytes and two maps, system properties and application properties,
+  whose values are long, double, string or bytes (see the
+  [Avro record schema](platform-facts.md#avro-record-schema)). AMQP gives richer
   types and several body section kinds.
-- The event type is the lowest common denominator: sequence number, offset, enqueued time,
-  partition key, system properties, application properties, body bytes.
+- The event type holds only the fields available from both sources: sequence
+  number, offset, enqueued time, partition key, system properties, application properties,
+  body bytes.
 - `EnqueuedTimeUtc` is a string in Avro and must be parsed. Its exact format is to be
   confirmed from real files.
-- The acceptance test is differential: read the same range both ways and compare every field.
-  See [Testing strategy](testing-strategy.md).
+- The acceptance test is differential: read the same range of events from both sources and
+  compare every field. See [Testing strategy](testing-strategy.md).
 
 ## Situations the reader must handle
 
@@ -83,10 +137,15 @@ The two sources must produce identical events ([invariant 8](invariants.md)).
 - Blobs deleted or tiered by a storage lifecycle policy.
 - Hub retention shorter than the capture delay, so the oldest hub event is newer than the
   newest blob's last event.
-- Partitions added to a Premium or Dedicated hub while running.
+- Partitions added to a Premium or Dedicated hub while the reader is running.
 - Compacted hubs, where sequence numbers are sparse by design.
-- A forced geo-replication promotion. The seam check compares offset and enqueued time as well
-  as sequence number, so a number that now names a different event is caught.
+- A live link that stops delivering while the partition keeps receiving events (see
+  [Switching policy](#switching-policy)).
+- A forced geo-replication promotion, where a secondary region is forced to become primary.
+  The seam check compares offset and enqueued time as well as sequence number, to catch a
+  number that now names a different event. That these three fields tell two events apart after
+  a promotion is an assumption still to be tested, in its own investigation, since it needs a
+  geo-replicated namespace (see the [roadmap](../../ROADMAP.md)); if they cannot, the reader reports a gap.
 
 The platform behaviour behind each of these is in [Platform facts](platform-facts.md). Several
 details are open questions for the spikes to settle, such as what the hub returns when the

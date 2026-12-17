@@ -6,23 +6,28 @@
 
 ## Context
 
-The live reader needs control over AMQP that the Event Hubs client libraries do not expose as a
-whole: opening a receiver at an inclusive sequence number for the seam check
-([invariant 4](../design/invariants.md)), setting the receiver epoch from the coordinator's
-fencing token ([decision 0016](0016-groups-are-the-unit-of-assignment.md)), and managing link
-credit explicitly.
+The live reader needs three AMQP controls that the Event Hubs client libraries do not expose
+together:
 
-Required from the transport, in both languages: CBS token authentication (Entra ID and SAS), a
-receiver link filtered by sequence number, the receiver epoch, explicit link credit,
-last-enqueued-event tracking, and the management link for partition properties.
+- opening a receiver link filtered from a given sequence number, inclusive, for the seam
+  check, which checks continuity where the reader moves from the archive to the hub
+  ([invariant 4](../design/invariants.md));
+- setting the receiver epoch from the coordinator's fencing token
+  ([decision 0016](0016-groups-are-the-unit-of-assignment.md));
+- managing link credit explicitly.
 
-- **.NET.** AMQP Lite is a general AMQP 1.0 library. The maintainer has used it directly against
-  Event Hubs before. `Microsoft.Azure.Amqp` is the alternative.
+In both languages, the transport must provide these three controls. It must also provide CBS
+token authentication (Entra ID and SAS), last-enqueued-event tracking, and the management link
+for partition properties.
+
+- **.NET.** AMQP Lite is a general AMQP 1.0 library. Spruit's maintainer has used it directly
+  against Event Hubs before. `Microsoft.Azure.Amqp` is the alternative.
 - **Rust.** `fe2o3-amqp` is an AMQP 1.0 library with companion crates for CBS and management,
   both labelled experimental. `azeventhubs` (unofficial, by the `fe2o3-amqp` author) and the
   official `azure_messaging_eventhubs` are useful references for protocol details. The official
-  crate first shipped in February 2025 and was at 0.10.0 in January 2026. These crate facts come
-  from search listings and are to be re-read before being relied on.
+  crate first shipped in February 2025 and was at 0.10.0 in January 2026. These facts about
+  the crates come from search listings and are to be re-checked before anything relies on
+  them.
 
 ## Decision
 
@@ -35,14 +40,14 @@ last-enqueued-event tracking, and the management link for partition properties.
 
 ## Consequences
 
-- Spruit owns the seam, epoch and credit behaviour it depends on.
+- Spruit owns the seam-check, epoch and link-credit behaviour it depends on.
 - Spruit also owns protocol details that a client library would otherwise handle, such as CBS
   token renewal.
 - The narrow interfaces keep a later change of library contained.
 
 ## Open
 
-- Whether `Microsoft.Azure.Amqp` would serve better than AMQP Lite. It depends on how actively
-  each is maintained, which is not yet checked.
+- Whether `Microsoft.Azure.Amqp` would serve better than AMQP Lite. The answer depends on how
+  actively each is maintained, which has not been checked yet.
 - How mature CBS support in `fe2o3-amqp` is.
 - The official `azure_messaging_eventhubs` crate is to be revisited when it reaches 1.0.

@@ -1,7 +1,9 @@
 # Daily checks whose result can change while the repository does not: new security
 # advisories against the locked Rust dependencies, and external links that have rotted.
-# They run off the pull-request path so an outside change never blocks a pull request
-# that did not cause it.
+# External links are checked only here, so an outside site going down never blocks a pull
+# request. The advisory check also gates pull requests that touch Rust (ci.yml's
+# supply-chain job); running it daily catches a new advisory while no such pull request is
+# open.
 
 name: Scheduled
 

@@ -37,4 +37,7 @@ exclude = [
     "^https?://127\\.0\\.0\\.1",
     "\\.example\\.(com|org|net)",
     "^mailto:",
+    # The rustdoc output the site's API page links to exists only after `just docs-build`.
+    # The docs tests (LinkTests) check those links against the crates instead.
+    "/docs/site/obj/cargo/doc/",
 ]

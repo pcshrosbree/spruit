@@ -1,21 +1,21 @@
 # .NET coding conventions (C# and F#)
 
-> **TL;DR:** These are the rules for writing and reviewing C# and F# in Spruit, everything under `dotnet/`. Read "Rules at a glance" first. "Stop and report" lists the changes that are the maintainers' decision, not the author's. The shared rules (comments, function length, locks, tests) come first, then the C# and F# sections. "Before you finish" lists the `just` recipes to run before opening a pull request.
+> **TL;DR:** These are the rules for writing and reviewing C# and F# in Spruit, everything under `dotnet/`. Apply them to new files and changed lines, and start with "Rules at a glance". "Stop and report" lists the changes that are the maintainers' decision, not the author's. "Before you finish" lists the `just` recipes to run before opening a pull request.
 
 The rules are written to be followed literally, by people and by coding tools alike. Where a rule gives a number, the number is the rule. A rule binds new files and changed lines; do not churn existing code only to meet it.
 
-Behaviour (the event model, the seam and merge rules, gaps and watermarks) is set by the specification in `spec/` and the records in `docs/decisions/`, not by this page. Where code and specification disagree, the specification wins until it is changed.
+Behaviour (the event model, the archive-live seam and merge rules, gaps and watermarks) is set by the specification in `spec/` and the records in `docs/decisions/`, not by this page. Where code and specification disagree, the specification wins until it is changed.
 
 ## Rules at a glance
 
 - **Which rule wins.** The specification and decision records, then this page, then the upstream guides. See [Which rule wins](#which-rule-wins).
 - **Stop and report.** Some changes are the maintainers' to decide. See [Stop and report](#stop-and-report).
-- **Hot paths.** No allocation, lock, boxing, interface dispatch or thrown exception on a hot path unless the design says so. See [Hot paths](#hot-paths).
-- **Function length.** A product function over 50 code lines may not grow; no new one over 80. Tests: 100 and 150. See [Function length](#function-length).
+- **Hot paths.** No heap allocation, boxing or thrown exception in steady state on a hot path, and no lock or interface or virtual dispatch unless the design says so. See [Hot paths](#hot-paths).
+- **Function length.** A product function over 50 code lines may not grow; no new one over 80. A test function over 100 code lines may not grow; no new one over 150. See [Function length](#function-length).
 - **Comments** say why, about the code as it is, with no history. See [Comments and documentation](#comments-and-documentation).
 - **Untrusted input.** Capture blobs, AMQP frames and HTTP responses are bounded before use. See [Untrusted input](#untrusted-input).
-- **C#:** `var` only when the type is named; seal classes; `!` only with a reason; `ConfigureAwait(false)` on every `await` in a library; catch-all only at a containment boundary; suppressions name their rule and reason. See [C# conventions](#c-conventions).
-- **F#:** Fantomas formats; errors are values or specific exceptions, never `failwith`; nulls stay at the edges; match every case of a repository union. See [F# conventions](#f-conventions).
+- **C#:** in a new file, `var` only when the type is named on the right-hand side; seal classes not designed for derivation; `!` only with a reason; `ConfigureAwait(false)` on every `await` in a library; catch-all only at a containment boundary; suppressions name their rule and reason. See [C# conventions](#c-conventions).
+- **F#:** Fantomas formats; errors are values or specific exceptions, with no `failwith` in product code; nulls stay at the edges; match every case of a repository union where each case does something different. See [F# conventions](#f-conventions).
 - **Tests.** xUnit v3 on Microsoft.Testing.Platform; Shouldly in C#, Unquote in F#, CsCheck for properties; a test counts once you have seen it fail. See [Tests](#tests).
 - **Before you finish.** Run the recipes. See [Before you finish](#before-you-finish).
 
@@ -50,7 +50,7 @@ Data-structure and contract design is the maintainers' decision. Stop and report
 
 Report the conflict, the fixes you tried, and the options with their costs. Local refactors stay yours: extracting a private helper, regrouping private fields, renaming a local.
 
-**Three things need a maintainer's approval**, not only a reviewer's: new unsafe code whose comment does not prove its obligations; a new allocation, lock or boxing step on a hot path (copying a large struct counts); and a function over the freeze line that grows.
+**Three things need a maintainer's approval**, not only a reviewer's: new unsafe code whose comment does not prove its obligations; a new allocation, lock or boxing step on a hot path (copying a large struct counts); and growth of a function already over its length limit (50 code lines, or 100 in a test).
 
 ## Comments and documentation
 
@@ -64,7 +64,7 @@ Comments are for the reader of the code as it is now.
 - **No codes a reader cannot resolve from the repository**, such as review rounds or finding numbers.
 - **Allowed references**, each written once: a decision record or a section of the specification that makes the behaviour correct, or the issue that tracks an open limitation (`See #123 for the archive-tier case.`). When the issue closes, the comment changes with the code that closes it.
 - **A design that needs pages of prose** belongs in `spec/` or a decision record, linked once from the type's doc comment.
-- **Doc comments on every public item**, saying what it is for and what it guarantees, in one to three sentences for most items. The build fails on a public item without one. Internal and private members get one only when the name and signature do not tell the reader enough. C# uses XML doc comments (`<summary>`, `<inheritdoc/>` on implementations); F# uses `///` with the same XML tags and no Markdown headings or bold.
+- **Doc comments on every public item**, saying what it is for and what it guarantees, in one to three sentences for most items. In C# library projects the build fails on a public item without one; F# is checked in review for now ([documentation guide](documentation.md)). Test classes and methods are exempt: their names say what they check. Internal and private members get one only when the name and signature do not tell the reader enough. C# uses XML doc comments (`<summary>`, `<inheritdoc/>` on implementations); F# uses `///` with the same XML tags and no Markdown headings or bold.
 - **A borrowed buffer's lifetime is documented** where it is handed out: say how long a `ReadOnlyMemory<byte>`, span or array the caller receives stays valid, and who owns it.
 
 Bring a whole file's comments into line in a comment-only pull request, not inside a behaviour change.
@@ -73,7 +73,7 @@ Bring a whole file's comments into line in a comment-only pull request, not insi
 
 - **A function already over 50 code lines may not grow.** To add behaviour, extract a named helper first, then add.
 - **A new function over 80 code lines is not allowed.**
-- **Test functions** have a higher pair: 100 and 150.
+- **Test functions** have higher limits: one already over 100 code lines may not grow, and a new one may not exceed 150.
 - **A code line** is a line of the function's body with a token on it. The body's own braces, blank lines and comment-only lines do not count. Methods, constructors, accessors, operators, module-level and class-level `let` functions, and tests count as functions. A value binding that is a data literal is not a function.
 - **Nested functions and lambdas count toward the enclosing function**, so nesting a helper does not shorten anything; extracting means a member or a module-level helper.
 - **Nesting deeper than four levels** in a changed product function needs an explanation in the pull request.
@@ -83,10 +83,10 @@ Split by cohesion: a helper does one nameable thing. Meziantou's MA0051 reports 
 ## Locks and callbacks
 
 - **No `await` inside a lock**, and no lock held across a call that can block.
-- **Do not call code you do not control while holding a lock**, unless the type's doc comment states the lock order and what the callee may not do (synchronous, bounded, no retained buffers, no re-entry).
+- **Do not call code you do not control while holding a lock**, unless the type's doc comment states the lock order and the callee's limits (it must be synchronous and bounded, retain no buffers and not re-enter).
 - **Enter multiple locks in the same order** on every path.
 - **Every shared mutable field has a stated threading model** in its doc comment or the type's: who writes it, who reads it, and what orders them.
-- **Prefer atomics** for a counter or a flag: `Interlocked` for read-modify-write, `Volatile.Read` and `Volatile.Write` for publication. A protocol of several words takes a lock or a documented ordering argument.
+- **Prefer atomics** for a counter or a flag: `Interlocked` for read-modify-write, `Volatile.Read` and `Volatile.Write` for publication. A protocol that spans several machine words takes a lock or a documented ordering argument.
 
 ## Hot paths
 
@@ -96,7 +96,7 @@ On a hot path:
 
 - **No heap allocation in steady state.** In C# that also means no boxing, no capturing or non-static lambda, no LINQ, no string formatting or interpolation, no `params` array, and no iterator or `async` state machine per item. In F#: `voption` rather than `option`, struct tuples for short returns, no `Seq` in the per-item loop, no `sprintf` or `%A`, no closure capturing a struct.
 - **No lock** unless the design says so.
-- **No interface or virtual dispatch** unless the design says so. A seam on a hot path is a `struct` implementing the interface, passed as a constrained generic argument (`TSink : struct, ISink`), so the JIT specialises the call away. A call through an interface-typed field is dispatch, whatever type implements it.
+- **No interface or virtual dispatch** unless the design says so. A seam on a hot path (a place where an implementation can be substituted) is a `struct` implementing the interface, passed as a constrained generic argument (`TSink : struct, ISink`), so the JIT specialises the call away. A call through an interface-typed field is dispatch, whatever type implements it.
 - **No exception thrown in steady state.**
 - **Every new hot method has a steady-state allocation test.**
 - **Cap every `stackalloc`** with a named constant, never `stackalloc` in a loop (CA2014), and use `Span<T>` for synchronous buffers and `Memory<T>` only where a buffer must be stored or survive an `await`. Pooled buffers (`ArrayPool<T>`) have one owner who returns them.
@@ -108,13 +108,13 @@ Off hot paths, clarity wins. Measure before optimising, with BenchmarkDotNet in 
 Capture blobs, AMQP frames, and HTTP and storage responses are untrusted bytes, and may be malformed or hostile.
 
 - **Check every length, offset and count** read from the input against the bytes actually present, with checked arithmetic, before you allocate, index or slice.
-- **Bound the work:** cap allocation, decompression, decoding and retained output, and charge a budget that refuses when it runs out.
+- **Bound the work:** cap allocation, decompression, decoding and retained output, and charge the work to a budget that rejects the input when it runs out.
 - **Keep the bounds through a refactor**, and test each refusal with a small injected budget.
 - Never throw an unexpected exception type on bad input: return or throw the documented error.
 
 ## Build settings
 
-Everything below is set in `dotnet/Directory.Build.props`, `dotnet/Directory.Packages.props` and the root `.editorconfig`, so a new project inherits it.
+Everything below except the SDK, which `global.json` pins, is set in `dotnet/Directory.Build.props`, `dotnet/Directory.Packages.props` and the root `.editorconfig`, so a new project inherits it.
 
 | Setting | Libraries (`dotnet/src`) | Tests (`dotnet/tests`) |
 | --- | --- | --- |
@@ -130,9 +130,9 @@ Everything below is set in `dotnet/Directory.Build.props`, `dotnet/Directory.Pac
 
 - **A test project** is any project whose name ends in `.Tests`. It is an executable on Microsoft.Testing.Platform and is never packed.
 - **Severity changes** go in the root `.editorconfig`, each with a comment saying why: the `[*.cs]` section for libraries, the `[dotnet/tests/**.cs]` section for tests. For a single site, suppress it there with its reason instead (see [Suppressions](#suppressions)).
-- **Packages:** versions live in `dotnet/Directory.Packages.props` (central package management); a project file names a package without a version. Analyzer references use `PrivateAssets="all"`. The only package source is nuget.org (`NuGet.Config`). Check a new dependency's licence first: the .NET packages are MIT-licensed.
-- **Package metadata** (authors, licence `MIT`, icon, repository, Source Link) is set once for every packable project. Each packable project keeps a `README.md` beside its project file, which becomes the package's page on nuget.org.
-- **Public API:** each library tracks its public surface in `PublicAPI.Shipped.txt` and `PublicAPI.Unshipped.txt`. A new public member goes into `PublicAPI.Unshipped.txt`; the build fails without it (RS0016).
+- **Packages:** versions live in `dotnet/Directory.Packages.props` (central package management); a project file names a package without a version. Analyzer references use `PrivateAssets="all"`. The only package source is nuget.org (`NuGet.Config`). Check a new dependency's licence first: Spruit's .NET packages are MIT-licensed, so a dependency they ship with must have a licence compatible with MIT ([decision 0003](../decisions/0003-licensing.md)).
+- **Package metadata** (authors, licence `MIT`, icon, repository, Source Link) is set once for every packable project. Each packable project keeps a `README.md` beside its project file. That README becomes the package's page on nuget.org.
+- **Public API:** each C# library tracks its public surface in `PublicAPI.Shipped.txt` and `PublicAPI.Unshipped.txt`. A new public member goes into `PublicAPI.Unshipped.txt`; the build fails without it (RS0016).
 - **Warnings raised by an MSBuild task** (`warning :` with no code, such as Source Link's "no remote" warning) are not made errors by `TreatWarningsAsErrors`. Read the build's warnings yourself.
 - **Solution:** `dotnet/Spruit.slnx`.
 
@@ -274,7 +274,7 @@ Acronyms are written as words (`Amqp`, `Sas`); two-letter acronyms follow the .N
 
 - **Unions and records model the domain.** A closed set of cases is a union, not a class hierarchy or an enum. Name union fields: `| OutOfRange of value: int64 * min: int64 * max: int64`.
 - **No type abbreviation for a domain value** (`type SequenceNumber = int64` gives no safety); use a single-case struct wrapper or a unit of measure.
-- **Seams:** an injected dependency is a function parameter or a record of functions, with the reason written at the seam. An interface is for a capability several types implement. This departs from the style guide, which prefers interfaces; a function lets a test stand in one behaviour.
+- **Seams:** an injected dependency is a function parameter or a record of functions, with the reason written at the seam. An interface is for a capability several types implement. This departs from the style guide, which prefers interfaces; a function lets a test substitute one behaviour.
 - **Match exhaustively.** Where each case of a union defined in this repository does something different, write every case, so a new case fails to compile until it is handled. A wildcard is fine in a predicate that picks out one or two cases, and over enums and primitives. Never suppress FS0025.
 - **Mutable structs reached through a byref** are bound with `let x = &...`, never copied with a plain `let`.
 
@@ -320,7 +320,7 @@ No new `#nowarn` without a comment giving the reason; prefer a scoped `#nowarn` 
 
 ## Tests
 
-- **Framework:** xUnit v3 (`xunit.v3.mtp-v2`) on Microsoft.Testing.Platform, not VSTest (`global.json` sets the runner). Every test project runs on both target frameworks.
+- **Framework:** xUnit v3 (`xunit.v3.mtp-v2`) on Microsoft.Testing.Platform, not VSTest (`global.json` sets the runner). Every test project in `dotnet/Spruit.slnx` runs on both target frameworks; the documentation site's tests (`docs/site/Spruit.Docs.Tests`, `net10.0` only) run with `just docs-test`.
 - **Layout:** one test project per package, `dotnet/tests/<Package>.Tests`, referencing only its package. Test projects may see internals through `InternalsVisibleTo`.
 - **Assertions:** Shouldly in C# (`result.ShouldBe(expected)`, `Should.Throw<T>(...)`), not `Assert.Equal`. In F#, Unquote (`test <@ ... @>`) where the expression can be quoted, and xUnit's `Assert` where it cannot (FS3155). No new Shouldly in F#.
 - **Property tests:** CsCheck, in both languages. Not FsCheck. Use them for the invariants: ordering, continuity, round trips, the merge.
@@ -329,15 +329,15 @@ No new `#nowarn` without a comment giving the reason; prefer a scoped `#nowarn` 
 - **Do not sleep to wait.** No `Thread.Sleep` or `Task.Delay` to wait for something to happen; wait on the condition itself, with a bound, or inject a clock.
 - **Process-global state** (environment variables, statics, `EventSource`, `Meter`): xUnit runs test classes in parallel within one process. Inject the dependency instead (a `Func<string, string?>` for environment variables); use `[Collection]` only for state that cannot be injected, never to hide a flaky test.
 - **Test doubles** are hand-written: fakes behind the internal transport interfaces, functions or records of functions in F#, injected clocks. No mocking library.
-- **A test counts only once it has been seen to fail.** For each guard a test protects, break the guard and watch the test go red. One guard per test case: a payload that trips several guards lets a broken guard hide behind the others.
+- **A test counts only once it has been seen to fail.** For each guard a test protects, break the guard and watch the test go red. One guard per test case: a payload that trips several guards lets a broken guard hide behind the others, which still reject it.
 - **Coverage:** coverlet's Microsoft.Testing.Platform extension (`coverlet.MTP`; `coverlet.collector` and `coverlet.msbuild` work only with VSTest), merged and rendered by ReportGenerator. `just dotnet-coverage` writes `dotnet/TestResults/coverage-report/index.html`.
-- **Crash evidence:** `Microsoft.Testing.Extensions.CrashDump` writes a crash sequence log naming the test that was running, and `TrxReport` keeps the results that finished.
+- **Crash evidence:** every test project references `Microsoft.Testing.Extensions.CrashDump`, which is off until asked for: add `-- --crashdump` to `dotnet test` to collect a dump if a test host crashes. `TrxReport` (`--report-trx`, which `just dotnet-test` passes) keeps the results that finished.
 
 ### Running and filtering tests
 
-- Run everything with `just dotnet-test`. Run one project's tests with `just dotnet-test-method <project> <substring>` or `just dotnet-test-class <project> <substring>`, or directly: `dotnet test --project dotnet/tests/Spruit.Core.Tests -c Release -- --filter-method "*Seek*"`.
+- Run every test in `dotnet/Spruit.slnx` with `just dotnet-test`. Run matching tests in one project with `just dotnet-test-method <project> <substring>` or `just dotnet-test-class <project> <substring>`, or directly: `dotnet test --project dotnet/tests/Spruit.Core.Tests -c Release -- --filter-method "*HasPackageName*"`.
 - **Filter with xUnit's own flags after `--`** (`--filter-method`, `--filter-class`, `--filter-trait`). Never combine the VSTest `--filter` with any `--filter-*` flag: every test host throws and the run exits 134.
-- **Read the exit code, not only the counts.** `Zero tests ran` with exit 8 is a filter that matched nothing; with exit 5 it is an unknown or duplicated option, not a test failure; exit 2 is a failed test; exit 9 is fewer tests than `--minimum-expected-tests`.
+- **Read the exit code, not only the counts.** These codes are `dotnet test`'s own, run directly; through a `just` recipe on Windows, PowerShell reports any failure as 1. `Zero tests ran` with exit 8 is a filter that matched nothing; with exit 5 it is an unknown or duplicated option, not a test failure; exit 2 is a failed test; exit 9 is fewer tests than `--minimum-expected-tests`.
 - **`--minimum-expected-tests` counts the whole run**, not each test project, under the .NET 11 SDK. `just dotnet-test` sets it to 1, which fails a run where no test ran at all; it does not catch one project that ran none.
 - **Always pass `-c`.** The .NET 11 SDK takes the default configuration from a `Configuration` environment variable, and `DOTNET_TEST_RUNNER` overrides `global.json`'s runner. The recipes pass `-c Release`; keep both variables unset in CI.
 - VSTest-era `dotnet test` options that Microsoft.Testing.Platform does not define are forwarded to every test host, which rejects them: exit 5, zero tests.
@@ -349,9 +349,10 @@ No new `#nowarn` without a comment giving the reason; prefer a scoped `#nowarn` 
 3. The tests for what you touched with `just dotnet-test-class` or `just dotnet-test-method`, then `just dotnet-test`; read the exit code.
 4. If you changed a library's public surface, check its `PublicAPI.Unshipped.txt`, and stop and report if a signature changed.
 5. Check [Function length](#function-length) on every function you changed, and read your diff's comments once against [Comments and documentation](#comments-and-documentation).
-6. Or run `just dotnet-check` for the format check, build and tests together.
 
-In your summary, list every allocation, lock or boxing step you added on a hot path, every `!` and suppression, with its reason, and say how you saw each new test fail.
+`just dotnet-check` runs `just dotnet-format-check`, `just dotnet-build`, `just dotnet-tasks-build` (which compiles `tools/tasks.cs`) and `just dotnet-test` in one command. It does not run `just dotnet-format` or the targeted tests in step 3.
+
+In the pull request description, list every allocation, lock or boxing step you added on a hot path, every null-forgiving `!` and suppression, each with its reason, and say how you saw each new test fail.
 
 ## Upstream references
 

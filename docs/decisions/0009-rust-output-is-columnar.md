@@ -6,23 +6,26 @@
 
 ## Context
 
-The main Rust consumer in view is Ferrill, a columnar Rust stream-processing engine on Arrow
-(separate project), which is always columnar on Arrow buffers. Decoding each event into a row
-struct and then transposing rows into columns costs an allocation and a copy per event, on the
-path where speed is the library's reason to exist ([Performance](../design/performance.md)).
+The main intended Rust consumer is a columnar Rust stream-processing engine built on Arrow,
+which always works on Arrow columns. Decoding each event into a row struct and then transposing the rows into
+columns costs one allocation and one copy per event. That cost falls on the reading path, where
+speed is the library's reason to exist ([Performance](../design/performance.md)).
 
 ## Decision
 
 - Rust output is columnar from the start. Avro blocks and AMQP messages are decoded straight
   into Arrow arrays, with no row structs in between.
-- Suggested envelope columns: sequence number (`Int64`), offset (`Utf8`), enqueued time
-  (`Timestamp`), partition key (`Utf8`), body (`Binary`).
-- The caller may supply a body-to-columns decoder that runs inside the reader.
+- The envelope columns carry each event's metadata and body. The suggested columns are
+  sequence number (`Int64`), offset (`Utf8`), enqueued time (`Timestamp`), partition key
+  (`Utf8`) and body (`Binary`).
+- The caller may supply a decoder that runs inside the reader and turns event bodies into
+  payload columns.
 
 ## Consequences
 
-- No per-event allocation for an intermediate row; payload columns can be produced in the same
-  pass as the envelope.
-- The Rust and .NET internals differ in shape, so the cross-implementation tests compare item
-  streams, not data structures ([Testing strategy](../design/testing-strategy.md)).
+- No intermediate row is allocated per event. The payload columns can be produced in the same
+  pass as the envelope columns.
+- Because the Rust and .NET implementations use different internal data structures, the
+  cross-implementation tests compare the item streams each implementation produces, not their
+  data structures ([Testing strategy](../design/testing-strategy.md)).
 - A Rust caller who wants one event at a time reads it out of the columns.

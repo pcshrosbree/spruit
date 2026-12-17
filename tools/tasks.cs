@@ -1,0 +1,509 @@
+// Contributor tasks too long for a one-line just recipe, written once for Linux, macOS and Windows.
+// The just recipes run it as a .NET file-based program; from the repository root:
+//
+//   dotnet run --file tools/tasks.cs -- coverage SOLUTION RESULTS   .NET tests with coverlet, then ReportGenerator
+//   dotnet run --file tools/tasks.cs -- docs-build                  the documentation site, into docs/site/_site
+//
+// --file keeps a project file in the current folder from being run instead, and `--` keeps
+// dotnet run from reading the task's arguments as its own options.
+//
+// Every task runs from the repository root, wherever it is started. It exits 0 on success, 1 on a
+// failed check and 2 on a usage error; a step that stops at a failing tool exits with its code.
+
+#:property TreatWarningsAsErrors=true
+
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+
+return Tasks.Run(args);
+
+internal static class Tasks
+{
+    private const string Usage = "usage: dotnet run --file tools/tasks.cs -- <coverage SOLUTION RESULTS | docs-build>";
+
+    // GitHub Pages serves the site under this path.
+    private const string SiteBase = "/spruit/";
+
+    // The 404 page's <head> line, and its two relative paths to the tables of contents. DocFX may
+    // end lines with CRLF on Windows: `$` matches before the '\n', so the '\r' is captured to
+    // repeat it on the inserted line.
+    private static readonly Regex s_headLine = new(
+        @"^( *)<head>(\r?)$",
+        RegexOptions.Multiline | RegexOptions.CultureInvariant
+    );
+    private static readonly Regex s_tocMeta = new(
+        "<meta name=\"docfx:(navrel|tocrel)\" content=\"toc\\.html\">",
+        RegexOptions.CultureInvariant
+    );
+
+    public static int Run(string[] args)
+    {
+        try
+        {
+            string root = RepositoryRoot();
+            Directory.SetCurrentDirectory(root);
+            return args switch
+            {
+                ["coverage", string solution, string results] => Coverage(root, solution, results),
+                ["docs-build"] => DocsBuild(root),
+                _ => UsageError(Usage),
+            };
+        }
+        // The program's top: any failure, such as a missing tool or an unreadable file, is
+        // reported in one line and fails the task, rather than ending in a stack trace.
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"error: {e.Message}");
+            return 1;
+        }
+    }
+
+    private static int UsageError(string usage)
+    {
+        Console.Error.WriteLine(usage);
+        return 2;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // coverage: the .NET tests with coverlet, then an HTML report and a summary with ReportGenerator.
+    // ---------------------------------------------------------------------------------------------
+
+    private static int Coverage(string root, string solution, string results)
+    {
+        // The task deletes two folders under RESULTS before the run, so RESULTS must be inside the
+        // repository: a mistyped path never removes anything elsewhere.
+        string resultsPath = Path.GetFullPath(results);
+        if (!IsInside(root, resultsPath))
+        {
+            return UsageError($"coverage: RESULTS must be a folder inside the repository, not {resultsPath}");
+        }
+        string raw = Path.GetFullPath(Path.Combine(results, "coverage"));
+        string report = Path.GetFullPath(Path.Combine(results, "coverage-report"));
+        Remove(raw);
+        Remove(report);
+
+        int code = RunTool(
+            "dotnet",
+            [
+                "test",
+                "--solution",
+                solution,
+                "-c",
+                "Release",
+                "--no-build",
+                "--minimum-expected-tests",
+                "1",
+                "--max-parallel-test-modules",
+                "1",
+                "--results-directory",
+                raw,
+                "--coverlet",
+                "--coverlet-output-format",
+                "cobertura",
+                "--coverlet-include",
+                "[Spruit.*]*",
+                "--coverlet-exclude",
+                "[*.Tests]*",
+            ]
+        );
+        if (code != 0)
+        {
+            return code;
+        }
+
+        // Each test module writes one report. ReportGenerator gets exactly the reports counted here.
+        int modules = TestModules(solution);
+        if (modules == 0)
+        {
+            Console.Error.WriteLine($"error: found no built test modules for {solution}");
+            return 1;
+        }
+        List<string> reports = Entries(raw)
+            .Where(p => IsCoberturaReport(Path.GetFileName(p)) && File.Exists(p))
+            .ToList();
+        if (reports.Count != modules)
+        {
+            Console.Error.WriteLine(
+                $"error: {modules} test modules ran but {reports.Count} coverage reports were written"
+            );
+            return 1;
+        }
+
+        code = RunTool(
+            "dotnet",
+            [
+                "tool",
+                "run",
+                "reportgenerator",
+                // Relative to the repository root, the current folder, so that a ';', '*' or '?'
+                // in the checkout's own path never reaches ReportGenerator's pattern syntax.
+                $"-reports:{string.Join(';', reports.Select(p => Path.GetRelativePath(root, p)))}",
+                $"-targetdir:{report}",
+                "-reporttypes:Html;Cobertura;TextSummary",
+            ]
+        );
+        if (code != 0)
+        {
+            return code;
+        }
+
+        // The summary's bytes as written, as `cat` prints them. The standard output stream stays open.
+        using (FileStream summary = File.OpenRead(Path.Combine(report, "Summary.txt")))
+        {
+            Stream stdout = Console.OpenStandardOutput();
+            summary.CopyTo(stdout);
+            stdout.Flush();
+        }
+        Console.WriteLine($".NET coverage report: {Path.Combine(report, "index.html")}");
+        return 0;
+    }
+
+    // The test modules that `dotnet test --solution` runs: for each test project (named *.Tests)
+    // in the solution, one assembly per target framework, at
+    // <project folder>/bin/Release/<framework>/<project name>.dll. Output left behind by a project
+    // that is no longer in the solution does not count; a framework folder left behind by a
+    // framework no longer targeted does, and fails the check until it is removed.
+    private static int TestModules(string solution)
+    {
+        string folder = Path.GetDirectoryName(Path.GetFullPath(solution)) ?? ".";
+        int count = 0;
+        foreach (XElement element in XDocument.Load(solution).Descendants("Project"))
+        {
+            string? relative = (string?)element.Attribute("Path");
+            if (relative is null)
+            {
+                continue;
+            }
+            string project = Path.Combine(folder, relative.Replace('\\', '/'));
+            string name = Path.GetFileNameWithoutExtension(project);
+            string bin = Path.Combine(Path.GetDirectoryName(project) ?? ".", "bin", "Release");
+            if (!name.EndsWith(".Tests", StringComparison.Ordinal) || !Directory.Exists(bin))
+            {
+                continue;
+            }
+            count += Directory
+                .EnumerateDirectories(bin)
+                .Count(framework => File.Exists(Path.Combine(framework, name + ".dll")));
+        }
+        return count;
+    }
+
+    // A name matching the glob *cobertura*.xml.
+    private static bool IsCoberturaReport(string? name) =>
+        name is not null
+        && name.EndsWith(".xml", StringComparison.Ordinal)
+        && name[..^4].Contains("cobertura", StringComparison.Ordinal);
+
+    // ---------------------------------------------------------------------------------------------
+    // docs-build: the documentation site, into docs/site/_site.
+    //
+    //   1. Build the Rust API reference with rustdoc into obj/cargo/doc; any rustdoc warning fails.
+    //      DocFX copies it to _site/api/rust/ as a resource. The docs tests check that each link
+    //      into it names a crate in rust/crates, not the page within the crate.
+    //   2. Generate the .NET API reference from dotnet/src with DocFX's metadata step, and build the
+    //      site with DocFX (pinned in docs/site/dotnet-tools.json); any DocFX warning fails.
+    //   3. Remove the template's source maps, which no page loads.
+    //   4. Make the 404 page's links work at any address under the site's base, /spruit/.
+    //
+    // Run the docs tests first (just docs-test): they check the navigation, urls.txt and the links.
+    // ---------------------------------------------------------------------------------------------
+
+    private static int DocsBuild(string root)
+    {
+        string site = Path.Combine(root, "docs", "site");
+        string output = Path.Combine(site, "_site");
+
+        // A reused output folder could keep the pages of a crate that no longer exists; start clean.
+        Remove(Path.Combine(site, "obj", "cargo", "doc"));
+        Remove(Path.Combine(site, "obj", "api"));
+        Remove(output);
+
+        int code = RunTool(
+            "cargo",
+            [
+                "doc",
+                "--workspace",
+                "--all-features",
+                "--no-deps",
+                "--locked",
+                "--target-dir",
+                Path.Combine(site, "obj", "cargo"),
+                "--config",
+                "build.rustdocflags=['-D', 'warnings']",
+            ],
+            Path.Combine(root, "rust")
+        );
+        if (code != 0)
+        {
+            return code;
+        }
+        code = RunTool("dotnet", ["tool", "restore"], site);
+        if (code != 0)
+        {
+            return code;
+        }
+        code = RunTool("dotnet", ["docfx", "docfx.json", "--warningsAsErrors"], site);
+        if (code != 0)
+        {
+            return code;
+        }
+
+        foreach (string map in Entries(Path.Combine(output, "public")).ToList())
+        {
+            if (map.EndsWith(".map", StringComparison.Ordinal) && File.Exists(map))
+            {
+                File.Delete(map);
+            }
+        }
+
+        if (!Patch404(Path.Combine(output, "404.html")))
+        {
+            return 1;
+        }
+        Console.WriteLine($"Built {output}");
+        return 0;
+    }
+
+    // GitHub Pages answers every missing address under the site, such as /spruit/concepts/missing.html,
+    // with 404.html, so that page's links must not depend on the address. A base fixes the page's own
+    // links; the template's script resolves the two contents paths against the address itself, so
+    // those become absolute. Fails if the template changed so that an edit does not apply exactly once.
+    private static bool Patch404(string path)
+    {
+        // Latin-1 maps every byte to one character and back, so the bytes the patterns do not
+        // touch are written back unchanged, whatever their encoding.
+        string html = Encoding.Latin1.GetString(File.ReadAllBytes(path));
+        string[] wants =
+        [
+            $"<base href=\"{SiteBase}\">",
+            $"<meta name=\"docfx:navrel\" content=\"{SiteBase}toc.html\">",
+            $"<meta name=\"docfx:tocrel\" content=\"{SiteBase}toc.html\">",
+        ];
+
+        // Check the template's page before editing it: one <head> line, one navrel and one tocrel
+        // meta, and none of the edits already present. The file is written only if every check
+        // passes, so a failed build never leaves a half-patched page.
+        string[] tocs = s_tocMeta.Matches(html).Select(m => m.Groups[1].Value).Order(StringComparer.Ordinal).ToArray();
+        if (
+            s_headLine.Count(html) != 1
+            || !tocs.SequenceEqual(["navrel", "tocrel"])
+            || wants.Any(want => CountOccurrences(html, want) != 0)
+        )
+        {
+            Console.Error.WriteLine(
+                "docs-build: the template's 404 page changed; expected one <head> line and one navrel "
+                    + "and one tocrel contents link, not yet patched"
+            );
+            return false;
+        }
+
+        html = s_headLine.Replace(html, m =>
+        {
+            string indent = m.Groups[1].Value;
+            string cr = m.Groups[2].Value;
+            return $"{indent}<head>{cr}\n{indent}  <base href=\"{SiteBase}\">{cr}";
+        });
+        html = s_tocMeta.Replace(html, m =>
+            $"<meta name=\"docfx:{m.Groups[1].Value}\" content=\"{SiteBase}toc.html\">"
+        );
+        foreach (string want in wants)
+        {
+            if (CountOccurrences(html, want) != 1)
+            {
+                Console.Error.WriteLine(
+                    $"docs-build: the template's 404 page changed; could not write {want} into it once"
+                );
+                return false;
+            }
+        }
+        File.WriteAllBytes(path, Encoding.Latin1.GetBytes(html));
+        return true;
+    }
+
+    // Non-overlapping occurrences, counted left to right.
+    private static int CountOccurrences(string text, string value)
+    {
+        int count = 0;
+        for (
+            int i = text.IndexOf(value, StringComparison.Ordinal);
+            i >= 0;
+            i = text.IndexOf(value, i + value.Length, StringComparison.Ordinal)
+        )
+        {
+            count++;
+        }
+        return count;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Shared helpers: the repository, files, and running tools.
+    // ---------------------------------------------------------------------------------------------
+
+    // The folder above tools/, found from this source file's own path as the compiler recorded it,
+    // so that the tasks need no git and also run from a source archive. The check catches a build
+    // that rewrote source paths, as ContinuousIntegrationBuild does; no props file applies in tools/.
+    private static string RepositoryRoot([CallerFilePath] string source = "")
+    {
+        string? tools = Path.GetDirectoryName(source);
+        // Windows and macOS file systems ignore case, so there the folder may be recorded as TOOLS.
+        StringComparison comparison = OperatingSystem.IsLinux()
+            ? StringComparison.Ordinal
+            : StringComparison.OrdinalIgnoreCase;
+        if (tools is null || !File.Exists(source) || !string.Equals(Path.GetFileName(tools), "tools", comparison))
+        {
+            throw new InvalidOperationException(
+                $"cannot find the repository from this program's source path, '{source}'"
+            );
+        }
+        return Path.GetFullPath(Path.Combine(tools, ".."));
+    }
+
+    // Whether a full path lies strictly below a folder. Windows and macOS file systems ignore case.
+    private static bool IsInside(string folder, string path)
+    {
+        StringComparison comparison = OperatingSystem.IsLinux()
+            ? StringComparison.Ordinal
+            : StringComparison.OrdinalIgnoreCase;
+        // Trim both: GetFullPath keeps a trailing separator, so the folder itself, given as
+        // "./", would otherwise pass as a path below it.
+        string prefix = Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar;
+        return Path.TrimEndingDirectorySeparator(path).StartsWith(prefix, comparison);
+    }
+
+    // Every file and folder under a folder, with '/' between names, as `find` lists them: hidden
+    // entries included, links to folders not followed. Fails if the folder does not exist.
+    private static IEnumerable<string> Entries(string folder)
+    {
+        if (!Directory.Exists(folder))
+        {
+            throw new DirectoryNotFoundException($"{folder}: no such folder");
+        }
+        var pending = new Stack<string>();
+        pending.Push(folder);
+        while (pending.Count > 0)
+        {
+            string current = pending.Pop();
+            foreach (FileSystemInfo entry in new DirectoryInfo(current).EnumerateFileSystemInfos())
+            {
+                string path = current + "/" + entry.Name;
+                yield return path;
+                if (entry is DirectoryInfo && entry.LinkTarget is null)
+                {
+                    pending.Push(path);
+                }
+            }
+        }
+    }
+
+    // Removes a file or a folder and everything in it, if it exists, as `rm -rf` does. A link is
+    // removed itself, never what it points to.
+    private static void Remove(string path)
+    {
+        var info = new FileInfo(path);
+        if (info.LinkTarget is not null)
+        {
+            // A link to a file or a folder, or a broken one. Windows removes a link to a folder, or
+            // a junction, only as a folder.
+            if (OperatingSystem.IsWindows() && (info.Attributes & FileAttributes.Directory) != 0)
+            {
+                Directory.Delete(path, recursive: false);
+            }
+            else
+            {
+                File.Delete(path);
+            }
+        }
+        else if (Directory.Exists(path))
+        {
+            // On Windows a read-only file stops a recursive delete, so clear the flag first.
+            if (OperatingSystem.IsWindows())
+            {
+                foreach (string entry in Entries(path).Where(File.Exists))
+                {
+                    File.SetAttributes(entry, File.GetAttributes(entry) & ~FileAttributes.ReadOnly);
+                }
+            }
+            Directory.Delete(path, recursive: true);
+        }
+        else if (File.Exists(path))
+        {
+            File.Delete(path);
+        }
+    }
+
+    // The full path of a tool on PATH, or null. On Windows only a file that starts directly, with
+    // the extension .exe or .com, counts, because StartInfo starts it without a shell: a .cmd or
+    // .bat wrapper would need cmd.exe and its own quoting. Elsewhere it must be executable. A
+    // relative PATH entry is resolved against the current folder, the repository root.
+    private static string? FindTool(string name)
+    {
+        string[] extensions = OperatingSystem.IsWindows() ? [".exe", ".com"] : [""];
+        string[] folders = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(
+            Path.PathSeparator,
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
+        );
+        foreach (string entry in folders)
+        {
+            // An entry that is empty once its quotes are removed names no folder; skip it.
+            string folder = entry.Trim('"');
+            if (folder.Length == 0)
+            {
+                continue;
+            }
+            foreach (string extension in extensions)
+            {
+                string candidate = Path.GetFullPath(Path.Combine(folder, name + extension));
+                if (IsExecutable(candidate))
+                {
+                    return candidate;
+                }
+            }
+        }
+        return null;
+    }
+
+    // Any execute bit counts, not the current user's own permission: a file on PATH that only
+    // another user may run is found, and then fails to start with a clear error.
+    private static bool IsExecutable(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return false;
+        }
+        if (OperatingSystem.IsWindows())
+        {
+            return true;
+        }
+        const UnixFileMode AnyExecute =
+            UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+        return (File.GetUnixFileMode(path) & AnyExecute) != 0;
+    }
+
+    private static ProcessStartInfo StartInfo(string tool, IEnumerable<string> arguments, string? workingDirectory)
+    {
+        string path = FindTool(tool) ?? throw new InvalidOperationException($"{tool} not found on PATH");
+        // ArgumentList quotes each argument for the platform; never join arguments into one string.
+        var start = new ProcessStartInfo(path) { UseShellExecute = false };
+        foreach (string argument in arguments)
+        {
+            start.ArgumentList.Add(argument);
+        }
+        if (workingDirectory is not null)
+        {
+            start.WorkingDirectory = workingDirectory;
+        }
+        return start;
+    }
+
+    // Runs a tool with this program's standard streams, and returns its exit code.
+    private static int RunTool(string tool, IEnumerable<string> arguments, string? workingDirectory = null)
+    {
+        using Process process = Process.Start(StartInfo(tool, arguments, workingDirectory))
+            ?? throw new InvalidOperationException($"could not start {tool}");
+        process.WaitForExit();
+        return process.ExitCode;
+    }
+}

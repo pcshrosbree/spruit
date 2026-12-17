@@ -1,14 +1,15 @@
 #!/bin/sh
 # pre-commit: fast checks on the areas a commit touches. Tests run in pre-push and CI.
 #
-#   always             just lint      (spelling, Markdown, shell scripts, workflows)
-#   Markdown staged    just links     (local links and anchors, offline)
+#   always             lib/repo-check.sh lint    (spelling, Markdown, shell scripts, workflows)
+#   Markdown staged    lib/repo-check.sh links   (local links and anchors, offline)
 #   Rust staged        just rust-fmt-check rust-clippy
 #   .NET staged        just dotnet-format-check
 #
 # The checks read the working tree, so unstaged edits to a staged file are checked
 # too. Nothing is reformatted or re-staged: fix what a check reports and commit again
-# (`just rust-fmt` and `just dotnet-format` apply the formatting).
+# (`just rust-fmt` and `just dotnet-format` apply the formatting). lib/repo-check.sh is the
+# script `just repo-check` runs; it skips a tool that is not installed.
 #
 # Enable with `just hooks-install`. CI runs the same checks, so `git commit --no-verify`
 # only moves a failure later.
@@ -24,20 +25,22 @@ if ! command -v just >/dev/null 2>&1; then
     exit 1
 fi
 
-STAGED=$(git diff --cached --name-only)
+. "$SCRIPT_DIR/lib/areas.sh"
+. "$SCRIPT_DIR/lib/parallel.sh"
+
+# The staged paths, one per line (see git_paths in lib/areas.sh). Renames count as a deletion
+# plus an addition, so that both areas count.
+STAGED=$(git_paths diff --cached -z --no-renames --name-only)
 if [ -z "$STAGED" ]; then
     exit 0
 fi
 
-. "$SCRIPT_DIR/lib/areas.sh"
-. "$SCRIPT_DIR/lib/parallel.sh"
-
 echo "pre-commit: running checks..."
 
-par_start "lint" "just lint"
+par_start "lint" "sh .githooks/lib/repo-check.sh lint"
 
 if printf '%s\n' "$STAGED" | touches '\.md$'; then
-    par_start "links" "just links"
+    par_start "links" "sh .githooks/lib/repo-check.sh links"
 fi
 
 if printf '%s\n' "$STAGED" | touches "$RUST_CODE"; then

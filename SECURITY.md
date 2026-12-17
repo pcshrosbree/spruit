@@ -13,6 +13,9 @@ Report them privately through GitHub:
 [**Report a vulnerability**](https://github.com/pcshrosbree/spruit/security/advisories/new)
 (the repository's *Security* tab, then *Report a vulnerability*).
 
+If private reporting is not available, email the maintainer at
+[peter.shrosbree@gmail.com](mailto:peter.shrosbree@gmail.com) instead.
+
 Please include:
 
 - a description of the vulnerability and its impact;
@@ -22,18 +25,22 @@ Please include:
 
 ## What to expect
 
-1. We acknowledge the report within 3 business days.
-2. We assess its severity and keep you informed of progress.
-3. Once it is fixed, we publish patched packages and a security advisory, and credit you
-   unless you prefer to stay anonymous. We agree the disclosure date with you.
+1. The maintainers acknowledge the report within 3 business days.
+2. They assess its severity and keep you informed of progress.
+3. They agree the disclosure date with you. Once the vulnerability is fixed, they publish
+   patched packages and a security advisory. The advisory credits you unless you prefer to stay
+   anonymous.
 
 ## Using Spruit safely
 
 Spruit reads from Azure Event Hubs and Azure Storage with credentials you supply.
 
 - Prefer Microsoft Entra ID with a managed identity over connection strings or SAS keys.
-- Grant only read access: the *Azure Event Hubs Data Receiver* role on the hub, and *Storage
-  Blob Data Reader* on the Capture container. Checkpoint storage needs write access to its own
-  container only.
-- Event bodies and properties are your data. Spruit must never log them; take care if your
-  own code does.
+- Grant read access only: the *Azure Event Hubs Data Receiver* role on the hub, and *Storage
+  Blob Data Reader* on the Capture container. The one exception is checkpoint storage, which
+  needs write access to its own container only.
+- Reading the Capture configuration from Azure Resource Manager, rather than supplying it
+  explicitly, also needs read access to the event hub's management plane, such as the *Reader*
+  role on the hub. Supply the configuration explicitly to avoid that grant.
+- Event bodies and properties are your data. Spruit must never log them. Check whether your
+  own code logs them.

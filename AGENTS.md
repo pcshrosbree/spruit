@@ -1,15 +1,21 @@
 # Spruit: guide for coding agents
 
+> **TL;DR:** Read the invariants before you change behaviour; they are design decisions. Build
+> and test with `just` from the repository root, and load the language skill before you write
+> or review code. Never weaken a test to make it pass. Push, open pull requests or create
+> issues only when the person you are working for asks you to.
+
 This file is for AI coding agents working in this repository. `CLAUDE.md` imports it, so
-Claude Code and other agents read the same text. Human contributors should start with
-[CONTRIBUTING.md](CONTRIBUTING.md).
+Claude Code and other agents read the same text. The rules here are the same rules that
+[CONTRIBUTING.md](CONTRIBUTING.md) sets for human contributors, condensed.
 
 ## Project overview
 
 Spruit is a client library for .NET and Rust that presents each Azure Event Hubs partition as
 one continuous stream of events. Old events are read from Event Hubs Capture blobs (Avro files
 in Azure Storage), recent ones from the hub over AMQP 1.0, and the switch between the two is
-invisible to the consumer. The design is in [docs/design/](docs/design/README.md); read
+automatic; each switch yields a mode-change item, which a consumer may ignore. The
+design is in [docs/design/](docs/design/README.md); read
 [the invariants](docs/design/invariants.md) before changing behaviour, and the
 [decision records](docs/decisions/README.md) before changing a settled choice.
 
@@ -18,7 +24,7 @@ Three layers; only the bottom one knows about Event Hubs:
 ```text
 Adapters     F# · Rx · Trill (.NET)                       Arrow (Rust)
 Core         stream items · partition groups · merge · coordinator · checkpoints
-Connector    Event Hubs hybrid reader: archive reader, live reader, seam logic
+Connector    Event Hubs hybrid reader: archive reader, live reader, seam logic (the archive-live switch)
 ```
 
 ## Rules that are design decisions
@@ -27,11 +33,11 @@ The [invariants](docs/design/invariants.md) are design decisions. Changing one, 
 needs the maintainer's agreement and a decision record; it is never an implementation detail.
 The ones most easily broken by accident:
 
-- Sequence numbers increase but have holes. Never test for `last + 1`.
-- Gaps are never silent. A break in continuity that cannot be proven away is delivered as a
+- Sequence numbers increase but have holes. Never check continuity with `last + 1`.
+- Gaps are never silent. If the reader cannot rule out a break in continuity, it delivers a
   gap item.
-- Every buffer is bounded. A slow consumer stalls the reader; it never grows memory or drops
-  events.
+- Every buffer is bounded. A slow consumer stalls the reader; the reader never grows memory or
+  drops events.
 - The merge order is enqueued time, then source id, then sequence number. Watermarks decide
   when an event is released, never the order.
 - Do not design or publish the connector interface until a second connector exists.
@@ -43,18 +49,20 @@ The ones most easily broken by accident:
 Run everything through `just` from the repository root:
 
 ```sh
-just check          # all format checks, lints, builds and tests, both languages
+just check          # repo-check, rust-check and dotnet-check
 just rust-check     # Rust only
 just dotnet-check   # .NET only
 just lint           # repository lints: typos, markdown, shell, workflows
+just links          # local links and anchors in Markdown
 just --list         # every recipe
 ```
 
-- `cargo nextest` does not run doctests. `just rust-test` runs both.
+- `just check` does not run everything CI runs. CI also runs `just links`, the documentation
+  site's checks, coverage, CodeQL, and the Rust and .NET jobs on Windows and macOS; see
+  [CONTRIBUTING.md](CONTRIBUTING.md#everyday-commands).
+- `cargo nextest` does not run doctests. `just rust-test` runs nextest, then the doctests.
 - The .NET tests run on Microsoft.Testing.Platform, not VSTest. Pass test-framework options
   after `--`. See [the .NET guide](docs/contributing/dotnet.md).
-- Each Bash tool call times out after two minutes by default. Run long builds in the
-  background, not behind a foreground `sleep`.
 
 ## Coding rules
 
@@ -65,15 +73,16 @@ just --list         # every recipe
   never narrate history. History belongs in commits, pull requests and decision records.
 - LF line endings everywhere. Every fenced code block names its language.
 - Add an abstraction or seam only for a present need, with the test that uses it in the same
-  change.
+  change. A seam here is a place where behaviour can be substituted; it is unrelated to the
+  archive-live seam.
 
 ## Testing
 
 - Tests exist to find bugs. Never skip, filter out, ignore or weaken a test to make a commit,
   push or CI run pass. If a test fails, fix the cause.
-- A test you wrote yourself that passes is not evidence that a guard works. Show the test can
-  fail: remove the guard and confirm the test catches it. Each test case should isolate one
-  guard.
+- A passing test you wrote yourself is not evidence that a guard works. Show the test can fail:
+  temporarily remove the guard and confirm the test catches it. Each test case should isolate
+  one guard.
 - Use property tests for invariants: `proptest` in Rust, `CsCheck` in .NET.
 - When a plan prescribes an order of steps (for example red, then green), follow it exactly.
 - See [docs/contributing/testing.md](docs/contributing/testing.md) for layout, golden data and
@@ -81,14 +90,13 @@ just --list         # every recipe
 
 ## Git and commits
 
-- Work on a branch in a worktree, never directly on `main` in the main checkout.
+- Work on a short-lived branch from `main`, never on `main` itself.
 - Commit messages follow [the git workflow guide](docs/contributing/git-workflow.md).
-- Every commit is authored and committed by the maintainer's identity as configured in git.
-  Never override it with `--author`, `-c user.email=…` or `GIT_AUTHOR_*` variables.
-- **No AI attribution anywhere:** no `Co-Authored-By` trailers, no "generated by" notes in
-  commits, comments, pull requests or issues.
-- Never push, open pull requests, create issues or change the GitHub Project without the
-  maintainer's explicit word.
+- Commits use the contributor's own git identity, as configured in git. Do not override it
+  with `--author`, `-c user.email=…` or `GIT_AUTHOR_*` variables.
+- Commits and pull requests carry no "generated by" notes and no `Co-Authored-By` trailers.
+- Push, open pull requests or create issues only when the person you are working for asks
+  you to.
 
 ## Decisions and documentation
 
@@ -96,5 +104,7 @@ just --list         # every recipe
   linked from the issue that prompted them. An accepted record is superseded, never rewritten.
 - Brand assets in [docs/brand/](docs/brand/README.md) are never altered, redrawn or recoloured.
   If an asset is missing, say so; do not make one.
-- Check a dependency's licence before adding it ([decision 0003](docs/decisions/0003-licensing.md)):
-  `dotnet/` is MIT; everything else is MIT OR Apache-2.0.
+- Check a dependency's licence against [decision 0003](docs/decisions/0003-licensing.md) before
+  adding it. Spruit's own licence is MIT for `dotnet/` and MIT OR Apache-2.0 for everything
+  else, except third-party material that keeps its own licence (the IBM Plex fonts and the code
+  of conduct; see the README).

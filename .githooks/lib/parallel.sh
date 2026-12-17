@@ -4,7 +4,7 @@
 #
 #   . "$SCRIPT_DIR/lib/parallel.sh"
 #   par_start "rust" "just rust-fmt-check rust-clippy"
-#   par_start "lint" "just lint"
+#   par_start "lint" "sh .githooks/lib/repo-check.sh lint"
 #   par_wait || exit 1        # prints PASS/FAIL per task; fails if any task failed
 
 _par_dir=""
@@ -14,7 +14,10 @@ _par_count=0
 par_start() {
     if [ -z "$_par_dir" ]; then
         _par_dir=$(mktemp -d) || return 1
+        # dash does not run the EXIT trap when a signal kills it, so exit on INT and TERM.
         trap 'rm -rf "$_par_dir"' EXIT
+        trap 'exit 130' INT
+        trap 'exit 143' TERM
     fi
     _par_count=$((_par_count + 1))
     printf '%s\n' "$1" > "$_par_dir/$_par_count.label"

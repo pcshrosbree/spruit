@@ -1,50 +1,61 @@
 # Coordination and checkpoints
 
+> **TL;DR:** The coordinator assigns whole partition groups, not single partitions, to service instances. A fencing token stops a stale owner writing checkpoints. In live mode, the broker also disconnects the stale owner's AMQP receiver. Checkpoints are stored per partition and committed per group in one conditional write.
+
 > **Status:** design; not implemented yet.
 
 Spruit's coordinator replaces the Event Hubs Event Processor. It assigns
-[partition groups](groups-and-merge.md#partition-groups) to service instances and stores their
-checkpoints.
+[partition groups](groups-and-merge.md#partition-groups) to service instances and stores the
+groups' checkpoints.
 
 ## Coordinator
 
-- Assigns all configured groups to service instances together, across namespaces and hubs, not
-  per hub ([decision 0016](../decisions/0016-groups-are-the-unit-of-assignment.md)).
+- Assigns groups to service instances across the whole configured set of namespaces and hubs,
+  not per hub ([decision 0016](../decisions/0016-groups-are-the-unit-of-assignment.md)).
 - Back ends: blob leases with ETag conditions, static assignment, and later a Kubernetes lease.
   The proposed packages for the blob back end are `Spruit.Coordination.Blobs` and
   `spruit-coord-blobs`; see [Architecture](architecture.md#proposed-packages).
 - Rebalancing is sticky, so groups do not bounce between instances when membership changes.
 - Every ownership grant carries a *fencing token*. Checkpoint writes are conditional on it, so
   a stale owner cannot write a checkpoint.
-- In live mode, when the reader receives from the hub over AMQP, the same token is used as the
-  AMQP receiver epoch, so the broker disconnects a stale owner.
-- In archive mode, when the reader reads Capture blobs, there is no broker-side guard, which is
-  why the coordinator must fence. The two modes are described in
+- In live mode, the reader receives events from the hub over AMQP. It uses the fencing token as
+  the AMQP receiver epoch, so the broker disconnects a stale owner's receiver.
+- In archive mode, the reader reads Capture blobs. The broker cannot stop a stale owner reading
+  blobs, so the coordinator must enforce ownership for blob reads. The two modes are described in
   [The per-partition reader](reader.md#states).
 
 For comparison, the Event Processor keeps one ownership record per partition, scoped to one
 namespace, hub and consumer group, and uses the receiver epoch for exclusivity on the wire
 (see [Platform facts](platform-facts.md)). Spruit's coordinator works across namespaces and
-hubs, and it fences blob reads as well as AMQP reads.
+hubs, and covers blob reads as well as AMQP reads, with different guarantees. Checkpoint writes
+are fenced by the store's conditional writes, and a live receiver by its epoch. For blob reads
+there is no broker-side guard
+([decision 0016](../decisions/0016-groups-are-the-unit-of-assignment.md)): the reader stops when
+it learns it has lost ownership, but a stale owner that has not yet learned it can go on reading
+blobs for a while. Its checkpoint writes are rejected, so those reads cannot advance the group's
+position.
 
-The ownership and fencing protocol is small enough to model, for example in TLA+ (a formal
-specification language), before it is coded. See [Testing strategy](testing-strategy.md#models).
+The ownership and fencing protocol is small enough to model, for example in TLA+, before it is
+coded. See [Testing strategy](testing-strategy.md#models).
 
 ## Checkpoints
 
-- Stored per partition: sequence number, offset and enqueued time.
-- Committed together per group in one conditional write. A merged stream's checkpoint is a
-  vector, one position per partition.
-- Because storage is per partition, regrouping never loses position.
-- Existing Event Processor checkpoints hold an offset and a sequence number per partition, so
-  they can be imported as a migration path.
+- For each Event Hubs partition, the checkpoint stores the sequence number, offset and enqueued
+  time.
+- All of a group's partition checkpoints are committed together in one conditional write. A
+  merged stream's checkpoint is a vector, one position per partition.
+- Because storage is per partition, a partition keeps its position when it moves to another
+  group.
+- Existing Event Processor checkpoints hold an offset and a sequence number per partition, but
+  no enqueued time. Importing them as a migration path needs that time from somewhere, such as
+  the event itself, read again from Capture or the hub; how is not yet specified.
 
 The record behind these rules is
 [decision 0017](../decisions/0017-checkpoints-per-partition-committed-per-group.md).
 
 For an Event Hubs partition, the position is the sequence number of the last event delivered
-([invariant 2](invariants.md)). It does not say which source the event came from, so a
-checkpoint taken in archive mode resumes correctly in live mode and the other way round.
+([invariant 2](invariants.md)). The position does not record which source the event came from,
+so a checkpoint taken in archive mode resumes correctly in live mode and the other way round.
 Delivery is at-least-once from the last checkpoint ([invariant 14](invariants.md)).
 
 When groups mix brokers, the vector holds positions of different kinds, each tagged with its

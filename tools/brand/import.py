@@ -59,6 +59,7 @@ MAPPING: dict[str, str] = {
     "01 · Spruit identity.png": "boards/01-identity.png",
     "02 · Color and type.png": "boards/02-color-and-type.png",
     "03 · Documentation icons.png": "boards/03-documentation-icons.png",
+    "Documentation icons · Integrations.png": "boards/03-integration-icons.png",
     "04 · Applications.png": "boards/04-applications.png",
     "05 · Spruit brand icons.png": "boards/05-brand-icons.png",
     "06 · Dark-theme assets.png": "boards/06-dark-theme-assets.png",
@@ -71,6 +72,12 @@ for glyph, export in GLYPH_EXPORT.items():
 for size in (16, 32, 64, 128, 192, 256, 512):
     for ext in ("png", "svg"):
         MAPPING[f"spruit-icon-{size}.{ext}"] = f"icon/spruit-icon-{size}.{ext}"
+# Integration pictograms (source systems), exported at eight sizes in each theme.
+for integration in ("azure-event-hubs", "kafka"):
+    for size in (16, 24, 32, 64, 128, 192, 256, 512):
+        for ext in ("png", "svg"):
+            MAPPING[f"spruit-{integration}-light-{size}px.{ext}"] = f"docs-icons/{integration}-{size}.{ext}"
+            MAPPING[f"spruit-{integration}-dark-{size}px.{ext}"] = f"docs-icons/{integration}-{size}-dark.{ext}"
 
 # Exports byte-identical to a mapped export; stored once, under the mapped name.
 DUPLICATES = {
@@ -84,9 +91,21 @@ IGNORED = {
     "01 · Spruit identity.svg",
     "02 · Color and type.svg",
     "03 · Documentation icons.svg",
+    "Documentation icons · Integrations.svg",
     "04 · Applications.svg",
     "05 · Spruit brand icons.svg",
     "06 · Dark-theme assets.svg",
+    "07 · Brand usage.svg",
+    # First export of the integration icons: 52 px preview tiles with a filled background,
+    # superseded by the spruit-<integration>-<theme>-<size>px files.
+    "EH Light export preview.png",
+    "EH Light export preview.svg",
+    "EH Dark export preview.png",
+    "EH Dark export preview.svg",
+    "Kafka - Light export preview.png",
+    "Kafka - Light export preview.svg",
+    "Kafka - Dark export preview.png",
+    "Kafka - Dark export preview.svg",
 }
 
 
@@ -110,12 +129,18 @@ def main() -> int:
         if dup in present and original in present and sha256(src / dup) != sha256(src / original):
             print(f"DIFFERS   {dup} is no longer identical to {original}; map it separately")
             problems += 1
+    for export, rel in sorted(MAPPING.items(), key=lambda kv: kv[1]):
+        if export not in present:
+            print(f"MISSING   {export} (for docs/brand/{rel}) is not a file in the export folder")
+            problems += 1
+    # Validate the whole export set before copying anything, so a bad set changes nothing.
+    if problems and not args.check:
+        print(f"{problems} problem(s) in the export folder; nothing copied")
+        return 1
 
     for export, rel in sorted(MAPPING.items(), key=lambda kv: kv[1]):
         source, target = src / export, BRAND / rel
-        if not source.exists():
-            print(f"MISSING   {export} (for docs/brand/{rel}) is not in the export folder")
-            problems += 1
+        if export not in present:
             continue
         same = target.exists() and target.read_bytes() == source.read_bytes()
         if same:

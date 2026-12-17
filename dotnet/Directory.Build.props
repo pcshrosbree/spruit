@@ -39,9 +39,9 @@
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
   </PropertyGroup>
 
-  <!-- Language and quality settings for every project -->
+  <!-- Language and quality settings for every project. LangVersion is left unset, so each
+       target framework compiles with its SDK default language version (decision 0005). -->
   <PropertyGroup>
-    <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -72,8 +72,9 @@
     <AnalysisLevel>latest-recommended</AnalysisLevel>
   </PropertyGroup>
 
-  <!-- Package icon and readme. Each packable project keeps a README.md beside its project
-       file: it is the page nuget.org shows. -->
+  <!-- Package icon, readme and licence text. Each packable project keeps a README.md beside
+       its project file: it is the page nuget.org shows. LICENSE carries the MIT copyright and
+       permission notice that the MIT expression alone does not. -->
   <ItemGroup Condition="'$(SpruitIsTestProject)' != 'true'">
     <None
       Include="$(MSBuildThisFileDirectory)../docs/brand/icon/spruit-icon-128.png"
@@ -81,6 +82,7 @@
       PackagePath="\"
       Visible="false"
     />
+    <None Include="$(MSBuildThisFileDirectory)LICENSE" Pack="true" PackagePath="\" Visible="false" />
     <None Include="$(MSBuildProjectDirectory)/README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 

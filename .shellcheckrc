@@ -1,6 +1,7 @@
-# ShellCheck configuration, read by `just lint` and by ad-hoc `shellcheck <file>` runs.
+# ShellCheck configuration, read by `just lint-shell` (and so `just repo-check`) and by ad-hoc
+# `shellcheck <file>` runs.
 #
-# `just lint` passes `--severity=warning`, so style and info findings are not enforced.
+# `just lint-shell` passes `--severity=warning`, so style and info findings are not enforced.
 # Pass it yourself on an ad-hoc run to match; this file cannot set the severity.
 
 # Resolve `. "$SCRIPT_DIR/lib/foo.sh"` relative to the directory of the file being

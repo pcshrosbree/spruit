@@ -8,7 +8,8 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-# Keep equal to `channel` in rust-toolchain.toml at the repository root.
+# Keep the major and minor versions equal to `channel` in rust-toolchain.toml at the
+# repository root; the patch level is left out (decision 0006).
 rust-version = "1.100"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/pcshrosbree/spruit"
@@ -28,9 +29,11 @@ publish = false
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)'] }
 missing_docs = "warn"
 missing_debug_implementations = "warn"
-# The crates are safe Rust. A module that genuinely needs `unsafe` takes a
-# reasoned `#[allow(unsafe_code, reason = "...")]`, which is a design decision
-# for the maintainers (see docs/contributing/rust.md, "Stop and report").
+# The crates are safe Rust. Each crate root also sets `#![forbid(unsafe_code)]`,
+# which no `allow` can override. A module that genuinely needs `unsafe` needs
+# that crate's `forbid` lowered to `deny` first, then a reasoned
+# `#[allow(unsafe_code, reason = "...")]` on the module. Both are a design
+# decision for the maintainers (see docs/contributing/rust.md, "Stop and report").
 unsafe_code = "deny"
 
 [workspace.lints.rustdoc]

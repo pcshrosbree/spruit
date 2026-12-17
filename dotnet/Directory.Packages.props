@@ -1,7 +1,7 @@
 <Project>
   <!-- Central package management: every package version is set here, and project files name
-       packages without a version. Check a new dependency's licence before adding it: the .NET
-       packages are MIT-licensed. -->
+       packages without a version. Check a new dependency's licence before adding it: Spruit's
+       .NET packages are MIT-licensed, so a dependency they ship with must be compatible. -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>

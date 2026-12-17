@@ -6,14 +6,16 @@
 
 ## Context
 
-The partition-source surface that allows [mixed-broker groups](0013-mixed-broker-groups-through-connectors.md)
-would also allow chaining: history from one backend, continuing in another, as in a migration
-from Event Hubs to Kafka. It is the seam logic of the
-[per-partition reader](../design/reader.md) one level up: prove continuity where one source
-ends and the next begins, and report a gap where it cannot be proven.
+Chaining means reading a partition's history from one backend and continuing in another, as
+in a migration from Event Hubs to Kafka. The partition-source surface is the interface through
+which the core reads one partition. The surface that allows
+[mixed-broker groups](0013-mixed-broker-groups-through-connectors.md) would also allow
+chaining. Chaining applies the seam logic of the [per-partition reader](../design/reader.md)
+one level up: prove continuity where one source ends and the next begins, and report a gap
+where continuity cannot be proven.
 
-It is outside the current scope, and building it now would shape the connector interface
-around a need that no current use has.
+Chaining is outside the current scope. Building it now would shape the connector interface
+around a need that no current use case has.
 
 ## Decision
 
@@ -23,6 +25,6 @@ around a need that no current use has.
 
 ## Consequences
 
-- No code or interface cost now.
-- Reviewers of the connector interface, when it is extracted, check that chaining remains
+- The decision requires no code and no interface change now.
+- When the connector interface is extracted, its reviewers check that chaining remains
   possible.

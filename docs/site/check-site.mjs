@@ -5,14 +5,28 @@
 // preference.
 //
 // Usage: node check-site.mjs <site dir> [chrome binary] [profile dir] [screenshot dir]
-// Exit code 0 only if every check passes.
+// Exit code 0 only if every check passes. Without a chrome binary (or with an empty one), it runs
+// Chrome from its standard place on Windows and macOS, and google-chrome from PATH elsewhere.
+// Without a profile dir, each run uses a new temporary profile. A profile dir that is given must
+// not be in use by any other browser or run.
 import { createServer } from 'node:http';
+import { existsSync } from 'node:fs';
 import { readFile, writeFile, mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 
-const [siteArg, chromeBin = 'google-chrome', profileArg, shotDir] = process.argv.slice(2);
+const [siteArg, chromeArg, profileArg, shotDir] = process.argv.slice(2);
+const defaultChrome = () => {
+  const places = process.platform === 'darwin'
+    ? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
+    : process.platform === 'win32'
+      ? [process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA]
+          .filter(Boolean).map(dir => join(dir, 'Google', 'Chrome', 'Application', 'chrome.exe'))
+      : [];
+  return places.find(place => existsSync(place)) ?? 'google-chrome';
+};
+const chromeBin = chromeArg || defaultChrome();
 if (!siteArg) {
   console.error('usage: node check-site.mjs <site dir> [chrome binary] [profile dir] [screenshot dir]');
   process.exit(2);
@@ -33,17 +47,23 @@ const PALETTE = { light: { bg: 'rgb(245, 244, 238)', text: 'rgb(16, 43, 44)' }, 
 
 // GitHub Pages publishes the site under /spruit/ and answers any missing address under it with
 // 404.html and status 404. The server does the same, so every link is checked as it resolves
-// on Pages. build.sh gives 404.html this base; the 404 check requires it.
+// on Pages. The site build (just docs-build) gives 404.html this base; the 404 check requires it.
 const prefix = '/spruit/';
 const base404 = (await readFile(join(root, '404.html'), 'utf8')).match(/<base href="([^"]*)">/)?.[1];
 const fileFor = pathname => {
   if (!pathname.startsWith(prefix)) return null;
-  const path = normalize(join(root, decodeURIComponent(pathname.slice(prefix.length))));
+  // A malformed escape such as a stray '%' gets a 404, not a crash of the whole check.
+  let decoded;
+  try { decoded = decodeURIComponent(pathname.slice(prefix.length)); } catch { return null; }
+  const path = normalize(join(root, decoded));
   if (path !== root && !path.startsWith(root + sep)) return null;
   return path.endsWith(sep) || path === root ? join(path, 'index.html') : path;
 };
 const server = createServer(async (req, res) => {
-  const path = fileFor(new URL(req.url, 'http://x').pathname);
+  // A request target that is not a valid URL, such as //[, gets a 400, not a crash of the check.
+  let pathname;
+  try { pathname = new URL(req.url, 'http://x').pathname; } catch { res.writeHead(400).end(); return; }
+  const path = fileFor(pathname);
   if (!path) { res.writeHead(404).end(); return; }
   let body;
   try { body = await readFile(path); } catch {
@@ -55,13 +75,28 @@ const server = createServer(async (req, res) => {
 await new Promise(r => server.on('listening', r));
 const base = `http://127.0.0.1:${server.address().port}${prefix.slice(0, -1)}`;
 
-const port = 9300 + Math.floor(Math.random() * 500);
-const chrome = spawn(chromeBin, ['--headless=new', `--remote-debugging-port=${port}`, '--no-first-run',
+// Chrome picks a free debugging port itself and writes it to DevToolsActivePort in the profile,
+// so the check never attaches to another browser listening on a guessed port. A file left by an
+// earlier run in a reused profile is removed first.
+const portFile = join(profile, 'DevToolsActivePort');
+await rm(portFile, { force: true });
+let chromeError;
+const chrome = spawn(chromeBin, ['--headless=new', '--remote-debugging-port=0', '--no-first-run',
   `--user-data-dir=${profile}`, '--window-size=1200,1000', 'about:blank'], { stdio: 'ignore' });
+// A browser that cannot be started (a wrong path, say) is reported below, after clean-up.
+chrome.on('error', e => { chromeError = e; });
+// Settles when the browser exits, or at once if it never started.
+const chromeExited = new Promise(r => { chrome.once('exit', r); chrome.once('error', r); });
 const cleanUp = async () => {
   chrome.kill('SIGTERM');
   server.close();
-  if (!profileArg) await rm(profile, { recursive: true, force: true }).catch(() => {});
+  // Windows keeps the profile's files locked until the browser has exited, so wait for it (a
+  // browser that never started never exits, hence the limit), and retry a locked file briefly.
+  const exited = await Promise.race([chromeExited.then(() => true), sleep(5000).then(() => false)]);
+  if (!exited) { chrome.kill('SIGKILL'); await Promise.race([chromeExited, sleep(2000)]); }
+  if (!profileArg) {
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+  }
 };
 // A page that never settles would make every wait run to its limit. Stop the whole check, and
 // the browser with it, after 3 minutes.
@@ -71,11 +106,18 @@ const watchdog = setTimeout(async () => {
   process.exit(3);
 }, 180000);
 let target;
-for (let i = 0; i < 150 && !target; i++) {
-  try { target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t => t.type === 'page'); }
-  catch { await sleep(200); }
+for (let i = 0; i < 150 && !target && !chromeError; i++) {
+  try {
+    const port = (await readFile(portFile, 'utf8')).split('\n')[0].trim();
+    target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t => t.type === 'page');
+  } catch { await sleep(200); }
 }
-if (!target) { console.error(`could not start ${chromeBin}`); await cleanUp(); process.exit(2); }
+if (!target) {
+  console.error(`could not start ${chromeBin}${chromeError ? `: ${chromeError.message}` : ''}`);
+  clearTimeout(watchdog);
+  await cleanUp();
+  process.exit(2);
+}
 
 const ws = new WebSocket(target.webSocketDebuggerUrl);
 await new Promise(r => ws.addEventListener('open', r));
@@ -162,16 +204,17 @@ try {
   const urls = (await readFile(new URL('urls.txt', import.meta.url), 'utf8')).split('\n').map(u => u.trim()).filter(Boolean);
   const parse = body => evaluate(`(() => {
     const d = new DOMParser().parseFromString(${JSON.stringify(body)}, 'text/html');
-    return { refresh: d.querySelectorAll('meta[http-equiv]').length, articles: [...d.querySelectorAll('article')].map(a => a.textContent.trim().length),
+    return { refresh: d.querySelectorAll('meta[http-equiv="refresh" i]').length, articles: [...d.querySelectorAll('article')].map(a => a.textContent.trim().length),
       rustdoc: !!d.querySelector('meta[name=generator][content^=rustdoc]') };
   })()`);
   const gone = [], wrong = [];
   for (const u of urls) {
-    const r = await fetch(`${base}/${u}`);
+    // A redirect is not served: the status is checked as it comes, not after following it.
+    const r = await fetch(`${base}/${u}`, { redirect: 'manual' });
     if (r.status !== 200) { gone.push(`${u} (${r.status})`); continue; }
     const page = await parse(await r.text()) ?? {};
-    if (u.startsWith('api/rust/')) { if (!page.rustdoc) wrong.push(`${u} is not a rustdoc page`); }
-    else if (page.refresh) wrong.push(`${u} redirects`);
+    if (page.refresh) wrong.push(`${u} redirects`);
+    else if (u.startsWith('api/rust/')) { if (!page.rustdoc) wrong.push(`${u} is not a rustdoc page`); }
     else if (page.articles?.length !== 1 || page.articles[0] === 0) wrong.push(`${u} has ${page.articles?.length ? 'an empty article' : 'no article'}`);
   }
   if (gone.length) fail(`${gone.length} of ${urls.length} URLs are not served: ${gone.join(', ')}`);
@@ -192,6 +235,12 @@ try {
     ...bar.filter(([bh]) => !want.some(([h]) => h === bh)).map(([bh, bn]) => `"${bn}" (${bh}) is linked but is no section`),
     ...bar.filter(([, , shown]) => !shown).map(([bh, bn]) => `"${bn}" (${bh}) does not show`),
   ];
+  // Each link once, in section order: membership alone would pass a reordered or doubled bar.
+  const shownOrder = bar.map(([bh, bn]) => `${bn} (${bh})`);
+  const wantOrder = want.map(([h, n]) => `${n} (${h})`);
+  if (!barProblems.length && JSON.stringify(shownOrder) !== JSON.stringify(wantOrder)) {
+    barProblems.push(`links are ${shownOrder.join(', ')}, not ${wantOrder.join(', ')}`);
+  }
   for (const p of barProblems) fail(`top bar: ${p}`);
   if (!barProblems.length && want.length === SECTIONS.length) console.log(`ok   the top bar links every section: ${SECTIONS.join(', ')}`);
   for (const e of pageErrors()) fail(`index.html: console error: ${e}`);

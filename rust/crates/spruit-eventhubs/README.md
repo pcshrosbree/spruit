@@ -1,10 +1,11 @@
 # spruit-eventhubs
 
-The Azure Event Hubs connector of
-[Spruit](https://github.com/pcshrosbree/spruit). It reads one Event Hubs
-partition as a single continuous stream: old events from the blobs that Event
-Hubs Capture writes to Azure Storage, recent events from the hub over AMQP 1.0,
-with the switch between the two invisible to the consumer.
+This crate is the Azure Event Hubs connector of
+[Spruit](https://github.com/pcshrosbree/spruit). It is designed to read one
+Event Hubs partition as a single continuous stream. Old events come from the
+blobs that Event Hubs Capture writes to Azure Storage, and recent events from
+the hub over AMQP 1.0. The switch between the two is automatic, and each switch
+yields a mode-change item, which the consumer may ignore.
 
 **Status: skeleton.** The crate has no public API yet.
 
@@ -13,10 +14,12 @@ with the switch between the two invisible to the consumer.
 - The archive reader: blob listing, a per-blob index, ranged reads and an Avro
   decoder for the Capture record schema.
 - The live reader: an AMQP 1.0 receiver on one partition.
-- The seam logic: an overlap check at every switch between archive and live,
-  and a gap item whenever continuity cannot be proven.
+- The seam logic. Each switch between archive and live is a seam. At every
+  seam, the connector will check for overlap. Whenever it cannot prove
+  continuity, it will yield a gap item: the stream item that reports a break
+  to the consumer.
 
-It yields the stream items defined in `spruit-core`.
+The connector will yield the stream items defined in `spruit-core`.
 
 ## Licence
 

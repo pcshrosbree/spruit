@@ -26,7 +26,7 @@ mutants.out.old/
 packages/
 artifacts/
 
-# Documentation site output (docs/site/build.sh); its intermediate files are under docs/site/obj/
+# Documentation site output (just docs-build); its intermediate files are under docs/site/obj/
 docs/site/_site/
 
 # Coverage output
@@ -55,7 +55,14 @@ Thumbs.db
 .env.*
 !.env.example
 *.pfx
+*.snk
 local.settings.json
+appsettings.*.local.json
+
+# A contributor's own coding-agent settings
+.claude/settings.local.json
+# Coding agents' worktrees inside the clone; each is a checkout of its own, not part of this one
+.claude/worktrees/
 
 # lychee's request cache: regenerated on demand
 .lycheecache
