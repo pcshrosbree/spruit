@@ -79,8 +79,8 @@ on light and dark backgrounds alike.
 
 ## Documentation icons (`docs-icons/`)
 
-"A line vocabulary for event streams": nine 24 × 24 glyphs, one per idea in the stream model,
-each as SVG and PNG on a transparent background. `<name>-24` is the light-theme glyph in Water;
+"A line vocabulary for event streams": nine 24 × 24 glyphs drawn with a 1.75 px stroke, one per
+idea in the stream model, each as SVG and PNG on a transparent background. `<name>-24` is the light-theme glyph in Water;
 `<name>-24-dark` is the dark-theme glyph in Foam. Use them at their native size where
 practical.
 
@@ -120,6 +120,7 @@ are not stored here.
 | [`03-documentation-icons.png`](boards/03-documentation-icons.png) | 03 · Documentation icons: the nine glyphs, enlarged and at actual size |
 | [`04-applications.png`](boards/04-applications.png) | 04 · Applications: social preview, package icon, documentation site header and favicon |
 | [`05-brand-icons.png`](boards/05-brand-icons.png) | 05 · Spruit brand icons: the app icon at its seven sizes |
+| [`06-dark-theme-assets.png`](boards/06-dark-theme-assets.png) | 06 · Dark-theme assets: the twelve dark-theme files for GitHub and DocFX (horizontal lockup, wordmark, confluence mark and the nine glyphs) |
 | [`07-brand-usage.png`](boards/07-brand-usage.png) | 07 · Brand usage: the guidance under [Usage](#usage) |
 
 ## Where each asset is used
@@ -139,4 +140,5 @@ are not stored here.
 ## Missing
 
 - **A light-theme stacked lockup.** Only the dark one exists, so the stacked lockup cannot be
-  used on light backgrounds. Its name here would be `logo/lockup-stacked`.
+  used on light backgrounds. Its name here would be `logo/lockup-stacked`. Nothing uses the
+  stacked lockup yet.

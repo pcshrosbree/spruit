@@ -59,6 +59,7 @@ MAPPING: dict[str, str] = {
     "03 · Documentation icons.png": "boards/03-documentation-icons.png",
     "04 · Applications.png": "boards/04-applications.png",
     "05 · Spruit brand icons.png": "boards/05-brand-icons.png",
+    "06 · Dark-theme assets.png": "boards/06-dark-theme-assets.png",
     "07 · Brand usage.png": "boards/07-brand-usage.png",
 }
 for glyph, export in GLYPH_EXPORT.items():
@@ -83,6 +84,7 @@ IGNORED = {
     "03 · Documentation icons.svg",
     "04 · Applications.svg",
     "05 · Spruit brand icons.svg",
+    "06 · Dark-theme assets.svg",
 }
 
 
