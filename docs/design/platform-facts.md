@@ -1,8 +1,8 @@
 # Platform facts
 
-> **TL;DR:** This page lists the Event Hubs and Capture facts the design relies on, each with its Microsoft Learn source, as checked on 16 December 2026. It also gives the Avro record schema that Capture writes, and lists the assumptions that early experiments against the real service (spikes) must confirm.
+> **TL;DR:** This page lists the Event Hubs and Capture facts the design relies on, each with its Microsoft Learn source, as checked on 16 and 17 December 2026. It also gives the Avro record schema that Capture writes, and lists the assumptions that early experiments against the real service (spikes) must confirm.
 
-> **Status:** checked against Microsoft Learn on 16 December 2026. Re-check a fact before a
+> **Status:** checked against Microsoft Learn on 16 and 17 December 2026. Re-check a fact before a
 > design or code change depends on it; the service changes.
 
 Only the verified facts and the Avro record schema below come from Microsoft Learn. Treat every
@@ -31,6 +31,7 @@ This includes the behaviour observed in production.
 | Maximum event size | 1 MB on Standard and Premium, 20 MB on Dedicated. | [Quotas and limits][quotas] |
 | Geo-replication | Premium and Dedicated. After a forced promotion, offsets for data that had not replicated can differ between regions. The checkpoint format also changes once geo-replication is enabled. | [Geo-replication][geo] |
 | Event Processor | Ownership is a record per partition in a checkpoint store, scoped to one namespace, hub and consumer group. Exclusive reading on the wire is enforced with the AMQP receiver epoch. A checkpoint holds an offset and a sequence number. | [Partition load balancing][balance] |
+| Emulator | The Event Hubs emulator does not support Capture. | [Emulator overview][emulator] |
 
 ## Avro record schema
 
@@ -86,7 +87,8 @@ the spikes, and the open questions about the platform will be tracked as issues.
 
 ### Microsoft Learn
 
-Microsoft Learn pages were read on 16 December 2026.
+Microsoft Learn pages were read on 16 December 2026, except the emulator overview, read on
+17 December 2026.
 
 - [Event Hubs Capture overview][capture]
 - [Exploring captured Avro files][avro]
@@ -97,6 +99,7 @@ Microsoft Learn pages were read on 16 December 2026.
 - [Partition load balancing for event processing][balance]
 - [Capture data from Event Hubs in Parquet format][parquet]
 - [Resource Manager reference for `Microsoft.EventHub/namespaces/eventhubs`][arm]
+- [Azure Event Hubs emulator overview][emulator]
 
 ### Third-party sources
 
@@ -124,3 +127,4 @@ listings on 16 December 2026. Check each against its page before relying on it:
 [balance]: https://learn.microsoft.com/azure/event-hubs/event-processor-balance-partition-load
 [parquet]: https://learn.microsoft.com/azure/stream-analytics/capture-event-hub-data-parquet
 [arm]: https://learn.microsoft.com/azure/templates/microsoft.eventhub/namespaces/eventhubs
+[emulator]: https://learn.microsoft.com/azure/event-hubs/overview-emulator

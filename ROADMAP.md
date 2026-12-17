@@ -32,14 +32,22 @@ a Premium namespace for a few hours.
 - **B. Throughput.** Compare reading a range of events from blobs with reading it from the hub,
   on the Standard and Premium tiers ([Performance](docs/design/performance.md)). This is the
   gate: Spruit exists because blob reads should be much faster, and if they are not, the rest
-  of the library is not worth building.
+  of the library is not worth building. The pass mark is fixed before measuring, on one
+  partition of a Premium hub with decoding included. Blob reads at 5 or more times the events
+  per second of a tuned receiver from the official Event Hubs SDK, reading the same events,
+  mean go; below 2 times means stop; a result in between goes to the maintainers to decide.
+  Before measuring either path, the spike records the SDK, its version and the receiver's
+  settings.
 - **C. Seam behaviour.** What the hub returns for an inclusive start at a position it no longer
   retains; whether management requests take a receiver slot in a consumer group; whether
   sequence numbers skip, as seen in production; and whether enqueued time can go backwards
   within a partition ([Groups and merge](docs/design/groups-and-merge.md)).
-- **D. The .NET AMQP library.** The checks in
+- **D. The AMQP libraries.** For .NET, the checks in
   [decision 0018](docs/decisions/0018-dotnet-amqp-transport-microsoft-azure-amqp.md), which
-  decide whether that record is accepted.
+  decide whether that record is accepted. For Rust, a short receive loop on `fe2o3-amqp` that
+  renews its CBS token against the real hub, to settle how mature that library's CBS support
+  is ([decision 0010](docs/decisions/0010-amqp-transport.md)) before the specification and
+  stage 3 depend on it.
 
 The behaviour of the seam check after a forced geo-replication promotion needs a Premium
 namespace with geo-replication; it will be tracked as its own issue rather than as part of
