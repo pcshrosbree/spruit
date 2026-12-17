@@ -1,6 +1,6 @@
 # 0006. Rust toolchain and minimum supported version
 
-- **Status:** Proposed. Waiting for the maintainer's confirmation.
+- **Status:** Accepted
 - **Date:** 2026-12-16
 - **Deciders:** Peter Shrosbree
 

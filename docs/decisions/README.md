@@ -9,8 +9,8 @@ how they work. To add one, copy [the template](0000-template.md) to the next fre
 | [0002](0002-single-repository.md) | One repository for both implementations | Accepted |
 | [0003](0003-licensing.md) | Licensing: MIT for .NET, MIT OR Apache-2.0 for Rust | Accepted |
 | [0004](0004-conventions.md) | Coding conventions, tooling and workflow | Accepted |
-| [0005](0005-dotnet-sdk-and-targets.md) | .NET SDK and target frameworks | Proposed |
-| [0006](0006-rust-toolchain-and-msrv.md) | Rust toolchain and minimum supported version | Proposed |
+| [0005](0005-dotnet-sdk-and-targets.md) | .NET SDK and target frameworks | Accepted |
+| [0006](0006-rust-toolchain-and-msrv.md) | Rust toolchain and minimum supported version | Accepted |
 | [0007](0007-connector-interface-stays-internal.md) | Keep the connector interface internal until a second connector exists | Accepted |
 | [0008](0008-pull-based-primary-api.md) | Pull-based primary API: `IAsyncEnumerable` and `Stream` of stream items | Accepted |
 | [0009](0009-rust-output-is-columnar.md) | Rust output is columnar on Arrow, with no row structs | Accepted |
