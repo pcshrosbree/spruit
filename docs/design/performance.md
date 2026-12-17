@@ -5,7 +5,8 @@
 Measure before optimising. Spruit rests on the expectation that reading Capture blobs is much faster
 than reading from the hub. Spike B in the [roadmap](../../ROADMAP.md), an early experiment, therefore compares throughput
 from Capture blobs with throughput over AMQP, on real hubs in the Standard and Premium tiers. Its result
-decides whether the rest of the library is worth building.
+decides whether the rest of the library is worth building; the roadmap gives the pass mark,
+fixed before measuring.
 
 ## Measuring
 
