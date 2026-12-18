@@ -72,7 +72,8 @@ Capture record.
 
 From opening a fresh client, starting inclusively at the partition's oldest event, to the first
 event delivered: on `seam` partition 0 a median of 1.08 seconds (1.06 to 1.25), on `spikes`
-partition 0 a median of 1.00 seconds (0.95 to 1.22), 5 runs each. This includes the connection,
-the authorisation exchange and opening the link. All runs shared one credential, which had
-already been used for an untimed request for the partition's properties, so getting the Entra ID
-token is not in these times.
+partition 0 a median of 1.00 seconds (0.95 to 1.22), 5 runs each. The timer starts just before a
+new client starts receiving and stops at the first event, so it covers the connection, the
+authorisation exchange and opening the link. All runs shared one credential, which an untimed
+request for the partition's properties had already used; whether any run also fetched a new
+Entra ID token was not measured.

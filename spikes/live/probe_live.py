@@ -5,6 +5,11 @@ Usage: python probe_live.py OUT-FOLDER START END [SKIP-SEQ]
   START, END  ISO 8601 UTC times, such as 2026-12-17T22:38:00Z 2026-12-17T22:45:00Z
   SKIP-SEQ    a sequence number to leave out of the read: read up to it, then after it
 
+Both reads keep only events enqueued from START to END, inclusive: the second starts by sequence
+number, so it may be handed earlier events, which it drops. Each read reports how it ended
+(passed END, reached SKIP-SEQ, saw every event before SKIP-SEQ, three errors, or the 90 s limit)
+and its own errors; the summary is printed and written to OUT-FOLDER/reads.json.
+
 Writes OUT-FOLDER/live-quiet0.jsonl (one event per line) and OUT-FOLDER/sdk.log (the SDK's own
 log). Values are tagged with the Python type the SDK decoded them to; the SDK does not expose the
 AMQP wire type, so integer widths are not visible. Settings: see spike_env.py.
@@ -71,30 +76,41 @@ def section(obj, names):
 
 
 rows = []
-errors = []
 seen = set()
-done = threading.Event()
+reads = []  # one status per read; the last is the read in progress
+
+
+def stop(how):
+    """End the read in progress, keeping the first reason given."""
+    read = reads[-1]
+    if read["ended"] is None:
+        read["ended"] = how
+    read["done"].set()
 
 
 def on_error(pc, err):
-    errors.append(f"{type(err).__name__}: {str(err)[:300]}")
-    if len(errors) >= 3:
-        done.set()
+    reads[-1]["errors"].append(f"{type(err).__name__}: {str(err)[:300]}")
+    if len(reads[-1]["errors"]) >= 3:
+        stop("three errors")
 
 
 def on_event(pc, ev):
     try:
         record(ev)
     except Exception as e:  # record the exception and stop the read
-        errors.append(f"on_event seq {getattr(ev, 'sequence_number', '?')}: {type(e).__name__}: {str(e)[:300]}")
-        done.set()
+        reads[-1]["errors"].append(
+            f"on_event seq {getattr(ev, 'sequence_number', '?')}: {type(e).__name__}: {str(e)[:300]}"
+        )
+        stop("exception in on_event")
 
 
 def record(ev):
     if ev is None:
         return
     if ev.enqueued_time > END:
-        done.set()
+        stop("passed END")
+        return
+    if ev.enqueued_time < START:  # before the requested window
         return
     if ev.sequence_number in seen:
         return
@@ -140,15 +156,15 @@ def record(ev):
 
 def receive_from(start, inclusive, stop_before):
     """Receive until stop_before (a sequence number) is reached or END passes, then close."""
-    global done
-    done = threading.Event()
+    reads.append({"start": str(start), "ended": None, "errors": [], "done": threading.Event()})
+    done = reads[-1]["done"]
     client = EventHubConsumerClient(
         fully_qualified_namespace=FQ, eventhub_name="quiet", consumer_group="$Default", credential=CRED
     )
 
     def guard(pc, ev):
         if ev is not None and stop_before is not None and ev.sequence_number >= stop_before:
-            done.set()
+            stop("reached SKIP-SEQ")
             return
         on_event(pc, ev)
 
@@ -165,11 +181,16 @@ def receive_from(start, inclusive, stop_before):
         ),
     )
     t.start()
-    # The first leg ends once every event before stop_before has been seen, or after 90 s.
+    # The first read ends once every event before stop_before has been seen, or after 90 s.
     for _ in range(90):
-        if done.is_set() or (stop_before is not None and (stop_before - 1) in seen):
+        if done.is_set():
+            break
+        if stop_before is not None and (stop_before - 1) in seen:
+            stop("saw every event before SKIP-SEQ")
             break
         threading.Event().wait(1)
+    else:
+        stop("90 s limit")
     client.close()
     t.join(20)
 
@@ -182,9 +203,10 @@ else:
 with open(OUT / "live-quiet0.jsonl", "w") as f:
     for r in rows:
         f.write(json.dumps(r) + "\n")
-print(
-    f"{len(rows)} events, seq {rows[0]['seq'] if rows else '-'}..{rows[-1]['seq'] if rows else '-'}; "
-    f"reached end or stopped: {done.is_set()}"
-)
-for e in errors:
-    print("ERROR", e)
+status = [{k: v for k, v in read.items() if k != "done"} for read in reads]
+(OUT / "reads.json").write_text(json.dumps(status, indent=1) + "\n")
+print(f"{len(rows)} events, seq {rows[0]['seq'] if rows else '-'}..{rows[-1]['seq'] if rows else '-'}")
+for i, read in enumerate(status, 1):
+    print(f"read {i} from {read['start']}: ended by {read['ended']}; errors {len(read['errors'])}")
+    for e in read["errors"]:
+        print("  ERROR", e)

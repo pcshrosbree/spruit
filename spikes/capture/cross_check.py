@@ -8,6 +8,10 @@ read counts as a mismatch.
 Compares, record by record: SequenceNumber, Offset, EnqueuedTimeUtc, SystemProperties and
 Properties (values with the union branch dropped), and Body. Prints PASS or FAIL and exits 1 on
 FAIL, including when the folder holds no blobs.
+
+avro_dump wraps each union value as {"__branch": ..., "v": ...}. The wrapper is removed by walking
+the file's own schema, so only values at union positions are unwrapped: a map that happens to
+hold a key named "__branch" is compared as it is.
 """
 
 import json
@@ -20,14 +24,26 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import avro_dump  # noqa: E402
 
 
-def plain(v):
-    if isinstance(v, dict) and "__branch" in v:
-        return plain(v["v"])
-    if isinstance(v, dict):
-        return {k: plain(x) for k, x in v.items()}
-    if isinstance(v, list):
-        return [plain(x) for x in v]
-    return v
+def plain(v, schema, names):
+    """v as decoded by avro_dump under schema, with the union wrappers removed."""
+    if isinstance(schema, str):
+        return plain(v, names[schema], names) if schema in names else v
+    if isinstance(schema, list):
+        tags = [b if isinstance(b, str) else b.get("type") for b in schema]
+        if tags.count(v["__branch"]) != 1:
+            raise ValueError(f"union branch {v['__branch']!r} not found once in {tags}")
+        return plain(v["v"], schema[tags.index(v["__branch"])], names)
+    t = schema["type"]
+    if t == "record":
+        names[schema["name"]] = schema
+        return {f["name"]: plain(v[f["name"]], f["type"], names) for f in schema["fields"]}
+    if t == "map":
+        return {k: plain(x, schema["values"], names) for k, x in v.items()}
+    if t == "array":
+        return [plain(x, schema["items"], names) for x in v]
+    if t in ("enum", "fixed"):
+        return v
+    return plain(v, t, names)
 
 
 def main():
@@ -38,7 +54,7 @@ def main():
     for name in files:
         p = folder / "blobs" / name
         try:
-            _, _, _, mine = avro_dump.read_file(p.read_bytes())
+            schema, _, _, mine = avro_dump.read_file(p.read_bytes())
             with p.open("rb") as f:
                 theirs = list(fastavro.reader(f))
         except Exception as e:  # a listed blob that is missing or cannot be read fails the check
@@ -51,7 +67,7 @@ def main():
             continue
         for a, b in zip(mine, theirs):
             recs_total += 1
-            a = plain(a)
+            a = plain(a, schema, {})
             for k in ("SequenceNumber", "Offset", "EnqueuedTimeUtc", "SystemProperties", "Properties", "Body"):
                 if a.get(k) != b.get(k):
                     mismatches += 1

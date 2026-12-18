@@ -4,8 +4,10 @@
 Usage: python probe_open.py   (settings: see spike_env.py)
 
 At a retained position (the partition's beginning, inclusive): five fresh clients each on seam
-partition 0 and spikes partition 0. Each run includes the token, the connection, opening the
-link and the first transfer.
+partition 0 and spikes partition 0. Each run is timed from just before a new client starts
+receiving to its first event: the connection, the authorisation exchange, opening the link and the
+first transfer. All runs share one credential, already used by an untimed partition-properties
+request before the first run; whether a run fetches a new token is not measured.
 """
 
 import pathlib

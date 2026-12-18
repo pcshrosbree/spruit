@@ -26,7 +26,9 @@ counter stays where it was, so the hub's next turn sends from the same `spruit-s
 turn's batch size and routing (for spikes and seam the routing follows from the counter, so it
 repeats; quiet's steady events and its bursts share one counter and one failure count). After 5
 failures in a row on a hub, the sequence numbers of the send that failed the fifth time are
-skipped and logged. While a hub is failing, the producer waits 5 s per failure, up to 60 s.
+skipped and logged. After each turn the producer sleeps about 1 s, or, while any hub has failures
+in a row, 5 s for each failure of the hub with the most; that count is reset at the fifth failure,
+so the longest sleep is 20 s, and it slows every hub, not just the failing one.
 Docker's restart policy covers a crash.
 """
 

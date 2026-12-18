@@ -54,15 +54,18 @@ overl = gaps = adj = 0
 names_gap = []
 for key, items in sorted(by_part.items()):
     items.sort(key=lambda x: x[0])
-    for (t0, r0, s0, _), (t1, r1, s1, _) in zip(items, items[1:]):
+    # Name spacing over every blob, empty ones included.
+    for (t0, r0, _, _), (t1, r1, _, _) in zip(items, items[1:]):
         if (t1 - t0).total_seconds() != 300:
             names_gap.append((key, r0["name_time"], r1["name_time"]))
-        if s0 and s1:
-            adj += 1
-            if min(s1) <= max(s0):
-                overl += 1
-            elif min(s1) != max(s0) + 1:
-                gaps += 1
+    # Sequence continuity over the non-empty blobs, so an empty window between two is skipped over.
+    full = [x for x in items if x[2]]
+    for (_, _, s0, _), (_, _, s1, _) in zip(full, full[1:]):
+        adj += 1
+        if min(s1) <= max(s0):
+            overl += 1
+        elif min(s1) != max(s0) + 1:
+            gaps += 1
 print(f"consecutive non-empty blob pairs {adj}: sequence overlap {overl}, sequence gap {gaps}")
 print(f"name steps other than 300 s: {names_gap[:6]}")
 seq_holes = 0

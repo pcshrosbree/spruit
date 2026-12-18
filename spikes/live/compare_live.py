@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 """Spike A: three-way comparison for quiet partition 0: as sent, as delivered live, as Capture stored it.
 
-Usage: python compare_live.py CAPTURE-FOLDER LIVE-FOLDER
+Usage: python compare_live.py CAPTURE-FOLDER LIVE-FOLDER START END [EXCLUDED-SEQ...]
+  START, END     the window probe_live.py was asked for (ISO 8601 UTC, inclusive)
+  EXCLUDED-SEQ   sequence numbers left out of the live read on purpose (probe_live.py's SKIP-SEQ)
 
 "As sent" is what probe_once.py and probe_header.py set, by construction. "Live" is
 LIVE-FOLDER/live-quiet0.jsonl from probe_live.py. "Capture" is a fetch_capture.py folder fetched
-after the live window's blobs were written. Writes LIVE-FOLDER/THREE-WAY.md and prints it.
+after the window's blobs were written. Coverage is measured against the requested window: every
+Capture record enqueued in it is expected live unless excluded on purpose, and records missing
+before the first live event, after the last, or between are listed apart. Writes
+LIVE-FOLDER/THREE-WAY.md and prints it.
 """
 
 import base64
@@ -19,11 +24,23 @@ import avro_dump  # noqa: E402
 
 folder = pathlib.Path(sys.argv[1])
 OUT = pathlib.Path(sys.argv[2])
+START = datetime.datetime.fromisoformat(sys.argv[3].replace("Z", "+00:00"))
+END = datetime.datetime.fromisoformat(sys.argv[4].replace("Z", "+00:00"))
+EXCLUDED = sorted(int(s) for s in sys.argv[5:])
+EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
 live = {r["seq"]: r for r in (json.loads(line) for line in (OUT / "live-quiet0.jsonl").read_text().splitlines())}
 cap = {}
 for p in sorted((folder / "blobs").glob("*/quiet/0/**/*.avro")):
     for r in avro_dump.read_file(p.read_bytes())[3]:
         cap[r["SequenceNumber"]] = r
+
+
+def cap_time(rec):
+    x = rec["SystemProperties"]["x-opt-enqueued-time"]
+    return EPOCH + datetime.timedelta(milliseconds=x["v"] if isinstance(x, dict) else x)
+
+
+window = sorted(s for s, rec in cap.items() if START <= cap_time(rec) <= END)
 
 SENT = {  # what the probe scripts set, by spruit-probe name
     "ulong-above-signed-max": "ulong 9223372036854775813",
@@ -64,12 +81,19 @@ def lprops(r, section="application_properties"):
     return {kname(k): v for k, v in r[section]}
 
 
-in_range = [s for s in cap if min(live) <= s <= max(live)]
-missing = sorted(s for s in in_range if s not in live)
+missing = [s for s in window if s not in live and s not in EXCLUDED]
+lead = [s for s in missing if not live or s < min(live)]
+trail = [s for s in missing if live and s > max(live)]
+inner = [s for s in missing if s not in lead and s not in trail]
+outside = sorted(s for s in live if s not in window)
 lines = ["# Three-way comparison, quiet partition 0 (sent / live / Capture)", ""]
 lines += [
-    f"Live events {len(live)} (seq {min(live)}..{max(live)}); Capture records in range "
-    f"{len(in_range)}; in Capture but not in the live read: {missing}.",
+    f"Window {START.isoformat()} to {END.isoformat()}: Capture records {len(window)}"
+    f"{f' (seq {window[0]}..{window[-1]})' if window else ''}; live events {len(live)}"
+    f"{f' (seq {min(live)}..{max(live)})' if live else ''}; left out of the live read on purpose: "
+    f"{[s for s in EXCLUDED if s in window]}; in Capture but not in the live read: before the first live "
+    f"event {lead}, after the last {trail}, between {inner}; live events not in the window's Capture "
+    f"records: {outside}.",
     "",
 ]
 lines += [
@@ -85,7 +109,7 @@ for seq in sorted(cap):
     name = name["v"] if isinstance(name, dict) else name
     if name not in SENT:
         continue
-    if not min(live) <= seq <= max(live):  # another run of the probe, outside this live window
+    if seq not in window:  # another run of the probe, outside the requested window
         excluded.append((name, seq))
         continue
     lv = livev(lprops(live[seq])["p-value"]) if seq in live else "not in the live read"
@@ -119,15 +143,12 @@ for seq in sorted(cap):
 lines += ["", "## Every event: hub-assigned fields and bodies, live against Capture", ""]
 diff_off = diff_time = diff_body = 0
 matched = [s for s in sorted(live) if s in cap]
-EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
 for seq, r in sorted(live.items()):
     c = cap.get(seq)
     if c is None:
         lines.append(f"- seq {seq}: not in Capture")
         continue
-    x = c["SystemProperties"]["x-opt-enqueued-time"]
-    ms = x["v"] if isinstance(x, dict) else x
-    cap_t = (EPOCH + datetime.timedelta(milliseconds=ms)).isoformat(timespec="milliseconds")
+    cap_t = cap_time(c).isoformat(timespec="milliseconds")
     if r["offset"] != c["Offset"]:
         diff_off += 1
     if r["enqueued"] != cap_t:

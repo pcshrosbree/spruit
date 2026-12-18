@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Follow-up on capture_findings.py. Usage: capture_boundary.py FOLDER
 1. Compare EnqueuedTimeUtc (string) with SystemProperties x-opt-enqueued-time (long) per event.
-2. For events whose whole-second time equals name+300 s, show the precise time against the next
-   blob's name.
+2. For events whose whole-second time equals or passes name+300 s, show the precise time and how
+   far it lies past name+300 s. This is a fixed-window check: it does not look up the next blob's
+   name. capture_findings.py lists every step between consecutive names that is not 300 s.
 3. Show how each producer body kind (spruit-seq % 10: 7 AMQP value, 8 AMQP sequence, 9 empty on
    spikes) was stored."""
 
