@@ -4,24 +4,26 @@
 Usage: python probe_poison.py SEQ [SEQ...]   (settings: see spike_env.py)
 
 For each start (quiet partition 0, inclusive sequence number), receive for 30 s and report how
-many events were delivered, the highest and the last sequence number delivered, a sample of the
-distinct sequence numbers, errors surfaced to on_error, and how many AMQP links the SDK logged as
-attached. That count covers every link the client opens, including the ones that carry the
-token, not only the receiving link; a clean 30 s read logged 7.
+many events were delivered, the highest and the last sequence number delivered, the sequence
+numbers delivered more than once with their counts (most first), the lowest distinct sequence
+numbers,
+errors surfaced to on_error, and how many AMQP links the SDK logged as attached. That count
+covers every link the client opens, including the ones that carry the token, not only the
+receiving link; a clean 30 s read logged 7. The probe stops with exit 1 if the receive thread
+raises or is still running 20 s after the client is closed, since its counts would then be
+incomplete or would run into the next start's.
 
 What the spike saw with azure-eventhub 5.15.1 on quiet partition 0, at 109 (a Python-sent
 decimal128 property) and at 1950 (a .NET-sent AMQP char property) alike: a read started before
-the event delivered the event just before it over and over and nothing after it; a start at the
-event delivered nothing; a start just after it read normally. Each stalled read logged 85 to 88
-link attachments in 30 s, and nothing reached on_error in any run. The .NET-sent decimal128
-(1949, 12.5) decoded. Upstream: Azure/azure-sdk-for-python#50470, with a fix proposed in
-Azure/azure-sdk-for-python#50471.
-
-A start well before an undecodable event reads up to it within the 30 s, so its counts include
-the stall there: a start at 110 stalled at 1950. The highest sequence number shows where a read
-stopped.
+the event delivered the event just before it over and over (27 or 28 times in 30 s; events
+before that in the same read came twice) and nothing after it; a start at the event delivered
+nothing. Each stalled read logged 85 to 88 link attachments in 30 s, and nothing
+reached on_error in any run. A start at 1951 read normally; a start at 110 read on until it
+stalled at 1950. The .NET-sent decimal128 (1949, 12.5) decoded. Upstream:
+Azure/azure-sdk-for-python#50470, with a fix proposed in Azure/azure-sdk-for-python#50471.
 """
 
+import collections
 import logging
 import pathlib
 import sys
@@ -56,7 +58,7 @@ class Deliveries:
         self.count = 0
         self.highest = None
         self.last = None
-        self.distinct = set()
+        self.per_seq = collections.Counter()
 
     def add(self, pc, ev):
         if ev is None:
@@ -65,8 +67,7 @@ class Deliveries:
         self.count += 1
         self.last = seq
         self.highest = seq if self.highest is None else max(self.highest, seq)
-        if len(self.distinct) < SAMPLE:
-            self.distinct.add(seq)
+        self.per_seq[seq] += 1
 
 
 def run(start):
@@ -74,32 +75,39 @@ def run(start):
     root = logging.getLogger("azure.eventhub")
     root.setLevel(logging.INFO)
     root.addHandler(h)
-    got, errs = Deliveries(), []
+    got, errs, failed = Deliveries(), [], []
     client = EventHubConsumerClient(
         fully_qualified_namespace=FQ, eventhub_name="quiet", consumer_group="$Default", credential=CRED
     )
-    t = threading.Thread(
-        target=client.receive,
-        daemon=True,
-        kwargs=dict(
-            on_event=got.add,
-            on_error=lambda pc, e: errs.append(f"{type(e).__name__}: {str(e)[:200]}"),
-            partition_id="0",
-            starting_position=start,
-            starting_position_inclusive=True,
-        ),
-    )
+
+    def receive():
+        try:
+            client.receive(
+                on_event=got.add,
+                on_error=lambda pc, e: errs.append(f"{type(e).__name__}: {str(e)[:200]}"),
+                partition_id="0",
+                starting_position=start,
+                starting_position_inclusive=True,
+            )
+        except Exception as e:  # recorded, and the probe stops below
+            failed.append(f"{type(e).__name__}: {str(e)[:200]}")
+
+    t = threading.Thread(target=receive, daemon=True)
     t.start()
     threading.Event().wait(30)
     client.close()
     t.join(20)
     root.removeHandler(h)
+    repeated = [(s, n) for s, n in got.per_seq.most_common() if n > 1]
     print(
         f"start {start}: delivered {got.count} events, highest {got.highest}, last {got.last}; "
-        f"first {SAMPLE} distinct {sorted(got.distinct)}; links attached {h.attached}; "
+        f"delivered more than once, most first (seq, count) {repeated[:SAMPLE]}; "
+        f"lowest {SAMPLE} distinct {sorted(got.per_seq)[:SAMPLE]}; links attached {h.attached}; "
         f"on_error {errs[:2]}; warnings {h.other[:2]}",
         flush=True,
     )
+    if failed or t.is_alive():
+        sys.exit(f"start {start}: receive thread {failed[0] if failed else 'still running'}; stopping")
 
 
 for s in sys.argv[1:]:
