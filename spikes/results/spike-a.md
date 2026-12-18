@@ -1,7 +1,7 @@
 # Spike A results: real Capture files
 
-> **TL;DR:** First look at real Capture files, 17 and 18 December 2026. A blob's name is the
-> start of its window, not its end. `EnqueuedTimeUtc` has whole seconds only. Capture changes
+> **TL;DR:** First look at real Capture files, 17 and 18 December 2026, on one set-up. There, a
+> blob's name was the start of its window, not its end. `EnqueuedTimeUtc` has whole seconds only. Capture changes
 > some property values without an error: types collapse, a large unsigned value wraps
 > negative, and some values become an error text. The questions still open are in
 > [#10](https://github.com/pcshrosbree/spruit/issues/10).
@@ -17,7 +17,8 @@ not a bound. The questions come from [Platform facts](../../docs/design/platform
   with one throughput unit; Capture as Avro every 300 seconds or 100 MB, to a storage account
   with shared-key access off. Hubs `spikes` (4 partitions), `seam` (2 partitions, 1-hour
   retention) and `quiet` (2 partitions, writes empty windows).
-- **Producer:** [`producer/producer.py`](../producer/producer.py) in its container: about one
+- **Producer:** [`producer/producer.py`](../producer/producer.py) in its container, started as
+  [the README](../README.md#the-test-set-up) shows: about one
   event a second to `spikes`, one every 5 seconds to `seam`, one every 10 seconds to `quiet`
   partition 0, and a burst to `quiet` partition 1 at start-up and every 3 hours. Until 22:21 UTC
   on 17 December an earlier version ran, from 21:07: it had no `quiet` hub (added at 22:19) and
@@ -149,7 +150,9 @@ Blob creation time minus the event's millisecond enqueued time, 21:07 to 00:40 U
 | `seam` | 2,456 | 1.3 s | 150.8 s | 270.1 s | 297.9 s | 300.5 s |
 | `spikes` | 14,400 | 0.2 s | 149.1 s | 270.1 s | 297.3 s | 301.2 s |
 
-Percentiles are nearest-rank.
+Percentiles are nearest-rank. Blob creation times have whole-second resolution and enqueued
+times millisecond resolution, so each lag is good to about a second; the tenths only carry the
+arithmetic.
 
 The times spread evenly over the 300-second window. This is when the blob was created, not when
 a reader could first list and read it.

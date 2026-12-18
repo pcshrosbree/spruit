@@ -13,6 +13,10 @@ an event every 5 seconds. The receiver timings are from `seam` and `spikes`.
 
 ## Runs
 
+Commands run from the repository root. `FOLDER` is the Capture fetch of 18 December 00:40 UTC,
+made with `python spikes/capture/fetch_capture.py OUT`
+([spike A's runs](spike-a.md#runs)).
+
 | When (UTC) | What | Command |
 | --- | --- | --- |
 | 17 Dec 22:39 to 18 Dec 00:40 | Each partition's oldest and newest retained sequence numbers, every 10 minutes | `python spikes/live/seam_props.py` |

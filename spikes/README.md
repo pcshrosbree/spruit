@@ -78,7 +78,16 @@ python3 -m pip install -r spikes/requirements.txt
 The producer is the exception: it runs in its container
 ([`producer/Dockerfile`](producer/Dockerfile)), takes `SPRUIT_FQNS`, `SPRUIT_TENANT` and
 `SPRUIT_CLIENT` from the environment, and reads the certificate from `/in/sp-cert.pem`. Mount
-the folder that holds it read-only at `/in`. It runs until the container is stopped.
+the folder that holds it read-only at `/in`, and run as your own user so that the container can
+read the certificate. It runs until the container is stopped (`docker stop spruit-producer`):
+
+```sh
+docker build -t spruit-producer spikes/producer
+docker run -d --name spruit-producer --restart unless-stopped --read-only \
+  --tmpfs /tmp --memory 256m --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -e SPRUIT_FQNS -e SPRUIT_TENANT -e SPRUIT_CLIENT \
+  -v CERT-FOLDER:/in:ro spruit-producer
+```
 
 ## Known limits
 
@@ -89,8 +98,13 @@ and left open, because none affects a recorded result:
   `list.json`, so a blob missing from the folder goes unnoticed. In the recorded comparison the
   window's Capture records ran without a break, sequence numbers 98 to 154.
 - `dotnet-probe/probe.cs receive` can exit 0 once an event numbered `TO` or later arrives, even if
-  that event lies beyond `TO` or the read began after `FROM`. In the recorded reads the first
-  event printed was `FROM`, and the count matched the range.
+  that event lies beyond `TO` or the read began after `FROM`; `send` exits 0 even if some cases
+  failed to send. In each recorded read the first event printed was `FROM` and the count matched
+  the range asked for; the Python-sent window was read in ranges that left part of it out, as the
+  results page says. Every recorded send reported no failed case.
+- `live/compare_live.py` stops if a live event lacks the `p-value` property, and shortens long
+  decoded values in its report. The recorded probe events all carry `p-value`, and in the four
+  value and sequence bodies compared by hand the report still showed every element.
 - `capture/show_schema.py` decodes only each file's header, but reads a growing prefix of the
   file to find it, so it may read record blocks too. That does not change the schemas it counts.
 - `capture/avro_dump.py` does not check the byte size given with a negative-count map or array
