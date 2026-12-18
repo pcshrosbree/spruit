@@ -124,6 +124,30 @@ Every one of these sends succeeded. Where a value was replaced, the record holds
 text in its place; where a type changed or a value wrapped, the record shows no sign of it.
 The original AMQP type cannot be recovered from the record.
 
+Selected exact stored values, read with `probe_results.py` from the 03:54 fetch on 18 December
+(from the 38 probe events, sent by both clients):
+
+| Sent | Stored exactly |
+| --- | --- |
+| timestamp (a .NET `DateTime`) | `string` `2026-12-18T03:48:48.6900000Z`: ISO 8601, seven fractional digits, `Z`; the milliseconds are kept |
+| UUID | `string` `00000000-0000-0000-0000-00000000002a`: lowercase, with hyphens |
+| character `Z` | `string` `Z` |
+| boolean true | `long` 1 |
+| symbol `sym` | `string` `sym` |
+| unsigned 64-bit 2^63 + 5 | `long` −9223372036854775803 |
+| float 1.25 | `double` 1.25 |
+| decimal | `string` `System.Decimal cannot be converted to an Avro type` |
+| described type (`DateTimeOffset`, `TimeSpan`, `Uri`) | `string` `Microsoft.ServiceBus.Messaging.Amqp.Encoding.DescribedType cannot be converted to an Avro type` |
+| list | `string` ``System.Collections.Generic.List`1[[System.Object, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089]] cannot be converted to an Avro type`` |
+| map | `string` `Microsoft.ServiceBus.Messaging.Amqp.Encoding.AmqpMap cannot be converted to an Avro type` |
+
+Every error text seen ends in a space and then `cannot be converted to an Avro type`. In `SystemProperties`, the
+annotation types probed were stored the same way: an integer as `long`, a boolean as `long`
+1, a timestamp in the same string form and bytes as `bytes`. Of the properties section,
+`creation-time` and `absolute-expiry-time` are ISO 8601 strings with seven fractional digits,
+`group-sequence` is a `long` and `user-id` is `bytes`. A string annotation, the string ids and
+`content-type`, sent as an AMQP symbol, were stored as strings.
+
 ## Sent, live and Capture
 
 56 events of `quiet` partition 0, enqueued 22:38–22:45 on 17 December, were read live with the
@@ -140,8 +164,9 @@ Python SDK and compared with their Capture records:
   message and Capture; where they were lost is not known.
 
 The live column is what one SDK decodes, which hides AMQP integer widths. The exact wire types
-of what the hub delivers need a receiver that reads the raw sections, which is
-[spike D](https://github.com/pcshrosbree/spruit/issues/13)'s .NET and Rust work.
+of what the hub delivers need a receiver that reads the raw sections, proposed in
+[#33](https://github.com/pcshrosbree/spruit/issues/33) as an addition to
+[spike D](https://github.com/pcshrosbree/spruit/issues/13).
 
 ## What the SDKs did
 
