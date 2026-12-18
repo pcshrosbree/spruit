@@ -86,8 +86,11 @@ docker build -t spruit-producer spikes/producer
 docker run -d --name spruit-producer --restart unless-stopped --read-only \
   --tmpfs /tmp --memory 256m --user "$(id -u):$(id -g)" -e HOME=/tmp \
   -e SPRUIT_FQNS -e SPRUIT_TENANT -e SPRUIT_CLIENT \
-  -v CERT-FOLDER:/in:ro spruit-producer
+  -v /absolute/path/to/cert-folder:/in:ro spruit-producer
 ```
+
+Replace `/absolute/path/to/cert-folder` with the host folder that holds `sp-cert.pem`; a
+relative name would be taken as a Docker volume.
 
 ## Known limits
 
@@ -102,9 +105,10 @@ and left open, because none affects a recorded result:
   failed to send. In each recorded read the first event printed was `FROM` and the count matched
   the range asked for; the Python-sent window was read in ranges that left part of it out, as the
   results page says. Every recorded send reported no failed case.
-- `live/compare_live.py` stops if a live event lacks the `p-value` property, and shortens long
-  decoded values in its report. The recorded probe events all carry `p-value`, and in the four
-  value and sequence bodies compared by hand the report still showed every element.
+- `live/compare_live.py` stops if a live event of a property-type probe lacks the `p-value`
+  property, and shortens long decoded values in its report. The recorded property-type probes
+  all carry `p-value` (the section probes have none and are not compared that way), and in the
+  four value and sequence bodies compared by hand the report still showed every element.
 - `capture/show_schema.py` decodes only each file's header, but reads a growing prefix of the
   file to find it, so it may read record blocks too. That does not change the schemas it counts.
 - `capture/avro_dump.py` does not check the byte size given with a negative-count map or array
