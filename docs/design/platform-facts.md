@@ -57,9 +57,10 @@ Spruit's planned Avro decoder is specialised to this schema and falls back to a 
 if a file's writer schema differs
 ([decision 0012](../decisions/0012-hand-written-avro-decoder.md)).
 
-Every file spike A read had a writer schema that differs from this one in one place: the union
-of `Properties` map values has a fifth member, `null`, after `bytes`, and a null application
-property is stored as that `null` ([Observed in the spikes](#observed-in-the-spikes)).
+In a sample of 132 files that spike A checked one by one, every file had a writer schema that
+differs from this one in one place: the union of `Properties` map values has a fifth member,
+`null`, after `bytes`, and a null application property is stored as that `null`
+([Observed in the spikes](#observed-in-the-spikes)).
 
 ## Observed behaviour, not in the documentation
 
@@ -83,23 +84,25 @@ bounds. The commands, dates and full results are in
 [spike C's results](../../spikes/results/spike-c.md).
 
 - **Blob names.** A blob's name is the start of its window, truncated to the whole second, not
-  the window's close. Events enqueued up to about 0.7 seconds after the next blob's name were
-  found in the earlier blob; that is the largest seen so far, not a limit.
+  the window's close. Windows do not end exactly on the next blob's name: some events enqueued
+  a fraction of a second after it were found in the earlier blob. No bound on that is known
+  ([spike A's results](../../spikes/results/spike-a.md#blob-names-and-windows)).
 - **Time and offset formats.** `EnqueuedTimeUtc` is a string such as `12/17/2026 10:21:14 PM`:
   month first, a 12-hour clock and whole seconds. `SystemProperties` also holds
   `x-opt-enqueued-time`, a `long` of milliseconds since the Unix epoch. `Offset` is a string of
   decimal digits.
-- **Empty windows.** With `skipEmptyArchives` off, an empty window is a file holding the header
-  and one block of zero records.
+- **Empty windows.** With `skipEmptyArchives` off, the one empty-window file seen so far held
+  the header and one block of zero records.
 - **Values Capture changes.** Listed here only where a second client confirmed the type that
   was sent: the .NET Event Hubs SDK sent it, or read the Python-sent value with its exact type.
   Integer types of every width, and booleans, become `long`; `float` becomes `double`;
-  timestamps, UUIDs and characters become strings. An unsigned 64-bit value above the signed
-  maximum is stored wrapped to a negative `long`. A decimal, and a described type (.NET's
+  timestamps, UUIDs and characters become strings. The unsigned 64-bit value tested, 2^63 + 5,
+  was stored wrapped to a negative `long`. A decimal, and a described type (.NET's
   `DateTimeOffset`, `TimeSpan` and `Uri`), is replaced by a string holding an error text, such
   as `System.Decimal cannot be converted to an Avro type`. So is a list, which AMQP does not
-  allow as an application property value. No error is reported for any of these. Rows that rest
-  on one client only are on [spike A's results](../../spikes/results/spike-a.md).
+  allow as an application property value. The sends succeeded, and the record shows no sign of
+  the change other than the error text itself. Rows that rest on one client only are on
+  [spike A's results](../../spikes/results/spike-a.md).
 - **Parts not stored.** The message header, the footer and delivery annotations are not in the
   record.
 - **Retention.** On a hub with 1-hour retention, events were removed in steps about an hour

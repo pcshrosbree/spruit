@@ -3,11 +3,14 @@
 
 Usage: python cross_check.py FOLDER
 
+Every blob listed in FOLDER/list.json is checked; a listed blob that is missing or cannot be
+read counts as a mismatch.
 Compares, record by record: SequenceNumber, Offset, EnqueuedTimeUtc, SystemProperties and
 Properties (values with the union branch dropped), and Body. Prints PASS or FAIL and exits 1 on
 FAIL, including when the folder holds no blobs.
 """
 
+import json
 import pathlib
 import sys
 
@@ -29,14 +32,21 @@ def plain(v):
 
 def main():
     print("fastavro", fastavro.__version__)
-    files = sorted((pathlib.Path(sys.argv[1]) / "blobs").rglob("*.avro"))
+    folder = pathlib.Path(sys.argv[1])
+    files = sorted(b["name"] for b in json.loads((folder / "list.json").read_text()))
     recs_total = mismatches = 0
-    for p in files:
-        _, _, _, mine = avro_dump.read_file(p.read_bytes())
-        with p.open("rb") as f:
-            theirs = list(fastavro.reader(f))
+    for name in files:
+        p = folder / "blobs" / name
+        try:
+            _, _, _, mine = avro_dump.read_file(p.read_bytes())
+            with p.open("rb") as f:
+                theirs = list(fastavro.reader(f))
+        except Exception as e:  # a listed blob that is missing or cannot be read fails the check
+            print("UNREADABLE", name, f"{type(e).__name__}: {str(e)[:120]}")
+            mismatches += 1
+            continue
         if len(mine) != len(theirs):
-            print("COUNT", p.name, len(mine), len(theirs))
+            print("COUNT", name, len(mine), len(theirs))
             mismatches += 1
             continue
         for a, b in zip(mine, theirs):
@@ -46,7 +56,7 @@ def main():
                 if a.get(k) != b.get(k):
                     mismatches += 1
                     if mismatches <= 5:
-                        print("DIFF", p.name, k, repr(a.get(k))[:120], repr(b.get(k))[:120])
+                        print("DIFF", name, k, repr(a.get(k))[:120], repr(b.get(k))[:120])
     print(f"files {len(files)}, records {recs_total}, mismatches {mismatches}")
     ok = mismatches == 0 and bool(files)
     print("cross-check:", "PASS" if ok else "FAIL")

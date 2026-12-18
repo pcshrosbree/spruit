@@ -78,14 +78,20 @@ lines += [
     "| Probe | Sent | Live (SDK type:value) | Capture (Avro branch:value) |",
     "|---|---|---|---|",
 ]
+excluded = []
 for seq in sorted(cap):
     props = cap[seq].get("Properties") or {}
     name = props.get("spruit-probe")
     name = name["v"] if isinstance(name, dict) else name
     if name not in SENT:
         continue
+    if not min(live) <= seq <= max(live):  # another run of the probe, outside this live window
+        excluded.append((name, seq))
+        continue
     lv = livev(lprops(live[seq])["p-value"]) if seq in live else "not in the live read"
     lines.append(f"| {name} (seq {seq}) | {SENT[name]} | {lv} | {capv(props.get('p-value'))} |")
+if excluded:
+    lines += ["", f"Probe events in Capture outside the live window, not compared: {excluded}"]
 lines += ["", "## Other sections (probes 1 and 2): live, then Capture `SystemProperties`", ""]
 for seq in sorted(cap):
     props = cap[seq].get("Properties") or {}
@@ -112,6 +118,7 @@ for seq in sorted(cap):
     lines.append(f"  - Capture SystemProperties: {sp}")
 lines += ["", "## Every event: hub-assigned fields and bodies, live against Capture", ""]
 diff_off = diff_time = diff_body = 0
+matched = [s for s in sorted(live) if s in cap]
 EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
 for seq, r in sorted(live.items()):
     c = cap.get(seq)
@@ -132,10 +139,12 @@ for seq, r in sorted(live.items()):
             diff_body += 1
             lines.append(f"- seq {seq}: data body differs")
 lines.append(
-    f"Offsets differing: {diff_off}; millisecond enqueued times differing: {diff_time}; "
+    f"Live events compared with Capture: {len(matched)}; live events not in Capture: "
+    f"{len(live) - len(matched)}. Among those compared: offsets differing: {diff_off}; "
+    f"millisecond enqueued times differing: {diff_time}; "
     f"data bodies differing: {diff_body} (value and sequence bodies: see below)."
 )
-vs = [(s, r) for s, r in sorted(live.items()) if not r["body_type"].endswith("DATA")][:4]
+vs = [(s, live[s]) for s in matched if not live[s]["body_type"].endswith("DATA")][:4]
 for s, r in vs:
     body = cap[s]["Body"]["v"] if isinstance(cap[s]["Body"], dict) else cap[s]["Body"]
     lines.append(f"- seq {s} {r['body_type']}: live {livev(r['body'])}; Capture bytes {body.hex()}")

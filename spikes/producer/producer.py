@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Spruit spike phase 1: the slow producer (v2).
 
-Sends a steady, varied stream to the three phase-1 event hubs for 7 days, as the service
-principal (certificate credential; no keys exist). What it varies is what spike A must learn
+Sends a steady, varied stream to the three phase-1 event hubs, as the service principal
+(certificate credential; no keys exist). It runs until stopped: `docker stop` on its container,
+or Ctrl-C when run directly. The spike planned a 7-day run; nothing in the program ends it.
+What it varies is what spike A must learn
 from real Capture files and spike C from the short-retention hub:
 
 - body kinds: binary (the usual), an AMQP value (a string), an AMQP sequence, an empty body;
@@ -19,8 +21,13 @@ Rates: `spikes` about 1 event a second; `seam` one event every 5 seconds. `quiet
 Capture keeps empty windows: one event every 10 seconds to partition 0 only, and partition 1
 gets nothing except a batch of 20 at start and then every 3 hours, so it shows long runs of
 empty windows beside a busy neighbour.
-Logs one line a minute. Never exits on a send error: each hub retries its own send, and
-after 5 failures in a row skips it and logs the gap. Docker's restart policy covers a crash.
+Logs one line a minute. Never exits on a send error. A failed send is not kept: the hub's
+counter stays where it was, so the hub's next turn sends from the same `spruit-seq`, with that
+turn's batch size and routing (for spikes and seam the routing follows from the counter, so it
+repeats; quiet's steady events and its bursts share one counter and one failure count). After 5
+failures in a row on a hub, the sequence numbers of the send that failed the fifth time are
+skipped and logged. While a hub is failing, the producer waits 5 s per failure, up to 60 s.
+Docker's restart policy covers a crash.
 """
 
 import datetime
@@ -122,8 +129,9 @@ def main():
     print(f"{now()} producer start, run {RUN}", flush=True)
 
     def attempt(hub, count, **kw):
-        """One send for one hub. On failure the same seq is retried at the hub's next turn;
-        after 5 failures in a row it is skipped and the gap logged."""
+        """One send for one hub. On failure the hub's counter stays, so its next turn sends from
+        the same seq with that turn's count and routing; after 5 failures in a row the failing
+        send's seqs are skipped and logged."""
         try:
             n = send(clients[hub], hub, seq[hub], count, **kw)
         except Exception as e:  # keep going

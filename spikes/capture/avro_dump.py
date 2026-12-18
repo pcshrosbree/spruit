@@ -12,6 +12,7 @@ import sys
 import zlib
 
 MAX_LEN = 64 << 20
+MAX_RECORDS = 1 << 20  # records in one block, so a record of zero bytes cannot make the count free
 
 
 class Reader:
@@ -106,14 +107,21 @@ def read_file(data):
     records, blocks = [], 0
     while r.i < len(data):
         count = r.long()
+        if not 0 <= count <= MAX_RECORDS:
+            raise ValueError(f"block record count {count}")
         block = r.bytes_()
         if codec == "deflate":
-            block = zlib.decompress(block, -15)
+            z = zlib.decompressobj(-15)
+            block = z.decompress(block, MAX_LEN)
+            if z.unconsumed_tail or not z.eof:
+                raise ValueError("deflate block too large or truncated")
         elif codec != "null":
             raise ValueError(f"codec {codec}")
         br = Reader(block)
         for _ in range(count):
             records.append(decode(br, schema, {}))
+        if br.i != len(block):
+            raise ValueError(f"block has {len(block) - br.i} bytes after its {count} records")
         if r.read(16) != sync:
             raise ValueError("sync marker mismatch")
         blocks += 1

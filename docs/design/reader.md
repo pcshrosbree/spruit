@@ -123,7 +123,8 @@ The reader must produce the same output for a given event whether it reads it fr
 over AMQP ([invariant 8](invariants.md)).
 
 - Blob records give body bytes and two maps, system properties and application properties,
-  whose values are long, double, string or bytes, and in the files seen so far also null (see the
+  whose values are long, double, string or bytes; in the files checked so far, an application
+  property can also be null (see the
   [Avro record schema](platform-facts.md#avro-record-schema)). AMQP gives richer
   types and several body section kinds. Capture changes some values without an error
   ([Platform facts](platform-facts.md#observed-in-the-spikes)); how the reader keeps its promise

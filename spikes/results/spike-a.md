@@ -6,7 +6,7 @@
 > negative, and some values become an error text. The questions still open are in
 > [#10](https://github.com/pcshrosbree/spruit/issues/10).
 
-These are observations from one set-up over about a day, at low load. A largest value seen is
+These are observations from one set-up over about seven hours, at low load. A largest value seen is
 not a bound. The questions come from [Platform facts](../../docs/design/platform-facts.md) and
 [the per-partition reader](../../docs/design/reader.md); the summary that the design uses is in
 [Platform facts, "Observed in the spikes"](../../docs/design/platform-facts.md#observed-in-the-spikes).
@@ -17,10 +17,12 @@ not a bound. The questions come from [Platform facts](../../docs/design/platform
   with one throughput unit; Capture as Avro every 300 seconds or 100 MB, to a storage account
   with shared-key access off. Hubs `spikes` (4 partitions), `seam` (2 partitions, 1-hour
   retention) and `quiet` (2 partitions, writes empty windows).
-- **Producer:** [`producer/producer.py`](../producer/producer.py) in its container, from
-  17 December 21:07 UTC: about one event a second to `spikes`, one every 5 seconds to `seam`, one
-  every 10 seconds to `quiet` partition 0, and a burst to `quiet` partition 1 at start-up and
-  every 3 hours.
+- **Producer:** [`producer/producer.py`](../producer/producer.py) in its container: about one
+  event a second to `spikes`, one every 5 seconds to `seam`, one every 10 seconds to `quiet`
+  partition 0, and a burst to `quiet` partition 1 at start-up and every 3 hours. Until 22:21 UTC
+  on 17 December an earlier version ran, from 21:07: it had no `quiet` hub (added at 22:19) and
+  no `p-long` property. The first fetch below spans both versions; every run after 22:21 used
+  this one, apart from a change to its log lines.
 - **Machine:** a Linux x86-64 workstation. Python 3.12 in the producer's image, with the
   packages in [`requirements.txt`](../requirements.txt); .NET SDK 11.0.101 for the .NET probe.
 - **Times** are UTC. Blob folders are named by the time they were fetched.
@@ -34,8 +36,8 @@ not a bound. The questions come from [Platform facts](../../docs/design/platform
 | 17 Dec 22:40 | Cross-check the decoding against `fastavro` 1.14.0 | `python spikes/capture/cross_check.py FOLDER` |
 | 17 Dec 22:39, 22:43 | Probes to `quiet` partition 0: one event per extra property type, then the AMQP sections | `python spikes/live/probe_once.py`, `python spikes/live/probe_header.py` |
 | 18 Dec 00:40 | Fetch again (308 blobs); measure enqueue-to-blob time | `python spikes/capture/blob_lag.py FOLDER` |
-| 18 Dec 03:30 | Read `quiet` partition 0 live (events enqueued 22:38–22:45) and compare with what was sent and what Capture stored | `python spikes/live/probe_live.py OUT START END`, `python spikes/live/compare_live.py CAPTURE-FOLDER LIVE-FOLDER` |
-| 18 Dec 03:48 | A second client: send the same kinds of value from .NET, read both sets back | `dotnet run --file spikes/dotnet-probe/probe.cs -- send …`, `… -- receive …` |
+| 18 Dec 03:30 | Read `quiet` partition 0 live (events enqueued 22:38–22:45 on 17 December; one sequence number in that window was left out of the read) and compare with what was sent and what Capture stored | `python spikes/live/probe_live.py OUT 2026-12-17T22:38:00Z 2026-12-17T22:45:00Z SKIP-SEQ`, then `python spikes/live/compare_live.py CAPTURE-FOLDER OUT` |
+| 18 Dec 03:48 | A second client: send the same kinds of value from .NET to `quiet` partition 0, then read back the .NET-sent events (sequence 1939–1960) and the Python-sent window (98–154, read in sub-ranges) | `dotnet run --file spikes/dotnet-probe/probe.cs -- send quiet 0 RUN-ID`, then `dotnet run --file spikes/dotnet-probe/probe.cs -- receive quiet 0 FROM TO` for each range |
 
 The cross-check found every field of all 6,799 records in the first 106 blobs equal. Run against
 a copy of the reader with one fault planted (doubles read big-endian), it reported 6,788
@@ -55,8 +57,8 @@ From the first 106 blobs, about 6,800 events over about 85 minutes:
 - Consecutive blobs of a partition neither overlapped nor left a gap in sequence numbers (97
   pairs).
 - The codec was `null` (no compression). A 200,000-byte event was stored whole in one record.
-- With `skipEmptyArchives` off, an empty window is a 508-byte file: the header and one block of
-  zero records, named like any other window.
+- With `skipEmptyArchives` off, the one empty-window file seen so far was 508 bytes: the header
+  and one block of zero records, named like any other window.
 
 ## Formats
 
@@ -66,9 +68,11 @@ From the first 106 blobs, about 6,800 events over about 85 minutes:
   It matched the string to the second in every event. `x-opt-partition-key` is there when a
   partition key was used.
 - `Offset` is a string of decimal digits.
-- Every file read (132, from the second fetch) had one writer schema. It has the six fields of
+- The 132 files of the fetch at 22:47 UTC on 17 December all had one writer schema, checked
+  file by file. It has the six fields of
   [the documented schema](../../docs/design/platform-facts.md#avro-record-schema), with one
-  difference: the union of `Properties` values has a fifth member, `null`.
+  difference: the union of `Properties` values has a fifth member, `null`. Later fetches were not
+  checked file by file for this.
 
 ## What Capture stores
 
@@ -78,7 +82,7 @@ From the first 106 blobs, about 6,800 events over about 85 minutes:
 | AMQP value or sequence body | The encoded AMQP section, descriptor included (`00 53 77 …`, `00 53 76 …`) |
 | Application properties | Kept, with the type changes in the next table |
 | Sequence number, offset, enqueued time | Record fields, plus `x-opt-enqueued-time` in `SystemProperties` |
-| Partition key and other message annotations | In `SystemProperties`, with the same type changes |
+| Partition key, and the message annotations the sender set | In `SystemProperties`, with the same type changes. Not every annotation the hub adds is kept: see `x-opt-sequence-number-epoch` below |
 | Properties section (message id, correlation id, content type and encoding, subject, to, reply-to, user id, creation and absolute expiry times, group id and sequence, reply-to group id) | In `SystemProperties` under hyphenated names; times as strings |
 | Header, footer, delivery annotations | Absent |
 
@@ -102,8 +106,8 @@ the row rests on the Python SDK's sending alone, until a second client confirms 
 | map (likewise not allowed) | a `string` holding an error text naming the .NET type | Python only |
 | .NET `DateTimeOffset`, `TimeSpan`, `Uri` (sent as AMQP described types) | a `string` holding an error text: `DescribedType cannot be converted to an Avro type` | .NET sent |
 
-No error is reported for any of these. The original AMQP type cannot be recovered from the
-record.
+Every one of these sends succeeded, and the Capture record carries no sign of the change other
+than the error text itself. The original AMQP type cannot be recovered from the record.
 
 ## Sent, live and Capture
 
@@ -112,7 +116,8 @@ Python SDK and compared with their Capture records:
 
 - Offsets, millisecond enqueued times and data bodies were the same in every event compared.
 - Value and sequence bodies came back live as decoded values and are stored in Capture as AMQP
-  section bytes, so they were compared by hand: the same content.
+  section bytes, so they were not compared automatically. Four of them were compared by hand
+  and held the same content; the rest were not compared.
 - The footer and a delivery annotation set by the sender were delivered live and are absent
   from Capture. So is the hub's own annotation `x-opt-sequence-number-epoch`, delivered live
   as −1.

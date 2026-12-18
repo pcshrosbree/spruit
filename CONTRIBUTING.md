@@ -80,7 +80,7 @@ just hooks-install
 just check          # repo-check, rust-check and dotnet-check, in that order
 just rust-check     # Rust: format, clippy, tests, docs, cargo deny
 just dotnet-check   # .NET: format, build, tests on every target framework
-just repo-check     # spelling, Markdown, shell scripts, workflows
+just repo-check     # spelling, Markdown, shell scripts, the spikes' Python, workflows
 just links          # local links and anchors in Markdown
 just docs-check     # the documentation site: tests, build and a check in Chrome
 just --list         # every recipe
@@ -94,6 +94,7 @@ your machine, and nothing else. CI also runs:
   Chrome), when a change touches `docs/`, `spec/` or the code the API reference is built from;
 - the coverage reports and CodeQL code scanning;
 - the Rust and .NET jobs on Windows and macOS as well as Linux;
+- the spikes' C# checks (`just spikes-check`), when a change touches `spikes/`;
 - any check that `just check` skipped locally because its tool is missing.
 
 So run `just links` too before you push, and `just docs-check` when you change the

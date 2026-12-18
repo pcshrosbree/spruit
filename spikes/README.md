@@ -53,8 +53,8 @@ hubs. The managed identity, its role on the storage account and the service prin
 were created before it, by a set-up script that comes with the contributor page for setting up
 Azure, [#14](https://github.com/pcshrosbree/spruit/issues/14).
 
-Every tool signs in with Microsoft Entra ID, as a service principal with a certificate, and
-takes its settings from the environment:
+Every tool signs in with Microsoft Entra ID, as a service principal with a certificate. Apart
+from the producer (below), each takes its settings from the environment:
 
 | Variable | Meaning |
 | --- | --- |
@@ -72,7 +72,13 @@ and the probes read), and Storage Blob Data Reader on the container for the Capt
 python3 -m pip install -r spikes/requirements.txt
 ```
 
+The producer is the exception: it runs in its container
+([`producer/Dockerfile`](producer/Dockerfile)), takes `SPRUIT_FQNS`, `SPRUIT_TENANT` and
+`SPRUIT_CLIENT` from the environment, and reads the certificate from `/in/sp-cert.pem`. Mount
+the folder that holds it read-only at `/in`. It runs until the container is stopped.
+
 ## Care with results
 
-Capture blobs and probe output name the namespace and the storage account. Do not commit them.
-Results pages name a blob by its path with the namespace removed.
+Capture blobs, probe output and the reports the tools generate name the namespace and the
+storage account. Do not commit them. Results pages name a blob by its path with the namespace
+removed.

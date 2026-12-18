@@ -6,9 +6,10 @@
 > receiver took about a second from opening to its first event. The questions still open are
 > in [#12](https://github.com/pcshrosbree/spruit/issues/12).
 
-These are observations from one hub on one set-up over a few hours, at low load. They are not
-bounds. Set-up, producer and machine are as on [spike A's results](spike-a.md#set-up-and-machine).
-The hub is `seam`: 2 partitions, 1-hour retention, an event every 5 seconds.
+These are observations from one set-up over a few hours, at low load. They are not bounds.
+Set-up, producer and machine are as on [spike A's results](spike-a.md#set-up-and-machine). The
+retention and expired-start results are from one hub, `seam`: 2 partitions, 1-hour retention,
+an event every 5 seconds. The receiver timings are from `seam` and `spikes`.
 
 ## Runs
 
@@ -34,8 +35,9 @@ changed and the enqueued time of the new oldest event:
 | between 23:09:55 and 23:19:58 | 22:14:27.174 (sequence 316) | 22:13:57.111 (sequence 459) |
 | between 00:10:11 and 00:20:13 | 23:14:44.334 (sequence 598) | 23:13:58.221 (sequence 880) |
 
-- Events were removed in steps about an hour apart, near 14 minutes past the hour on both
-  partitions.
+- Events were removed in steps about an hour apart; each step fell between two readings, as the
+  table shows. The new oldest events after each step were enqueued near 14 minutes past the
+  hour on both partitions, so the steps cut the stream at about the same point each hour.
 - At the last reading before the first step, 23:09:55, partition 0's oldest retained event had
   been enqueued at 21:14:30, about 1 hour 55 minutes earlier.
 - Each step came about an hour after the newest event it removed, as closely as 10-minute
@@ -71,5 +73,6 @@ Capture record.
 From opening a fresh client, starting inclusively at the partition's oldest event, to the first
 event delivered: on `seam` partition 0 a median of 1.08 seconds (1.06 to 1.25), on `spikes`
 partition 0 a median of 1.00 seconds (0.95 to 1.22), 5 runs each. This includes the connection,
-the authorisation exchange and the link attach. The first run on each hub also includes getting
-the Entra ID token, which the credential then reuses.
+the authorisation exchange and opening the link. All runs shared one credential, which had
+already been used for an untimed request for the partition's properties, so getting the Entra ID
+token is not in these times.

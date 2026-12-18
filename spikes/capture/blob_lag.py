@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""How long after an event is enqueued does it become readable in a Capture blob?
-For every event: blob creation time minus the event's enqueued time (ms precision). Prints the
+"""How long after an event is enqueued is the Capture blob holding it created?
+For every event: blob creation time minus the event's enqueued time (ms precision); when a
+reader can first list or read the blob is not measured. Prints the
 distribution per hub. Usage: blob_lag.py FOLDER"""
 
 import collections

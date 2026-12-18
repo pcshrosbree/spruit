@@ -85,7 +85,7 @@ def on_error(pc, err):
 def on_event(pc, ev):
     try:
         record(ev)
-    except Exception as e:  # record, do not let the SDK restart silently
+    except Exception as e:  # record the exception and stop the read
         errors.append(f"on_event seq {getattr(ev, 'sequence_number', '?')}: {type(e).__name__}: {str(e)[:300]}")
         done.set()
 

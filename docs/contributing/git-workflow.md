@@ -97,10 +97,11 @@ just hooks-install        # sets core.hooksPath to .githooks
 
 | Hook | Runs | When |
 | --- | --- | --- |
-| `pre-commit` | `just repo-check`'s checks (spelling, Markdown, shell scripts, workflows; a missing tool is skipped) | Always |
+| `pre-commit` | `just repo-check`'s checks (spelling, Markdown, shell scripts, the Python under `spikes/`, workflows; a missing tool is skipped) | Always |
 | | `just links` (local links and anchors, offline) | A Markdown file is staged |
 | | `just rust-fmt-check rust-clippy` | Rust code or configuration is staged |
 | | `just dotnet-format-check` | .NET code or configuration is staged |
+| | `just spikes-format-check` (the C# under `spikes/`; needs the .NET SDK) | A file under `spikes/`, or a spike recipe, is staged |
 | `pre-push` | `just rust-test` | The pushed commits touch Rust or a shared file |
 | | `just dotnet-test docs-test` | The pushed commits touch .NET (the docs tests included) or a shared file |
 
@@ -118,7 +119,7 @@ The shared files, which run both suites, are `spec/`, `testdata/`, `justfile`,
   it, though it can be started by hand on any branch.
 - Which paths count as Rust, .NET or shared is defined once, in
   [`.githooks/lib/areas.sh`](../../.githooks/lib/areas.sh), and CI uses the same file.
-  `pre-commit` uses the Rust and .NET areas only; `pre-push` and CI also count the shared
+  `pre-commit` uses the Rust, .NET and spikes areas only; `pre-push` and CI also count the shared
   files, such as `spec/`, `testdata/`, `justfile` and `.github/workflows/ci.yml`, for both
   languages. `.editorconfig` counts as .NET, because the C# analysers read it, though it holds
   settings for other files too. So without the .NET SDK, committing an `.editorconfig` change,
@@ -154,6 +155,7 @@ through its own actions.
 | [`ci.yml`](../../.github/workflows/ci.yml) | Lint | `just repo-check`, `just links` | Yes |
 | | Rust | Linux: format, clippy, docs, tests. Windows and macOS: clippy, tests | Yes |
 | | .NET | Both target frameworks on every platform. Linux: `just dotnet-check` and the documentation site's tests (`just docs-test`). Windows and macOS: build, `tools/tasks.cs` build, and the tests through `just dotnet-coverage` | Yes |
+| | Spikes | Linux only: `just spikes-check`, the C# probe's format check and build ([`spikes/`](../../spikes/README.md)) | Yes |
 | | Supply chain | `just rust-deny`: advisories, licences, bans, sources | Yes |
 | | Coverage | `just rust-coverage`, `just dotnet-coverage`; reports uploaded as an artifact | No |
 | [`pages.yml`](../../.github/workflows/pages.yml) | Docs | `just docs-test`, `just docs-build` and the check in Chrome, when a change touches `docs/`, `spec/`, the code the API reference is built from, the recipes, or the shared build files (the README, the roadmap and the other root documents do not). On `main`, it then deploys the site to GitHub Pages | No |
@@ -162,7 +164,8 @@ through its own actions.
 | | External links | Daily: `just links online`, every link including external URLs | No |
 
 - **Path scoping.** On a pull request, the Rust jobs run only when the change touches Rust,
-  `spec/`, `testdata/` or the build files, and likewise for .NET.
+  `spec/`, `testdata/` or the build files, and likewise for .NET. The Spikes job runs when the
+  change touches `spikes/`, the spike recipes, the shared files or the .NET configuration.
   [`.githooks/lib/areas.sh`](../../.githooks/lib/areas.sh) defines which files count.
   A skipped job counts as passed. A push to `main` runs every job in `ci.yml`.
 - **Cancellation.** A new push to a pull request cancels its older run. Runs of `ci.yml` on
@@ -179,7 +182,7 @@ through its own actions.
   pinned to a full commit SHA. Dependabot keeps the action pins, the Cargo and NuGet packages,
   the .NET tool manifests and the .NET SDK in `global.json` current. The Rust toolchain in
   `rust-toolchain.toml` and the tool versions written into the workflows (such as `just`,
-  `cargo-nextest`, `lychee` and `actionlint`) are updated by hand.
+  `cargo-nextest`, `lychee`, `actionlint` and `ruff`) are updated by hand.
 
 ## Scripts and tools
 

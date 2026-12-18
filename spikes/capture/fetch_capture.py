@@ -36,7 +36,9 @@ def main():
     container = ContainerClient(os.environ["SPRUIT_STORAGE"], os.environ["SPRUIT_CONTAINER"], credential=cred)
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     out = parent / stamp
-    (out / "blobs").mkdir(parents=True, mode=0o700)
+    parent.mkdir(parents=True, exist_ok=True)
+    out.mkdir(mode=0o700)
+    (out / "blobs").mkdir(mode=0o700)
     listing = []
     for b in container.list_blobs():
         listing.append(

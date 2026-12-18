@@ -23,7 +23,7 @@ DOTNET_CODE='^(dotnet/|tools/.*\.cs$|global\.json$|NuGet\.Config$|\.config/dotne
 
 # Spike code, held to the lighter checks in spikes/README.md. It is outside the Rust workspace
 # and the .NET solution, so a change here runs neither library's jobs, only the spikes job.
-SPIKES='^(spikes/|just/spikes\.just$)'
+SPIKES='^(spikes/|just/spikes\.just$|just/dotnet\.just$)'
 
 # The .NET configuration that the spike probe shares with the library: the SDK pin, package
 # sources, local tools and formatting settings. A change here runs the spikes job too.

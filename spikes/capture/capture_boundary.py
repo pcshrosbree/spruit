@@ -76,7 +76,10 @@ late = [
     for n, _, p in boundary
     if p
 ]
-print(f"their delay past name+300 s: min {min(late):.3f} s, max {max(late):.3f} s")
+if late:
+    print(f"their delay past name+300 s: min {min(late):.3f} s, max {max(late):.3f} s")
+else:
+    print("their delay past name+300 s: none")
 for b in boundary[:6]:
     print("  ", b)
 for (hub, kind), (n, hexs, sysk) in sorted(kinds.items()):

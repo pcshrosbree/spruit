@@ -5,6 +5,8 @@
 #:property PublishAot=false
 #:property JsonSerializerIsReflectionEnabledByDefault=true
 #:property TreatWarningsAsErrors=true
+#:property IsPackable=false
+#:property IsPublishable=false
 
 // Spike probe in .NET, as the service principal (certificate credential; no keys).
 //   dotnet run --file spikes/dotnet-probe/probe.cs -- send HUB PARTITION RUN
@@ -186,6 +188,7 @@ if (mode == "receive")
                         body = Describe(
                             m.Body.BodyType == AmqpMessageBodyType.Value && m.Body.TryGetValue(out var v) ? v
                             : m.Body.BodyType == AmqpMessageBodyType.Sequence && m.Body.TryGetSequence(out var s) ? s
+                            : m.Body.BodyType == AmqpMessageBodyType.Data && m.Body.TryGetData(out var d) ? d
                             : null
                         ),
                         applicationProperties = m.ApplicationProperties.ToDictionary(
