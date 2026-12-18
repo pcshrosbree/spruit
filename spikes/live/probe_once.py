@@ -9,6 +9,12 @@ Usage: python probe_once.py   (settings: see spike_env.py)
 2. A one-time batch to quiet partition 0: one event per extra property type and one event with
    the AMQP properties section and a custom message annotation set. Each event carries
    spruit-probe=<name>; a type the SDK cannot encode is printed under failed and skipped.
+
+The decimal128 event cannot be received by azure-eventhub 5.15.1, whose consumer keeps
+reconnecting instead (Azure/azure-sdk-for-python#50470); a Python reader of quiet partition 0
+must start after it or stop before it (probe_live.py's SKIP-SEQ). The map event makes
+Azure.Messaging.EventHubs 5.12.2 throw a SerializationException on receive
+(Azure/azure-sdk-for-net#65781).
 """
 
 import datetime

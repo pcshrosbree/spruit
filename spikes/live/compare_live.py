@@ -3,7 +3,9 @@
 
 Usage: python compare_live.py CAPTURE-FOLDER LIVE-FOLDER START END [EXCLUDED-SEQ...]
   START, END     the window probe_live.py was asked for (ISO 8601 UTC, inclusive)
-  EXCLUDED-SEQ   sequence numbers left out of the live read on purpose (probe_live.py's SKIP-SEQ)
+  EXCLUDED-SEQ   sequence numbers left out of the live read on purpose (probe_live.py's SKIP-SEQ),
+                 such as the Python-sent decimal128 event azure-eventhub 5.15.1 cannot receive
+                 (Azure/azure-sdk-for-python#50470)
 
 "As sent" is what probe_once.py and probe_header.py set, by construction. "Live" is
 LIVE-FOLDER/live-quiet0.jsonl from probe_live.py. "Capture" is a fetch_capture.py folder fetched

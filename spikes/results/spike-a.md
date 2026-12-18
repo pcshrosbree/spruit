@@ -6,7 +6,8 @@
 > negative, and some values become an error text. The questions still open are in
 > [#10](https://github.com/pcshrosbree/spruit/issues/10).
 
-These are observations from one set-up over about seven hours, at low load. A largest value seen is
+These are observations from one set-up over about seven hours, at low load, plus one later rerun
+of an SDK probe. A largest value seen is
 not a bound. The questions come from [Platform facts](../../docs/design/platform-facts.md) and
 [the per-partition reader](../../docs/design/reader.md); the summary that the design uses is in
 [Platform facts, "Observed in the spikes"](../../docs/design/platform-facts.md#observed-in-the-spikes).
@@ -43,9 +44,11 @@ and the .NET probe contact Azure; the other tools read local files.
 | 17 Dec 22:39, 22:43 | Probes to `quiet` partition 0: one event per extra property type, then the AMQP sections | `python spikes/live/probe_once.py`, `python spikes/live/probe_header.py` |
 | 17 Dec 22:47 | Fetch again (132 blobs); check every file's writer schema; read what Capture stored for the probes | `python spikes/capture/fetch_capture.py OUT`, then `python spikes/capture/show_schema.py FOLDER` and `python spikes/capture/probe_results.py FOLDER` |
 | 18 Dec 00:40 | Fetch again (308 blobs); measure enqueue-to-blob time | `python spikes/capture/fetch_capture.py OUT`, then `python spikes/capture/blob_lag.py FOLDER` |
-| 18 Dec 03:30 | Read `quiet` partition 0 live (events enqueued 22:38–22:45 on 17 December; one sequence number in that window was left out of the read) and compare with what was sent and what Capture stored | `python spikes/live/probe_live.py OUT 2026-12-17T22:38:00Z 2026-12-17T22:45:00Z SKIP-SEQ`, then `python spikes/live/compare_live.py CAPTURE-FOLDER OUT 2026-12-17T22:38:00Z 2026-12-17T22:45:00Z SKIP-SEQ` |
-| 18 Dec 03:48 | A second client: send the same kinds of value from .NET to `quiet` partition 0, then read back the .NET-sent events (sequence 1939–1960) and part of the Python-sent window 98–154 | `dotnet run --file spikes/dotnet-probe/probe.cs -- send quiet 0 RUN-ID`, then `dotnet run --file spikes/dotnet-probe/probe.cs -- receive quiet 0 FROM TO` for each range |
+| 18 Dec 03:30 | Read `quiet` partition 0 live (events enqueued 22:38–22:45 on 17 December; sequence number 109 left out, because the Python SDK cannot receive it: see [What the SDKs did](#what-the-sdks-did)) and compare with what was sent and what Capture stored | `python spikes/live/probe_live.py OUT 2026-12-17T22:38:00Z 2026-12-17T22:45:00Z 109`, then `python spikes/live/compare_live.py CAPTURE-FOLDER OUT 2026-12-17T22:38:00Z 2026-12-17T22:45:00Z 109` |
+| 18 Dec 03:35 | Start the Python SDK just before, at and after event 109 | `python spikes/live/probe_poison.py 108 109 110` |
+| 18 Dec 03:48 | A second client: send the same kinds of value from .NET to `quiet` partition 0, then read back the .NET-sent events (sequence 1939–1960) and the Python-sent window 98–154 in two ranges, 98–112 and 114–154, around event 113, which the .NET SDK cannot receive | `dotnet run --file spikes/dotnet-probe/probe.cs -- send quiet 0 RUN-ID`, then `dotnet run --file spikes/dotnet-probe/probe.cs -- receive quiet 0 FROM TO` for each range |
 | 18 Dec 03:54 | Fetch again; read what Capture stored for the .NET-sent events | `python spikes/capture/fetch_capture.py OUT`, then `python spikes/capture/probe_results.py FOLDER` |
+| 18 Dec 07:05 | Start the Python SDK before, at and after events 109 and 1950, counting every delivery | `python spikes/live/probe_poison.py 108 109 110 1939 1950 1951` |
 
 The cross-check found the values of every field of all 6,799 records in the first 106 blobs
 equal, once each library's union tags were set aside. Run against a copy of the reader with one
@@ -139,6 +142,21 @@ Python SDK and compared with their Capture records:
 The live column is what one SDK decodes, which hides AMQP integer widths. The exact wire types
 of what the hub delivers need a receiver that reads the raw sections, which is
 [spike D](https://github.com/pcshrosbree/spruit/issues/13)'s .NET and Rust work.
+
+## What the SDKs did
+
+Three probe events could not be received by one of the two clients. Each is reported upstream;
+the reports give the code-level causes.
+
+| Event (`quiet` partition 0) | Client | What happened |
+| --- | --- | --- |
+| 109, a decimal application property, Python-sent | Python, `azure-eventhub` 5.15.1 | Started at 108, the receiver delivered 108 27 times in 30 seconds and nothing after it; started at 109, it delivered nothing; started at 110, it read on until 1950. Each stalled read logged 85 to 88 AMQP link attachments in 30 seconds, against 7 for a clean read, and nothing reached the error callback ([azure-sdk-for-python#50470](https://github.com/Azure/azure-sdk-for-python/issues/50470)) |
+| 1950, an AMQP character property, .NET-sent | Python, `azure-eventhub` 5.15.1 | The same around 1950: started at 1939, it delivered 1939 to 1948 twice each, 1949 28 times in 30 seconds, and nothing after; started at 1950, nothing; started at 1951, it read normally (same issue) |
+| 113, a map application property, Python-sent | .NET, `Azure.Messaging.EventHubs` 5.12.2 | The read threw a `SerializationException`; with prefetch on, the batch around it failed too ([azure-sdk-for-net#65781](https://github.com/Azure/azure-sdk-for-net/issues/65781)) |
+
+The .NET-sent decimal, 1949, was received by both clients. What Capture stored for these
+events is in the tables above; for the decimal and map events it is reported separately
+([azure-sdk-for-net#65782](https://github.com/Azure/azure-sdk-for-net/issues/65782)).
 
 ## From enqueue to blob
 
