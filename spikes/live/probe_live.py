@@ -4,8 +4,9 @@
 Usage: python probe_live.py OUT-FOLDER START END [SKIP-SEQ]
   START, END  ISO 8601 UTC times, such as 2026-12-17T22:38:00Z 2026-12-17T22:45:00Z
   SKIP-SEQ    a sequence number to leave out of the read: read up to it, then after it. Used for an
-              event azure-eventhub 5.15.1 cannot receive (a decimal128 application property): its
-              consumer keeps reconnecting instead (Azure/azure-sdk-for-python#50470)
+              event azure-eventhub 5.15.1 cannot receive, such as the Python-sent decimal128
+              property the recorded run left out: its consumer keeps reconnecting instead
+              (Azure/azure-sdk-for-python#50470)
 
 Both reads keep only events enqueued from START to END, inclusive: the second starts by sequence
 number, so it may be handed earlier events, which it drops. Each read reports the condition that
@@ -185,8 +186,9 @@ def receive_from(start, inclusive, stop_before):
         ),
     )
     t.start()
-    # The first read ends once the event just before stop_before has been seen, or after 90 s: the
-    # SDK never hands over the event at stop_before, so the guard in on_event would not fire.
+    # The first read ends at whichever comes first: the guard in on_event, the event just before
+    # stop_before, or 90 s. The second is what ends it when the SDK never hands over the event at
+    # stop_before, as with the decimal128 event the recorded run left out.
     for _ in range(90):
         if done.is_set():
             break

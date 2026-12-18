@@ -150,8 +150,9 @@ if (mode == "receive")
         cred
     );
     using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-    // Read one event at a time, so an exception names the event that caused it: a map-valued
-    // property throws SerializationException in 5.12.2 (Azure/azure-sdk-for-net#65781).
+    // Read one event at a time (no prefetch, a one-event cache), so the events before one the SDK
+    // cannot convert are printed before the read throws: a map-valued application property throws
+    // SerializationException in 5.12.2 (Azure/azure-sdk-for-net#65781).
     var options = new ReadEventOptions
     {
         MaximumWaitTime = TimeSpan.FromSeconds(15),

@@ -44,9 +44,10 @@ and the .NET probe contact Azure; the other tools read local files.
 | 17 Dec 22:47 | Fetch again (132 blobs); check every file's writer schema; read what Capture stored for the probes | `python spikes/capture/fetch_capture.py OUT`, then `python spikes/capture/show_schema.py FOLDER` and `python spikes/capture/probe_results.py FOLDER` |
 | 18 Dec 00:40 | Fetch again (308 blobs); measure enqueue-to-blob time | `python spikes/capture/fetch_capture.py OUT`, then `python spikes/capture/blob_lag.py FOLDER` |
 | 18 Dec 03:30 | Read `quiet` partition 0 live (events enqueued 22:38–22:45 on 17 December; sequence number 109 left out, because the Python SDK cannot receive it: see [What the SDKs did](#what-the-sdks-did)) and compare with what was sent and what Capture stored | `python spikes/live/probe_live.py OUT 2026-12-17T22:38:00Z 2026-12-17T22:45:00Z 109`, then `python spikes/live/compare_live.py CAPTURE-FOLDER OUT 2026-12-17T22:38:00Z 2026-12-17T22:45:00Z 109` |
-| 18 Dec 03:45 | Start the Python SDK just before, at and after event 109 | `python spikes/live/probe_poison.py 108 109 110` |
+| 18 Dec 03:35 | Start the Python SDK just before, at and after event 109 | `python spikes/live/probe_poison.py 108 109 110` |
 | 18 Dec 03:48 | A second client: send the same kinds of value from .NET to `quiet` partition 0, then read back the .NET-sent events (sequence 1939–1960) and the Python-sent window 98–154 in two ranges, 98–112 and 114–154, around event 113, which the .NET SDK cannot receive | `dotnet run --file spikes/dotnet-probe/probe.cs -- send quiet 0 RUN-ID`, then `dotnet run --file spikes/dotnet-probe/probe.cs -- receive quiet 0 FROM TO` for each range |
 | 18 Dec 03:54 | Fetch again; read what Capture stored for the .NET-sent events | `python spikes/capture/fetch_capture.py OUT`, then `python spikes/capture/probe_results.py FOLDER` |
+| 18 Dec 06:51 | Start the Python SDK just before, at and after events 109 and 1950, counting every delivery | `python spikes/live/probe_poison.py 108 109 110 1939 1950 1951` |
 
 The cross-check found the values of every field of all 6,799 records in the first 106 blobs
 equal, once each library's union tags were set aside. Run against a copy of the reader with one
@@ -148,12 +149,12 @@ the reports give the code-level causes.
 
 | Event (`quiet` partition 0) | Client | What happened |
 | --- | --- | --- |
-| 109, a decimal application property, Python-sent | Python, `azure-eventhub` 5.15.1 | A receiver started at or before 109 got nothing past 108; its link re-attached about three times a second for the 30 seconds of each run, and nothing reached the error callback ([azure-sdk-for-python#50470](https://github.com/Azure/azure-sdk-for-python/issues/50470)) |
-| 1950, an AMQP character property, .NET-sent | Python, `azure-eventhub` 5.15.1 | The same, at 1950 (same issue) |
+| 109, a decimal application property, Python-sent | Python, `azure-eventhub` 5.15.1 | Started at 108, the receiver delivered 108 over and over (27 times in 30 seconds) and nothing after it; started at 109, it delivered nothing; started at 110, it read on until 1950. Each stalled read logged 85 to 88 AMQP link attachments in 30 seconds, against 7 for a clean read, and nothing reached the error callback ([azure-sdk-for-python#50470](https://github.com/Azure/azure-sdk-for-python/issues/50470)) |
+| 1950, an AMQP character property, .NET-sent | Python, `azure-eventhub` 5.15.1 | The same around 1950: started at 1939, it delivered up to 1949 and then 1949 over and over; started at 1950, nothing; started at 1951, it read normally (same issue) |
 | 113, a map application property, Python-sent | .NET, `Azure.Messaging.EventHubs` 5.12.2 | The read threw a `SerializationException`; with prefetch on, the batch around it failed too ([azure-sdk-for-net#65781](https://github.com/Azure/azure-sdk-for-net/issues/65781)) |
 
 The .NET-sent decimal, 1949, was received by both clients. What Capture stored for these
-events is in the tables above, and is reported separately
+events is in the tables above; for the decimal and map events it is reported separately
 ([azure-sdk-for-net#65782](https://github.com/Azure/azure-sdk-for-net/issues/65782)).
 
 ## From enqueue to blob
