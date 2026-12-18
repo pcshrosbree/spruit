@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Download every blob in the Capture container, read-only, into a new folder.
+
+Usage: python fetch_capture.py OUT-PARENT
+
+Creates OUT-PARENT/<UTC stamp>/ holding list.json (each blob's name, size, creation and
+last-modified times) and blobs/ (every blob under its own name), and prints the folder. The other
+tools in this folder read such a folder.
+
+Settings come from the environment: SPRUIT_STORAGE (the storage account's blob endpoint, such as
+https://ACCOUNT.blob.core.windows.net), SPRUIT_CONTAINER (the Capture container), SPRUIT_TENANT
+and SPRUIT_CLIENT (the service principal), and SPRUIT_CERT (a PEM file holding its certificate and
+private key). The principal needs only read access to the container, such as Storage Blob Data
+Reader. No account keys are used.
+
+Blob names start with the namespace name, so keep the downloaded folder private.
+"""
+
+import datetime
+import json
+import os
+import pathlib
+import sys
+
+from azure.identity import CertificateCredential
+from azure.storage.blob import ContainerClient
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+from avro_dump import blob_path  # noqa: E402
+
+
+def iso(t):
+    return t.astimezone(datetime.timezone.utc).isoformat(timespec="seconds") if t else None
+
+
+def main():
+    parent = pathlib.Path(sys.argv[1])
+    cred = CertificateCredential(os.environ["SPRUIT_TENANT"], os.environ["SPRUIT_CLIENT"], os.environ["SPRUIT_CERT"])
+    container = ContainerClient(os.environ["SPRUIT_STORAGE"], os.environ["SPRUIT_CONTAINER"], credential=cred)
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    out = parent / stamp
+    parent.mkdir(parents=True, exist_ok=True)
+    out.mkdir(mode=0o700)
+    (out / "blobs").mkdir(mode=0o700)
+    listing = []
+    for b in container.list_blobs():
+        dest = blob_path(out / "blobs", b.name)  # refuses a name that would land outside blobs/
+        listing.append(
+            {"created": iso(b.creation_time), "modified": iso(b.last_modified), "name": b.name, "size": b.size}
+        )
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(container.download_blob(b.name).readall())
+    (out / "list.json").write_text(json.dumps(listing, indent=2, sort_keys=True) + "\n")
+    files = [p for p in (out / "blobs").rglob("*") if p.is_file()]
+    print(f"{out}: {len(listing)} blobs listed, {len(files)} downloaded, {sum(p.stat().st_size for p in files)} bytes")
+
+
+if __name__ == "__main__":
+    main()

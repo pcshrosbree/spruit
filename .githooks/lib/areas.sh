@@ -21,6 +21,14 @@ RUST_CODE='^(rust/|\.cargo/|rust-toolchain\.toml$|rustfmt\.toml$|clippy\.toml$|d
 # C# contributor tools in tools/, so that the .NET format check covers them.
 DOTNET_CODE='^(dotnet/|tools/.*\.cs$|global\.json$|NuGet\.Config$|\.config/dotnet-tools\.json$|\.editorconfig$|\.csharpier[a-z]*(\.[a-z]+)?$|\.fantomasignore$|just/dotnet\.just$|docs/site/Spruit\.Docs\.Tests/|docs/site/(Directory\.(Build|Packages)\.props|\.editorconfig)$)'
 
+# Spike code, held to the lighter checks in spikes/README.md. It is outside the Rust workspace
+# and the .NET solution, so a change here runs neither library's jobs, only the spikes job.
+SPIKES='^(spikes/|just/spikes\.just$|just/dotnet\.just$)'
+
+# The .NET configuration that the spike probe shares with the library: the SDK pin, package
+# sources, local tools and formatting settings. A change here runs the spikes job too.
+DOTNET_CONFIG='^(global\.json|NuGet\.Config|\.config/dotnet-tools\.json|\.editorconfig|\.csharpier[a-z]*(\.[a-z]+)?)$'
+
 # Inputs that both implementations' tests read, and the files that drive the checks.
 # A change here runs both languages' tests.
 SHARED='^(spec/|testdata/|justfile$|\.github/workflows/ci\.yml$|\.githooks/lib/areas\.sh$)'

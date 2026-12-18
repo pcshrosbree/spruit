@@ -5,6 +5,7 @@
 #   Markdown staged    lib/repo-check.sh links   (local links and anchors, offline)
 #   Rust staged        just rust-fmt-check rust-clippy
 #   .NET staged        just dotnet-format-check
+#   spikes/ C# staged  just spikes-format-check  (the Python there is in lint, above)
 #
 # The checks read the working tree, so unstaged edits to a staged file are checked
 # too. Nothing is reformatted or re-staged: fix what a check reports and commit again
@@ -49,6 +50,12 @@ fi
 
 if printf '%s\n' "$STAGED" | touches "$DOTNET_CODE"; then
     par_start "dotnet" "just dotnet-format-check"
+fi
+
+# Only staged C# under spikes/, or the spike recipes, need the .NET SDK here; CI's spikes job
+# uses the wider SPIKES area.
+if printf '%s\n' "$STAGED" | touches '^(spikes/.*\.cs$|just/spikes\.just$)'; then
+    par_start "spikes" "just spikes-format-check"
 fi
 
 if ! par_wait; then

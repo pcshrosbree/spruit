@@ -41,13 +41,18 @@ best known position.
 
 These rules rest on two assumptions about Capture: how a blob's name relates to the enqueued
 times of its events, and that consecutive blobs do not overlap. Spike A in the
-[roadmap](../../ROADMAP.md) checks both; until then they are assumptions, not facts.
+[roadmap](../../ROADMAP.md) checks both; until then they are assumptions, not facts. Its first
+look contradicts the first: a blob's name is the start of its window, and events enqueued a
+little after the next blob's name were found in the earlier blob
+([Platform facts](platform-facts.md#observed-in-the-spikes)).
 
 - **By time.** With the default name format, and any format whose time fields run from year
-  down to second, blob names sort in time order, so this is a prefix listing. Start one blob
-  earlier than the target, because a blob named T holds events enqueued before T. Then skip
-  events enqueued before the target time. A name format that does not sort by time cannot use
-  a prefix listing; how the reader seeks then is an open question for the spikes.
+  down to second, blob names sort in time order, so the reader can list blobs by name prefix
+  and skip events enqueued before the target time. Which earlier blobs the listing must take
+  in, and which blob to start reading from, are open: a blob named before the target can hold
+  events at or after it, so the answer needs either a bound on how far a window runs past the
+  next blob's name, or a rule that is safe without one. Spike A settles which. A name format that does not sort by time cannot use a prefix listing; how the
+  reader seeks then is an open question for the spikes.
 - **By sequence number.** Blob names do not carry sequence ranges. Binary-search the blob list
   by each blob's first sequence number, leaving out blobs with no records. For each blob the
   search examines, read only its first Avro block, with a ranged GET.
@@ -119,14 +124,18 @@ The reader must produce the same output for a given event whether it reads it fr
 over AMQP ([invariant 8](invariants.md)).
 
 - Blob records give body bytes and two maps, system properties and application properties,
-  whose values are long, double, string or bytes (see the
+  whose values are long, double, string or bytes; in the files checked so far, an application
+  property can also be null (see the
   [Avro record schema](platform-facts.md#avro-record-schema)). AMQP gives richer
-  types and several body section kinds.
+  types and several body section kinds. Capture changes some values without an error
+  ([Platform facts](platform-facts.md#observed-in-the-spikes)); how the reader keeps its promise
+  of identical output despite that is an open design question.
 - The event type holds only the fields available from both sources: sequence
   number, offset, enqueued time, partition key, system properties, application properties,
   body bytes.
-- `EnqueuedTimeUtc` is a string in Avro and must be parsed. Its exact format is to be
-  confirmed from real files.
+- `EnqueuedTimeUtc` is a string in Avro and must be parsed. In the files seen so far it has
+  whole seconds only, while `x-opt-enqueued-time` in the system properties has milliseconds
+  ([Platform facts](platform-facts.md#observed-in-the-spikes)).
 - The acceptance test is differential: read the same range of events from both sources and
   compare every field. See [Testing strategy](testing-strategy.md).
 

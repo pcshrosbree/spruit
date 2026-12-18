@@ -52,7 +52,7 @@ Run everything through `just` from the repository root:
 just check          # repo-check, rust-check and dotnet-check
 just rust-check     # Rust only
 just dotnet-check   # .NET only
-just lint           # repository lints: typos, markdown, shell, workflows
+just lint           # repository lints: typos, markdown, shell, spikes' Python, workflows
 just links          # local links and anchors in Markdown
 just --list         # every recipe
 ```

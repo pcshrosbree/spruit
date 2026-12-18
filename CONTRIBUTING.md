@@ -41,6 +41,9 @@ itself. Install only what the work you plan needs.
 - **.NET:** the .NET SDK version named in [`global.json`](global.json), and the .NET 10 runtime,
   because the tests also run on `net10.0`. Run `just dotnet-check`.
 - **Both languages:** everything above. Run `just check`.
+- **Spikes:** experiments against the real service, in [`spikes/`](spikes/README.md), with
+  lighter checks and their own requirements; that page says what each needs. Run
+  `just lint-python spikes-check`.
 - **The documentation site:** the .NET SDK, the .NET 10 runtime and the Rust toolchain, Node 22
   or later, and Chrome
   or Chromium; [the site's guide](docs/site/README.md) says which recipe needs which. Run
@@ -48,7 +51,8 @@ itself. Install only what the work you plan needs.
 
 The repository checks use [`typos`](https://github.com/crate-ci/typos),
 [`markdownlint-cli`](https://github.com/igorshubovych/markdownlint-cli),
-[`shellcheck`](https://www.shellcheck.net/), [`actionlint`](https://github.com/rhysd/actionlint)
+[`shellcheck`](https://www.shellcheck.net/), [`ruff`](https://docs.astral.sh/ruff/) (for the
+Python under `spikes/` only), [`actionlint`](https://github.com/rhysd/actionlint)
 and [`lychee`](https://lychee.cli.rs/). CI runs them all. On your machine, `just repo-check`,
 the `just lint-*` recipes, `just links` and the git hooks skip a missing tool with a warning.
 They need a git clone, because they take their file lists from git.
@@ -76,7 +80,7 @@ just hooks-install
 just check          # repo-check, rust-check and dotnet-check, in that order
 just rust-check     # Rust: format, clippy, tests, docs, cargo deny
 just dotnet-check   # .NET: format, build, tests on every target framework
-just repo-check     # spelling, Markdown, shell scripts, workflows
+just repo-check     # spelling, Markdown, shell scripts, the spikes' Python, workflows
 just links          # local links and anchors in Markdown
 just docs-check     # the documentation site: tests, build and a check in Chrome
 just --list         # every recipe
@@ -90,6 +94,7 @@ your machine, and nothing else. CI also runs:
   Chrome), when a change touches `docs/`, `spec/` or the code the API reference is built from;
 - the coverage reports and CodeQL code scanning;
 - the Rust and .NET jobs on Windows and macOS as well as Linux;
+- the spikes' C# checks (`just spikes-check`), when a change touches `spikes/`;
 - any check that `just check` skipped locally because its tool is missing.
 
 So run `just links` too before you push, and `just docs-check` when you change the

@@ -1,0 +1,133 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "Spruit spikes, phase 1: one Standard Event Hubs namespace with three event hubs (quiet keeps empty Capture windows), all captured as Avro to one storage account through a user-assigned identity. No keys: local (SAS) auth and storage shared-key access are off."
+  },
+  "parameters": {
+    "location": { "type": "string", "defaultValue": "[resourceGroup().location]" },
+    "captureIdentityId": { "type": "string", "metadata": { "description": "Resource id of the user-assigned managed identity that Capture writes with, created before this template." } },
+    "deploymentId": { "type": "string", "metadata": { "description": "An identifier for this set-up, set as a tag." } },
+    "expires": { "type": "string", "metadata": { "description": "Date the owner is asked whether to delete or extend, as a tag." } }
+  },
+  "variables": {
+    "suffix": "[uniqueString(resourceGroup().id)]",
+    "namespaceName": "[concat('spruit-spikes-', variables('suffix'))]",
+    "storageName": "[concat('spruitcap', variables('suffix'))]",
+    "container": "capture",
+    "tags": {
+      "project": "spruit",
+      "purpose": "spikes",
+      "phase": "1",
+      "spruit-deployment": "[parameters('deploymentId')]",
+      "expires": "[parameters('expires')]"
+    },
+    "capture": {
+      "enabled": true,
+      "encoding": "Avro",
+      "intervalInSeconds": 300,
+      "sizeLimitInBytes": 104857600,
+      "skipEmptyArchives": true,
+      "destination": {
+        "name": "EventHubArchive.AzureBlockBlob",
+        "identity": { "type": "UserAssigned", "userAssignedIdentity": "[parameters('captureIdentityId')]" },
+        "properties": {
+          "storageAccountResourceId": "[resourceId('Microsoft.Storage/storageAccounts', variables('storageName'))]",
+          "blobContainer": "[variables('container')]",
+          "archiveNameFormat": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}"
+        }
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-05-01",
+      "name": "[variables('storageName')]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "sku": { "name": "Standard_LRS" },
+      "kind": "StorageV2",
+      "properties": {
+        "accessTier": "Hot",
+        "allowSharedKeyAccess": false,
+        "allowBlobPublicAccess": false,
+        "minimumTlsVersion": "TLS1_2",
+        "supportsHttpsTrafficOnly": true
+      }
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+      "apiVersion": "2023-05-01",
+      "name": "[concat(variables('storageName'), '/default/', variables('container'))]",
+      "dependsOn": [ "[resourceId('Microsoft.Storage/storageAccounts', variables('storageName'))]" ],
+      "properties": { "publicAccess": "None" }
+    },
+    {
+      "type": "Microsoft.EventHub/namespaces",
+      "apiVersion": "2024-01-01",
+      "name": "[variables('namespaceName')]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "sku": { "name": "Standard", "tier": "Standard", "capacity": 1 },
+      "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": { "[parameters('captureIdentityId')]": {} }
+      },
+      "properties": {
+        "isAutoInflateEnabled": false,
+        "disableLocalAuth": true,
+        "minimumTlsVersion": "1.2",
+        "publicNetworkAccess": "Enabled"
+      }
+    },
+    {
+      "type": "Microsoft.EventHub/namespaces/eventhubs",
+      "apiVersion": "2024-01-01",
+      "name": "[concat(variables('namespaceName'), '/spikes')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.EventHub/namespaces', variables('namespaceName'))]",
+        "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', variables('storageName'), 'default', variables('container'))]"
+      ],
+      "properties": {
+        "partitionCount": 4,
+        "retentionDescription": { "cleanupPolicy": "Delete", "retentionTimeInHours": 168 },
+        "captureDescription": "[variables('capture')]"
+      }
+    },
+    {
+      "type": "Microsoft.EventHub/namespaces/eventhubs",
+      "apiVersion": "2024-01-01",
+      "name": "[concat(variables('namespaceName'), '/seam')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.EventHub/namespaces', variables('namespaceName'))]",
+        "[resourceId('Microsoft.EventHub/namespaces/eventhubs', variables('namespaceName'), 'spikes')]"
+      ],
+      "properties": {
+        "partitionCount": 2,
+        "retentionDescription": { "cleanupPolicy": "Delete", "retentionTimeInHours": 1 },
+        "captureDescription": "[variables('capture')]"
+      }
+    },
+    {
+      "type": "Microsoft.EventHub/namespaces/eventhubs",
+      "apiVersion": "2024-01-01",
+      "name": "[concat(variables('namespaceName'), '/quiet')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.EventHub/namespaces', variables('namespaceName'))]",
+        "[resourceId('Microsoft.EventHub/namespaces/eventhubs', variables('namespaceName'), 'seam')]"
+      ],
+      "properties": {
+        "partitionCount": 2,
+        "retentionDescription": { "cleanupPolicy": "Delete", "retentionTimeInHours": 168 },
+        "captureDescription": "[union(variables('capture'), createObject('skipEmptyArchives', false()))]"
+      }
+    }
+  ],
+  "outputs": {
+    "namespace": { "type": "string", "value": "[variables('namespaceName')]" },
+    "fullyQualifiedNamespace": { "type": "string", "value": "[concat(variables('namespaceName'), '.servicebus.windows.net')]" },
+    "storageAccount": { "type": "string", "value": "[variables('storageName')]" },
+    "container": { "type": "string", "value": "[variables('container')]" }
+  }
+}
