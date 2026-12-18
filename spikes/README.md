@@ -1,0 +1,78 @@
+# Spikes
+
+> **TL;DR:** Spikes are short experiments against the real Event Hubs service that answer the
+> questions in the [roadmap](../ROADMAP.md#1-spikes) before the library is built. Their code
+> lives here, held to lighter checks than the library, and each spike's results page gives the
+> command, the machine and the date of every result.
+
+Spike code answers questions; it is not part of Spruit. It sits outside the Rust workspace and
+the .NET solution and cannot be packed or published.
+
+## What is here
+
+| Path | What it is |
+| --- | --- |
+| [`setup/phase1.json`](setup/phase1.json) | The Azure Resource Manager template of the test set-up the spikes ran on (see [The test set-up](#the-test-set-up)) |
+| [`producer/`](producer/) | The slow producer that feeds the test hubs a varied stream, and its container image |
+| [`capture/`](capture/) | Spike A: fetch Capture blobs, decode them, check the decoding against a standard Avro library, and report what the files contain |
+| [`live/`](live/) | Spikes A and C: read the hubs live and compare with what was sent and what Capture stored |
+| [`dotnet-probe/`](dotnet-probe/) | The same probes in .NET, for a second client's view of the exact AMQP types |
+| [`results/`](results/) | One page per spike: the command, machine, date and result of each run |
+| [`requirements.txt`](requirements.txt) | The Python packages, each pinned to one exact version |
+
+## The lighter checks
+
+Spike code must be formatted, build and lint clean, and pass the repository checks:
+`just lint-python` (ruff, with [`ruff.toml`](ruff.toml)) and `just spikes-check` (the C#
+format check and build). CI runs both on Linux.
+
+It is exempt from the library's rules: doc comments on public items, the rule that a change
+lands in both implementations, coverage, the hot-path rules, public-API tracking, and the
+Windows and macOS CI legs.
+
+## Languages
+
+Spike code may be Python, unlike Spruit's own tooling, which keeps the rule in
+[Scripts and tools](../docs/contributing/git-workflow.md#scripts-and-tools). The producer and the
+Capture and live tools are Python. A spike whose result depends on the exact AMQP type or
+section of a value is better written in C# or Rust, where a message can be set and read whole:
+[`dotnet-probe/`](dotnet-probe/) is the first.
+
+The Python packages are pinned to exact versions in [`requirements.txt`](requirements.txt), and
+the producer's image pins its base image by digest. The producer and the probes import the
+Event Hubs SDK's private `_pyamqp` module to send typed values, and any release may move it.
+
+## The test set-up
+
+[`setup/phase1.json`](setup/phase1.json) records the set-up the spikes ran on: a Standard
+namespace with one throughput unit and local (SAS) authentication off, three hubs with Capture
+to a storage account with shared-key access off, through a user-assigned managed identity. It
+has not yet been deployed into an empty resource group, so it is a record of the live set-up,
+not yet a tested recipe. It creates the storage account, its container, the namespace and the
+hubs. The managed identity, its role on the storage account and the service principal's roles
+were created before it, by a set-up script that comes with the contributor page for setting up
+Azure, [#14](https://github.com/pcshrosbree/spruit/issues/14).
+
+Every tool signs in with Microsoft Entra ID, as a service principal with a certificate, and
+takes its settings from the environment:
+
+| Variable | Meaning |
+| --- | --- |
+| `SPRUIT_FQNS` | The namespace's host name, `NAME.servicebus.windows.net` |
+| `SPRUIT_TENANT` | The Entra ID tenant |
+| `SPRUIT_CLIENT` | The service principal's application (client) id |
+| `SPRUIT_CERT` | Path to a PEM file holding the certificate and its private key |
+| `SPRUIT_STORAGE` | The storage account's blob endpoint, `https://NAME.blob.core.windows.net` |
+| `SPRUIT_CONTAINER` | The Capture container |
+
+The service principal needs Azure Event Hubs Data Owner on the namespace (the producer sends
+and the probes read), and Storage Blob Data Reader on the container for the Capture tools.
+
+```sh
+python3 -m pip install -r spikes/requirements.txt
+```
+
+## Care with results
+
+Capture blobs and probe output name the namespace and the storage account. Do not commit them.
+Results pages name a blob by its path with the namespace removed.

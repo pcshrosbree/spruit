@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Spike A: three-way comparison for quiet partition 0: as sent, as delivered live, as Capture stored it.
+
+Usage: python compare_live.py CAPTURE-FOLDER LIVE-FOLDER
+
+"As sent" is what probe_once.py and probe_header.py set, by construction. "Live" is
+LIVE-FOLDER/live-quiet0.jsonl from probe_live.py. "Capture" is a fetch_capture.py folder fetched
+after the live window's blobs were written. Writes LIVE-FOLDER/THREE-WAY.md and prints it.
+"""
+
+import base64
+import datetime
+import json
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "capture"))
+import avro_dump  # noqa: E402
+
+folder = pathlib.Path(sys.argv[1])
+OUT = pathlib.Path(sys.argv[2])
+live = {r["seq"]: r for r in (json.loads(line) for line in (OUT / "live-quiet0.jsonl").read_text().splitlines())}
+cap = {}
+for p in sorted((folder / "blobs").glob("*/quiet/0/**/*.avro")):
+    for r in avro_dump.read_file(p.read_bytes())[3]:
+        cap[r["SequenceNumber"]] = r
+
+SENT = {  # what the probe scripts set, by spruit-probe name
+    "ulong-above-signed-max": "ulong 9223372036854775813",
+    "float32": "float 1.25",
+    "decimal128": "decimal128 12.5",
+    "symbol": "symbol sym",
+    "null": "null",
+    "list": "list [1, 'a']",
+    "map": "map {'k': 1}",
+    "byte": "byte -5",
+    "ushort": "ushort 65000",
+    "uint": "uint 4000000000",
+}
+
+
+def capv(v):
+    if isinstance(v, dict) and "__branch" in v:
+        x = v["v"]
+        return f"{v['__branch']}:{x.hex() if isinstance(x, bytes) else x!r}"
+    return repr(v)
+
+
+def livev(t):
+    kind, val = t
+    if kind == "bytes":
+        return f"bytes:{val.lower()}"
+    if kind in ("list", "dict"):
+        return f"{kind}:{json.dumps(val)[:60]}"
+    return f"{kind}:{val!r}"
+
+
+def kname(k):
+    """A live map key as text: the SDK decodes some keys as bytes."""
+    return bytes.fromhex(k[1]).decode() if k[0] == "bytes" else str(k[1])
+
+
+def lprops(r, section="application_properties"):
+    return {kname(k): v for k, v in r[section]}
+
+
+in_range = [s for s in cap if min(live) <= s <= max(live)]
+missing = sorted(s for s in in_range if s not in live)
+lines = ["# Three-way comparison, quiet partition 0 (sent / live / Capture)", ""]
+lines += [
+    f"Live events {len(live)} (seq {min(live)}..{max(live)}); Capture records in range "
+    f"{len(in_range)}; in Capture but not in the live read: {missing}.",
+    "",
+]
+lines += [
+    "## Application property values (probe 1)",
+    "",
+    "| Probe | Sent | Live (SDK type:value) | Capture (Avro branch:value) |",
+    "|---|---|---|---|",
+]
+for seq in sorted(cap):
+    props = cap[seq].get("Properties") or {}
+    name = props.get("spruit-probe")
+    name = name["v"] if isinstance(name, dict) else name
+    if name not in SENT:
+        continue
+    lv = livev(lprops(live[seq])["p-value"]) if seq in live else "not in the live read"
+    lines.append(f"| {name} (seq {seq}) | {SENT[name]} | {lv} | {capv(props.get('p-value'))} |")
+lines += ["", "## Other sections (probes 1 and 2): live, then Capture `SystemProperties`", ""]
+for seq in sorted(cap):
+    props = cap[seq].get("Properties") or {}
+    name = props.get("spruit-probe")
+    name = name["v"] if isinstance(name, dict) else name
+    if (
+        name
+        not in ("amqp-properties", "header", "footer", "delivery-annotations", "annotation-types", "properties-rest")
+        or seq not in live
+    ):
+        continue
+    r = live[seq]
+    lp = {k: livev(v) for k, v in (r["properties"] or {}).items() if v[0] != "None"}
+    hd = {k: livev(v) for k, v in (r["header"] or {}).items() if v[0] != "None"}
+    an = {kname(k): livev(v) for k, v in r["annotations"]}
+    ft = {kname(k): livev(v) for k, v in r["footer"]}
+    da = {kname(k): livev(v) for k, v in r["delivery_annotations"]}
+    sp = {k: capv(v) for k, v in (cap[seq].get("SystemProperties") or {}).items()}
+    lines.append(f"- **{name}** (seq {seq})")
+    lines.append(f"  - live properties section: {lp}")
+    lines.append(f"  - live header: {hd}")
+    lines.append(f"  - live annotations: {an}")
+    lines.append(f"  - live footer: {ft}; delivery annotations: {da}")
+    lines.append(f"  - Capture SystemProperties: {sp}")
+lines += ["", "## Every event: hub-assigned fields and bodies, live against Capture", ""]
+diff_off = diff_time = diff_body = 0
+EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
+for seq, r in sorted(live.items()):
+    c = cap.get(seq)
+    if c is None:
+        lines.append(f"- seq {seq}: not in Capture")
+        continue
+    x = c["SystemProperties"]["x-opt-enqueued-time"]
+    ms = x["v"] if isinstance(x, dict) else x
+    cap_t = (EPOCH + datetime.timedelta(milliseconds=ms)).isoformat(timespec="milliseconds")
+    if r["offset"] != c["Offset"]:
+        diff_off += 1
+    if r["enqueued"] != cap_t:
+        diff_time += 1
+    body = c["Body"]["v"] if isinstance(c["Body"], dict) else c["Body"]
+    if r["body_type"].endswith("DATA"):
+        same = base64.b16decode(r["body"][1]) == body if r["body"][0] == "bytes" else False
+        if not same:
+            diff_body += 1
+            lines.append(f"- seq {seq}: data body differs")
+lines.append(
+    f"Offsets differing: {diff_off}; millisecond enqueued times differing: {diff_time}; "
+    f"data bodies differing: {diff_body} (value and sequence bodies: see below)."
+)
+vs = [(s, r) for s, r in sorted(live.items()) if not r["body_type"].endswith("DATA")][:4]
+for s, r in vs:
+    body = cap[s]["Body"]["v"] if isinstance(cap[s]["Body"], dict) else cap[s]["Body"]
+    lines.append(f"- seq {s} {r['body_type']}: live {livev(r['body'])}; Capture bytes {body.hex()}")
+text = "\n".join(lines) + "\n"
+(OUT / "THREE-WAY.md").write_text(text)
+print(text)

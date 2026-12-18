@@ -1,0 +1,8 @@
+# What the Python spike tools import, at the exact versions the recorded results came from.
+# Exact pins, not ranges: producer.py and the live probes import the SDK's private _pyamqp
+# module (to set exact AMQP types), which any release may move or change.
+#   python3 -m pip install -r spikes/requirements.txt
+azure-eventhub==5.15.1
+azure-identity==1.27.1
+azure-storage-blob==12.31.1
+fastavro==1.14.0

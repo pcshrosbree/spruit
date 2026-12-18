@@ -36,7 +36,7 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/):
 | `chore` | Maintenance: build, CI, tooling, dependencies |
 
 - **Scope** is optional and names the area: `rust`, `dotnet`, `spec`, `testdata`, `tools`,
-  `ci`, `docs`, `decisions`, `brand` or `deps` (Dependabot uses `deps`). When a change spans both implementations, leave out the scope and its parentheses.
+  `ci`, `docs`, `decisions`, `brand`, `spikes` or `deps` (Dependabot uses `deps`). When a change spans both implementations, leave out the scope and its parentheses.
 - **Summary:** imperative mood ("add", not "added"), no full stop; aim for 72 characters or
   fewer.
 - **Body:** say what changed and why; the diff shows how. Wrap at 72 characters. For a change

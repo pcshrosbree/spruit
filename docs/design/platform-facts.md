@@ -19,7 +19,7 @@ This includes the behaviour observed in production.
 | Parquet | Only through a separate Stream Analytics no-code job writing to Data Lake Storage Gen2. Not part of native Capture. | [Parquet capture][parquet], [Capture overview][capture] |
 | Capture window | Time 60 to 900 seconds (default 300). Size 10,485,760 to 524,288,000 bytes (default 300 MB). The window closes when it reaches the configured time or size limit. | [Capture overview][capture], [Enable Capture][enable], [Resource Manager reference][arm] |
 | Blob path | `{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}`, with the date and time fields zero-padded. The documented example has an `.avro` extension. The name format is configurable. | [Capture overview][capture], [Enable Capture][enable] |
-| Blob timing | Each partition captures independently and writes one completed block blob per window. The name reflects when the window closed. | [Capture overview][capture] |
+| Blob timing | Each partition captures independently and writes one completed block blob per window. The name reflects when the window closed. Spike A found otherwise: the name is the window's start ([Observed in the spikes](#observed-in-the-spikes)). | [Capture overview][capture] |
 | Empty windows | By default an empty file is written when a window has no events. `skipEmptyArchives` turns that off. | [Capture overview][capture], [Enable Capture][enable], [Resource Manager reference][arm] |
 | History start | Capture only holds events that arrived after it was enabled. | [Capture overview][capture] |
 | Storage outage | When storage is reachable again, Capture backfills only the events the hub still retains. | [Capture overview][capture] |
@@ -57,6 +57,10 @@ Spruit's planned Avro decoder is specialised to this schema and falls back to a 
 if a file's writer schema differs
 ([decision 0012](../decisions/0012-hand-written-avro-decoder.md)).
 
+Every file spike A read had a writer schema that differs from this one in one place: the union
+of `Properties` map values has a fifth member, `null`, after `bytes`, and a null application
+property is stored as that `null` ([Observed in the spikes](#observed-in-the-spikes)).
+
 ## Observed behaviour, not in the documentation
 
 **Sequence numbers within a partition always increase, but not always by one.** Very
@@ -70,6 +74,41 @@ writing during such a stall, is not known. A stall cannot be produced on demand,
 can settle it; the reader is designed to detect one
 ([Switching policy](reader.md#switching-policy)).
 
+## Observed in the spikes
+
+Seen in December 2026 on one Standard namespace with one throughput unit, Capture windows of
+300 seconds, at low load, over a few hours. They are observations, not documented behaviour or
+bounds. The commands, dates and full results are in
+[spike A's results](../../spikes/results/spike-a.md) and
+[spike C's results](../../spikes/results/spike-c.md).
+
+- **Blob names.** A blob's name is the start of its window, truncated to the whole second, not
+  the window's close. Events enqueued up to about 0.7 seconds after the next blob's name were
+  found in the earlier blob; that is the largest seen so far, not a limit.
+- **Time and offset formats.** `EnqueuedTimeUtc` is a string such as `12/17/2026 10:21:14 PM`:
+  month first, a 12-hour clock and whole seconds. `SystemProperties` also holds
+  `x-opt-enqueued-time`, a `long` of milliseconds since the Unix epoch. `Offset` is a string of
+  decimal digits.
+- **Empty windows.** With `skipEmptyArchives` off, an empty window is a file holding the header
+  and one block of zero records.
+- **Values Capture changes.** Listed here only where a second client confirmed the type that
+  was sent: the .NET Event Hubs SDK sent it, or read the Python-sent value with its exact type.
+  Integer types of every width, and booleans, become `long`; `float` becomes `double`;
+  timestamps, UUIDs and characters become strings. An unsigned 64-bit value above the signed
+  maximum is stored wrapped to a negative `long`. A decimal, and a described type (.NET's
+  `DateTimeOffset`, `TimeSpan` and `Uri`), is replaced by a string holding an error text, such
+  as `System.Decimal cannot be converted to an Avro type`. So is a list, which AMQP does not
+  allow as an application property value. No error is reported for any of these. Rows that rest
+  on one client only are on [spike A's results](../../spikes/results/spike-a.md).
+- **Parts not stored.** The message header, the footer and delivery annotations are not in the
+  record.
+- **Retention.** On a hub with 1-hour retention, events were removed in steps about an hour
+  apart, and the oldest retained event was up to about 1 hour 55 minutes old. Retention is not
+  an exact age; readings every 10 minutes cannot show whether it is a strict minimum.
+- **A start at an expired position.** With the Python SDK (`azure-eventhub` 5.15.1), a receiver
+  started at a sequence number, offset or enqueued time older than the oldest retained event
+  delivered from the oldest retained event, with no error.
+
 ## Assumptions and open questions
 
 The design also rests on statements that no source above confirms. Each is to be checked in
@@ -81,7 +120,9 @@ the spikes, and the open questions about the platform will be tracked as issues.
 - A ranged GET of roughly the first 64 KB of a blob reads its first record in the common case.
   An event can be larger than that, so 64 KB is a first estimate, and the reader reads further,
   in bounded steps, when the first record does not fit.
-- Open question: the exact string formats of `EnqueuedTimeUtc` and `Offset` in Capture files.
+- Open question: whether the string formats of `EnqueuedTimeUtc` and `Offset` can vary, for
+  example with the service's locale. The formats seen so far are under
+  [Observed in the spikes](#observed-in-the-spikes).
 
 ## Sources
 

@@ -4,10 +4,11 @@
 # every platform, so the checks need no Bash on Windows. They need a git clone, because the file
 # lists come from git.
 #
-#   sh .githooks/lib/repo-check.sh lint            all four below
+#   sh .githooks/lib/repo-check.sh lint            all five below
 #   sh .githooks/lib/repo-check.sh typos           spelling
 #   sh .githooks/lib/repo-check.sh markdown        Markdown style
 #   sh .githooks/lib/repo-check.sh shell           shell scripts
+#   sh .githooks/lib/repo-check.sh python          Python under spikes/ (ruff)
 #   sh .githooks/lib/repo-check.sh actions         GitHub workflows
 #   sh .githooks/lib/repo-check.sh links [online]  local links and anchors; online fetches URLs too
 #
@@ -110,6 +111,21 @@ shell() {
     xargs -0 shellcheck --severity=warning -- <"$tmp/scripts"
 }
 
+# python_lint: ruff's format check and lint on every Python file under spikes/ that git does not
+# ignore. Only spike code is Python (spikes/README.md); spikes/ruff.toml holds the settings.
+python_lint() {
+    git_files 'spikes/*.py' || return 1
+    if [ ! -s "$tmp/files" ]; then
+        echo "ruff: no Python files"
+        return 0
+    fi
+    echo "== ruff ($(count_files "$tmp/files") files)"
+    python_failed=0
+    xargs -0 ruff format --check -- <"$tmp/files" || python_failed=1
+    xargs -0 ruff check -- <"$tmp/files" || python_failed=1
+    return "$python_failed"
+}
+
 actions() {
     echo "== actionlint"
     actionlint
@@ -137,12 +153,14 @@ links() {
 TYPOS_INSTALL="https://github.com/crate-ci/typos#install"
 MARKDOWNLINT_INSTALL="npm install --global markdownlint-cli"
 SHELLCHECK_INSTALL="https://github.com/koalaman/shellcheck#installing"
+RUFF_INSTALL="https://docs.astral.sh/ruff/installation/"
 ACTIONLINT_INSTALL="https://github.com/rhysd/actionlint#quick-start"
 LYCHEE_INSTALL="https://lychee.cli.rs/installation/"
 
 run_typos() { if have typos "$TYPOS_INSTALL"; then typos_check || failed=1; fi; }
 run_markdown() { if have markdownlint "$MARKDOWNLINT_INSTALL"; then markdown || failed=1; fi; }
 run_shell() { if have shellcheck "$SHELLCHECK_INSTALL"; then shell || failed=1; fi; }
+run_python() { if have ruff "$RUFF_INSTALL"; then python_lint || failed=1; fi; }
 run_actions() {
     if [ -d .github/workflows ] && have actionlint "$ACTIONLINT_INSTALL"; then
         actions || failed=1
@@ -154,6 +172,7 @@ case "${1:-}" in
         run_typos
         run_markdown
         run_shell
+        run_python
         run_actions
         if [ "$failed" -ne 0 ]; then
             echo "lint: FAILED" >&2
@@ -164,6 +183,7 @@ case "${1:-}" in
     typos) run_typos; exit "$failed" ;;
     markdown) run_markdown; exit "$failed" ;;
     shell) run_shell; exit "$failed" ;;
+    python) run_python; exit "$failed" ;;
     actions) run_actions; exit "$failed" ;;
     links)
         mode=${2:-offline}
@@ -177,7 +197,7 @@ case "${1:-}" in
         exit "$failed"
         ;;
     *)
-        echo "usage: sh .githooks/lib/repo-check.sh lint|typos|markdown|shell|actions|links [offline|online]" >&2
+        echo "usage: sh .githooks/lib/repo-check.sh lint|typos|markdown|shell|python|actions|links [offline|online]" >&2
         exit 2
         ;;
 esac

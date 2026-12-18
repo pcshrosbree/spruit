@@ -1,0 +1,143 @@
+# Spike A results: real Capture files
+
+> **TL;DR:** First look at real Capture files, 17 and 18 December 2026. A blob's name is the
+> start of its window, not its end. `EnqueuedTimeUtc` has whole seconds only. Capture changes
+> some property values without an error: types collapse, a large unsigned value wraps
+> negative, and some values become an error text. The questions still open are in
+> [#10](https://github.com/pcshrosbree/spruit/issues/10).
+
+These are observations from one set-up over about a day, at low load. A largest value seen is
+not a bound. The questions come from [Platform facts](../../docs/design/platform-facts.md) and
+[the per-partition reader](../../docs/design/reader.md); the summary that the design uses is in
+[Platform facts, "Observed in the spikes"](../../docs/design/platform-facts.md#observed-in-the-spikes).
+
+## Set-up and machine
+
+- **Azure:** the set-up in [`setup/phase1.json`](../setup/phase1.json): a Standard namespace
+  with one throughput unit; Capture as Avro every 300 seconds or 100 MB, to a storage account
+  with shared-key access off. Hubs `spikes` (4 partitions), `seam` (2 partitions, 1-hour
+  retention) and `quiet` (2 partitions, writes empty windows).
+- **Producer:** [`producer/producer.py`](../producer/producer.py) in its container, from
+  17 December 21:07 UTC: about one event a second to `spikes`, one every 5 seconds to `seam`, one
+  every 10 seconds to `quiet` partition 0, and a burst to `quiet` partition 1 at start-up and
+  every 3 hours.
+- **Machine:** a Linux x86-64 workstation. Python 3.12 in the producer's image, with the
+  packages in [`requirements.txt`](../requirements.txt); .NET SDK 11.0.101 for the .NET probe.
+- **Times** are UTC. Blob folders are named by the time they were fetched.
+
+## Runs
+
+| When (UTC) | What | Command |
+| --- | --- | --- |
+| 17 Dec 22:32 | Fetch the first 106 blobs (21:07–22:32), read-only | `python spikes/capture/fetch_capture.py OUT` |
+| 17 Dec 22:35 | Decode them, check what they contain | `python spikes/capture/avro_dump.py FOLDER`, then `capture_findings.py FOLDER` and `capture_boundary.py FOLDER` |
+| 17 Dec 22:40 | Cross-check the decoding against `fastavro` 1.14.0 | `python spikes/capture/cross_check.py FOLDER` |
+| 17 Dec 22:39, 22:43 | Probes to `quiet` partition 0: one event per extra property type, then the AMQP sections | `python spikes/live/probe_once.py`, `python spikes/live/probe_header.py` |
+| 18 Dec 00:40 | Fetch again (308 blobs); measure enqueue-to-blob time | `python spikes/capture/blob_lag.py FOLDER` |
+| 18 Dec 03:30 | Read `quiet` partition 0 live (events enqueued 22:38–22:45) and compare with what was sent and what Capture stored | `python spikes/live/probe_live.py OUT START END`, `python spikes/live/compare_live.py CAPTURE-FOLDER LIVE-FOLDER` |
+| 18 Dec 03:48 | A second client: send the same kinds of value from .NET, read both sets back | `dotnet run --file spikes/dotnet-probe/probe.cs -- send …`, `… -- receive …` |
+
+The cross-check found every field of all 6,799 records in the first 106 blobs equal. Run against
+a copy of the reader with one fault planted (doubles read big-endian), it reported 6,788
+mismatches, so the comparison can fail.
+
+## Blob names and windows
+
+From the first 106 blobs, about 6,800 events over about 85 minutes:
+
+- A blob's name is the start of its window, truncated to the whole second. No event was
+  enqueued before its blob's name.
+- Consecutive names of a partition are 300 seconds apart, and each blob was created 300 to 302
+  seconds after its name.
+- Windows do not end on a whole second. 18 events enqueued between 0.007 and 0.7 seconds after
+  the next blob's name were in the earlier blob. The largest, 0.681 seconds, is the largest seen,
+  not a limit.
+- Consecutive blobs of a partition neither overlapped nor left a gap in sequence numbers (97
+  pairs).
+- The codec was `null` (no compression). A 200,000-byte event was stored whole in one record.
+- With `skipEmptyArchives` off, an empty window is a 508-byte file: the header and one block of
+  zero records, named like any other window.
+
+## Formats
+
+- `EnqueuedTimeUtc` is a string such as `12/17/2026 10:21:14 PM`: month first, a 12-hour clock,
+  whole seconds, truncated.
+- `SystemProperties` holds `x-opt-enqueued-time`, a `long` of milliseconds since the Unix epoch.
+  It matched the string to the second in every event. `x-opt-partition-key` is there when a
+  partition key was used.
+- `Offset` is a string of decimal digits.
+- Every file read (132, from the second fetch) had one writer schema. It has the six fields of
+  [the documented schema](../../docs/design/platform-facts.md#avro-record-schema), with one
+  difference: the union of `Properties` values has a fifth member, `null`.
+
+## What Capture stores
+
+| Part of the message | In the Capture record |
+| --- | --- |
+| Data body | Its bytes. An empty data body is zero-length `bytes`, not `null` |
+| AMQP value or sequence body | The encoded AMQP section, descriptor included (`00 53 77 …`, `00 53 76 …`) |
+| Application properties | Kept, with the type changes in the next table |
+| Sequence number, offset, enqueued time | Record fields, plus `x-opt-enqueued-time` in `SystemProperties` |
+| Partition key and other message annotations | In `SystemProperties`, with the same type changes |
+| Properties section (message id, correlation id, content type and encoding, subject, to, reply-to, user id, creation and absolute expiry times, group id and sequence, reply-to group id) | In `SystemProperties` under hyphenated names; times as strings |
+| Header, footer, delivery annotations | Absent |
+
+Annotations and the properties section share one map, so only their names tell them apart.
+
+Application property values, as sent and as stored. The last column says how the type that was
+sent is known: **.NET sent** means the .NET SDK sent that type itself; **.NET read** means the
+Python SDK sent it and the .NET SDK read it back with that exact type; **Python only** means
+the row rests on the Python SDK's sending alone, until a second client confirms it.
+
+| Sent | Stored | Type confirmed by |
+| --- | --- | --- |
+| byte, short, int, long, and their unsigned forms; boolean | `long` (a boolean as 1 or 0) | .NET sent |
+| unsigned 64-bit above the signed maximum, 2^63 + 5 | `long` −9223372036854775803: wrapped, the value changed | .NET sent and .NET read |
+| float, double | `double` | .NET sent and .NET read |
+| timestamp, UUID, character | `string` | .NET sent |
+| symbol | `string` | Python only |
+| string, binary, null | `string`, `bytes`, `null` | .NET sent |
+| decimal | a `string` holding an error text: `System.Decimal cannot be converted to an Avro type` | .NET sent and .NET read |
+| list (AMQP does not allow it as an application property value) | a `string` holding an error text naming the .NET type | .NET read |
+| map (likewise not allowed) | a `string` holding an error text naming the .NET type | Python only |
+| .NET `DateTimeOffset`, `TimeSpan`, `Uri` (sent as AMQP described types) | a `string` holding an error text: `DescribedType cannot be converted to an Avro type` | .NET sent |
+
+No error is reported for any of these. The original AMQP type cannot be recovered from the
+record.
+
+## Sent, live and Capture
+
+56 events of `quiet` partition 0, enqueued 22:38–22:45 on 17 December, were read live with the
+Python SDK and compared with their Capture records:
+
+- Offsets, millisecond enqueued times and data bodies were the same in every event compared.
+- Value and sequence bodies came back live as decoded values and are stored in Capture as AMQP
+  section bytes, so they were compared by hand: the same content.
+- The footer and a delivery annotation set by the sender were delivered live and are absent
+  from Capture. So is the hub's own annotation `x-opt-sequence-number-epoch`, delivered live
+  as −1.
+- The header fields the sender set (durable, priority) were absent from both the decoded live
+  message and Capture; where they were lost is not known.
+
+The live column is what one SDK decodes, which hides AMQP integer widths. The exact wire types
+of what the hub delivers need a receiver that reads the raw sections, which is
+[spike D](https://github.com/pcshrosbree/spruit/issues/13)'s .NET and Rust work.
+
+## From enqueue to blob
+
+Blob creation time minus the event's millisecond enqueued time, 21:07 to 00:40 UTC, low load:
+
+| Hub | Events | Min | Median | p90 | p99 | Max |
+| --- | --- | --- | --- | --- | --- | --- |
+| `quiet` | 857 | 1.3 s | 145.5 s | 268.6 s | 298.4 s | 300.6 s |
+| `seam` | 2,456 | 1.3 s | 150.8 s | 270.1 s | 297.9 s | 300.5 s |
+| `spikes` | 14,400 | 0.2 s | 149.1 s | 270.2 s | 297.3 s | 301.2 s |
+
+The times spread evenly over the 300-second window. This is when the blob was created, not when
+a reader could first list and read it.
+
+## Not yet observed
+
+A window closed by its size limit; backfill after a storage outage; behaviour over several days;
+a custom name format; a ranged read of a blob's start; a deflate-coded blob; and an idle
+partition over hours. [#10](https://github.com/pcshrosbree/spruit/issues/10) tracks them.

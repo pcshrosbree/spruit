@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""How long after an event is enqueued does it become readable in a Capture blob?
+For every event: blob creation time minus the event's enqueued time (ms precision). Prints the
+distribution per hub. Usage: blob_lag.py FOLDER"""
+
+import collections
+import datetime
+import json
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+import avro_dump  # noqa: E402
+
+folder = pathlib.Path(sys.argv[1])
+listing = {b["name"]: b for b in json.loads((folder / "list.json").read_text())}
+EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
+lags = collections.defaultdict(list)
+for name, meta in listing.items():
+    created = datetime.datetime.fromisoformat(meta["created"].replace("Z", "+00:00"))
+    _, _, _, recs = avro_dump.read_file((folder / "blobs" / name).read_bytes())
+    hub = name.split("/")[1]
+    for r in recs:
+        x = r["SystemProperties"]["x-opt-enqueued-time"]
+        t = EPOCH + datetime.timedelta(milliseconds=x["v"] if isinstance(x, dict) else x)
+        lags[hub].append((created - t).total_seconds())
+
+
+def pct(v, p):
+    v = sorted(v)
+    return v[min(len(v) - 1, int(p / 100 * len(v)))]
+
+
+for hub, v in sorted(lags.items()):
+    print(
+        f"{hub:6} events {len(v):6}  min {min(v):6.1f} s  p50 {pct(v, 50):6.1f}  p90 {pct(v, 90):6.1f}  "
+        f"p99 {pct(v, 99):6.1f}  max {max(v):6.1f} s"
+    )
