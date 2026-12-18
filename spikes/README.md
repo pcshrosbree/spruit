@@ -89,8 +89,8 @@ docker run -d --name spruit-producer --restart unless-stopped --read-only \
   -v /absolute/path/to/cert-folder:/in:ro spruit-producer
 ```
 
-Replace `/absolute/path/to/cert-folder` with the host folder that holds `sp-cert.pem`; a
-relative name would be taken as a Docker volume.
+Replace `/absolute/path/to/cert-folder` with the host folder that holds `sp-cert.pem`; a bare
+name such as `CERT-FOLDER` would be taken as a Docker volume.
 
 ## Known limits
 
