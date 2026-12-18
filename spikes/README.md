@@ -103,7 +103,7 @@ and left open, because none affects a recorded result:
 - `dotnet-probe/probe.cs receive` can exit 0 once an event numbered `TO` or later arrives, even if
   that event lies beyond `TO` or the read began after `FROM`; `send` exits 0 even if some cases
   failed to send. In each recorded read the first event printed was `FROM` and the count matched
-  the range asked for; the Python-sent window was read in ranges that left part of it out, as the
+  the range asked for; the Python-sent window was read in two ranges around event 113, as the
   results page says. Every recorded send reported no failed case.
 - `live/compare_live.py` stops if a live event of a property-type probe lacks the `p-value`
   property, and shortens long decoded values in its report. The recorded property-type probes
@@ -120,3 +120,10 @@ and left open, because none affects a recorded result:
 Capture blobs, probe output and the reports the tools generate name the namespace and the
 storage account. Do not commit them. Results pages name a blob by its path with the namespace
 removed.
+
+Some probe events cannot be received by one SDK or the other: `azure-eventhub` 5.15.1 (Python)
+stops without an error at an event with a decimal or AMQP character application property, and
+`Azure.Messaging.EventHubs` 5.12.2 (.NET) throws on a map. `live/probe_once.py` and the .NET
+probe send such events on purpose, and they stay in the hub until its retention removes them, so
+start a reader after them. [Spike A's results](results/spike-a.md#what-the-sdks-did) give the
+events and the upstream reports.
