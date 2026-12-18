@@ -3,7 +3,8 @@
 For every event: blob creation time minus the event's enqueued time (ms precision); when a
 reader can first list or read the blob is not measured. Prints the
 distribution per hub: minimum, median (the mean of the two middle values when the count is even),
-90th and 99th percentiles (nearest rank), and maximum. Usage: blob_lag.py FOLDER"""
+90th and 99th percentiles (nearest rank: the value at rank ceil(p * n / 100) of n sorted values),
+and maximum. Usage: blob_lag.py FOLDER"""
 
 import collections
 import datetime
@@ -30,8 +31,9 @@ for name, meta in listing.items():
 
 
 def pct(v, p):
+    """Nearest rank: the value at 1-based rank ceil(p * n / 100), in integer arithmetic."""
     v = sorted(v)
-    return v[min(len(v) - 1, int(p / 100 * len(v)))]
+    return v[max(-(-p * len(v) // 100) - 1, 0)]
 
 
 for hub, v in sorted(lags.items()):

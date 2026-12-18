@@ -11,6 +11,10 @@ after the window's blobs were written. Coverage is measured against the requeste
 Capture record enqueued in it is expected live unless excluded on purpose, and records missing
 before the first live event, after the last, or between are listed apart. Writes
 LIVE-FOLDER/THREE-WAY.md and prints it.
+
+The Capture side is whatever quiet/0 blobs are in CAPTURE-FOLDER/blobs, found by a glob; list.json
+is not consulted, so a blob missing from the folder is not detected and its events are simply not
+expected. Fetch the folder after the window's blobs exist, and check its blob count first.
 """
 
 import base64

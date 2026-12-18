@@ -6,7 +6,9 @@ Usage: python avro_dump.py FOLDER  (a fetch_capture.py folder; writes FOLDER/rep
 prints a table). Run with python3 -I.
 
 Inside a file it bounds every length it reads: a string or bytes value, a block, a block's record
-count and a deflate block's expanded size; a malformed file raises ValueError. It loads each whole
+count and a deflate block's expanded size; a malformed file raises ValueError for the faults those
+checks cover. Not every fault is checked: the byte size that comes with a negative-count map or
+array block is read and not compared with the bytes the block takes. It loads each whole
 file into memory and keeps every decoded record of a file, so it limits nothing beyond that: it is
 a tool for spike captures, not a reader hardened against hostile input. Blob names from
 list.json are turned into paths only inside FOLDER/blobs (blob_path).
@@ -98,7 +100,7 @@ def decode(r, schema, names, path=""):
                 return out
             if n < 0:
                 n = -n
-                r.long()  # block size in bytes
+                r.long()  # block size in bytes, not checked against the bytes the block takes
             if n > MAX_LEN:
                 raise ValueError("block count")
             for _ in range(n):

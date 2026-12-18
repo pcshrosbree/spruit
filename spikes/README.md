@@ -80,6 +80,23 @@ The producer is the exception: it runs in its container
 `SPRUIT_CLIENT` from the environment, and reads the certificate from `/in/sp-cert.pem`. Mount
 the folder that holds it read-only at `/in`. It runs until the container is stopped.
 
+## Known limits
+
+The tools are experiment code, written for the runs on the results pages. These gaps are known
+and left open, because none affects a recorded result:
+
+- `live/compare_live.py` takes the Capture side from the blobs in the folder, not from
+  `list.json`, so a blob missing from the folder goes unnoticed. In the recorded comparison the
+  window's Capture records ran without a break, sequence numbers 98 to 154.
+- `dotnet-probe/probe.cs receive` exits 0 once an event numbered `TO` or later arrives, even if
+  that event lies beyond `TO` or the read began after `FROM`. In the recorded reads the first
+  event printed was `FROM`, and the count matched the range.
+- `capture/show_schema.py` decodes only each file's header, but reads a growing prefix of the
+  file to find it, so it may read record blocks too. That does not change the schemas it counts.
+- `capture/avro_dump.py` does not check the byte size given with a negative-count map or array
+  block. The fetched Capture files hold no such blocks, and `fastavro` agreed with it on every
+  record.
+
 ## Care with results
 
 Capture blobs, probe output and the reports the tools generate name the namespace and the

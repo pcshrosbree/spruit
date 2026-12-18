@@ -3,8 +3,10 @@
 
 Usage: python show_schema.py FOLDER
 
-Takes the blobs from FOLDER/list.json, checks each file's container magic, and reads only its
-header (the metadata map holding avro.schema) and sync marker, never the blocks. Groups the files by
+Takes the blobs from FOLDER/list.json, checks each file's container magic, and decodes only its
+header (the metadata map holding avro.schema) and sync marker, never the blocks. It reads a prefix
+of the file to do so: the first 4,096 bytes, then four times as much until the header decodes, so
+for a small file the prefix can hold record blocks, or the whole file. Groups the files by
 schema, so a change of schema anywhere in the folder shows as a second entry. A listed blob that is
 missing, is not an Avro container, or has an unreadable header is printed and makes the run exit 1.
 """
@@ -21,7 +23,8 @@ FIRST_READ = 4096
 
 
 def header(path):
-    """The metadata map of the Avro container at PATH, reading no more of the file than its header."""
+    """The metadata map of the Avro container at PATH, decoded from the shortest prefix tried
+    (4,096 bytes, then four times as much) that holds the whole header."""
     with open(path, "rb") as f:
         if f.read(4) != b"Obj\x01":
             raise ValueError("not an Avro object container")

@@ -13,7 +13,8 @@
 //       send the probe matrix with exact AMQP types and every section (SENDS events)
 //   dotnet run --file spikes/dotnet-probe/probe.cs -- receive HUB PARTITION FROM TO
 //       print every event FROM..TO (sequence numbers, inclusive); read-only. The last line is a
-//       summary of the range read; the exit code is 1 if the read failed or stopped short of TO
+//       summary; the exit code is 1 if the read failed or no event numbered TO or later arrived.
+//       Exit 0 does not prove the range was read: check firstPrinted against FROM and the count
 // Settings come from the environment: SPRUIT_FQNS, SPRUIT_TENANT, SPRUIT_CLIENT, SPRUIT_CERT (PEM
 // holding the certificate and its private key). Output goes to stdout as one JSON object per line.
 
@@ -254,8 +255,10 @@ if (mode == "receive")
             )
         );
     }
-    // The last line says which part of FROM..TO was read; a read that failed or stopped short of TO
-    // exits 1, so a script cannot take a partial range for a complete one.
+    // The last line says which part of FROM..TO was printed. reachedTo means an event numbered TO or
+    // later arrived, and that event may lie beyond TO, unprinted; the first event may also lie after
+    // FROM (a start the hub no longer keeps). So a failed read, or one that never reached TO, exits 1,
+    // but exit 0 alone does not prove the range was read: compare firstPrinted with FROM and the count.
     var reachedTo = last >= to;
     Console.WriteLine(
         JsonSerializer.Serialize(

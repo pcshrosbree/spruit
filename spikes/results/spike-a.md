@@ -41,7 +41,7 @@ and the .NET probe contact Azure; the other tools read local files.
 | 17 Dec 22:40 | Cross-check the decoding against `fastavro` 1.14.0 | `python spikes/capture/cross_check.py FOLDER` |
 | 17 Dec 22:39, 22:43 | Probes to `quiet` partition 0: one event per extra property type, then the AMQP sections | `python spikes/live/probe_once.py`, `python spikes/live/probe_header.py` |
 | 17 Dec 22:47 | Fetch again (132 blobs); check every file's writer schema; read what Capture stored for the probes | `python spikes/capture/fetch_capture.py OUT`, then `python spikes/capture/show_schema.py FOLDER` and `python spikes/capture/probe_results.py FOLDER` |
-| 18 Dec 00:40 | Fetch again (308 blobs); measure enqueue-to-blob time | `python spikes/capture/blob_lag.py FOLDER` |
+| 18 Dec 00:40 | Fetch again (308 blobs); measure enqueue-to-blob time | `python spikes/capture/fetch_capture.py OUT`, then `python spikes/capture/blob_lag.py FOLDER` |
 | 18 Dec 03:30 | Read `quiet` partition 0 live (events enqueued 22:38–22:45 on 17 December; one sequence number in that window was left out of the read) and compare with what was sent and what Capture stored | `python spikes/live/probe_live.py OUT 2026-12-17T22:38:00Z 2026-12-17T22:45:00Z SKIP-SEQ`, then `python spikes/live/compare_live.py CAPTURE-FOLDER OUT 2026-12-17T22:38:00Z 2026-12-17T22:45:00Z SKIP-SEQ` |
 | 18 Dec 03:48 | A second client: send the same kinds of value from .NET to `quiet` partition 0, then read back the .NET-sent events (sequence 1939–1960) and part of the Python-sent window 98–154 | `dotnet run --file spikes/dotnet-probe/probe.cs -- send quiet 0 RUN-ID`, then `dotnet run --file spikes/dotnet-probe/probe.cs -- receive quiet 0 FROM TO` for each range |
 | 18 Dec 03:54 | Fetch again; read what Capture stored for the .NET-sent events | `python spikes/capture/fetch_capture.py OUT`, then `python spikes/capture/probe_results.py FOLDER` |
@@ -147,7 +147,9 @@ Blob creation time minus the event's millisecond enqueued time, 21:07 to 00:40 U
 | --- | --- | --- | --- | --- | --- | --- |
 | `quiet` | 857 | 1.3 s | 145.5 s | 268.6 s | 298.4 s | 300.6 s |
 | `seam` | 2,456 | 1.3 s | 150.8 s | 270.1 s | 297.9 s | 300.5 s |
-| `spikes` | 14,400 | 0.2 s | 149.1 s | 270.2 s | 297.3 s | 301.2 s |
+| `spikes` | 14,400 | 0.2 s | 149.1 s | 270.1 s | 297.3 s | 301.2 s |
+
+Percentiles are nearest-rank.
 
 The times spread evenly over the 300-second window. This is when the blob was created, not when
 a reader could first list and read it.
