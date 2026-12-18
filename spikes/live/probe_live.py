@@ -186,9 +186,9 @@ def receive_from(start, inclusive, stop_before):
         ),
     )
     t.start()
-    # Besides the stopping conditions in the module docstring, this loop ends the first read once
-    # it sees the event just before stop_before, checking once a second: the fallback for an event
-    # the SDK never hands over, such as the decimal128 event the recorded run left out.
+    # Check once a second for the event just before stop_before, so the first read ends even if the
+    # SDK never hands over the event at stop_before, as with the decimal128 event the recorded run
+    # left out.
     for _ in range(90):
         if done.is_set():
             break

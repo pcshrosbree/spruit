@@ -3,24 +3,23 @@
 
 Usage: python probe_poison.py SEQ [SEQ...]   (settings: see spike_env.py)
 
-For each start (quiet partition 0, inclusive sequence number), receive for 30 s and report how
-many events were delivered, the highest and the last sequence number delivered, the sequence
-numbers delivered more than once with their counts (most first), the lowest distinct sequence
-numbers,
-errors surfaced to on_error, and how many AMQP links the SDK logged as attached. That count
-covers every link the client opens, including the ones that carry the token, not only the
-receiving link; a clean 30 s read logged 7. The probe stops with exit 1 if the receive thread
-raises or is still running 20 s after the client is closed, since its counts would then be
-incomplete or would run into the next start's.
+For each start (quiet partition 0, inclusive sequence number), receive for 30 s and report: how
+many events were delivered; the highest and the last sequence number delivered; up to 12
+sequence numbers delivered more than once, with their counts, most first; up to 12 of the lowest
+distinct sequence numbers; the first two errors surfaced to on_error; and how many times the SDK
+logged an AMQP link entering the attached state. That count covers every link the client opens,
+including the ones that carry the token, and every reattachment; a clean 30 s read logged 7. The
+probe stops with exit 1 if the receive thread raises or is still running 20 s after the client
+is closed, since its counts would then be incomplete or would run into the next start's.
 
 What the spike saw with azure-eventhub 5.15.1 on quiet partition 0, at 109 (a Python-sent
 decimal128 property) and at 1950 (a .NET-sent AMQP char property) alike: a read started before
-the event delivered the event just before it over and over (27 or 28 times in 30 s; events
-before that in the same read came twice) and nothing after it; a start at the event delivered
-nothing. Each stalled read logged 85 to 88 link attachments in 30 s, and nothing
-reached on_error in any run. A start at 1951 read normally; a start at 110 read on until it
-stalled at 1950. The .NET-sent decimal128 (1949, 12.5) decoded. Upstream:
-Azure/azure-sdk-for-python#50470, with a fix proposed in Azure/azure-sdk-for-python#50471.
+the event delivered the event just before it over and over (27 or 28 times in 30 s) and nothing
+after it; a start at the event delivered nothing. The read from 1939 also delivered 1939 to 1948
+twice each. Each stalled read logged 85 to 88 link attachments in 30 s, and nothing reached
+on_error in any run. A start at 1951 read normally; a start at 110 read on until it stalled at
+1950. The .NET-sent decimal128 (1949, 12.5) decoded. Upstream: Azure/azure-sdk-for-python#50470,
+with a fix proposed in Azure/azure-sdk-for-python#50471.
 """
 
 import collections
