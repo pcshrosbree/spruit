@@ -16,6 +16,10 @@ export, and exits 1 if there are any.
 Files in EXPORT_DIR that the mapping does not know are listed, not copied: add them to the
 mapping first. Files byte-identical to another mapped export are recorded in DUPLICATES and
 stored once.
+
+Symbolic links are refused on both sides: a link in EXPORT_DIR, and a destination under
+docs/brand that is a link or lies under one. Any of them stops the import before a file is
+copied.
 """
 
 from __future__ import annotations
@@ -26,7 +30,8 @@ import pathlib
 import shutil
 import sys
 
-BRAND = pathlib.Path(__file__).resolve().parents[2] / "docs" / "brand"
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+BRAND = ROOT / "docs" / "brand"
 
 GLYPHS = ["archive", "checkpoint", "gap", "group", "live-stream", "merge", "partition", "seam", "watermark"]
 GLYPH_EXPORT = {g: g.replace("-", " ").capitalize() for g in GLYPHS}
@@ -113,6 +118,17 @@ def sha256(path: pathlib.Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def linked_part(target: pathlib.Path) -> pathlib.Path | None:
+    """The first path from the repository root down to TARGET that is a symbolic link, or None.
+    Writing through such a path could put a file outside docs/brand."""
+    path = ROOT
+    for part in target.relative_to(ROOT).parts:
+        path = path / part
+        if path.is_symlink():
+            return path
+    return None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("export_dir", type=pathlib.Path)
@@ -121,7 +137,13 @@ def main() -> int:
     src: pathlib.Path = args.export_dir
 
     problems = 0
-    present = {p.name for p in src.iterdir() if p.is_file()}
+    # A symbolic link in the export folder could bring in a file from outside the export, so
+    # every link is refused, and only regular files count as present.
+    links = {p.name for p in src.iterdir() if p.is_symlink()}
+    for name in sorted(links):
+        print(f"LINK      {name}: a symbolic link in the export folder; not copied")
+        problems += 1
+    present = {p.name for p in src.iterdir() if p.is_file() and not p.is_symlink()}
     for name in sorted(present - MAPPING.keys() - DUPLICATES.keys() - IGNORED):
         print(f"UNKNOWN   {name}: not in the mapping; not copied")
         problems += 1
@@ -130,10 +152,15 @@ def main() -> int:
             print(f"DIFFERS   {dup} is no longer identical to {original}; map it separately")
             problems += 1
     for export, rel in sorted(MAPPING.items(), key=lambda kv: kv[1]):
-        if export not in present:
+        if export not in present and export not in links:
             print(f"MISSING   {export} (for docs/brand/{rel}) is not a file in the export folder")
             problems += 1
-    # Validate the whole export set before copying anything, so a bad set changes nothing.
+        linked = linked_part(BRAND / rel)
+        if linked is not None:
+            print(f"LINKED    docs/brand/{rel}: {linked.relative_to(ROOT)} is a symbolic link; not written")
+            problems += 1
+    # Validate the whole export set and every destination before copying anything, so a bad set
+    # changes nothing.
     if problems and not args.check:
         print(f"{problems} problem(s) in the export folder; nothing copied")
         return 1
