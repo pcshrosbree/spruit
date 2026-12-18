@@ -52,12 +52,12 @@ def main():
     files = sorted(b["name"] for b in json.loads((folder / "list.json").read_text()))
     recs_total = mismatches = 0
     for name in files:
-        p = folder / "blobs" / name
         try:
+            p = avro_dump.blob_path(folder / "blobs", name)
             schema, _, _, mine = avro_dump.read_file(p.read_bytes())
             with p.open("rb") as f:
                 theirs = list(fastavro.reader(f))
-        except Exception as e:  # a listed blob that is missing or cannot be read fails the check
+        except Exception as e:  # a listed blob that is missing, unreadable or outside blobs/ fails the check
             print("UNREADABLE", name, f"{type(e).__name__}: {str(e)[:120]}")
             mismatches += 1
             continue

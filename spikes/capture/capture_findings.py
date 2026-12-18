@@ -29,7 +29,7 @@ by_part = collections.defaultdict(list)
 for r in rows:
     name_t = ts(r["name_time"])
     lag.append((ts(r["created"]) - name_t).total_seconds())
-    _, _, _, recs = avro_dump.read_file((folder / "blobs" / r["name"]).read_bytes())
+    _, _, _, recs = avro_dump.read_file(avro_dump.blob_path(folder / "blobs", r["name"]).read_bytes())
     for rec in recs:
         raw = rec["EnqueuedTimeUtc"]
         raw_formats["has AM/PM" if raw.endswith("M") else "other"] += 1
@@ -67,7 +67,7 @@ for key, items in sorted(by_part.items()):
         elif min(s1) != max(s0) + 1:
             gaps += 1
 print(f"consecutive non-empty blob pairs {adj}: sequence overlap {overl}, sequence gap {gaps}")
-print(f"name steps other than 300 s: {names_gap[:6]}")
+print(f"name steps other than 300 s: {len(names_gap)}; the first {min(6, len(names_gap))} as a sample: {names_gap[:6]}")
 seq_holes = 0
 for key, items in by_part.items():
     for _, _, s, _ in items:

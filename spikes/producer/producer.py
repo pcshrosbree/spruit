@@ -15,8 +15,10 @@ from real Capture files and spike C from the short-retention hub:
 - sizes: mostly under 1 KB, one 200 KB event every 1,000 (billed as 4 ingress events);
 - batches: every 50th send is a batch of 10.
 
-Every event carries `spruit-seq` (a counter per hub that never repeats within a run) and
-`spruit-run` (this process's start time), so a reader can check for gaps and duplicates.
+Every event carries `spruit-seq`, a correlation counter per hub, and `spruit-run` (this process's
+start time), so a reader can match events across sources and look for gaps. A retry reuses the
+counter of the send that failed, so if the service accepted a send whose acknowledgement the
+producer did not get, two delivered events can carry the same `spruit-seq`.
 Rates: `spikes` about 1 event a second; `seam` one event every 5 seconds. `quiet`, whose
 Capture keeps empty windows: one event every 10 seconds to partition 0 only, and partition 1
 gets nothing except a batch of 20 at start and then every 3 hours, so it shows long runs of

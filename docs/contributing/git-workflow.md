@@ -101,7 +101,7 @@ just hooks-install        # sets core.hooksPath to .githooks
 | | `just links` (local links and anchors, offline) | A Markdown file is staged |
 | | `just rust-fmt-check rust-clippy` | Rust code or configuration is staged |
 | | `just dotnet-format-check` | .NET code or configuration is staged |
-| | `just spikes-format-check` (the C# under `spikes/`; needs the .NET SDK) | A file under `spikes/`, or a spike recipe, is staged |
+| | `just spikes-format-check` (the C# under `spikes/`; needs the .NET SDK) | A C# file under `spikes/`, or the spike recipes, is staged |
 | `pre-push` | `just rust-test` | The pushed commits touch Rust or a shared file |
 | | `just dotnet-test docs-test` | The pushed commits touch .NET (the docs tests included) or a shared file |
 

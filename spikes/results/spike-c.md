@@ -61,8 +61,8 @@ Partition 0, when its oldest retained event was sequence number 598 and its newe
 | the sequence number, offset or enqueued time of 598, inclusive | 598 |
 | sequence number 598, exclusive | 599 |
 
-Whichever way the position was named, the receiver began at the oldest event the hub kept, and
-reported nothing. This is what one client returned in one run; the AMQP filter it sent and the
+Whichever way an expired position was named, the receiver began at the oldest event the hub
+kept, and reported nothing. The last two rows are controls at a kept position. This is what one client returned in one run; the AMQP filter it sent and the
 hub's exact answer were not inspected.
 
 Event 598 as delivered live had the same offset and the same millisecond enqueued time as its

@@ -25,6 +25,9 @@ import sys
 from azure.identity import CertificateCredential
 from azure.storage.blob import ContainerClient
 
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+from avro_dump import blob_path  # noqa: E402
+
 
 def iso(t):
     return t.astimezone(datetime.timezone.utc).isoformat(timespec="seconds") if t else None
@@ -41,10 +44,10 @@ def main():
     (out / "blobs").mkdir(mode=0o700)
     listing = []
     for b in container.list_blobs():
+        dest = blob_path(out / "blobs", b.name)  # refuses a name that would land outside blobs/
         listing.append(
             {"created": iso(b.creation_time), "modified": iso(b.last_modified), "name": b.name, "size": b.size}
         )
-        dest = out / "blobs" / b.name
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(container.download_blob(b.name).readall())
     (out / "list.json").write_text(json.dumps(listing, indent=2, sort_keys=True) + "\n")

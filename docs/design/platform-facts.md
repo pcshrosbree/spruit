@@ -19,7 +19,7 @@ This includes the behaviour observed in production.
 | Parquet | Only through a separate Stream Analytics no-code job writing to Data Lake Storage Gen2. Not part of native Capture. | [Parquet capture][parquet], [Capture overview][capture] |
 | Capture window | Time 60 to 900 seconds (default 300). Size 10,485,760 to 524,288,000 bytes (default 300 MB). The window closes when it reaches the configured time or size limit. | [Capture overview][capture], [Enable Capture][enable], [Resource Manager reference][arm] |
 | Blob path | `{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}`, with the date and time fields zero-padded. The documented example has an `.avro` extension. The name format is configurable. | [Capture overview][capture], [Enable Capture][enable] |
-| Blob timing | Each partition captures independently and writes one completed block blob per window. The name reflects when the window closed. Spike A found otherwise: the name is the window's start ([Observed in the spikes](#observed-in-the-spikes)). | [Capture overview][capture] |
+| Blob timing | Each partition captures independently and writes one completed block blob per window. The overview says the name reflects when the window closed; spike A found the name to be the window's start instead ([Observed in the spikes](#observed-in-the-spikes)), so do not rely on the documented statement. | [Capture overview][capture] |
 | Empty windows | By default an empty file is written when a window has no events. `skipEmptyArchives` turns that off. | [Capture overview][capture], [Enable Capture][enable], [Resource Manager reference][arm] |
 | History start | Capture only holds events that arrived after it was enabled. | [Capture overview][capture] |
 | Storage outage | When storage is reachable again, Capture backfills only the events the hub still retains. | [Capture overview][capture] |
@@ -35,7 +35,9 @@ This includes the behaviour observed in production.
 
 ## Avro record schema
 
-Each record in a Capture file has this schema ([Exploring captured Avro files][avro]):
+Microsoft's documentation gives this schema for each record in a Capture file
+([Exploring captured Avro files][avro]); the files spike A checked differ from it in one place,
+noted below the schema:
 
 ```json
 {
@@ -100,8 +102,8 @@ bounds. The commands, dates and full results are in
   was stored wrapped to a negative `long`. A decimal, and a described type (.NET's
   `DateTimeOffset`, `TimeSpan` and `Uri`), is replaced by a string holding an error text, such
   as `System.Decimal cannot be converted to an Avro type`. So is a list, which AMQP does not
-  allow as an application property value. The sends succeeded, and the record shows no sign of
-  the change other than the error text itself. Rows that rest on one client only are on
+  allow as an application property value. The sends succeeded. A replaced value leaves only the
+  error text in the record; a changed type or a wrapped value leaves no sign at all. Rows that rest on one client only are on
   [spike A's results](../../spikes/results/spike-a.md).
 - **Parts not stored.** The message header, the footer and delivery annotations are not in the
   record.

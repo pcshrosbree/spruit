@@ -3,7 +3,8 @@
 1. Compare EnqueuedTimeUtc (string) with SystemProperties x-opt-enqueued-time (long) per event.
 2. For events whose whole-second time equals or passes name+300 s, show the precise time and how
    far it lies past name+300 s. This is a fixed-window check: it does not look up the next blob's
-   name. capture_findings.py lists every step between consecutive names that is not 300 s.
+   name. capture_findings.py prints how many steps between consecutive names are not 300 s, with
+   the first six as a sample.
 3. Show how each producer body kind (spruit-seq % 10: 7 AMQP value, 8 AMQP sequence, 9 empty on
    spikes) was stored."""
 
@@ -25,7 +26,7 @@ kinds = {}
 ms_inside = ms_before = ms_after = 0
 for r in report:
     name_t = datetime.datetime.fromisoformat(r["name_time"].replace("Z", "+00:00"))
-    _, _, _, recs = avro_dump.read_file((folder / "blobs" / r["name"]).read_bytes())
+    _, _, _, recs = avro_dump.read_file(avro_dump.blob_path(folder / "blobs", r["name"]).read_bytes())
     for rec in recs:
         s = avro_dump.parse_time(rec["EnqueuedTimeUtc"])
         x = (rec["SystemProperties"] or {}).get("x-opt-enqueued-time")

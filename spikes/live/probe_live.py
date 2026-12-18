@@ -6,9 +6,11 @@ Usage: python probe_live.py OUT-FOLDER START END [SKIP-SEQ]
   SKIP-SEQ    a sequence number to leave out of the read: read up to it, then after it
 
 Both reads keep only events enqueued from START to END, inclusive: the second starts by sequence
-number, so it may be handed earlier events, which it drops. Each read reports how it ended
-(passed END, reached SKIP-SEQ, saw every event before SKIP-SEQ, three errors, or the 90 s limit)
-and its own errors; the summary is printed and written to OUT-FOLDER/reads.json.
+number, so it may be handed earlier events, which it drops. Each read reports the condition that
+ended it (an event past END, an event at or after SKIP-SEQ, the event numbered SKIP-SEQ - 1 seen,
+three errors, an exception in the handler, or the 90 s limit) and its own errors; the summary is
+printed and written to OUT-FOLDER/reads.json. A stopping condition says nothing about coverage:
+compare_live.py checks the events read against Capture.
 
 Writes OUT-FOLDER/live-quiet0.jsonl (one event per line) and OUT-FOLDER/sdk.log (the SDK's own
 log). Values are tagged with the Python type the SDK decoded them to; the SDK does not expose the
@@ -108,7 +110,7 @@ def record(ev):
     if ev is None:
         return
     if ev.enqueued_time > END:
-        stop("passed END")
+        stop(f"event {ev.sequence_number} enqueued after END")
         return
     if ev.enqueued_time < START:  # before the requested window
         return
@@ -164,7 +166,7 @@ def receive_from(start, inclusive, stop_before):
 
     def guard(pc, ev):
         if ev is not None and stop_before is not None and ev.sequence_number >= stop_before:
-            stop("reached SKIP-SEQ")
+            stop(f"event {ev.sequence_number}, at or after SKIP-SEQ")
             return
         on_event(pc, ev)
 
@@ -181,12 +183,12 @@ def receive_from(start, inclusive, stop_before):
         ),
     )
     t.start()
-    # The first read ends once every event before stop_before has been seen, or after 90 s.
+    # The first read ends once the event just before stop_before has been seen, or after 90 s.
     for _ in range(90):
         if done.is_set():
             break
         if stop_before is not None and (stop_before - 1) in seen:
-            stop("saw every event before SKIP-SEQ")
+            stop(f"saw event {stop_before - 1}, the one numbered SKIP-SEQ - 1")
             break
         threading.Event().wait(1)
     else:

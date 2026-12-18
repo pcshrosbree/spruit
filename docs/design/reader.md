@@ -47,10 +47,11 @@ little after the next blob's name were found in the earlier blob
 ([Platform facts](platform-facts.md#observed-in-the-spikes)).
 
 - **By time.** With the default name format, and any format whose time fields run from year
-  down to second, blob names sort in time order, so this is a prefix listing. Then skip events
-  enqueued before the target time. Which blob to start from is open: it needs either a bound on
-  how far a window runs past the next blob's name, or a rule that is safe without one. Spike A
-  settles which. A name format that does not sort by time cannot use a prefix listing; how the
+  down to second, blob names sort in time order, so the reader can list blobs by name prefix
+  and skip events enqueued before the target time. Which earlier blobs the listing must take
+  in, and which blob to start reading from, are open: a blob named before the target can hold
+  events at or after it, so the answer needs either a bound on how far a window runs past the
+  next blob's name, or a rule that is safe without one. Spike A settles which. A name format that does not sort by time cannot use a prefix listing; how the
   reader seeks then is an open question for the spikes.
 - **By sequence number.** Blob names do not carry sequence ranges. Binary-search the blob list
   by each blob's first sequence number, leaving out blobs with no records. For each blob the

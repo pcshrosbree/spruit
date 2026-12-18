@@ -28,7 +28,10 @@ START = datetime.datetime.fromisoformat(sys.argv[3].replace("Z", "+00:00"))
 END = datetime.datetime.fromisoformat(sys.argv[4].replace("Z", "+00:00"))
 EXCLUDED = sorted(int(s) for s in sys.argv[5:])
 EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
-live = {r["seq"]: r for r in (json.loads(line) for line in (OUT / "live-quiet0.jsonl").read_text().splitlines())}
+live_all = {r["seq"]: r for r in (json.loads(line) for line in (OUT / "live-quiet0.jsonl").read_text().splitlines())}
+# Only live rows enqueued inside the window take part; any others are listed and left out.
+live = {s: r for s, r in live_all.items() if START <= datetime.datetime.fromisoformat(r["enqueued"]) <= END}
+live_out = sorted(set(live_all) - set(live))
 cap = {}
 for p in sorted((folder / "blobs").glob("*/quiet/0/**/*.avro")):
     for r in avro_dump.read_file(p.read_bytes())[3]:
@@ -41,6 +44,7 @@ def cap_time(rec):
 
 
 window = sorted(s for s, rec in cap.items() if START <= cap_time(rec) <= END)
+capw = {s: cap[s] for s in window}  # the Capture records the totals and comparisons use
 
 SENT = {  # what the probe scripts set, by spruit-probe name
     "ulong-above-signed-max": "ulong 9223372036854775813",
@@ -93,7 +97,7 @@ lines += [
     f"{f' (seq {min(live)}..{max(live)})' if live else ''}; left out of the live read on purpose: "
     f"{[s for s in EXCLUDED if s in window]}; in Capture but not in the live read: before the first live "
     f"event {lead}, after the last {trail}, between {inner}; live events not in the window's Capture "
-    f"records: {outside}.",
+    f"records: {outside}; live rows enqueued outside the window, left out: {live_out}.",
     "",
 ]
 lines += [
@@ -117,8 +121,8 @@ for seq in sorted(cap):
 if excluded:
     lines += ["", f"Probe events in Capture outside the live window, not compared: {excluded}"]
 lines += ["", "## Other sections (probes 1 and 2): live, then Capture `SystemProperties`", ""]
-for seq in sorted(cap):
-    props = cap[seq].get("Properties") or {}
+for seq in sorted(capw):
+    props = capw[seq].get("Properties") or {}
     name = props.get("spruit-probe")
     name = name["v"] if isinstance(name, dict) else name
     if (
@@ -133,7 +137,7 @@ for seq in sorted(cap):
     an = {kname(k): livev(v) for k, v in r["annotations"]}
     ft = {kname(k): livev(v) for k, v in r["footer"]}
     da = {kname(k): livev(v) for k, v in r["delivery_annotations"]}
-    sp = {k: capv(v) for k, v in (cap[seq].get("SystemProperties") or {}).items()}
+    sp = {k: capv(v) for k, v in (capw[seq].get("SystemProperties") or {}).items()}
     lines.append(f"- **{name}** (seq {seq})")
     lines.append(f"  - live properties section: {lp}")
     lines.append(f"  - live header: {hd}")
@@ -142,11 +146,11 @@ for seq in sorted(cap):
     lines.append(f"  - Capture SystemProperties: {sp}")
 lines += ["", "## Every event: hub-assigned fields and bodies, live against Capture", ""]
 diff_off = diff_time = diff_body = 0
-matched = [s for s in sorted(live) if s in cap]
+matched = [s for s in sorted(live) if s in capw]
 for seq, r in sorted(live.items()):
-    c = cap.get(seq)
+    c = capw.get(seq)
     if c is None:
-        lines.append(f"- seq {seq}: not in Capture")
+        lines.append(f"- seq {seq}: not in the window's Capture records")
         continue
     cap_t = cap_time(c).isoformat(timespec="milliseconds")
     if r["offset"] != c["Offset"]:
@@ -160,14 +164,14 @@ for seq, r in sorted(live.items()):
             diff_body += 1
             lines.append(f"- seq {seq}: data body differs")
 lines.append(
-    f"Live events compared with Capture: {len(matched)}; live events not in Capture: "
+    f"Live events in the window compared with Capture: {len(matched)}; not in the window's Capture records: "
     f"{len(live) - len(matched)}. Among those compared: offsets differing: {diff_off}; "
     f"millisecond enqueued times differing: {diff_time}; "
     f"data bodies differing: {diff_body} (value and sequence bodies: see below)."
 )
 vs = [(s, live[s]) for s in matched if not live[s]["body_type"].endswith("DATA")][:4]
 for s, r in vs:
-    body = cap[s]["Body"]["v"] if isinstance(cap[s]["Body"], dict) else cap[s]["Body"]
+    body = capw[s]["Body"]["v"] if isinstance(capw[s]["Body"], dict) else capw[s]["Body"]
     lines.append(f"- seq {s} {r['body_type']}: live {livev(r['body'])}; Capture bytes {body.hex()}")
 text = "\n".join(lines) + "\n"
 (OUT / "THREE-WAY.md").write_text(text)

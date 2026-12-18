@@ -12,7 +12,8 @@
 //   dotnet run --file spikes/dotnet-probe/probe.cs -- send HUB PARTITION RUN
 //       send the probe matrix with exact AMQP types and every section (SENDS events)
 //   dotnet run --file spikes/dotnet-probe/probe.cs -- receive HUB PARTITION FROM TO
-//       print every event FROM..TO (sequence numbers, inclusive); read-only
+//       print every event FROM..TO (sequence numbers, inclusive); read-only. The last line is a
+//       summary of the range read; the exit code is 1 if the read failed or stopped short of TO
 // Settings come from the environment: SPRUIT_FQNS, SPRUIT_TENANT, SPRUIT_CLIENT, SPRUIT_CERT (PEM
 // holding the certificate and its private key). Output goes to stdout as one JSON object per line.
 
@@ -156,6 +157,10 @@ if (mode == "receive")
         CacheEventCount = 1,
     };
     long last = from - 1;
+    long? firstPrinted = null;
+    long? lastPrinted = null;
+    var printed = 0;
+    var failed = false;
     try
     {
         await foreach (
@@ -228,12 +233,16 @@ if (mode == "receive")
                     }
                 )
             );
+            firstPrinted ??= e.SequenceNumber;
+            lastPrinted = e.SequenceNumber;
+            printed++;
             if (e.SequenceNumber >= to)
                 break;
         }
     }
     catch (Exception ex)
     {
+        failed = true;
         Console.WriteLine(
             JsonSerializer.Serialize(
                 new
@@ -245,6 +254,28 @@ if (mode == "receive")
             )
         );
     }
+    // The last line says which part of FROM..TO was read; a read that failed or stopped short of TO
+    // exits 1, so a script cannot take a partial range for a complete one.
+    var reachedTo = last >= to;
+    Console.WriteLine(
+        JsonSerializer.Serialize(
+            new
+            {
+                summary = new
+                {
+                    from,
+                    to,
+                    firstPrinted,
+                    lastPrinted,
+                    events = printed,
+                    reachedTo,
+                    failed,
+                },
+            }
+        )
+    );
+    if (failed || !reachedTo)
+        Environment.ExitCode = 1;
     return;
 }
 

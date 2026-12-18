@@ -53,8 +53,11 @@ hubs. The managed identity, its role on the storage account and the service prin
 were created before it, by a set-up script that comes with the contributor page for setting up
 Azure, [#14](https://github.com/pcshrosbree/spruit/issues/14).
 
-Every tool signs in with Microsoft Entra ID, as a service principal with a certificate. Apart
-from the producer (below), each takes its settings from the environment:
+The tools that contact Azure are the producer, `capture/fetch_capture.py`, the probes in
+`live/` (apart from `compare_live.py` and `seam_positions.py`) and the .NET probe; the others
+read local files. Those
+that contact Azure sign in with Microsoft Entra ID, as a service principal with a certificate.
+Apart from the producer (below), each takes its settings from the environment:
 
 | Variable | Meaning |
 | --- | --- |

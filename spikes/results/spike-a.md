@@ -29,21 +29,28 @@ not a bound. The questions come from [Platform facts](../../docs/design/platform
 
 ## Runs
 
+Commands run from the repository root. `fetch_capture.py OUT` writes a new folder named by the
+fetch time under `OUT`; `FOLDER` is the folder of the fetch on the same row, or, where the row
+has no fetch, of the row above. `CAPTURE-FOLDER` is the 00:40 fetch. Only the fetch, the probes
+and the .NET probe contact Azure; the other tools read local files.
+
 | When (UTC) | What | Command |
 | --- | --- | --- |
 | 17 Dec 22:32 | Fetch the first 106 blobs (21:07–22:32), read-only | `python spikes/capture/fetch_capture.py OUT` |
-| 17 Dec 22:35 | Decode them, check what they contain | `python spikes/capture/avro_dump.py FOLDER`, then `capture_findings.py FOLDER` and `capture_boundary.py FOLDER` |
+| 17 Dec 22:35 | Decode them, check what they contain | `python spikes/capture/avro_dump.py FOLDER`, then `python spikes/capture/capture_findings.py FOLDER` and `python spikes/capture/capture_boundary.py FOLDER` |
 | 17 Dec 22:40 | Cross-check the decoding against `fastavro` 1.14.0 | `python spikes/capture/cross_check.py FOLDER` |
 | 17 Dec 22:39, 22:43 | Probes to `quiet` partition 0: one event per extra property type, then the AMQP sections | `python spikes/live/probe_once.py`, `python spikes/live/probe_header.py` |
 | 17 Dec 22:47 | Fetch again (132 blobs); check every file's writer schema; read what Capture stored for the probes | `python spikes/capture/fetch_capture.py OUT`, then `python spikes/capture/show_schema.py FOLDER` and `python spikes/capture/probe_results.py FOLDER` |
 | 18 Dec 00:40 | Fetch again (308 blobs); measure enqueue-to-blob time | `python spikes/capture/blob_lag.py FOLDER` |
 | 18 Dec 03:30 | Read `quiet` partition 0 live (events enqueued 22:38–22:45 on 17 December; one sequence number in that window was left out of the read) and compare with what was sent and what Capture stored | `python spikes/live/probe_live.py OUT 2026-12-17T22:38:00Z 2026-12-17T22:45:00Z SKIP-SEQ`, then `python spikes/live/compare_live.py CAPTURE-FOLDER OUT 2026-12-17T22:38:00Z 2026-12-17T22:45:00Z SKIP-SEQ` |
-| 18 Dec 03:48 | A second client: send the same kinds of value from .NET to `quiet` partition 0, then read back the .NET-sent events (sequence 1939–1960) and the Python-sent window (98–154, read in sub-ranges) | `dotnet run --file spikes/dotnet-probe/probe.cs -- send quiet 0 RUN-ID`, then `dotnet run --file spikes/dotnet-probe/probe.cs -- receive quiet 0 FROM TO` for each range |
+| 18 Dec 03:48 | A second client: send the same kinds of value from .NET to `quiet` partition 0, then read back the .NET-sent events (sequence 1939–1960) and part of the Python-sent window 98–154 | `dotnet run --file spikes/dotnet-probe/probe.cs -- send quiet 0 RUN-ID`, then `dotnet run --file spikes/dotnet-probe/probe.cs -- receive quiet 0 FROM TO` for each range |
 | 18 Dec 03:54 | Fetch again; read what Capture stored for the .NET-sent events | `python spikes/capture/fetch_capture.py OUT`, then `python spikes/capture/probe_results.py FOLDER` |
 
-The cross-check found every field of all 6,799 records in the first 106 blobs equal. Run against
-a copy of the reader with one fault planted (doubles read big-endian), it reported 6,788
-mismatches, so the comparison can fail.
+The cross-check found the values of every field of all 6,799 records in the first 106 blobs
+equal, once each library's union tags were set aside. Run against a copy of the reader with one
+fault planted (doubles read big-endian), it reported 6,788 mismatches, so the comparison can
+fail. Which union branch each value was stored under, which the type tables below rely on, comes
+from the spike's own reader and the files' writer schema, not from this cross-check.
 
 ## Blob names and windows
 
@@ -56,8 +63,8 @@ From the first 106 blobs, about 6,800 events over about 85 minutes:
 - Windows do not end on a whole second. 18 events enqueued between 0.007 and 0.7 seconds after
   the next blob's name were in the earlier blob. The largest, 0.681 seconds, is the largest seen,
   not a limit.
-- Consecutive blobs of a partition neither overlapped nor left a gap in sequence numbers (97
-  pairs).
+- In the 97 pairs of consecutive non-empty blobs of a partition, no pair overlapped and none
+  left a gap in sequence numbers.
 - The codec was `null` (no compression). A 200,000-byte event was stored whole in one record.
 - With `skipEmptyArchives` off, the one empty-window file seen so far was 508 bytes: the header
   and one block of zero records, named like any other window.
@@ -99,7 +106,8 @@ the row rests on the Python SDK's sending alone, until a second client confirms 
 | --- | --- | --- |
 | byte, short, int, long, and their unsigned forms; boolean | `long` (a boolean as 1 or 0) | .NET sent |
 | unsigned 64-bit above the signed maximum, 2^63 + 5 | `long` −9223372036854775803: wrapped, the value changed | .NET sent and .NET read |
-| float, double | `double` | .NET sent and .NET read |
+| float | `double` | .NET sent and .NET read |
+| double | `double` | .NET sent |
 | timestamp, UUID, character | `string` | .NET sent |
 | symbol | `string` | Python only |
 | string, binary, null | `string`, `bytes`, `null` | .NET sent |
@@ -108,8 +116,9 @@ the row rests on the Python SDK's sending alone, until a second client confirms 
 | map (likewise not allowed) | a `string` holding an error text naming the .NET type | Python only |
 | .NET `DateTimeOffset`, `TimeSpan`, `Uri` (sent as AMQP described types) | a `string` holding an error text: `DescribedType cannot be converted to an Avro type` | .NET sent |
 
-Every one of these sends succeeded, and the Capture record carries no sign of the change other
-than the error text itself. The original AMQP type cannot be recovered from the record.
+Every one of these sends succeeded. Where a value was replaced, the record holds only the error
+text in its place; where a type changed or a value wrapped, the record shows no sign of it.
+The original AMQP type cannot be recovered from the record.
 
 ## Sent, live and Capture
 

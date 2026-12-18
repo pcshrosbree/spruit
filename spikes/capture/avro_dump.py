@@ -1,8 +1,16 @@
 #!/usr/bin/env python3
 """A small Avro object-container-file reader (null and deflate codecs), driven by the schema in
-each file's header, for looking at Event Hubs Capture blobs. Treats input as untrusted: bounds
-every length. Usage: avro_dump.py FOLDER  (a fetch_capture.py folder; writes FOLDER/report.json
-and prints a table). Run with python3 -I."""
+each file's header, for looking at the spike's Event Hubs Capture blobs.
+
+Usage: python avro_dump.py FOLDER  (a fetch_capture.py folder; writes FOLDER/report.json and
+prints a table). Run with python3 -I.
+
+Inside a file it bounds every length it reads: a string or bytes value, a block, a block's record
+count and a deflate block's expanded size; a malformed file raises ValueError. It loads each whole
+file into memory and keeps every decoded record of a file, so it limits nothing beyond that: it is
+a tool for spike captures, not a reader hardened against hostile input. Blob names from
+list.json are turned into paths only inside FOLDER/blobs (blob_path).
+"""
 
 import datetime
 import json
@@ -13,6 +21,16 @@ import zlib
 
 MAX_LEN = 64 << 20
 MAX_RECORDS = 1 << 20  # records in one block, so a record of zero bytes cannot make the count free
+
+
+def blob_path(base, name):
+    """The local path for blob NAME under BASE (a folder's blobs/), refusing any name that would
+    resolve outside BASE, such as an absolute name or one with '..' parts."""
+    root = pathlib.Path(base).resolve()
+    path = (root / name).resolve()
+    if not path.is_relative_to(root) or path == root:
+        raise ValueError(f"blob name outside the blob folder: {name!r}")
+    return path
 
 
 class Reader:
@@ -144,7 +162,7 @@ def main():
     report = []
     for name in sorted(listing):
         meta = listing[name]
-        path = folder / "blobs" / name
+        path = blob_path(folder / "blobs", name)
         row = {"name": name, "size": meta["size"], "created": meta["created"], "modified": meta["modified"]}
         parts = name.split("/")
         row["hub"], row["partition"] = parts[1], parts[2]
