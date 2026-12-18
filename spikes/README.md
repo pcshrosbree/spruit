@@ -88,7 +88,7 @@ and left open, because none affects a recorded result:
 - `live/compare_live.py` takes the Capture side from the blobs in the folder, not from
   `list.json`, so a blob missing from the folder goes unnoticed. In the recorded comparison the
   window's Capture records ran without a break, sequence numbers 98 to 154.
-- `dotnet-probe/probe.cs receive` exits 0 once an event numbered `TO` or later arrives, even if
+- `dotnet-probe/probe.cs receive` can exit 0 once an event numbered `TO` or later arrives, even if
   that event lies beyond `TO` or the read began after `FROM`. In the recorded reads the first
   event printed was `FROM`, and the count matched the range.
 - `capture/show_schema.py` decodes only each file's header, but reads a growing prefix of the
