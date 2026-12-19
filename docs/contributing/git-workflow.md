@@ -176,6 +176,7 @@ through its own actions.
 | [`pages.yml`](../../.github/workflows/pages.yml) | Docs | `just docs-test`, `just docs-build` and the check in Chrome, when a change touches `docs/`, `spec/`, the code the API reference is built from, the recipes, or the shared build files (the README, the roadmap and the other root documents do not). On `main`, it then deploys the site to GitHub Pages | No |
 | [`codeql.yml`](../../.github/workflows/codeql.yml) | CodeQL | Code scanning of C#, Rust, JavaScript, Python and the workflows; findings appear in the Security tab | No |
 | [`scheduled.yml`](../../.github/workflows/scheduled.yml) | Supply chain | Daily: `just rust-deny`, so a new advisory is seen without a code change | No |
+| | .NET advisories | Daily: `just dotnet-audit`, a forced restore of the .NET solution, the documentation site's tests and the spike probe with NuGet audit on for every package at every severity, then the local tools in both tool manifests against [OSV](https://osv.dev); any advisory fails it | No |
 | | External links | Daily: `just links online`, every link including external URLs | No |
 
 - **Path scoping.** On a pull request, the Rust jobs run only when the change touches Rust,
@@ -194,10 +195,12 @@ through its own actions.
 - **Security.** Workflows need no secrets. Their permissions are read-only by default. Only two jobs take
   more: the Pages deploy job (`pages: write` and `id-token: write`) and CodeQL
   (`security-events: write`). Every third-party action is
-  pinned to a full commit SHA. Dependabot keeps the action pins, the Cargo and NuGet packages,
-  the .NET tool manifests and the .NET SDK in `global.json` current. The Rust toolchain in
-  `rust-toolchain.toml` and the tool versions written into the workflows (such as `just`,
-  `cargo-nextest`, `lychee`, `actionlint` and `ruff`) are updated by hand.
+  pinned to a full commit SHA. Dependabot keeps the action pins, the Cargo packages, the NuGet
+  packages of the .NET solution and of the documentation site's tests, both .NET tool manifests
+  (the repository's and DocFX's) and the .NET SDK in `global.json` current. The Rust toolchain in
+  `rust-toolchain.toml`, the spike probe's packages and the tool versions written into the
+  workflows (such as `just`, `cargo-nextest`, `lychee`, `actionlint` and `ruff`) are updated by
+  hand.
 
 ## Scripts and tools
 

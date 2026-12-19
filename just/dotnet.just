@@ -11,6 +11,11 @@ dotnet_solution := "dotnet/Spruit.slnx"
 dotnet_results := "dotnet/TestResults"
 dotnet_packages := "dotnet/artifacts/packages"
 
+# The restore options of dotnet-audit. NU1901 to NU1904 report an advisory, from low to critical;
+# NU1900 a failure to fetch the advisory data; NU1905 an audit source, named in NuGet.Config, that
+# serves no advisory data. %3B is MSBuild's escape for the semicolon that separates the codes.
+dotnet_audit_restore := "--force --no-http-cache -p:NuGetAudit=true -p:NuGetAuditMode=all -p:NuGetAuditLevel=low -p:WarningsAsErrors=NU1900%3BNU1901%3BNU1902%3BNU1903%3BNU1904%3BNU1905"
+
 # Restore the local .NET tools: CSharpier, Fantomas, ReportGenerator, and FSharpLint, which no
 # recipe runs yet: it is for the F# packages to come.
 dotnet-tool-restore:
@@ -68,6 +73,20 @@ dotnet-test-method project filter: dotnet-build
 [doc("Run one .NET test project's tests whose class name contains FILTER")]
 dotnet-test-class project filter: dotnet-build
     dotnet test --project '{{ project }}' -c Release --no-build -- --filter-class '*{{ filter }}*'
+
+# Check every .NET package and local tool against the advisory databases. Each project's restore
+# runs again even if nothing changed (--force), fetches the advisory data afresh rather than from
+# NuGet's HTTP cache (--no-http-cache), and audits every package, direct and transitive, at every
+# severity; any advisory, or a failure to fetch the advisory data, fails the restore. Packages
+# already in the global packages folder are reused. These settings apply to this recipe only. Restore does not audit the local
+# tools, so tools/tool-advisories.cs checks both tool manifests against OSV. The scheduled workflow
+# runs this daily, because a new advisory can appear while the repository does not change.
+[doc('Check every .NET package and local tool against the advisory databases')]
+dotnet-audit:
+    dotnet restore {{ dotnet_solution }} {{ dotnet_audit_restore }}
+    dotnet restore docs/site/Spruit.Docs.Tests {{ dotnet_audit_restore }}
+    dotnet restore spikes/dotnet-probe/probe.cs {{ dotnet_audit_restore }}
+    dotnet run --file tools/tool-advisories.cs -c Release -- .config/dotnet-tools.json docs/site/.config/dotnet-tools.json
 
 # Pack every packable .NET project into dotnet/artifacts/packages.
 dotnet-pack: dotnet-build

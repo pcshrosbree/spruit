@@ -23,8 +23,10 @@ updates:
     directories:
       - /dotnet
       - /
-      # The docs tests' packages and the DocFX tool manifest.
-      - /docs/site
+      # The docs tests' packages. Dependabot also finds the DocFX tool manifest from here, in
+      # docs/site/.config/, because it looks for .config/dotnet-tools.json in each directory and
+      # its parents.
+      - /docs/site/Spruit.Docs.Tests
     schedule:
       interval: weekly
     cooldown:
