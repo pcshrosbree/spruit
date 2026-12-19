@@ -6,7 +6,8 @@
 
   - Replace NNNN and every bracketed placeholder; delete this comment.
   - A new record starts as Proposed. It becomes Accepted when the maintainer agrees
-    to it; give the date and link the issue or pull request comment where they did.
+    to it: set the status and the date, and link the agreement as step 5 of
+    "How to write one" in docs/contributing/documentation.md says.
   - An accepted record is not rewritten. To change the decision, write a new record
     that supersedes this one, and set this one's status to "Superseded by NNNN".
   - State the decision plainly, in the present tense, so a reader can act on it

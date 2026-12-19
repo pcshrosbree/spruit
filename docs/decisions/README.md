@@ -3,14 +3,14 @@
 Design decisions for Spruit, one per file. [Decision 0001](0001-record-decisions.md) explains
 how decision records work. To add a record, copy [the template](0000-template.md) to a new
 file. Name it with the next free four-digit number, a hyphen and a short title. For example, if
-the last record is 0019, name the new one `0020-short-title.md`.
+the last record is 0020, name the new one `0021-short-title.md`.
 
 | No. | Decision | Status |
 | --- | --- | --- |
 | [0001](0001-record-decisions.md) | Record design decisions | Accepted |
 | [0002](0002-single-repository.md) | One repository for both implementations | Accepted |
 | [0003](0003-licensing.md) | Licensing: MIT for .NET, MIT OR Apache-2.0 for Rust | Accepted |
-| [0004](0004-conventions.md) | Coding conventions, tooling and workflow | Accepted |
+| [0004](0004-conventions.md) | Coding conventions, tooling and workflow | Superseded by 0020 |
 | [0005](0005-dotnet-sdk-and-targets.md) | .NET SDK and target frameworks | Accepted |
 | [0006](0006-rust-toolchain-and-msrv.md) | Rust toolchain and minimum supported version | Accepted |
 | [0007](0007-connector-interface-stays-internal.md) | Keep the connector interface internal until a second connector exists | Accepted |
@@ -26,3 +26,4 @@ the last record is 0019, name the new one `0020-short-title.md`.
 | [0017](0017-checkpoints-per-partition-committed-per-group.md) | Checkpoints are stored per partition and committed per group | Accepted |
 | [0018](0018-dotnet-amqp-transport-microsoft-azure-amqp.md) | .NET AMQP transport: Microsoft.Azure.Amqp behind a narrow interface; supersedes 0010 once accepted | Proposed |
 | [0019](0019-event-fidelity-across-capture-and-the-hub.md) | Event fidelity across Capture and the hub: one common view, an optional native view | Proposed |
+| [0020](0020-conventions-signing-and-one-language-changes.md) | Coding conventions, tooling and workflow, with optional signing for contributors; supersedes 0004 | Accepted |

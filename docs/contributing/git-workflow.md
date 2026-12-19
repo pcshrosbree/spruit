@@ -1,7 +1,7 @@
 # Git workflow
 
 > **TL;DR:** Branch from `main`, run `just hooks-install` once per clone, and write
-> Conventional Commits. Maintainers sign every commit; contributors should sign theirs too.
+> Conventional Commits. Maintainers sign every commit; contributors may sign theirs, but need not.
 > Open a pull request: CI must pass (the **CI result** check), a maintainer reviews, and the
 > pull request is squash-merged.
 
@@ -57,7 +57,14 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/):
 Keep each commit to one logical change. When you change `spec/` or `testdata/`, put the
 matching changes to both implementations in the same pull request; it is squash-merged, so
 `main` never holds a spec that one implementation does not follow. The one exception is the first specification, written
-before any implementation exists ([roadmap](../../ROADMAP.md), stage 2).
+before any implementation exists ([roadmap](../../ROADMAP.md), stage 2). If you change `spec/` or
+`testdata/` and work in only one language, open the pull request as a draft with your
+implementation and say so in its description. A maintainer or another contributor adds the other
+implementation to the same pull request before it leaves draft ([decision 0020](../decisions/0020-conventions-signing-and-one-language-changes.md));
+from a fork, keep GitHub's "Allow edits by maintainers" on, so that a maintainer can add it.
+Without the other language's tools, the pre-push hook fails on such a change; push with
+`--no-verify` and let CI run those checks ([Git hooks](#git-hooks)). This rule may be revised
+before stage 3 starts.
 
 ## Commit identity and signing
 
@@ -65,11 +72,11 @@ Commit under your own name and an email address that is verified on your GitHub 
 them in git as `user.name` and `user.email`. Do not override the author with `--author` or
 environment variables.
 
-**Maintainers sign every commit and every tag** with GPG. **Contributors should sign their
-commits** too, with GPG or SSH, so that GitHub marks them *Verified*. The hooks do not enforce
-signing; reviewers check the *Verified* badge.
+**Maintainers sign every commit and every tag** with GPG. **Contributors are welcome to sign
+their commits**, with GPG or SSH, so that GitHub marks them *Verified*, but need not: neither
+the hooks nor review check contributors' signatures ([decision 0020](../decisions/0020-conventions-signing-and-one-language-changes.md)).
 
-One-time set-up with a GPG key:
+If you sign, the one-time set-up with a GPG key is:
 
 ```sh
 gpg --full-generate-key                          # if you do not have a key

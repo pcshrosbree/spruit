@@ -1,6 +1,6 @@
 # 0004. Coding conventions, tooling and workflow
 
-- **Status:** Accepted
+- **Status:** Superseded by [0020](0020-conventions-signing-and-one-language-changes.md)
 - **Date:** 2026-12-16
 - **Deciders:** Peter Shrosbree
 
