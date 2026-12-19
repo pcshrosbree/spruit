@@ -3,7 +3,7 @@
 Design decisions for Spruit, one per file. [Decision 0001](0001-record-decisions.md) explains
 how decision records work. To add a record, copy [the template](0000-template.md) to a new
 file. Name it with the next free four-digit number, a hyphen and a short title. For example, if
-the last record is 0022, name the new one `0023-short-title.md`.
+the last record is 0023, name the new one `0024-short-title.md`.
 
 | No. | Decision | Status |
 | --- | --- | --- |
@@ -29,3 +29,4 @@ the last record is 0022, name the new one `0023-short-title.md`.
 | [0020](0020-conventions-signing-and-one-language-changes.md) | Coding conventions, tooling and workflow, with optional signing for contributors; supersedes 0004 | Accepted |
 | [0021](0021-third-party-code-on-the-documentation-site.md) | Third-party code on the documentation site: notices, and no elk layout chunk; corrects one sentence of 0003 | Accepted |
 | [0022](0022-brand-assets-authorship-and-use.md) | Brand assets: who made them, their licence (0003's MIT OR Apache-2.0), and using the name and logo | Accepted |
+| [0023](0023-naming-rules-for-the-public-interface.md) | Naming rules for the public interface: no brand name on a type, no bare `Stream`, no protocol word outside the connector | Accepted |

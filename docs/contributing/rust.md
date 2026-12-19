@@ -237,7 +237,7 @@ The crates forbid `unsafe` code. If the maintainers approve an `unsafe` module, 
 - **File-per-module style:** `foo.rs`, plus a `foo/` directory for its child modules; never `mod.rs`. A module with children keeps its declarations and `pub use` re-exports in `foo.rs`.
 - **One major type per file.** Tightly coupled types may share a file.
 - **Keep files under 500 lines** as a soft target; split a file approaching 1,000 lines into submodules, by cohesion.
-- **Names:** `UpperCamelCase` for types, traits and enum variants; `snake_case` for functions, variables, fields, modules and file names; `SCREAMING_SNAKE_CASE` for constants and statics. Crates are named `spruit-<area>`.
+- **Names:** `UpperCamelCase` for types, traits and enum variants; `snake_case` for functions, variables, fields, modules and file names; `SCREAMING_SNAKE_CASE` for constants and statics. Crates are named `spruit-<area>`. Public names also follow [decision 0023](../decisions/0023-naming-rules-for-the-public-interface.md): no type carries the brand name, none is named bare `Stream`, and no protocol word appears outside the Event Hubs connector.
 - **No copyright or licence header** is needed on source files; the licence files at the repository root cover them.
 
 ## Unsafe code

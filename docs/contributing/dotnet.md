@@ -147,6 +147,8 @@ Everything below except the SDK, which `global.json` pins, is set in `dotnet/Dir
 
 ### Naming
 
+Public names in C# and F# also follow [decision 0023](../decisions/0023-naming-rules-for-the-public-interface.md): no type carries the brand name, none is named bare `Stream`, and no protocol word appears outside the Event Hubs connector.
+
 | Element | Convention | Example |
 | --- | --- | --- |
 | Namespace | PascalCase, matching the folder | `Spruit.EventHubs` |
