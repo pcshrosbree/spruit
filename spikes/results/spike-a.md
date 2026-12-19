@@ -316,8 +316,12 @@ the reports give the code-level causes.
 | 113, a map application property, Python-sent | .NET, `Azure.Messaging.EventHubs` 5.12.2 | The read threw a `SerializationException`; with prefetch on, the batch around it failed too ([azure-sdk-for-net#65781](https://github.com/Azure/azure-sdk-for-net/issues/65781)) |
 
 The .NET-sent decimal, 1949, was received by both clients. What Capture stored for these
-events is in the tables above; for the decimal and map events it is reported separately
-([azure-sdk-for-net#65782](https://github.com/Azure/azure-sdk-for-net/issues/65782)).
+events is in the tables above. Capture's replacement of some application property values with
+error text was reported in the .NET SDK's tracker, which closed the report because Capture is part
+of the Event Hubs service, not the client library
+([azure-sdk-for-net#65782](https://github.com/Azure/azure-sdk-for-net/issues/65782)); the question
+is now on
+[Microsoft Q&A](https://learn.microsoft.com/en-us/answers/questions/6107958/is-event-hubs-capture-expected-to-replace-some-app).
 
 ## From enqueue to blob
 
