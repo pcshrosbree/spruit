@@ -3,7 +3,8 @@
 ## Supported versions
 
 Spruit has not made a release yet. Security fixes go to the `main` branch. Once packages are
-published, the latest minor release of each package receives security fixes.
+published, the maintainer releases each package's security fixes as new patch versions in its
+latest minor series. Older minor series are not patched.
 
 ## Reporting a vulnerability
 
