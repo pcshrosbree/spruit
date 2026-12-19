@@ -84,8 +84,8 @@ same range from Capture and from the hub gives identical events.
 
 ## Building
 
-Everyone needs git and [`just`](https://github.com/casey/just), and on Windows PowerShell 7
-(`pwsh`). Beyond that, install only the language you work on:
+Everyone needs git and [`just`](https://github.com/casey/just) 1.38.0 or later, and on
+Windows PowerShell 7 (`pwsh`) and Git for Windows. Beyond that, install only the language you work on:
 
 - **Rust:** the toolchain named in [`rust-toolchain.toml`](rust-toolchain.toml),
   [`cargo-nextest`](https://nexte.st/) and [`cargo-deny`](https://embarkstudios.github.io/cargo-deny/);

@@ -130,16 +130,24 @@ The shared files, which run both suites, are `spec/`, `testdata/`, `justfile`,
 
 1. Push your branch and open a pull request against `main`.
 2. **Title:** a complete Conventional Commits first line, such as
-   `feat(rust): decode deflate-compressed Capture blocks`. Pull requests are squash-merged, and
-   the title becomes the commit message on `main`.
+   `feat(rust): decode deflate-compressed Capture blocks`. Pull requests are squash-merged.
+   GitHub proposes the title as the first line of the commit on `main`, and the messages of the
+   pull request's commits as its body. The maintainer who merges can edit that body, for
+   example to remove the message of a commit that only fixed an earlier one.
 3. **Description:** fill in the template: what changes and why, the areas affected and how you
    tested. Link the issue, if there is one; `Fixes #123` closes it on merge.
 4. Keep a pull request to one concern. Split unrelated changes.
 5. If you change behaviour that users see, update the documentation in the same pull request.
-6. **CI must pass.** The required check is **CI result**, which summarises the other jobs.
+6. **CI must pass.** The required check is **CI result**, which summarises the jobs that gate
+   merging. Until a contributor has had a commit merged into this repository, the workflow runs
+   on a pull request from their fork wait until a maintainer approves them. The contributor need
+   do nothing, and the wait is not a failure.
 7. A maintainer reviews every pull request ([`CODEOWNERS`](../../.github/CODEOWNERS)). A
    review applies to the commit it was given on. After a new push, a maintainer reviews the
-   change again.
+   change again. That review is the project's practice, not a GitHub rule. The ruleset on
+   `main` requires a pull request for every change, the **CI result** check, and squash
+   merges, and blocks force pushes and deleting the branch. It does not require an approving
+   review.
 8. If `main` moves and your branch conflicts, rebase onto `main` or merge `main` in. Either
    is fine, because the pull request is squash-merged.
 
