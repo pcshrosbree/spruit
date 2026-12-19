@@ -25,4 +25,6 @@ extend-exclude = [
     "testdata/**/*.bin",
     "docs/brand/**/*.svg",
     "docs/brand/**/*.png",
+    # Third-party package names and licence texts, quoted exactly as published.
+    "docs/site/template/public/THIRD-PARTY-NOTICES.txt",
 ]

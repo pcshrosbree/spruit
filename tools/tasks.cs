@@ -205,8 +205,9 @@ internal static class Tasks
     //      into it names a crate in rust/crates, not the page within the crate.
     //   2. Generate the .NET API reference from dotnet/src with DocFX's metadata step, and build the
     //      site with DocFX (pinned in docs/site/dotnet-tools.json); any DocFX warning fails.
-    //   3. Remove the template's source maps, which no page loads.
-    //   4. Make the 404 page's links work at any address under the site's base, /spruit/.
+    //   3. Remove the elk layout chunk, whose licence terms the site cannot meet: decision 0021.
+    //   4. Remove the template's source maps, which no page loads.
+    //   5. Make the 404 page's links work at any address under the site's base, /spruit/.
     //
     // Run the docs tests first (just docs-test): they check the navigation, urls.txt and the links.
     // ---------------------------------------------------------------------------------------------
@@ -251,6 +252,7 @@ internal static class Tasks
             return code;
         }
 
+        RemoveElkChunk(output);
         foreach (string map in Entries(Path.Combine(output, "public")).ToList())
         {
             if (map.EndsWith(".map", StringComparison.Ordinal) && File.Exists(map))
@@ -265,6 +267,23 @@ internal static class Tasks
         }
         Console.WriteLine($"Built {output}");
         return 0;
+    }
+
+    // The template ships elkjs, the layout engine of mermaid's elk layout, as a chunk loaded only
+    // when a diagram asks for that layout. Its licence terms are ones the site cannot meet
+    // (decision 0021), so every file in public/ whose name starts with elk- is deleted: the
+    // chunk's hashed name changes with each DocFX version, and a companion file goes with it.
+    // check-site.mjs fails if one is served again. Each deleted file is named in the output.
+    private static void RemoveElkChunk(string output)
+    {
+        foreach (string path in Entries(Path.Combine(output, "public")).ToList())
+        {
+            if (Path.GetFileName(path).StartsWith("elk-", StringComparison.Ordinal) && File.Exists(path))
+            {
+                File.Delete(path);
+                Console.WriteLine($"Removed {Path.GetRelativePath(output, path)}");
+            }
+        }
     }
 
     // GitHub Pages answers every missing address under the site, such as /spruit/concepts/missing.html,

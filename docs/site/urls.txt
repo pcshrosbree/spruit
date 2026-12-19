@@ -35,6 +35,7 @@ decisions/0017-checkpoints-per-partition-committed-per-group.html
 decisions/0018-dotnet-amqp-transport-microsoft-azure-amqp.html
 decisions/0019-event-fidelity-across-capture-and-the-hub.html
 decisions/0020-conventions-signing-and-one-language-changes.html
+decisions/0021-third-party-code-on-the-documentation-site.html
 decisions/README.html
 guide/index.html
 index.html

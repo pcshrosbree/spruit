@@ -92,7 +92,7 @@
       "_appName": "Spruit",
       "_appLogoPath": "brand/logo/lockup-horizontal.svg",
       "_appFaviconPath": "brand/icon/spruit-icon-32.png",
-      "_appFooter": "Copyright © 2026 Peter Shrosbree and the Spruit contributors. <a href=\"https://github.com/pcshrosbree/spruit\">Source on GitHub</a>.",
+      "_appFooter": "Copyright © 2026 Peter Shrosbree and the Spruit contributors. <a href=\"https://github.com/pcshrosbree/spruit\">Source on GitHub</a>. <a href=\"/spruit/public/THIRD-PARTY-NOTICES.txt\">Third-party notices</a>.",
       "_enableSearch": true,
       "_gitContribute": {
         "repo": "https://github.com/pcshrosbree/spruit",

@@ -96,6 +96,9 @@ and published from `main` by the Docs workflow, [`pages.yml`](../../.github/work
   The `src` path is relative to the page: `../../brand/` is right for a page directly in
   `docs/site/src/`. Add or remove one `../` for each folder deeper or shallower. The link tests
   report a path that does not resolve.
+- **Mermaid diagrams** on the site cannot use the `elk` layout. The site does not ship elkjs, the
+  library behind it, because its licence terms are ones the site cannot meet
+  ([decision 0021](../decisions/0021-third-party-code-on-the-documentation-site.md)). The site check fails on a page that asks for it.
 
 ### Examples in C#, F# and Rust
 

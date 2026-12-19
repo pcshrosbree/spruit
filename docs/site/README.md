@@ -101,8 +101,13 @@ node docs/site/check-site.mjs docs/site/_site google-chrome
 2. **DocFX.** The metadata step generates the .NET API reference from the projects in
    `dotnet/src`, for `net10.0`, into `obj/api/dotnet/`. The build step then builds the site with
    `--warningsAsErrors`.
-3. **Clean-up.** The template's source maps, which no page loads, are removed.
-4. **404 page.** GitHub Pages answers every missing address under the site, such as
+3. **Elk layout chunk.** Every file in `public/` whose name starts with `elk-` is removed: the
+   template ships elkjs for mermaid's elk layout, and its licence terms are ones the site cannot
+   meet ([decision 0021](../decisions/0021-third-party-code-on-the-documentation-site.md)).
+   The build names each file it removes. `check-site.mjs` fails if one is served again, or if
+   a page asks for the elk layout.
+4. **Clean-up.** The template's other source maps, which no page loads, are removed.
+5. **404 page.** GitHub Pages answers every missing address under the site, such as
    `/spruit/concepts/missing.html`, with `404.html`, so that page's links must work from any
    address. The build sets the page's base URL to `/spruit/` and makes its two paths to the
    tables of contents (`docfx:navrel` and `docfx:tocrel`) absolute. If a change to the
@@ -124,6 +129,9 @@ has that region complete: its opening and closing markers, in order.
 
 - every URL in `urls.txt` is served. A DocFX page must hold one article with text and must not
   redirect; a URL under `api/rust/` must be a rustdoc page;
+- no file whose name starts with `elk-` is served anywhere on the site, and no page or site
+  script asks for mermaid's elk layout or loads an `elk-` file;
+- the third-party notices are served, and every DocFX page's footer links to them;
 - the top bar lists the five sections in the order of `toc.json`, and each link is visible;
 - the palette, the logo and the home page's nine documentation glyphs follow the reader's light
   or dark preference. IBM Plex Sans, the logo and the glyphs load;

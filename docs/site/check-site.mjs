@@ -2,7 +2,8 @@
 // in urls.txt is served, the top bar links every section, search finds a page, and the 404 page
 // loads its styles, fonts, logo and top bar at a nested missing address. It also checks that
 // the brand palette, the logo and the documentation glyphs follow the reader's light or dark
-// preference.
+// preference, that no elk layout chunk is served, and that no page asks for the elk layout or
+// loads an elk- file.
 //
 // Usage: node check-site.mjs <site dir> [chrome binary] [profile dir] [screenshot dir]
 // Exit code 0 only if every check passes. Without a chrome binary (or with an empty one), it runs
@@ -11,9 +12,9 @@
 // not be in use by any other browser or run.
 import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
-import { readFile, writeFile, mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { readFile, readdir, writeFile, mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
-import { extname, join, normalize, resolve, sep } from 'node:path';
+import { basename, extname, join, normalize, relative, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 
 const [siteArg, chromeArg, profileArg, shotDir] = process.argv.slice(2);
@@ -220,6 +221,105 @@ try {
   if (gone.length) fail(`${gone.length} of ${urls.length} URLs are not served: ${gone.join(', ')}`);
   for (const w of wrong) fail(w);
   if (!gone.length && !wrong.length) console.log(`ok   all ${urls.length} URLs in urls.txt are served`);
+
+  // The elk layout chunk, elkjs, is not shipped: its licence terms are ones the site cannot meet
+  // (decision 0021), and the site build deletes every file in public/ whose name starts with
+  // elk-. Every file under the site folder is served, so the whole folder is searched, in case a
+  // DocFX update puts the chunk somewhere else.
+  const files = async dir => (await readdir(join(root, dir), { recursive: true, withFileTypes: true }))
+    .filter(e => e.isFile()).map(e => relative(root, join(e.parentPath ?? e.path, e.name)).split(sep).join('/'));
+  const elkFiles = (await files('.')).filter(f => basename(f).startsWith('elk-'));
+  for (const f of elkFiles) fail(`an elk layout chunk is served: ${f}`);
+  if (!elkFiles.length) console.log('ok   no elk layout chunk is served');
+
+  // The footer of every DocFX page links to the third-party notices, which must be served.
+  const notices = await fetch(`${base}/public/THIRD-PARTY-NOTICES.txt`, { redirect: 'manual' });
+  if (notices.status !== 200) fail(`the third-party notices are not served (${notices.status})`);
+  else console.log('ok   the third-party notices are served');
+
+  // Nor may a page ask for the elk layout or load an elk- file. Only the HTML pages and the
+  // site's own main.js are read: a mermaid chunk in public/ holds the lazy import of the elk
+  // chunk, which runs only when a page asks for it. The browser parses each page, so entities,
+  // class lists and attributes are read as a browser reads them.
+  const sweep = body => evaluate(`(() => {
+    const d = new DOMParser().parseFromString(${JSON.stringify(body)}, 'text/html');
+    const mermaid = /^(?:lang-|language-)?mermaid$/;
+    return { docfx: !!d.querySelector('meta[name="docfx:rel"]'),
+      base: d.querySelector('base[href]')?.getAttribute('href') ?? null,
+      footer: [...d.querySelectorAll('footer a[href]')].map(a => a.getAttribute('href')),
+      diagrams: [...d.querySelectorAll('[class]')].filter(e => [...e.classList].some(c => mermaid.test(c))).map(e => e.textContent),
+      scripts: [...d.querySelectorAll('script:not([src])')].map(s => s.textContent),
+      urls: [...d.querySelectorAll('[src], [href]')].flatMap(e => [e.getAttribute('src'), e.getAttribute('href')]).filter(v => v !== null) };
+  })()`);
+  // Mermaid takes its config from a diagram's front matter, from %%{init: ...}%% directives and
+  // from the site's config (mermaid.initialize, or the mermaid options in a site script). The elk
+  // renderer can also be named by the diagram's declaration. A label, a %% comment or a front
+  // matter title that mentions elk asks for nothing; any other front matter line counts, in block
+  // or inline form (config: { layout: elk }).
+  const elkValue = /["']?\b(?:layout|defaultRenderer)\b["']?\s*:\s*["']?elk\b/i;
+  const frontAsks = front => elkValue.test(front.split('\n').filter(l => !/^\s*title\s*:/i.test(l)).join('\n'));
+  const diagramAsks = text => {
+    const lines = text.replace(/\r/g, '').split('\n');
+    let i = lines.findIndex(l => l.trim());
+    let front = '';
+    if (i >= 0 && lines[i].trim() === '---') {
+      const end = lines.findIndex((l, j) => j > i && l.trim() === '---');
+      if (end > i) { front = lines.slice(i + 1, end).join('\n'); i = end + 1; }
+    }
+    const directives = [...text.matchAll(/%%\{([\s\S]*?)\}%%/g)].map(m => m[1]);
+    const declaration = lines.slice(Math.max(i, 0)).map(l => l.trim()).find(l => l && !l.startsWith('%%')) ?? '';
+    return frontAsks(front) || directives.some(d => elkValue.test(d)) || /^flowchart-elk\b/i.test(declaration);
+  };
+  const configAsks = script => /\bmermaid\b/.test(script) && elkValue.test(script);
+  // A URL loads an elk- file when its decoded path's last part starts with elk-; a query or a
+  // fragment does not count. The whole path is decoded first, so an escaped slash cannot hide
+  // the name, and a URL too malformed to parse loads nothing.
+  const isElk = url => {
+    let path;
+    try { path = new URL(url, 'http://site/a/').pathname; } catch { return false; }
+    try { path = decodeURIComponent(path); } catch { /* keep the path as it is */ }
+    return path.replace(/\\/g, '/').split('/').pop().startsWith('elk-');
+  };
+  // An inline module's imports: static (import ... from, import '...', export ... from) and
+  // dynamic (import('...')).
+  const imports = script => [...script.matchAll(/\b(?:import|from)\s*\(?\s*(["'`])([^"'`]+)\1/g)].map(m => m[2]);
+  // Every HTML file is swept, the table-of-contents fragments included; only a DocFX page (one
+  // that carries docfx:rel) has the footer. Its link must resolve, against the page's address and
+  // any base, to the notices file under the site's base.
+  const noticesPath = `${prefix}public/THIRD-PARTY-NOTICES.txt`;
+  const linksNotices = (page, found) => {
+    const at = new URL(page, `http://site${prefix}`);
+    const from = found.base ? new URL(found.base, at) : at;
+    return (found.footer ?? []).some(h => new URL(h, from).pathname === noticesPath);
+  };
+  const pages = (await files('.')).filter(f => f.endsWith('.html')).sort();
+  const elkPages = [];
+  let docfxPages = 0;
+  for (const page of pages) {
+    const found = await sweep(await readFile(join(root, page), 'utf8')) ?? {};
+    if (found.docfx) {
+      docfxPages++;
+      if (!linksNotices(page, found)) elkPages.push(`${page} has no footer link to the third-party notices`);
+    }
+    if ((found.diagrams ?? []).some(diagramAsks) || (found.scripts ?? []).some(configAsks)) {
+      elkPages.push(`${page} asks for the elk layout`);
+    }
+    if ((found.urls ?? []).some(isElk) || (found.scripts ?? []).some(s => imports(s).some(isElk))) {
+      elkPages.push(`${page} loads an elk- file`);
+    }
+  }
+  // The site's own scripts (main.js and any other that is not one of the template's .min.js
+  // bundles) are read the same way; the template's bundles hold the lazy loader and are skipped.
+  for (const js of (await files('public')).filter(f => f.endsWith('.js') && !f.endsWith('.min.js'))) {
+    const text = await readFile(join(root, js), 'utf8');
+    if (configAsks(text)) elkPages.push(`${js} asks for the elk layout`);
+    if (imports(text).some(isElk)) elkPages.push(`${js} loads an elk- file`);
+  }
+  if (!docfxPages) elkPages.push('no page carries docfx:rel, so no footer was checked');
+  for (const e of elkPages) fail(e);
+  if (!elkPages.length) {
+    console.log(`ok   none of ${pages.length} pages asks for the elk layout or loads an elk- file; all ${docfxPages} DocFX pages link to the notices`);
+  }
 
   // The top bar, drawn from toc.json, must link to every section, in order, and each link must
   // show at this window width.
