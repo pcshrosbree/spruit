@@ -26,14 +26,16 @@ Do not report security vulnerabilities in public issues or pull requests. Follow
   makes a design decision needs a [decision record](docs/decisions/README.md).
 - **Small fixes** (typos, broken links, or a fix for an obvious bug, with a test) can go
   straight to a pull request.
+- **Looking for something to work on:** to find work that needs no Azure account, look at the
+  issues labelled [`help wanted`](https://github.com/pcshrosbree/spruit/labels/help%20wanted).
 
 ## Setting up
 
 Fork the repository and clone your fork. If you are a maintainer, you can clone the repository
 itself. Install only what the work you plan needs.
 
-- **Everyone:** git, and [`just`](https://just.systems/), which runs every build, test and
-  check. On Windows, also PowerShell 7 (`pwsh` on `PATH`) and Git for Windows.
+- **Everyone:** git, and [`just`](https://just.systems/) 1.38.0 or later, which runs the
+  builds, tests and checks. On Windows, also PowerShell 7 (`pwsh` on `PATH`) and Git for Windows.
 - **Rust:** the Rust toolchain named in [`rust-toolchain.toml`](rust-toolchain.toml), installed
   through [rustup](https://rustup.rs/), which reads that file, plus
   [`cargo-nextest`](https://nexte.st/) and [`cargo-deny`](https://embarkstudios.github.io/cargo-deny/).
@@ -110,7 +112,12 @@ documentation; it needs Node and Chrome.
 3. Commit with a [Conventional Commits](https://www.conventionalcommits.org/) message.
 4. Run `just check`, or with one language's tools `just rust-check` or `just dotnet-check`
    (CI runs the rest), then push and open a pull request. Fill in the template and link the issue, if there is one.
-5. CI must pass, and a maintainer reviews the change. Pull requests are squash-merged.
+   Until you have had a commit merged into this repository, CI on a pull request from your
+   fork waits until a maintainer approves its workflow runs. You need do nothing, and the wait
+   is not a failure.
+5. A maintainer reviews every pull request and merges the ones accepted. GitHub's ruleset on
+   `main` requires a pull request for every change, the **CI result** check, and squash merges,
+   and blocks force pushes and deleting the branch. It does not require an approving review.
 
 **Change log.** Say in your pull request whether it changes Spruit's behaviour, and whether the
 change is breaking. A change is breaking if code that built and ran against the last release now
