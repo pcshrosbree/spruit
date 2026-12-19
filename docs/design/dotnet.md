@@ -67,9 +67,11 @@
   batches and calls `OnNext` synchronously from the reader loop. The reader waits for each call
   to return, so a slow subscriber stalls the reader ([invariant 13](invariants.md)).
 - Existing F# Rx builders work unchanged once `IObservable` is exposed.
-- `Spruit.Trill` hands columnar batches directly to Trill, a stream processing engine, and
-  converts watermarks into punctuations, Trill's progress markers. The target is the Trill fork
-  at [github.com/pcshrosbree/Trill](https://github.com/pcshrosbree/Trill).
+- `Spruit.Trill` targets the Trill fork at
+  [github.com/pcshrosbree/Trill](https://github.com/pcshrosbree/Trill). Trill is a stream
+  processing engine. The planned adapter feeds it events through the fork's existing ingress,
+  and converts watermarks into punctuations, Trill's progress markers. The fork has no columnar ingress
+  today, so handing Trill columnar batches directly depends on the fork gaining one.
 - Whether the fork keeps Trill's partitioned streams with per-key low watermarks is still to be
   confirmed. If it does, Event Hubs partitions map onto those partitioned streams.
 - For Trill, an alternative to Spruit's own merge is to send each partition's events and

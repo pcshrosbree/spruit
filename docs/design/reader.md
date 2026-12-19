@@ -21,7 +21,7 @@ moves between the two is the *seam*, and at each seam the reader checks continui
    the last delivered sequence number, inclusive, and verify the overlap: the first event returned
    must be the last event already delivered ([invariant 4](invariants.md)).
 4. **Live.** Receive over AMQP.
-5. **Back to Archive.** When lag behind the hub's tail exceeds a threshold, or the hub reports
+5. **Back to Archive.** When lag behind the partition's newest event exceeds a threshold, or the hub reports
    the position is no longer retained, run the reverse seam check: find the last delivered event
    in the blobs ([invariant 5](invariants.md)). Then return to step 2.
 
@@ -96,7 +96,7 @@ little after the next blob's name were found in the earlier blob
   bounded only by the storage account's own limits. The reader can still learn the partition's
   newest sequence number from the hub's management requests, to tell a quiet partition from a
   stalled Capture; that these take no receiver slot is an assumption for the spikes to confirm.
-- Return to the archive only when lag behind the hub's newest event exceeds a few Capture
+- Return to the archive only when lag behind the partition's newest event exceeds a few Capture
   windows, when the hub no longer retains the position (see [States](#states)), or when the live
   link has stalled (next point). The lag threshold stops the reader switching back and forth
   between sources when it is only slightly behind.

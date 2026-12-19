@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>One continuous stream per Event Hubs partition, from the Capture archive to the live tail.</b></p>
+<p align="center"><b>One continuous stream per Event Hubs partition, from the Capture archive to live events.</b></p>
 
 <p align="center">
   <a href="https://github.com/pcshrosbree/spruit/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/pcshrosbree/spruit/actions/workflows/ci.yml/badge.svg?branch=main"></a>
