@@ -36,3 +36,5 @@
   href: ../../../decisions/0017-checkpoints-per-partition-committed-per-group.md
 - name: "0018. .NET AMQP transport (proposed)"
   href: ../../../decisions/0018-dotnet-amqp-transport-microsoft-azure-amqp.md
+- name: "0019. Event fidelity across Capture and the hub (proposed)"
+  href: ../../../decisions/0019-event-fidelity-across-capture-and-the-hub.md
