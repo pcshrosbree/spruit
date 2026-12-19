@@ -13,7 +13,8 @@ and SPRUIT_CLIENT (the service principal), and SPRUIT_CERT (a PEM file holding i
 private key). The principal needs only read access to the container, such as Storage Blob Data
 Reader. No account keys are used.
 
-Blob names start with the namespace name, so keep the downloaded folder private.
+Blob names start with the namespace name, so keep the downloaded folder private. OUT-PARENT must be
+outside the checkout; links are followed before the check.
 """
 
 import datetime
@@ -33,8 +34,22 @@ def iso(t):
     return t.astimezone(datetime.timezone.utc).isoformat(timespec="seconds") if t else None
 
 
+CHECKOUT = pathlib.Path(__file__).resolve().parent.parent.parent  # spikes/capture/ under the repository
+
+
+def check_output_parent(parent):
+    path = parent.resolve()
+    # samefile also catches another spelling of the checkout, as on a case-insensitive file system.
+    if path.is_relative_to(CHECKOUT) or any(p.exists() and p.samefile(CHECKOUT) for p in (path, *path.parents)):
+        raise SystemExit(
+            f"{parent} is inside the checkout: give a folder outside it, because blob names start with the "
+            "namespace name"
+        )
+
+
 def main():
     parent = pathlib.Path(sys.argv[1])
+    check_output_parent(parent)
     cred = CertificateCredential(os.environ["SPRUIT_TENANT"], os.environ["SPRUIT_CLIENT"], os.environ["SPRUIT_CERT"])
     container = ContainerClient(os.environ["SPRUIT_STORAGE"], os.environ["SPRUIT_CONTAINER"], credential=cred)
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
