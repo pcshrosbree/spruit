@@ -1,7 +1,8 @@
 # Spruit brand assets
 
 > **TL;DR:** This folder holds Spruit's logos, icons and design boards, copied byte for byte from
-> the design file's exports. Do not alter them, and import new exports with `tools/brand/import.py`.
+> the design file's exports. Changes submitted to Spruit must not alter them; import new exports
+> with `tools/brand/import.py`.
 > [Where each asset is used](#where-each-asset-is-used) gives the file for each use.
 
 These assets were designed outside this repository, in Figma. They are copied here byte for
@@ -10,8 +11,8 @@ in URLs, package manifests and Markdown links. [`tools/brand/import.py`](../../t
 does the copying. It holds the mapping from each exported name to its file name here. Run it on a new
 export folder rather than copying by hand.
 
-Do not alter, redraw or recolour an asset. If something is missing, ask the maintainers for it
-rather than making one.
+In changes submitted to Spruit, do not alter, redraw or recolour an asset. If something is missing, ask the
+maintainers for it rather than making one.
 
 ## Usage
 
@@ -28,6 +29,15 @@ From the Brand usage board ([`boards/07-brand-usage.png`](boards/07-brand-usage.
 | Colour | Use the approved light and dark pairings below. Keep the mark flat and single-colour; use Sandstone as an accent. |
 | Type and icons | Use IBM Plex Sans for headings and body, and IBM Plex Mono for code. Use the 24 px documentation icons at their native size where practical. |
 | Avoid | Don't stretch, rotate, outline or add effects to the mark. Don't place it on a busy or low-contrast background. |
+
+## Using the name and logo
+
+Peter Shrosbree made these assets. Like the rest of the project's own material outside `dotnet/`, they are
+licensed under `MIT OR Apache-2.0` ([decision 0022](../decisions/0022-brand-assets-authorship-and-use.md)); the
+full terms are in the licence you choose. The NuGet packages ship the icon under MIT. Separately from the
+licence, the project lets anyone use the name and logo to refer to Spruit, or to say that something works with
+it, as long as the use does not suggest that the project endorses another product. The guidance above shows how
+the assets are meant to look.
 
 ## Colour
 
