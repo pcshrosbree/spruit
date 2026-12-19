@@ -40,3 +40,5 @@
   href: ../../../decisions/0019-event-fidelity-across-capture-and-the-hub.md
 - name: "0020. Coding conventions, with optional signing for contributors"
   href: ../../../decisions/0020-conventions-signing-and-one-language-changes.md
+- name: "0021. Third-party code on the documentation site"
+  href: ../../../decisions/0021-third-party-code-on-the-documentation-site.md
