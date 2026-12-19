@@ -18,7 +18,7 @@ This includes the behaviour observed in production.
 | File format | Apache Avro object container files. Encoding is `Avro` or `AvroDeflate`; `AvroDeflate` is flagged for deprecation in newer API versions. | [Capture overview][capture], [Exploring captured Avro files][avro], [Resource Manager reference][arm] |
 | Parquet | Only through a separate Stream Analytics no-code job writing to Data Lake Storage Gen2. Not part of native Capture. | [Parquet capture][parquet], [Capture overview][capture] |
 | Capture window | Time 60 to 900 seconds (default 300). Size 10,485,760 to 524,288,000 bytes (default 300 MB). The window closes when it reaches the configured time or size limit. | [Capture overview][capture], [Enable Capture][enable], [Resource Manager reference][arm] |
-| Blob path | `{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}`, with the date and time fields zero-padded. The documented example has an `.avro` extension. The name format is configurable. | [Capture overview][capture], [Enable Capture][enable] |
+| Blob path | `{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}`, with the date and time fields zero-padded. The documented example has an `.avro` extension. The name format is configurable, but a custom format must contain all nine fields, in any order. | [Capture overview][capture], [Enable Capture][enable], [Resource Manager reference][arm] |
 | Blob timing | Each partition captures independently and writes one completed block blob per window. The overview says the name reflects when the window closed; on its test set-up, spike A found the name to be the window's start instead ([Observed in the spikes](#observed-in-the-spikes)), so do not rely on the documented statement. | [Capture overview][capture] |
 | Empty windows | By default an empty file is written when a window has no events. `skipEmptyArchives` turns that off. | [Capture overview][capture], [Enable Capture][enable], [Resource Manager reference][arm] |
 | History start | Capture only holds events that arrived after it was enabled. | [Capture overview][capture] |
@@ -157,6 +157,7 @@ listings on 16 December 2026. Check each against its page before relying on it:
   [azeventhubs](https://docs.rs/crate/azeventhubs/latest): see [Rust](rust.md).
 - [KIP-405: Kafka Tiered Storage](https://cwiki.apache.org/confluence/display/KAFKA/KIP-405%3A+Kafka+Tiered+Storage),
   [KIP-1248: broker support for remote tiered storage fetch from consumer](https://cwiki.apache.org/confluence/spaces/KAFKA/pages/399279145/KIP-1248+Broker+support+for+remote+tiered+storage+fetch+from+consumer),
+  [KIP-1254: Kafka consumer support for remote tiered storage fetch](https://cwiki.apache.org/confluence/spaces/KAFKA/pages/399279678/KIP-1254+Kafka+Consumer+Support+for+Remote+Tiered+Storage+Fetch),
   [Kinesis data retention period](https://docs.aws.amazon.com/streams/latest/dev/kinesis-extended-retention),
   [Pub/Sub subscription message retention](https://docs.cloud.google.com/pubsub/docs/subscription-message-retention),
   [Pulsar tiered storage](https://pulsar.apache.org/docs/concepts-tiered-storage/) and
