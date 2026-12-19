@@ -11,6 +11,7 @@
 - [ ] `spec/` or `testdata/`
 - [ ] `rust/`
 - [ ] `dotnet/`
+- [ ] `spikes/`
 - [ ] `tools/`
 - [ ] Documentation or decision records
 - [ ] CI, hooks or repository configuration
@@ -30,6 +31,7 @@
 - [ ] `just check` (`repo-check`, `rust-check` and `dotnet-check`)
 - [ ] `just rust-check`
 - [ ] `just dotnet-check`
+- [ ] `just spikes-check`
 - [ ] `just repo-check`
 - [ ] `just links`
 - [ ] `just docs-check` (documentation changes)

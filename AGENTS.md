@@ -6,8 +6,9 @@
 > issues only when the person you are working for asks you to.
 
 This file is for AI coding agents working in this repository. `CLAUDE.md` imports it, so
-Claude Code and other agents read the same text. The rules here are the same rules that
-[CONTRIBUTING.md](CONTRIBUTING.md) sets for human contributors, condensed.
+Claude Code and other agents read the same text. The rules here are the rules that
+[CONTRIBUTING.md](CONTRIBUTING.md) sets for every contributor, condensed, plus a few for agents
+alone, such as pushing, opening pull requests or creating issues only when asked.
 
 ## Project overview
 

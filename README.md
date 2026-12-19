@@ -107,7 +107,10 @@ lists the rest.
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). By contributing you agree that your contributions are
-licensed as described below.
+licensed as described below. Report security vulnerabilities privately, as
+[SECURITY.md](SECURITY.md) describes, and follow the [code of conduct](CODE_OF_CONDUCT.md). To
+ask a question, search the existing issues first; if none covers it, open one with the
+[Question template](https://github.com/pcshrosbree/spruit/issues/new?template=question.md).
 
 ## Licence
 
