@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Spruit spike phase 1: the slow producer (v2).
 
-Sends a steady, varied stream to the three phase-1 event hubs, as the service principal
-(certificate credential; no keys exist). It runs until stopped: `docker stop` on its container,
+Sends a steady, varied stream to the three phase-1 event hubs. It signs in as the service principal
+(certificate credential) when SPRUIT_TENANT, SPRUIT_CLIENT and SPRUIT_CERT are all set, as in its
+container, or as the Azure CLI's active account when none is; no keys exist. It runs until
+stopped: `docker stop` on its container,
 or Ctrl-C when run directly. The spike planned a 7-day run; nothing in the program ends it.
 What it varies is what spike A must learn
 from real Capture files and spike C from the short-retention hub:
@@ -44,7 +46,7 @@ import uuid
 from azure.eventhub import EventData, EventHubProducerClient
 from azure.eventhub.amqp import AmqpAnnotatedMessage
 from azure.eventhub._pyamqp.types import TYPE, VALUE, AMQPTypes
-from azure.identity import CertificateCredential
+from azure.identity import AzureCliCredential, CertificateCredential
 
 RUN = datetime.datetime.now(datetime.timezone.utc).isoformat()
 KEYS = [f"key-{i}" for i in range(5)]
@@ -119,8 +121,25 @@ def now():
     return datetime.datetime.now(datetime.timezone.utc).isoformat()
 
 
+CERT_VARIABLES = ("SPRUIT_TENANT", "SPRUIT_CLIENT", "SPRUIT_CERT")
+
+
+def credential():
+    # The same rule as live/spike_env.py, copied because the image holds only this file.
+    present = [name for name in CERT_VARIABLES if os.environ.get(name)]
+    if len(present) == len(CERT_VARIABLES):
+        return CertificateCredential(
+            os.environ["SPRUIT_TENANT"], os.environ["SPRUIT_CLIENT"], os.environ["SPRUIT_CERT"]
+        )
+    if present:
+        raise SystemExit(
+            "set all of SPRUIT_TENANT, SPRUIT_CLIENT and SPRUIT_CERT, or none to sign in with the Azure CLI"
+        )
+    return AzureCliCredential()
+
+
 def main():
-    cred = CertificateCredential(os.environ["SPRUIT_TENANT"], os.environ["SPRUIT_CLIENT"], "/in/sp-cert.pem")
+    cred = credential()
     clients = {h: EventHubProducerClient(os.environ["SPRUIT_FQNS"], h, cred) for h in HUBS}
     seq = dict.fromkeys(HUBS, 0)
     sent = dict.fromkeys(HUBS, 0)

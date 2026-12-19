@@ -8,21 +8,25 @@
 #:property IsPackable=false
 #:property IsPublishable=false
 
-// Spike probe in .NET, as the service principal (certificate credential; no keys).
+// Spike probe in .NET, as the service principal (certificate credential) or as the Azure CLI's
+// active account; no keys.
 //   dotnet run --file spikes/dotnet-probe/probe.cs -- send HUB PARTITION RUN
 //       send the probe matrix with exact AMQP types and every section (SENDS events)
 //   dotnet run --file spikes/dotnet-probe/probe.cs -- receive HUB PARTITION FROM TO
 //       print every event FROM..TO (sequence numbers, inclusive); read-only. The last line is a
 //       summary; the exit code is 1 if the read failed or no event numbered TO or later arrived.
 //       Exit 0 does not prove the range was read: check firstPrinted against FROM and the count
-// Settings come from the environment: SPRUIT_FQNS, SPRUIT_TENANT, SPRUIT_CLIENT, SPRUIT_CERT (PEM
-// holding the certificate and its private key). Output goes to stdout as one JSON object per line.
+// Settings come from the environment: SPRUIT_FQNS, and either all of SPRUIT_TENANT, SPRUIT_CLIENT and
+// SPRUIT_CERT (PEM holding the certificate and its private key) or none of them (the Azure CLI's
+// sign-in); some but not all of the three exits with code 2. Output goes to stdout as one JSON
+// object per line.
 
 // A console program has no SynchronizationContext, so ConfigureAwait(false) changes nothing here.
 #pragma warning disable CA2007
 
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
+using Azure.Core;
 using Azure.Core.Amqp;
 using Azure.Identity;
 using Azure.Messaging.EventHubs;
@@ -30,13 +34,26 @@ using Azure.Messaging.EventHubs.Consumer;
 using Azure.Messaging.EventHubs.Producer;
 
 var fq = Environment.GetEnvironmentVariable("SPRUIT_FQNS")!;
-var pem = Environment.GetEnvironmentVariable("SPRUIT_CERT")!;
-var cert = X509Certificate2.CreateFromPemFile(pem, pem);
-var cred = new ClientCertificateCredential(
-    Environment.GetEnvironmentVariable("SPRUIT_TENANT"),
-    Environment.GetEnvironmentVariable("SPRUIT_CLIENT"),
-    cert
-);
+var tenant = Environment.GetEnvironmentVariable("SPRUIT_TENANT");
+var client = Environment.GetEnvironmentVariable("SPRUIT_CLIENT");
+var pem = Environment.GetEnvironmentVariable("SPRUIT_CERT");
+TokenCredential cred;
+if (!string.IsNullOrEmpty(tenant) && !string.IsNullOrEmpty(client) && !string.IsNullOrEmpty(pem))
+{
+    cred = new ClientCertificateCredential(tenant, client, X509Certificate2.CreateFromPemFile(pem, pem));
+}
+else if (string.IsNullOrEmpty(tenant) && string.IsNullOrEmpty(client) && string.IsNullOrEmpty(pem))
+{
+    cred = new AzureCliCredential();
+}
+else
+{
+    Console.Error.WriteLine(
+        "set all of SPRUIT_TENANT, SPRUIT_CLIENT and SPRUIT_CERT, or none to sign in with the Azure CLI"
+    );
+    Environment.ExitCode = 2;
+    return;
+}
 var mode = args[0];
 var hub = args[1];
 var partition = args[2];
