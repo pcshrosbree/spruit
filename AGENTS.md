@@ -108,3 +108,9 @@ just --list         # every recipe
   adding it. Spruit's own licence is MIT for `dotnet/` and MIT OR Apache-2.0 for everything
   else, except third-party material that keeps its own licence (the IBM Plex fonts and the code
   of conduct; see the README).
+- Contributions to `dotnet/` are MIT only. Do not copy code from `dotnet/` into `rust/` or another
+  area licensed under MIT OR Apache-2.0 unless every part of it, later changes included, is also
+  licensed under Apache-2.0 by whoever holds its rights.
+- Before adapting code from another project, check that its licence allows it in the area it goes
+  into. Keep every notice its licence requires you to keep (copyright, patent, trademark and
+  attribution notices) and a copy of its licence, and mark what you changed.

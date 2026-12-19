@@ -4,7 +4,8 @@
 > under [Setting up](#setting-up), run `just hooks-install`, and run the checks for what you changed before you push:
 > `just check`, or `just rust-check` or `just dotnet-check` with one language's tools.
 > Commits follow Conventional Commits. Unless you state otherwise, contributions to `dotnet/`
-> are licensed under MIT, and contributions anywhere else under MIT OR Apache-2.0.
+> are licensed under MIT, and contributions anywhere else under MIT OR Apache-2.0; a change to
+> third-party material keeps that material's licence.
 
 Thank you for your interest in Spruit. This page covers what you need to get started; the
 guides in [`docs/contributing/`](docs/contributing/) hold the detail.
@@ -151,10 +152,13 @@ Spruit's licence depends on the area of the repository, as set out in
 [decision 0003](docs/decisions/0003-licensing.md):
 
 - **`dotnet/`** is licensed under the [MIT licence](dotnet/LICENSE). Unless you explicitly state
-  otherwise, any contribution intentionally submitted for inclusion in `dotnet/` by you shall
-  be licensed under the MIT licence, without any additional terms or conditions.
-- **Everything else** (`rust/`, `spec/`, `testdata/`, `tools/`, `docs/`, CI and scripts) is
-  licensed under either the [Apache License, Version 2.0](LICENSE-APACHE) or the
+  otherwise, any contribution intentionally submitted for inclusion in `dotnet/` by you shall be
+  licensed under the MIT licence, without any additional terms or conditions. A contribution
+  here is any work of authorship, including changes and additions to existing work, that its
+  copyright owner, or someone authorised to submit it on the owner's behalf, intentionally
+  submits for inclusion in `dotnet/`.
+- **Everything else** (`rust/`, `spec/`, `testdata/`, `spikes/`, `tools/`, `docs/`, CI and
+  scripts) is licensed under either the [Apache License, Version 2.0](LICENSE-APACHE) or the
   [MIT licence](LICENSE-MIT), at your option. Unless you explicitly state otherwise, any
   contribution intentionally submitted for inclusion in the work by you, as defined in the
   Apache-2.0 license, shall be dual licensed as above, without any additional terms or
@@ -162,4 +166,13 @@ Spruit's licence depends on the area of the repository, as set out in
 - **Third-party material** keeps its own licence: the IBM Plex fonts in
   [`docs/site/template/public/fonts/`](docs/site/template/public/fonts/) are under the SIL Open
   Font License 1.1, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), adapted from the Contributor
-  Covenant 2.1, is under CC BY 4.0.
+  Covenant 2.1, is under CC BY 4.0. A change to third-party material keeps that material's
+  licence and is not covered by the grants above.
+- **Code adapted from elsewhere.** Before you bring in code from another project, check that its
+  licence allows it in the area it goes into ([decision 0003](docs/decisions/0003-licensing.md)).
+  Keep every notice its licence requires you to keep (copyright, patent, trademark and
+  attribution notices) and a copy of its licence, and mark what you changed.
+- **Code moving out of `dotnet/`.** Contributions to `dotnet/` are licensed under MIT only.
+  Before code from `dotnet/` moves into `rust/` or another area licensed under MIT OR Apache-2.0,
+  every part of it that is not already licensed under Apache-2.0, later changes included, must
+  be licensed under Apache-2.0 as well by whoever holds its rights (usually its authors).

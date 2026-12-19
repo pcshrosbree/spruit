@@ -8,4 +8,4 @@ continuity; if it cannot prove continuity there, it reports a gap.
 
 **Status: early development.** The package has no public API yet.
 
-Spruit's .NET packages are licensed under the MIT licence.
+Spruit's .NET packages are licensed under the [MIT licence](https://github.com/pcshrosbree/spruit/blob/main/dotnet/LICENSE).
