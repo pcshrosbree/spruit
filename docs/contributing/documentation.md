@@ -198,10 +198,13 @@ Implementation details that change no behaviour or interface do not need one.
    `toc.yml` entry and `urls.txt` line described under
    [The documentation site](#the-documentation-site).
 4. Link the record from the issue that prompted it, and the issue from the record.
-5. Open a pull request. The record becomes **Accepted** when the maintainer agrees. Its status
-   line then names the date and links the comment where the maintainer agreed. The founding
-   records, 0001 to 0017, and the proposal 0018 predate the issue tracker, so they have no
-   such link; 0018 gets one when its issue exists.
+5. Open a pull request. The record becomes **Accepted** when the maintainer agrees: set its
+   **Status** to Accepted and its **Date** to the day of the agreement. A record accepted in the
+   pull request that adds it needs no link to the agreement, because that pull request is its
+   record. Otherwise the status line links the comment or approving review, on the issue or on a
+   pull request, where the maintainer agreed; if there is none, the maintainer first adds a
+   comment that records the agreement. The founding records, 0001 to 0017, and the proposal 0018
+   predate the issue tracker, so they have no such link; 0018 gets one when its issue exists.
 
 ### Style
 

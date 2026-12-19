@@ -6,7 +6,7 @@
   href: ../../../decisions/0002-single-repository.md
 - name: "0003. Licensing"
   href: ../../../decisions/0003-licensing.md
-- name: "0004. Coding conventions, tooling and workflow"
+- name: "0004. Coding conventions, tooling and workflow (superseded)"
   href: ../../../decisions/0004-conventions.md
 - name: "0005. .NET SDK and target frameworks"
   href: ../../../decisions/0005-dotnet-sdk-and-targets.md
@@ -38,3 +38,5 @@
   href: ../../../decisions/0018-dotnet-amqp-transport-microsoft-azure-amqp.md
 - name: "0019. Event fidelity across Capture and the hub (proposed)"
   href: ../../../decisions/0019-event-fidelity-across-capture-and-the-hub.md
+- name: "0020. Coding conventions, with optional signing for contributors"
+  href: ../../../decisions/0020-conventions-signing-and-one-language-changes.md
