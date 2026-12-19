@@ -8,10 +8,11 @@ last-modified times) and blobs/ (every blob under its own name), and prints the 
 tools in this folder read such a folder.
 
 Settings come from the environment: SPRUIT_STORAGE (the storage account's blob endpoint, such as
-https://ACCOUNT.blob.core.windows.net), SPRUIT_CONTAINER (the Capture container), SPRUIT_TENANT
-and SPRUIT_CLIENT (the service principal), and SPRUIT_CERT (a PEM file holding its certificate and
-private key). The principal needs only read access to the container, such as Storage Blob Data
-Reader. No account keys are used.
+https://ACCOUNT.blob.core.windows.net), SPRUIT_CONTAINER (the Capture container), and either all of
+SPRUIT_TENANT, SPRUIT_CLIENT and SPRUIT_CERT (a service principal and a PEM file holding its
+certificate and private key) or none of them (the Azure CLI's sign-in), as the live probes take
+them. The identity needs only read access to the container, such as Storage Blob Data Reader. No
+account keys are used.
 
 Blob names start with the namespace name, so keep the downloaded folder private. OUT-PARENT must be
 outside the checkout; links are followed before the check.
@@ -23,11 +24,12 @@ import os
 import pathlib
 import sys
 
-from azure.identity import CertificateCredential
 from azure.storage.blob import ContainerClient
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
+sys.path.insert(1, str(pathlib.Path(__file__).parent.parent / "live"))
 from avro_dump import blob_path  # noqa: E402
+from spike_env import credential  # noqa: E402
 
 
 def iso(t):
@@ -50,7 +52,7 @@ def check_output_parent(parent):
 def main():
     parent = pathlib.Path(sys.argv[1])
     check_output_parent(parent)
-    cred = CertificateCredential(os.environ["SPRUIT_TENANT"], os.environ["SPRUIT_CLIENT"], os.environ["SPRUIT_CERT"])
+    cred = credential()
     container = ContainerClient(os.environ["SPRUIT_STORAGE"], os.environ["SPRUIT_CONTAINER"], credential=cred)
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     out = parent / stamp

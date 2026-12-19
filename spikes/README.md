@@ -47,39 +47,63 @@ Event Hubs SDK's private `_pyamqp` module to send typed values, and any release 
 [`setup/phase1.json`](setup/phase1.json) records the set-up the spikes ran on: a Standard
 namespace with one throughput unit and local (SAS) authentication off, three hubs with Capture
 to a storage account with shared-key access off, through a user-assigned managed identity. It
-has not yet been deployed into an empty resource group, so it is a record of the live set-up,
-not yet a tested recipe. It creates the storage account, its container, the namespace and the
-hubs. The managed identity, its role on the storage account and the service principal's roles
-were created before it, by a set-up script that comes with the contributor page for setting up
-Azure, [#14](https://github.com/pcshrosbree/spruit/issues/14).
+creates the storage account, its container, the namespace and the hubs. The managed identity,
+its role and the service principal's roles come first, from a set-up script that comes with the
+contributor page for setting up Azure, [#14](https://github.com/pcshrosbree/spruit/issues/14).
+The template has been tried once from scratch, on Linux: an owner ran that script in Docker,
+signing in through the browser, to make a fresh resource group with the identities and roles;
+the service principal then deployed the template into it; and Capture wrote the test events to
+blobs. It is still a record of the live set-up, not yet a contributor's recipe.
 
 The tools that contact Azure are the producer, `capture/fetch_capture.py`, the probes in
 `live/` (apart from `compare_live.py` and `seam_positions.py`) and the .NET probe; the others
 read local files. Those
-that contact Azure sign in with Microsoft Entra ID, as a service principal with a certificate.
-Apart from the producer (below), each takes its settings from the environment:
+that contact Azure sign in with Microsoft Entra ID, either as the Azure CLI's active account
+(`az login`) or as a service principal with a certificate. Each takes its settings from the
+environment:
 
 | Variable | Meaning |
 | --- | --- |
-| `SPRUIT_FQNS` | The namespace's host name, `NAME.servicebus.windows.net` |
-| `SPRUIT_TENANT` | The Entra ID tenant |
-| `SPRUIT_CLIENT` | The service principal's application (client) id |
-| `SPRUIT_CERT` | Path to a PEM file holding the certificate and its private key |
-| `SPRUIT_STORAGE` | The storage account's blob endpoint, `https://NAME.blob.core.windows.net` |
-| `SPRUIT_CONTAINER` | The Capture container |
+| `SPRUIT_FQNS` | For the tools that use Event Hubs: the namespace's host name, `NAME.servicebus.windows.net` |
+| `SPRUIT_STORAGE` | For `capture/fetch_capture.py`: the storage account's blob endpoint, `https://NAME.blob.core.windows.net` |
+| `SPRUIT_CONTAINER` | For `capture/fetch_capture.py`: the Capture container |
+| `SPRUIT_TENANT` | For a service principal only: the Entra ID tenant |
+| `SPRUIT_CLIENT` | For a service principal only: its application (client) id |
+| `SPRUIT_CERT` | For a service principal only: path to a PEM file holding the certificate and its private key |
 
-The service principal needs Azure Event Hubs Data Owner on the namespace (the producer sends
-and the probes read), and Storage Blob Data Reader on the container for the Capture tools.
+Set all three service-principal variables, or none; an empty value counts as unset. With none
+set, the tools use the Azure CLI's active account, so the CLI must be installed where they run;
+`az account show` tells you which account and tenant that is. With all three set, they sign in
+as the service principal. A tool given only some of them refuses to start, so that a mistyped
+name does not switch identity. The tools that send events (the producer, `live/probe_once.py`,
+`live/probe_header.py` and the .NET probe's `send`) need Azure Event Hubs Data Sender on the
+namespace; the ones that read events or partition properties need Data Receiver; Data Owner
+covers both. `capture/fetch_capture.py` needs Storage Blob Data Reader on the container.
 
 ```sh
 python3 -m pip install -r spikes/requirements.txt
 ```
 
-The producer is the exception: it runs in its container
-([`producer/Dockerfile`](producer/Dockerfile)), takes `SPRUIT_FQNS`, `SPRUIT_TENANT` and
-`SPRUIT_CLIENT` from the environment, and reads the certificate from `/in/sp-cert.pem`. Mount
-the folder that holds it read-only at `/in`, and run as your own user so that the container can
-read the certificate. It runs until the container is stopped (`docker stop spruit-producer`):
+The producer runs until it is stopped. On the host it follows the same rule as the other tools:
+with the three service-principal variables unset it sends as the Azure CLI's active account, and
+with all three set, as the service principal. The Azure CLI's account is read again whenever a
+token is renewed, so keep the same account active while it runs. Stop it with Ctrl-C:
+
+```sh
+az login
+az account show
+export SPRUIT_FQNS=NAME.servicebus.windows.net
+unset SPRUIT_TENANT SPRUIT_CLIENT SPRUIT_CERT
+python3 spikes/producer/producer.py
+```
+
+It can also run in its container ([`producer/Dockerfile`](producer/Dockerfile)), as the service
+principal only: the image has no Azure CLI, and a container cannot see a sign-in made on the
+host. The container takes `SPRUIT_FQNS`, `SPRUIT_TENANT` and `SPRUIT_CLIENT` from the
+environment, so export both ids again if you unset them for the host run; the image sets
+`SPRUIT_CERT` to `/in/sp-cert.pem`, where the certificate is mounted. Mount the
+folder that holds it read-only at `/in`, and run as your own user so that the container can read
+the certificate. It runs until the container is stopped (`docker stop spruit-producer`):
 
 ```sh
 docker build -t spruit-producer spikes/producer
