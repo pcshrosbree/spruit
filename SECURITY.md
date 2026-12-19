@@ -14,7 +14,7 @@ Report them privately through GitHub:
 (the repository's *Security* tab, then *Report a vulnerability*).
 
 If private reporting is not available, email the maintainer at
-[peter.shrosbree@gmail.com](mailto:peter.shrosbree@gmail.com) instead.
+[spruit@rydra.dev](mailto:spruit@rydra.dev) instead.
 
 Please include:
 
@@ -25,11 +25,11 @@ Please include:
 
 ## What to expect
 
-1. The maintainers acknowledge the report within 3 business days.
-2. They assess its severity and keep you informed of progress.
-3. They agree the disclosure date with you. Once the vulnerability is fixed, they publish
-   patched packages and a security advisory. The advisory credits you unless you prefer to stay
-   anonymous.
+1. The maintainer acknowledges the report within 7 days.
+2. The maintainer assesses its severity and keeps you informed of progress.
+3. The maintainer agrees the disclosure date with you. Once the vulnerability is fixed, the
+   maintainer publishes patched packages and a security advisory. The advisory credits you unless
+   you prefer to stay anonymous.
 
 ## Using Spruit safely
 
