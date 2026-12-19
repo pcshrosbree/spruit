@@ -36,7 +36,7 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the project maintainer, [@pcshrosbree](https://github.com/pcshrosbree), at **<peter.shrosbree@gmail.com>**. All complaints will be reviewed and investigated promptly and fairly.
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the project maintainer, [@pcshrosbree](https://github.com/pcshrosbree), at **<spruit@rydra.dev>**. All complaints will be reviewed and investigated promptly and fairly. A complaint about the maintainer may be sent to GitHub instead, through *Report repository* on the repository's page.
 
 All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 
@@ -78,7 +78,7 @@ For answers to common questions about this code of conduct, see the FAQ at [http
 
 ## Licence
 
-The Contributor Covenant is licensed under the [Creative Commons Attribution 4.0 International licence][cc-by] (CC BY 4.0). This adaptation adds Spruit's enforcement contact and is licensed under CC BY 4.0 as well. Spruit's MIT and Apache-2.0 licences do not apply to this file.
+The Contributor Covenant is licensed under the [Creative Commons Attribution 4.0 International licence][cc-by] (CC BY 4.0). This adaptation names the project maintainer as the person reports go to, adds a contact address and a route for complaints about the maintainer, and adds this licence section. It is licensed under CC BY 4.0 as well. Spruit's MIT and Apache-2.0 licences do not apply to this file.
 
 [homepage]: https://www.contributor-covenant.org
 [cc-by]: https://creativecommons.org/licenses/by/4.0/
