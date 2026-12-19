@@ -200,7 +200,7 @@ through its own actions.
   (the repository's and DocFX's) and the .NET SDK in `global.json` current. The Rust toolchain in
   `rust-toolchain.toml`, the spike probe's packages and the tool versions written into the
   workflows (such as `just`, `cargo-nextest`, `lychee`, `actionlint` and `ruff`) are updated by
-  hand.
+  hand. The maintainer owns those versions.
 
 ## Scripts and tools
 
