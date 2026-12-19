@@ -37,8 +37,8 @@ The ones most easily broken by accident:
 - Sequence numbers increase but have holes. Never check continuity with `last + 1`.
 - Gaps are never silent. If the reader cannot rule out a break in continuity, it delivers a
   gap item.
-- Every buffer is bounded. A slow consumer stalls the reader; the reader never grows memory or
-  drops events.
+- Every buffer is bounded. A slow consumer stalls the reader; the reader never grows memory without
+  bound or drops events.
 - The merge order is enqueued time, then source id, then sequence number. Watermarks decide
   when an event is released, never the order.
 - Do not design or publish the connector interface until a second connector exists.

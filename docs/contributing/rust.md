@@ -33,7 +33,7 @@ Data structure and ownership design is decided by the maintainers. Stop and repo
 
 - changes the ownership shape of a type (adds `Arc`, `Rc`, `RefCell`, `Mutex`, `Box` or a lifetime parameter to a struct);
 - changes a public signature;
-- adds an allocation, lock or clone to a hot path; or
+- adds to a hot path an allocation, a clone, or a lock that the design does not [specify](#hot-paths); or
 - needs `unsafe`.
 
 Report the conflict, the fixes you tried, and the options with their costs, in the issue or pull request. Do not build the disputed shape first.
@@ -52,6 +52,8 @@ Code that compiles is not evidence that its ownership is right. Fixing a borrow 
 Hot means code that runs per event, per Avro record or block, per AMQP message, or per step of the merge. Anything marked `// HOT` is hot too.
 
 On a hot path: no heap allocation, no lock unless the design specifies one, no `clone()` of anything that owns heap memory, and no `dyn` dispatch unless the design specifies it.
+
+The design *specifies* a lock or a `dyn` call when a design document under `docs/design/` or an accepted decision record names that lock or that call at that place. A general permission, an example or silence is not enough. When you add one the design specifies, cite the document and section in the pull request and in your summary; if you cannot cite one, stop and report.
 
 Not hot: configuration, attaching to a hub, listing blobs and building the blob index, coordination and checkpoint writes, tests, benchmarks, build scripts and tools. Off hot paths clarity wins, and a justified clone is fine.
 
@@ -102,7 +104,7 @@ Scan the diff for added `clone`, `to_owned`, `to_string`, `to_vec`, `collect`, `
 
 Do not flag clones of `Copy` types, `Arc::clone`, or clones in tests, benchmarks, examples, build scripts and one-time configuration code, unless they are egregious.
 
-For each finding, give the location and whether it is on a hot path, and give the ownership-correct alternative as concrete code unless it needs a design decision (see the end of this section). Give its cost labelled **estimated** or **measured**; never present an estimate as a measurement. Give a severity: **blocker** (hot-path allocation, lock or clone; unjustified `unsafe`; a silent ownership-shape change), **should fix** (wasteful but cold; an unjustified wrapper) or **nit**. If the right fix changes an ownership shape or a public signature, mark it **design decision needed** and do not prescribe it.
+For each finding, give the location and whether it is on a hot path, and give the ownership-correct alternative as concrete code unless it needs a design decision (see the end of this section). Give its cost labelled **estimated** or **measured**; never present an estimate as a measurement. Give a severity: **blocker** (hot-path allocation or clone, or a hot-path lock or `dyn` call without the design specification and citation that [Hot paths](#hot-paths) requires; unjustified `unsafe`; a silent ownership-shape change), **should fix** (wasteful but cold; an unjustified wrapper) or **nit**. If the right fix changes an ownership shape or a public signature, mark it **design decision needed** and do not prescribe it.
 
 ## Function length
 
@@ -160,7 +162,7 @@ The procedure:
 
 1. **Name the need.** If you cannot, add no seam.
 2. **Try no seam.** Test pure logic with values. Where an effect (I/O, clock, environment) is buried in logic, extract the logic into a function that takes the fetched value, and leave the effect in a thin wrapper.
-3. **Classify the path.** On a hot path a seam adds no allocation, lock or heap-owning clone, and no `dyn` unless the design names the call.
+3. **Classify the path.** On a hot path a seam adds no allocation or heap-owning clone, and no lock or `dyn` call unless the design [specifies](#hot-paths) it.
 4. **Choose the lowest-numbered form** in the table below that serves.
 5. **Keep it narrow:** private or `pub(crate)`; `FnOnce` or `FnMut` before `Fn`; only the methods the far side uses.
 6. **Write the reason in the seam's doc comment:** what varies, which need, what substitutes it, which test uses it.
@@ -180,7 +182,7 @@ The procedure:
 
 **You may add a seam on your own** when all of these hold:
 
-- its form is 0 to 3 or 5, or 4 with a `pub(crate)` trait whose generic parameter sits on a function, off the hot path;
+- its form is 0 to 3 or 5, or 4 with a `pub(crate)` trait whose generic parameter sits on a function, off the [hot path](#hot-paths);
 - no `pub` signature changes;
 - no `unsafe` is added;
 - its test is in the same change.
@@ -220,6 +222,10 @@ A function that decodes untrusted bytes gets a [cargo-fuzz](https://rust-fuzz.gi
 ### Miri and Loom
 
 The crates forbid `unsafe` code. If the maintainers approve an `unsafe` module, its tests also run under Miri. A synchronisation protocol built on atomics is modelled with [Loom](https://docs.rs/loom), through a `crate::sync` alias swapped under `cfg(loom)`; register `loom` beside `docsrs` in the workspace's `unexpected_cfgs` check-cfg list in `rust/Cargo.toml`, or Clippy fails on the unknown `cfg`. Each tool checks only the paths it executes; say what it covered.
+
+### Kani
+
+The decoder's integer and bounds arithmetic on untrusted bytes (variable-length integers, block lengths, index bounds) may be proved with [Kani](https://model-checking.github.io/kani/), a model checker. It is optional and run by hand, not in CI, and no proof exists yet. A proof shows its property only within its bounds and only for the inputs its harness allows; report both. Proofs can use a great deal of memory, so bound every one (an unwind bound on each loop), set the number of parallel jobs explicitly, and run it under a memory limit. Harnesses go under `#[cfg(kani)]`; when you add the first one, register `kani` beside `docsrs` in the same check-cfg list, as for `loom`. Kani's [installation guide](https://model-checking.github.io/kani/install-guide.html) lists the systems it runs on.
 
 ## Readability
 
