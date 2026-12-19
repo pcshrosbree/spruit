@@ -15,11 +15,11 @@ The full rules are in `docs/contributing/rust.md`. This skill lists the ones mos
 2. **Stop and report, do not fix,** when the only fix does one of these:
    - changes a type's ownership shape (adds `Arc`, `Rc`, `RefCell`, `Mutex`, `Box` or a lifetime to a struct);
    - changes a public signature;
-   - adds an allocation, lock or clone to a hot path;
+   - adds to a hot path an allocation, a clone, or a lock the design does not specify (rule 3);
    - needs `unsafe`.
 
    Report the conflict, what you tried, and the options with their costs. One kind of public-signature change is allowed with a one-line note instead: widening a closure bound (`Fn` to `FnMut`, or `FnMut` to `FnOnce` where the closure is called once).
-3. **Hot paths: no heap allocation, no lock, no clone of anything owning heap memory, no `dyn`,** unless the design says so. Hot means per event, per Avro record or block, per AMQP message, or per merge step, plus anything marked `// HOT`. When in doubt, treat it as hot and ask.
+3. **Hot paths: no heap allocation, no clone of anything owning heap memory, and no lock or `dyn` call unless the design specifies it:** a document under `docs/design/` or an accepted decision record names that lock or call at that place. Cite it in the pull request and your summary; if you cannot, stop and report. Hot means per event, per Avro record or block, per AMQP message, or per merge step, plus anything marked `// HOT`. When in doubt, treat it as hot and ask.
 4. **Every `clone()`, `to_owned()`, `to_string()`, `to_vec()`, `collect()` and `into_owned()` has a reason;** on a hot path, put the reason in a `// clone: <why>` comment. Write `Arc::clone(&x)`, never `x.clone()` on an `Arc`.
 5. **Never fix a borrow error with a wrapper or a clone first.** Walk the ladder: reorder or shrink scopes, borrow, split borrows, `mem::take`, transfer ownership, `Cow` or indices, then shared ownership, interior mutability, and clone last.
 6. **No new `unwrap` in product code.** Refactor the panic away or write `.expect("<the invariant>")`. Never panic on external input; return an error. `let _ =` on a `Result` needs a comment.

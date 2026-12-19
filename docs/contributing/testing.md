@@ -46,7 +46,10 @@ hold each language's details.
 - New and changed behaviour comes with tests in the same pull request. A bug fix comes with a
   test that failed before the fix.
 - **A test must be able to fail.** Before you rely on a new test, break the code it guards
-  (delete the check, invert the condition) and watch the test fail. A test that cannot fail
+  (delete the check, invert the condition) and watch the test fail. In these guides a *guard*
+  is a check in the code that rejects or handles one kind of input or state, such as a bounds
+  check, a validation or a limit; it is unrelated to Rust's lock guard, the value that holds a
+  lock. A test that cannot fail
   proves nothing. [cargo-mutants](https://mutants.rs/) automates this for Rust.
 - Give each test case one reason to fail. If an input breaks several rules at once, removing
   the check under test still leaves another check to reject it. The test passes anyway, so it
