@@ -111,6 +111,8 @@ licensed as described below.
 
 ## Licence
 
+Copyright (c) 2026 Peter Shrosbree and the Spruit contributors.
+
 Each language follows its own ecosystem's usual licence
 ([decision 0003](docs/decisions/0003-licensing.md)).
 
@@ -118,7 +120,7 @@ Each language follows its own ecosystem's usual licence
 under the MIT licence ([dotnet/LICENSE](dotnet/LICENSE)).
 
 **Rust and everything else** — the Rust crates under [`rust/`](rust/), and the specification,
-test data, tools and documentation, are licensed under either of
+test data, spikes, tools and documentation, are licensed under either of
 
 - Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or
   <https://www.apache.org/licenses/LICENSE-2.0>)
@@ -136,4 +138,8 @@ at your option.
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in
 `dotnet/` by you shall be licensed under the MIT licence, and any other contribution
 intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 licence,
-shall be dual licensed as above, without any additional terms or conditions.
+shall be dual licensed as above, without any additional terms or conditions. For `dotnet/`, a
+contribution is any work of authorship, including changes and additions to existing work, that
+its copyright owner, or someone authorised to submit it on the owner's behalf, intentionally
+submits for inclusion there. A change to third-party material, such as the fonts
+or the code of conduct, keeps that material's licence and is not covered by either grant.

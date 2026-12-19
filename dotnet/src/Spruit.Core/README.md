@@ -11,4 +11,4 @@ and for checkpoint storage. The Event Hubs reader will be in `Spruit.EventHubs`.
 
 **Status: early development.** The package has no public API yet.
 
-Spruit's .NET packages are licensed under the MIT licence.
+Spruit's .NET packages are licensed under the [MIT licence](https://github.com/pcshrosbree/spruit/blob/main/dotnet/LICENSE).

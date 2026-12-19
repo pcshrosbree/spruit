@@ -20,6 +20,8 @@ Connectors such as `spruit-eventhubs` will build on this crate.
 
 ## Licence
 
+Copyright (c) 2026 Peter Shrosbree and the Spruit contributors.
+
 Licensed under either of
 
 - Apache License, Version 2.0 ([LICENSE-APACHE](https://github.com/pcshrosbree/spruit/blob/main/LICENSE-APACHE))
@@ -30,3 +32,4 @@ at your option.
 Unless you explicitly state otherwise, any contribution intentionally submitted
 for inclusion in the work by you, as defined in the Apache-2.0 licence, shall
 be dual licensed as above, without any additional terms or conditions.
+A change to third-party material keeps that material's licence.
