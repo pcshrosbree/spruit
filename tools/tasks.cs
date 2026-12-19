@@ -204,7 +204,8 @@ internal static class Tasks
     //      DocFX copies it to _site/api/rust/ as a resource. The docs tests check that each link
     //      into it names a crate in rust/crates, not the page within the crate.
     //   2. Generate the .NET API reference from dotnet/src with DocFX's metadata step, and build the
-    //      site with DocFX (pinned in docs/site/dotnet-tools.json); any DocFX warning fails.
+    //      site with DocFX (pinned in docs/site/.config/dotnet-tools.json); any DocFX warning
+    //      fails.
     //   3. Remove the elk layout chunk, whose licence terms the site cannot meet: decision 0021.
     //   4. Remove the template's source maps, which no page loads.
     //   5. Make the 404 page's links work at any address under the site's base, /spruit/.

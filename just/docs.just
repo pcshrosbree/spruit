@@ -1,9 +1,9 @@
 # Documentation site recipes. The root justfile imports this file, and every recipe runs from the
 # repository root. docs/site/README.md describes the site, its build and its checks.
 #
-# Tools: the .NET SDK (DocFX is restored from docs/site/dotnet-tools.json), the Rust toolchain
-# for rustdoc, and for docs-check also Node 22 or later and Chrome or Chromium. docs-check is not
-# part of `just check`, because it needs a browser.
+# Tools: the .NET SDK (DocFX is restored from docs/site/.config/dotnet-tools.json), the Rust
+# toolchain for rustdoc, and for docs-check also Node 22 or later and Chrome or Chromium. docs-check
+# is not part of `just check`, because it needs a browser.
 #
 # A recipe argument is written into the command line in single quotes, which Bash and PowerShell
 # both take literally. A value that contains a single quote is not supported.

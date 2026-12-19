@@ -1,9 +1,11 @@
 # Daily checks whose result can change while the repository does not: new security
-# advisories against the locked Rust dependencies, and external links that have rotted.
+# advisories against the locked Rust dependencies and the .NET packages and local tools, and
+# external links that have rotted.
 # External links are checked only here, so an outside site going down never blocks a pull
-# request. The advisory check also gates pull requests that touch Rust (ci.yml's
+# request. The Rust advisory check also gates pull requests that touch Rust (ci.yml's
 # supply-chain job); running it daily catches a new advisory while no such pull request is
-# open.
+# open. The .NET advisory check, which also covers the documentation site's tests, the spike probe
+# and the local tools, runs only here.
 
 name: Scheduled
 
@@ -25,6 +27,9 @@ defaults:
 
 env:
   CARGO_TERM_COLOR: always
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
 
 jobs:
   supply-chain:
@@ -43,6 +48,26 @@ jobs:
       - name: cargo deny
         run: just rust-deny
 
+  dotnet-advisories:
+    name: .NET advisories
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: just@1.59.0
+      # A forced restore with NuGet audit on for every package, then the tool manifests against
+      # OSV (just/dotnet.just). No NuGet cache is restored, so the packages and the advisory data
+      # are fetched afresh.
+      - name: NuGet audit and the tool manifests
+        run: just dotnet-audit
+
   links:
     name: External links
     runs-on: ubuntu-latest
@@ -53,7 +78,22 @@ jobs:
           persist-credentials: false
       - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
-          tool: just@1.59.0,lychee@0.24.2
+          tool: just@1.59.0
+      # install-action has no manifest for lychee: it would install it through cargo-binstall,
+      # which checks no checksum. The release archive is checked against its sha256 here instead.
+      - name: Install lychee
+        env:
+          LYCHEE_VERSION: 0.24.2
+          LYCHEE_SHA256: 1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a
+        run: |
+          archive="lychee-x86_64-unknown-linux-gnu.tar.gz"
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/$archive" \
+            "https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}/$archive"
+          echo "$LYCHEE_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/lychee"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/lychee" --strip-components=1 \
+            lychee-x86_64-unknown-linux-gnu/lychee
+          echo "$RUNNER_TEMP/lychee" >> "$GITHUB_PATH"
       - name: Check every link, external URLs included
         env:
           # Authenticated requests to github.com are rate-limited far less strictly.
