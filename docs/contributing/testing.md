@@ -54,6 +54,13 @@ hold each language's details.
 - Give each test case one reason to fail. If an input breaks several rules at once, removing
   the check under test still leaves another check to reject it. The test passes anyway, so it
   cannot show that the check under test works.
+- **A test that runs git clears every inherited `GIT_*` variable and works in a scratch
+  repository,** never in the checkout. Tests launched by hooks or shell aliases, including the
+  one behind `just repo-check`, can inherit repository settings such as `GIT_DIR` and
+  `GIT_INDEX_FILE`. Git commands in the test, even in a temporary folder, can then act on the
+  contributor's clone. Clear these variables for the git commands that the code under test runs
+  as well.
+  `scratch_env` in [`tools/brand/test_check.py`](../../tools/brand/test_check.py) shows one way.
 - Use property tests for invariants: [`proptest`](https://proptest-rs.github.io/proptest/) in
   Rust and [CsCheck](https://github.com/AnthonyLloyd/CsCheck) in C# and F#.
 - Tests run without Azure or the network, except the few opt-in live tests (see
