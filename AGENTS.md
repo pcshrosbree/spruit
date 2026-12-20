@@ -53,7 +53,7 @@ Run everything through `just` from the repository root:
 just check          # repo-check, rust-check and dotnet-check
 just rust-check     # Rust only
 just dotnet-check   # .NET only
-just lint           # repository lints: typos, markdown, shell, spikes' Python, workflows
+just lint           # repository lints: typos, markdown, shell, spikes' Python, workflows, brand
 just links          # local links and anchors in Markdown
 just --list         # every recipe
 ```
@@ -104,7 +104,8 @@ just --list         # every recipe
 - Design decisions go in [docs/decisions/](docs/decisions/README.md) as numbered records,
   linked from the issue that prompted them. An accepted record is superseded, never rewritten.
 - Brand assets in [docs/brand/](docs/brand/README.md) are never altered, redrawn or recoloured.
-  If an asset is missing, say so; do not make one.
+  If an asset is missing, say so; do not make one. `just repo-check` checks the assets there
+  against `docs/brand/MANIFEST.tsv`.
 - Check a dependency's licence against [decision 0003](docs/decisions/0003-licensing.md) before
   adding it. Spruit's own licence is MIT for `dotnet/` and MIT OR Apache-2.0 for everything
   else, except third-party material that keeps its own licence (the IBM Plex fonts and the code

@@ -1,6 +1,6 @@
 # 0022. Brand assets: authorship, licence and use
 
-- **Status:** Accepted
+- **Status:** Superseded by [0024](0024-brand-assets-ownership-licence-and-use.md)
 - **Date:** 2026-12-19
 - **Deciders:** Peter Shrosbree
 - **Issue:** none

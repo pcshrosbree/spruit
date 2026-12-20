@@ -1,23 +1,48 @@
 # Spruit brand assets
 
-> **TL;DR:** This folder holds Spruit's logos, icons and design boards, copied byte for byte from
-> the design file's exports. Changes submitted to Spruit must not alter them; import new exports
-> with `tools/brand/import.py`.
-> [Where each asset is used](#where-each-asset-is-used) gives the file for each use.
+> **TL;DR:** This folder holds Spruit's logos, icons, social images and design boards. Changes
+> submitted to Spruit must not alter them. [Where each asset is used](#where-each-asset-is-used)
+> gives the file for each use, and [File names](#file-names) says how to read a name.
 
-These assets were designed outside this repository, in Figma. They are copied here byte for
-byte. Only the file names change. The new names are plain ASCII without spaces, so that they work
-in URLs, package manifests and Markdown links. [`tools/brand/import.py`](../../tools/brand/import.py)
-does the copying. It holds the mapping from each exported name to its file name here. Run it on a new
-export folder rather than copying by hand.
+These assets were designed outside this repository, in Figma. The exported files are copied here
+byte for byte.
+Apart from two `.ico` files, the files in `source/`, `logo/`, `icon/`, `social/`, `readme/`,
+`slides/` and `brand/` keep the names they were exported with; the documentation icons, the documentation site header and the
+boards keep the names they were given when they were added. `icon/favicon.ico` and
+`icon/favicon-dark.ico` are not exports: each packs the exported 16, 32 and 48 px PNGs,
+unchanged, into one file. In changes submitted to Spruit, do not alter, redraw, recolour,
+optimise or re-encode an asset. If something is missing, ask the maintainers for it rather than
+making one.
 
-In changes submitted to Spruit, do not alter, redraw or recolour an asset. If something is missing, ask the
-maintainers for it rather than making one.
+[`MANIFEST.tsv`](MANIFEST.tsv) lists every file here that git tracks or would add, except this
+README and the manifest itself, with its size and sha256. `just repo-check` runs
+[`tools/brand/check.py`](../../tools/brand/check.py), which fails if a file differs from its
+line, is missing or is not listed. Where no `python3` command runs Python 3.9 or later, `just
+repo-check` skips it with a warning; CI always runs it. When the maintainers add or replace an asset, they
+update the manifest in the same commit: `python3 -I tools/brand/check.py --print` prints it for
+the files as they are.
+
+## File names
+
+- Names are lower case, with hyphens and no spaces, so that they work in URLs, package manifests
+  and Markdown links.
+- **`-dark`** means the file is for a dark background, and the same name without it is for a
+  light one. It comes after a size (`spruit-icon-128-dark`), except in `spruit-symbol-simple`,
+  where it comes before one (`spruit-symbol-simple-dark-16`), and it comes before `@2x`. For an
+  icon on a square tile, the name without `-dark` is the light tile and `-dark` the dark tile. The
+  one-colour files below have no `-dark` versions.
+- **`-mono-ink`** has every shape in Text `#102B2C`; **`-mono-white`** has every shape in
+  `#F5F4EE`. Use them where only one colour is possible.
+- **`@2x`** is a logo PNG at twice the size of the file without it.
+- A size in the name, such as `-128` or `-1280x640`, is the image's size in pixels.
+
+Prefer the SVG wherever it is accepted. A PNG with an SVG of the same name has that SVG's size,
+unless its name gives another.
 
 ## Usage
 
-The *mark* is the symbol on its own. The *wordmark* is the name "spruit" in its lettering. A
-*lockup* combines the mark and the wordmark.
+The *mark* is the symbol on its own, called *the confluence*. The *wordmark* is the name
+"spruit" in its lettering. A *lockup* combines the mark and the wordmark.
 
 From the Brand usage board ([`boards/07-brand-usage.png`](boards/07-brand-usage.png)):
 
@@ -25,15 +50,17 @@ From the Brand usage board ([`boards/07-brand-usage.png`](boards/07-brand-usage.
 | --- | --- |
 | Message | **Multiple sources. One continuous stream.** The archive and the live feed are examples, not a limit. |
 | Logo choice | Use the horizontal lockup by default. Use the stacked lockup in narrow spaces. Use the mark alone when the name is already clear or space is tight. |
-| Clear space and small sizes | A channel is one of the mark's two bands, drawn on its construction grid on [board 01](boards/01-identity.png). Leave at least one channel thickness of clear space around the mark or lockup. At 16 px, use the dedicated favicon (`icon/spruit-icon-16.svg` or `.png`) rather than shrinking a lockup. |
+| Clear space and small sizes | A channel is one of the mark's two bands, shown on its construction grid on [board 01](boards/01-identity.png). Leave at least one channel thickness of clear space around the mark or lockup. At 48 px and below, use the simple mark or the small icons, which suit those sizes, rather than shrinking a lockup. |
 | Colour | Use the approved light and dark pairings below. Keep the mark flat and single-colour; use Sandstone as an accent. |
 | Type and icons | Use IBM Plex Sans for headings and body, and IBM Plex Mono for code. Use the 24 px documentation icons at their native size where practical. |
 | Avoid | Don't stretch, rotate, outline or add effects to the mark. Don't place it on a busy or low-contrast background. |
 
+The tagline, exactly: **Multiple sources. One continuous stream.**
+
 ## Using the name and logo
 
-Peter Shrosbree made these assets. Like the rest of the project's own material outside `dotnet/`, they are
-licensed under `MIT OR Apache-2.0` ([decision 0022](../decisions/0022-brand-assets-authorship-and-use.md)); the
+Peter Shrosbree owns these assets and licenses them to the project. Like the rest of the project's own material outside `dotnet/`, they are
+licensed under `MIT OR Apache-2.0` ([decision 0024](../decisions/0024-brand-assets-ownership-licence-and-use.md)); the
 full terms are in the licence you choose. The NuGet packages ship the icon under MIT. Separately from the
 licence, the project lets anyone use the name and logo to refer to Spruit, or to say that something works with
 it, as long as the use does not suggest that the project endorses another product. The guidance above shows how
@@ -41,8 +68,9 @@ the assets are meant to look.
 
 ## Colour
 
-Two themes, each with five roles: a Base and four others. The design file checks each of those
-four against its theme's Base for WCAG AA contrast.
+Two themes, each with five roles: a Base and four others. Board 02
+([`boards/02-color-and-type.png`](boards/02-color-and-type.png)) shows each of the four against
+its theme's Base, with its contrast ratio.
 
 | Role | Light theme | Dark theme |
 | --- | --- | --- |
@@ -52,81 +80,121 @@ four against its theme's Base for WCAG AA contrast.
 | Text | `#102B2C` | `#F5F4EE` |
 | Muted | `#4F6260` | `#A9C1BC` |
 
-The Brand usage board calls the dark theme's Water colour *Foam*: the light mint `#B9E8DB`. The
-app icon is the dark pairing: Foam `#B9E8DB` on Base `#102B2C`.
+There is no pure white and no pure black. Three supporting colours, also on board 02, appear in
+some artwork:
+
+| Supporting colour | Value | Example |
+| --- | --- | --- |
+| Line, dark | `#2E4D4C` | the grid and rule lines on the dark GitHub social preview |
+| Line, light | `#CED8D0` | the border of the documentation site header |
+| Surface, light | `#E6EEE8` | a panel in the documentation site header |
+
+The light app icon is Water `#17625A` on a Base `#F5F4EE` tile; the dark app icon is Foam
+`#B9E8DB` on a Base `#102B2C` tile.
 
 ## Type
 
 - **IBM Plex Sans:** SemiBold for headings, Regular for body text.
 - **IBM Plex Mono:** Regular for code and technical labels.
 
-Both typefaces are under the SIL Open Font License.
+Both typefaces are under the SIL Open Font License. The lettering in every asset is outlined, so
+no asset needs the fonts installed.
+
+## Masters (`source/`)
+
+SVG only, each on a 512 × 512 canvas: the starting point for any new size.
+
+| File | Content |
+| --- | --- |
+| `spruit-symbol.svg` | The mark in Water, placed as in the 512 px icon, with no background |
+| `spruit-symbol-tight.svg` | The same mark, 480 px wide, centred |
+| `spruit-symbol-mono-ink.svg`, `spruit-symbol-mono-white.svg` | The mark in one colour |
+| `spruit-icon.svg` | The light app icon: Water on a Base tile |
+| `spruit-icon-dark.svg` | The dark app icon: Foam on a deep-teal tile |
 
 ## Logo (`logo/`)
 
-The mark is called *the confluence*. Every logo file is provided as SVG and as a 1× PNG; prefer
-the SVG wherever it is accepted.
+The five logos in the table come as SVG, a 1× PNG and an `@2x` PNG, in the light and `-dark`
+versions. The lockups also come as `-mono-ink` and `-mono-white`. All logo files have transparent backgrounds.
 
-| File (`.svg` and `.png`) | Exported as | Size (px) | Theme |
-| --- | --- | --- | --- |
-| `lockup-horizontal` | `Horizontal lockup` | 232 × 76 | Light: Water mark, Text wordmark |
-| `lockup-horizontal-dark` | `spruit-horizontal-dark` | 232 × 76 | Dark: Foam mark, off-white wordmark |
-| `lockup-stacked` | `lockup-stacked-light` | 136 × 119 | Light: Water mark, Text wordmark |
-| `lockup-stacked-dark` | `Stacked lockup` | 136 × 119 | Dark: Foam mark, off-white wordmark |
-| `wordmark` | `Wordmark · spruit` | 200 × 72 | Light |
-| `wordmark-dark` | `spruit-wordmark-dark` | 200 × 72 | Dark |
-| `confluence-mark` | `Confluence mark` | 120 × 98 | Light: the mark alone |
-| `confluence-mark-dark` | `spruit-confluence-mark-dark` | 120 × 98 | Dark: the mark alone |
-
-All logo files have transparent backgrounds.
-
-## App and package icon (`icon/`)
-
-A Foam mark on a deep-teal square tile. The tile carries its own background, so the icon works
-on light and dark backgrounds alike.
-
-| File (`.svg` and `.png`) | Exported as | Size (px) |
+| Base name | Size (px) | Versions |
 | --- | --- | --- |
-| `spruit-icon-16` | `spruit-icon-16`, and also `Favicon · 16 × 16` (byte-identical, stored once) | 16 × 16 |
-| `spruit-icon-32` | `spruit-icon-32` | 32 × 32 |
-| `spruit-icon-64` | `spruit-icon-64` | 64 × 64 |
-| `spruit-icon-128` | `spruit-icon-128`, and also `Package icon · 128 × 128` (byte-identical, stored once) | 128 × 128 |
-| `spruit-icon-192` | `spruit-icon-192` | 192 × 192 |
-| `spruit-icon-256` | `spruit-icon-256` | 256 × 256 |
-| `spruit-icon-512` | `spruit-icon-512` | 512 × 512 |
+| `spruit-lockup-horizontal` | 232 × 76 | light, `-dark`, `-mono-ink`, `-mono-white` |
+| `spruit-lockup-horizontal-tagline` | 359 × 100 | light, `-dark`, `-mono-ink`, `-mono-white` |
+| `spruit-lockup-stacked` | 136 × 119 | light, `-dark`, `-mono-ink`, `-mono-white` |
+| `spruit-wordmark` | 200 × 72 | light, `-dark` |
+| `spruit-symbol` | 120 × 98 | light, `-dark` |
+
+The **simple mark** is a heavier version of the mark for small sizes, the one the 16 and 32 px
+icons use. `spruit-symbol-simple` comes as a 48 × 48 SVG and as PNGs 16, 32, 48 and 96 px wide
+(for example `spruit-symbol-simple-32.png`), in the light, `-dark`, `-mono-ink` and `-mono-white`
+versions (for example `spruit-symbol-simple-dark-32.png`).
+
+## App and package icons (`icon/`)
+
+Every icon is a square with its own opaque tile, in the light version and the `-dark` version,
+as SVG and PNG; the two `.ico` files hold PNGs only.
+
+| Base name | Size (px) | Use |
+| --- | --- | --- |
+| `spruit-icon-16` … `spruit-icon-512` | 16, 32, 64, 128, 192, 256 and 512 | the app icon; 16 and 32 use the simple mark |
+| `favicon-48` | 48 × 48 | favicon, with the simple mark |
+| `favicon.ico`, `favicon-dark.ico` | 16, 32 and 48 in one file | favicon for sites that need an `.ico` |
+| `apple-touch-icon-180` | 180 × 180 | home-screen icon; full bleed, no rounded corners |
+| `spruit-maskable-512` | 512 × 512 | maskable app icon; the whole mark inside the centred circle of 80 % of the width |
+| `spruit-profile-1024` | 1024 × 1024 | profile picture; the mark inside the centred circle, since profile pictures are cropped round |
+
+## Social images (`social/`), README banner (`readme/`) and slides (`slides/`)
+
+Each comes as SVG and PNG, in the light version and the `-dark` version, with its own opaque
+background.
+
+| File | Size (px) | Meant for |
+| --- | --- | --- |
+| `social/spruit-github-social-preview-1280x640` | 1280 × 640 | the repository's social preview; GitHub needs the PNG |
+| `social/spruit-docs-open-graph-1200x630` | 1200 × 630 | link previews of the documentation site; what matters is inside the centred 1200 × 600 |
+| `social/spruit-link-card-1200x630` | 1200 × 630 | a simpler link card: the lockup and the tagline |
+| `social/spruit-linkedin-cover-1128x191` | 1128 × 191 | a LinkedIn page cover |
+| `social/spruit-social-header-1500x500` | 1500 × 500 | a social profile header |
+| `readme/spruit-readme-banner-1280x640` | 1280 × 640 | a banner: the lockup with the tagline, over the confluence |
+| `slides/spruit-slide-title-background-1920x1080` | 1920 × 1080 | a title-slide background with room for a title |
+
+## Brand sheet (`brand/`)
+
+`spruit-brand-sheet` is the identity on one page, 2400 × 1600, light only, as SVG, PNG and PDF:
+the mark, the wordmark and the lockups in both themes, the palette, the typefaces, the tagline
+and the clear-space rule.
 
 ## Documentation icons (`docs-icons/`)
 
-The design file calls these "A line vocabulary for event streams". There are nine 24 × 24
-glyphs, drawn with a 1.75 px stroke, one per idea in the stream model. Each comes as SVG and PNG
-on a transparent background. `<name>-24` is the light-theme glyph in Water; `<name>-24-dark` is
-the dark-theme glyph in Foam. Use them at their native size where practical.
+*A line vocabulary for event streams*: nine 24 × 24 glyphs with a 1.75 px stroke, one per
+idea in the stream model. Each comes as SVG and PNG on a transparent background. `<name>-24` is
+the light-theme glyph in Water; `<name>-24-dark` is the dark-theme glyph in Foam. Use them at
+their native size where practical.
 
-| Name | Exported as (light / dark) | Meaning (from the design file) |
-| --- | --- | --- |
-| `partition` | `Partition · 24px` / `spruit-partition-dark` | Independent lane of events |
-| `archive` | `Archive · 24px` / `spruit-archive-dark` | Stored event history |
-| `live-stream` | `Live stream · 24px` / `spruit-live-stream-dark` | Incoming event feed |
-| `seam` | `Seam · 24px` / `spruit-seam-dark` | Join between archive and live |
-| `gap` | `Gap · 24px` / `spruit-gap-dark` | Missing range of events |
-| `watermark` | `Watermark · 24px` / `spruit-watermark-dark` | Progress boundary in event time |
-| `group` | `Group · 24px` / `spruit-group-dark` | Set of related items. In Spruit the glyph stands for a partition group: a set of partitions merged into one stream |
-| `merge` | `Merge · 24px` / `spruit-merge-dark` | Multiple inputs joined into one |
-| `checkpoint` | `Checkpoint · 24px` / `spruit-checkpoint-dark` | Saved consumer position |
+| Name | Meaning |
+| --- | --- |
+| `partition` | Independent lane of events |
+| `archive` | Stored event history |
+| `live-stream` | Incoming event feed |
+| `seam` | Join between archive and live |
+| `gap` | Missing range of events |
+| `watermark` | Progress boundary in event time |
+| `group` | Set of related items. In Spruit the glyph stands for a partition group: a set of partitions merged into one stream |
+| `merge` | Multiple inputs joined into one |
+| `checkpoint` | Saved consumer position |
 
 ## Integration icons (`docs-icons/`)
 
-Source-system pictograms for the documentation: one for Azure Event Hubs and one for Kafka. The
-design file says they are "Spruit documentation pictograms, not vendor logos". They follow the
-glyphs' drawing rules: a 1.75 px stroke at 24 px, with round caps and joins, on a transparent
+Source-system pictograms for the documentation: one for Azure Event Hubs and one for Kafka.
+They are Spruit's own documentation pictograms, not vendor logos. They follow the glyphs'
+rules: a 1.75 px stroke at 24 px, with round caps and joins, on a transparent
 background. Each comes at eight sizes (16, 24, 32, 64, 128, 192, 256 and 512 px), as SVG and PNG:
 
-- Light theme, in Water `#17625A`: `<name>-<size>`, for example `azure-event-hubs-24.svg`,
-  exported as `spruit-<name>-light-<size>px`.
-- Dark theme, in Foam `#B9E8DB`: `<name>-<size>-dark`, for example `kafka-24-dark.png`, exported
-  as `spruit-<name>-dark-<size>px`.
+- Light theme, in Water `#17625A`: `<name>-<size>`, for example `azure-event-hubs-24.svg`.
+- Dark theme, in Foam `#B9E8DB`: `<name>-<size>-dark`, for example `kafka-24-dark.png`.
 
-| Name | Source system | Meaning (from the design file) |
+| Name | Source system | Meaning |
 | --- | --- | --- |
 | `azure-event-hubs` | Azure Event Hubs | Multiple producers feeding an ingestion hub |
 | `kafka` | Kafka | Ordered event records across partitions |
@@ -136,47 +204,46 @@ rows at about 60 % opacity. In documentation, prefer the Kafka pictogram at 24 p
 
 ## Documentation site (`docs-site/`)
 
-| File (`.svg` and `.png`) | Exported as | Size (px) | Theme |
-| --- | --- | --- | --- |
-| `docs-site-header` | `Docs site header` | 840 × 128 | Light; a mock-up of the documentation site's header bar, used as the design reference |
-
-## Social (`social/`)
-
-| File (`.svg` and `.png`) | Exported as | Size (px) | Theme |
-| --- | --- | --- | --- |
-| `github-social-preview-1280x640` | `GitHub social preview · 1280 × 640` | 1280 × 640 | Dark: carries its own Base background. GitHub needs the PNG. |
+| File (`.svg` and `.png`) | Size (px) | Theme |
+| --- | --- | --- |
+| `docs-site-header` | 840 × 128 | Light; a mock-up of the documentation site's header bar, used as the design reference |
 
 ## Presentation boards (`boards/`)
 
-The design file's boards, as PNG, for an overview of the identity. The SVG exports of the boards
-are not stored here.
+The identity's boards, as PNG, for an overview.
 
 | File | Board |
 | --- | --- |
 | [`01-identity.png`](boards/01-identity.png) | 01 · Spruit identity: the confluence, its construction, the wordmark and the lockups |
-| [`02-color-and-type.png`](boards/02-color-and-type.png) | 02 · Color and type: the light and dark palettes with contrast ratios, and the typefaces |
+| [`02-color-and-type.png`](boards/02-color-and-type.png) | 02 · Color and type: the light and dark palettes with contrast ratios, the supporting colours, and the typefaces |
 | [`03-documentation-icons.png`](boards/03-documentation-icons.png) | 03 · Documentation icons: the nine glyphs, enlarged and at actual size |
 | [`03-integration-icons.png`](boards/03-integration-icons.png) | 03 · Iconography / Integrations: the two integration pictograms in both themes |
 | [`04-applications.png`](boards/04-applications.png) | 04 · Applications: social preview, package icon, documentation site header and favicon |
-| [`05-brand-icons.png`](boards/05-brand-icons.png) | 05 · Spruit brand icons: the app icon at its seven sizes |
-| [`06-dark-theme-assets.png`](boards/06-dark-theme-assets.png) | 06 · Dark-theme assets: the twelve dark-theme files for GitHub and DocFX (horizontal lockup, wordmark, confluence mark and the nine glyphs) |
+| [`05-brand-icons.png`](boards/05-brand-icons.png) | 05 · Spruit brand icons: the dark app icon at its seven sizes |
+| [`06-dark-theme-assets.png`](boards/06-dark-theme-assets.png) | 06 · Dark-theme assets: the dark-theme files for GitHub and the documentation site (horizontal lockup, wordmark, confluence mark and the nine glyphs) |
 | [`07-brand-usage.png`](boards/07-brand-usage.png) | 07 · Brand usage: the guidance under [Usage](#usage) |
 
 ## Where each asset is used
 
 | Use | Asset |
 | --- | --- |
-| README header | `logo/lockup-horizontal.svg`, and `logo/lockup-horizontal-dark.svg` in dark mode |
-| NuGet package icon | `icon/spruit-icon-128.png` (NuGet needs a PNG or JPEG) |
-| Rust documentation logo | `icon/spruit-icon-128.png` |
-| Rust documentation favicon | `icon/spruit-icon-32.png` |
-| GitHub repository social preview | `social/github-social-preview-1280x640.png` (uploaded in the repository settings) |
+| README header | `logo/spruit-lockup-horizontal.svg`, and `logo/spruit-lockup-horizontal-dark.svg` in dark mode |
+| NuGet package icon | `icon/spruit-icon-128-dark.png` (NuGet needs a PNG or JPEG) |
+| Rust documentation logo | `icon/spruit-icon-128-dark.png` |
+| Rust documentation favicon | `icon/spruit-icon-32-dark.png` |
+| GitHub repository social preview | `social/spruit-github-social-preview-1280x640-dark.png` is the image to upload. GitHub takes the preview from the repository settings, not from this folder, so uploading it is a separate step. |
 | Documentation site | `docs-site/docs-site-header.svg` as the design reference; icons from `icon/` and `docs-icons/` |
-| Documentation site logo | `logo/lockup-horizontal.svg`, and `logo/lockup-horizontal-dark.svg` in the dark theme |
+| Documentation site logo | `logo/spruit-lockup-horizontal.svg`, and `logo/spruit-lockup-horizontal-dark.svg` in the dark theme |
 | Documentation site glyphs | `docs-icons/<name>-24.svg`, and `docs-icons/<name>-24-dark.svg` in the dark theme; the home page shows all nine |
-| Documentation site favicon | `icon/spruit-icon-32.png` |
+| Documentation site favicon | `icon/spruit-icon-32-dark.png` |
 | Documentation site type | IBM Plex Sans Regular, Italic and SemiBold (`@ibm/plex-sans@1.3.6`), and IBM Plex Mono Regular (`@ibm/plex-mono@2.5.0`). `docs/site/template/public/fonts/` holds the unmodified WOFF2 files from IBM's releases and their licence, the SIL Open Font License 1.1. |
+
+The package, the site and the Rust documentation built from this version use the dark icon
+PNGs, the deep-teal tile they showed before the light icons were added. The Rust documentation
+links them on `main`, so its icons resolve once this version is merged; documentation built
+before it links the names without `-dark`, which now hold the light tiles.
 
 ## Missing
 
-Nothing known. Every logo has a light and a dark variant, in SVG and PNG.
+Nothing known. Every logo and icon in `logo/` and `icon/` has a light and a `-dark` version, except the
+one-colour `-mono-ink` and `-mono-white` files.

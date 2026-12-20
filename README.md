@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo/lockup-horizontal-dark.svg">
-    <img alt="spruit" src="docs/brand/logo/lockup-horizontal.svg" width="232">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo/spruit-lockup-horizontal-dark.svg">
+    <img alt="spruit" src="docs/brand/logo/spruit-lockup-horizontal.svg" width="232">
   </picture>
 </p>
 
@@ -77,7 +77,7 @@ same range from Capture and from the hub gives identical events.
 | [`testdata/`](testdata/README.md) | Planned: golden Capture blobs, recorded AMQP messages and expected outputs |
 | `dotnet/` | .NET packages and their tests; for now, skeletons of `Spruit.Core` and `Spruit.EventHubs`. F# packages are planned |
 | `rust/` | Rust crates and their tests; for now, skeletons of `spruit-core` and `spruit-eventhubs` |
-| [`tools/`](tools/README.md) | `tasks.cs`, the contributor tasks for .NET coverage and the docs build, and the brand-asset importer. Planned: a Capture inspector, an event generator and a benchmark harness |
+| [`tools/`](tools/README.md) | `tasks.cs`, the contributor tasks for .NET coverage and the docs build, and the brand-asset check. Planned: a Capture inspector, an event generator and a benchmark harness |
 | [`docs/contributing/`](docs/contributing/) | Coding, testing and workflow conventions; start with [CONTRIBUTING.md](CONTRIBUTING.md) |
 | [`docs/site/`](docs/site/README.md) | Source of the documentation site |
 | [`docs/brand/`](docs/brand/README.md) | Logo, icons and other brand assets |

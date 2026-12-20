@@ -1,5 +1,5 @@
 # CodeQL code scanning for C#, Rust, JavaScript (the site checker and template), Python (the
-# brand importer) and the workflows themselves. Results appear under
+# brand check) and the workflows themselves. Results appear under
 # the repository's Security tab. No build is needed: every language uses build mode
 # "none", which analyses the source directly.
 
@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # javascript-typescript covers the site checker and template; python, the brand importer.
+        # javascript-typescript covers the site checker and template; python, the brand check.
         language: [actions, csharp, rust, javascript-typescript, python]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

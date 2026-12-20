@@ -166,7 +166,7 @@ diagrams will be drawn from the golden data, not by hand:
 ## Checks
 
 ```sh
-just repo-check   # typos, markdownlint, shellcheck, ruff, actionlint
+just repo-check   # typos, markdownlint, shellcheck, ruff, actionlint, the brand check
 just links        # local links and #anchors, offline
 just docs-test    # the site: navigation, urls.txt, links, anchors and code includes
 just docs-check   # docs-test, then build the site and check it in headless Chrome
