@@ -4,25 +4,40 @@
 > submitted to Spruit must not alter them. [Where each asset is used](#where-each-asset-is-used)
 > gives the file for each use, and [File names](#file-names) says how to read a name.
 
-These assets were designed outside this repository and are copied here byte for byte, under the
-names they were exported with. In changes submitted to Spruit, do not alter, redraw, recolour,
+These assets were designed outside this repository, in Figma. The exported files are copied here
+byte for byte.
+Apart from two `.ico` files, the files in `source/`, `logo/`, `icon/`, `social/`, `readme/`,
+`slides/` and `brand/` keep the names they were exported with; the documentation icons, the documentation site header and the
+boards keep the names they were given when they were added. `icon/favicon.ico` and
+`icon/favicon-dark.ico` are not exports: each packs the exported 16, 32 and 48 px PNGs,
+unchanged, into one file. In changes submitted to Spruit, do not alter, redraw, recolour,
 optimise or re-encode an asset. If something is missing, ask the maintainers for it rather than
 making one.
+
+[`MANIFEST.tsv`](MANIFEST.tsv) lists every file here that git tracks or would add, except this
+README and the manifest itself, with its size and sha256. `just repo-check` runs
+[`tools/brand/check.py`](../../tools/brand/check.py), which fails if a file differs from its
+line, is missing or is not listed. Where no `python3` command runs Python 3.9 or later, `just
+repo-check` skips it with a warning; CI always runs it. When the maintainers add or replace an asset, they
+update the manifest in the same commit: `python3 -I tools/brand/check.py --print` prints it for
+the files as they are.
 
 ## File names
 
 - Names are lower case, with hyphens and no spaces, so that they work in URLs, package manifests
   and Markdown links.
-- **No suffix** means the file is for a light background; **`-dark`** means it is for a dark
-  background. For an icon on a square tile, no suffix is the light tile and `-dark` the dark
-  tile.
-- **`-mono-ink`** draws every shape in Text `#102B2C`; **`-mono-white`** draws every shape in
+- **`-dark`** means the file is for a dark background, and the same name without it is for a
+  light one. It comes after a size (`spruit-icon-128-dark`), except in `spruit-symbol-simple`,
+  where it comes before one (`spruit-symbol-simple-dark-16`), and it comes before `@2x`. For an
+  icon on a square tile, the name without `-dark` is the light tile and `-dark` the dark tile. The
+  one-colour files below have no `-dark` versions.
+- **`-mono-ink`** has every shape in Text `#102B2C`; **`-mono-white`** has every shape in
   `#F5F4EE`. Use them where only one colour is possible.
-- **`@2x`** is a PNG at twice the size of the file without it.
+- **`@2x`** is a logo PNG at twice the size of the file without it.
 - A size in the name, such as `-128` or `-1280x640`, is the image's size in pixels.
 
-Prefer the SVG wherever it is accepted. Every PNG has the size of its SVG, unless its name says
-otherwise.
+Prefer the SVG wherever it is accepted. A PNG with an SVG of the same name has that SVG's size,
+unless its name gives another.
 
 ## Usage
 
@@ -35,7 +50,7 @@ From the Brand usage board ([`boards/07-brand-usage.png`](boards/07-brand-usage.
 | --- | --- |
 | Message | **Multiple sources. One continuous stream.** The archive and the live feed are examples, not a limit. |
 | Logo choice | Use the horizontal lockup by default. Use the stacked lockup in narrow spaces. Use the mark alone when the name is already clear or space is tight. |
-| Clear space and small sizes | A channel is one of the mark's two bands, drawn on its construction grid on [board 01](boards/01-identity.png). Leave at least one channel thickness of clear space around the mark or lockup. At 48 px and below, use the simple mark or the small icons, which are drawn for those sizes, rather than shrinking a lockup. |
+| Clear space and small sizes | A channel is one of the mark's two bands, shown on its construction grid on [board 01](boards/01-identity.png). Leave at least one channel thickness of clear space around the mark or lockup. At 48 px and below, use the simple mark or the small icons, which suit those sizes, rather than shrinking a lockup. |
 | Colour | Use the approved light and dark pairings below. Keep the mark flat and single-colour; use Sandstone as an accent. |
 | Type and icons | Use IBM Plex Sans for headings and body, and IBM Plex Mono for code. Use the 24 px documentation icons at their native size where practical. |
 | Avoid | Don't stretch, rotate, outline or add effects to the mark. Don't place it on a busy or low-contrast background. |
@@ -82,10 +97,10 @@ The light app icon is Water `#17625A` on a Base `#F5F4EE` tile; the dark app ico
 - **IBM Plex Sans:** SemiBold for headings, Regular for body text.
 - **IBM Plex Mono:** Regular for code and technical labels.
 
-Both typefaces are under the SIL Open Font License. The lettering in every asset is drawn as
-outlines, so no asset needs the fonts installed.
+Both typefaces are under the SIL Open Font License. The lettering in every asset is outlined, so
+no asset needs the fonts installed.
 
-## Master drawings (`source/`)
+## Masters (`source/`)
 
 SVG only, each on a 512 × 512 canvas: the starting point for any new size.
 
@@ -99,8 +114,8 @@ SVG only, each on a 512 × 512 canvas: the starting point for any new size.
 
 ## Logo (`logo/`)
 
-Each logo comes as SVG, a 1× PNG and an `@2x` PNG, in the light and `-dark` versions. The
-lockups also come as `-mono-ink` and `-mono-white`. All logo files have transparent backgrounds.
+The five logos in the table come as SVG, a 1× PNG and an `@2x` PNG, in the light and `-dark`
+versions. The lockups also come as `-mono-ink` and `-mono-white`. All logo files have transparent backgrounds.
 
 | Base name | Size (px) | Versions |
 | --- | --- | --- |
@@ -110,15 +125,15 @@ lockups also come as `-mono-ink` and `-mono-white`. All logo files have transpar
 | `spruit-wordmark` | 200 × 72 | light, `-dark` |
 | `spruit-symbol` | 120 × 98 | light, `-dark` |
 
-The **simple mark** is a heavier drawing of the mark for small sizes, the one the 16 and 32 px
+The **simple mark** is a heavier version of the mark for small sizes, the one the 16 and 32 px
 icons use. `spruit-symbol-simple` comes as a 48 × 48 SVG and as PNGs 16, 32, 48 and 96 px wide
 (for example `spruit-symbol-simple-32.png`), in the light, `-dark`, `-mono-ink` and `-mono-white`
 versions (for example `spruit-symbol-simple-dark-32.png`).
 
 ## App and package icons (`icon/`)
 
-Every icon is a square with its own opaque tile, as SVG and PNG, in the light version and the
-`-dark` version.
+Every icon is a square with its own opaque tile, in the light version and the `-dark` version,
+as SVG and PNG; the two `.ico` files hold PNGs only.
 
 | Base name | Size (px) | Use |
 | --- | --- | --- |
@@ -134,7 +149,7 @@ Every icon is a square with its own opaque tile, as SVG and PNG, in the light ve
 Each comes as SVG and PNG, in the light version and the `-dark` version, with its own opaque
 background.
 
-| File | Size (px) | Use |
+| File | Size (px) | Meant for |
 | --- | --- | --- |
 | `social/spruit-github-social-preview-1280x640` | 1280 × 640 | the repository's social preview; GitHub needs the PNG |
 | `social/spruit-docs-open-graph-1200x630` | 1200 × 630 | link previews of the documentation site; what matters is inside the centred 1200 × 600 |
@@ -152,7 +167,7 @@ and the clear-space rule.
 
 ## Documentation icons (`docs-icons/`)
 
-*A line vocabulary for event streams*: nine 24 × 24 glyphs, drawn with a 1.75 px stroke, one per
+*A line vocabulary for event streams*: nine 24 × 24 glyphs with a 1.75 px stroke, one per
 idea in the stream model. Each comes as SVG and PNG on a transparent background. `<name>-24` is
 the light-theme glyph in Water; `<name>-24-dark` is the dark-theme glyph in Foam. Use them at
 their native size where practical.
@@ -173,7 +188,7 @@ their native size where practical.
 
 Source-system pictograms for the documentation: one for Azure Event Hubs and one for Kafka.
 They are Spruit's own documentation pictograms, not vendor logos. They follow the glyphs'
-drawing rules: a 1.75 px stroke at 24 px, with round caps and joins, on a transparent
+rules: a 1.75 px stroke at 24 px, with round caps and joins, on a transparent
 background. Each comes at eight sizes (16, 24, 32, 64, 128, 192, 256 and 512 px), as SVG and PNG:
 
 - Light theme, in Water `#17625A`: `<name>-<size>`, for example `azure-event-hubs-24.svg`.
@@ -216,16 +231,19 @@ The identity's boards, as PNG, for an overview.
 | NuGet package icon | `icon/spruit-icon-128-dark.png` (NuGet needs a PNG or JPEG) |
 | Rust documentation logo | `icon/spruit-icon-128-dark.png` |
 | Rust documentation favicon | `icon/spruit-icon-32-dark.png` |
-| GitHub repository social preview | `social/spruit-github-social-preview-1280x640-dark.png` (uploaded in the repository settings) |
+| GitHub repository social preview | `social/spruit-github-social-preview-1280x640-dark.png` is the image to upload. GitHub takes the preview from the repository settings, not from this folder, so uploading it is a separate step. |
 | Documentation site | `docs-site/docs-site-header.svg` as the design reference; icons from `icon/` and `docs-icons/` |
 | Documentation site logo | `logo/spruit-lockup-horizontal.svg`, and `logo/spruit-lockup-horizontal-dark.svg` in the dark theme |
 | Documentation site glyphs | `docs-icons/<name>-24.svg`, and `docs-icons/<name>-24-dark.svg` in the dark theme; the home page shows all nine |
 | Documentation site favicon | `icon/spruit-icon-32-dark.png` |
 | Documentation site type | IBM Plex Sans Regular, Italic and SemiBold (`@ibm/plex-sans@1.3.6`), and IBM Plex Mono Regular (`@ibm/plex-mono@2.5.0`). `docs/site/template/public/fonts/` holds the unmodified WOFF2 files from IBM's releases and their licence, the SIL Open Font License 1.1. |
 
-The package, the Rust documentation and the site use the dark icons, the deep-teal tile they
-showed before the light icons were added.
+The package, the site and the Rust documentation built from this version use the dark icon
+PNGs, the deep-teal tile they showed before the light icons were added. The Rust documentation
+links them on `main`, so its icons resolve once this version is merged; documentation built
+before it links the names without `-dark`, which now hold the light tiles.
 
 ## Missing
 
-Nothing known. Every logo and icon has a light and a dark version, in SVG and PNG.
+Nothing known. Every logo and icon in `logo/` and `icon/` has a light and a `-dark` version, except the
+one-colour `-mono-ink` and `-mono-white` files.

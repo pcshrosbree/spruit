@@ -3,8 +3,8 @@
 #
 # Jobs:
 #   changes       which areas the change touches (same path rules as the git hooks)
-#   lint          spelling, Markdown, shell scripts, the spikes' Python, workflows, local links
-#                 (always)
+#   lint          spelling, Markdown, shell scripts, the spikes' Python, workflows, the brand
+#                 assets, local links (always)
 #   rust          fmt, clippy, tests, docs on Linux; clippy and tests on Windows and macOS
 #   dotnet        format, build, tests (net10.0 and net11.0) on Linux; build, tasks build and
 #                 tests through the coverage task on Windows and macOS
@@ -143,6 +143,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/ruff" --strip-components=1 \
             ruff-x86_64-unknown-linux-gnu/ruff
           echo "$RUNNER_TEMP/ruff" >> "$GITHUB_PATH"
+      # python3, which the brand check needs, comes with the runner image.
       - name: Lint
         run: just repo-check
       - name: Local links

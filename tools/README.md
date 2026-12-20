@@ -10,8 +10,11 @@ Developer tools for working on Spruit. Three exist today:
   tool manifests against the [OSV](https://osv.dev) advisory database, for `just dotnet-audit`.
   NuGet audit, which runs during restore, does not look at tool manifests. It is a C#
   file-based program too.
-- [`brand/import.py`](brand/import.py), which imports the brand assets into
-  [`docs/brand/`](../docs/brand/README.md). Only maintainers run it.
+- [`brand/check.py`](brand/check.py), which checks the brand assets in
+  [`docs/brand/`](../docs/brand/README.md) (every file git tracks or would add, but its README and
+  the manifest) against `docs/brand/MANIFEST.tsv`, for `just repo-check`. Its tests are in
+  [`brand/test_check.py`](brand/test_check.py). Where no `python3` command runs Python 3.9 or
+  later, `just repo-check` skips both with a warning; CI always runs them.
 
 Three more are planned:
 

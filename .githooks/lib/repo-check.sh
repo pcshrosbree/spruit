@@ -4,12 +4,13 @@
 # every platform, so the checks need no Bash on Windows. They need a git clone, because the file
 # lists come from git.
 #
-#   sh .githooks/lib/repo-check.sh lint            all five below
+#   sh .githooks/lib/repo-check.sh lint            all six below
 #   sh .githooks/lib/repo-check.sh typos           spelling
 #   sh .githooks/lib/repo-check.sh markdown        Markdown style
 #   sh .githooks/lib/repo-check.sh shell           shell scripts
 #   sh .githooks/lib/repo-check.sh python          Python under spikes/ (ruff)
 #   sh .githooks/lib/repo-check.sh actions         GitHub workflows
+#   sh .githooks/lib/repo-check.sh brand           docs/brand against its manifest
 #   sh .githooks/lib/repo-check.sh links [online]  local links and anchors; online fetches URLs too
 #
 # The file lists come from git, so every ignore source applies. A missing tool is skipped with a
@@ -112,7 +113,7 @@ shell() {
 }
 
 # python_lint: ruff's format check and lint on every Python file under spikes/ that git does not
-# ignore. Only spike code is Python (spikes/README.md); spikes/ruff.toml holds the settings.
+# ignore; spikes/ruff.toml holds the settings. The brand check's Python runs under brand below.
 python_lint() {
     git_files 'spikes/*.py' || return 1
     if [ ! -s "$tmp/files" ]; then
@@ -129,6 +130,16 @@ python_lint() {
 actions() {
     echo "== actionlint"
     actionlint
+}
+
+# brand: the brand assets in docs/brand against docs/brand/MANIFEST.tsv, then the check's own tests
+# (tools/brand/check.py).
+brand() {
+    echo "== brand"
+    brand_failed=0
+    python3 -I tools/brand/check.py || brand_failed=1
+    python3 -I tools/brand/test_check.py || brand_failed=1
+    return "$brand_failed"
 }
 
 # links MODE: lychee on every Markdown file git does not ignore; offline checks local files and
@@ -155,12 +166,39 @@ MARKDOWNLINT_INSTALL="npm install --global markdownlint-cli"
 SHELLCHECK_INSTALL="https://github.com/koalaman/shellcheck#installing"
 RUFF_INSTALL="https://docs.astral.sh/ruff/installation/"
 ACTIONLINT_INSTALL="https://github.com/rhysd/actionlint#quick-start"
+PYTHON_INSTALL="https://www.python.org/downloads/"
 LYCHEE_INSTALL="https://lychee.cli.rs/installation/"
 
 run_typos() { if have typos "$TYPOS_INSTALL"; then typos_check || failed=1; fi; }
 run_markdown() { if have markdownlint "$MARKDOWNLINT_INSTALL"; then markdown || failed=1; fi; }
 run_shell() { if have shellcheck "$SHELLCHECK_INSTALL"; then shell || failed=1; fi; }
 run_python() { if have ruff "$RUFF_INSTALL"; then python_lint || failed=1; fi; }
+run_brand() {
+    if have python3 "$PYTHON_INSTALL" && python3_supported; then
+        brand || failed=1
+    fi
+}
+
+# python3_supported: succeed if python3 runs and is 3.9 or later, which the brand check needs;
+# otherwise warn, or fail in CI, as have does for a missing tool. The probe runs isolated (-I), as
+# the check does, and exits 3 for an old version, so that a python3 that does not start at all is
+# reported as that.
+python3_supported() {
+    probe=0
+    python3 -I -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 3)' >/dev/null 2>&1 || probe=$?
+    case "$probe" in
+        0) return 0 ;;
+        3) reason="python3 is older than 3.9" ;;
+        *) reason="python3 does not run" ;;
+    esac
+    if in_ci; then
+        echo "ERROR: $reason; CI requires Python 3.9 or later." >&2
+        failed=1
+    else
+        echo "WARN: $reason; skipping the brand check. Install: $PYTHON_INSTALL" >&2
+    fi
+    return 1
+}
 run_actions() {
     if [ -d .github/workflows ] && have actionlint "$ACTIONLINT_INSTALL"; then
         actions || failed=1
@@ -174,6 +212,7 @@ case "${1:-}" in
         run_shell
         run_python
         run_actions
+        run_brand
         if [ "$failed" -ne 0 ]; then
             echo "lint: FAILED" >&2
             exit 1
@@ -185,6 +224,7 @@ case "${1:-}" in
     shell) run_shell; exit "$failed" ;;
     python) run_python; exit "$failed" ;;
     actions) run_actions; exit "$failed" ;;
+    brand) run_brand; exit "$failed" ;;
     links)
         mode=${2:-offline}
         case "$mode" in
@@ -197,7 +237,7 @@ case "${1:-}" in
         exit "$failed"
         ;;
     *)
-        echo "usage: sh .githooks/lib/repo-check.sh lint|typos|markdown|shell|python|actions|links [offline|online]" >&2
+        echo "usage: sh .githooks/lib/repo-check.sh lint|typos|markdown|shell|python|actions|brand|links [offline|online]" >&2
         exit 2
         ;;
 esac

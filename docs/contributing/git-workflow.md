@@ -104,7 +104,7 @@ just hooks-install        # sets core.hooksPath to .githooks
 
 | Hook | Runs | When |
 | --- | --- | --- |
-| `pre-commit` | `just repo-check`'s checks (spelling, Markdown, shell scripts, the Python under `spikes/`, workflows; a missing tool is skipped) | Always |
+| `pre-commit` | `just repo-check`'s checks (spelling, Markdown, shell scripts, the Python under `spikes/`, workflows, the brand assets; a missing tool is skipped) | Always |
 | | `just links` (local links and anchors, offline) | A Markdown file is staged |
 | | `just rust-fmt-check rust-clippy` | Rust code or configuration is staged |
 | | `just dotnet-format-check` | .NET code or configuration is staged |
@@ -220,8 +220,8 @@ which both have, and with PowerShell 7 (`pwsh`) on Windows. `just` is the entry 
   `tools/`, where no `Directory.Build.props` applies, so that it builds as a plain program.
 - **Rust** for tooling that only Rust needs.
 - No script needs the SDK of a language that its work does not involve.
-- Two older tools keep their own languages: [`docs/site/check-site.mjs`](../../docs/site/check-site.mjs),
-  run with Node, which the documentation site needs anyway, and the maintainers' brand-asset
-  importer, [`tools/brand/import.py`](../../tools/brand/import.py), in Python.
+- Two tools keep their own languages: [`docs/site/check-site.mjs`](../../docs/site/check-site.mjs),
+  run with Node, which the documentation site needs anyway, and the brand-asset check,
+  [`tools/brand/check.py`](../../tools/brand/check.py), in Python, which replaced the importer.
 
 If you could not run a change to a recipe or a tool on Windows, say so in the pull request.
