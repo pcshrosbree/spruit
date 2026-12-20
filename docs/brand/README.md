@@ -59,8 +59,8 @@ The tagline, exactly: **Multiple sources. One continuous stream.**
 
 ## Using the name and logo
 
-Peter Shrosbree made these assets. Like the rest of the project's own material outside `dotnet/`, they are
-licensed under `MIT OR Apache-2.0` ([decision 0022](../decisions/0022-brand-assets-authorship-and-use.md)); the
+Peter Shrosbree owns these assets and licenses them to the project. Like the rest of the project's own material outside `dotnet/`, they are
+licensed under `MIT OR Apache-2.0` ([decision 0024](../decisions/0024-brand-assets-ownership-licence-and-use.md)); the
 full terms are in the licence you choose. The NuGet packages ship the icon under MIT. Separately from the
 licence, the project lets anyone use the name and logo to refer to Spruit, or to say that something works with
 it, as long as the use does not suggest that the project endorses another product. The guidance above shows how
