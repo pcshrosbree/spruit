@@ -73,9 +73,9 @@
         "src": "../brand",
         "dest": "brand",
         "files": [
-          "logo/lockup-horizontal.svg",
-          "logo/lockup-horizontal-dark.svg",
-          "icon/spruit-icon-32.png",
+          "logo/spruit-lockup-horizontal.svg",
+          "logo/spruit-lockup-horizontal-dark.svg",
+          "icon/spruit-icon-32-dark.png",
           "docs-icons/*-24.svg",
           "docs-icons/*-24-dark.svg"
         ]
@@ -90,8 +90,8 @@
     "globalMetadata": {
       "_appTitle": "Spruit",
       "_appName": "Spruit",
-      "_appLogoPath": "brand/logo/lockup-horizontal.svg",
-      "_appFaviconPath": "brand/icon/spruit-icon-32.png",
+      "_appLogoPath": "brand/logo/spruit-lockup-horizontal.svg",
+      "_appFaviconPath": "brand/icon/spruit-icon-32-dark.png",
       "_appFooter": "Copyright © 2026 Peter Shrosbree and the Spruit contributors. <a href=\"https://github.com/pcshrosbree/spruit#licence\">Licence</a>. <a href=\"https://github.com/pcshrosbree/spruit/blob/main/CONTRIBUTING.md\">Contributing</a>. <a href=\"https://github.com/pcshrosbree/spruit/blob/main/CODE_OF_CONDUCT.md\">Code of conduct</a>. <a href=\"https://github.com/pcshrosbree/spruit/blob/main/SECURITY.md\">Security</a>. <a href=\"https://github.com/pcshrosbree/spruit\">Source on GitHub</a>. <a href=\"/spruit/public/THIRD-PARTY-NOTICES.txt\">Third-party notices</a>.",
       "_enableSearch": true,
       "_gitContribute": {

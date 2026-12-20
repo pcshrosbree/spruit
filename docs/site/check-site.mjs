@@ -191,7 +191,7 @@ const brand = `(async () => {
     glyphs: shown('img.glyph') };
 })()`;
 // The logo each theme must show, and the end of each documentation glyph's file name.
-const LOGO = { light: 'lockup-horizontal.svg', dark: 'lockup-horizontal-dark.svg' };
+const LOGO = { light: 'spruit-lockup-horizontal.svg', dark: 'spruit-lockup-horizontal-dark.svg' };
 const GLYPH = { light: /-24\.svg$/, dark: /-24-dark\.svg$/ };
 
 try {

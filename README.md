@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo/lockup-horizontal-dark.svg">
-    <img alt="spruit" src="docs/brand/logo/lockup-horizontal.svg" width="232">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo/spruit-lockup-horizontal-dark.svg">
+    <img alt="spruit" src="docs/brand/logo/spruit-lockup-horizontal.svg" width="232">
   </picture>
 </p>
 
