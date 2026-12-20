@@ -8,7 +8,8 @@
 #   rust          fmt, clippy, tests, docs on Linux; clippy and tests on Windows and macOS
 #   dotnet        format, build, tests (net10.0 and net11.0) on Linux; build, tasks build and
 #                 tests through the coverage task on Windows and macOS
-#   spikes        the spike probe's C# format check and build, on Linux only (spikes/README.md)
+#   spikes        the spike probe's C# format check and build, and the set-up template's
+#                 offline checks, on Linux only (spikes/README.md)
 #   supply-chain  cargo deny: advisories, licences, bans, sources
 #   coverage      Rust and .NET coverage reports, uploaded as an artifact (not a gate)
 #   ci-ok         the one required status check: fails if any gating job failed

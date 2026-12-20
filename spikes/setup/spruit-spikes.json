@@ -1,0 +1,240 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "Spruit spikes, single region: the user-assigned identity Capture writes with, one Standard Event Hubs namespace with the hubs spikes, seam and quiet (quiet keeps empty Capture windows), all captured as Avro to one storage account. It uses Microsoft Entra ID and needs no keys or connection strings: local (SAS) auth and storage shared-key access are off. Deploy into an existing, empty resource group. With assignRoles true (the default) it also assigns the data roles, on the set-up's own namespace and storage account only: Storage Blob Data Contributor on the account to the Capture identity and to the principal that runs the deployment, deployer() (Azure requires two storage permissions of whoever creates or updates a hub with Capture, and this role has both), and Azure Event Hubs Data Owner on the namespace to that same principal. With deployHubs false it leaves the hubs out, so the role assignments can take effect before a second deployment, with deployHubs true, adds the hubs and their Capture."
+  },
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]",
+      "metadata": { "description": "Region for every resource. Default: the resource group's." }
+    },
+    "suffix": {
+      "type": "string",
+      "defaultValue": "[uniqueString(resourceGroup().id)]",
+      "minLength": 13,
+      "maxLength": 13,
+      "metadata": { "description": "13 lowercase letters or digits that end the names of the storage account and the namespace, which must be unique across Azure, and of the identity unless the suffix is the default. Default: uniqueString of the group's id, as phase 1 had it, so each group gets names of its own and the live group keeps its names." }
+    },
+    "deployHubs": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": { "description": "Create the hubs (with Capture). False leaves them out, so that, with assignRoles true, the role assignments exist, and can take effect, before Capture is configured; a second deployment with true then adds them. Whoever creates a hub with Capture needs two storage permissions on the storage account." }
+    },
+    "assignRoles": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": { "description": "Assign the data roles (needs Microsoft.Authorization/roleAssignments/write, which Owner has). False leaves all three role assignments out, for a preview by a principal that cannot write them. Creating a hub with Capture still needs two storage permissions on the storage account; Storage Blob Data Contributor, given here or elsewhere, is one role that has them." }
+    },
+    "contributorPrincipalType": {
+      "type": "string",
+      "defaultValue": "User",
+      "allowedValues": [ "User", "Group", "ServicePrincipal" ],
+      "metadata": { "description": "Principal type of the contributor, the principal that runs the deployment." }
+    },
+    "expires": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": { "description": "Date the owner is asked whether to delete or extend, set as the expires tag. Empty (the default): no expires tag. The tag only records an intention; it deletes nothing." }
+    },
+    "deploymentId": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": { "description": "An identifier for this set-up, set as the spruit-deployment tag. Empty (the default): no such tag." }
+    }
+  },
+  "variables": {
+    "suffix": "[parameters('suffix')]",
+    "namespaceName": "[concat('spruit-spikes-', variables('suffix'))]",
+    "storageName": "[concat('spruitcap', variables('suffix'))]",
+    "container": "capture",
+    "identityName": "[if(equals(variables('suffix'), uniqueString(resourceGroup().id)), 'spruit-capture-id', concat('spruit-capture-', variables('suffix')))]",
+    "identityId": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('identityName'))]",
+    "storageId": "[resourceId('Microsoft.Storage/storageAccounts', variables('storageName'))]",
+    "containerId": "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', variables('storageName'), 'default', variables('container'))]",
+    "namespaceId": "[resourceId('Microsoft.EventHub/namespaces', variables('namespaceName'))]",
+    "roleBlobDataContributor": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')]",
+    "roleEventHubsDataOwner": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'f526a384-b230-433a-b45c-95f59c4a2dec')]",
+    "contributorPrincipalId": "[if(parameters('assignRoles'), deployer().objectId, '')]",
+    "identityRoleName": "[guid(variables('storageId'), variables('identityId'), variables('roleBlobDataContributor'))]",
+    "contributorHubsRoleName": "[guid(variables('namespaceId'), variables('contributorPrincipalId'), variables('roleEventHubsDataOwner'))]",
+    "contributorBlobRoleName": "[guid(variables('storageId'), variables('contributorPrincipalId'), variables('roleBlobDataContributor'))]",
+    "tags": "[union(createObject('project', 'spruit', 'purpose', 'spikes'), if(empty(parameters('deploymentId')), createObject(), createObject('spruit-deployment', parameters('deploymentId'))), if(empty(parameters('expires')), createObject(), createObject('expires', parameters('expires'))))]",
+    "capture": {
+      "enabled": true,
+      "encoding": "Avro",
+      "intervalInSeconds": 300,
+      "sizeLimitInBytes": 104857600,
+      "skipEmptyArchives": true,
+      "destination": {
+        "name": "EventHubArchive.AzureBlockBlob",
+        "identity": { "type": "UserAssigned", "userAssignedIdentity": "[variables('identityId')]" },
+        "properties": {
+          "storageAccountResourceId": "[resourceId('Microsoft.Storage/storageAccounts', variables('storageName'))]",
+          "blobContainer": "[variables('container')]",
+          "archiveNameFormat": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}"
+        }
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "apiVersion": "2023-01-31",
+      "name": "[variables('identityName')]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]"
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-05-01",
+      "name": "[variables('storageName')]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "sku": { "name": "Standard_LRS" },
+      "kind": "StorageV2",
+      "properties": {
+        "accessTier": "Hot",
+        "allowSharedKeyAccess": false,
+        "allowBlobPublicAccess": false,
+        "minimumTlsVersion": "TLS1_2",
+        "supportsHttpsTrafficOnly": true
+      }
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+      "apiVersion": "2023-05-01",
+      "name": "[concat(variables('storageName'), '/default/', variables('container'))]",
+      "dependsOn": [ "[variables('storageId')]" ],
+      "properties": { "publicAccess": "None" }
+    },
+    {
+      "type": "Microsoft.EventHub/namespaces",
+      "apiVersion": "2024-01-01",
+      "name": "[variables('namespaceName')]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "dependsOn": [ "[variables('identityId')]" ],
+      "sku": { "name": "Standard", "tier": "Standard", "capacity": 1 },
+      "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": { "[variables('identityId')]": {} }
+      },
+      "properties": {
+        "isAutoInflateEnabled": false,
+        "disableLocalAuth": true,
+        "minimumTlsVersion": "1.2",
+        "publicNetworkAccess": "Enabled"
+      }
+    },
+    {
+      "condition": "[parameters('assignRoles')]",
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "name": "[variables('identityRoleName')]",
+      "scope": "[variables('storageId')]",
+      "dependsOn": [ "[variables('identityId')]", "[variables('storageId')]" ],
+      "properties": {
+        "roleDefinitionId": "[variables('roleBlobDataContributor')]",
+        "principalId": "[reference(variables('identityId'), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal",
+        "description": "Spruit spikes: Event Hubs Capture writes Avro files to the capture container with this identity."
+      }
+    },
+    {
+      "condition": "[parameters('assignRoles')]",
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "name": "[variables('contributorHubsRoleName')]",
+      "scope": "[variables('namespaceId')]",
+      "dependsOn": [ "[variables('namespaceId')]" ],
+      "properties": {
+        "roleDefinitionId": "[variables('roleEventHubsDataOwner')]",
+        "principalId": "[variables('contributorPrincipalId')]",
+        "principalType": "[parameters('contributorPrincipalType')]",
+        "description": "Spruit spikes: the contributor sends to and reads from the spike hubs."
+      }
+    },
+    {
+      "condition": "[parameters('assignRoles')]",
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "name": "[variables('contributorBlobRoleName')]",
+      "scope": "[variables('storageId')]",
+      "dependsOn": [ "[variables('storageId')]" ],
+      "properties": {
+        "roleDefinitionId": "[variables('roleBlobDataContributor')]",
+        "principalId": "[variables('contributorPrincipalId')]",
+        "principalType": "[parameters('contributorPrincipalType')]",
+        "description": "Spruit spikes: the contributor reads the Capture files, and this role has the two storage permissions Azure requires of whoever creates or updates a hub with Capture."
+      }
+    },
+    {
+      "condition": "[parameters('deployHubs')]",
+      "type": "Microsoft.EventHub/namespaces/eventhubs",
+      "apiVersion": "2024-01-01",
+      "name": "[concat(variables('namespaceName'), '/spikes')]",
+      "dependsOn": [
+        "[variables('namespaceId')]",
+        "[variables('containerId')]",
+        "[extensionResourceId(variables('storageId'), 'Microsoft.Authorization/roleAssignments', variables('identityRoleName'))]",
+        "[extensionResourceId(variables('storageId'), 'Microsoft.Authorization/roleAssignments', variables('contributorBlobRoleName'))]",
+        "[extensionResourceId(variables('namespaceId'), 'Microsoft.Authorization/roleAssignments', variables('contributorHubsRoleName'))]"
+      ],
+      "properties": {
+        "partitionCount": 4,
+        "retentionDescription": { "cleanupPolicy": "Delete", "retentionTimeInHours": 168 },
+        "captureDescription": "[variables('capture')]"
+      }
+    },
+    {
+      "condition": "[parameters('deployHubs')]",
+      "type": "Microsoft.EventHub/namespaces/eventhubs",
+      "apiVersion": "2024-01-01",
+      "name": "[concat(variables('namespaceName'), '/seam')]",
+      "dependsOn": [
+        "[variables('namespaceId')]",
+        "[variables('containerId')]",
+        "[extensionResourceId(variables('storageId'), 'Microsoft.Authorization/roleAssignments', variables('identityRoleName'))]",
+        "[extensionResourceId(variables('storageId'), 'Microsoft.Authorization/roleAssignments', variables('contributorBlobRoleName'))]",
+        "[extensionResourceId(variables('namespaceId'), 'Microsoft.Authorization/roleAssignments', variables('contributorHubsRoleName'))]",
+        "[resourceId('Microsoft.EventHub/namespaces/eventhubs', variables('namespaceName'), 'spikes')]"
+      ],
+      "properties": {
+        "partitionCount": 2,
+        "retentionDescription": { "cleanupPolicy": "Delete", "retentionTimeInHours": 1 },
+        "captureDescription": "[variables('capture')]"
+      }
+    },
+    {
+      "condition": "[parameters('deployHubs')]",
+      "type": "Microsoft.EventHub/namespaces/eventhubs",
+      "apiVersion": "2024-01-01",
+      "name": "[concat(variables('namespaceName'), '/quiet')]",
+      "dependsOn": [
+        "[variables('namespaceId')]",
+        "[variables('containerId')]",
+        "[extensionResourceId(variables('storageId'), 'Microsoft.Authorization/roleAssignments', variables('identityRoleName'))]",
+        "[extensionResourceId(variables('storageId'), 'Microsoft.Authorization/roleAssignments', variables('contributorBlobRoleName'))]",
+        "[extensionResourceId(variables('namespaceId'), 'Microsoft.Authorization/roleAssignments', variables('contributorHubsRoleName'))]",
+        "[resourceId('Microsoft.EventHub/namespaces/eventhubs', variables('namespaceName'), 'seam')]"
+      ],
+      "properties": {
+        "partitionCount": 2,
+        "retentionDescription": { "cleanupPolicy": "Delete", "retentionTimeInHours": 168 },
+        "captureDescription": "[union(variables('capture'), createObject('skipEmptyArchives', false()))]"
+      }
+    }
+  ],
+  "outputs": {
+    "namespace": { "type": "string", "value": "[variables('namespaceName')]" },
+    "fullyQualifiedNamespace": { "type": "string", "value": "[concat(variables('namespaceName'), '.servicebus.windows.net')]" },
+    "storageAccount": { "type": "string", "value": "[variables('storageName')]" },
+    "container": { "type": "string", "value": "[variables('container')]" },
+    "blobEndpoint": { "type": "string", "value": "[reference(variables('storageId'), '2023-05-01').primaryEndpoints.blob]" },
+    "captureIdentityPrincipalId": { "type": "string", "value": "[reference(variables('identityId'), '2023-01-31').principalId]" },
+    "contributorPrincipalId": { "type": "string", "value": "[variables('contributorPrincipalId')]" },
+    "contributorUserPrincipalName": { "type": "string", "value": "[if(parameters('assignRoles'), if(contains(deployer(), 'userPrincipalName'), deployer().userPrincipalName, ''), '')]" }
+  }
+}

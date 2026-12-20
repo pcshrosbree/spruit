@@ -1,0 +1,64 @@
+{
+  "variables": {
+    "capture": {
+      "enabled": true,
+      "encoding": "Avro",
+      "intervalInSeconds": 300,
+      "sizeLimitInBytes": 104857600,
+      "skipEmptyArchives": true,
+      "destination": {
+        "name": "EventHubArchive.AzureBlockBlob",
+        "identity": {
+          "type": "UserAssigned",
+          "userAssignedIdentity": "[parameters('captureIdentityId')]"
+        },
+        "properties": {
+          "storageAccountResourceId": "[resourceId('Microsoft.Storage/storageAccounts', variables('storageName'))]",
+          "blobContainer": "[variables('container')]",
+          "archiveNameFormat": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}"
+        }
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.EventHub/namespaces/eventhubs",
+      "apiVersion": "2024-01-01",
+      "name": "[concat(variables('namespaceName'), '/spikes')]",
+      "properties": {
+        "partitionCount": 4,
+        "retentionDescription": {
+          "cleanupPolicy": "Delete",
+          "retentionTimeInHours": 168
+        },
+        "captureDescription": "[variables('capture')]"
+      }
+    },
+    {
+      "type": "Microsoft.EventHub/namespaces/eventhubs",
+      "apiVersion": "2024-01-01",
+      "name": "[concat(variables('namespaceName'), '/seam')]",
+      "properties": {
+        "partitionCount": 2,
+        "retentionDescription": {
+          "cleanupPolicy": "Delete",
+          "retentionTimeInHours": 1
+        },
+        "captureDescription": "[variables('capture')]"
+      }
+    },
+    {
+      "type": "Microsoft.EventHub/namespaces/eventhubs",
+      "apiVersion": "2024-01-01",
+      "name": "[concat(variables('namespaceName'), '/quiet')]",
+      "properties": {
+        "partitionCount": 2,
+        "retentionDescription": {
+          "cleanupPolicy": "Delete",
+          "retentionTimeInHours": 168
+        },
+        "captureDescription": "[union(variables('capture'), createObject('skipEmptyArchives', false()))]"
+      }
+    }
+  ]
+}

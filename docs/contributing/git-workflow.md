@@ -170,7 +170,7 @@ through its own actions.
 | [`ci.yml`](../../.github/workflows/ci.yml) | Lint | `just repo-check`, `just links` | Yes |
 | | Rust | Linux: format, clippy, docs, tests. Windows and macOS: clippy, tests | Yes |
 | | .NET | Both target frameworks on every platform. Linux: `just dotnet-check` and the documentation site's tests (`just docs-test`). Windows and macOS: build, `tools/tasks.cs` build, and the tests through `just dotnet-coverage` | Yes |
-| | Spikes | Linux only: `just spikes-check`, the C# probe's format check and build ([`spikes/`](../../spikes/README.md)) | Yes |
+| | Spikes | Linux only: `just spikes-check`: the C# probe's format check and build, and the offline checks of the Azure set-up's template, which `just spikes-setup-check` runs alone ([`spikes/`](../../spikes/README.md)) | Yes |
 | | Supply chain | `just rust-deny`: advisories, licences, bans, sources | Yes |
 | | Coverage | `just rust-coverage`, `just dotnet-coverage`; reports uploaded as an artifact | No |
 | [`pages.yml`](../../.github/workflows/pages.yml) | Docs | `just docs-test`, `just docs-build` and the check in Chrome, when a change touches `docs/`, `spec/`, the code the API reference is built from, the recipes, or the shared build files (the README, the roadmap and the other root documents do not). On `main`, it then deploys the site to GitHub Pages | No |
