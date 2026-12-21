@@ -48,13 +48,16 @@ Event Hubs SDK's private `_pyamqp` module to send typed values, and any release 
 [`setup/spruit-spikes.json`](setup/spruit-spikes.json) is the Azure Resource Manager template of
 the spike environment, and the record of what it holds.
 
-The template has not been deployed yet. Read-only previews ran against the live group, as the
-spike service principal. With roles off the preview succeeded, with the differences listed in
+A user has set it up once, on 21 December 2026, following [Setting it up](#setting-it-up) in a
+new group: both deployments succeeded on their first run, the Capture check passed, and the delete
+removed the group. Before that, read-only previews ran against the live group, as the spike
+service principal. With roles off the preview succeeded, with the differences listed in
 [How this differs from the live set-up](#how-this-differs-from-the-live-set-up). With roles on
 Azure refused it with `InvalidTemplateDeployment`, with inner errors "Authorization failed … does
 not have permission to perform action 'Microsoft.Authorization/roleAssignments/write'". A read of
 the storage role's definition confirmed both write permissions that Capture needs. Still
-untested: a deployment, and a person's (an Owner's) preview and deployment. The spikes on the
+untested: the rerun after "Linked access check failed", which that set-up did not need, and a
+preview run while signed in as a user. The spikes on the
 results pages ran on the set-up recorded in
 [`phase1.json` at that time](https://github.com/pcshrosbree/spruit/blob/3b51ee2f8062d888e7c6a3a1f353f9b9eb1a4465/spikes/setup/phase1.json),
 whose identity and roles a set-up script created beforehand.
@@ -81,13 +84,14 @@ or Contributor with Role Based Access Control Administrator or User Access Admin
 The resource providers `Microsoft.EventHub`, `Microsoft.Storage` and `Microsoft.ManagedIdentity`
 must be registered in the subscription
 ([Resource provider registration](https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/error-register-resource-provider#solution)).
-It has been previewed in public Azure only.
+It has been deployed and previewed in public Azure only.
 
 The facts that are not obvious:
 
 - The data roles go to whoever runs the deployment, on the set-up's own storage account and
   namespace only. The output `contributorPrincipalId` gives the object id that received them,
-  and `contributorUserPrincipalName` its user principal name when Azure supplies one.
+  and `contributorUserPrincipalName` its user principal name when Azure supplies one. For a
+  personal Microsoft account that can be `live.com#` followed by the sign-in address.
 - The set-up uses Microsoft Entra ID and needs no keys or connection strings.
 - The hubs come in a second deployment. Azure requires two storage permissions on the storage
   account of whoever creates or updates a hub with Capture
@@ -126,7 +130,9 @@ az deployment group show --resource-group "GROUP" --name spruit-spikes-hubs --qu
 ```
 
 When you have finished with the set-up, this deletes the group and everything in it, the hubs'
-events and the Capture blobs included. It asks first, and cannot be undone.
+events and the Capture blobs included. It asks first, and cannot be undone. In the one set-up so
+far, it also removed the two role assignments made to the deployer, on the storage account and
+the namespace.
 
 ```text
 az group delete --name "GROUP"
@@ -207,7 +213,8 @@ On Windows, use `py -3 -m pip` or `python -m pip` in place of `python3 -m pip`.
 The producer runs until it is stopped. On the host it follows the same rule as the other tools:
 with the three service-principal variables unset it sends as the Azure CLI's active account, and
 with all three set, as the service principal. The Azure CLI's account is read again whenever a
-token is renewed, so keep the same account active while it runs. Stop it with Ctrl-C:
+token is renewed, so keep the same account active while it runs. Stop it with Ctrl-C, which
+prints a `KeyboardInterrupt` traceback; that is expected:
 
 ```sh
 az login
@@ -242,11 +249,13 @@ Nothing else checks Capture. With the set-up deployed, the packages above instal
 with `az login`, and the settings set as [Setting it up](#setting-it-up) shows:
 
 1. Note the time in UTC, then run `python3 spikes/producer/producer.py` for about two minutes
-   and stop it with Ctrl-C.
+   and stop it with Ctrl-C. The `KeyboardInterrupt` traceback it prints is expected.
 2. Wait about five minutes: the template's Capture window, `intervalInSeconds`, is 300 seconds.
 3. Run `python3 spikes/capture/fetch_capture.py "PARENT"`, where `PARENT` is a folder outside the
-   checkout. It downloads the blobs into a new folder under `PARENT` and prints that folder.
-4. Run `python3 -I spikes/capture/avro_dump.py "FOLDER"` on the folder it printed.
+   checkout. It downloads the blobs into a new folder under `PARENT` and prints a line of the form
+   `FOLDER: N blobs listed, …`.
+4. Run `python3 -I spikes/capture/avro_dump.py "FOLDER"`, replacing `FOLDER` with the entire path
+   that `fetch_capture.py` printed before the blob counts, including any drive letter.
 
 On Windows, run each with `python`, or `py -3` if `python` is not on `PATH`, in place of
 `python3`.
