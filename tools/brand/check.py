@@ -4,9 +4,11 @@
 Brand assets are never altered (AGENTS.md, docs/brand/README.md). The manifest lists every file
 in docs/brand that git tracks or would add, except README.md and the manifest itself at the top
 of the folder, with its size in bytes and its sha256. The check fails if a file differs from its
-line, a listed file is missing or is not a regular file, a file is not listed, a path runs
-through a symbolic link, a name cannot be written in the manifest, a line is malformed, or a line
-names a path outside docs/brand. `just repo-check` runs it. It needs Python 3.9 or later.
+line, a listed file is missing or is not a regular file, a file is not listed, git's index holds
+a file that is neither on disk nor listed, a path runs through a symbolic link, a name cannot be
+written in the manifest, a line is malformed, or a line names a path outside docs/brand. Both
+the check and --print fail if docs/brand is not a folder. `just repo-check` runs it. It needs
+Python 3.9 or later.
 
 Usage, from the repository root:
 
@@ -30,6 +32,7 @@ import re
 import stat
 import subprocess
 import sys
+from collections.abc import Iterable
 
 HEADER = "path\tbytes\tsha256"
 MANIFEST = "MANIFEST.tsv"
@@ -125,8 +128,9 @@ def parse(text: str) -> tuple[dict[str, tuple[int, str]] | None, list[str]]:
     return entries, problems
 
 
-def check(brand: pathlib.Path, files: list[str], text: str) -> list[str]:
-    """Compare FILES (paths relative to BRAND, from git) with the manifest TEXT; return the problems."""
+def check(brand: pathlib.Path, files: list[str], text: str, gone: Iterable[str] = ()) -> list[str]:
+    """Compare FILES (paths relative to BRAND, from git) with the manifest TEXT; return the problems.
+    GONE are the paths that git's index lists and the disk lacks, such as a file staged and then deleted."""
     entries, problems = parse(text)
     if entries is None:
         return problems  # nothing to compare the files with
@@ -136,6 +140,10 @@ def check(brand: pathlib.Path, files: list[str], text: str) -> list[str]:
             problems.append(f"UNLISTED  {path}: not in the manifest")
         else:
             problems.append(f"BADNAME   {path!r}: cannot be listed in the manifest")
+    # A listed path that is gone is reported as MISSING below, so only unlisted ones are reported here.
+    for path in sorted(set(gone) - EXCLUDED - entries.keys()):
+        name = path if writable(path) else repr(path)
+        problems.append(f"INDEXED   {name}: in git's index, but not on disk or in the manifest")
     for path, (size, digest) in sorted(entries.items()):
         if path not in present:
             problems.append(f"MISSING   {path}: listed in the manifest, not in docs/brand")
@@ -195,19 +203,33 @@ def on_disk(path: pathlib.Path) -> bool:
     return True
 
 
-def git_files(root: pathlib.Path) -> list[str]:
-    """The files under docs/brand that git lists, relative to it; files deleted from disk are left out."""
+def listed(root: pathlib.Path, *which: str) -> list[str]:
+    """The paths under docs/brand that `git ls-files` lists with the options WHICH, relative to it."""
     out = subprocess.run(
-        ["git", "ls-files", "-z", "-co", "--exclude-standard", "--", "/".join(BRAND)],
+        ["git", "ls-files", "-z", *which, "--", "/".join(BRAND)],
         cwd=root,
         capture_output=True,
         check=True,
     ).stdout.decode("utf-8", "surrogateescape")
     prefix = "/".join(BRAND) + "/"
-    names = [n[len(prefix) :] for n in out.split("\0") if n.startswith(prefix)]
+    return [n[len(prefix) :] for n in out.split("\0") if n.startswith(prefix)]
+
+
+def git_files(root: pathlib.Path) -> tuple[list[str], list[str]]:
+    """The files under docs/brand that git lists, relative to it, as two lists: those on disk or below
+    a link, and those in git's index that the disk lacks."""
     brand = root.joinpath(*BRAND)
-    # A path below a link stays in, even when the link leads nowhere, so that the check reports the link.
-    return [n for n in names if linked(brand, n) is not None or on_disk(brand / n)]
+
+    def there(n: str) -> bool:
+        # A path below a link stays in, even when the link leads nowhere, so that the check reports the link.
+        return linked(brand, n) is not None or on_disk(brand / n)
+
+    files, gone = [], []
+    for n in listed(root, "-c"):
+        (files if there(n) else gone).append(n)
+    # Untracked files are listed from the disk, so one the disk lacks was deleted after git listed it.
+    files += [n for n in listed(root, "-o", "--exclude-standard") if there(n)]
+    return files, gone
 
 
 def run(root: pathlib.Path, argv: list[str]) -> tuple[int, bytes, str]:
@@ -218,8 +240,16 @@ def run(root: pathlib.Path, argv: list[str]) -> tuple[int, bytes, str]:
     if link is not None:
         return 1, b"", f"LINK      {link} is a symbolic link\n"
     brand = root.joinpath(*BRAND)
+    # Check the folder before asking git, which lists the index's paths whatever the disk holds. No link
+    # is on the way (checked above).
     try:
-        files = git_files(root)
+        mode = os.lstat(brand).st_mode
+    except OSError as error:
+        return 1, b"", f"NOTFOLDER docs/brand cannot be read: {error.strerror}\n"
+    if not stat.S_ISDIR(mode):
+        return 1, b"", "NOTFOLDER docs/brand is not a folder\n"
+    try:
+        files, gone = git_files(root)
     except subprocess.CalledProcessError as error:
         detail = error.stderr.decode("utf-8", "backslashreplace").strip()
         return 1, b"", f"cannot list docs/brand with git: {detail}\n"
@@ -238,7 +268,7 @@ def run(root: pathlib.Path, argv: list[str]) -> tuple[int, bytes, str]:
     except OSError as error:
         return 1, f"MISSING   docs/brand/{MANIFEST}: cannot be read: {error.strerror}\n".encode(), ""
     text, problem = decode(data)
-    problems = [problem] if text is None else check(brand, files, text)
+    problems = [problem] if text is None else check(brand, files, text, gone)
     report = "".join(f"{p}\n" for p in problems)
     report += f"brand: {len(set(files) - EXCLUDED)} files; {len(problems)} problem(s)\n"
     return (1 if problems else 0), report.encode("utf-8", "backslashreplace"), ""
