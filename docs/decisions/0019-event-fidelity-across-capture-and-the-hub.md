@@ -13,19 +13,22 @@
 >   booleans, floats, characters, UUIDs and timestamps in Capture's form from both.
 > - **Mangled values that can be recognised are never delivered.** In the common view they are
 >   absent, and reported by a "dropped" indicator, a capped warning and a count. That includes
->   any string that ends with Capture's error text. The native view carries what the hub
->   delivered.
+>   any string that ends with a space and then Capture's error text. The native view carries
+>   what the hub delivered.
 > - **Three types are unsupported,** by decision: `decimal32`, `decimal64` and a character
->   outside the basic plane. The one value probed of each, sent as an application property,
->   stopped Capture for its partition for as long as it was observed. The live reader drops
->   them, with the indicator; no archive event has held one.
+>   outside the basic plane. One value of each type was probed in each of two places, as an
+>   application property and as the message body, and each stopped Capture for its
+>   partition. No stall ended by itself while watched. The live reader drops them as point 5
+>   sets out, with the indicator; no archive event has held one.
 > - **A stalled archive is noticed, not waited on.** When the hub stays ahead of the archive
->   for a set time, the reader reads live. If the hub no longer holds the events either, it
->   delivers a gap item.
+>   for a set time, the reader reads live, and delivers a gap item when continuity cannot be
+>   established. Turning Capture off and on ended a stall caused by a property, but Capture
+>   did not write what it had missed, so the archive kept a hole.
 > - **One known exception to "the same":** an unsigned value above the signed maximum is a
 >   negative `long` from the archive and absent from live.
-> - **The promise covers what was measured** on 17 and 18 December 2026, and what the
->   acceptance gate adds. The record is not accepted until every AMQP type has a verified rule.
+> - **The promise covers the storage mappings measured** on 17 and 18 December 2026, and those
+>   the acceptance gate adds. The record is not accepted until every AMQP type has a verified
+>   rule.
 > - **Left out:** the epoch gap (issue #15), and eager or lazy decoding.
 
 - **Status:** Proposed
@@ -69,17 +72,52 @@ every 60 seconds, empty windows included.
   an empty file, in the 7 minutes or so observed. The partitions of the other 88 probes went
   on writing, and so did the control partitions and an idle one.
 - On another hub, a partition received a burst of probes that held all three values, at
-  19:07 UTC. No blob was created for that partition after 19:02:42 UTC, at checks up to
-  22:07 UTC, over three hours. Later ordinary events did not restart Capture: the hub's last
-  sequence number on the partition rose to 273 by 19:42 UTC. Nothing has yet been tried to
-  restart it.
-- That is the whole measurement: one value of each type, as an application property, on one
-  namespace. Calling the three types unsupported is a design decision that goes wider.
+  19:07 UTC. No blob has been created for that partition since 19:02:42 UTC: none at checks
+  up to 22:07 UTC that day, nor at a check on 21 December at 10:15 UTC, about 63 hours on.
+  Later ordinary events did not restart Capture: the hub's last sequence number on the
+  partition rose to 273 by 19:42 UTC. Nothing has been tried to restart it; the run below
+  used fresh hubs instead.
+- On 18 December that was the whole measurement: one value of each type, as an application
+  property, on one namespace. Calling the three types unsupported is a design decision that
+  goes wider.
 - The bytes sent are valid AMQP 1.0. The probe wrote them itself, because the Python SDK has
   no encoder for these types.
 - The same three values sent as message annotations failed to send. The reason was not
   recorded.
 - The character U+00E9 was stored as a string, as a property and as an annotation.
+
+**What ended a stall.** A second run, on 20 December 2026, used three fresh hubs on the same
+namespace, A, B and C. Capture wrote a file every 60 seconds, empty windows included. B's
+retention was set to one hour. Capture can be turned off and on only for a whole hub.
+
+- **The stall again.** A `decimal32` application property, sent once to partition 1 of A and
+  of B, stopped Capture for that partition. On C, a `decimal32`, a `decimal64` and the
+  character U+1F600, each sent once as the message body (an AMQP value section), alone on a
+  partition, each stopped Capture for its partition. A string and a `long` sent as the value
+  body were stored. The hub accepted each of these sends.
+- **None ended while watched.** Capture wrote no file for a stalled partition until Capture
+  was turned off, on A and B, or until the run ended, on C.
+- **Turning Capture off and on ended it,** on A and on B, where a `decimal32` property had
+  stopped it. It was not tried on C's body stalls. Capture resumed at the first event after
+  the on, on every partition, the stalled one included.
+- **There was no backfill.** By the end of the run, Capture had not written the events it
+  missed:
+  - On the stalled partition, the archive lacks every event from the start of the window that
+    held the stalled event up to the on: 45 events on A. Those include an ordinary event
+    sent about 15 seconds before the stalled event, in the same window.
+  - On the hub's other partitions with traffic, it lacks the events sent between the off and
+    the on.
+  - On A, the hub still held the stalled partition's missing events when Capture came back
+    on.
+  - In the files, the hole shows only as windows with no file and a jump in sequence
+    numbers.
+- **Retention was late.** On B, set to one hour, the stalled event was still in the hub more
+  than two hours after it was sent. It left between two reads of the partition's properties
+  at 04:06:57 and 04:07:57 UTC, around the time Capture was turned off. So removal came later
+  than the setting, and whether a stall ends when the hub drops the stalled event was not
+  observed.
+- **The events that held one of the three types:** the Python SDK reader did not receive them
+  (its decoder lacks these types).
 
 The SDK's maintainers closed the report of the replaced and wrapped values,
 [azure-sdk-for-net#65782](https://github.com/Azure/azure-sdk-for-net/issues/65782): Capture's
@@ -169,11 +207,14 @@ Capture blob) or *live* (the hub, over AMQP). It is not the partition source of
      space and then `cannot be converted to an Avro type`. That ending is reserved: a
      sender's own string with it is dropped too.
    - **Unsupported: `decimal32`, `decimal64` and a character outside the basic plane.** The
-     live reader drops them, with the indicator, wherever they occur. The archive reader has
-     no rule for them, because no archive event has held one. This rule is a decision, and
-     wider than the measurement: one value of each type was probed, as an application
-     property, and each stopped Capture for its partition for as long as it was observed
-     (point 15).
+     live reader drops them, with the indicator, as application properties, and as message
+     annotations that point 6 passes to point 5. The archive reader has no rule for them,
+     because no archive event has held one. What the reader delivers for an AMQP value body
+     that holds one is left to the acceptance gate. This rule is a decision, and wider than
+     the measurement: one value of each type was probed in each of two places, as an
+     application property and as the message body, and a `decimal32` property was sent again
+     on two fresh hubs. Each stopped Capture for its partition until Capture was turned off
+     and on, or the observation ended (point 15).
    - **A timestamp after year 9999** is dropped from both origins. The live reader drops
      it, with the indicator. One such value was probed, in two events: as a property and as
      an annotation. Capture stored both events, each with the text
@@ -294,8 +335,12 @@ Capture blob) or *live* (the hub, over AMQP). It is not the partition source of
     After a resume there is no earlier copy to compare; the reader skips this comparison,
     never the continuity check.
 15. **A stalled archive.** Capture can stop writing a partition while the hub still receives
-    its events; the three probed values of point 5 did this for as long as they were
-    observed. The reader does not wait on the archive without limit.
+    its events; the three types of point 5 did this, as application properties and as
+    message bodies (one value of each type in each of two places), and no stall ended by
+    itself while watched. Turning Capture off and on ended a stall that a `decimal32`
+    property had caused, with no backfill: the archive kept a hole on the stalled partition
+    and on the hub's other partitions with traffic (see Context). It was not tried on a stall
+    that a message body had caused. The reader does not wait on the archive without limit.
     - **Noticing.** While it waits for the next blob, the reader asks the hub for the
       partition's newest sequence number, as
       [the reader design](../design/reader.md#switching-policy) already allows. The archive
@@ -335,10 +380,15 @@ Capture blob) or *live* (the hub, over AMQP). It is not the partition source of
     - **What the reader cannot know.** From the blobs alone it cannot know the Capture
       interval, or whether empty windows are written. So it cannot tell a stall from a delay
       or from a quiet partition; that is why the rule asks the hub and takes its time from
-      configuration. Nor can it know whether a stall will end, or what Capture then writes.
-    - **Invariants 4 to 7 keep their wording.** The detection design is future work: a new
-      issue, to be opened and linked from
-      [#33](https://github.com/pcshrosbree/spruit/issues/33). Its scope is the default
+      configuration. Nor can it know whether a stall will end. Where Capture was turned off
+      and on, it then wrote only later events, so an archive can resume past a hole. While
+      the last delivered event is in the hole, invariant 5's confirmation keeps the reader
+      from returning: no blob holds that event. It does not cover a hole that begins after
+      that event; continuity across such a hole is open (see the gate). Nor can the reader
+      tell from the hub's retention setting how long the hub holds an event: on a hub set to
+      one hour, an event stayed more than two hours.
+    - **Invariants 4 to 7 keep their wording.** The detection design is future work, in
+      [#40](https://github.com/pcshrosbree/spruit/issues/40). Its scope is the default
       time, how often the hub is asked, how the hub's answers tell the cases above apart, a
       reader that cannot reach the hub, and what Capture writes after a stall.
 
@@ -387,11 +437,19 @@ of three outcomes:
 - **A symbol and a map from a second client.**
 - **Whether Capture's map can hold a key twice.** The spike's reader keeps one value for a
   repeated key, so a second `subject` entry in the encoded map would not have shown.
-- **The stall:** other values of the three types, what restarts Capture, and what it then
-  writes. Restart and backfill have not been observed. If Capture carries on past the
-  event and never fills it in, the archive has a hole. [Invariant 6](../design/invariants.md) can flag a missing
-  window, where empty files are written, or a jump in sequence numbers; neither shows which
-  events were lost. That is resolved before continuity is promised for such a partition.
+- **The stall:** other values of the three types, and whether a stall ever ends by itself
+  (one has not in about 63 hours), or when the hub drops the stalled event. On B the stalled
+  event left the hub around the time Capture was turned off, so that case was not seen.
+  Where a `decimal32` property had stalled it, turning Capture off and on restarted Capture,
+  and it did not fill in what it had missed, so the archive has a hole: on the stalled
+  partition, and on the hub's other partitions with traffic (see Context). Turning it off
+  and on was not tried on a stall that a message body had caused.
+  [Invariant 6](../design/invariants.md) can flag a missing window, where empty files are
+  written, or a jump in sequence numbers; neither shows which events were lost. That is resolved before
+  continuity is promised for a partition whose archive may have such a hole.
+- **The three types as an AMQP value body.** Each stopped Capture, so no archive event has
+  held one, and what the reader delivers for such a body is not yet a rule. It is settled,
+  and verified, before the record is accepted.
 - **A timestamp before year 1.** If Capture clamps it to a text that a timestamp within
   range also produces, the archive cannot recognise it. It then becomes a second named
   exception in invariant 8, like point 8's.
@@ -413,11 +471,15 @@ When the gate is met, the provisional rule of point 5 goes.
 - **Replay.** A replay from blobs gives the same common view as live, apart from the origin
   flag and the exception of point 8, for the mappings verified so far and for data bodies.
   The native view cannot be replayed from blobs.
-- **A stalled archive ends a replay, while it lasts.** Where it was measured, a
-  partition's archive ended before the event that stopped Capture, for as long as it was
-  observed. A replay from blobs ends there. If Capture never stores the later events, they
-  cannot be read from either source once the hub's retention has passed. Whether Capture
-  restarts, or fills in what it missed, has not been observed.
+- **A stalled archive ends a replay while it lasts. Turning Capture off and on left a
+  hole.** Where it was measured, a partition's archive ended before the event that stopped
+  Capture, and no stall ended by itself while watched: none on the restart run's hubs, and
+  the first one had written nothing for about 63 hours at the last check (see Context). A
+  replay from blobs ends there. Where a `decimal32` property had stalled it, turning
+  Capture off and on restarted Capture, but it did not write what it had missed: on
+  the stalled partition from the window of the stalled event, and on the hub's other
+  partitions with traffic from the off to the on. Once the hub no longer holds those events,
+  they cannot be read from either source.
 - **A reader that only waited for blobs may open a receiver.** A consumer that accepts a lag
   of a Capture window otherwise needs none. During a stall it takes one, which counts
   against the hub's limits on readers.
@@ -430,9 +492,12 @@ When the gate is met, the provisional rule of point 5 goes.
   the option.
 - **The guide tells senders what survives Capture:** a string (unless it is a reserved
   text), a signed 64-bit integer, a double, bytes and null as sent; the converted
-  kinds in Capture's form; anything else only in the body. It warns that a `decimal32`, a
-  `decimal64` or a character outside the basic plane, sent as an application property,
-  stopped Capture for the whole partition where it was measured. It says that the names of
+  kinds in Capture's form; anything else only in the body, except the three types below. It
+  warns that a `decimal32`, a `decimal64` or a character outside the basic plane, sent as an
+  application property or as the message body (an AMQP value section), stopped Capture for
+  the whole partition where it was measured, and that, after a `decimal32` property had
+  stopped it, turning Capture off and on restarted it but left a hole in the archive. It says
+  that the names of
   the properties-section fields are reserved: a sender does not use one as an annotation's
   name. A reader cannot warn at
   compile time, since it never sees the sender's code. An analyzer for senders' code is
@@ -512,7 +577,11 @@ nothing is lost, and the overlap check proves it.
 - How two `double` values compare, for the comparison of point 14. Capture kept the sign of
   a zero, so zeros can be compared by their bits. One NaN of each width was probed; whether
   Capture keeps a NaN's payload is not measured.
-- What ends a stall, and what Capture then writes. Both go to the new issue of point 15.
+- Whether a stall ever ends by itself (one has not in about 63 hours), or when the hub drops
+  the stalled event.
+  Turning Capture off and on ended a stall caused by a property on two hubs, and Capture then
+  wrote only later events (see Context). Both questions go to
+  [#40](https://github.com/pcshrosbree/spruit/issues/40).
 - Whether each AMQP library exposes the encoded sections, so that the native view can be
   those bytes, and the wire types the hub delivers. Both need a receiver that reads the raw
   sections, proposed in [#33](https://github.com/pcshrosbree/spruit/issues/33) as an
