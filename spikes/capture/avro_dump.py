@@ -158,9 +158,24 @@ def parse_time(s):
     return None
 
 
+def shown(folder, limit=120):
+    """FOLDER as one short line: its repr, which escapes line breaks, cut to LIMIT characters and marked when cut."""
+    r = repr(str(folder))
+    return r if len(r) <= limit else r[: limit - 1] + "…"
+
+
 def main():
+    if len(sys.argv) < 2:
+        sys.exit('usage: python3 -I spikes/capture/avro_dump.py "FOLDER"  (the folder fetch_capture.py printed)')
     folder = pathlib.Path(sys.argv[1])
-    listing = {b["name"]: b for b in json.loads((folder / "list.json").read_text())}
+    hint = "give the folder fetch_capture.py printed, before its counts"
+    try:  # one read, so nothing can change between a check and the read
+        text = (folder / "list.json").read_text()
+    except (FileNotFoundError, NotADirectoryError):
+        sys.exit(f"avro_dump.py: no list.json in {shown(folder)}; {hint}")
+    except OSError as e:  # unreadable, or a name the system refuses, such as an overlong one
+        sys.exit(f"avro_dump.py: cannot read list.json in {shown(folder)}: {e.strerror or type(e).__name__}; {hint}")
+    listing = {b["name"]: b for b in json.loads(text)}
     report = []
     for name in sorted(listing):
         meta = listing[name]
