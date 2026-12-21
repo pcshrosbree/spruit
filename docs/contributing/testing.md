@@ -1,10 +1,10 @@
 # Testing
 
-> **TL;DR:** In Rust, unit tests sit beside the code and integration tests in each crate's
+> *In Rust, unit tests sit beside the code and integration tests in each crate's
 > `tests/`; in .NET, both go in each library's `.Tests` project. Golden inputs and expected
 > outputs in `testdata/` will be shared, and both implementations must produce identical results
 > from them. Every new test must be seen to fail when the code it guards is broken. Coverage is measured and reported, with no threshold. On Windows and macOS the .NET tests run
-> through the coverage task, so there a failure to collect coverage fails CI.
+> through the coverage task, so there a failure to collect coverage fails CI.*
 
 ## Commands
 

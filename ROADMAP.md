@@ -1,10 +1,10 @@
 # Roadmap
 
-> **TL;DR:** Spruit has a design and no reader yet. The work comes in five stages: spikes
+> *Spruit has a design and no reader yet. The work comes in five stages: spikes
 > against real Capture files and a real hub, a written specification with golden test data, the
 > per-partition reader in .NET and Rust, then groups, merging and coordination, then the .NET
 > adapters. The spikes come first: one of them decides whether the library is worth building,
-> and the specification depends on what they find.
+> and the specification depends on what they find.*
 
 [Spruit](README.md) is a client library for .NET and Rust that will present each Azure Event
 Hubs partition as one continuous stream, reading old events from Event Hubs Capture blobs and

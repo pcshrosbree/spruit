@@ -1,6 +1,6 @@
 # Coordination and checkpoints
 
-> **TL;DR:** The coordinator assigns whole partition groups, not single partitions, to service instances. A fencing token stops a stale owner writing checkpoints. In live mode, the broker also disconnects the stale owner's AMQP receiver. Checkpoints are stored per partition and committed per group in one conditional write.
+> *The coordinator assigns whole partition groups, not single partitions, to service instances. A fencing token stops a stale owner writing checkpoints. In live mode, the broker also disconnects the stale owner's AMQP receiver. Checkpoints are stored per partition and committed per group in one conditional write.*
 
 > **Status:** design; not implemented yet.
 

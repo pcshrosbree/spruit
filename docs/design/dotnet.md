@@ -1,6 +1,6 @@
 # .NET and F# design
 
-> **TL;DR:** The .NET API is pull-based: `IAsyncEnumerable` of stream items, with event batches in pooled memory. AMQP goes through an AMQP library behind a narrow interface: AMQP Lite by decision 0010, or `Microsoft.Azure.Amqp` if a spike confirms proposed decision 0018. Capture files go through a hand-written Avro decoder. F#, Rx and Trill adapters sit on top, and none of them may break backpressure: a slow consumer must still slow the reader.
+> *The .NET API is pull-based: `IAsyncEnumerable` of stream items, with event batches in pooled memory. AMQP goes through an AMQP library behind a narrow interface: AMQP Lite by decision 0010, or `Microsoft.Azure.Amqp` if a spike confirms proposed decision 0018. Capture files go through a hand-written Avro decoder. F#, Rx and Trill adapters sit on top, and none of them may break backpressure: a slow consumer must still slow the reader.*
 
 > **Status:** design; not implemented yet. Coding conventions are in the
 > [contributor guide for .NET](../contributing/dotnet.md); this page covers design.

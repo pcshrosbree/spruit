@@ -1,6 +1,6 @@
 # Rust coding conventions
 
-> **TL;DR:** These are the rules for writing and reviewing Rust in Spruit, everything under `rust/`. Read "Rules at a glance" first; the other sections give each rule in full. "Stop and report" lists the changes that are the maintainers' decision, not the author's. "Before you finish" lists the `just` recipes to run before opening a pull request.
+> *These are the rules for writing and reviewing Rust in Spruit, everything under `rust/`. Read "Rules at a glance" first; the other sections give each rule in full. "Stop and report" lists the changes that are the maintainers' decision, not the author's. "Before you finish" lists the `just` recipes to run before opening a pull request.*
 
 The rules are written to be followed literally, by people and by coding tools alike. Where a rule gives a number, the number is the rule.
 

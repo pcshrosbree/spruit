@@ -1,6 +1,6 @@
 # Other brokers
 
-> **TL;DR:** Other brokers are out of scope for now, but the design leaves room for them. Kafka is the most likely second connector. A partition group may mix brokers, each behind its own connector. What each connector must supply for that is under [Mixed-broker groups](#mixed-broker-groups).
+> *Other brokers are out of scope for now, but the design leaves room for them. Kafka is the most likely second connector. A partition group may mix brokers, each behind its own connector. What each connector must supply for that is under [Mixed-broker groups](#mixed-broker-groups).*
 
 > **Status:** design; not implemented yet. Other brokers are out of scope for now. This page
 > records what the design must leave room for.

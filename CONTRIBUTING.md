@@ -1,11 +1,11 @@
 # Contributing to Spruit
 
-> **TL;DR:** Open an issue before a feature or a large change. Install the required tools listed
+> *Open an issue before a feature or a large change. Install the required tools listed
 > under [Setting up](#setting-up), run `just hooks-install`, and run the checks for what you changed before you push:
 > `just check`, or `just rust-check` or `just dotnet-check` with one language's tools.
 > Commits follow Conventional Commits. Unless you state otherwise, contributions to `dotnet/`
 > are licensed under MIT, and contributions anywhere else under MIT OR Apache-2.0; a change to
-> third-party material keeps that material's licence.
+> third-party material keeps that material's licence.*
 
 Thank you for your interest in Spruit. This page covers what you need to get started; the
 guides in [`docs/contributing/`](docs/contributing/) hold the detail.

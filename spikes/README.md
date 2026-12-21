@@ -1,9 +1,9 @@
 # Spikes
 
-> **TL;DR:** Spikes are short experiments against the real Event Hubs service that answer the
+> *Spikes are short experiments against the real Event Hubs service that answer the
 > questions in the [roadmap](../ROADMAP.md#1-spikes) before the library is built. Their code
 > lives here, held to lighter checks than the library, and each spike's results page gives the
-> command, the machine and the date of every result.
+> command, the machine and the date of every result.*
 
 Spike code answers questions; it is not part of Spruit. It sits outside the Rust workspace and
 the .NET solution and cannot be packed or published.

@@ -1,6 +1,6 @@
 # Partition groups and merge
 
-> **TL;DR:** A partition group is a configured set of partitions merged into one stream, ordered by merge time (the greatest enqueued time so far), source and sequence number. Watermarks decide only when an event is released, never its order. Each group is configured either to wait for a stalled source or to carry on and report a gap. A replay from blobs from the same checkpoints gives the same order as reading live, unless the group carried on through a stall.
+> *A partition group is a configured set of partitions merged into one stream, ordered by merge time (the greatest enqueued time so far), source and sequence number. Watermarks decide only when an event is released, never its order. Each group is configured either to wait for a stalled source or to carry on and report a gap. A replay from blobs from the same checkpoints gives the same order as reading live, unless the group carried on through a stall.*
 
 > **Status:** design; not implemented yet. The exact merge rules go into
 > [`spec/`](../../spec/README.md) once the spikes have been run. Spikes are early experiments
