@@ -96,7 +96,8 @@ your machine, and nothing else. CI also runs:
 - the documentation site's checks (`just docs-test`, `just docs-build` and the check in
   Chrome), when a change touches `docs/`, `spec/` or the code the API reference is built from;
 - the coverage reports and CodeQL code scanning;
-- the Rust and .NET jobs on Windows and macOS as well as Linux;
+- the Rust and .NET jobs, the repository checks with `just links`, and the documentation site's
+  tests and build, on Windows and macOS as well as Linux; on Windows, also the `pre-commit` hook;
 - the spikes' C# checks (`just spikes-check`), when a change touches `spikes/`;
 - any check that `just check` skipped locally because its tool is missing.
 

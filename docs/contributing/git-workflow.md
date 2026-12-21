@@ -161,19 +161,21 @@ The shared files, which run both suites, are `spec/`, `testdata/`, `justfile`,
 ## Continuous integration
 
 CI runs on GitHub Actions. The build, test and lint checks run through the same `just` recipes
-you run locally, and for those the workflows only install tools and choose recipes. Two checks
-are the workflows' own: the Docs workflow runs `check-site.mjs` directly, and CodeQL runs
-through its own actions.
+you run locally, and for those the workflows only install tools and choose recipes. Three checks
+are the workflows' own: the Docs workflow runs `check-site.mjs` directly, CodeQL runs through
+its own actions, and the Windows Lint job has git run the `pre-commit` hook and checks that
+both of the hook's checks passed.
 
 | Workflow | Job | What it runs | Gates merge |
 | --- | --- | --- | --- |
-| [`ci.yml`](../../.github/workflows/ci.yml) | Lint | `just repo-check`, `just links` | Yes |
+| [`ci.yml`](../../.github/workflows/ci.yml) | Lint | `just repo-check`, `just links`, on every change, on Linux, Windows and macOS, with the same pinned lint tools (Python is each runner's own). Windows: the recipes start from PowerShell, then git runs the `pre-commit` hook | Yes |
 | | Rust | Linux: format, clippy, docs, tests. Windows and macOS: clippy, tests | Yes |
 | | .NET | Both target frameworks on every platform. Linux: `just dotnet-check` and the documentation site's tests (`just docs-test`). Windows and macOS: build, `tools/tasks.cs` build, and the tests through `just dotnet-coverage` | Yes |
 | | Spikes | Linux only: `just spikes-check`: the C# probe's format check and build, and the offline checks of the Azure set-up's template, which `just spikes-setup-check` runs alone ([`spikes/`](../../spikes/README.md)) | Yes |
 | | Supply chain | `just rust-deny`: advisories, licences, bans, sources | Yes |
 | | Coverage | `just rust-coverage`, `just dotnet-coverage`; reports uploaded as an artifact | No |
 | [`pages.yml`](../../.github/workflows/pages.yml) | Docs | `just docs-test`, `just docs-build` and the check in Chrome, when a change touches `docs/`, `spec/`, the code the API reference is built from, the recipes, or the shared build files (the README, the roadmap and the other root documents do not). On `main`, it then deploys the site to GitHub Pages | No |
+| | Docs tests and build | `just docs-test`, `just docs-build` on Windows and macOS, when the Docs job runs; no check in Chrome and no deployment | No |
 | [`codeql.yml`](../../.github/workflows/codeql.yml) | CodeQL | Code scanning of C#, Rust, JavaScript, Python and the workflows; findings appear in the Security tab | No |
 | [`scheduled.yml`](../../.github/workflows/scheduled.yml) | Supply chain | Daily: `just rust-deny`, so a new advisory is seen without a code change | No |
 | | .NET advisories | Daily: `just dotnet-audit`, a forced restore of the .NET solution, the documentation site's tests and the spike probe with NuGet audit on for every package at every severity, then the local tools in both tool manifests against [OSV](https://osv.dev); any advisory fails it | No |

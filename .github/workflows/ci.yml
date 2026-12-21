@@ -1,10 +1,14 @@
 # CI for pull requests and pushes to main. Every job calls the same just recipes a
-# contributor runs locally; the workflow only installs tools and picks recipes.
+# contributor runs locally; the workflow only installs tools and picks recipes, except that
+# lint-windows also runs the pre-commit hook through git and checks its output.
 #
 # Jobs:
 #   changes       which areas the change touches (same path rules as the git hooks)
 #   lint          spelling, Markdown, shell scripts, the spikes' Python, workflows, the brand
 #                 assets, local links (always)
+#   lint-windows  the same checks on Windows, started from PowerShell, then the pre-commit hook
+#                 as git runs it (always)
+#   lint-macos    the same checks on macOS (always)
 #   rust          fmt, clippy, tests, docs on Linux; clippy and tests on Windows and macOS
 #   dotnet        format, build, tests (net10.0 and net11.0) on Linux; build, tasks build and
 #                 tests through the coverage task on Windows and macOS
@@ -149,6 +153,173 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ruff"
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/ruff" --strip-components=1 \
             ruff-x86_64-unknown-linux-gnu/ruff
+          echo "$RUNNER_TEMP/ruff" >> "$GITHUB_PATH"
+      # python3, which the brand check needs, comes with the runner image.
+      - name: Lint
+        run: just repo-check
+      - name: Local links
+        run: just links
+
+  # The Lint job's checks, with its pinned tools at the same versions, on Windows. Every run step
+  # is PowerShell, so the recipes and the hook start from PowerShell, as on a contributor's
+  # machine: a surrounding bash step would put Git for Windows' Unix tools on PATH and hide a
+  # recipe that needs them. PowerShell does not stop when a native command fails, so a step that
+  # runs several either asks it to ($PSNativeCommandUseErrorActionPreference) or ends with the one
+  # command's exit code.
+  lint-windows:
+    name: Lint (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: just@1.59.0,typos@1.53.0,shellcheck@0.12.0
+      - name: Install markdownlint-cli
+        working-directory: tools/markdownlint
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm ci --ignore-scripts
+          node_modules/.bin/markdownlint --version
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value (Resolve-Path node_modules/.bin).Path
+      - name: Install actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 6e7241b51e6817ea6a047693d8e6fed13b31819c9a0dd6c5a726e1592d22f6e9
+        run: |
+          $name = "actionlint_$($env:ACTIONLINT_VERSION)_windows_amd64.zip"
+          $archive = Join-Path $env:RUNNER_TEMP $name
+          $url = "https://github.com/rhysd/actionlint/releases/download/v$($env:ACTIONLINT_VERSION)/$name"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash
+          if ($actual -ne $env:ACTIONLINT_SHA256) {
+            throw "$name has sha256 $actual, not the pinned $env:ACTIONLINT_SHA256"
+          }
+          $tool = Join-Path $env:RUNNER_TEMP actionlint
+          Expand-Archive -LiteralPath $archive -DestinationPath $tool
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $tool
+      # As on Linux, the release archive is checked against its sha256 rather than installed through
+      # install-action, which has no manifest for lychee.
+      - name: Install lychee
+        env:
+          LYCHEE_VERSION: 0.24.2
+          LYCHEE_SHA256: 32975d1493ee1a975d6bb41e4fb56fe419cb442ded628bb772ba2e614acfacad
+        run: |
+          $name = "lychee-x86_64-pc-windows-msvc.zip"
+          $archive = Join-Path $env:RUNNER_TEMP $name
+          $url = "https://github.com/lycheeverse/lychee/releases/download/lychee-v$($env:LYCHEE_VERSION)/$name"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash
+          if ($actual -ne $env:LYCHEE_SHA256) {
+            throw "$name has sha256 $actual, not the pinned $env:LYCHEE_SHA256"
+          }
+          $tool = Join-Path $env:RUNNER_TEMP lychee
+          Expand-Archive -LiteralPath $archive -DestinationPath $tool
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value (Join-Path $tool lychee-x86_64-pc-windows-msvc)
+      - name: Install ruff
+        env:
+          RUFF_VERSION: 0.17.8
+          RUFF_SHA256: ed862f3aa59beac013c20006dc283b2b8db9ffe2eae04d2fbe36e2ada9c2bed0
+        run: |
+          $name = "ruff-x86_64-pc-windows-msvc.zip"
+          $archive = Join-Path $env:RUNNER_TEMP $name
+          $url = "https://github.com/astral-sh/ruff/releases/download/$($env:RUFF_VERSION)/$name"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash
+          if ($actual -ne $env:RUFF_SHA256) {
+            throw "$name has sha256 $actual, not the pinned $env:RUFF_SHA256"
+          }
+          $tool = Join-Path $env:RUNNER_TEMP ruff
+          Expand-Archive -LiteralPath $archive -DestinationPath $tool
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $tool
+      # python3, which the brand check needs, comes with the runner image.
+      - name: Lint
+        run: |
+          just repo-check
+          exit $LASTEXITCODE
+      - name: Local links
+        run: |
+          just links
+          exit $LASTEXITCODE
+      # git starts the hook with its own sh, as it does for a commit. The hook does nothing when
+      # nothing is staged, so README.md is taken out of the index (it stays on disk): a staged
+      # Markdown change runs the hook's lint and links checks, and nothing that needs the Rust or
+      # .NET toolchains. git sends a hook's output to stderr. The hook picks its checks from the
+      # staged paths, so the step also requires both checks' PASS lines: a path rule that stopped
+      # matching would otherwise skip a check and leave the step green.
+      - name: Run the pre-commit hook as git runs it
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          just hooks-install
+          git rm --cached --quiet -- README.md
+          git hook run pre-commit 2>&1 | ForEach-Object { "$_" } | Tee-Object -Variable output
+          foreach ($line in '--- [lint] PASS ---', '--- [links] PASS ---') {
+            if ($output -notcontains $line) {
+              throw "The pre-commit hook did not print '$line'."
+            }
+          }
+
+  # The Lint job's checks, with its pinned tools at the same versions, on macOS. macos-latest runs on Apple
+  # silicon, so the arm64 archives are installed; shasum comes with macOS.
+  lint-macos:
+    name: Lint (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: just@1.59.0,typos@1.53.0,shellcheck@0.12.0
+      - name: Install markdownlint-cli
+        working-directory: tools/markdownlint
+        run: |
+          npm ci --ignore-scripts
+          node_modules/.bin/markdownlint --version
+          echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Install actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f
+        run: |
+          archive="actionlint_${ACTIONLINT_VERSION}_darwin_arm64.tar.gz"
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/$archive" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/$archive"
+          echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/$archive" | shasum --algorithm 256 --check --strict
+          mkdir -p "$RUNNER_TEMP/actionlint"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/actionlint" actionlint
+          echo "$RUNNER_TEMP/actionlint" >> "$GITHUB_PATH"
+      - name: Install lychee
+        env:
+          LYCHEE_VERSION: 0.24.2
+          LYCHEE_SHA256: c9d3740ea2d891854d37116c9fba840f37b6e7c89d330e7db84ac333631c4977
+        run: |
+          archive="lychee-aarch64-apple-darwin.tar.gz"
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/$archive" \
+            "https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}/$archive"
+          echo "$LYCHEE_SHA256  $RUNNER_TEMP/$archive" | shasum --algorithm 256 --check --strict
+          mkdir -p "$RUNNER_TEMP/lychee"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/lychee" --strip-components=1 \
+            lychee-aarch64-apple-darwin/lychee
+          echo "$RUNNER_TEMP/lychee" >> "$GITHUB_PATH"
+      - name: Install ruff
+        env:
+          RUFF_VERSION: 0.17.8
+          RUFF_SHA256: 4a03725c823daa642e533db3a50b8d76b11149626ec39b0bcc1ad4b356704f5b
+        run: |
+          archive="ruff-aarch64-apple-darwin.tar.gz"
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/$archive" \
+            "https://github.com/astral-sh/ruff/releases/download/${RUFF_VERSION}/$archive"
+          echo "$RUFF_SHA256  $RUNNER_TEMP/$archive" | shasum --algorithm 256 --check --strict
+          mkdir -p "$RUNNER_TEMP/ruff"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/ruff" --strip-components=1 \
+            ruff-aarch64-apple-darwin/ruff
           echo "$RUNNER_TEMP/ruff" >> "$GITHUB_PATH"
       # python3, which the brand check needs, comes with the runner image.
       - name: Lint
@@ -371,7 +542,7 @@ jobs:
   ci-ok:
     name: CI result
     if: always()
-    needs: [changes, lint, rust, dotnet, spikes, supply-chain]
+    needs: [changes, lint, lint-windows, lint-macos, rust, dotnet, spikes, supply-chain]
     runs-on: ubuntu-latest
     # It reads only the other jobs' results.
     permissions: {}

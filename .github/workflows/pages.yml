@@ -10,6 +10,9 @@
 # on main. The deploy job needs
 # the repository's Pages source set to "GitHub Actions" before the first deployment
 # (docs/site/README.md).
+#
+# The build-platforms job runs docs-test and docs-build on Windows and macOS as well, without the
+# Chrome check; it uploads and deploys nothing.
 
 name: Docs
 
@@ -114,6 +117,43 @@ jobs:
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: docs/site/_site
+
+  # The docs tests and the site build on Windows and macOS, so that the recipes, the docs tests and
+  # tools/tasks.cs are known to work there. The path rules are the workflow's, so these legs run
+  # whenever the build job does. The Chrome check stays on Linux.
+  build-platforms:
+    name: Docs tests and build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          # The SDK pinned by global.json, plus the .NET 10 runtime the docs tests run on.
+          global-json-file: global.json
+          dotnet-version: 10.0.x
+      - name: Install the Rust toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: just@1.59.0
+      - name: Docs tests and build
+        if: runner.os != 'Windows'
+        run: just docs-test docs-build
+      # On Windows the recipes start from PowerShell, as on a contributor's machine. A bash step
+      # would put Git for Windows' Unix tools on PATH and hide a recipe that needs them.
+      - name: Docs tests and build (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          just docs-test docs-build
+          exit $LASTEXITCODE
 
   deploy:
     name: Deploy to GitHub Pages
