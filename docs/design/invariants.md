@@ -1,6 +1,6 @@
 # Core model and invariants
 
-> **TL;DR:** Fourteen numbered rules that the rest of the design follows. They cover reading a partition as one stream across Capture blobs and the live hub: continuity checks, gap reporting, watermarks, merge order and the delivery guarantee. Changing a rule, or working around one, needs the maintainer's agreement and a decision record.
+> *Fourteen numbered rules that the rest of the design follows. They cover reading a partition as one stream across Capture blobs and the live hub: continuity checks, gap reporting, watermarks, merge order and the delivery guarantee. Changing a rule, or working around one, needs the maintainer's agreement and a decision record.*
 
 > **Status:** design; not implemented yet.
 

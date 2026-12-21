@@ -1,9 +1,9 @@
 # Documentation
 
-> **TL;DR:** Document every public item. In Markdown, use sentence-case headings, a language on
+> *Document every public item. In Markdown, use sentence-case headings, a language on
 > every code fence and relative links. Record design decisions by copying the template in
 > `docs/decisions/`. `just repo-check` checks spelling and Markdown style, `just links` checks
-> local links and anchors, and `just docs-check` builds and checks the documentation site.
+> local links and anchors, and `just docs-check` builds and checks the documentation site.*
 
 ## Where documentation lives
 
@@ -53,6 +53,17 @@ The [Rust](rust.md) and [.NET](dotnet.md) guides give each language's convention
 - **Status.** A page that describes something not yet built says so near the top, for example
   `> **Status:** design; not implemented yet.` Update it in the same pull request that
   implements what the page describes.
+- **Summary.** A page that opens with a summary puts it in a quote block, in italics, with no
+  label:
+
+  ```markdown
+  > *Read the invariants before you change behaviour; they are design decisions.*
+  ```
+
+  Each paragraph of the block, or each item of a list in it, is in italics of its own. Write the
+  emphasis with `*`, as elsewhere. Inline code, links and bold inside it keep their own marks. A
+  term the summary itself emphasises keeps its `*` too, and so stays in italics. This holds on
+  every Markdown page, `AGENTS.md` and the skills included.
 - **Line endings** are LF, which [`.gitattributes`](../../.gitattributes) enforces.
 - **Code examples** are self-contained, use the current API, and say which target framework
   or crate feature they need when it matters.
@@ -216,6 +227,7 @@ Implementation details that change no behaviour or interface do not need one.
 - **An accepted record is not rewritten.** To change a decision, write a new record that
   supersedes it, and set the old record's status to *Superseded by NNNN*, or *Superseded in
   part by NNNN* when the new record replaces only some of its points; the new record names
-  which. Typo and link fixes are fine.
+  which. Typo and link fixes are fine, and so is bringing its summary block to the style above,
+  which changes no word.
 - **Keep the reasoning, drop the narrative.** Give the forces (the constraints and
   trade-offs) and the evidence; the history of the discussion stays in the issue.

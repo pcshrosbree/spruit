@@ -1,35 +1,33 @@
 # 0019. Event fidelity across Capture and the hub
 
-> **TL;DR:**
->
-> - **One event, two views.** The *common view* is on every event and is the same from the
+> - ***One event, two views.** The *common view* is on every event and is the same from the
 >   archive and from live. An optional *native view*, off by default, holds what AMQP
->   delivered; an archive event has none.
-> - **Envelope:** sequence number, enqueued time, partition key and the fixed-type fields of
+>   delivered; an archive event has none.*
+> - ***Envelope:** sequence number, enqueued time, partition key and the fixed-type fields of
 >   the properties section are the same from both. Message and correlation ids are strings,
 >   in Capture's form. The offset is optional in the output, off by default. Every event
->   carries an origin flag: archive or live.
-> - **Properties:** `string`, `long`, `double`, `bytes` and `null` as sent; narrower integers,
->   booleans, floats, characters, UUIDs and timestamps in Capture's form from both.
-> - **Mangled values that can be recognised are never delivered.** In the common view they are
+>   carries an origin flag: archive or live.*
+> - ***Properties:** `string`, `long`, `double`, `bytes` and `null` as sent; narrower integers,
+>   booleans, floats, characters, UUIDs and timestamps in Capture's form from both.*
+> - ***Mangled values that can be recognised are never delivered.** In the common view they are
 >   absent, and reported by a "dropped" indicator, a capped warning and a count. That includes
 >   any string that ends with a space and then Capture's error text. The native view carries
->   what the hub delivered.
-> - **Three types are unsupported,** by decision: `decimal32`, `decimal64` and a character
+>   what the hub delivered.*
+> - ***Three types are unsupported,** by decision: `decimal32`, `decimal64` and a character
 >   outside the basic plane. One value of each type was probed in each of two places, as an
 >   application property and as the message body, and each stopped Capture for its
 >   partition. No stall ended by itself while watched. The live reader drops them as point 5
->   sets out, with the indicator; no archive event has held one.
-> - **A stalled archive is noticed, not waited on.** When the hub stays ahead of the archive
+>   sets out, with the indicator; no archive event has held one.*
+> - ***A stalled archive is noticed, not waited on.** When the hub stays ahead of the archive
 >   for a set time, the reader reads live, and delivers a gap item when continuity cannot be
 >   established. Turning Capture off and on ended a stall caused by a property, but Capture
->   did not write what it had missed, so the archive kept a hole.
-> - **One known exception to "the same":** an unsigned value above the signed maximum is a
->   negative `long` from the archive and absent from live.
-> - **The promise covers the storage mappings measured** on 17 and 18 December 2026, and those
+>   did not write what it had missed, so the archive kept a hole.*
+> - ***One known exception to "the same":** an unsigned value above the signed maximum is a
+>   negative `long` from the archive and absent from live.*
+> - ***The promise covers the storage mappings measured** on 17 and 18 December 2026, and those
 >   the acceptance gate adds. The record is not accepted until every AMQP type has a verified
->   rule.
-> - **Left out:** the epoch gap (issue #15), and eager or lazy decoding.
+>   rule.*
+> - ***Left out:** the epoch gap (issue #15), and eager or lazy decoding.*
 
 - **Status:** Proposed
 - **Date:** 2026-12-18

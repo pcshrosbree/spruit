@@ -1,6 +1,6 @@
 # Platform facts
 
-> **TL;DR:** This page lists the Event Hubs and Capture facts the design relies on, each with its Microsoft Learn source, as checked on 16 and 17 December 2026. It also gives the Avro record schema that Capture writes, and lists the assumptions that early experiments against the real service (spikes) must confirm.
+> *This page lists the Event Hubs and Capture facts the design relies on, each with its Microsoft Learn source, as checked on 16 and 17 December 2026. It also gives the Avro record schema that Capture writes, and lists the assumptions that early experiments against the real service (spikes) must confirm.*
 
 > **Status:** checked against Microsoft Learn on 16 and 17 December 2026. Re-check a fact before a
 > design or code change depends on it; the service changes.

@@ -5,7 +5,7 @@ description: "Use before you write, change or review Rust in Spruit (anything un
 
 # Spruit Rust coding
 
-> **TL;DR:** Check the twelve rules below before you write, change or review Rust, and again before you hand over. When the only fix is one that rule 2 lists, such as a change to a public signature, stop and report instead of fixing; rule 2 names the one exception. Finish with the checks under "Before you finish" (`just rust-check` runs all five). In your summary, report the hot-path additions listed under "Before you finish" and say how you saw each new test fail.
+> *Check the twelve rules below before you write, change or review Rust, and again before you hand over. When the only fix is one that rule 2 lists, such as a change to a public signature, stop and report instead of fixing; rule 2 names the one exception. Finish with the checks under "Before you finish" (`just rust-check` runs all five). In your summary, report the hot-path additions listed under "Before you finish" and say how you saw each new test fail.*
 
 The full rules are in `docs/contributing/rust.md`. This skill lists the ones most often broken; check them before you write and before you hand over. Behaviour is set by `spec/` and `docs/decisions/`, which win over any coding rule.
 

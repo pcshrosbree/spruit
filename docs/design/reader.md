@@ -1,6 +1,6 @@
 # The per-partition hybrid reader
 
-> **TL;DR:** The reader reads one partition from Capture blobs until they run out. Then, if the consumer needs events sooner than Capture writes them, it switches to the live hub; otherwise it waits for the next blob. It can also start on the hub. It returns to the blobs when it falls far behind, when the hub no longer retains its position, or when the live link stalls while Capture keeps writing. At each switch it checks that no event was lost or repeated. If it cannot confirm this, it reports a gap.
+> *The reader reads one partition from Capture blobs until they run out. Then, if the consumer needs events sooner than Capture writes them, it switches to the live hub; otherwise it waits for the next blob. It can also start on the hub. It returns to the blobs when it falls far behind, when the hub no longer retains its position, or when the live link stalls while Capture keeps writing. At each switch it checks that no event was lost or repeated. If it cannot confirm this, it reports a gap.*
 
 > **Status:** design; not implemented yet. The exact rules go into [`spec/`](../../spec/README.md)
 > once the spikes have been run. Spikes are early experiments against real Capture files and a

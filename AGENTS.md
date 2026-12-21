@@ -1,9 +1,9 @@
 # Spruit: guide for coding agents
 
-> **TL;DR:** Read the invariants before you change behaviour; they are design decisions. Build
+> *Read the invariants before you change behaviour; they are design decisions. Build
 > and test with `just` from the repository root, and load the language skill before you write
 > or review code. Never weaken a test to make it pass. Push, open pull requests or create
-> issues only when the person you are working for asks you to.
+> issues only when the person you are working for asks you to.*
 
 This file is for AI coding agents working in this repository. `CLAUDE.md` imports it, so
 Claude Code and other agents read the same text. The rules here are the rules that

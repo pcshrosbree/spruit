@@ -5,7 +5,7 @@ description: "Use before you write, change or review F# in Spruit (.fs, .fsi and
 
 # Spruit F# coding
 
-> **TL;DR:** Check the sixteen rules below before you write, change or review F#, and again before you hand over. When the only fix is one that rule 2 lists, such as a change to a public signature, stop and report instead of fixing. Finish with the checks under "Before you finish"; that section also lists what your summary must report.
+> *Check the sixteen rules below before you write, change or review F#, and again before you hand over. When the only fix is one that rule 2 lists, such as a change to a public signature, stop and report instead of fixing. Finish with the checks under "Before you finish"; that section also lists what your summary must report.*
 
 The full rules are in `docs/contributing/dotnet.md`: the shared .NET sections and "F# conventions". Where this skill and that page differ, the page wins. Behaviour is set by `spec/` and `docs/decisions/`, which win over any coding rule. The F# package is a surface over the C# core; it wraps the core and does not reimplement it.
 

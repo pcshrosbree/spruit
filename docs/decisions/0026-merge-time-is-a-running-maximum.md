@@ -1,11 +1,11 @@
 # 0026. The merge orders by a running maximum of the enqueued time
 
-> **TL;DR:** A merged stream orders events by their *merge time*: the greatest enqueued time among the
+> *A merged stream orders events by their *merge time*: the greatest enqueued time among the
 > event and the events before it in its partition. Where enqueued times never go backwards, it is the
 > event's own enqueued time, and the order of events is unchanged. Invariants 10 and 11 now say "merge
 > time". A checkpoint gains a fourth field, the merge time, so that a run resumed from it orders the events
 > after it as an unbroken run would, as long as it reads the same events and its group does not carry on
-> through a stall. This supersedes the first point of decision 0017 in part.
+> through a stall. This supersedes the first point of decision 0017 in part.*
 
 - **Status:** Accepted
 - **Date:** 2026-12-21

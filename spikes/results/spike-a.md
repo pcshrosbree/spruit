@@ -1,12 +1,12 @@
 # Spike A results: real Capture files
 
-> **TL;DR:** First look at real Capture files, 17 and 18 December 2026, on one set-up. There, a
+> *First look at real Capture files, 17 and 18 December 2026, on one set-up. There, a
 > blob's name was the start of its window, not its end. `EnqueuedTimeUtc` has whole seconds only. Capture changes
 > some property values without an error: types collapse, a large unsigned value wraps
 > negative, and some values become an error text. Three probe events, holding a `decimal32`, a
 > `decimal64` and a character outside the basic plane as an application property, each stopped
 > Capture for their partition for as long as it was watched. The questions still open are in
-> [#10](https://github.com/pcshrosbree/spruit/issues/10).
+> [#10](https://github.com/pcshrosbree/spruit/issues/10).*
 
 These are observations from one set-up over about seven hours, at low load, plus two later
 runs on 18 December: a rerun of an SDK probe, and a probe run from 19:07 to 20:35 UTC. A largest value seen is

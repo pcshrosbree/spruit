@@ -1,6 +1,6 @@
 # Overview
 
-> **TL;DR:** Spruit is a .NET and Rust client library, at the design stage, that reads each Event Hubs partition as one continuous stream: old events from Capture blobs, recent ones over AMQP. Partitions from different hubs, namespaces and subscriptions can form a partition group, and Spruit merges each group into one deterministic stream. Its coordinator, which assigns groups to service instances and stores checkpoints, replaces the Event Processor.
+> *Spruit is a .NET and Rust client library, at the design stage, that reads each Event Hubs partition as one continuous stream: old events from Capture blobs, recent ones over AMQP. Partitions from different hubs, namespaces and subscriptions can form a partition group, and Spruit merges each group into one deterministic stream. Its coordinator, which assigns groups to service instances and stores checkpoints, replaces the Event Processor.*
 
 > **Status:** design; not implemented yet.
 

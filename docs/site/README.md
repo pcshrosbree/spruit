@@ -1,8 +1,8 @@
 # Documentation site
 
-> **TL;DR:** This folder holds the DocFX source of Spruit's documentation site. The recipe
+> *This folder holds the DocFX source of Spruit's documentation site. The recipe
 > `just docs-check` runs the docs tests, builds the site and checks it in a browser. A new page
-> also needs an entry in its section's `toc.yml` and a line in `urls.txt`.
+> also needs an entry in its section's `toc.yml` and a line in `urls.txt`.*
 
 This folder holds the source of Spruit's documentation site, published on GitHub Pages at
 <https://pcshrosbree.github.io/spruit/>. The site is built with [DocFX](https://dotnet.github.io/docfx/)

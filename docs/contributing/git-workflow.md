@@ -1,9 +1,9 @@
 # Git workflow
 
-> **TL;DR:** Branch from `main`, run `just hooks-install` once per clone, and write
+> *Branch from `main`, run `just hooks-install` once per clone, and write
 > Conventional Commits. Maintainers sign every commit; contributors may sign theirs, but need not.
 > Open a pull request: CI must pass (the **CI result** check), a maintainer reviews, and the
-> pull request is squash-merged.
+> pull request is squash-merged.*
 
 ## Branches
 

@@ -1,8 +1,8 @@
 # Spruit brand assets
 
-> **TL;DR:** This folder holds Spruit's logos, icons, social images and design boards. Changes
+> *This folder holds Spruit's logos, icons, social images and design boards. Changes
 > submitted to Spruit must not alter them. [Where each asset is used](#where-each-asset-is-used)
-> gives the file for each use, and [File names](#file-names) says how to read a name.
+> gives the file for each use, and [File names](#file-names) says how to read a name.*
 
 These assets were designed outside this repository, in Figma. The exported files are copied here
 byte for byte.

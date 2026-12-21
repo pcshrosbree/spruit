@@ -1,10 +1,10 @@
 # Spike C results: retention and the seam
 
-> **TL;DR:** First look, 17 and 18 December 2026. A hub with 1-hour retention removed events
+> *First look, 17 and 18 December 2026. A hub with 1-hour retention removed events
 > in steps about an hour apart, and kept some for nearly two hours. A receiver started at a
 > position the hub no longer kept began at the oldest event it did keep, with no error. A
 > receiver took about a second from opening to its first event. The questions still open are
-> in [#12](https://github.com/pcshrosbree/spruit/issues/12).
+> in [#12](https://github.com/pcshrosbree/spruit/issues/12).*
 
 These are observations from one set-up over a few hours, at low load. They are not bounds.
 Set-up, producer and machine are as on [spike A's results](spike-a.md#set-up-and-machine). The

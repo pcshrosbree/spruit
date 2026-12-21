@@ -5,7 +5,7 @@ description: "Use before you write, change or review C# in Spruit (the projects 
 
 # Spruit C# coding
 
-> **TL;DR:** Check the fifteen rules below before you write, change or review C#, and again before you hand over. When the only fix is one that rule 1 lists, such as a change to a public signature, stop and report instead of fixing. Finish with the checks under "Before you finish"; that section also lists what your summary must report.
+> *Check the fifteen rules below before you write, change or review C#, and again before you hand over. When the only fix is one that rule 1 lists, such as a change to a public signature, stop and report instead of fixing. Finish with the checks under "Before you finish"; that section also lists what your summary must report.*
 
 The full rules are in `docs/contributing/dotnet.md`: the shared .NET sections and "C# conventions". This skill lists the ones most often broken; check them before you write and before you hand over. Behaviour is set by `spec/` and `docs/decisions/`, which win over any coding rule.
 

@@ -1,6 +1,6 @@
 # .NET coding conventions (C# and F#)
 
-> **TL;DR:** These are the rules for writing and reviewing C# and F# in Spruit, everything under `dotnet/`. Apply them to new files and changed lines, and start with "Rules at a glance". "Stop and report" lists the changes that are the maintainers' decision, not the author's. "Before you finish" lists the `just` recipes to run before opening a pull request.
+> *These are the rules for writing and reviewing C# and F# in Spruit, everything under `dotnet/`. Apply them to new files and changed lines, and start with "Rules at a glance". "Stop and report" lists the changes that are the maintainers' decision, not the author's. "Before you finish" lists the `just` recipes to run before opening a pull request.*
 
 The rules are written to be followed literally, by people and by coding tools alike. Where a rule gives a number, the number is the rule. A rule binds new files and changed lines; do not churn existing code only to meet it.
 
