@@ -42,7 +42,9 @@ The ones most easily broken by accident:
 - The merge order is merge time (the greatest enqueued time so far in the partition), then
   source id, then sequence number. Watermarks decide when an event is released, never the order.
 - Do not design or publish the connector interface until a second connector exists.
-- The .NET and Rust implementations must produce identical item streams from the same inputs.
+- The .NET and Rust implementations must produce identical item streams from the same inputs,
+  except where the specification states a freedom, such as the order across sources of some
+  mode changes and gap items in a merged stream ([the merge rules](spec/merge.md#golden-merge-cases)).
   A behaviour change lands in `spec/`, `testdata/` and both implementations in one commit.
 
 ## Build and test

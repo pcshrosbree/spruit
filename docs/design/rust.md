@@ -59,5 +59,5 @@ reader.
   cases, and [decision 0008](../decisions/0008-pull-based-primary-api.md) records the choice of
   a pull-based API.
 - Semantics and golden tests are shared with .NET. The two implementations must produce
-  identical item streams from the same inputs. See
-  [Testing strategy](testing-strategy.md#cross-implementation).
+  identical item streams from the same inputs, except where the specification states a
+  freedom. See [Testing strategy](testing-strategy.md#cross-implementation).

@@ -4,8 +4,9 @@
 > and why. How to write and run tests (layout, commands, golden-data rules, coverage) is in the
 > contributor guide, [Testing](../contributing/testing.md).
 
-Spruit has two implementations of one specification, in .NET and in Rust. They must produce the same
-output for the same input, or the second implementation is not worth having. The reader switches
+Spruit has two implementations of one specification, in .NET and in Rust. Their outputs for the
+same input must agree as the specification requires, or the second implementation is not worth
+having. The reader switches
 between Capture blobs and the live hub over AMQP, and the point where it switches is the *seam*.
 Wherever continuity can be proven, the events must flow across the seam as if from one source:
 none lost, none repeated, every field the same. The consumer may still observe the switch through
