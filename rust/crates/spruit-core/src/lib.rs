@@ -37,7 +37,7 @@
 //! on it too and never see a broker.
 
 #![doc(
-    html_logo_url = "https://raw.githubusercontent.com/pcshrosbree/spruit/main/docs/brand/icon/spruit-icon-128-dark.png",
-    html_favicon_url = "https://raw.githubusercontent.com/pcshrosbree/spruit/main/docs/brand/icon/spruit-icon-32-dark.png"
+    html_logo_url = "https://raw.githubusercontent.com/pcshrosbree/spruit/main/assets/icon/spruit-icon-128-dark.png",
+    html_favicon_url = "https://raw.githubusercontent.com/pcshrosbree/spruit/main/assets/icon/spruit-icon-32-dark.png"
 )]
 #![forbid(unsafe_code)]

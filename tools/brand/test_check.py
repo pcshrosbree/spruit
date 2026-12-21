@@ -312,7 +312,7 @@ class CommandTest(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.root = pathlib.Path(self._tmp.name) / "clone"
-        self.brand = self.root / "docs" / "brand"
+        self.brand = self.root / "assets"
         for path, data in FILES.items():
             (self.brand / path).parent.mkdir(parents=True, exist_ok=True)
             (self.brand / path).write_bytes(data)
@@ -396,14 +396,14 @@ class CommandTest(unittest.TestCase):
         (self.root / ".git").write_text("gitdir: missing\n")  # git stops here, without searching above the clone
         code, out, err = self.run_check()
         self.assertEqual((code, out), (1, b""))
-        self.assertIn("cannot list docs/brand with git: fatal:", err)
+        self.assertIn("cannot list assets with git: fatal:", err)
 
     @unittest.skipUnless(CAN_DENY, "permissions do not bind here")
     def test_unreadable_manifest_is_reported(self) -> None:
         (self.brand / "MANIFEST.tsv").chmod(0)  # the folder stays writable, so cleanup can still delete it
         code, out, _err = self.run_check()
         self.assertEqual(code, 1, out)
-        self.assertTrue(out.startswith(b"MISSING   docs/brand/MANIFEST.tsv: cannot be read"), out)
+        self.assertTrue(out.startswith(b"MISSING   assets/MANIFEST.tsv: cannot be read"), out)
 
     def test_contributor_git_config_is_ignored(self) -> None:
         home = pathlib.Path(self._tmp.name) / "home"
@@ -486,7 +486,7 @@ class CommandTest(unittest.TestCase):
         code, out, _err = self.run_check()
         self.assertEqual(code, 1, out)
         problems = out.splitlines()[:-1]  # the last line is the count
-        self.assertEqual(problems, [b"MISSING   icon/b.png: listed in the manifest, not in docs/brand"])
+        self.assertEqual(problems, [b"MISSING   icon/b.png: listed in the manifest, not in assets/"])
 
     def test_untracked_file_deleted_after_listing_is_not_reported(self) -> None:
         real = subprocess.run
@@ -497,7 +497,7 @@ class CommandTest(unittest.TestCase):
             # Any listing of untracked files (-o, alone or among short options such as -co) also lists an
             # untracked file that is gone by the time the check looks.
             if any(a.startswith("-") and not a.startswith("--") and "o" in a for a in args[2:]):
-                result.stdout += b"docs/brand/logo/vanished.svg\0"
+                result.stdout += b"assets/logo/vanished.svg\0"
                 injected.append(args)
             return result
 
@@ -539,24 +539,24 @@ class CommandTest(unittest.TestCase):
 
     def test_print_refuses_a_file_at_the_brand_folder(self) -> None:
         self.replace_brand_with_a_file()
-        self.assertEqual(self.run_check("--print"), (1, b"", "NOTFOLDER docs/brand is not a folder\n"))
+        self.assertEqual(self.run_check("--print"), (1, b"", "NOTFOLDER assets is not a folder\n"))
 
     def test_check_refuses_a_file_at_the_brand_folder(self) -> None:
         self.replace_brand_with_a_file()
-        self.assertEqual(self.run_check(), (1, b"", "NOTFOLDER docs/brand is not a folder\n"))
+        self.assertEqual(self.run_check(), (1, b"", "NOTFOLDER assets is not a folder\n"))
 
     @unittest.skipUnless(CAN_TIME_OUT, "no named pipes or alarms here")
     def test_print_refuses_a_pipe_at_the_brand_folder(self) -> None:
         shutil.rmtree(self.brand)
         os.mkfifo(self.brand)  # neither a folder nor a regular file
         with deadline(5):
-            self.assertEqual(self.run_check("--print"), (1, b"", "NOTFOLDER docs/brand is not a folder\n"))
+            self.assertEqual(self.run_check("--print"), (1, b"", "NOTFOLDER assets is not a folder\n"))
 
     def test_print_refuses_a_missing_brand_folder(self) -> None:
         shutil.rmtree(self.brand)
         code, out, err = self.run_check("--print")
         self.assertEqual((code, out), (1, b""))
-        self.assertTrue(err.startswith("NOTFOLDER docs/brand cannot be read: "), err)
+        self.assertTrue(err.startswith("NOTFOLDER assets cannot be read: "), err)
 
     @unittest.skipUnless(LINKS, "no symbolic links here")
     def test_linked_manifest_exits_1(self) -> None:
@@ -571,7 +571,8 @@ class CommandTest(unittest.TestCase):
         moved = self.root / "brand-elsewhere"
         shutil.move(str(self.brand), str(moved))
         self.brand.symlink_to(moved, target_is_directory=True)
-        self.assertEqual(self.run_check()[0], 1)
+        # The link check, not the folder check after it, must report this: both would exit 1.
+        self.assertEqual(self.run_check(), (1, b"", "LINK      assets is a symbolic link\n"))
 
     def test_print_writes_the_manifest_with_lf(self) -> None:
         self.assertEqual(self.run_check("--print"), (0, manifest().encode(), ""))
@@ -581,13 +582,6 @@ class CommandTest(unittest.TestCase):
         (self.brand / "icon/b.png").unlink()
         (self.brand / "icon/b.png").symlink_to(self.brand / "logo/a.svg")
         self.assertEqual(self.run_check("--print")[0], 1)
-
-    @unittest.skipUnless(LINKS, "no symbolic links here")
-    def test_linked_docs_folder_exits_1(self) -> None:
-        moved = self.root / "docs-elsewhere"
-        shutil.move(str(self.root / "docs"), str(moved))
-        (self.root / "docs").symlink_to(moved, target_is_directory=True)
-        self.assertEqual(self.run_check()[0], 1)
 
     def test_bare_cr_manifest_file_exits_1(self) -> None:
         (self.brand / "MANIFEST.tsv").write_bytes(manifest().replace("\n", "\r").encode())

@@ -43,7 +43,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const SECTIONS = ['Guide', 'Concepts', 'Specification', 'Decisions', 'API reference'];
 // A search for this word must list this page.
 const SEARCH = { query: 'invariants', page: 'concepts/invariants.html' };
-// The brand's base and text colours (docs/brand/README.md), as the browser reports them.
+// The brand's base and text colours (assets/README.md), as the browser reports them.
 const PALETTE = { light: { bg: 'rgb(245, 244, 238)', text: 'rgb(16, 43, 44)' }, dark: { bg: 'rgb(16, 43, 44)', text: 'rgb(245, 244, 238)' } };
 
 // GitHub Pages publishes the site under /spruit/ and answers any missing address under it with

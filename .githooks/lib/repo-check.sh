@@ -10,7 +10,7 @@
 #   sh .githooks/lib/repo-check.sh shell           shell scripts
 #   sh .githooks/lib/repo-check.sh python          Python under spikes/ (ruff)
 #   sh .githooks/lib/repo-check.sh actions         GitHub workflows
-#   sh .githooks/lib/repo-check.sh brand           docs/brand against its manifest
+#   sh .githooks/lib/repo-check.sh brand           assets/ against its manifest
 #   sh .githooks/lib/repo-check.sh links [online]  local links and anchors; online fetches URLs too
 #
 # The file lists come from git, so every ignore source applies. A missing tool is skipped with a
@@ -132,7 +132,7 @@ actions() {
     actionlint
 }
 
-# brand: the brand assets in docs/brand against docs/brand/MANIFEST.tsv, then the check's own tests
+# brand: the files in assets/ against assets/MANIFEST.tsv, then the check's own tests
 # (tools/brand/check.py).
 brand() {
     echo "== brand"

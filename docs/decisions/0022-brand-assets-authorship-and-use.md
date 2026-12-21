@@ -15,7 +15,7 @@ several of them, the repository uses the social preview, and both NuGet packages
 
 [Decision 0003](0003-licensing.md) licenses the project's own material in `docs/`, the brand assets included,
 under its "Everything else" row: `MIT OR Apache-2.0`. Until now, nothing recorded who
-made them, or that the project may license and distribute them. [The brand README](../brand/README.md) asks for
+made them, or that the project may license and distribute them. [The brand README](../../assets/README.md) asks for
 the assets not to be altered, redrawn or recoloured; that is guidance for changes submitted to Spruit, not a limit
 on what the licences let recipients do.
 
@@ -64,4 +64,4 @@ record keeps the one rule.
 ## References
 
 - [0003. Licensing](0003-licensing.md): the licence rows this decision keeps.
-- [Brand assets](../brand/README.md): the assets, their uses, and the guidance on using them.
+- [Brand assets](../../assets/README.md): the assets, their uses, and the guidance on using them.

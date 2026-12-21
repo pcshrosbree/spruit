@@ -77,7 +77,7 @@
        permission notice that the MIT expression alone does not. -->
   <ItemGroup Condition="'$(SpruitIsTestProject)' != 'true'">
     <None
-      Include="$(MSBuildThisFileDirectory)../docs/brand/icon/spruit-icon-128-dark.png"
+      Include="$(MSBuildThisFileDirectory)../assets/icon/spruit-icon-128-dark.png"
       Pack="true"
       PackagePath="\"
       Visible="false"

@@ -15,7 +15,7 @@
 | Design decisions | [`docs/decisions/`](../decisions/README.md), one numbered record each |
 | The specification both implementations follow | [`spec/`](../../spec/README.md) |
 | Golden test data and its provenance | [`testdata/`](../../testdata/README.md) |
-| Brand assets | [`docs/brand/`](../brand/README.md) |
+| Brand assets | [`assets/`](../../assets/README.md) |
 | Rust API | `///` and `//!` comments, published by rustdoc |
 | .NET API | XML doc comments (`///`) |
 | Each package's own page on crates.io or NuGet | The `README.md` beside the crate or project |
@@ -85,15 +85,15 @@ and published from `main` by the Docs workflow, [`pages.yml`](../../.github/work
   an issue before you move or delete a published page.
 - **The API reference** on the site is built from `main`, so it describes unreleased code.
   Released crates are documented on docs.rs.
-- **Documentation glyphs** from [`docs/brand/docs-icons/`](../brand/README.md) are published with
+- **Documentation glyphs** from [`assets/docs-icons/`](../../assets/README.md) are published with
   the site, in a light and a dark variant. A page includes both variants of a glyph, and the site
   shows the one that matches the reader's theme:
 
   ```html
-  <img class="glyph only-light" src="../../brand/docs-icons/seam-24.svg" alt="" width="24" height="24"><img class="glyph only-dark" src="../../brand/docs-icons/seam-24-dark.svg" alt="" width="24" height="24">
+  <img class="glyph only-light" src="../../../assets/docs-icons/seam-24.svg" alt="" width="24" height="24"><img class="glyph only-dark" src="../../../assets/docs-icons/seam-24-dark.svg" alt="" width="24" height="24">
   ```
 
-  The `src` path is relative to the page: `../../brand/` is right for a page directly in
+  The `src` path is relative to the page: `../../../assets/` is right for a page directly in
   `docs/site/src/`. Add or remove one `../` for each folder deeper or shallower. The link tests
   report a path that does not resolve.
 - **Mermaid diagrams** on the site cannot use the `elk` layout. The site does not ship elkjs, the
@@ -158,7 +158,7 @@ diagrams will be drawn from the golden data, not by hand:
   merged.
 - **Drawing.** A generator in `tools/` turns a scenario into an SVG at build time. A page
   includes the SVG as it includes code. Events are labelled, so a diagram never relies on colour
-  alone, and the colours and glyphs come from [`docs/brand/`](../brand/README.md).
+  alone, and the colours and glyphs come from [`assets/`](../../assets/README.md).
 - **Test.** A cross-implementation test runs each diagram's scenario through both the .NET and
   the Rust implementation, and requires each to produce exactly the stream items the diagram
   shows. A diagram cannot then drift from either implementation.

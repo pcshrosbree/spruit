@@ -25,8 +25,8 @@ extend-exclude = [
     # Binary golden data and brand artwork.
     "testdata/**/*.avro",
     "testdata/**/*.bin",
-    "docs/brand/**/*.svg",
-    "docs/brand/**/*.png",
+    "assets/**/*.svg",
+    "assets/**/*.png",
     # Third-party package names and licence texts, quoted exactly as published.
     "docs/site/template/public/THIRD-PARTY-NOTICES.txt",
 ]
