@@ -19,7 +19,7 @@ which the consumer may watch for or ignore.
 | --- | --- |
 | [Guide](guide/index.md) | How to use Spruit, with every example in C#, F# and Rust. It will be published with Spruit's first API. |
 | [Concepts](../../design/README.md) | The design: goals, invariants, architecture, the per-partition reader, merge and coordination |
-| [Specification](../../../spec/README.md) | The exact rules both implementations will follow; not yet written |
+| [Specification](../../../spec/README.md) | The exact rules both implementations will follow; being written, page by page |
 | [Decisions](../../decisions/README.md) | Design decisions, accepted and proposed, with the reasoning behind each |
 | [API reference](api/index.md) | The .NET and Rust API reference, built from `main`; empty until Spruit has a public API |
 

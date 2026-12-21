@@ -1,10 +1,11 @@
 # Specification
 
-This directory will hold Spruit's specification: the source of truth that both the .NET and
-the Rust implementations follow.
+This directory holds Spruit's specification: the source of truth that both the .NET and the
+Rust implementations follow.
 
-It will be written after the first spikes (short experiments) against real Capture files and a
-real hub, so that it records observed behaviour rather than assumptions. Planned contents:
+It is written page by page, from what the spikes (short experiments against real Capture files
+and a real hub) observe, so that it records observed behaviour rather than assumptions. Its
+parts:
 
 - **Event model.** The fields of a Spruit event, and how a Capture record and an AMQP message
   are each normalised to those fields.
@@ -16,6 +17,23 @@ real hub, so that it records observed behaviour rather than assumptions. Planned
 - **Merge rules.** A partition group is a set of partitions whose streams are merged into one.
   These rules give the deterministic order of the events in the merged stream, and say when the
   merged stream may release an event.
+
+## Pages
+
+| Page | Covers | Issue |
+| --- | --- | --- |
+| [Stream items](stream-items.md) | The four kinds of item, their fields and order, and the canonical form golden data uses | [#17](https://github.com/pcshrosbree/spruit/issues/17) |
+
+## How to read a rule
+
+- Each numbered rule has a stable id, such as `ITEM-3` or `MERGE-11`. Cite a rule by its id. An
+  id is never reused for a different rule. The rules of a page's canonical form are cited by
+  that section's heading.
+- A rule is part of the specification once it is on `main`. A rule may restate an
+  [invariant](../docs/design/invariants.md) or a [decision](../docs/decisions/README.md), or add
+  to them; the pull request that adds a rule says which, and merging it accepts the rule.
+- *Open* marks a question, with the issue that settles it.
+- A rule that rests on a decision not yet accepted says so, and changes if that decision does.
 
 A change to the specification lands in the same commit as the matching changes to both
 implementations. The one exception is this first specification, written before any
