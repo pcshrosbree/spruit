@@ -1,0 +1,386 @@
+# Stream items
+
+> *A partition's stream yields four kinds of item: event batches, watermarks, mode changes and
+> gap items. This page says what each carries, when the reader yields it, and in what order
+> relative to the others, and what a start or a resume promises. It also defines the canonical
+> form of an item stream: the language-neutral text that golden data uses, so that the .NET and
+> Rust readers can be checked against the same expected output. Rules marked open name the issue
+> that settles them, and rules that rest on decision 0019 say so.*
+
+> **Status:** specified, with open points; its golden data comes with
+> [#19](https://github.com/pcshrosbree/spruit/issues/19)
+> ([#17](https://github.com/pcshrosbree/spruit/issues/17)). No implementation exists yet.
+
+This page covers the stream of one Event Hubs partition source
+([invariant 1](../docs/design/invariants.md)). Positions here are Event Hubs sequence numbers.
+The core treats a position as opaque
+([decision 0013](../docs/decisions/0013-mixed-broker-groups-through-connectors.md)), so the
+fields that carry one are the Event Hubs connector's form of them. The items of a group's merged
+stream, which carries the events of several partitions, are in the merge rules ([#61](https://github.com/pcshrosbree/spruit/issues/61)). The
+fields of an event are in the event model ([#16](https://github.com/pcshrosbree/spruit/issues/16)),
+which waits for [decision 0019](../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md);
+this page uses only the fields it needs to place items in order.
+
+## Terms
+
+- **Item:** one value that the stream yields. The four kinds are those of
+  [invariant 9](../docs/design/invariants.md).
+- **Origin:** where an event was read from, *archive* or *live*, as decision 0019 (Proposed)
+  names them. The archive is the Capture blobs; live is the hub, over AMQP. Names that say
+  which source fed a stream are role words outside the Event Hubs connector
+  ([decision 0023](../docs/decisions/0023-naming-rules-for-the-public-interface.md)), and the
+  core's items follow that rule.
+- **Run:** one reading of a partition, from a start or a resume until the stream ends.
+- **Reference:** the event the reader's continuity checks are anchored to. It is the last event
+  the stream has yielded in this run or, until a resumed run yields its first event, the
+  checkpoint's event, with its sequence number, offset and enqueued time
+  ([decision 0017](../docs/decisions/0017-checkpoints-per-partition-committed-per-group.md)). A
+  new reader that has yielded nothing has no reference. The reader keeps the reference's
+  sequence number, offset and enqueued time whatever the options (decision 0019, point 3); the
+  [position](../docs/design/invariants.md) of invariant 2 is its sequence number.
+- **Merge time:** the greatest enqueued time among the event and the events before it that the
+  stream has admitted in this run, starting on a resume from the checkpoint's merge time, or as
+  [decision 0026](../docs/decisions/0026-merge-time-is-a-running-maximum.md), point 4, says for a
+  checkpoint without one (points 1, 3 and 4). An event the reader only examined, such as one read while seeking or an overlap candidate
+  it discarded, does not count. The merge time never goes backwards within a run, and it is the
+  event's own enqueued time unless an earlier admitted event was enqueued later. A run resumed
+  at the second of three events enqueued at 7, 5 and 6 gives the third the merge time 7, as an
+  unbroken run does.
+
+## The four kinds
+
+| Kind | Carries | Yielded |
+| --- | --- | --- |
+| Event batch | One or more events, in order | When events are ready and the consumer asks for the next item |
+| Watermark | A time W | Not yet: see ITEM-8 |
+| Mode change | The origin before and after, the reason, the reference | When the check at a switch has an outcome |
+| Gap item | The bounds of a possible break, and the reason | When the reader cannot rule out a break in continuity |
+
+Watermarks, mode changes and gap items are never inside a batch. They may come between two
+batches or after the last one, and two of them may follow each other. A gap item may also come
+before the first batch; a mode change never does (ITEM-9, ITEM-13).
+
+### Event batches
+
+- **ITEM-1. Events are in sequence-number order.** Within one run, each event's sequence number
+  is greater than that of every event before it, and no event is yielded twice
+  ([invariants 3 and 14](../docs/design/invariants.md)). Consecutive sequence numbers need not
+  differ by one.
+- **ITEM-2. A batch is never empty.**
+- **ITEM-3. Batch boundaries are not part of the specified output.** Where one batch
+  ends and the next begins depends on buffer sizes and timing, which each implementation tunes
+  for itself, and on the live link's credit. The canonical form writes one line per event, so
+  it compares the events and the other items, not the batches.
+- **ITEM-4. Events of both origins never share a batch** in a partition's stream, because a
+  mode change falls between them (ITEM-9). A merged batch can hold both (decision 0019,
+  point 4). ITEM-2 and ITEM-4 are not visible in the canonical form; each implementation's
+  tests check them on its own stream.
+
+### Watermarks
+
+- **ITEM-5. A watermark is a promise.** A watermark at time W promises that the stream will
+  yield no further event whose merge time is before W
+  ([invariant 10](../docs/design/invariants.md)). It is only ever a proven lower
+  bound, never a guess from a timer or an allowance for lateness. Giving up on an idle partition
+  belongs to its group's *carry on* stall policy, which reports it with a gap item.
+- **ITEM-6. Watermarks never go backwards** within a run.
+- **ITEM-7. The last event yielded implies a watermark.** Merge times within a partition never
+  go backwards (decision 0026), so once an event with merge time T is yielded, no later event
+  has a merge time before T. A consumer may treat that merge time as the partition's watermark.
+- **ITEM-8 (open). Watermarks beyond the last event.** A watermark later than the last event's
+  merge time lets the merge release eligible events of other partitions while this one is
+  idle. Which signals prove such a bound is open
+  ([#31](https://github.com/pcshrosbree/spruit/issues/31),
+  [Groups and merge](../docs/design/groups-and-merge.md#merge)). A quiet receiver is never such
+  a signal: the stalled live link of
+  [the switching policy](../docs/design/reader.md#switching-policy) is a receiver that saw
+  nothing while the partition received events. Until ITEM-8 is settled, a partition
+  stream yields no watermark item; one would say nothing that ITEM-7 does not.
+
+### Mode changes
+
+- **ITEM-9. A mode change marks every switch** of origin after the stream's first event
+  ([invariant 9](../docs/design/invariants.md)). It falls after the last event the stream yields
+  from the old origin and before the first event from the new one. It is informational: a
+  consumer may ignore it.
+- **ITEM-10. When it is yielded.** The reader yields a mode change when the check at
+  the switch has an outcome. The check passed: the origin returned or holds the reference, with
+  or without a later event (ITEM-18). Or it failed and a gap item follows, which includes a hub
+  shown to hold neither the reference nor any later event (decision 0019, point 15, for a
+  stalled archive). An archive that holds no event, or whose newest event is earlier than the
+  reference, only trails, which is no failed check (ITEM-18). A receiver that has returned nothing is still pending, unless the
+  hub has been shown to hold neither the reference nor any later event. A switch that ends before the check has an outcome, such as a receiver that cannot be opened and
+  an error that ends the stream, yields no mode change. Two mode changes may
+  follow each other with no event between them, for example `caught-up` on a quiet partition,
+  then `live-stalled`.
+- **ITEM-11. Fields.**
+  - *from* and *to:* the origins, `archive` or `live`.
+  - *reason:* one of the reasons below.
+  - *reference:* the sequence number of the reference at the switch.
+- **ITEM-12. Reasons.** Each names what triggered the switch, from a rule in
+  [the reader design](../docs/design/reader.md) or decision 0019. The
+  triggers' settings are [#28](https://github.com/pcshrosbree/spruit/issues/28)'s.
+
+  | Reason | From | To | Trigger |
+  | --- | --- | --- | --- |
+  | `caught-up` | archive | live | The archive is exhausted and the consumer accepts less lag than waiting for the next blob would give ([Switching policy](../docs/design/reader.md#switching-policy)) |
+  | `archive-stalled` | archive | live | For the configured time, the hub has held a later event than the archive and no blob has brought one; an archive that holds no event counts. It applies whatever lag the consumer accepts. This rests on decision 0019, point 15, and its detection is [#40](https://github.com/pcshrosbree/spruit/issues/40)'s |
+  | `fell-behind` | live | archive | Lag behind the partition's newest event exceeds the return threshold |
+  | `live-position-expired` | live | archive | The hub no longer holds the reference |
+  | `live-stalled` | live | archive | The live link delivered nothing for the set time, and the archive holds a later event |
+
+  After `archive-stalled`, the reader returns to the archive only when a blob holds the
+  reference (decision 0019, point 15, "Back to the archive"). Which reason a mode change carries
+  when several triggers hold at once is open (#28, #40).
+
+- **ITEM-13 (rests on 0019). Choosing where to begin is not a switch.** Until the stream has yielded
+  its first event, the reader may begin in either origin and may move from one to the other, for
+  example a new reader whose archive holds no event that then reads live for lag. None of that
+  yields a mode change. The first event's origin says where the stream began (decision 0019,
+  point 4). If decision 0019 is accepted without the origin flag, this rule is revisited.
+- **ITEM-14. A mode change comes before the gap item of the same switch.** When the
+  check at a switch fails, the stream yields the mode change, then the gap item, then the first
+  event from the new origin, if there is one.
+
+### Gap items
+
+- **ITEM-15. A gap item marks a possible break.** The reader yields one whenever it cannot rule
+  out that an event it should have yielded was lost
+  ([invariant 7](../docs/design/invariants.md)). A gap item does not say that events were lost,
+  only that the reader cannot prove they were not. One break gives one gap item.
+- **ITEM-16. Fields.**
+  - *after:* the reference when the break was found, or `null` if there is none.
+  - *before:* the first event later than the break that the reader has found in the origin it
+    reads after the check, whether or not the stream goes on to yield it; or `null` if it had
+    found none there when the check was made, because the origin held none or none it could
+    read.
+  - *reason:* one of the reasons below.
+  - *requested:* for `start-unavailable`, the sequence number N the consumer asked for;
+    otherwise `null`.
+
+  Each bound gives a sequence number and an enqueued time. In the ordinary case the bounds are
+  exclusive: an event that may be missing has a sequence number greater than *after*'s and less
+  than *before*'s. A `null` *after* means that nothing earlier is known; a `null` *before* means
+  that nothing later was found. The enqueued times let a consumer of a merged stream place the
+  gap in time.
+- **ITEM-17. Placement.** If the stream carries on after the break, the gap item falls
+  immediately before the event that is its *before*. If the failure ends the stream, the gap item
+  is the last item before the error. When *before* is `null` and the stream carries on, the
+  reader yields the gap item as soon as the check is made and does not wait for an event to bound
+  it (decision 0019, point 15); the event that later arrives gets no second gap item. Which
+  failures end the stream is open
+  ([#27](https://github.com/pcshrosbree/spruit/issues/27)).
+- **ITEM-18. Reasons.** Each names the check that failed. What triggered the check is
+  on the mode change before it, if there is one, as decision 0019 (Proposed), point 15, says for a
+  stalled archive.
+
+  | Reason | Check | Fails when |
+  | --- | --- | --- |
+  | `live-position-missing` | The overlap of [invariant 4](../docs/design/invariants.md), whenever a receiver opens at the reference: at a switch to live, when a resumed run opens live before its first event, or when a live receiver reconnects | The first event the hub returns has a later sequence number than the reference |
+  | `archive-position-missing` | The confirmation of [invariant 5](../docs/design/invariants.md): at a switch to the archive, or when a resumed run opens the archive before its first event | The archive holds an event later than the reference, and no blob holds the reference |
+  | `archive-unreadable` | Reading the next blob in the archive | A blob must be restored before it can be read ([Archive mode](../docs/design/reader.md#archive-mode)). The connector's detail names the storage tier |
+  | `start-unavailable` | A start at sequence number N (ITEM-19) | N is earlier than the earliest event either origin holds |
+
+  A check passes when the origin returns or holds the reference itself: its sequence number,
+  offset and enqueued time all match (invariants 4 and 5). The reader then yields nothing for
+  it and carries on from the next event.
+
+  The *before* bound for each reason:
+  - `live-position-missing`: the first event the hub returns.
+  - `archive-position-missing`: the first event in the archive later than the reference.
+  - `archive-unreadable`: the first event of the next listed blob that can be read and holds an
+    event, or `null` if none is listed when the reader finds the blob it cannot read. Blobs that
+    cannot be read before that event are one break. Empty blobs are passed over.
+  - `start-unavailable`: the first event at or after N that the reader has found, or `null` if it
+    has found none. *after* is `null`.
+
+  Silence alone establishes no outcome: a receiver that has returned nothing leaves the check
+  pending. A quiet receiver is not enough to tell the three cases at the hub apart: it holds the
+  reference and nothing later (the check passes once the receiver returns the reference and
+  invariant 4 confirms it); it holds neither the reference nor any later event, because every
+  one has expired (decision 0019, point 15); or nothing has arrived yet (still pending). In the
+  second case, once the reader has established it, and unless the archive can still establish
+  continuity (open, below), the stream yields a gap item at once, with *after* the reference and
+  *before* `null` (ITEM-17), and carries on with the next event the hub delivers, which gets no
+  second gap item. Which reason that gap item carries, and how the
+  reader establishes the case rather than waiting on a quiet partition, are open
+  ([#40](https://github.com/pcshrosbree/spruit/issues/40),
+  [#22](https://github.com/pcshrosbree/spruit/issues/22)).
+
+  The archive only trails while it holds no event, or its newest event's sequence number is
+  below the reference's. That is no failed check of invariant 5 and no gap item (decision 0019,
+  point 15, "Back to the archive"). Once the archive reaches the reference's sequence number,
+  the check above applies.
+
+  Open:
+  - **A different event at the reference's sequence number.** The sequence number matches but
+    the offset or enqueued time does not, at either seam, as a forced promotion may cause.
+    Invariant 7 still requires a gap item. Its reason, its bounds and what the reader does next
+    are open ([#15](https://github.com/pcshrosbree/spruit/issues/15),
+    [#22](https://github.com/pcshrosbree/spruit/issues/22),
+    [#27](https://github.com/pcshrosbree/spruit/issues/27)). Sequence numbers then no longer
+    order one space of events, so ITEM-16's exclusive bounds cannot describe the break, and
+    yielding the second event would break ITEM-1. A proposed name: `position-mismatch`.
+  - **Several failed checks for one break,** such as a reconnect that finds the hub has lost the
+    reference while the archive has passed it without holding it: which reason and which bounds
+    the one gap item carries ([#27](https://github.com/pcshrosbree/spruit/issues/27)).
+  - **A failed check while the other origin can still prove continuity,** such as a reconnect
+    that finds the hub has lost the reference while a blob holds it, or a trailing archive that
+    passes the reference without holding it while the live link still overlaps: whether the
+    failed attempt is a break at all, or the reader turns to the other origin first. A gap item is
+    required when neither origin can establish continuity (decision 0019, point 15). The timing
+    and order of such attempts, when the reader stops trying, and errors met in the other origin
+    are open ([#22](https://github.com/pcshrosbree/spruit/issues/22),
+    [#27](https://github.com/pcshrosbree/spruit/issues/27),
+    [#40](https://github.com/pcshrosbree/spruit/issues/40)). Until then, ITEM-10, ITEM-14,
+    ITEM-19 and the rules above that yield a gap item on a failed check apply where the other
+    origin cannot establish continuity; where it can, the outcome is this open point's. A
+    different event at the reference's sequence number (the first point above) always yields a
+    gap item, whatever the other origin holds; only its reason, bounds and what follows are open. This does
+    not cover what decision
+    0019, point 15, already prescribes: after `archive-stalled`, a failed overlap yields a gap
+    item even though the archive holds the reference, and the reader returns to the archive only
+    with invariant 5's confirmation.
+  - **Two gap items that would share a *before* event,** and the bounds when the reader carries on
+    from a position other than the one it checked: ITEM-17's placement covers neither
+    ([#27](https://github.com/pcshrosbree/spruit/issues/27)).
+  - a Capture window with no blob when empty files are written
+    ([invariant 6](../docs/design/invariants.md)), and the `skipEmptyArchives` case
+    ([#21](https://github.com/pcshrosbree/spruit/issues/21));
+  - which failures the reader carries on after, and from where, and which end the stream
+    ([#27](https://github.com/pcshrosbree/spruit/issues/27));
+  - the gap item of a group that carries on through a stall, which belongs to the merged
+    stream (the merge rules ([#61](https://github.com/pcshrosbree/spruit/issues/61)),
+    [#23](https://github.com/pcshrosbree/spruit/issues/23)).
+
+  A connector may attach a detail to a gap item in its own terms, such as the name of the blob
+  that could not be read. The detail is not part of the canonical form.
+
+### Starts and resumes
+
+- **ITEM-19. What a start promises.** A start makes a continuity claim only as far as
+  it names a position the reader can check:
+  - **The earliest event or the newest event.** The start itself yields no gap item, whatever
+    the archive holds; failures after it still do (below). That includes a new reader whose
+    archive holds no event, and one that then reads live for lag or because the archive has
+    stalled (decision 0019 (Proposed), point 15).
+  - **A time T.** Compare T with the smallest enqueued time either origin holds, which need not
+    be the first event's, since enqueued times can go backwards. A start at T no earlier than that
+    time yields no gap item by itself, as above. A start at T earlier than every enqueued time
+    either origin holds, or when neither origin holds any event, is open: whether it yields a gap
+    item belongs to the seeking rules ([#10](https://github.com/pcshrosbree/spruit/issues/10),
+    [#28](https://github.com/pcshrosbree/spruit/issues/28)).
+  - **A sequence number N.** The stream begins with the first event whose sequence number is N
+    or greater. If N is earlier than the earliest event either origin holds, the stream first
+    yields a gap item with the reason `start-unavailable` (ITEM-18). If N falls in a hole within
+    the events the origins hold, it yields none: sequence numbers have holes
+    ([invariant 3](../docs/design/invariants.md)), and the reader cannot tell such a hole from
+    a lost event.
+  - **A checkpoint.** A resume is a continuity claim: the checkpoint's event is the reference
+    until the stream yields its first event. Each origin the reader opens before then is checked
+    against it as ITEM-18 says, the archive by invariant 5's confirmation and the hub by invariant
+    4's overlap, opening at the reference, inclusive. Moving from one origin to the other before
+    the first event yields no mode change (ITEM-13), but every check it makes can yield a gap item.
+
+  Failures while reading or checking continuity yield gap items under ITEM-18, before the first
+  event too.
+
+  Open:
+  - **Which event a start selects** when the origins differ: whether a start at a time includes
+    an event enqueued at exactly that time, as the archive's seek does
+    ([Seeking](../docs/design/reader.md#seeking)), and which event "the newest" means. Also how
+    the reader compares N with the earliest event when an origin holds none yet. These belong to
+    the seeking rules ([#10](https://github.com/pcshrosbree/spruit/issues/10),
+    [#28](https://github.com/pcshrosbree/spruit/issues/28)).
+  - **A checkpoint with no enqueued time,** such as one imported from the Event Hubs SDK's
+    processor. Invariant 4's check compares the sequence number, offset and enqueued time, so
+    such a reference cannot be confirmed on the first resume; what the reader does then is
+    [#31](https://github.com/pcshrosbree/spruit/issues/31)'s.
+
+### What is not an item
+
+- **ITEM-20. Warnings and telemetry** go to logging and metrics, not into the stream
+  ([#35](https://github.com/pcshrosbree/spruit/issues/35)). That covers invariant 6's warning
+  for a jump in sequence numbers between blobs, and decision 0019's warnings for dropped
+  values.
+- **ITEM-21. The end of the stream.** A partition stream has no bounded read: it ends
+  only with an error or when the consumer cancels it. The error is not an item, and the stream
+  yields nothing after it. In .NET the enumerator throws and is finished. In Rust the `Stream`
+  yields one `Err` and then ends; the four cases of
+  [decision 0008](../docs/decisions/0008-pull-based-primary-api.md) are the stream's `Ok`
+  values. A cancellation is not an error, in either language.
+
+## Canonical form
+
+Golden data needs one form of an item stream that both implementations can be compared
+against. Rust's event batches hold Arrow arrays and .NET's hold pooled memory
+([decisions 0008](../docs/decisions/0008-pull-based-primary-api.md) and
+[0009](../docs/decisions/0009-rust-output-is-columnar.md)), so the comparison is on this form,
+not on either language's types.
+
+### Lines
+
+- **One JSON object per line** ([JSON Lines](https://jsonlines.org/)), in the order the stream
+  yields the items. An event batch is written as one line per event (ITEM-3).
+- **Each line has exactly one key,** the kind, and its value is an object:
+
+  | Kind | Keys, each always present |
+  | --- | --- |
+  | `event` | `seq` (integer), `enqueued` (time), `merge_time` (time), `origin` (`archive` or `live`); the event model (#16) adds the rest |
+  | `watermark` | `time` (time) |
+  | `mode_change` | `from`, `to` (origins), `reason` (string), `reference` (integer) |
+  | `gap` | `after`, `before` (each a bound or `null`), `reason` (string), `requested` (integer or `null`) |
+  | `end` | `error` (string): the last line of a stream that ended with an error; not an item |
+
+  A bound is `{"seq": <integer>, "enqueued": <time or null>}`. Its enqueued time is `null` only
+  for a reference with none (ITEM-19, open). The error kinds are open, with the rules that end a
+  stream (#27). A stream that the consumer cancels has no `end` line.
+- **Merge time.** `enqueued` is the event's own enqueued time and `merge_time` its merge time
+  (decision 0026, point 7). A golden case that starts mid-partition states the seed of the
+  running maximum in its input: for a fresh start, none, so the maximum starts at the first
+  admitted event's enqueued time; for a resume, the checkpoint with its merge time; for a
+  checkpoint written before decision 0026, its enqueued time; for one imported without either
+  time, none, so the maximum starts at the first event admitted after the resume (point 4; that
+  resume's continuity check is #31's).
+- **Origin.** The `origin` key rests on decision 0019, point 4, which is Proposed. It is the
+  item's record of where the event was read from, not one of the event's own fields that
+  [invariant 8](../docs/design/invariants.md) requires to be the same from both origins.
+- **Times** are strings in UTC with exactly three fractional digits:
+  `2026-12-17T22:21:14.123Z`. Where a time comes from, and its precision, is the event model's
+  (#16); a time in any other form is invalid here.
+- **Sequence numbers** are JSON integers, written with no fraction or exponent, in the range of a
+  signed 64-bit integer. A reader of the form parses them as signed 64-bit integers, never
+  through a floating-point number. The golden data of #19 is to include 9007199254740993, which a
+  floating-point parser reads as 9007199254740992.
+- **Keys** are `snake_case`. A line with a repeated key is invalid. **Reasons** are `kebab-case`
+  strings; each language maps a reason to its own enumeration case by name. The lists of reasons
+  may grow, so a consumer handles a reason it does not know, but an expected output holds only
+  reasons this page defines.
+
+### Comparison
+
+- **Two streams are compared on their lines:** the events in order, and the mode changes, gap
+  items and `end` line in their places among the events. Two lines are the same when they parse
+  to the same values; key order and white space do not matter.
+- **What the lines leave out is checked apart,** on each implementation's own stream: that no
+  batch is empty and none mixes origins (ITEM-2, ITEM-4), and the watermarks. While ITEM-8 is
+  open, a test asserts that the stream yields no watermark item at all. After that, the tests
+  check each watermark against ITEM-5 and ITEM-6. Expected outputs never hold watermark lines,
+  and the actual stream's watermark lines are dropped before the comparison: a watermark beyond
+  the last event follows from what the reader saw at some wall-clock time, so neither its place
+  nor its value is golden.
+- **Golden inputs** (#19) will hold what the reader's choices depend on, such as listings, hub
+  answers and the passing of configured times, so that where a mode change or a gap item falls
+  is fixed by the input.
+
+### Example
+
+The archive stalls after event 41, and the reader switches to live. The hub no longer holds the
+reference:
+
+```jsonl
+{"event": {"seq": 41, "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z", "origin": "archive"}}
+{"mode_change": {"from": "archive", "to": "live", "reason": "archive-stalled", "reference": 41}}
+{"gap": {"after": {"seq": 41, "enqueued": "2026-12-17T22:21:14.123Z"}, "before": {"seq": 598, "enqueued": "2026-12-18T00:14:44.334Z"}, "reason": "live-position-missing", "requested": null}}
+{"event": {"seq": 598, "enqueued": "2026-12-18T00:14:44.334Z", "merge_time": "2026-12-18T00:14:44.334Z", "origin": "live"}}
+```

@@ -45,3 +45,4 @@ decisions/README.html
 guide/index.html
 index.html
 specification/README.html
+specification/stream-items.html

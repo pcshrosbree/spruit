@@ -1,2 +1,4 @@
 - name: "Specification"
   href: ../../../../spec/README.md
+- name: "Stream items"
+  href: ../../../../spec/stream-items.md
