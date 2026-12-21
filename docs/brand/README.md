@@ -132,13 +132,15 @@ versions (for example `spruit-symbol-simple-dark-32.png`).
 
 ## App and package icons (`icon/`)
 
-Every icon is a square with its own opaque tile, in the light version and the `-dark` version,
-as SVG and PNG; the two `.ico` files hold PNGs only.
+Every icon is a square with its own opaque tile. Most come in the light version and the `-dark`
+version, as SVG and PNG. `favicon.svg` comes only as a light SVG, and the two `.ico` files hold PNGs
+only.
 
 | Base name | Size (px) | Use |
 | --- | --- | --- |
 | `spruit-icon-16` … `spruit-icon-512` | 16, 32, 64, 128, 192, 256 and 512 | the app icon; 16 and 32 use the simple mark |
 | `favicon-48` | 48 × 48 | favicon, with the simple mark |
+| `favicon.svg` | 48 × 48 | SVG favicon, with the simple mark |
 | `favicon.ico`, `favicon-dark.ico` | 16, 32 and 48 in one file | favicon for sites that need an `.ico` |
 | `apple-touch-icon-180` | 180 × 180 | home-screen icon; full bleed, no rounded corners |
 | `spruit-maskable-512` | 512 × 512 | maskable app icon; the whole mark inside the centred circle of 80 % of the width |
@@ -158,6 +160,7 @@ background.
 | `social/spruit-social-header-1500x500` | 1500 × 500 | a social profile header |
 | `readme/spruit-readme-banner-1280x640` | 1280 × 640 | a banner: the lockup with the tagline, over the confluence |
 | `slides/spruit-slide-title-background-1920x1080` | 1920 × 1080 | a title-slide background with room for a title |
+| `slides/spruit-slide-content-background-1920x1080` | 1920 × 1080 | a background for content slides |
 
 ## Brand sheet (`brand/`)
 
@@ -246,4 +249,4 @@ before it links the names without `-dark`, which now hold the light tiles.
 ## Missing
 
 Nothing known. Every logo and icon in `logo/` and `icon/` has a light and a `-dark` version, except the
-one-colour `-mono-ink` and `-mono-white` files.
+one-colour `-mono-ink` and `-mono-white` files and `icon/favicon.svg`, which is light only.
