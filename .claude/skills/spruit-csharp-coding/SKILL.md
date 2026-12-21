@@ -15,22 +15,22 @@ The full rules are in `docs/contributing/dotnet.md`: the shared .NET sections an
    - changes a public signature (including any line in `PublicAPI.Shipped.txt` or `PublicAPI.Unshipped.txt`);
    - changes a data shape other code depends on;
    - changes a wire or file format, or anything the spec or golden data specifies;
-   - adds an allocation, lock or boxing step to a hot path;
+   - adds to a hot path an allocation, lock or boxing step, or an interface or virtual dispatch the design does not name;
    - needs new unsafe code.
 
    Report the conflict, what you tried, and the options with their costs.
 2. **Do not grow a long function.** A function over 50 code lines may not grow; extract first. No new function over 80. A test function over 100 code lines may not grow; no new test function over 150. Nested functions and lambdas count toward the enclosing function.
-3. **Hot paths** (per event, per Avro record or block, per AMQP message, per merge step): no allocation (no boxing, capturing lambda, LINQ, string formatting, `params`, iterator or `async` per item), no lock, no interface dispatch through an interface-typed field, no thrown exception, unless the design says so. A hot-path seam (a place where an implementation can be substituted) is a struct passed as a constrained generic argument. Every new hot method gets a steady-state allocation test.
+3. **Hot paths** (per event, per Avro record or block, per AMQP message, per merge step): no allocation (no boxing, capturing lambda, LINQ, string formatting, `params`, iterator or `async` per item) and no thrown exception; no lock and no interface or virtual dispatch (a call through an interface-typed field is dispatch, whatever type implements it) unless the design says so. A hot-path seam (a place where an implementation can be substituted) is a struct passed as a constrained generic argument. Every new hot method gets a steady-state allocation test.
 4. **Untrusted bytes** (Capture blobs, AMQP frames, HTTP and storage responses): check every length, offset and count with checked arithmetic before allocating, indexing or slicing; cap allocation and decompression with a budget; test each refusal (each case where the decoder rejects input).
 5. **Comments say why, about the code as it is.** No history, dates, review references or names. Doc comments on every public item; the build fails without one. Document how long a borrowed buffer stays valid and who owns it.
 6. **`ConfigureAwait(false)` on every `await` in library code; never in tests.** Never block on a task. Public async methods take a `CancellationToken` last.
 7. **In a new file, `var` only when the type is named on the right-hand side** (a `new` or a cast). Otherwise write the type, including in `foreach`. In an existing file, follow the file's style.
 8. **Seal** every non-static class not designed for derivation (CA1852 is silent here because of `InternalsVisibleTo`); prefer `internal`.
 9. **The null-forgiving operator `!` only with a stated reason** on that line or the one above, except `null!` in argument-validation tests. Public entry points call `ArgumentNullException.ThrowIfNull`.
-10. **A catch-all (`catch` or `catch (Exception)`) only at a containment boundary,** with a comment naming it (user callback dispatch, the top of a thread or loop the library owns, a best-effort dispose path). A catch that ends in `throw;` is fine. Expected failures such as gaps are returned, not thrown.
+10. **A catch-all (`catch` or `catch (Exception)`) only at a containment boundary,** even one that ends in `throw;`, with a comment naming it (user callback dispatch, the top of a thread or loop the library owns, a best-effort dispose path). Clean-up goes in `finally`, and logging in a `when` filter. A catch of a specific exception that ends in `throw;` is fine. Expected failures such as gaps are returned, not thrown.
 11. **Every `#pragma warning disable` names its rule IDs and a reason, and is restored.** Never a bare disable. Severity changes go in the root `.editorconfig` with a comment.
 12. **Instance fields are `_camelCase`, static fields `s_camelCase`, thread-static fields `t_camelCase`** (with a reasoned IDE1006 suppression), constants PascalCase. Always pass a `StringComparison`. New locks are `System.Threading.Lock`.
-13. **Each unsafe operation has a `// SAFETY:` comment** proving that site's obligations.
+13. **Each unsafe operation has a `// SAFETY:` comment** proving that site's obligations. New unsafe code is a stop-and-report case (rule 1) and needs a maintainer's approval.
 14. **Tests: Shouldly, not `Assert.Equal`; CsCheck for properties, not FsCheck; names are `Method_Scenario_Expected`; no `Thread.Sleep` or `Task.Delay` to wait.** Skip only for a named environmental precondition. A test counts only once you have seen it fail, and each case isolates one guard.
 15. **Filter tests with xUnit's flags after `--`** (`--filter-method`, `--filter-class`); never mix `--filter` with a `--filter-*` flag. Read the exit code: 8 means the filter matched nothing, 5 an unknown option, 2 a failed test.
 
