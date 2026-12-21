@@ -1,12 +1,14 @@
 """Offline structural checks of spruit-spikes.json, the contributor set-up template.
 
-Two kinds of check, so that one change fails exactly one check:
+Two kinds of check, so that one change normally fails exactly one check:
 - C01 owns structure: the whole JSON tree's key paths (every resource, nested or not, every
   property name, condition, location, scope and dependsOn key) must equal the frozen shape in
   expected-shape.json, and the resource count must match. A key that is absent, or present
   where it should not be (a condition on the storage account, a scope on a hub), is C01's.
 - Every other check owns some leaf values and compares each with a fixed expectation, never with
   another part of the template. A value check skips a leaf that is absent: absence is C01's.
+The exception is by design: an object below a nested array is also a new key path, so leaves()
+shows it to C23 while C01 sees its key paths, and a runtime call there fails C01 and C23 both.
 
 A mutation run, kept with the pull request's evidence rather than here, made at least two mutations
 per check in copies of the template and its reference, and required that the check guarding a
@@ -145,7 +147,7 @@ EXPECTED_PARAMETERS = {
     "contributorPrincipalType": {
         "type": "string",
         "defaultValue": "User",
-        "allowedValues": ["User", "Group", "ServicePrincipal"],
+        "allowedValues": ["User", "ServicePrincipal"],
     },
     "expires": {"type": "string", "defaultValue": ""},
     "deploymentId": {"type": "string", "defaultValue": ""},
@@ -207,7 +209,7 @@ CAPTURE_FIELDS = (  # every field of the capture variable but the destination id
     ("destination", "name"), ("destination", "properties", "storageAccountResourceId"),
     ("destination", "properties", "blobContainer"), ("destination", "properties", "archiveNameFormat"),
 )  # fmt: skip
-IDENTITY_SUBTREE = "capture/destination/identity"  # C10's; C09 skips exactly this subtree
+IDENTITY_SUBTREE = ("destination", "identity")  # C10's; C09 skips exactly this subtree, key by key
 SHAPE_FILE = HERE / "expected-shape.json"
 
 # --- shared functions --------------------------------------------------------------------
@@ -217,16 +219,22 @@ def _key(x):
     return f"{x.get('type')}|{x.get('name')}" if isinstance(x, dict) else json.dumps(x)
 
 
+def _holds_object(node):
+    """True for an array that holds an object at any depth, directly or through nested arrays."""
+    return isinstance(node, list) and any(isinstance(x, dict) or _holds_object(x) for x in node)
+
+
 def shape(node, path=""):
-    """Every key path in the tree. Resources (arrays of objects) are keyed by type|name; arrays
-    of scalars, such as dependsOn, are leaf values."""
+    """Every key path in the tree. Resources (arrays of objects) are keyed by type|name, and an
+    array holding objects only through nested arrays is walked too, each nested array keyed by its
+    JSON; arrays of scalars, such as dependsOn, are leaf values."""
     out = set()
     if isinstance(node, dict):
         for k, v in node.items():
             p = f"{path}/{k}" if path else k
             out.add(p)
             out |= shape(v, p)
-    elif isinstance(node, list) and any(isinstance(x, dict) for x in node):
+    elif _holds_object(node):
         for x in node:
             p = f"{path}[{_key(x)}]"
             out.add(p)
@@ -265,11 +273,42 @@ def leaves(node, path=""):
     if isinstance(node, dict) and node:
         for k, v in node.items():
             yield from leaves(v, f"{path}/{k}" if path else k)
-    elif isinstance(node, list) and any(isinstance(x, dict) for x in node):
+    elif _holds_object(node):
         for x in node:
             yield from leaves(x, f"{path}[{_key(x)}]")
     else:
         yield path, node
+
+
+def key_leaves(node, keys=(), skip=None):
+    """(keys, value) for every leaf, walking objects and arrays as leaves() does, the keys as a
+    tuple. A key that holds a path separator stays one key, so it cannot pass for a path into a
+    subtree. An array element is the 1-tuple (type|name,), which no key, always a string, equals.
+    The subtree at exactly the key tuple skip is not walked, and yields nothing."""
+    if keys == skip:
+        return
+    if isinstance(node, dict) and node:
+        for k, v in node.items():
+            yield from key_leaves(v, (*keys, k), skip)
+    elif _holds_object(node):
+        for x in node:
+            yield from key_leaves(x, (*keys, (_key(x),)), skip)
+    else:
+        yield keys, node
+
+
+def dotted(keys):
+    """A key tuple from key_leaves() for a message: keys joined by dots, array elements in brackets."""
+    return ".".join(k if isinstance(k, str) else f"[{k[0]}]" for k in keys)
+
+
+def scalars(value):
+    """Every scalar in a leaf value, through arrays nested to any depth."""
+    if isinstance(value, list):
+        for x in value:
+            yield from scalars(x)
+    else:
+        yield value
 
 
 def res(t, rtype, name):
@@ -424,16 +463,15 @@ def c09_capture(t, p):
     equal to the reference's; the destination identity is C10's. As in C08, a listed field missing
     from the reference fails, and so does a reference field the list does not name."""
     out = []
-    listed = {"/".join(("capture", *path)) for path in CAPTURE_FIELDS}
     for path in CAPTURE_FIELDS:
         ref = at(p, "variables", "capture", *path)
         if ref is MISSING:
             out.append(f"variables.capture.{'.'.join(path)}: missing from phase1 reference")
             continue
         expect(out, f"variables.capture.{'.'.join(path)}", at(t, "variables", "capture", *path), ref)
-    for path, _ in leaves(at(p, "variables", "capture"), "capture"):
-        if path not in listed and path != IDENTITY_SUBTREE and not path.startswith(IDENTITY_SUBTREE + "/"):
-            out.append(f"variables.{path}: in the phase1 reference but not checked")
+    for keys, _ in key_leaves(at(p, "variables", "capture"), skip=IDENTITY_SUBTREE):
+        if keys not in CAPTURE_FIELDS and keys[: len(IDENTITY_SUBTREE)] != IDENTITY_SUBTREE:
+            out.append(f"variables.{dotted(('capture', *keys))}: in the phase1 reference but not checked")
     for h in HUBS:
         ref = rat(p, T_EH, n_hub(h), "properties", "captureDescription")
         if ref is MISSING:
@@ -603,22 +641,30 @@ RUNTIME = re.compile(r"\b(reference|list[a-z0-9]*)\s*\(", re.IGNORECASE)
 
 
 def c23_runtime_calls(t, p):
-    """Every reference()/list*() call, in any letter case and through any id, is one of the three
-    allowed expressions at its allowed place, each reading a resource with no condition. ARM
-    evaluates such calls even for a skipped resource, so any other call could break
-    assignRoles false or deployHubs false."""
+    """Every reference()/list*() call, in any letter case, through any id and in arrays nested to
+    any depth, is one of the three allowed expressions at its allowed place, each reading a
+    resource with no condition. ARM evaluates such calls even for a skipped resource, so any other
+    call could break assignRoles false or deployHubs false."""
     out = []
     for path, value in leaves(t):
-        for v in value if isinstance(value, list) else [value]:
+        for v in scalars(value):
             if isinstance(v, str) and RUNTIME.search(v) and ALLOWED_RUNTIME.get(path) != v:
                 out.append(f"runtime call not allowed at {path}: {v}")
-    for path in shape(t):
-        if RUNTIME.search(path.rsplit("/", 1)[-1]):
-            out.append(f"runtime call in a key: {path}")
-    flat = dict(leaves(t))
+    for k in sorted(set(key_names(t))):
+        if RUNTIME.search(k):
+            out.append(f"runtime call in a key: {json.dumps(k)}")
+    # Each allowed value read directly, whatever it holds; a missing one is C01's.
+    direct = {
+        f"resources[{T_RA}|{n_role('identityRoleName')}]/properties/principalId": rat(
+            t, T_RA, n_role("identityRoleName"), "properties", "principalId"
+        ),
+        "outputs/blobEndpoint/value": at(t, "outputs", "blobEndpoint", "value"),
+        "outputs/captureIdentityPrincipalId/value": at(t, "outputs", "captureIdentityPrincipalId", "value"),
+    }
     for path, v in ALLOWED_RUNTIME.items():
-        if path in flat and not same(flat[path], v):
-            out.append(f"{path}: {json.dumps(flat[path])} (want {json.dumps(v)})")
+        got = direct[path]
+        if got is not MISSING and not same(got, v):
+            out.append(f"{path}: {json.dumps(got)} (want {json.dumps(v)})")
     return out
 
 
@@ -658,9 +704,30 @@ CHECKS = [
 ]
 
 
+def nesting_depth(node):
+    """How deep objects and arrays nest, counted without recursion."""
+    deepest, stack = 0, [(node, 0)]
+    while stack:
+        n, d = stack.pop()
+        if isinstance(n, (dict, list)):
+            deepest = max(deepest, d + 1)
+            stack.extend((x, d + 1) for x in (n.values() if isinstance(n, dict) else n))
+    return deepest
+
+
 def run_checks(template, phase1):
-    """Map each check id to its list of problems (empty when it passes)."""
-    return {cid: fn(template, phase1) for cid, fn in CHECKS}
+    """Map each check id to its list of problems (empty when it passes). A check whose walk runs
+    out of recursion depth fails with a short message, not a traceback."""
+    results = {}
+    for cid, fn in CHECKS:
+        try:
+            results[cid] = fn(template, phase1)
+        except RecursionError:
+            results[cid] = [
+                f"{cid} stopped: nested too deeply to walk (template {nesting_depth(template)} levels deep, "
+                f"reference {nesting_depth(phase1)})"
+            ]
+    return results
 
 
 def main(argv):
@@ -670,7 +737,7 @@ def main(argv):
     for path in (tpath, ppath):
         try:
             loaded.append(load_json(path))
-        except ValueError as e:  # json.JSONDecodeError is a ValueError too
+        except (ValueError, RecursionError) as e:  # json.JSONDecodeError is a ValueError too
             print(f"FAIL {path.name}: {e}")
             return 1
     template, phase1 = loaded
