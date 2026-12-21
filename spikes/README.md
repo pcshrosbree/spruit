@@ -17,6 +17,7 @@ the .NET solution and cannot be packed or published.
 | [`capture/`](capture/) | Spike A: fetch Capture blobs, decode them, check the decoding against a standard Avro library, and report what the files contain |
 | [`live/`](live/) | Spikes A and C: read the hubs live and compare with what was sent and what Capture stored |
 | [`dotnet-probe/`](dotnet-probe/) | The same probes in .NET, for a second client's view of the exact AMQP types |
+| [`avro-decoder-rust/`](avro-decoder-rust/) | A prototype Avro container decoder in Rust, specialised to the Capture schema, tested against files that `apache-avro` writes ([issue #20](https://github.com/pcshrosbree/spruit/issues/20)) |
 | [`results/`](results/) | One page per spike: the command, machine, date and result of each run |
 | [`requirements.txt`](requirements.txt) | The Python packages, each pinned to one exact version |
 
@@ -24,8 +25,9 @@ the .NET solution and cannot be packed or published.
 
 Spike code must be formatted, build and lint clean, and pass the repository checks:
 `just lint-python` (ruff, with [`ruff.toml`](ruff.toml)) and `just spikes-check` (the C#
-format check and build, and the set-up template's offline checks). CI runs both on Linux. For
-the template's checks alone, run `just spikes-setup-check`.
+format check and build, the Rust prototype's format check, Clippy and tests, and the set-up
+template's offline checks). CI runs both on Linux. For the template's checks alone, run
+`just spikes-setup-check`; for the Rust prototype alone, `just spikes-rust-check`.
 
 It is exempt from the library's rules: doc comments on public items, the rule that a change
 lands in both implementations, coverage, the hot-path rules, public-API tracking, and the
@@ -42,6 +44,9 @@ section of a value is better written in C# or Rust, where a message can be set a
 The Python packages are pinned to exact versions in [`requirements.txt`](requirements.txt), and
 the producer's image pins its base image by digest. The producer and the probes import the
 Event Hubs SDK's private `_pyamqp` module to send typed values, and any release may move it.
+The Rust prototype's crates are locked in its own `Cargo.lock`. Like the Python packages and
+the C# probe's, they are updated by hand: Dependabot does not watch them, and `cargo deny`
+checks only the `rust/` workspace.
 
 ## The test set-up
 

@@ -1,0 +1,36 @@
+# Prototype Avro container decoder for Capture files (issue #20). A spike: outside the Rust
+# workspace in rust/, held to the lighter checks of spikes/README.md, and never published.
+[package]
+name = "avro-decoder-spike"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Its own workspace, so that Cargo does not look for one in a parent folder.
+[workspace]
+
+[dependencies]
+# The generic fallback of decision 0012, and the schema comparison (Parsing Canonical Form).
+# Apache-2.0.
+apache-avro = { version = "0.23.0", default-features = false }
+# Raw deflate (RFC 1951) for the `deflate` codec, through miniz_oxide. MIT OR Apache-2.0;
+# miniz_oxide is MIT OR Zlib OR Apache-2.0.
+flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
+# MIT OR Apache-2.0.
+thiserror = "2.0.21"
+
+[dev-dependencies]
+# MIT OR Apache-2.0.
+proptest = "1.12.0"
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+allow_attributes_without_reason = "warn"
+unwrap_used = "warn"
+redundant_clone = "warn"
+needless_pass_by_value = "warn"

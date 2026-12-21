@@ -1,7 +1,7 @@
 # Spike recipes: the lighter checks of spikes/README.md. The root justfile imports this file, and
-# every recipe runs from the repository root. The Python under spikes/ is linted by
-# `just lint-python`, part of `just repo-check`; these recipes cover the C#, and the set-up
-# template's offline checks.
+# every recipe runs from the repository root unless it names another folder. The Python under
+# spikes/ is linted by `just lint-python`, part of `just repo-check`; these recipes cover the C#,
+# the Rust prototype, and the set-up template's offline checks.
 
 # The interpreter for the template's checks: `python` on Windows, `python3` elsewhere.
 spikes_python := if os_family() == "windows" { "python" } else { "python3" }
@@ -21,6 +21,15 @@ spikes-build:
 spikes-setup-check:
     {{ spikes_python }} spikes/setup/checks/check_template.py
 
+# Check the Rust Avro decoder prototype, its own Cargo package outside the workspace in rust/:
+# format, lint with any warning failing, then the tests.
+[group('spikes')]
+[working-directory('spikes/avro-decoder-rust')]
+spikes-rust-check:
+    cargo fmt -- --check
+    cargo clippy --all-targets --locked -- -D warnings
+    cargo test --locked
+
 # Every spike check that is not in repo-check: what CI's spikes job runs.
 [group('spikes')]
-spikes-check: spikes-format-check spikes-build spikes-setup-check
+spikes-check: spikes-format-check spikes-build spikes-setup-check spikes-rust-check
