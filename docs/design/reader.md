@@ -21,9 +21,10 @@ moves between the two is the *seam*, and at each seam the reader checks continui
    the last delivered sequence number, inclusive, and verify the overlap: the first event returned
    must be the last event already delivered ([invariant 4](invariants.md)).
 4. **Live.** Receive over AMQP.
-5. **Back to Archive.** When lag behind the partition's newest event exceeds a threshold, or the hub reports
-   the position is no longer retained, run the reverse seam check: find the last delivered event
-   in the blobs ([invariant 5](invariants.md)). Then return to step 2.
+5. **Back to Archive.** When lag behind the partition's newest event exceeds a threshold, when the hub reports
+   the position is no longer retained, or when the live link has stalled while Capture holds a later
+   event (see [Switching policy](#switching-policy)), run the reverse seam check: find the last
+   delivered event in the blobs ([invariant 5](invariants.md)). Then return to step 2.
 
 If a check fails in either direction, the reader emits a *gap item*, the stream item that
 reports a possible break to the consumer ([invariant 7](invariants.md)). It then continues from the
