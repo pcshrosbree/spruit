@@ -13,6 +13,7 @@ import os
 import pathlib
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -295,6 +296,15 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(len(bad), 1, bad)
 
 
+def remove_tree(path: pathlib.Path) -> None:
+    """Delete a folder git wrote, read-only files included: git writes its objects read-only, and
+    Windows refuses to delete a read-only file."""
+    for child in path.rglob("*"):
+        if child.is_file() and not child.is_symlink():
+            child.chmod(stat.S_IREAD | stat.S_IWRITE)
+    shutil.rmtree(path)
+
+
 @unittest.skipUnless(shutil.which("git"), "git is not installed")
 class CommandTest(unittest.TestCase):
     """The command end to end, in a scratch git clone: discovery, links, line ends and exit codes."""
@@ -382,7 +392,7 @@ class CommandTest(unittest.TestCase):
         self.assertIn(b"MALFORMED manifest: lines must end with LF alone", out)
 
     def test_failed_git_listing_is_reported(self) -> None:
-        shutil.rmtree(self.root / ".git")
+        remove_tree(self.root / ".git")
         (self.root / ".git").write_text("gitdir: missing\n")  # git stops here, without searching above the clone
         code, out, err = self.run_check()
         self.assertEqual((code, out), (1, b""))
@@ -400,7 +410,7 @@ class CommandTest(unittest.TestCase):
         (home / "template" / "info").mkdir(parents=True)
         (home / "template" / "info" / "exclude").write_text("*.png\n")  # copied into every new clone
         (home / ".gitconfig").write_text(f"[init]\n\ttemplateDir = {(home / 'template').as_posix()}\n")
-        shutil.rmtree(self.root / ".git")
+        remove_tree(self.root / ".git")
         (self.brand / "icon/new.png").write_bytes(b"\x89PNG new")
         with mock.patch.dict(os.environ, {"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config")}):
             self.git("init", "-q")
