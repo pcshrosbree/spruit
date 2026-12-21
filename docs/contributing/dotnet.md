@@ -45,12 +45,12 @@ Data-structure and contract design is the maintainers' decision. Stop and report
 - **changes a public signature:** a public member's name, parameters, return type or accessibility, in any package. That includes every line in a `PublicAPI.Shipped.txt` or `PublicAPI.Unshipped.txt`, and an `internal` member granted to another product assembly by `InternalsVisibleTo` (a grant to a test project does not count);
 - **changes a data shape other code depends on:** a struct's layout, a record's fields, a union's cases, or a field moved into a shared or lazily created wrapper;
 - **changes a wire or file format,** or anything the specification or the golden test data fixes: the .NET and Rust implementations must produce identical item streams from the same inputs;
-- **adds an allocation, lock or boxing step to a [hot path](#hot-paths)**, or an interface dispatch the design does not name; or
+- **adds to a [hot path](#hot-paths) an allocation, lock or boxing step**, or an interface or virtual dispatch the design does not name; or
 - **needs new unsafe code:** in C#, a pointer dereference, pointer arithmetic, `fixed`, `stackalloc` into a pointer, or a call to `Unsafe.*`, `MemoryMarshal.*` or `NativeMemory.*`, even inside a type already declared `unsafe`; in F#, `NativePtr`, `NativeInterop`, `Unsafe.*`, `MemoryMarshal` or `Marshal` code, a P/Invoke, or a `#nowarn` of a safety warning, one about unverifiable code such as [FS0009](https://learn.microsoft.com/dotnet/fsharp/language-reference/compiler-messages/fs0009).
 
 Report the conflict, the fixes you tried, and the options with their costs. Local refactors stay yours: extracting a private helper, regrouping private fields, renaming a local.
 
-**Three things need a maintainer's approval**, not only a reviewer's: new unsafe code whose comment does not prove its obligations; a new allocation, lock or boxing step on a hot path (copying a large struct counts); and growth of a function already over its length limit (50 code lines, or 100 in a test).
+**Two things need a maintainer's approval**, not only a reviewer's: any new unsafe code, each site of which still needs a comment that proves its obligations ([Unsafe code and interop](#unsafe-code-and-interop)); and a new allocation, lock or boxing step on a hot path (copying a large struct counts).
 
 ## Comments and documentation
 
@@ -211,8 +211,8 @@ In a new file, use `var` only when the type is named on the right-hand side: a `
 - **Rethrow with `throw;`**, never `throw ex;`.
 - **Standard types:** `ArgumentException` and its family for bad arguments, `InvalidOperationException` for bad state, `NotSupportedException` for an unsupported operation. Never throw `Exception`, `SystemException`, `NullReferenceException` or `IndexOutOfRangeException`.
 - **No exceptions for normal flow.** When failure is an expected outcome, such as a gap or an expired position, return it: the `Try` pattern or a result type.
-- **Catch the specific exception** you can handle; use `when` filters rather than catch-and-rethrow. A catch that ends in `throw;` is fine.
-- **A catch-all (`catch` or `catch (Exception)`) is allowed only at a containment boundary**, with a comment naming which: the dispatch of a user callback or observer the library does not control, the top of a thread or loop the library owns, or a best-effort dispose or diagnostic path whose failure must not mask the real result.
+- **Catch the specific exception** you can handle; use `when` filters rather than catch-and-rethrow. A catch of a specific exception that ends in `throw;` is fine.
+- **A catch-all (`catch` or `catch (Exception)`) is allowed only at a containment boundary**, even one that ends in `throw;`: clean-up goes in `finally`, and logging in a `when` filter. It carries a comment naming the boundary: the dispatch of a user callback or observer the library does not control, the top of a thread or loop the library owns, or a best-effort dispose or diagnostic path whose failure must not mask the real result.
 - Exception messages are full sentences ending in a full stop.
 
 ### Async
@@ -285,7 +285,7 @@ Acronyms are written as words (`Amqp`, `Sas`); two-letter acronyms follow the .N
 - **Annotate public functions and members:** every parameter's type, and the return type unless it is `unit`.
 - **No partial application or point-free definitions in public APIs.**
 - **Pipelines** for transformation chains, one stage per line; `>>` only where the composed function is named and reused.
-- **Mutable locals:** `let mutable` for a local no closure captures; an explicit `ref` cell for a value a closure shares or whose address goes to `Interlocked` or `Volatile`.
+- **Mutable locals:** `let mutable` for a local no closure captures. Unless unsafe code passes its address on, no other thread can reach such a local, so it needs no `Interlocked` or `Volatile`. An explicit `ref` cell for a value a closure shares; that is where `Interlocked` and `Volatile` apply.
 
 ### Errors and nulls
 
