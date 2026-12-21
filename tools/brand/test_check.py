@@ -471,6 +471,83 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn(b"MISSING", out)
 
+    def test_deleted_listed_file_is_only_missing(self) -> None:
+        (self.brand / "icon/b.png").unlink()  # still in the index, and listed
+        code, out, _err = self.run_check()
+        self.assertEqual(code, 1, out)
+        problems = out.splitlines()[:-1]  # the last line is the count
+        self.assertEqual(problems, [b"MISSING   icon/b.png: listed in the manifest, not in docs/brand"])
+
+    def test_untracked_file_deleted_after_listing_is_not_reported(self) -> None:
+        real = subprocess.run
+        injected = []
+
+        def listing(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+            result = real(args, **kwargs)
+            # Any listing of untracked files (-o, alone or among short options such as -co) also lists an
+            # untracked file that is gone by the time the check looks.
+            if any(a.startswith("-") and not a.startswith("--") and "o" in a for a in args[2:]):
+                result.stdout += b"docs/brand/logo/vanished.svg\0"
+                injected.append(args)
+            return result
+
+        with mock.patch.object(check.subprocess, "run", listing):
+            code, out, _err = self.run_check()
+        self.assertTrue(injected, "the check listed no untracked files")
+        self.assertEqual(code, 0, out)
+
+    def stage_then_delete(self, name: str) -> None:
+        (self.brand / name).write_bytes(b"\x89PNG new")
+        self.git("add", "-A")
+        (self.brand / name).unlink()
+
+    def test_staged_file_deleted_from_disk_is_reported(self) -> None:
+        self.stage_then_delete("icon/new.png")
+        code, out, _err = self.run_check()
+        self.assertEqual(code, 1, out)
+        self.assertIn(b"INDEXED   icon/new.png: in git's index, but not on disk or in the manifest", out)
+
+    @unittest.skipIf(os.name == "nt", "not allowed in a Windows file name")
+    def test_staged_name_that_cannot_be_listed_is_quoted(self) -> None:
+        self.stage_then_delete("icon/new\tx.png")
+        code, out, _err = self.run_check()
+        self.assertEqual(code, 1, out)
+        self.assertIn(b"INDEXED   'icon/new\\tx.png'", out)
+
+    def test_readme_deleted_from_disk_passes(self) -> None:
+        (self.brand / "README.md").unlink()  # still in the index, and never listed
+        code, out, _err = self.run_check()
+        self.assertEqual(code, 0, out)
+
+    def test_print_leaves_out_a_file_only_the_index_holds(self) -> None:
+        self.stage_then_delete("icon/new.png")
+        self.assertEqual(self.run_check("--print"), (0, manifest().encode(), ""))
+
+    def replace_brand_with_a_file(self) -> None:
+        shutil.rmtree(self.brand)
+        self.brand.write_bytes(b"x\n")  # git's index still lists every asset
+
+    def test_print_refuses_a_file_at_the_brand_folder(self) -> None:
+        self.replace_brand_with_a_file()
+        self.assertEqual(self.run_check("--print"), (1, b"", "NOTFOLDER docs/brand is not a folder\n"))
+
+    def test_check_refuses_a_file_at_the_brand_folder(self) -> None:
+        self.replace_brand_with_a_file()
+        self.assertEqual(self.run_check(), (1, b"", "NOTFOLDER docs/brand is not a folder\n"))
+
+    @unittest.skipUnless(CAN_TIME_OUT, "no named pipes or alarms here")
+    def test_print_refuses_a_pipe_at_the_brand_folder(self) -> None:
+        shutil.rmtree(self.brand)
+        os.mkfifo(self.brand)  # neither a folder nor a regular file
+        with deadline(5):
+            self.assertEqual(self.run_check("--print"), (1, b"", "NOTFOLDER docs/brand is not a folder\n"))
+
+    def test_print_refuses_a_missing_brand_folder(self) -> None:
+        shutil.rmtree(self.brand)
+        code, out, err = self.run_check("--print")
+        self.assertEqual((code, out), (1, b""))
+        self.assertTrue(err.startswith("NOTFOLDER docs/brand cannot be read: "), err)
+
     @unittest.skipUnless(LINKS, "no symbolic links here")
     def test_linked_manifest_exits_1(self) -> None:
         real = self.root / "elsewhere.tsv"
