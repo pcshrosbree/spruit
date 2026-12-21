@@ -349,6 +349,18 @@ def expect(out, what, actual, wanted):
         out.append(f"{what}: {json.dumps(actual)} (want {json.dumps(wanted)})")
 
 
+def expect_dependencies(out, what, actual, wanted):
+    """Compare a dependsOn value with the wanted set of resource ids. A value that is not a list of
+    strings is reported as it is, since a set of it would crash (`[[]]`, `5`) or mislead (a string
+    becomes its characters)."""
+    if actual is MISSING:
+        return
+    if not (isinstance(actual, list) and all(isinstance(x, str) for x in actual)):
+        out.append(f"{what} dependsOn: {json.dumps(actual)} is not a list of strings")
+    elif set(actual) != wanted:
+        out.append(f"{what} dependsOn: extra {sorted(set(actual) - wanted)}, missing {sorted(wanted - set(actual))}")
+
+
 # --- checks ------------------------------------------------------------------------------
 
 
@@ -563,9 +575,7 @@ def c17_hub_dependencies(t, p):
     (Capture and the linked access check need them), and the hubs stay serialized."""
     out = []
     for h, want in EXPECTED_HUB_DEPS.items():
-        got = rat(t, T_EH, n_hub(h), "dependsOn")
-        if got is not MISSING and set(got) != want:
-            out.append(f"hub {h} dependsOn: extra {sorted(set(got) - want)}, missing {sorted(want - set(got))}")
+        expect_dependencies(out, f"hub {h}", rat(t, T_EH, n_hub(h), "dependsOn"), want)
     return out
 
 
@@ -573,9 +583,7 @@ def c18_other_dependencies(t, p):
     """Exact dependsOn of the container, namespace and role assignments."""
     out = []
     for (rtype, name), want in EXPECTED_OTHER_DEPS.items():
-        got = rat(t, rtype, name, "dependsOn")
-        if got is not MISSING and set(got) != want:
-            out.append(f"{name} dependsOn: extra {sorted(set(got) - want)}, missing {sorted(want - set(got))}")
+        expect_dependencies(out, name, rat(t, rtype, name, "dependsOn"), want)
     return out
 
 
@@ -730,6 +738,14 @@ def run_checks(template, phase1):
     return results
 
 
+def shown(line):
+    r"""LINE as stdout's encoding can write it: a character it can't hold, such as a lone surrogate
+    (JSON can carry "\ud800"), comes out escaped, so the run still reports every check and its
+    summary. A stream with no encoding, such as io.StringIO, is treated as UTF-8."""
+    enc = getattr(sys.stdout, "encoding", None) or "utf-8"
+    return line.encode(enc, "backslashreplace").decode(enc)
+
+
 def main(argv):
     tpath = pathlib.Path(argv[1]) if len(argv) > 1 else HERE.parent / "spruit-spikes.json"
     ppath = pathlib.Path(argv[2]) if len(argv) > 2 else HERE / "live-capture-settings.json"
@@ -738,7 +754,7 @@ def main(argv):
         try:
             loaded.append(load_json(path))
         except (ValueError, RecursionError) as e:  # json.JSONDecodeError is a ValueError too
-            print(f"FAIL {path.name}: {e}")
+            print(shown(f"FAIL {path.name}: {e}"))
             return 1
     template, phase1 = loaded
     results = run_checks(template, phase1)
@@ -746,9 +762,9 @@ def main(argv):
     for cid, fn in CHECKS:
         problems = results[cid]
         doc = " ".join((fn.__doc__ or "").split())  # the whole summary, on one line
-        print(f"{'FAIL' if problems else 'ok  '} {cid} {doc}")
+        print(shown(f"{'FAIL' if problems else 'ok  '} {cid} {doc}"))
         for pr in problems:
-            print(f"       {pr}")
+            print(shown(f"       {pr}"))
         failed += bool(problems)
     print(f"{len(CHECKS) - failed} of {len(CHECKS)} checks pass")
     return 1 if failed else 0
