@@ -1,0 +1,11 @@
+{
+  "rules": [
+    "MERGE-10",
+    "MERGE-11"
+  ],
+  "about": "A watermark line between two of A's events does not end A's stream; A's watermark is the later of that line and its last event. A's event at 25 stays held, as B's watermark is 22.",
+  "sources": {
+    "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-1.jsonl"
+  }
+}

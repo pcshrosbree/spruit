@@ -1,0 +1,12 @@
+{
+  "rules": [
+    "MERGE-7",
+    "MERGE-11"
+  ],
+  "about": "Three sources at the same time. Ids compare byte by byte: '/1' < '/10' < '/2' (text order, not numeric). Each source's watermark at 11 releases every event at 10.",
+  "sources": {
+    "eventhubs/ns/hub/10": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/2": "inputs/source-1.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-2.jsonl"
+  }
+}

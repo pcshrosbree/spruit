@@ -1,0 +1,10 @@
+{
+  "rules": [
+    "MERGE-13"
+  ],
+  "about": "B has yielded nothing, so it has no watermark and holds every event of the group back.",
+  "sources": {
+    "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-1.jsonl"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "rules": [
+    "MERGE-7",
+    "MERGE-11"
+  ],
+  "about": "Three sources at time 10. hub/0's event is released: hub/1's watermark equals 10 and its id sorts after hub/0. hub/2's event is not: hub/0's watermark is 10 and its id sorts before hub/2.",
+  "sources": {
+    "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-1.jsonl",
+    "eventhubs/ns/hub/2": "inputs/source-2.jsonl"
+  }
+}

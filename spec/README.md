@@ -23,6 +23,7 @@ parts:
 | Page | Covers | Issue |
 | --- | --- | --- |
 | [Stream items](stream-items.md) | The four kinds of item, their fields and order, and the canonical form golden data uses | [#17](https://github.com/pcshrosbree/spruit/issues/17) |
+| [The merge rules](merge.md) | The merge key, source ids, the release rule, the merged stream's items and the stall policy | [#61](https://github.com/pcshrosbree/spruit/issues/61) |
 
 ## How to read a rule
 
