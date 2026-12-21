@@ -152,6 +152,7 @@ repository follow [AGENTS.md](AGENTS.md).
 | [Documentation](docs/contributing/documentation.md) | Writing conventions, API docs, the documentation site, decision records |
 | [Rust](docs/contributing/rust.md) | Rust coding conventions |
 | [.NET](docs/contributing/dotnet.md) | C# and F# coding conventions |
+| [Azure](docs/contributing/azure.md) | Who needs Azure, what to install, signing in, and where the spikes' set-up is |
 
 ## Licensing of contributions
 
