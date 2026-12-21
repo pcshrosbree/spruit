@@ -1,0 +1,8 @@
+{
+  "name": "spruit-markdownlint",
+  "description": "The markdownlint-cli that CI runs, pinned with its whole dependency tree in package-lock.json",
+  "private": true,
+  "dependencies": {
+    "markdownlint-cli": "0.50.1"
+  }
+}
