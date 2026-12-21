@@ -16,6 +16,8 @@
   href: ../../../design/other-brokers.md
 - name: "Platform facts"
   href: ../../../design/platform-facts.md
+- name: "Known limitations and platform issues"
+  href: ../../../design/known-limitations.md
 - name: ".NET and F#"
   href: ../../../design/dotnet.md
 - name: "Rust"

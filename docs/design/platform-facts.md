@@ -80,10 +80,11 @@ can settle it; the reader is designed to detect one
 ## Observed in the spikes
 
 Seen in December 2026 on one Standard namespace with one throughput unit, Capture windows of
-300 seconds, at low load, over a few hours. They are observations, not documented behaviour or
-bounds. The commands, dates and full results are in
-[spike A's results](../../spikes/results/spike-a.md) and
-[spike C's results](../../spikes/results/spike-c.md).
+300 seconds, at low load, over a few hours, unless a bullet says otherwise. They are
+observations, not documented behaviour or bounds.
+[Spike A's results](../../spikes/results/spike-a.md) and
+[spike C's results](../../spikes/results/spike-c.md) give the commands, dates and results for their
+experiments. Decision 0019 records the later Capture stall experiments.
 
 - **Blob names.** A blob's name is the start of its window, truncated to the whole second, not
   the window's close. Windows do not end exactly on the next blob's name: some events enqueued
@@ -107,6 +108,16 @@ bounds. The commands, dates and full results are in
   [spike A's results](../../spikes/results/spike-a.md).
 - **Parts not stored.** The message header, the footer and delivery annotations are not in the
   record.
+- **Values that stopped Capture.** In separate runs, with Capture windows of 60 seconds and empty
+  windows written, that
+  [decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) records: one
+  `decimal32`, one `decimal64` or one character outside the basic plane (a code point above
+  U+FFFF), sent as an application property or as the message body, stopped Capture for its
+  partition. The hub accepted each event that held one. No stall ended by itself while watched. On
+  20 December 2026, turning Capture off and on ended both stalls that a `decimal32` property had
+  caused, and left holes in the archive, which Capture had not filled by the end of the run; it was
+  not tried on a stall that a message body caused.
+  See [Known limitations and platform issues](known-limitations.md#the-capture-stall).
 - **Retention.** On a hub with 1-hour retention, events were removed in steps about an hour
   apart, and the oldest retained event was up to about 1 hour 55 minutes old. Retention is not
   an exact age; readings every 10 minutes cannot show whether it is a strict minimum.

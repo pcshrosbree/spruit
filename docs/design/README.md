@@ -26,6 +26,7 @@ implementation detail. Cite an invariant by its number, which never changes.
 | [Coordination and checkpoints](coordination.md) | How groups are assigned to service instances, how stale owners are fenced off, and how checkpoints are stored and committed |
 | [Other brokers](other-brokers.md) | Which parts of the design carry over to other brokers. Groups that mix brokers, and chained sources: history from one backend, then the rest from another |
 | [Platform facts](platform-facts.md) | The verified Event Hubs and Capture facts the design relies on, with sources, and the Avro record schema |
+| [Known limitations and platform issues](known-limitations.md) | The Event Hubs and Capture behaviours seen in the spikes that limit what Spruit can deliver, and what its design proposes for each |
 | [.NET and F#](dotnet.md) | Design notes for the C# core, the AMQP transport, blob access, the F# package, Rx and Trill (a stream-processing engine) |
 | [Rust](rust.md) | Design notes for the Rust crates: runtime, transport, columnar output and API |
 | [Performance](performance.md) | Where the speed is expected to come from, and what is measured first |
