@@ -222,6 +222,21 @@ class CompareTest(unittest.TestCase):
         (self.brand / "icon/b.png").chmod(0)  # the folder stays writable, so cleanup can still delete it
         self.assert_one(self.problems(), "NOTFILE")
 
+    def test_file_that_cannot_be_inspected_is_reported(self) -> None:
+        # lstat fails for one asset that is otherwise readable, as it can when a folder on the
+        # way loses its search permission between the listing and the check.
+        target = self.brand / "icon/b.png"
+        real = os.lstat
+
+        def lstat(path: object, *args: object, **kwargs: object) -> os.stat_result:
+            if pathlib.Path(path) == target:  # type: ignore[arg-type]
+                raise PermissionError(13, "Permission denied", str(path))
+            return real(path, *args, **kwargs)  # type: ignore[arg-type]
+
+        with mock.patch.object(check.os, "lstat", lstat):
+            problems = self.problems()
+        self.assert_one(problems, "NOTFILE   icon/b.png: cannot be read: Permission denied")
+
     def test_change_past_the_first_4096_bytes_is_caught(self) -> None:
         big = bytes(range(256)) * 40  # 10240 bytes: a five-digit size
         (self.brand / "logo/big.svg").write_bytes(big)

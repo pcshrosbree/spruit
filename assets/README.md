@@ -22,6 +22,15 @@ repo-check` skips it with a warning; CI always runs it. When the maintainers add
 update the manifest in the same commit: `python3 -I tools/brand/check.py --print` prints it for
 the files as they are.
 
+`just repo-check` also runs [`tools/brand/check_assets.py`](../tools/brand/check_assets.py),
+which checks what the files contain: their names; that every required file is here and every
+other file is one it allows; that SVGs carry no text, fonts, images, scripts, links outside the
+file or editor metadata, and use only the palette, apart from the contents of a clip path that
+nothing outside it draws; PNG sizes and corners; and light and dark pairs. It runs
+[`tools/brand/pack_favicon.py`](../tools/brand/pack_favicon.py) with `--check` too, which fails
+if either `.ico` file differs from the PNGs it packs. After those PNGs are re-exported,
+`python3 -I tools/brand/pack_favicon.py` packs both `.ico` files again.
+
 ## File names
 
 - Names are lower case, with hyphens and no spaces, so that they work in URLs, package manifests

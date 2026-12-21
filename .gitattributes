@@ -48,3 +48,8 @@ justfile   text eol=lf
 # through line-ending conversion.
 *.avro     binary
 *.bin      binary
+
+# Brand assets, their README and their manifest: kept byte for byte as committed, with no
+# line-ending conversion on any platform, so that the manifest's sizes and hashes match a
+# checkout anywhere. This line comes last, so it overrides the text rules above.
+assets/** -text

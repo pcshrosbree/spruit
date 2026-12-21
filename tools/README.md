@@ -1,6 +1,6 @@
 # Tools
 
-Developer tools for working on Spruit. Four exist today:
+Developer tools for working on Spruit. Six exist today:
 
 - [`tasks.cs`](tasks.cs), the tasks that the `just` recipes run when one command is not enough:
   `coverage` (for `just dotnet-coverage`) and `docs-build` (for `just docs-build`). It is a C#
@@ -14,7 +14,23 @@ Developer tools for working on Spruit. Four exist today:
   [`assets/`](../assets/README.md) (every file git tracks or would add, but its README and
   the manifest) against `assets/MANIFEST.tsv`, for `just repo-check`. Its tests are in
   [`brand/test_check.py`](brand/test_check.py). Where no `python3` command runs Python 3.9 or
-  later, `just repo-check` skips both with a warning; CI always runs them.
+  later, `just repo-check` skips both with a warning, and the two tools below with them; CI
+  always runs them.
+- [`brand/check_assets.py`](brand/check_assets.py), which checks what the brand assets contain,
+  for `just repo-check`: their names; that every required file is there and every other file
+  is one it allows; that SVGs carry no text, fonts, images, scripts, links outside the file or
+  editor metadata, have the canvas their name gives, and use only the palette (apart from the
+  contents of a clip path that nothing outside it draws); PNG sizes and transparent or opaque corners;
+  and light and dark pairs. It never opens a symbolic link, or a file that is not a regular
+  file, below the folder it checks. A failure listed in [`brand/known-failures.txt`](brand/known-failures.txt) is reported
+  without failing the run, and a listed failure that no longer occurs fails it. Questions its
+  rules do not settle are reported as doubts. It is adapted from the checks of
+  [codicil](https://github.com/pcshrosbree/codicil); its tests are in
+  [`brand/test_check_assets.py`](brand/test_check_assets.py).
+- [`brand/pack_favicon.py`](brand/pack_favicon.py), which packs `assets/icon/favicon.ico` and
+  `favicon-dark.ico` from the 16, 32 and 48 px icon PNGs, unchanged. `just repo-check` runs it
+  with `--check`, which writes nothing and fails if either `.ico` differs from what it would
+  pack. Its tests are in [`brand/test_pack_favicon.py`](brand/test_pack_favicon.py).
 - [`markdownlint/`](markdownlint/package.json), the `markdownlint-cli` that CI's Lint job runs.
   `package.json` pins its version and `package-lock.json` pins its whole dependency tree, with a
   checksum for each package; CI installs it with `npm ci --ignore-scripts`, and Dependabot keeps
