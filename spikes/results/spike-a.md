@@ -16,7 +16,7 @@ not a bound. The questions come from [Platform facts](../../docs/design/platform
 
 ## Set-up and machine
 
-- **Azure:** the set-up in [`setup/phase1.json`](../setup/phase1.json): a Standard namespace
+- **Azure:** the set-up in [`phase1.json` at the time of these runs](https://github.com/pcshrosbree/spruit/blob/3b51ee2f8062d888e7c6a3a1f353f9b9eb1a4465/spikes/setup/phase1.json): a Standard namespace
   with one throughput unit; Capture as Avro every 300 seconds or 100 MB, to a storage account
   with shared-key access off. Hubs `spikes` (4 partitions), `seam` (2 partitions, 1-hour
   retention) and `quiet` (2 partitions, writes empty windows).
@@ -24,7 +24,7 @@ not a bound. The questions come from [Platform facts](../../docs/design/platform
   the same namespace, called A, B and C below, with 32 partitions each, Capture every 60
   seconds, and empty windows written. They were deleted after the run.
 - **Producer:** [`producer/producer.py`](../producer/producer.py) in its container, started as
-  [the README](../README.md#the-test-set-up) shows: about one
+  [the README](../README.md#running-the-tools) shows: about one
   event a second to `spikes`, one every 5 seconds to `seam`, one every 10 seconds to `quiet`
   partition 0, and a burst to `quiet` partition 1 at start-up and every 3 hours. Until 22:21 UTC
   on 17 December an earlier version ran, from 21:07: it had no `quiet` hub (added at 22:19) and

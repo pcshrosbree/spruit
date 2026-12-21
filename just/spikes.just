@@ -1,6 +1,10 @@
 # Spike recipes: the lighter checks of spikes/README.md. The root justfile imports this file, and
-# every recipe runs from the repository root. The Python under spikes/ is checked by
-# `just lint-python`, part of `just repo-check`, so these recipes cover the C# only.
+# every recipe runs from the repository root. The Python under spikes/ is linted by
+# `just lint-python`, part of `just repo-check`; these recipes cover the C#, and the set-up
+# template's offline checks.
+
+# The interpreter for the template's checks: `python` on Windows, `python3` elsewhere.
+spikes_python := if os_family() == "windows" { "python" } else { "python3" }
 
 # Check the C# under spikes/ is formatted, without changing files.
 [group('spikes')]
@@ -12,6 +16,11 @@ spikes-format-check: dotnet-tool-restore
 spikes-build:
     dotnet build spikes/dotnet-probe/probe.cs -c Release
 
+# Check the set-up template's structure and its Capture settings; it calls no Azure.
+[group('spikes')]
+spikes-setup-check:
+    {{ spikes_python }} spikes/setup/checks/check_template.py
+
 # Every spike check that is not in repo-check: what CI's spikes job runs.
 [group('spikes')]
-spikes-check: spikes-format-check spikes-build
+spikes-check: spikes-format-check spikes-build spikes-setup-check
