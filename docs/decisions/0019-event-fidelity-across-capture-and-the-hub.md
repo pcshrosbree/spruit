@@ -225,6 +225,11 @@ Capture blob) or *live* (the hub, over AMQP). It is not the partition source of
    - **Order.** The live reader converts first, then applies the reserved texts to the
      resulting string, as the archive reader applies them to the stored one. A symbol with
      the reserved ending is therefore dropped from both.
+   - **On the wire.** For live events, the AMQP type and value as encoded on the wire decide
+     which rules of points 2, 5, 6 and 8 apply, and the conversions start from them. An AMQP
+     library can map a value to another type, or change it, as it decodes; that must not
+     change which rule applies or what the conversion gives. The archive's rules are
+     unchanged, and the order of conversion and checks above still holds.
    - **Provisional, until the acceptance gate is met:** a type not yet probed in a place is
      dropped from live there. The archive may hold it in some form, so the two origins can
      differ for it. Today that covers a described type as an annotation, and the three
@@ -319,9 +324,11 @@ Capture blob) or *live* (the hub, over AMQP). It is not the partition source of
     maximum. The reader never uses the native view to decide order, de-duplication,
     continuity or checkpoints."
 
-    Invariants 11 and 12 are untouched. The merge key is the enqueued time, the partition
-    source's id and the sequence number. The id comes from configuration; the other two are
-    envelope fields that do not depend on the origin.
+    This record leaves invariants 11 and 12 untouched. The merge key is the merge time of
+    [decision 0026](0026-merge-time-is-a-running-maximum.md), the partition source's id and the
+    sequence number. The id comes from configuration. The merge time is a running maximum of the
+    enqueued time, and the enqueued time and the sequence number are envelope fields that do not
+    depend on the origin.
 14. **The seam check.** Continuity is decided first and unchanged, on sequence number, offset
     and enqueued time ([invariants 4, 5 and 7](../design/invariants.md)). Where identity
     cannot be established, after a forced promotion included, the reader emits a gap item as
@@ -350,22 +357,30 @@ Capture blob) or *live* (the hub, over AMQP). It is not the partition source of
     - **The reader then reads live,** whatever lag the consumer accepts. Its *reference* is
       the last delivered event or, after a resume, the checkpoint's sequence number, offset
       and enqueued time
-      ([decision 0017](0017-checkpoints-per-partition-committed-per-group.md)). It opens the
-      receiver at the reference, inclusive, and makes the overlap check of
-      [invariant 4](../design/invariants.md). It emits a mode-change item, a warning and a
-      telemetry count. If the overlap holds, nothing was lost, and there is no gap item.
+      ([decision 0017](0017-checkpoints-per-partition-committed-per-group.md)). With a
+      reference, it opens the receiver at the reference, inclusive, and makes the overlap
+      check of [invariant 4](../design/invariants.md). It emits a warning and a telemetry
+      count. If the stream has yielded its first event, it also emits a mode-change item
+      once the check has an outcome; before the first event, choosing where to begin is not
+      a switch. If the overlap holds, nothing was lost, and there is no gap item.
     - **When the overlap cannot be made,** [invariant 7](../design/invariants.md) applies.
-      The reader emits a gap item with the bounds it knows, and the reason names the stalled
-      archive:
+      The reader emits a gap item with the bounds it knows, after the mode change if there
+      is one. The mode change says that the archive had stalled; the gap item's reason names
+      the check that failed, as after any other switch to live:
       - *The hub no longer holds the reference,* because the reader was slow or the
-        checkpoint is older than the hub's retention. The bounds are the reference and the
-        first event the hub returned.
-      - *The hub holds no later event at all,* because every one has expired. The lower
-        bound is the reference and the upper bound is unknown. The reader emits the item
-        then; it does not wait for an event to bound it. Reading resumes with the next
-        event the hub delivers.
-      - *There is no reference,* because the reader is new and the archive holds no event.
-        The reader starts at the hub's earliest event, and the lower bound is unknown.
+        checkpoint is older than the hub's retention. The reason is the specification's
+        `live-position-missing`. The bounds are the reference and the first event the hub
+        returned.
+      - *The hub holds no later event at all,* because every one has expired. The reference
+        is gone here too. The lower bound is the reference and the upper bound is unknown.
+        The reader emits the item then; it does not wait for an event to bound it. Reading
+        resumes with the next event the hub delivers. Which reason this gap carries, and how
+        the reader tells this case from a check still pending, are open
+        ([#40](https://github.com/pcshrosbree/spruit/issues/40)).
+    - **A new reader that starts at the earliest event,** with an archive that holds no
+      event, has no reference and nothing to check. It starts at the hub's earliest event
+      and emits no gap item: a start at the earliest event makes no continuity claim,
+      whatever the archive holds. Other starts follow the specification's rules for starts.
     - **Back to the archive.** While the archive holds no event, or its newest event is
       earlier than the last delivered one, the archive only trails. The reader stays live
       as long as the hub holds its position, and that is no failed check of
