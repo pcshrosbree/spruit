@@ -1,0 +1,279 @@
+# Known limitations and platform issues
+
+> *This page lists the Event Hubs and Capture behaviours that the project's experiments against the real service observed, and that limit what Spruit can deliver, with what Spruit's design proposes for each. The first is the Capture stall: in the experiments, one value of each of three AMQP types stopped Capture for its partition, although the hub had accepted the event that held it. The page offers no workaround.*
+
+> **Status:** as of 21 December 2026. Spruit's reader is not implemented yet, so "What Spruit
+> does" describes the design. Where that rule is in a decision record that is still Proposed,
+> the entry says so.
+
+Each entry has the same five parts: what triggers it, what happens and what does not, what Spruit
+does, its status, and the evidence. The observations were made in December 2026 on one namespace,
+in the experiments (spikes) described in [spike A's results](../../spikes/results/spike-a.md) and
+[spike C's results](../../spikes/results/spike-c.md), and in the runs that
+[decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) records. They are
+observations, not documented behaviour or bounds. Where two sources give different figures, the
+entry gives the later one, with its date. The facts that Microsoft documents are on
+[Platform facts](platform-facts.md).
+
+## The Capture stall
+
+**What triggers it.** In the experiments, a value of each of these three AMQP types stopped Capture for its
+partition:
+
+- a `decimal32`;
+- a `decimal64`;
+- a character outside the basic plane: one whose code point is above U+FFFF.
+
+Whether other values of these types do the same is not known. One value of each type was probed in each
+of two places:
+
+- **As an application property,** on 18 December 2026: a `decimal32` and a `decimal64`, both
+  12.5, and the character U+1F600, each sent once, alone on a partition that Capture wrote every
+  60 seconds. A `decimal32` property was sent again on 20 December, to two fresh hubs.
+- **As the message body,** an AMQP value section, on 20 December: each of the three, sent once,
+  alone on a partition. A string and a `long` sent as the value body were stored.
+
+The bytes sent were valid AMQP 1.0. Sent as message annotations, the same three values failed to
+send; the reason was not recorded. The character U+00E9, which is inside the basic plane, was
+stored as a string, as a property and as an annotation.
+
+**What happens, and what does not.**
+
+- The hub accepted each event that held such a value, whether the value was an application
+  property or the message body.
+- Capture then wrote nothing more for that partition, not even an empty file. The hub's other
+  partitions went on being captured.
+- The three property probes of 18 December were watched for about 7 minutes. On another hub, a
+  partition received a burst of probes that held all three values that day. Later ordinary
+  events, which the hub accepted, did not restart Capture. At a check on 21 December 2026, about
+  63 hours on, Capture had written no new blob for that partition. Nothing was tried to restart
+  it.
+- No stall ended by itself while it was watched. On 20 December, Capture wrote no file for a
+  stalled partition until Capture was turned off, or until the run ended.
+- Turning Capture off and on ended both stalls that a `decimal32` application property had
+  caused, on 20 December 2026. Capture can be turned off and on only for a whole hub. It resumed
+  at the first event after it was turned back on, on every partition. This was not tried on the
+  stalls that a message body caused.
+- That left holes, which Capture had not filled by the end of the run:
+  - On the stalled partition, the archive lacks every event from the start of the window that
+    held the stalled event until Capture resumed. On one hub that was 45 events. They included
+    an ordinary event sent about 15 seconds before the event that stopped Capture.
+  - On the hub's other partitions with traffic, it lacks the events sent while Capture was off.
+- In the files, a hole shows only as windows with no file and a jump in sequence numbers.
+- While a stall lasts, a replay from the blobs ends before the event that stopped Capture. On
+  one hub, the stalled partition's missing events were still in the hub when Capture resumed.
+  Once they expire from the hub, neither source can supply them.
+- Whether Capture reported an error anywhere was not recorded.
+
+**What Spruit does.** Under point 15 of
+[decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md), which is
+Proposed, the reader is designed to notice a stall and read live:
+
+- While it waits for the next blob, the reader asks the hub for the partition's newest sequence
+  number. The archive counts as stalled when, for a configured time, the hub has held a later
+  event than the archive and no blob has brought one. An archive that holds no event counts:
+  any event in the hub is later.
+- The reader then reads live, whatever lag the consumer accepts, and emits a warning and a
+  telemetry count.
+- When it has a reference, its last delivered event or, after a resume, the checkpoint, it opens
+  the receiver at the reference, inclusive, and checks the overlap
+  ([invariant 4](invariants.md)). If the stream has already yielded an event, it also emits a
+  mode-change item once the check has an outcome. If the overlap holds, there is no gap item.
+- If the overlap cannot be made, the reader emits a gap item, after the mode-change item if there
+  is one, with the bounds it knows ([invariant 7](invariants.md)). If every later event has
+  expired, it emits the gap item then, with the reference as its lower bound and an unknown upper
+  bound; it does not wait for an event to bound it. Which reason that gap carries, and how the
+  reader tells that case from a check still pending, are open.
+- A new reader that starts at the earliest event, with an archive that holds no event, starts at
+  the hub's earliest event and emits no gap item.
+- It returns to the archive only once a blob holds the last delivered event
+  ([invariant 5](invariants.md)). Continuity across a hole that begins after that event is open.
+- Until a stall is noticed, the partition delivers nothing.
+- Point 5 of the same decision makes the three types unsupported. The live reader drops such a
+  value, with a "dropped" indicator, from application properties and from the message
+  annotations that point 6 passes to point 5. What the reader delivers when the message body
+  holds one is open.
+- How the reader detects a stall in detail, such as the default time and how often it asks the
+  hub, is open, in [issue #40](https://github.com/pcshrosbree/spruit/issues/40).
+
+**Status.** Reported to Microsoft. No fix is recorded. Not known:
+
+- whether a stall ever ends by itself, or ends when the hub drops the stalled event. On the one
+  hub where the stalled event left the hub, it left around the time Capture was turned off, and
+  the experiment could not establish whether expiry alone would have ended the stall;
+- what turning Capture off and on does after a stall that a message body caused;
+- whether other values of the three types do the same;
+- where between U+00E9 and U+1F600 the boundary lies;
+- whether the hub refused the three annotation sends.
+
+**Evidence.** [Decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md): its
+Context ("Three values stopped Capture" and "What ended a stall") and its point 15.
+[Spike A, values that stopped Capture](../../spikes/results/spike-a.md#values-that-stopped-capture),
+which covers 18 December only. [Issue #40](https://github.com/pcshrosbree/spruit/issues/40), with
+its [comment on the 20 December run](https://github.com/pcshrosbree/spruit/issues/40#issuecomment-7909287950).
+
+## Values Capture changes, replaces or leaves out
+
+**What triggers it.** Some application properties and message annotations, message and
+correlation ids, and some parts of a message. The hub accepted every one of these sends.
+
+**What happens, and what does not.**
+
+- **The type is lost and the value kept:** integers of 8, 16 and 32 bits, unsigned 64-bit values
+  up to the signed maximum, booleans, floats, a character of the basic plane, a UUID, timestamps,
+  and, from one client, a symbol. A boolean becomes the `long` 1 or 0. A float becomes a
+  `double`: 0.1 reads 0.10000000149011612.
+- **The value is replaced by an error text:** a `decimal128`, a list, a map and an array, as
+  application properties and as message annotations, and three described types, as application
+  properties. Each became a string that ends in a space and `cannot be converted to an Avro type`.
+  The map and the array came from one client. AMQP does not allow a list, a map or an array as an
+  application property value, so those sends show only what happens when a client sends one
+  anyway. A sender's own string with that ending is stored unchanged.
+- **The value wraps:** each unsigned 64-bit value probed above the signed maximum became a
+  negative `long`: 2^63 + 5, 2^63 and 2^64 − 1 as application properties, and 2^63 and 2^64 − 1
+  as annotations. The probes of 18 December added all but 2^63 + 5.
+- **The value is clamped:** one timestamp, 1 January 10000, was sent in two events, as a property
+  and as an annotation. Each was stored as the string `9999-12-31T23:59:59.9999999`, with no `Z`,
+  and both events were stored.
+- **Ids:** message and correlation ids are stored as strings, whatever type was sent. The stored
+  form does not show the type: empty bytes and an empty string both became an empty string.
+- **Not stored:** a null annotation, which leaves no entry for its key; the message header, the
+  footer, delivery annotations and the hub's `x-opt-sequence-number-epoch` annotation.
+- Capture never left a whole event out and carried on, in 91 probes.
+- A replaced value leaves only the error text in the file. A changed type and a wrapped value
+  leave no sign, and a clamped value leaves only its missing `Z`. The type that was sent cannot
+  be recovered from the file.
+
+**What Spruit does.** Under [decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md),
+which is Proposed:
+
+- For the storage mappings measured so far, an event read from either source is to give the same
+  common view, apart from its origin flag and the one exception below. The reader converts live
+  values to Capture's form, and message and correlation ids on live events to Capture's string
+  form.
+- It drops the values it can recognise as changed. From live events: a `decimal128`, a described
+  type, a list, a map, an array, an unsigned value above the signed maximum, and a timestamp after
+  year 9999. From both sources: a string that ends in a space and `cannot be converted to an Avro
+  type`, and a string equal to `9999-12-31T23:59:59.9999999`. A sender's own string with either
+  text is dropped too.
+- Where a type has not yet been probed in a place, dropping it from live events there is
+  provisional, and what Capture stores for it is not known. Today that covers a described type as
+  an annotation, and the three types of the stall as annotations, whose sends failed.
+- It reports the drops: decoding an event's properties gives a "dropped" indicator, the reader
+  warns for the first keys it drops, up to a cap, and telemetry counts drops by kind for the
+  properties it decodes.
+- It cannot catch a wrapped unsigned value in the archive. Among the application properties, and
+  the annotations the reader keeps, that value is delivered from the archive as the negative
+  `long`, while the live reader drops it. It is the one known case where the common view depends
+  on the source. A message or correlation id is not affected: an unsigned id is delivered as its
+  decimal digits, above the signed maximum too.
+- An optional native view, off by default, carries what the hub delivered on live events. An
+  event read from the archive has none.
+
+**Status.** The .NET SDK's maintainers closed the report,
+[azure-sdk-for-net#65782](https://github.com/Azure/azure-sdk-for-net/issues/65782): Capture's
+serialization is the service's, and they pointed to Azure support and Microsoft Q&A. The question
+is on [Microsoft Q&A](https://learn.microsoft.com/en-us/answers/questions/6107958/is-event-hubs-capture-expected-to-replace-some-app).
+The replaced and wrapped values are reported to Microsoft. No fix is recorded. Capture can change
+what it stores without changing the schema, and a blob does not say which behaviour wrote it. Not
+known:
+
+- whether the conversions give the same result when read live, which is not yet verified;
+- the letter case Capture uses for a bytes id;
+- how Capture stores a timestamp before year 1, or further past 9999;
+- whether Capture keeps a NaN's payload;
+- whether Capture's map can hold a key twice;
+- whether a second client confirms the results for a symbol and a map.
+
+**Evidence.** [Spike A, what Capture stores](../../spikes/results/spike-a.md#what-capture-stores);
+[decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md), its Context table
+and points 5 to 9; [Platform facts, observed in the spikes](platform-facts.md#observed-in-the-spikes).
+
+## A start at an expired position
+
+**What triggers it.** A receiver asked to start, inclusively, at a sequence number, an offset or
+an enqueued time older than the oldest event the hub retains. Measured with the Python SDK
+(`azure-eventhub` 5.15.1), in one run, on one hub with 1-hour retention.
+
+**What happens, and what does not.**
+
+- In each case, the receiver began at the oldest event the hub kept, and reported nothing: no
+  error.
+- At the oldest kept position, inclusive starts by sequence number, offset and enqueued time
+  returned that event, and an exclusive start by sequence number returned the next one.
+- The AMQP filter the client sent, and the hub's exact answer, were not inspected.
+
+**What Spruit does.** It is designed to detect this and report it. When the reader switches from
+the blobs to the live hub, it opens the receiver at the last delivered sequence number,
+inclusive. If the first event returned has a later sequence number, the hub no longer holds the
+last delivered event ([invariant 4](invariants.md)). If the reader cannot rule out a break, the
+consumer receives a gap item with the known bounds and the reason ([invariant 7](invariants.md)).
+The reader design still lists what the hub returns for such a start as an open question.
+
+**Status.** Whether this was reported to Microsoft is unknown. No fix is recorded. Not known: the
+filter the client sent and the hub's exact answer, and what other clients receive.
+
+**Evidence.** [Spike C, a start at a position the hub no longer keeps](../../spikes/results/spike-c.md#a-start-at-a-position-the-hub-no-longer-keeps);
+[Platform facts, observed in the spikes](platform-facts.md#observed-in-the-spikes).
+
+## Retention is not an exact age
+
+**What triggers it.** A hub's retention setting.
+
+**What happens, and what does not.**
+
+- From 17 to 18 December 2026, on one hub with 1-hour retention, read every 10 minutes, events
+  were removed in steps about an hour apart. Each step came about an hour after the newest event
+  it removed, as closely as the readings show. The oldest retained event was up to about
+  1 hour 55 minutes old.
+- On 20 December 2026, on another hub set to one hour, an event stayed in the hub more than two
+  hours after it was sent.
+- A model fits the readings of 17 to 18 December: the hub keeps events in segments of about an
+  hour, and removes a segment once its newest event is older than the retention. It is a model;
+  segments were not observed.
+
+**What Spruit does.** Nothing specific. Decision 0019 (Proposed) notes that the reader cannot tell
+from the retention setting how long the hub holds an event. A position the hub no longer holds is
+handled as in the entry above.
+
+**Status.** Whether this was reported to Microsoft is unknown. No fix is recorded. The readings do
+not show whether retention is a strict minimum: whether an event can go a little before the
+hour. Nor do they show whether segments have a fixed length, or one that depends on traffic or
+scales with retention.
+
+**Evidence.** [Spike C, retention](../../spikes/results/spike-c.md#retention);
+[decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md), Context, "What
+ended a stall", for the run of 20 December; [Platform facts, observed in the spikes](platform-facts.md#observed-in-the-spikes).
+
+## A blob's name gave its window's start
+
+**What triggers it.** Reading a blob's window from its name. Microsoft's Capture overview says
+that a blob's name reflects when its window closed.
+
+**What happens, and what does not.** On spike A's set-up, with 300-second Capture windows at low
+load, in the first 106 blobs (about 6,800 events over about 85 minutes):
+
+- A blob's name was the start of its window, truncated to the whole second, not its close. No
+  event was enqueued before its blob's name.
+- A partition's consecutive names were 300 seconds apart, and each blob was created 300 to 302
+  seconds after its name.
+- The windows did not end on a whole second: 18 events enqueued after the time in the next
+  blob's name were in the earlier blob. The largest difference seen was 0.681 seconds. No bound
+  is known.
+- In 97 pairs of consecutive non-empty blobs, none overlapped and none left a gap in sequence
+  numbers.
+
+**What Spruit does.** The reader design does not rely on the documented statement
+([Seeking](reader.md#seeking)). When blob names sort by time, as the default format's do, the
+reader can list blobs by name prefix, but a blob named before the target can hold events at or
+after it. How far back the listing must reach, and which blob to start reading from, are open:
+the rule needs a bound on how far a window runs past the next blob's name, or must be safe
+without one. When names do not sort by time, a prefix listing cannot be used, and how the reader
+seeks is also open.
+
+**Status.** Whether this was reported to Microsoft is unknown. No fix is recorded. Not known: a
+bound on how far a window runs past the next name. A window closed by its size limit, and a custom
+name format, are not yet observed.
+
+**Evidence.** [Spike A, blob names and windows](../../spikes/results/spike-a.md#blob-names-and-windows);
+[Platform facts](platform-facts.md), the blob timing row.

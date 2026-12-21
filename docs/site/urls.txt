@@ -8,6 +8,7 @@ concepts/coordination.html
 concepts/dotnet.html
 concepts/groups-and-merge.html
 concepts/invariants.html
+concepts/known-limitations.html
 concepts/other-brokers.html
 concepts/overview.html
 concepts/performance.html
