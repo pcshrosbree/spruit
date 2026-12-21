@@ -285,6 +285,7 @@ The lint tables are in `rust/Cargo.toml`; each crate opts in with `[lints] works
 
 ## Dependencies
 
+- **A core crate takes a dependency that reaches its users only when its function needs it,** or when it is a small convenience under decision 0027's conditions, such as `thiserror` or `tracing`. `spruit-core` and `spruit-eventhubs` are core crates; support for anything else goes in a separate optional crate. Dev-dependencies are outside this rule ([decision 0027](../decisions/0027-core-packages-take-only-needed-dependencies.md)).
 - **Declare a shared dependency once** under `[workspace.dependencies]` in `rust/Cargo.toml`, and take it in a crate with `name.workspace = true`.
 - **Use the latest stable release** of a crate when adding it, and check its licence first: `rust/deny.toml` allows only permissive licences compatible with `MIT OR Apache-2.0`.
 - **crates.io for external dependencies.** No git dependencies; path dependencies only within the workspace.
