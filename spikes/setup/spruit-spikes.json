@@ -30,7 +30,7 @@
     "contributorPrincipalType": {
       "type": "string",
       "defaultValue": "User",
-      "allowedValues": [ "User", "Group", "ServicePrincipal" ],
+      "allowedValues": [ "User", "ServicePrincipal" ],
       "metadata": { "description": "Principal type of the contributor, the principal that runs the deployment." }
     },
     "expires": {
