@@ -197,10 +197,14 @@ through its own actions.
   (`security-events: write`). Every third-party action is
   pinned to a full commit SHA. Dependabot keeps the action pins, the Cargo packages, the NuGet
   packages of the .NET solution and of the documentation site's tests, both .NET tool manifests
-  (the repository's and DocFX's) and the .NET SDK in `global.json` current. The Rust toolchain in
-  `rust-toolchain.toml`, the spike probe's packages and the tool versions written into the
-  workflows (such as `just`, `cargo-nextest`, `lychee`, `actionlint` and `ruff`) are updated by
-  hand. The maintainer owns those versions.
+  (the repository's and DocFX's), the .NET SDK in `global.json` and `markdownlint-cli` in
+  [`tools/markdownlint/`](../../tools/markdownlint/package.json) current. The Lint job installs
+  `markdownlint-cli` from that folder's `package-lock.json` with `npm ci --ignore-scripts`, so its
+  whole dependency tree is pinned and checked against the lockfile's checksums. The rest of that
+  tree can change when `markdownlint-cli` is updated, or through a Dependabot security update.
+  The Rust toolchain in `rust-toolchain.toml`, the spike probe's packages and the tool versions
+  written into the workflows (such as `just`, `cargo-nextest`, `lychee`, `actionlint` and `ruff`)
+  are updated by hand. The maintainer owns those versions.
 
 ## Scripts and tools
 

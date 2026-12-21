@@ -46,6 +46,20 @@ updates:
       prefix: chore
       include: scope
 
+  # The markdownlint-cli that CI's Lint job installs from the lockfile here.
+  - package-ecosystem: npm
+    directory: /tools/markdownlint
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

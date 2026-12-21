@@ -70,6 +70,8 @@ appsettings.*.local.json
 # Node (left behind by npx-run linters)
 node_modules/
 package-lock.json
+# Except the lockfile that CI installs markdownlint from (tools/README.md)
+!/tools/markdownlint/package-lock.json
 
 # Python
 __pycache__/

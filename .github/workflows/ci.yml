@@ -102,8 +102,14 @@ jobs:
       - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: just@1.59.0,typos@1.53.0,shellcheck@0.12.0
+      # npm ci installs exactly the tree in package-lock.json and checks each package against its
+      # sha512 there; it fails if the lockfile is missing or out of step with package.json.
       - name: Install markdownlint-cli
-        run: npm install --global --ignore-scripts markdownlint-cli@0.50.1
+        working-directory: tools/markdownlint
+        run: |
+          npm ci --ignore-scripts
+          node_modules/.bin/markdownlint --version
+          echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Install actionlint
         env:
           ACTIONLINT_VERSION: 1.7.12
