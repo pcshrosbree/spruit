@@ -214,7 +214,8 @@ Implementation details that change no behaviour or interface do not need one.
 - **One position, present tense.** State what is decided. If something is still open, say so.
   A reader must be able to act on the record without working out which paragraph is current.
 - **An accepted record is not rewritten.** To change a decision, write a new record that
-  supersedes it, and set the old record's status to *Superseded by NNNN*. Typo and link fixes
-  are fine.
+  supersedes it, and set the old record's status to *Superseded by NNNN*, or *Superseded in
+  part by NNNN* when the new record replaces only some of its points; the new record names
+  which. Typo and link fixes are fine.
 - **Keep the reasoning, drop the narrative.** Give the forces (the constraints and
   trade-offs) and the evidence; the history of the discussion stays in the issue.

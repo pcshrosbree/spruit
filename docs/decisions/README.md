@@ -23,7 +23,7 @@ the last record is 0024, name the new one `0025-short-title.md`.
 | [0014](0014-chained-sources-not-precluded.md) | Chained sources: neither built nor precluded | Accepted |
 | [0015](0015-fsharp-package-priorities.md) | F# package priorities | Accepted |
 | [0016](0016-groups-are-the-unit-of-assignment.md) | Groups are the unit of assignment; the fencing token is also the AMQP epoch | Accepted |
-| [0017](0017-checkpoints-per-partition-committed-per-group.md) | Checkpoints are stored per partition and committed per group | Accepted |
+| [0017](0017-checkpoints-per-partition-committed-per-group.md) | Checkpoints are stored per partition and committed per group | Superseded in part by 0026 |
 | [0018](0018-dotnet-amqp-transport-microsoft-azure-amqp.md) | .NET AMQP transport: Microsoft.Azure.Amqp behind a narrow interface; supersedes 0010 once accepted | Proposed |
 | [0019](0019-event-fidelity-across-capture-and-the-hub.md) | Event fidelity across Capture and the hub: one common view, an optional native view | Proposed |
 | [0020](0020-conventions-signing-and-one-language-changes.md) | Coding conventions, tooling and workflow, with optional signing for contributors; supersedes 0004 | Accepted |
@@ -31,3 +31,4 @@ the last record is 0024, name the new one `0025-short-title.md`.
 | [0022](0022-brand-assets-authorship-and-use.md) | Brand assets: their licence (0003's MIT OR Apache-2.0) and using the name and logo | Superseded by 0024 |
 | [0023](0023-naming-rules-for-the-public-interface.md) | Naming rules for the public interface: no brand name on a type, no bare `Stream`, no protocol word outside the connector | Accepted |
 | [0024](0024-brand-assets-ownership-licence-and-use.md) | Brand assets: who owns them, their licence (0003's MIT OR Apache-2.0), and using the name and logo; supersedes 0022 | Accepted |
+| [0026](0026-merge-time-is-a-running-maximum.md) | The merge orders by a running maximum of the enqueued time, and a checkpoint keeps it; supersedes part of 0017 | Accepted |

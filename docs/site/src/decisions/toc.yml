@@ -48,3 +48,5 @@
   href: ../../../decisions/0023-naming-rules-for-the-public-interface.md
 - name: "0024. Brand assets: ownership, licence and use"
   href: ../../../decisions/0024-brand-assets-ownership-licence-and-use.md
+- name: "0026. The merge orders by a running maximum"
+  href: ../../../decisions/0026-merge-time-is-a-running-maximum.md

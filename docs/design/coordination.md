@@ -41,7 +41,8 @@ coded. See [Testing strategy](testing-strategy.md#models).
 ## Checkpoints
 
 - For each Event Hubs partition, the checkpoint stores the sequence number, offset and enqueued
-  time.
+  time of the checkpointed event, and its merge time, which a resume seeds the running maximum
+  from ([decision 0026](../decisions/0026-merge-time-is-a-running-maximum.md)).
 - All of a group's partition checkpoints are committed together in one conditional write. A
   merged stream's checkpoint is a vector, one position per partition.
 - Because storage is per partition, a partition keeps its position when it moves to another

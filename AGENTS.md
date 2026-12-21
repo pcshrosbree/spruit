@@ -39,8 +39,8 @@ The ones most easily broken by accident:
   gap item.
 - Every buffer is bounded. A slow consumer stalls the reader; the reader never grows memory without
   bound or drops events.
-- The merge order is enqueued time, then source id, then sequence number. Watermarks decide
-  when an event is released, never the order.
+- The merge order is merge time (the greatest enqueued time so far in the partition), then
+  source id, then sequence number. Watermarks decide when an event is released, never the order.
 - Do not design or publish the connector interface until a second connector exists.
 - The .NET and Rust implementations must produce identical item streams from the same inputs.
   A behaviour change lands in `spec/`, `testdata/` and both implementations in one commit.

@@ -1,6 +1,6 @@
 # Partition groups and merge
 
-> **TL;DR:** A partition group is a configured set of partitions merged into one stream, ordered by enqueued time, source and sequence number. Watermarks decide only when an event is released, never its order. Each group is configured either to wait for a stalled source or to carry on and report a gap. A replay from blobs gives the same order as reading live, unless the group carried on through a stall.
+> **TL;DR:** A partition group is a configured set of partitions merged into one stream, ordered by merge time (the greatest enqueued time so far), source and sequence number. Watermarks decide only when an event is released, never its order. Each group is configured either to wait for a stalled source or to carry on and report a gap. A replay from blobs from the same checkpoints gives the same order as reading live, unless the group carried on through a stall.
 
 > **Status:** design; not implemented yet. The exact merge rules go into
 > [`spec/`](../../spec/README.md) once the spikes have been run. Spikes are early experiments
@@ -29,26 +29,25 @@ may also hold partitions from different brokers; see
 
 ## Merge
 
-- A k-way merge orders events by a three-part key: enqueued time, then source id, then
+- A k-way merge orders events by a three-part key: merge time, then source id, then
   sequence number
-  ([invariant 11](invariants.md)).
-- A *watermark* at time W is a promise that the partition will deliver no further event
-  enqueued before W ([invariant 10](invariants.md)).
+  ([invariant 11](invariants.md)). The merge time is the running maximum below.
+- A *watermark* at time W is a promise that the partition will deliver no further event whose
+  merge time is before W ([invariant 10](invariants.md)).
 - An event is released only when no other source in the group can still deliver an event with
-  a smaller key. Each source delivers its events in key order (see the running maximum below),
-  so this holds for a source when its next unreleased event has a greater key, or, when it holds
-  none, when its watermark rules out a smaller key: a watermark later than the event's enqueued
-  time, or equal to it when that source's id sorts after the event's source id. A watermark
-  equal to the enqueued time still allows an event at that same time, which would sort first if
-  its source id were smaller.
+  a smaller key. Each source delivers its events in key order, since merge times never go
+  backwards, so this holds for a source when its next unreleased event has a greater key, or,
+  when it holds none, when its watermark rules out a smaller key: a watermark later than the
+  event's merge time, or equal to it when that source's id sorts after the event's source id. A
+  watermark equal to the merge time still allows an event at that same time, which would sort
+  first if its source id were smaller.
 - Idle partitions would stall the merge, so a watermark must be able to advance without a new
   event. It may advance only to a time that is a lower bound of every event the partition can
   still deliver. Evidence of progress is not enough: the hub's last enqueued event can be ahead
   of events the reader has not read yet. Which signals give such a bound is an open question
   for the specification:
   - In live mode, a reader that has delivered the hub's last enqueued event has a bound only up
-    to that event's effective merge time: its enqueued time, or, where enqueued times can go
-    backwards, the running maximum below. Watermarks then bound effective times, not raw ones. Advancing past it, so that an idle partition does
+    to that event's merge time. Advancing past it, so that an idle partition does
     not hold the group back, needs a bound from the hub's clock that is not yet established.
   - In archive mode, a blob's name, or an empty blob, bounds the events still to come only if
     spike A in the [roadmap](../../ROADMAP.md) confirms how Capture names and fills blobs, and
@@ -65,14 +64,19 @@ may also hold partitions from different brokers; see
 
 Watermarks decide only when an event is released, never its order. So, unless the group carried
 on through a stall (see [Stall policy](#stall-policy)), the order is deterministic: the same on
-every replay, and replaying a group from blobs yields the same order as reading it live, across
-hubs too. Across hubs, though, enqueued times come from different brokers' clocks, so the order
+every replay from the same checkpoints (their positions and merge times) over the same events, and
+replaying a group from blobs yields the same order as reading it live, across hubs too. A replay
+from other checkpoints can differ, because a merge time depends on the events before it. Across hubs, though, enqueued times come from different brokers' clocks, so the order
 may not match the real order of events ([invariant 12](invariants.md)).
 
-Whether enqueued time can go backwards within one Event Hubs partition is still to be
-confirmed. If it can, the merge key needs a per-partition running maximum: the greatest enqueued
-time seen so far in that partition. The design already requires a running maximum when a
-broker's timestamps can go backwards (see [Other brokers](other-brokers.md#mixed-broker-groups)).
+The merge time is a per-partition running maximum: the greatest enqueued time seen so far in
+that partition ([decision 0026](../decisions/0026-merge-time-is-a-running-maximum.md)). Where
+enqueued times never go backwards, it is the enqueued time itself; none has been seen to go
+backwards within an Event Hubs partition, but nothing rules it out, for example after a forced
+promotion. A checkpoint keeps the merge time, so a resumed run orders the events after it as an
+unbroken run would, as long as it reads the same events and the group does not carry on through a
+stall. The design requires the same of any broker whose timestamps can go backwards (see
+[Other brokers](other-brokers.md#mixed-broker-groups)).
 
 ## Stall policy
 
