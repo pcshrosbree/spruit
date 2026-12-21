@@ -9,13 +9,14 @@
     to it: set the status and the date, and link the agreement as step 5 of
     "How to write one" in docs/contributing/documentation.md says.
   - An accepted record is not rewritten. To change the decision, write a new record
-    that supersedes this one, and set this one's status to "Superseded by NNNN".
+    that supersedes this one, and set this one's status to "Superseded by NNNN", or
+    "Superseded in part by NNNN" when the new record replaces only some of its points.
   - State the decision plainly, in the present tense, so a reader can act on it
     without working out which paragraph is current.
   - Delete any optional section you do not need.
 -->
 
-- **Status:** Proposed <!-- Proposed | Accepted | Superseded by NNNN | Deprecated -->
+- **Status:** Proposed <!-- Proposed | Accepted | Superseded by NNNN | Superseded in part by NNNN | Deprecated -->
 - **Date:** YYYY-MM-DD
 - **Deciders:** [names]
 - **Issue:** [#NNN](https://github.com/pcshrosbree/spruit/issues/NNN)

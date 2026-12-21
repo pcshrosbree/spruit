@@ -1,6 +1,6 @@
 # 0017. Checkpoints are stored per partition and committed per group
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0026](0026-merge-time-is-a-running-maximum.md)
 - **Date:** 2026-12-16
 - **Deciders:** Peter Shrosbree
 

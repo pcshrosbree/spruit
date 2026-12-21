@@ -23,10 +23,12 @@
 //!   reason, so a break in continuity is never silent.
 //! - **Partition groups.** A named, configured set of partition sources that
 //!   yields one merged, watermarked stream.
-//! - **The deterministic merge.** Events are ordered by enqueued time, then
-//!   source id, then sequence number. Watermarks decide only when an event may
-//!   be released, never the order, so replaying from the archive gives the
-//!   same order as reading live.
+//! - **The deterministic merge.** Events are ordered by merge time (the
+//!   greatest enqueued time so far in the partition), then source id, then
+//!   sequence number. Watermarks decide only when an event may be released,
+//!   never the order, so replaying from the archive, from the same checkpoints
+//!   over the same events, gives the same order as reading live, unless the
+//!   group carries on through a stall.
 //! - **Coordination and checkpoints.** The interfaces for assigning groups to
 //!   service instances and for storing per-partition checkpoints, committed
 //!   together per group.

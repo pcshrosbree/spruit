@@ -37,13 +37,18 @@ The numbers are stable. Cite an invariant by its number, for example "invariant 
    mode changes and gap items. A mode change tells the consumer that the reader has switched
    between blobs and AMQP. It is informational; a consumer may ignore it.
 10. **Watermarks.** A watermark at time W is a promise that the partition will deliver no
-    further event enqueued before W.
-11. **Deterministic merge.** A merged stream orders events by enqueued time, then by the id
-    of the partition source (invariant 1), then by sequence number. Watermarks only decide
-    when an event may be released, never the order. Replaying from blobs therefore yields the
-    same order as reading live.
+    further event whose merge time is before W. An event's *merge time* is the greatest enqueued
+    time among the event and the events before it that its partition's stream has admitted in
+    this run, starting on a resume from the seed that
+    [decision 0026](../decisions/0026-merge-time-is-a-running-maximum.md) gives the checkpoint. It
+    is the event's own enqueued time unless an earlier event was enqueued later.
+11. **Deterministic merge.** A merged stream orders events by merge time (invariant 10), then
+    by the id of the partition source (invariant 1), then by sequence number. Watermarks only decide
+    when an event may be released, never the order. Replaying from blobs, from the same checkpoints
+    (their positions and merge times) over the same events, therefore yields the same order as
+    reading live, unless the group carries on through a stall.
 12. **Cross-hub order is approximate.** Enqueued times come from different brokers' clocks.
-    The merge is deterministic, giving the same order on every replay, but across hubs that
+    The merge is deterministic, giving the same order on every such replay, but across hubs that
     order may not match the real order of events.
 13. **Backpressure end to end.** Every buffer is bounded. A slow consumer stalls the reader and
     never causes unbounded memory growth or dropped events.

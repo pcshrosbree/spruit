@@ -59,7 +59,9 @@ The connector interface must not rule mixed groups out. Each connector has to su
 - **A merge time that never decreases.** Event Hubs stamps enqueued time at the broker. A Kafka
   record timestamp can be set by the producer and can go backwards within a partition. Every
   connector exposes a time that never decreases within a partition: broker append time where
-  available, otherwise a running maximum of the timestamps seen in that partition.
+  that is known never to go backwards, otherwise a running maximum of the timestamps seen in that
+  partition. Event Hubs' enqueued time is not known never to go backwards, so its connector uses
+  the running maximum ([decision 0026](../decisions/0026-merge-time-is-a-running-maximum.md)).
 - **A common envelope.** Kafka keys and headers are raw bytes; Event Hubs properties are typed. The
   shared event type is the lowest common denominator: the fields every broker can provide.
   Broker-specific extras are carried separately. Payload schema stays the consumer's concern.
