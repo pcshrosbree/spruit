@@ -11,8 +11,8 @@ Developer tools for working on Spruit. Four exist today:
   NuGet audit, which runs during restore, does not look at tool manifests. It is a C#
   file-based program too.
 - [`brand/check.py`](brand/check.py), which checks the brand assets in
-  [`docs/brand/`](../docs/brand/README.md) (every file git tracks or would add, but its README and
-  the manifest) against `docs/brand/MANIFEST.tsv`, for `just repo-check`. Its tests are in
+  [`assets/`](../assets/README.md) (every file git tracks or would add, but its README and
+  the manifest) against `assets/MANIFEST.tsv`, for `just repo-check`. Its tests are in
   [`brand/test_check.py`](brand/test_check.py). Where no `python3` command runs Python 3.9 or
   later, `just repo-check` skips both with a warning; CI always runs them.
 - [`markdownlint/`](markdownlint/package.json), the `markdownlint-cli` that CI's Lint job runs.

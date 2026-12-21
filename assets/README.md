@@ -16,7 +16,7 @@ making one.
 
 [`MANIFEST.tsv`](MANIFEST.tsv) lists every file here that git tracks or would add, except this
 README and the manifest itself, with its size and sha256. `just repo-check` runs
-[`tools/brand/check.py`](../../tools/brand/check.py), which fails if a file differs from its
+[`tools/brand/check.py`](../tools/brand/check.py), which fails if a file differs from its
 line, is missing or is not listed. Where no `python3` command runs Python 3.9 or later, `just
 repo-check` skips it with a warning; CI always runs it. When the maintainers add or replace an asset, they
 update the manifest in the same commit: `python3 -I tools/brand/check.py --print` prints it for
@@ -60,7 +60,7 @@ The tagline, exactly: **Multiple sources. One continuous stream.**
 ## Using the name and logo
 
 Peter Shrosbree owns these assets and licenses them to the project. Like the rest of the project's own material outside `dotnet/`, they are
-licensed under `MIT OR Apache-2.0` ([decision 0024](../decisions/0024-brand-assets-ownership-licence-and-use.md)); the
+licensed under `MIT OR Apache-2.0` ([decision 0024](../docs/decisions/0024-brand-assets-ownership-licence-and-use.md)); the
 full terms are in the licence you choose. The NuGet packages ship the icon under MIT. Separately from the
 licence, the project lets anyone use the name and logo to refer to Spruit, or to say that something works with
 it, as long as the use does not suggest that the project endorses another product. The guidance above shows how
@@ -241,10 +241,9 @@ The identity's boards, as PNG, for an overview.
 | Documentation site favicon | `icon/spruit-icon-32-dark.png` |
 | Documentation site type | IBM Plex Sans Regular, Italic and SemiBold (`@ibm/plex-sans@1.3.6`), and IBM Plex Mono Regular (`@ibm/plex-mono@2.5.0`). `docs/site/template/public/fonts/` holds the unmodified WOFF2 files from IBM's releases and their licence, the SIL Open Font License 1.1. |
 
-The package, the site and the Rust documentation built from this version use the dark icon
-PNGs, the deep-teal tile they showed before the light icons were added. The Rust documentation
-links them on `main`, so its icons resolve once this version is merged; documentation built
-before it links the names without `-dark`, which now hold the light tiles.
+The package, the site and the Rust documentation use the dark icon PNGs, the deep-teal tile. The
+Rust documentation links them on `main`, in this folder, so documentation built before the folder
+moved here from `docs/brand/` links paths that are no longer on `main`.
 
 ## Missing
 

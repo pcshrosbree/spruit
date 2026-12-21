@@ -10,7 +10,7 @@
 `docs/brand/` holds Spruit's brand assets: the logo (the mark, the wordmark and the lockups), the app and
 package icons, documentation glyphs and integration pictograms, documentation-site assets, social images, a
 README banner, slide backgrounds, a brand sheet and presentation boards, copied in byte for byte; two
-`.ico` files pack exported PNGs unchanged ([the brand README](../brand/README.md)). The
+`.ico` files pack exported PNGs unchanged ([the brand README](../../assets/README.md)). The
 documentation site uses several of them, and both NuGet packages ship one: the icon `spruit-icon-128-dark.png`
 (`PackageIcon`, set in `dotnet/Directory.Build.props`).
 
@@ -40,4 +40,4 @@ them.
 
 - [0003. Licensing](0003-licensing.md): the licence rows this decision keeps.
 - [Decision 0022](0022-brand-assets-authorship-and-use.md): the record this one supersedes.
-- [Brand assets](../brand/README.md): the assets, their uses, and the guidance on using them.
+- [Brand assets](../../assets/README.md): the assets, their uses, and the guidance on using them.

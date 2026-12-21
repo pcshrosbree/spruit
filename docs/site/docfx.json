@@ -70,7 +70,7 @@
         ]
       },
       {
-        "src": "../brand",
+        "src": "../../assets",
         "dest": "brand",
         "files": [
           "logo/spruit-lockup-horizontal.svg",

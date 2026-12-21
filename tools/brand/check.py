@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Check the brand assets in docs/brand against docs/brand/MANIFEST.tsv.
+"""Check the brand assets in assets/ against assets/MANIFEST.tsv.
 
-Brand assets are never altered (AGENTS.md, docs/brand/README.md). The manifest lists every file
-in docs/brand that git tracks or would add, except README.md and the manifest itself at the top
+Brand assets are never altered (AGENTS.md, assets/README.md). The manifest lists every file
+in assets/ that git tracks or would add, except README.md and the manifest itself at the top
 of the folder, with its size in bytes and its sha256. The check fails if a file differs from its
 line, a listed file is missing or is not a regular file, a file is not listed, git's index holds
 a file that is neither on disk nor listed, a path runs through a symbolic link, a name cannot be
-written in the manifest, a line is malformed, or a line names a path outside docs/brand. Both
-the check and --print fail if docs/brand is not a folder. `just repo-check` runs it. It needs
+written in the manifest, a line is malformed, or a line names a path outside assets/. Both
+the check and --print fail if assets/ is missing or is not a folder. `just repo-check` runs it. It needs
 Python 3.9 or later.
 
 Usage, from the repository root:
 
     python3 -I tools/brand/check.py          check; exit 1 on any problem
-    python3 -I tools/brand/check.py --print  print the manifest that the files in docs/brand need
+    python3 -I tools/brand/check.py --print  print the manifest that the files in assets/ need
 
 After adding or replacing an asset, run it with --print, write its output to the manifest, check
 the difference, and commit the manifest with the asset. The check compares the files on disk
@@ -36,8 +36,8 @@ from collections.abc import Iterable
 
 HEADER = "path\tbytes\tsha256"
 MANIFEST = "MANIFEST.tsv"
-BRAND = ("docs", "brand")
-# Files at the top of docs/brand that the manifest does not list.
+BRAND = ("assets",)
+# Files at the top of assets/ that the manifest does not list.
 EXCLUDED = frozenset({"README.md", MANIFEST})
 SHA256 = re.compile(r"[0-9a-f]{64}")
 # Up to 19 digits: any real file's size, and few enough for int() on every Python version.
@@ -116,7 +116,7 @@ def parse(text: str) -> tuple[dict[str, tuple[int, str]] | None, list[str]]:
             continue
         path, size, digest = fields
         if not inside(path):
-            problems.append(f"OUTSIDE   line {number}: {path!r} is not a path inside docs/brand")
+            problems.append(f"OUTSIDE   line {number}: {path!r} is not a path inside assets/")
         elif path in EXCLUDED:
             problems.append(f"MALFORMED line {number}: {path} is not listed in the manifest")
         elif not SIZE.fullmatch(size) or not SHA256.fullmatch(digest):
@@ -146,7 +146,7 @@ def check(brand: pathlib.Path, files: list[str], text: str, gone: Iterable[str] 
         problems.append(f"INDEXED   {name}: in git's index, but not on disk or in the manifest")
     for path, (size, digest) in sorted(entries.items()):
         if path not in present:
-            problems.append(f"MISSING   {path}: listed in the manifest, not in docs/brand")
+            problems.append(f"MISSING   {path}: listed in the manifest, not in assets/")
             continue
         why = unusable(brand, path)
         if why is not None:
@@ -204,7 +204,7 @@ def on_disk(path: pathlib.Path) -> bool:
 
 
 def listed(root: pathlib.Path, *which: str) -> list[str]:
-    """The paths under docs/brand that `git ls-files` lists with the options WHICH, relative to it."""
+    """The paths under assets/ that `git ls-files` lists with the options WHICH, relative to it."""
     out = subprocess.run(
         ["git", "ls-files", "-z", *which, "--", "/".join(BRAND)],
         cwd=root,
@@ -216,7 +216,7 @@ def listed(root: pathlib.Path, *which: str) -> list[str]:
 
 
 def git_files(root: pathlib.Path) -> tuple[list[str], list[str]]:
-    """The files under docs/brand that git lists, relative to it, as two lists: those on disk or below
+    """The files under assets/ that git lists, relative to it, as two lists: those on disk or below
     a link, and those in git's index that the disk lacks."""
     brand = root.joinpath(*BRAND)
 
@@ -245,14 +245,14 @@ def run(root: pathlib.Path, argv: list[str]) -> tuple[int, bytes, str]:
     try:
         mode = os.lstat(brand).st_mode
     except OSError as error:
-        return 1, b"", f"NOTFOLDER docs/brand cannot be read: {error.strerror}\n"
+        return 1, b"", f"NOTFOLDER assets cannot be read: {error.strerror}\n"
     if not stat.S_ISDIR(mode):
-        return 1, b"", "NOTFOLDER docs/brand is not a folder\n"
+        return 1, b"", "NOTFOLDER assets is not a folder\n"
     try:
         files, gone = git_files(root)
     except subprocess.CalledProcessError as error:
         detail = error.stderr.decode("utf-8", "backslashreplace").strip()
-        return 1, b"", f"cannot list docs/brand with git: {detail}\n"
+        return 1, b"", f"cannot list assets with git: {detail}\n"
     except OSError as error:
         return 1, b"", f"cannot run git: {error.strerror}\n"
     if argv == ["--print"]:
@@ -262,11 +262,11 @@ def run(root: pathlib.Path, argv: list[str]) -> tuple[int, bytes, str]:
         return 0, data, ""
     why = unusable(brand, MANIFEST)
     if why is not None:
-        return 1, f"MISSING   docs/brand/{MANIFEST}: {why[1]}\n".encode(), ""
+        return 1, f"MISSING   assets/{MANIFEST}: {why[1]}\n".encode(), ""
     try:
         data = (brand / MANIFEST).read_bytes()
     except OSError as error:
-        return 1, f"MISSING   docs/brand/{MANIFEST}: cannot be read: {error.strerror}\n".encode(), ""
+        return 1, f"MISSING   assets/{MANIFEST}: cannot be read: {error.strerror}\n".encode(), ""
     text, problem = decode(data)
     problems = [problem] if text is None else check(brand, files, text, gone)
     report = "".join(f"{p}\n" for p in problems)

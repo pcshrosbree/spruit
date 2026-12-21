@@ -3,7 +3,7 @@
 Design decisions for Spruit, one per file. [Decision 0001](0001-record-decisions.md) explains
 how decision records work. To add a record, copy [the template](0000-template.md) to a new
 file. Name it with the next free four-digit number, a hyphen and a short title. For example, if
-the last record is 0024, name the new one `0025-short-title.md`.
+the last record is 0026, name the new one `0027-short-title.md`.
 
 | No. | Decision | Status |
 | --- | --- | --- |
@@ -31,4 +31,5 @@ the last record is 0024, name the new one `0025-short-title.md`.
 | [0022](0022-brand-assets-authorship-and-use.md) | Brand assets: their licence (0003's MIT OR Apache-2.0) and using the name and logo | Superseded by 0024 |
 | [0023](0023-naming-rules-for-the-public-interface.md) | Naming rules for the public interface: no brand name on a type, no bare `Stream`, no protocol word outside the connector | Accepted |
 | [0024](0024-brand-assets-ownership-licence-and-use.md) | Brand assets: who owns them, their licence (0003's MIT OR Apache-2.0), and using the name and logo; supersedes 0022 | Accepted |
+| [0025](0025-brand-assets-in-assets-following-codicil.md) | Brand assets: the `assets/` folder, laid out and checked as in codicil | Accepted |
 | [0026](0026-merge-time-is-a-running-maximum.md) | The merge orders by a running maximum of the enqueued time, and a checkpoint keeps it; supersedes part of 0017 | Accepted |

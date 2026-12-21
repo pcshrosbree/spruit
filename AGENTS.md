@@ -103,9 +103,9 @@ just --list         # every recipe
 
 - Design decisions go in [docs/decisions/](docs/decisions/README.md) as numbered records,
   linked from the issue that prompted them. An accepted record is superseded, never rewritten.
-- Brand assets in [docs/brand/](docs/brand/README.md) are never altered, redrawn or recoloured.
+- Brand assets in [assets/](assets/README.md) are never altered, redrawn or recoloured.
   If an asset is missing, say so; do not make one. `just repo-check` checks the assets there
-  against `docs/brand/MANIFEST.tsv`.
+  against `assets/MANIFEST.tsv`.
 - Check a dependency's licence against [decision 0003](docs/decisions/0003-licensing.md) before
   adding it. Spruit's own licence is MIT for `dotnet/` and MIT OR Apache-2.0 for everything
   else, except third-party material that keeps its own licence (the IBM Plex fonts and the code
