@@ -210,7 +210,7 @@ last delivered event ([invariant 4](invariants.md)). If the reader cannot rule o
 consumer receives a gap item with the known bounds and the reason ([invariant 7](invariants.md)).
 The reader design still lists what the hub returns for such a start as an open question.
 
-**Status.** Whether this was reported to Microsoft is unknown. No fix is recorded. Not known: the
+**Status.** Not reported to Microsoft. No fix is recorded. Not known: the
 filter the client sent and the hub's exact answer, and what other clients receive.
 
 **Evidence.** [Spike C, a start at a position the hub no longer keeps](../../spikes/results/spike-c.md#a-start-at-a-position-the-hub-no-longer-keeps);
@@ -236,7 +236,7 @@ filter the client sent and the hub's exact answer, and what other clients receiv
 from the retention setting how long the hub holds an event. A position the hub no longer holds is
 handled as in the entry above.
 
-**Status.** Whether this was reported to Microsoft is unknown. No fix is recorded. The readings do
+**Status.** Not reported to Microsoft. No fix is recorded. The readings do
 not show whether retention is a strict minimum: whether an event can go a little before the
 hour. Nor do they show whether segments have a fixed length, or one that depends on traffic or
 scales with retention.
@@ -271,7 +271,7 @@ the rule needs a bound on how far a window runs past the next blob's name, or mu
 without one. When names do not sort by time, a prefix listing cannot be used, and how the reader
 seeks is also open.
 
-**Status.** Whether this was reported to Microsoft is unknown. No fix is recorded. Not known: a
+**Status.** Not reported to Microsoft. No fix is recorded. Not known: a
 bound on how far a window runs past the next name. A window closed by its size limit, and a custom
 name format, are not yet observed.
 
