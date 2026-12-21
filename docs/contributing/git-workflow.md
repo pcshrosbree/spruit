@@ -226,8 +226,9 @@ which both have, and with PowerShell 7 (`pwsh`) on Windows. `just` is the entry 
   `tools/`, where no `Directory.Build.props` applies, so that it builds as a plain program.
 - **Rust** for tooling that only Rust needs.
 - No script needs the SDK of a language that its work does not involve.
-- Two tools keep their own languages: [`docs/site/check-site.mjs`](../../docs/site/check-site.mjs),
-  run with Node, which the documentation site needs anyway, and the brand-asset check,
-  [`tools/brand/check.py`](../../tools/brand/check.py), in Python, which replaced the importer.
+- Two groups of tools keep their own languages: [`docs/site/check-site.mjs`](../../docs/site/check-site.mjs),
+  run with Node, which the documentation site needs anyway, and the brand-asset tools in
+  `tools/brand/` ([listed in the tools README](../../tools/README.md)), in Python: the manifest check, which replaced the
+  importer, the content check and the favicon packer.
 
 If you could not run a change to a recipe or a tool on Windows, say so in the pull request.

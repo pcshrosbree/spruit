@@ -45,7 +45,7 @@ lint-python:
 lint-actions:
     @{{ repo_check }} actions
 
-# Check the files in assets/ against assets/MANIFEST.tsv, and run the check's tests
+# Check the files in assets/ against assets/MANIFEST.tsv and the brand rules, and run the checks' tests
 [group('repo')]
 lint-brand:
     @{{ repo_check }} brand

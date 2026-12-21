@@ -10,7 +10,7 @@
 #   sh .githooks/lib/repo-check.sh shell           shell scripts
 #   sh .githooks/lib/repo-check.sh python          Python under spikes/ (ruff)
 #   sh .githooks/lib/repo-check.sh actions         GitHub workflows
-#   sh .githooks/lib/repo-check.sh brand           assets/ against its manifest
+#   sh .githooks/lib/repo-check.sh brand           assets/ against its manifest and the brand rules
 #   sh .githooks/lib/repo-check.sh links [online]  local links and anchors; online fetches URLs too
 #
 # The file lists come from git, so every ignore source applies. A missing tool is skipped with a
@@ -132,13 +132,20 @@ actions() {
     actionlint
 }
 
-# brand: the files in assets/ against assets/MANIFEST.tsv, then the check's own tests
-# (tools/brand/check.py).
+# brand: the files in assets/ against assets/MANIFEST.tsv (tools/brand/check.py); their
+# contents against the brand rules, less the failures listed as known
+# (tools/brand/check_assets.py); the two .ico files against the PNGs they pack
+# (tools/brand/pack_favicon.py --check); then the tests of all three.
 brand() {
     echo "== brand"
     brand_failed=0
     python3 -I tools/brand/check.py || brand_failed=1
+    python3 -I tools/brand/check_assets.py assets --installed --git --no-info \
+        --known tools/brand/known-failures.txt || brand_failed=1
+    python3 -I tools/brand/pack_favicon.py assets --check || brand_failed=1
     python3 -I tools/brand/test_check.py || brand_failed=1
+    python3 -I tools/brand/test_check_assets.py || brand_failed=1
+    python3 -I tools/brand/test_pack_favicon.py || brand_failed=1
     return "$brand_failed"
 }
 

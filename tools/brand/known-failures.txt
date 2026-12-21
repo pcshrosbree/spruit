@@ -1,0 +1,13 @@
+# Failures of tools/brand/check_assets.py that are known and waiting for a fix to an asset.
+#
+# One failure per line, exactly as the check prints it after "FAIL ": the check, the asset's
+# path under assets/, a colon and the message; for example
+# "list.missing icon/favicon.svg: expected file is missing". Blank lines and lines starting
+# with "#" are skipped.
+#
+# A listed failure prints KNOWN and does not fail the run. A failure that is not listed fails
+# it, even on a file that has a listed one, and so does a listed failure that no longer
+# occurs: remove its line in the same change that fixes the asset. Assets are fixed by
+# re-exporting them, never by editing them.
+#
+# No failure is known.

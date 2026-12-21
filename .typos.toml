@@ -12,6 +12,8 @@ PNGs = "PNGs"
 
 [default.extend-words]
 # Valid words that typos would otherwise flag. Keep this list short and sorted.
+# The Paeth filter, one of PNG's five, which tools/brand/check_assets.py decodes.
+paeth = "paeth"
 
 [files]
 extend-exclude = [
