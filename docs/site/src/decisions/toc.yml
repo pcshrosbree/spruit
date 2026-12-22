@@ -60,3 +60,5 @@
   href: ../../../decisions/0029-positions-are-opaque-and-both-seam-checks-compare-three-fields.md
 - name: "0030. Telemetry interfaces and names"
   href: ../../../decisions/0030-telemetry-interfaces-and-names.md
+- name: "0031. A gap item waits in its place in a merged stream"
+  href: ../../../decisions/0031-a-gap-item-waits-in-its-place.md

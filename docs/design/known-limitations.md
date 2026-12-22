@@ -207,7 +207,8 @@ an enqueued time older than the oldest event the hub retains. Measured with the 
 the blobs to the live hub, it opens the receiver at the last delivered sequence number,
 inclusive. If the first event returned has a later sequence number, the hub no longer holds the
 last delivered event ([invariant 4](invariants.md)). If the reader cannot rule out a break, the
-consumer receives a gap item with the known bounds and the reason ([invariant 7](invariants.md)).
+consumer receives a gap item with the known bounds and the reason. In a merged stream that item can
+wait behind an earlier event ([invariant 7](invariants.md)).
 The reader design still lists what the hub returns for such a start as an open question.
 
 **Status.** Not reported to Microsoft. No fix is recorded. Not known: the

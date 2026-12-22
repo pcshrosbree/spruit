@@ -83,7 +83,8 @@ stall. The design requires the same of any broker whose timestamps can go backwa
 Each group needs an explicit stall policy. If one backend is unavailable, its watermark stops
 advancing, and the merged stream waits unless the policy is to carry on. The choices are:
 
-- **Wait.** Preserves order.
+- **Wait.** Preserves order. A gap item behind an event that is held back waits with it
+  ([decision 0031](../decisions/0031-a-gap-item-waits-in-its-place.md)).
 - **Carry on and emit a gap item**, the stream item that reports a break to the consumer
   ([invariant 7](invariants.md)). This gives up determinism for that stretch: a replay may give
   a different order.
