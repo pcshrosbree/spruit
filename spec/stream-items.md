@@ -248,7 +248,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
     ([invariant 6](../docs/design/invariants.md)), and the `skipEmptyArchives` case
     ([#21](https://github.com/pcshrosbree/spruit/issues/21));
   - which failures the reader carries on after, and from where, and which end the stream
-    ([#27](https://github.com/pcshrosbree/spruit/issues/27));
+    ([#27](https://github.com/pcshrosbree/spruit/issues/27)).
 
   One more reason, `source-stalled`, appears in merged streams only: the merge yields it for a
   partition that a group has passed over. It reports that, and not a break in the partition's stream, so
