@@ -38,3 +38,4 @@ the last record is 0026, name the new one `0027-short-title.md`.
 | [0029](0029-positions-are-opaque-and-both-seam-checks-compare-three-fields.md) | Positions are opaque but ordered, and both seam checks compare the sequence number, offset and enqueued time; rewords invariants 2 and 5 | Accepted |
 | [0030](0030-telemetry-interfaces-and-names.md) | Telemetry: the runtime's own interfaces in .NET; `tracing` and a small metrics interface of Spruit's in Rust; Spruit's own names; never a property key | Accepted |
 | [0031](0031-a-gap-item-waits-in-its-place.md) | In a merged stream a gap item waits in its place behind a held event of its own partition; changes invariant 7 | Accepted |
+| [0032](0032-how-a-merged-stream-ends.md) | How a merged stream ends: on an error it releases what it may, gives up the held events, yields the waiting gap items, then gives the error; on a cancellation, nothing more | Accepted |

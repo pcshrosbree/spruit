@@ -1,0 +1,11 @@
+{
+  "rules": [
+    "MERGE-10",
+    "MERGE-17"
+  ],
+  "about": "B yields a watermark item at 35 and then one at 33. A's event at 40 stays held; A's waiting gap item comes out before the error.",
+  "sources": {
+    "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-1.jsonl"
+  }
+}

@@ -21,7 +21,8 @@ The items each partition yields are in [Stream items](stream-items.md).
 - **Source:** one partition source of the group ([invariant 1](../docs/design/invariants.md))
   and the item stream it yields.
 - **Received:** an item the merge has taken from a source's stream, in that stream's order. A
-  received event is *held* until the merge releases it. The merge may read ahead of what it
+  received event is *held* until the merge releases it or, when the stream ends, gives it up
+  (MERGE-17). The merge may read ahead of what it
   releases, within a bounded budget ([invariant 13](../docs/design/invariants.md)); the budget
   is [#31](https://github.com/pcshrosbree/spruit/issues/31)'s.
 - **Released:** an event the merged stream has yielded to the consumer.
@@ -149,7 +150,8 @@ The items each partition yields are in [Stream items](stream-items.md).
   the merged stream yields no watermark item, since no source can promise more than its events
   do.
 - **MERGE-16. Mode changes and gap items** of a source pass into the merged stream with the
-  source's id. Their place is fixed by their own source's events, not by time.
+  source's id. Their place is fixed by their own source's events, not by time. These rules hold
+  while the merge goes on; MERGE-17 says what becomes of a waiting item when the stream ends.
   - The merge never moves an item across an event of its own source, so a source's items keep
     their place in its stream.
   - Items that come before a source's first event are yielded as soon as they are received.
@@ -181,24 +183,45 @@ The items each partition yields are in [Stream items](stream-items.md).
     item is released before it. This holds for a gap item as for a mode change
     ([decision 0031](../docs/decisions/0031-a-gap-item-waits-in-its-place.md)): the consumer does not
     receive the gap item until the event before it is released, and while the other source stays
-    idle, that wait has no limit. The end of the stream is MERGE-17's.
+    idle, that wait has no limit.
     Telemetry counts and logs the gap when the partition's own stream yields it
     ([Telemetry](../docs/design/telemetry.md#a-gap-that-a-merge-holds-back)).
   - A gap item with no upper bound follows the same rules. That the partition stream yields it
     without waiting for a later event ([ITEM-17](stream-items.md#gap-items)) rests on decision
     0019 (Proposed), point 15.
-- **MERGE-17 (open). Ending.** A partition stream ends only with an error or a cancellation
-  ([Stream items](stream-items.md#what-is-not-an-item)). What the merged stream does when one
-  source's stream ends with an error, or when the consumer cancels it, is open
-  ([#61](https://github.com/pcshrosbree/spruit/issues/61)): whether it ends at once or first
-  releases what MERGE-11 allows, and what becomes of mode changes and gap items it has received
-  but not yet yielded. The same question covers the errors of MERGE-10. Whatever is chosen
-  must keep invariant 7 for the consumer: every gap item the merge has received reaches the
-  consumer before any later event of its source, and before the merged stream ends with an
-  error. That includes a gap item that waits under MERGE-16 behind an event that MERGE-11 does
-  not allow to be released; how the merge then keeps both rules is part of this question. When
-  a failed reader stops or carries on is [#27](https://github.com/pcshrosbree/spruit/issues/27)'s,
-  not this rule's.
+- **MERGE-17. Ending.** A partition stream ends only with an error or a cancellation
+  ([Stream items](stream-items.md#what-is-not-an-item)), and so does the merged stream
+  ([decision 0032](../docs/decisions/0032-how-a-merged-stream-ends.md)). These rules are for
+  *wait*; what a group that carries on does when a source fails is open with MERGE-20.
+  - **A source's error.** When the merge receives the error that ends a source's stream, it takes
+    no more items from any source. Then, in this order, it:
+    1. releases every event it has received that MERGE-11 still allows, each with the mode
+       changes and gap items that follow it (MERGE-16);
+    2. gives up the events it still holds: this run never releases them, so they no longer hold
+       back the items behind them;
+    3. yields the mode changes and gap items it has received and not yet yielded, each source's
+       in their own order, and in any order across sources;
+    4. ends with that error.
+  - **A failed source still counts in MERGE-11.** A later run may receive an earlier event from
+    it, so its end raises no watermark.
+  - **A broken watermark** (MERGE-10) ends the merged stream in the same way, but without step 1:
+    once the merge has found the break, it releases no event, not even one that MERGE-11 allows. The item that broke the promise is
+    never yielded and changes no watermark.
+  - **A cancellation** by the consumer ends the merged stream at once. It yields nothing more:
+    no waiting mode change or gap item, and no error, even if steps 1 to 4 had begun.
+  - **Several failures.** The merged stream ends with the first that the merge receives or
+    finds, and does not report the others.
+  - **What the consumer sees.** A gap item of step 3 can have an *after* bound, and a mode change
+    a *reference*, that names an event given up in step 2. No checkpoint passes such an event,
+    since it was never released, so a resume from the source's checkpoint starts before it. (Where
+    a source with no committed position starts is open, MERGE-4.) The consumer may then receive
+    the gap item again, with the same or other bounds, or not at all.
+  - **What depends on timing.** How many events come before the error, and which items step 3
+    yields, depend on what the merge had received. As long as every source keeps its
+    watermarks, the events released before a source's error are the first part of the order that
+    MERGE-11 gives.
+  - Which failures end a partition's stream is
+    [#27](https://github.com/pcshrosbree/spruit/issues/27)'s.
 
 ## Stall policy
 
@@ -229,6 +252,11 @@ the gap item that a stall yields under *carry on* is open with MERGE-20.
 {"event": {"source": "eventhubs/ns/hub/0", "seq": 2, "enqueued": "2026-12-17T22:21:08.000Z", "origin": "archive", "merge_time": "2026-12-17T22:21:10.000Z"}}
 ```
 
+A merged stream that ends with an error has an `end` line, the last, with the id of the source
+that failed or broke its watermark: `{"end": {"source": "...", "error": "..."}}`. For a source's
+error, `error` is as in that source's own `end` line; for a broken watermark it is
+`watermark-broken`. A stream that the consumer cancels has no `end` line.
+
 ### Golden merge cases
 
 A golden merge case is written by hand, so no Azure is needed to make one. Each case is a folder
@@ -246,8 +274,9 @@ under [`testdata/merge/`](../testdata/merge/):
 - **Inputs:** one file per source, holding that source's item stream in canonical form. Each
   event's `merge_time` is the running maximum of MERGE-2 over the input's events up to and
   including it, from the source's start. Every input is valid: its events follow ITEM-1, no
-  event comes after a watermark that rules it out, and it holds no `end` line (MERGE-17 is
-  open). An empty file is a source that yields nothing. Unlike expected outputs, inputs may hold
+  event or watermark item breaks an earlier watermark, and it holds no `end` line. The one
+  exception is the last line of an input that shows an ending (below).
+  An empty file is a source that yields nothing. Unlike expected outputs, inputs may hold
   watermark lines, with fixed values (MERGE-13). So that every item's place is fixed
   (MERGE-16), no watermark line comes before a mode change or gap item in the same input.
 - **An exhausted input** is a source that stays idle, with no final watermark implied: a
@@ -259,9 +288,23 @@ under [`testdata/merge/`](../testdata/merge/):
   item: it may leave unread the items behind an event it cannot release, and the output is the
   same. Its read-ahead budget, and how a test knows the merge will take no more, are open
   ([#31](https://github.com/pcshrosbree/spruit/issues/31)).
+- **Endings.** In a case for MERGE-17, the last line of exactly one input ends the merged stream.
+  It is an `end` line, or an event or watermark item that breaks a watermark (MERGE-10). The test
+  gives the merge that line only once the merge has taken every other line of every input, those
+  behind a held event included, and has yielded everything it may. So the merge under test needs a
+  read-ahead budget that holds them all, and the test needs a way to know that it has taken them.
+  In such a case, `expected.jsonl` holds at least one event. Its lines up to and including the last
+  event are what the merge yields before the test gives it the final input line. The rest, which
+  ends with an `end` line, is what it yields afterwards. The test compares the two parts
+  separately. A case is written so that no mode change or gap item is due between the last event
+  and the final input line. The error kinds are open
+  ([#27](https://github.com/pcshrosbree/spruit/issues/27)), so an input's `end` line says
+  `example-error`. These cases cannot show step 1 of MERGE-17, since nothing that may be released
+  is left by then, nor a cancellation. Each implementation's own tests are to cover both.
 - **Equality:** the merged stream equals `expected.jsonl` line for line, with one freedom: mode
   changes and gap items that stand between the same two events, or before the first event or
   after the last, may come in another order across sources, each source's own keeping their
-  order. It follows that a source's lines in the merged stream, without `source`, equal its
-  input without watermark lines, up to just before its first event that was not released: a
-  mode change or gap item that comes after an event still held is not yet yielded.
+  order. An `end` line is always last. In a case without one, it follows that a source's lines in
+  the merged stream, without `source`, equal its input without watermark lines, up to just before
+  its first event that was not released: a mode change or gap item that comes after an event
+  still held is not yet yielded.

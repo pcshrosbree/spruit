@@ -120,7 +120,8 @@ The .NET and Rust implementations will share one specification, in
   Azure.
 - **Deterministic merge.** Property tests vary arrival timing and source mode (archive or live)
   and check that the merged events and their order are identical every time, under the Wait
-  stall policy. Mode-change items and runs that carry on through a stall are checked separately.
+  stall policy. Mode-change items, runs that carry on through a stall and runs that end with an
+  error are checked separately.
 - **Fault injection.** Tests cover sequence holes, missing and late blobs, retention expiry at
   the seam (the switch between archive and live), throttling, disconnects, storage errors,
   archive-tier blobs, schema mismatches, a source that switches repeatedly between modes, and a
