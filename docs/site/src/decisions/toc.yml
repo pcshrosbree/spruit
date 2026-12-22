@@ -54,3 +54,7 @@
   href: ../../../decisions/0026-merge-time-is-a-running-maximum.md
 - name: "0027. The core packages take only the dependencies they need"
   href: ../../../decisions/0027-core-packages-take-only-needed-dependencies.md
+- name: "0028. What sequence numbers may be used for"
+  href: ../../../decisions/0028-what-sequence-numbers-may-be-used-for.md
+- name: "0029. Positions are opaque, and both seam checks compare three fields"
+  href: ../../../decisions/0029-positions-are-opaque-and-both-seam-checks-compare-three-fields.md

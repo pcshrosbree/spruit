@@ -83,8 +83,10 @@ little after the next blob's name were found in the earlier blob
 
 - Switch from archive to live only when the archive is exhausted and the consumer needs events
   sooner than Capture will write them. The consumer sets how far behind the hub it accepts
-  being. While the reader stays within that, it waits for the next blob instead of opening a
-  receiver.
+  being, as a time: lag that makes the reader switch, in either direction, is never a
+  distance in sequence numbers ([decision 0028](../decisions/0028-what-sequence-numbers-may-be-used-for.md)).
+  If waiting for the next blob would keep the lag within that time, lag alone does not make the
+  reader open a receiver.
 - A consumer that accepts a lag of about one Capture window never needs an event receiver. That window
   is up to its time limit (60 to 900 seconds, set per hub), or less when its size limit closes
   it first, plus the time to list and read the new blob. That figure holds while Capture and

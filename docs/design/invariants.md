@@ -11,20 +11,26 @@ The numbers are stable. Cite an invariant by its number, for example "invariant 
 
 1. **Partition source.** The unit of reading is one partition: namespace, hub and partition
    id, with its own credentials and its own Capture location and blob name format.
-2. **Position.** A position is the sequence number of the last event delivered from that
-   partition. It does not record whether the event came from a Capture blob or from the hub
-   over AMQP, so the same checkpoint works with either.
-3. **Sequence numbers increase but have holes.** Never test for `last + 1`: consecutive
-   events need not have consecutive numbers. Use sequence numbers for ordering and
-   de-duplication only.
+2. **Position.** A position marks the last event delivered from a partition. Its connector
+   defines its type and order; the core can order the positions of one partition without
+   interpreting them. For Event Hubs it is the event's sequence number. It does not record
+   whether the event came from a Capture blob or from the hub over AMQP, so the same checkpoint
+   works with either ([decision 0029](../decisions/0029-positions-are-opaque-and-both-seam-checks-compare-three-fields.md)).
+3. **Sequence numbers increase within a partition but may have holes.** Never require
+   `last + 1`. Use sequence numbers as positions, and compare them by order or equality.
+   Never use the size of a jump to count events, to decide continuity or to change what
+   the reader does. It may only inform a warning or telemetry, where an invariant or an
+   accepted decision record allows that
+   ([decision 0028](../decisions/0028-what-sequence-numbers-may-be-used-for.md)).
 4. **Continuity is proven by overlap.** When moving from blob to AMQP, open the receiver at the
    last delivered sequence number, inclusive. If the first event returned is that same event
    (sequence number, offset and enqueued time all match), the stream is continuous. Drop the
    duplicate and carry on. If the first event returned has a later sequence number, the
    hub no longer holds the last delivered event: the position has aged out of the hub.
 5. **The same rule in reverse, from AMQP to blob.** When falling back from AMQP to blob, find
-   the blob that contains the last delivered event and confirm the event is there. Then
-   continue from the next record.
+   the last delivered event in that partition's blobs: a record whose sequence number, offset
+   and enqueued time all match it. Then continue from the next record
+   ([decision 0029](../decisions/0029-positions-are-opaque-and-both-seam-checks-compare-three-fields.md)).
 6. **Blob to blob relies on Capture.** There is nothing to overlap between consecutive blobs. When
    Capture is set to write empty files, the reader can check that a blob appears for every Capture
    window. Between consecutive blobs, a jump in sequence number above a configurable threshold
