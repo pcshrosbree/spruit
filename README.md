@@ -1,11 +1,9 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/spruit-lockup-horizontal-dark.svg">
-    <img alt="spruit" src="assets/logo/spruit-lockup-horizontal.svg" width="232">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/spruit-readme-banner-1280x640-dark.svg">
+    <img alt="Spruit: an open source event stream library for .NET and Rust. Multiple sources. One continuous stream. For example, Event Hubs Capture and a live feed join into one stream." src="assets/readme/spruit-readme-banner-1280x640.svg" width="100%">
   </picture>
 </p>
-
-<p align="center"><b>One continuous stream per Event Hubs partition, from the Capture archive to live events.</b></p>
 
 <p align="center">
   <a href="https://github.com/pcshrosbree/spruit/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/pcshrosbree/spruit/actions/workflows/ci.yml/badge.svg?branch=main"></a>
@@ -15,7 +13,9 @@
   <a href="#licence"><img alt="Licence (Rust): MIT OR Apache-2.0" src="https://img.shields.io/badge/licence%20(Rust)-MIT%20OR%20Apache--2.0-blue"></a>
 </p>
 
----
+# Spruit
+
+**One continuous stream per Event Hubs partition, from the Capture archive to live events.**
 
 Spruit is a client library for .NET and Rust, now being designed, that will read each Azure
 Event Hubs partition as one continuous stream of events, reaching back as far as the partition's

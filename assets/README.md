@@ -1,3 +1,12 @@
+<p>
+  <a href="../README.md">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="logo/spruit-lockup-horizontal-dark.svg">
+      <img alt="Spruit" src="logo/spruit-lockup-horizontal.svg" width="232">
+    </picture>
+  </a>
+</p>
+
 # Spruit brand assets
 
 > *This folder holds Spruit's logos, icons, social images and design boards. Changes
@@ -14,66 +23,36 @@ unchanged, into one file. In changes submitted to Spruit, do not alter, redraw, 
 optimise or re-encode an asset. If something is missing, ask the maintainers for it rather than
 making one.
 
-[`MANIFEST.tsv`](MANIFEST.tsv) lists every file here that git tracks or would add, except this
-README and the manifest itself, with its size and sha256. `just repo-check` runs
-[`tools/brand/check.py`](../tools/brand/check.py), which fails if a file differs from its
-line, is missing or is not listed. Where no `python3` command runs Python 3.9 or later, `just
-repo-check` skips it with a warning; CI always runs it. When the maintainers add or replace an asset, they
-update the manifest in the same commit: `python3 -I tools/brand/check.py --print` prints it for
-the files as they are.
-
-`just repo-check` also runs [`tools/brand/check_assets.py`](../tools/brand/check_assets.py),
-which checks what the files contain: their names; that every required file is here and every
-other file is one it allows; that SVGs carry no text, fonts, images, scripts, links outside the
-file or editor metadata, and use only the palette, apart from the contents of a clip path that
-nothing outside it draws; PNG sizes and corners; and light and dark pairs. It runs
-[`tools/brand/pack_favicon.py`](../tools/brand/pack_favicon.py) with `--check` too, which fails
-if either `.ico` file differs from the PNGs it packs. After those PNGs are re-exported,
-`python3 -I tools/brand/pack_favicon.py` packs both `.ico` files again.
-
-## File names
-
-- Names are lower case, with hyphens and no spaces, so that they work in URLs, package manifests
-  and Markdown links.
-- **`-dark`** means the file is for a dark background, and the same name without it is for a
-  light one. It comes after a size (`spruit-icon-128-dark`), except in `spruit-symbol-simple`,
-  where it comes before one (`spruit-symbol-simple-dark-16`), and it comes before `@2x`. For an
-  icon on a square tile, the name without `-dark` is the light tile and `-dark` the dark tile. The
-  one-colour files below have no `-dark` versions.
-- **`-mono-ink`** has every shape in Text `#102B2C`; **`-mono-white`** has every shape in
-  `#F5F4EE`. Use them where only one colour is possible.
-- **`@2x`** is a logo PNG at twice the size of the file without it.
-- A size in the name, such as `-128` or `-1280x640`, is the image's size in pixels.
-
-Prefer the SVG wherever it is accepted. A PNG with an SVG of the same name has that SVG's size,
-unless its name gives another.
-
-## Usage
-
 The *mark* is the symbol on its own, called *the confluence*. The *wordmark* is the name
 "spruit" in its lettering. A *lockup* combines the mark and the wordmark.
 
-From the Brand usage board ([`boards/07-brand-usage.png`](boards/07-brand-usage.png)):
+## Brand sheet (`brand/`)
 
-| Topic | Guidance |
+`spruit-brand-sheet` is the identity on one page, 2400 × 1600, light only, as SVG, PNG and PDF:
+the mark, the wordmark and the lockups in both themes, the palette, the typefaces, the tagline
+and the clear-space rule.
+
+![The Spruit brand sheet: the mark, the wordmark and the lockups in both themes, the palette, the typefaces, the tagline and the clear-space rule](brand/spruit-brand-sheet.png)
+
+## Where each asset is used
+
+| Use | Asset |
 | --- | --- |
-| Message | **Multiple sources. One continuous stream.** The archive and the live feed are examples, not a limit. |
-| Logo choice | Use the horizontal lockup by default. Use the stacked lockup in narrow spaces. Use the mark alone when the name is already clear or space is tight. |
-| Clear space and small sizes | A channel is one of the mark's two bands, shown on its construction grid on [board 01](boards/01-identity.png). Leave at least one channel thickness of clear space around the mark or lockup. At 48 px and below, use the simple mark or the small icons, which suit those sizes, rather than shrinking a lockup. |
-| Colour | Use the approved light and dark pairings below. Keep the mark flat and single-colour; use Sandstone as an accent. |
-| Type and icons | Use IBM Plex Sans for headings and body, and IBM Plex Mono for code. Use the 24 px documentation icons at their native size where practical. |
-| Avoid | Don't stretch, rotate, outline or add effects to the mark. Don't place it on a busy or low-contrast background. |
+| README banner | `readme/spruit-readme-banner-1280x640.svg`, and `readme/spruit-readme-banner-1280x640-dark.svg` in dark mode, full width. The alt text gives the words on the banner, so change it if they change |
+| This guide's header | `logo/spruit-lockup-horizontal.svg`, and `logo/spruit-lockup-horizontal-dark.svg` in dark mode, linked to the README |
+| NuGet package icon | `icon/spruit-icon-128-dark.png` (NuGet needs a PNG or JPEG) |
+| Rust documentation logo | `icon/spruit-icon-128-dark.png` |
+| Rust documentation favicon | `icon/spruit-icon-32-dark.png` |
+| GitHub repository social preview | `social/spruit-github-social-preview-1280x640-dark.png` is the image to upload. GitHub takes the preview from the repository settings, not from this folder, so uploading it is a separate step. |
+| Documentation site | `docs-site/docs-site-header.svg` as the design reference; icons from `icon/` and `docs-icons/` |
+| Documentation site logo | `logo/spruit-lockup-horizontal.svg`, and `logo/spruit-lockup-horizontal-dark.svg` in the dark theme |
+| Documentation site glyphs | `docs-icons/<name>-24.svg`, and `docs-icons/<name>-24-dark.svg` in the dark theme; the home page shows all nine |
+| Documentation site favicon | `icon/spruit-icon-32-dark.png` |
+| Documentation site type | IBM Plex Sans Regular, Italic and SemiBold (`@ibm/plex-sans@1.3.6`), and IBM Plex Mono Regular (`@ibm/plex-mono@2.5.0`). `docs/site/template/public/fonts/` holds the unmodified WOFF2 files from IBM's releases and their licence, the SIL Open Font License 1.1. |
 
-The tagline, exactly: **Multiple sources. One continuous stream.**
-
-## Using the name and logo
-
-Peter Shrosbree owns these assets and licenses them to the project. Like the rest of the project's own material outside `dotnet/`, they are
-licensed under `MIT OR Apache-2.0` ([decision 0024](../docs/decisions/0024-brand-assets-ownership-licence-and-use.md)); the
-full terms are in the licence you choose. The NuGet packages ship the icon under MIT. Separately from the
-licence, the project lets anyone use the name and logo to refer to Spruit, or to say that something works with
-it, as long as the use does not suggest that the project endorses another product. The guidance above shows how
-the assets are meant to look.
+The package, the site and the Rust documentation use the dark icon PNGs, the deep-teal tile. The
+Rust documentation links them on `main`, in this folder, so documentation built before the folder
+moved here from `docs/brand/` links paths that are no longer on `main`.
 
 ## Colour
 
@@ -108,6 +87,38 @@ The light app icon is Water `#17625A` on a Base `#F5F4EE` tile; the dark app ico
 
 Both typefaces are under the SIL Open Font License. The lettering in every asset is outlined, so
 no asset needs the fonts installed.
+
+## Usage
+
+From the Brand usage board ([`boards/07-brand-usage.png`](boards/07-brand-usage.png)):
+
+| Topic | Guidance |
+| --- | --- |
+| Message | **Multiple sources. One continuous stream.** Event Hubs Capture and the live feed are examples, not a limit. |
+| Logo choice | Use the horizontal lockup by default. Use the stacked lockup in narrow spaces. Use the mark alone when the name is already clear or space is tight. |
+| Clear space and small sizes | A channel is one of the mark's two bands, shown on its construction grid on [board 01](boards/01-identity.png). Leave at least one channel thickness of clear space around the mark or lockup. At 48 px and below, use the simple mark or the small icons, which suit those sizes, rather than shrinking a lockup. |
+| Colour | Use the approved light and dark pairings above. Keep the mark flat and single-colour; use Sandstone as an accent. |
+| Type and icons | Use IBM Plex Sans for headings and body, and IBM Plex Mono for code. Use the 24 px documentation icons at their native size where practical. |
+| Avoid | Don't stretch, rotate, outline or add effects to the mark. Don't place it on a busy or low-contrast background. |
+
+The tagline, exactly: **Multiple sources. One continuous stream.**
+
+## File names
+
+- Names are lower case, with hyphens and no spaces, so that they work in URLs, package manifests
+  and Markdown links.
+- **`-dark`** means the file is for a dark background, and the same name without it is for a
+  light one. It comes after a size (`spruit-icon-128-dark`), except in `spruit-symbol-simple`,
+  where it comes before one (`spruit-symbol-simple-dark-16`), and it comes before `@2x`. For an
+  icon on a square tile, the name without `-dark` is the light tile and `-dark` the dark tile. The
+  one-colour files below have no `-dark` versions.
+- **`-mono-ink`** has every shape in Text `#102B2C`; **`-mono-white`** has every shape in
+  `#F5F4EE`. Use them where only one colour is possible.
+- **`@2x`** is a logo PNG at twice the size of the file without it.
+- A size in the name, such as `-128` or `-1280x640`, is the image's size in pixels.
+
+Prefer the SVG wherever it is accepted. A PNG with an SVG of the same name has that SVG's size,
+unless its name gives another.
 
 ## Masters (`source/`)
 
@@ -167,15 +178,9 @@ background.
 | `social/spruit-link-card-1200x630` | 1200 × 630 | a simpler link card: the lockup and the tagline |
 | `social/spruit-linkedin-cover-1128x191` | 1128 × 191 | a LinkedIn page cover |
 | `social/spruit-social-header-1500x500` | 1500 × 500 | a social profile header |
-| `readme/spruit-readme-banner-1280x640` | 1280 × 640 | a banner: the lockup with the tagline, over the confluence |
+| `readme/spruit-readme-banner-1280x640` | 1280 × 640 | the README's banner, in the GitHub social preview's design: the wordmark and the tagline, and the mark on its construction grid as a diagram of Event Hubs Capture and a live feed joining into one stream |
 | `slides/spruit-slide-title-background-1920x1080` | 1920 × 1080 | a title-slide background with room for a title |
 | `slides/spruit-slide-content-background-1920x1080` | 1920 × 1080 | a background for content slides |
-
-## Brand sheet (`brand/`)
-
-`spruit-brand-sheet` is the identity on one page, 2400 × 1600, light only, as SVG, PNG and PDF:
-the mark, the wordmark and the lockups in both themes, the palette, the typefaces, the tagline
-and the clear-space rule.
 
 ## Documentation icons (`docs-icons/`)
 
@@ -235,26 +240,35 @@ The identity's boards, as PNG, for an overview.
 | [`06-dark-theme-assets.png`](boards/06-dark-theme-assets.png) | 06 · Dark-theme assets: the dark-theme files for GitHub and the documentation site (horizontal lockup, wordmark, confluence mark and the nine glyphs) |
 | [`07-brand-usage.png`](boards/07-brand-usage.png) | 07 · Brand usage: the guidance under [Usage](#usage) |
 
-## Where each asset is used
-
-| Use | Asset |
-| --- | --- |
-| README header | `logo/spruit-lockup-horizontal.svg`, and `logo/spruit-lockup-horizontal-dark.svg` in dark mode |
-| NuGet package icon | `icon/spruit-icon-128-dark.png` (NuGet needs a PNG or JPEG) |
-| Rust documentation logo | `icon/spruit-icon-128-dark.png` |
-| Rust documentation favicon | `icon/spruit-icon-32-dark.png` |
-| GitHub repository social preview | `social/spruit-github-social-preview-1280x640-dark.png` is the image to upload. GitHub takes the preview from the repository settings, not from this folder, so uploading it is a separate step. |
-| Documentation site | `docs-site/docs-site-header.svg` as the design reference; icons from `icon/` and `docs-icons/` |
-| Documentation site logo | `logo/spruit-lockup-horizontal.svg`, and `logo/spruit-lockup-horizontal-dark.svg` in the dark theme |
-| Documentation site glyphs | `docs-icons/<name>-24.svg`, and `docs-icons/<name>-24-dark.svg` in the dark theme; the home page shows all nine |
-| Documentation site favicon | `icon/spruit-icon-32-dark.png` |
-| Documentation site type | IBM Plex Sans Regular, Italic and SemiBold (`@ibm/plex-sans@1.3.6`), and IBM Plex Mono Regular (`@ibm/plex-mono@2.5.0`). `docs/site/template/public/fonts/` holds the unmodified WOFF2 files from IBM's releases and their licence, the SIL Open Font License 1.1. |
-
-The package, the site and the Rust documentation use the dark icon PNGs, the deep-teal tile. The
-Rust documentation links them on `main`, in this folder, so documentation built before the folder
-moved here from `docs/brand/` links paths that are no longer on `main`.
-
 ## Missing
 
 Nothing known. Every logo and icon in `logo/` and `icon/` has a light and a `-dark` version, except the
 one-colour `-mono-ink` and `-mono-white` files and `icon/favicon.svg`, which is light only.
+
+## Checks
+
+[`MANIFEST.tsv`](MANIFEST.tsv) lists every file here that git tracks or would add, except this
+README and the manifest itself, with its size and sha256. `just repo-check` runs
+[`tools/brand/check.py`](../tools/brand/check.py), which fails if a file differs from its
+line, is missing or is not listed. Where no `python3` command runs Python 3.9 or later, `just
+repo-check` skips it with a warning; CI always runs it. When the maintainers add or replace an asset, they
+update the manifest in the same commit: `python3 -I tools/brand/check.py --print` prints it for
+the files as they are.
+
+`just repo-check` also runs [`tools/brand/check_assets.py`](../tools/brand/check_assets.py),
+which checks what the files contain: their names; that every required file is here and every
+other file is one it allows; that SVGs carry no text, fonts, images, scripts, links outside the
+file or editor metadata, and use only the palette, apart from the contents of a clip path that
+nothing outside it draws; PNG sizes and corners; and light and dark pairs. It runs
+[`tools/brand/pack_favicon.py`](../tools/brand/pack_favicon.py) with `--check` too, which fails
+if either `.ico` file differs from the PNGs it packs. After those PNGs are re-exported,
+`python3 -I tools/brand/pack_favicon.py` packs both `.ico` files again.
+
+## Using the name and logo
+
+Peter Shrosbree owns these assets and licenses them to the project. Like the rest of the project's own material outside `dotnet/`, they are
+licensed under `MIT OR Apache-2.0` ([decision 0024](../docs/decisions/0024-brand-assets-ownership-licence-and-use.md)); the
+full terms are in the licence you choose. The NuGet packages ship the icon under MIT. Separately from the
+licence, the project lets anyone use the name and logo to refer to Spruit, or to say that something works with
+it, as long as the use does not suggest that the project endorses another product. The guidance above shows how
+the assets are meant to look.
