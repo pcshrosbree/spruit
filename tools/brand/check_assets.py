@@ -57,6 +57,10 @@ filters, Adam7 included) to read the alpha of the corner pixels.
 # - an SVG's canvas is checked against the size in its name, and the docs-site header's
 #   at 840x128;
 # - a malformed tRNS chunk or SVG size is reported instead of stopping the run;
+# - an encoding name Python does not know, a width or height too long to be finite, a
+#   size too large to compare, an rgb() number with more digits than Python lets int()
+#   convert, and a long chain of url() fallbacks no longer stop the run;
+# - a processing instruction before the root is reported, as one inside it is;
 # - links and files that are not regular files are refused, and --git lists the files
 #   as git does;
 # - --known lists the failures that are expected, and the run fails if the list is not
@@ -66,6 +70,7 @@ filters, Adam7 included) to read the alpha of the corner pixels.
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import stat
@@ -596,9 +601,17 @@ def norm_colour(value):
         return ("keyword", lv)
     if lv.startswith("url("):
         # A paint server may name a fallback colour after the reference; judge that.
-        close = v.find(")")
-        fallback = v[close + 1:].strip() if close >= 0 else ""
-        return norm_colour(fallback) if fallback else ("url", v)
+        # Each fallback may be another url(), so walk them by index.
+        start = 0
+        while v[start:start + 4].lower() == "url(":
+            close = v.find(")", start)
+            after = close + 1 if close >= 0 else len(v)
+            while after < len(v) and v[after].isspace():
+                after += 1
+            if close < 0 or after == len(v):
+                return ("url", v[start:])
+            start = after
+        return norm_colour(v[start:])
     m = re.match(r"^#([0-9a-f]{3,8})$", lv)
     if m and len(m.group(1)) in (3, 4, 6, 8):
         h = m.group(1)
@@ -608,8 +621,11 @@ def norm_colour(value):
         return ("#" + h[:6].upper(), a)
     m = re.match(r"^rgba?\(\s*(\d+)\s*[, ]\s*(\d+)\s*[, ]\s*(\d+)\s*(?:[,/]\s*([\d.]+%?))?\s*\)$", lv)
     if m:
-        r, g, b = (int(m.group(i)) for i in (1, 2, 3))
-        if max(r, g, b) <= 255:
+        try:
+            r, g, b = (int(m.group(i)) for i in (1, 2, 3))
+        except ValueError:  # more digits than Python lets int() convert
+            r = g = b = None
+        if r is not None and max(r, g, b) <= 255:
             return ("#%02X%02X%02X" % (r, g, b), m.group(4))
     if lv in NAMED:
         return (NAMED[lv], None)
@@ -666,6 +682,9 @@ def check_svg(rel, data, palette, res, census):
     except ET.ParseError as e:
         res.fail("svg.parse", rel, "not well-formed XML: %s" % e)
         return None
+    except LookupError as e:
+        res.fail("svg.parse", rel, "declares an encoding Python cannot read: %s" % e)
+        return None
     if local(root.tag) != "svg":
         res.fail("svg.parse", rel, "root element is <%s>, not <svg>" % local(root.tag))
         return None
@@ -691,6 +710,14 @@ def check_svg(rel, data, palette, res, census):
 
     if "<!DOCTYPE" in text or "<!ENTITY" in text:
         found["meta"].append("DOCTYPE or ENTITY declaration")
+    # The tree holds only the root and what is inside it; an instruction before the
+    # root, such as an xml-stylesheet, is seen only as a parser event.
+    events = ET.XMLPullParser(events=("start", "pi"))
+    events.feed(data)
+    for event, _ in events.read_events():
+        if event == "start":
+            break
+        found["meta"].append("processing instruction before the root")
 
     for el in root.iter():
         tag = el.tag
@@ -812,7 +839,11 @@ def check_svg(rel, data, palette, res, census):
         if not m:
             res.fail("svg.parse", rel, "unreadable %s %r" % (attr, v))
             return None
-        return float(m.group(1))
+        value = float(m.group(1))
+        if not math.isfinite(value):
+            res.fail("svg.parse", rel, "unreadable %s %r" % (attr, v))
+            return None
+        return value
     w, h = num("width"), num("height")
     vb = root.get("viewBox")
     vbw = vbh = None
@@ -1066,6 +1097,10 @@ def check_png_vs_svg(png_sizes, svg_sizes, name, res):
             continue
         sw, sh = svg_sizes[svg]
         k = 2 if two_x else 1
+        if not (math.isfinite(sw * k) and math.isfinite(sh * k)):
+            res.fail("png.2x-size" if two_x else "png.base-size", rel,
+                     "its SVG is %gx%g, too large to compare" % (sw, sh))
+            continue
         if (w, h) != (round(sw * k), round(sh * k)):
             res.fail("png.2x-size" if two_x else "png.base-size", rel,
                      "is %dx%d; its SVG is %gx%g, so it should be %dx%d"

@@ -30,9 +30,11 @@ Standard library only.
 # Changed for Spruit: the default name is spruit; --check compares the packed bytes with
 # the .ico files in the folder instead of writing them; each .ico is packed by pack_one(),
 # and a source or an output that cannot be read, written or parsed is reported for that
-# .ico without stopping the other.
+# .ico without stopping the other; a source or an output that is a symbolic link or not a
+# regular file is refused.
 
 import argparse
+import stat
 import struct
 import sys
 import os
@@ -91,6 +93,14 @@ def pack_one(assets, out_rel, srcs, check):
     if missing:
         print("FAIL %s: missing source %s; not packed" % (out_rel, ", ".join(missing)))
         return 1
+    for rel in srcs + [out_rel]:
+        try:
+            mode = os.lstat(os.path.join(assets, rel)).st_mode
+        except FileNotFoundError:
+            continue  # only an output can be missing here; packing creates it
+        if not stat.S_ISREG(mode):
+            print("FAIL %s: %s is a link or not a regular file; not packed" % (out_rel, rel))
+            return 1
     for s, want in zip(srcs, (16, 32, 48)):
         with open(os.path.join(assets, s), "rb") as fh:
             data = fh.read()
