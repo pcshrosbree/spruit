@@ -1,0 +1,38 @@
+{
+  "rules": [
+    "MERGE-20",
+    "MERGE-17"
+  ],
+  "about": "B is passed over and then fails: its error ends the merged stream. A's event at 20 is held by C, so it is given up, and the gap item behind it comes out first.",
+  "sources": {
+    "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-1.jsonl",
+    "eventhubs/ns/hub/2": "inputs/source-2.jsonl"
+  },
+  "script": [
+    {
+      "give": "eventhubs/ns/hub/1",
+      "lines": 1,
+      "yields": 0
+    },
+    {
+      "give": "eventhubs/ns/hub/0",
+      "lines": 3,
+      "yields": 0
+    },
+    {
+      "give": "eventhubs/ns/hub/2",
+      "lines": 1,
+      "yields": 1
+    },
+    {
+      "stall": true,
+      "yields": 3
+    },
+    {
+      "give": "eventhubs/ns/hub/1",
+      "lines": 1,
+      "yields": 2
+    }
+  ]
+}

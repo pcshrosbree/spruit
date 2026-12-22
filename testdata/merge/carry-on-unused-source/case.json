@@ -1,0 +1,26 @@
+{
+  "rules": [
+    "MERGE-20"
+  ],
+  "about": "B never yields anything. It is passed over once, with a gap item that has no bounds, and A's later events do not wait for it again.",
+  "sources": {
+    "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-1.jsonl"
+  },
+  "script": [
+    {
+      "give": "eventhubs/ns/hub/0",
+      "lines": 2,
+      "yields": 0
+    },
+    {
+      "stall": true,
+      "yields": 3
+    },
+    {
+      "give": "eventhubs/ns/hub/0",
+      "lines": 1,
+      "yields": 1
+    }
+  ]
+}

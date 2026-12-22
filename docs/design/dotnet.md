@@ -70,7 +70,9 @@
 - `Spruit.Trill` targets the Trill fork at
   [github.com/pcshrosbree/Trill](https://github.com/pcshrosbree/Trill). Trill is a stream
   processing engine. The planned adapter feeds it events through the fork's existing ingress,
-  and converts watermarks into punctuations, Trill's progress markers. The fork has no columnar ingress
+  and converts watermarks into punctuations, Trill's progress markers. For a merged stream both the
+  events' times and the punctuations are then release times
+  ([invariants 10 and 11](invariants.md)). The fork has no columnar ingress
   today, so handing Trill columnar batches directly depends on the fork gaining one.
 - Whether the fork keeps Trill's partitioned streams with per-key low watermarks is still to be
   confirmed. If it does, Event Hubs partitions map onto those partitioned streams.

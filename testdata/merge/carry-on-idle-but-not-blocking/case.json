@@ -1,0 +1,36 @@
+{
+  "rules": [
+    "MERGE-20"
+  ],
+  "about": "Neither B nor C holds an event when the set time first runs out. B blocks A's event at 10 and is passed over. C has a watermark at 15, so it does not block, and is not passed over until it blocks A's event at 20.",
+  "sources": {
+    "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-1.jsonl",
+    "eventhubs/ns/hub/2": "inputs/source-2.jsonl"
+  },
+  "script": [
+    {
+      "give": "eventhubs/ns/hub/2",
+      "lines": 1,
+      "yields": 0
+    },
+    {
+      "give": "eventhubs/ns/hub/0",
+      "lines": 1,
+      "yields": 0
+    },
+    {
+      "stall": true,
+      "yields": 2
+    },
+    {
+      "give": "eventhubs/ns/hub/0",
+      "lines": 1,
+      "yields": 0
+    },
+    {
+      "stall": true,
+      "yields": 2
+    }
+  ]
+}

@@ -7,7 +7,7 @@
 > after it as an unbroken run would, as long as it reads the same events and its group does not carry on
 > through a stall. This supersedes the first point of decision 0017 in part.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0033](0033-a-group-that-carries-on.md)
 - **Date:** 2026-12-21
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#61](https://github.com/pcshrosbree/spruit/issues/61)

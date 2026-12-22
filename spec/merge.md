@@ -4,9 +4,10 @@
 > events by merge time, then source id, then sequence number, and releases an event only when no
 > source in the group can still deliver one with a smaller key. Watermarks decide when an event
 > is released, never the order, so a replay from the same checkpoints, with their merge times,
-> over the same events gives the same order of events as the first run, unless the group carried
-> on through a stall. This page states those rules so that the .NET and Rust merges release the
-> same events in the same order. Rules marked open name the issue that settles them.*
+> over the same events gives the same order of events as the first run. A group that carries on
+> through a stall is the exception: it passes over a quiet source, and orders by a release time that
+> can be later than the merge time. This page states those rules so that the .NET and Rust merges
+> release the same events in the same order. Rules marked open name the issue that settles them.*
 
 > **Status:** specified, with open points
 > ([#61](https://github.com/pcshrosbree/spruit/issues/61)). No implementation exists yet. The
@@ -38,7 +39,8 @@ The items each partition yields are in [Stream items](stream-items.md).
 ## Merge time
 
 - **MERGE-1. The merge key** of an event is its merge time, then the id of its source, then its
-  sequence number ([invariant 11](../docs/design/invariants.md)). Two events of one group never
+  sequence number ([invariant 11](../docs/design/invariants.md)). In a group that carries on, the
+  release time takes the merge time's place (MERGE-20). Two events of one group never
   share a key: within a source, sequence numbers differ. This page states the rules for Event
   Hubs sources. [Decision 0013](../docs/decisions/0013-mixed-broker-groups-through-connectors.md)
   lets a source of another connector supply its own merge time, which never goes backwards, and
@@ -110,10 +112,8 @@ The items each partition yields are in [Stream items](stream-items.md).
   ITEM-6 to watermark items only, not to the watermark that ITEM-7 lets a consumer infer from
   the last event. In either case the merge ends the merged stream with an error, and never
   releases an event that broke ITEM-5; what it yields before the error is MERGE-17's.
-- **MERGE-11. The release rule,** under *wait* (MERGE-19); how a group that carries on
-  releases events past a stalled source is MERGE-20's. Let *e* be source *s*'s earliest held
-  event, with merge time
-  *t*. The merge releases *e* when, for every other source *r* in the group, either:
+- **MERGE-11. The release rule,** under *wait* (MERGE-19). MERGE-20 says what differs in a group that
+  carries on. Let *e* be source *s*'s earliest held event, with merge time *t*. The merge releases *e* when, for every other source *r* in the group, either:
   - *r* holds an event, and its earliest held event has a key greater than *e*'s; or
   - *r* holds none, and its watermark is later than *t*, or equal to *t* when *r*'s id sorts
     after *s*'s.
@@ -138,7 +138,8 @@ The items each partition yields are in [Stream items](stream-items.md).
 
 ## Items of the merged stream
 
-- **MERGE-14. Events.** The merged stream yields events in the order MERGE-11 releases them.
+- **MERGE-14. Events.** The merged stream yields events in the order MERGE-11, or MERGE-20 in a group that
+  carries on, releases them.
   A merged batch can hold events of several sources and of both origins. Each event carries the
   id of its source and its origin flag. Both origins in one batch and the origin flag rest on
   decision 0019 (Proposed), point 4.
@@ -148,7 +149,7 @@ The items each partition yields are in [Stream items](stream-items.md).
   yielded only after every event with a merge time before W has been released, and each one is
   later than the one before it; the merge need not yield every advance. Until ITEM-8 is settled
   the merged stream yields no watermark item, since no source can promise more than its events
-  do.
+  do. In a group that carries on, MERGE-20 says which sources count, and in which time.
 - **MERGE-16. Mode changes and gap items** of a source pass into the merged stream with the
   source's id. Their place is fixed by their own source's events, not by time. These rules hold
   while the merge goes on; MERGE-17 says what becomes of a waiting item when the stream ends.
@@ -191,8 +192,8 @@ The items each partition yields are in [Stream items](stream-items.md).
     0019 (Proposed), point 15.
 - **MERGE-17. Ending.** A partition stream ends only with an error or a cancellation
   ([Stream items](stream-items.md#what-is-not-an-item)), and so does the merged stream
-  ([decision 0032](../docs/decisions/0032-how-a-merged-stream-ends.md)). These rules are for
-  *wait*; what a group that carries on does when a source fails is open with MERGE-20.
+  ([decision 0032](../docs/decisions/0032-how-a-merged-stream-ends.md)). They hold under
+  both stall policies ([decision 0033](../docs/decisions/0033-a-group-that-carries-on.md)).
   - **A source's error.** When the merge receives the error that ends a source's stream, it takes
     no more items from any source. Then, in this order, it:
     1. releases every event it has received that MERGE-11 still allows, each with the mode
@@ -202,8 +203,12 @@ The items each partition yields are in [Stream items](stream-items.md).
     3. yields the mode changes and gap items it has received and not yet yielded, each source's
        in their own order, and in any order across sources;
     4. ends with that error.
-  - **A failed source still counts in MERGE-11.** A later run may receive an earlier event from
-    it, so its end raises no watermark.
+  - **A failed source still counts in MERGE-11,** unless it is passed over at that time. A later run may
+    receive an earlier event from it, so its end raises no watermark.
+  - **In a group that carries on,** the error of a source that has been passed over ends the merged
+    stream too. Step 1 uses the release rule of MERGE-20. A source that is still passed over when
+    the ending begins stays so. Every active source still counts, a failed one included, and no other
+    source is passed over.
   - **A broken watermark** (MERGE-10) ends the merged stream in the same way, but without step 1:
     once the merge has found the break, it releases no event, not even one that MERGE-11 allows. The item that broke the promise is
     never yielded and changes no watermark.
@@ -218,8 +223,8 @@ The items each partition yields are in [Stream items](stream-items.md).
     the gap item again, with the same or other bounds, or not at all.
   - **What depends on timing.** How many events come before the error, and which items step 3
     yields, depend on what the merge had received. As long as every source keeps its
-    watermarks, the events released before a source's error are the first part of the order that
-    MERGE-11 gives.
+    watermarks, the events released before a source's error are, under *wait*, the first part of the
+    order that MERGE-11 gives.
   - Which failures end a partition's stream is
     [#27](https://github.com/pcshrosbree/spruit/issues/27)'s.
 
@@ -229,15 +234,60 @@ The items each partition yields are in [Stream items](stream-items.md).
   *wait*, which keeps the order, or *carry on and emit a gap item*.
 - **MERGE-19. Wait.** The merge releases nothing that MERGE-11 does not allow, however long a
   source is idle. The order is that of MERGE-11 on every replay.
-- **MERGE-20 (open). Carry on.** When to give up on an idle source, what the gap item carries,
-  and where the source's later events go when it returns are open
-  ([#23](https://github.com/pcshrosbree/spruit/issues/23)), and so is the form of the gap item
-  a stall yields. Whatever is chosen must keep invariants 7, 10 and 14: no silent gap, no event
-  whose merge time is before a watermark the merged stream has already yielded, and, within a
-  run, each event delivered once and in order. A group that has carried on past a source may
-  have released events with keys greater than that source's next event, so a choice that
-  delivers such returning events out of the order of invariant 11 needs a decision that changes
-  the invariants.
+- **MERGE-20. Carry on** ([decision 0033](../docs/decisions/0033-a-group-that-carries-on.md)). The
+  merge can *pass over* a quiet source. A source that is not passed over is *active*.
+  - **Release time.** Every event of the merged stream has a release time, and the merge key uses it
+    in place of the merge time: release time, then source id, then sequence number. It is the event's
+    merge time, unless this rule moves it. Under *wait* it always is the merge time.
+  - **The release rule** is MERGE-11 with release times in place of merge times, and only the active
+    sources count as *r*. The watermark of an active source that holds no event is the later of its
+    watermark under MERGE-10 and the release time of the last event received from it.
+  - **When a source is passed over.** An active source *blocks* while the merge holds an event, and
+    the source, holding none, keeps the earliest held event from being released. The merge measures,
+    on a monotonic clock, how long it has held an event without releasing one. The measuring pauses
+    while the consumer is not asking for an item, and each release starts it again from zero. When the
+    time reaches the one set for the group, every source that blocks at that moment is passed over, and
+    the merge releases what the rule above now allows, which is at least one event. An item that the
+    merge has received by then counts first. A source that has yielded nothing yet can block, and be
+    passed over, like any other. One time is enough for the whole group, because all the sources that
+    block at one moment have done so for equally long. Each release needs every source not to block.
+    Once the merge holds an event, and until the next release, the earliest held key can only stay the
+    same or become smaller. A source can stop blocking in that time, but none can begin to.
+  - **The merge never waits on a full buffer.** While the consumer is asking for an item, every source
+    that blocks or is passed over can supply its next item, however much the merge has read ahead from
+    the others. The read-ahead budget leaves room for that; its size is
+    [#31](https://github.com/pcshrosbree/spruit/issues/31)'s.
+  - **The gap item.** For each source that it passes over, the merge yields one gap item, right before
+    the event that it releases next, in the order of the sources' ids: *after* is the last event
+    released from the source in this run, or the checkpoint's event if there is none, or `null`;
+    *before* and *requested* are `null`; the reason is `source-stalled`. It says that the source was
+    passed over, not that events are missing. These gap items and the event are one step. Whatever the
+    merge receives meanwhile, a source's event or error included, it acts on after the event has been
+    released. Only a cancellation comes between them.
+  - **While a source is passed over,** its mode changes and gap items are yielded as soon as they are
+    received (MERGE-16), since every event it has yielded has been released. They do not make it active.
+    What a watermark item from it does is open with ITEM-8
+    ([#31](https://github.com/pcshrosbree/spruit/issues/31)).
+  - **When it comes back.** The next event that the merge receives from it makes it active again. The
+    merge then sets the source's *floor*: the release time of the last event released, or one
+    millisecond more if the source's id sorts before that event's; or the last watermark that the
+    merged stream has yielded, if that is later. There always is a last event released, since the merge
+    releases one whenever it passes over a source.
+  - **Moving events up.** An event's release time is the latest of its merge time, its source's floor,
+    and the release time of the event before it from the same source. So events of one source can
+    share a release time, in the order of their sequence numbers.
+  - **Watermarks.** The group's watermark (MERGE-15) is taken over the active sources, with release
+    times in place of merge times and each source's watermark as in the release rule above. It promises
+    that no later event has an earlier release time. MERGE-10's checks of a source's own watermarks
+    stay in merge times, come before an event is moved, and go on while the source is passed over. Which advances the merge yields can affect
+    a floor, so MERGE-15's freedom to skip some has to be narrowed when merged watermarks are specified
+    (ITEM-8).
+  - **Checkpoints and restarts.** A checkpoint holds the merge time, never the release time. A new run
+    starts with every source active and no floor. So the order holds within a run only, and an event
+    delivered again can have another release time.
+  - **Settings.** The length of the time, whether it has a default, and its name are open, for stage 4
+    ([#31](https://github.com/pcshrosbree/spruit/issues/31)). It is not one of the reader's switching
+    settings ([#28](https://github.com/pcshrosbree/spruit/issues/28)).
 
 ## Canonical form
 
@@ -245,8 +295,9 @@ The merged stream uses the canonical form of [Stream items](stream-items.md#cano
 with one more field inside each line's object: every `event`, `mode_change` and `gap` object
 carries `"source"`, the source's id. The other fields are as the source yielded them, the
 event's `merge_time` included; `enqueued` stays the event's own enqueued time. The merged
-stream's watermark items carry no source, since they are the group's (MERGE-15). The form of
-the gap item that a stall yields under *carry on* is open with MERGE-20.
+stream's watermark items carry no source, since they are the group's (MERGE-15). In a group that
+carries on, every `event` object also carries `"release_time"`, a time, whether or not the event was
+moved (MERGE-20). Under *wait* the key is left out, since it would repeat `merge_time`.
 
 ```jsonl
 {"event": {"source": "eventhubs/ns/hub/0", "seq": 2, "enqueued": "2026-12-17T22:21:08.000Z", "origin": "archive", "merge_time": "2026-12-17T22:21:10.000Z"}}
@@ -281,14 +332,26 @@ under [`testdata/merge/`](../testdata/merge/):
   (MERGE-16), no watermark line comes before a mode change or gap item in the same input.
 - **An exhausted input** is a source that stays idle, with no final watermark implied: a
   partition stream does not end by running out of events.
-- **`expected.jsonl`:** what a merge under *wait* yields from the complete inputs, without
-  watermark lines, once it can yield nothing more. A test feeds each input's items as the merge
+- **`expected.jsonl`:** in a case without a `script`, what a merge under *wait* yields from the complete
+  inputs, without watermark lines, once it can yield nothing more. A test feeds each input's items as the merge
   takes them, interleaving the sources in any order (MERGE-12), and compares once the merge has
   taken everything it will take and yields nothing more. A bounded merge need not take every
   item: it may leave unread the items behind an event it cannot release, and the output is the
   same. Its read-ahead budget, and how a test knows the merge will take no more, are open
   ([#31](https://github.com/pcshrosbree/spruit/issues/31)).
-- **Endings.** In a case for MERGE-17, the last line of exactly one input ends the merged stream.
+- **Carrying on.** What a group that carries on yields depends on timing, so a case for MERGE-20 fixes
+  it with `"script"` in `case.json`, a list of steps:
+  - `{"give": "<source id>", "lines": N, "yields": K}` gives the merge the next N lines of that
+    source's input;
+  - `{"stall": true, "yields": K}` lets the group's set time run out while the consumer is asking, so
+    that every source that blocks at that moment is passed over. How the time is measured needs tests
+    of its own.
+
+  In each step the merge yields everything it may, which is the next K lines of `expected.jsonl`, and
+  the test compares them before the next step begins. The merge under test needs a read-ahead budget
+  that holds what a step gives it. The script gives every line of every input, and an `end` line may be
+  the last line given. No case shows a merged watermark or a resume.
+- **Endings.** In a case for MERGE-17 without a `script`, the last line of exactly one input ends the merged stream.
   It is an `end` line, or an event or watermark item that breaks a watermark (MERGE-10). The test
   gives the merge that line only once the merge has taken every other line of every input, those
   behind a held event included, and has yielded everything it may. So the merge under test needs a
@@ -304,7 +367,9 @@ under [`testdata/merge/`](../testdata/merge/):
 - **Equality:** the merged stream equals `expected.jsonl` line for line, with one freedom: mode
   changes and gap items that stand between the same two events, or before the first event or
   after the last, may come in another order across sources, each source's own keeping their
-  order. An `end` line is always last. In a case without one, it follows that a source's lines in
-  the merged stream, without `source`, equal its input without watermark lines, up to just before
+  order. In a case with a `script`, that holds within one step, and not for the `source-stalled` gap
+  items: they come right before their event, in the order of MERGE-20. An `end` line is always last. In
+  a case without one, it follows that a source's lines in the merged stream, without `source`,
+  `release_time` and the `source-stalled` gap items, equal its input without watermark lines, up to just before
   its first event that was not released: a mode change or gap item that comes after an event
   still held is not yet yielded.

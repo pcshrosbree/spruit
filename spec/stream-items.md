@@ -249,9 +249,10 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
     ([#21](https://github.com/pcshrosbree/spruit/issues/21));
   - which failures the reader carries on after, and from where, and which end the stream
     ([#27](https://github.com/pcshrosbree/spruit/issues/27));
-  - the gap item of a group that carries on through a stall, which belongs to the merged
-    stream ([the merge rules](merge.md#stall-policy),
-    [#23](https://github.com/pcshrosbree/spruit/issues/23)).
+
+  One more reason, `source-stalled`, appears in merged streams only: the merge yields it for a
+  partition that a group has passed over. It reports that, and not a break in the partition's stream, so
+  [MERGE-20](merge.md#stall-policy) gives its bounds and its place, not ITEM-15 to ITEM-17.
 
   A connector may attach a detail to a gap item in its own terms, such as the name of the blob
   that could not be read. The detail is not part of the canonical form.

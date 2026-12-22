@@ -64,3 +64,5 @@
   href: ../../../decisions/0031-a-gap-item-waits-in-its-place.md
 - name: "0032. How a merged stream ends"
   href: ../../../decisions/0032-how-a-merged-stream-ends.md
+- name: "0033. A group that carries on passes over a quiet partition"
+  href: ../../../decisions/0033-a-group-that-carries-on.md
