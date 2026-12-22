@@ -21,9 +21,10 @@
   [Decision 0010](../decisions/0010-amqp-transport.md) chose AMQP Lite.
   [Decision 0018](../decisions/0018-dotnet-amqp-transport-microsoft-azure-amqp.md), still
   proposed, would use `Microsoft.Azure.Amqp` 2.7.x instead. A spike against a real hub decides:
-  if it finds no blocker in `Microsoft.Azure.Amqp`, 0018 is accepted and supersedes 0010; if
-  it finds one that AMQP Lite does not share, AMQP Lite stays; if both libraries share a
-  blocker, the choice stays open until the blocker is investigated.
+  if all its checks are cleared for `Microsoft.Azure.Amqp`, 0018 can be accepted, and then
+  supersedes 0010. If it finds a blocker there, Spruit reports it upstream and looks for a workaround,
+  and AMQP Lite is the fallback only if its own checks are cleared. Unless and until
+  0018 is accepted, 0010 stands.
 - The transport must support:
   - token authentication through CBS, AMQP's claims-based security exchange, with Entra ID
     or SAS tokens;

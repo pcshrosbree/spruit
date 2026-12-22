@@ -50,16 +50,18 @@ The Event Hubs SDK's own `PartitionReceiver` was also considered (see below).
   upstream copyright and permission notice, as the MIT licence requires
   ([decision 0003](0003-licensing.md)).
 - Credit is explicit (`AutoSendFlow` off).
+- The live reader takes a message's bytes as received, from `AmqpMessage.ToStream()` in the
+  link's message listener, and splits them into sections itself. It never uses `GetPayload()`,
+  which does not return the message as received (see "Where the checks stand").
 - **Rust:** unchanged from decision 0010.
 - One connection per namespace, with links multiplexed over it. The transport interfaces stay
   internal, with in-memory fakes for tests.
 
-This record is accepted only after a spike against a real hub, about one day per library, with
-one console app, one hub and one consumer group. The spike runs each check below with both
-libraries. Any one of these results is a blocker:
+This record can be accepted only after a spike, with one console app and a real hub, has cleared
+the four checks below for `Microsoft.Azure.Amqp`. The spike runs them with AMQP Lite too, but
+acceptance does not wait for AMQP Lite's results. Any one of these results is a blocker:
 
-1. **Native AOT.** A receive loop of about 50 lines, published with `PublishAot=true` on
-   `net10.0`, gives an AOT or trim warning from code on the receive path (connection, CBS,
+1. **Native AOT.** A receive loop, published with `PublishAot=true` on `net10.0`, gives an AOT or trim warning from code on the receive path (connection, CBS,
    links, message decoding) that Spruit can neither avoid nor justify with a narrow
    suppression. Warnings confined to code Spruit never calls, such as the reflection
    serializer, are not blockers.
@@ -74,12 +76,55 @@ libraries. Any one of these results is a blocker:
 4. **CBS renewal.** Renewing a short-lived SAS token or an Entra ID token requires closing the
    connection or its links.
 
-If the spike finds no blocker in `Microsoft.Azure.Amqp`, this record is accepted, and 0010
-becomes "Superseded by 0018". If it finds a blocker in `Microsoft.Azure.Amqp` that AMQP Lite
-does not share, this record is not accepted, and Spruit keeps AMQP Lite behind the same
-interface, as 0010 decided. If both libraries share a blocker, neither result settles the
-choice: the record stays proposed, and the blocker is investigated before any transport is
-chosen.
+Each library is judged on all four checks. A check that is not measured, or that gives no
+verdict, is not cleared. Accepting this record without one of its checks needs a change to this
+section that names the check and says why.
+
+**A blocker in `Microsoft.Azure.Amqp`** is reported upstream, whatever AMQP Lite's results are. Spruit
+offers a fix where it can write one, and looks for a workaround behind the transport interface.
+The blocker is removed when the failed check passes with the workaround, or with a released fix in
+a version Spruit can adopt. Spruit also reports faults in the library that are not blockers, and
+seeks fixes for them.
+
+The results decide this record as follows. The first row that applies is the one that counts:
+
+| `Microsoft.Azure.Amqp` | AMQP Lite | Outcome |
+| --- | --- | --- |
+| All four checks cleared | Any result | This record can be accepted, with the maintainer's agreement. On acceptance, 0010 becomes "Superseded by 0018" |
+| No blocker, but a check still open | Any result | The record stays proposed and 0010 stands, until the check has a verdict |
+| A blocker | A blocker, the same or another | The record stays proposed and 0010 stands. Spruit investigates both libraries' blockers, and reports each upstream, before choosing a transport |
+| A blocker | No blocker, but a check still open | The record stays proposed and 0010 stands, while the blocker is taken upstream and AMQP Lite's checks are finished |
+| A blocker | All four checks cleared | The record stays proposed and 0010 stands, while the blocker is taken upstream. The maintainers may choose AMQP Lite, as below |
+
+While a blocker in `Microsoft.Azure.Amqp` remains, Spruit's maintainers look at it again on either
+of two occasions: a maintainer of the library says that the fault will not be fixed, or the .NET
+live reader is otherwise ready to release. From then on, if the blocker still remains and AMQP
+Lite has cleared all four checks, they either wait longer, with a date to look again, or keep
+AMQP Lite. In every other case the table's row applies. If they keep AMQP Lite, this record's status
+becomes Deprecated and 0010 stands. The choice is recorded on
+[issue #13](https://github.com/pcshrosbree/spruit/issues/13).
+
+### Where the checks stand
+
+[Spike D](../../spikes/results/spike-d.md) ran against a real hub on 21 and 22 December 2026:
+
+| Check | State |
+| --- | --- |
+| 1. Native AOT | Read locally, from the spike's tool published for `net10.0` on `linux-x64`: no AOT or trim warning, so no blocker for either library there |
+| 2. Allocation and pooling | Not measured |
+| 3. Protocol behaviour | Not measured |
+| 4. CBS renewal | Measured, with no verdict for either library |
+
+The spike also asked whether each library gives a message's bytes as received, which the native
+view of [decision 0019](0019-event-fidelity-across-capture-and-the-hub.md) needs. It is not one
+of the four blockers.
+
+- **Both did, for all 115 messages received.** `Microsoft.Azure.Amqp` gives them through its public
+  `ToStream()`. The spike reached AMQP Lite's through members that are not public, so a new
+  version could break that. AMQP Lite also decodes a message before the spike can copy its bytes,
+  so a message it cannot decode may never be seen.
+- **`GetPayload()` in `Microsoft.Azure.Amqp` does not.** Called on the messages of a real hub, it
+  never returned a whole message, and it threw on 3 of 115.
 
 ## Consequences
 
@@ -90,16 +135,16 @@ chosen.
 - The library has no usage documentation, so the SDK's source is the reference.
 - A 3.0 release could bring breaking changes. The narrow interface keeps a change of library
   contained.
-- The spike also shows how the service answers an inclusive start below the retained range, an
-  open question for the seam check ([The per-partition reader](../design/reader.md)); that
-  answer is the same through either library and does not choose between them.
+- How the service answers an inclusive start below the retained range is an open question for
+  the seam check ([The per-partition reader](../design/reader.md)). Spike D did not measure it,
+  and it does not choose between the libraries.
 
 ## Alternatives considered
 
 ### AMQP Lite
 
-The choice of decision 0010, and the fallback if the spike rules `Microsoft.Azure.Amqp` out with
-a blocker that AMQP Lite does not share.
+The choice of decision 0010. It is the fallback the maintainers may choose if a blocker in
+`Microsoft.Azure.Amqp` remains and AMQP Lite has cleared all four checks.
 Apache-2.0, with a personal NuGet owner; CBS, token renewal and the management link would be
 hand-written.
 
@@ -119,5 +164,7 @@ transport and through `PartitionReceiver`, then compare.
 
 ## Open
 
-- The spike's results: AOT warnings, allocation per event, and buffer pooling in 2.7.x.
+- Checks 2 and 3: allocation per event, buffer pooling in 2.7.x, credit and takeover.
+- Check 4: how to get a verdict on token renewal with SAS and Entra ID, or whether to change what
+  this record asks of it.
 - Whether and when `Microsoft.Azure.Amqp` 3.0 ships; to be asked of its maintainer.
