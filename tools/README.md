@@ -30,7 +30,8 @@ Developer tools for working on Spruit. Six exist today:
 - [`brand/pack_favicon.py`](brand/pack_favicon.py), which packs `assets/icon/favicon.ico` and
   `favicon-dark.ico` from the 16, 32 and 48 px icon PNGs, unchanged. `just repo-check` runs it
   with `--check`, which writes nothing and fails if either `.ico` differs from what it would
-  pack. Its tests are in [`brand/test_pack_favicon.py`](brand/test_pack_favicon.py).
+  pack. It refuses a source or an output that is a symbolic link or not a regular file. Its tests
+  are in [`brand/test_pack_favicon.py`](brand/test_pack_favicon.py).
 - [`markdownlint/`](markdownlint/package.json), the `markdownlint-cli` that CI's Lint job runs.
   `package.json` pins its version and `package-lock.json` pins its whole dependency tree, with a
   checksum for each package; CI installs it with `npm ci --ignore-scripts`, and Dependabot keeps

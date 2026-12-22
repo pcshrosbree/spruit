@@ -1250,5 +1250,85 @@ class FoldCasesTest(unittest.TestCase):
         self.assertEqual(ca.board_number("boards/00-identity.png"), 3)
 
 
+# --------------------------------------------------------------------------
+# Inputs that must not stop the run, and an instruction before the root
+
+
+class CrashPointTest(unittest.TestCase):
+    def test_unknown_encoding_name_fails_the_file(self) -> None:
+        data = b'<?xml version="1.0" encoding="x-nope"?>' + svg()
+        res, size = svg_result(data)
+        self.assertEqual((fails(res), size), ([("svg.parse", "logo/a.svg")], None))
+        self.assertIn("x-nope", message(res, "svg.parse"))
+
+    def test_width_or_height_too_long_to_be_finite_fails_the_file(self) -> None:
+        # 401 digits match the number pattern, but float() makes them infinite.
+        long = "1" + "0" * 400
+        for attr, size, want in (("width", f'width="{long}" height="10"', (None, 10.0)),
+                                 ("height", f'width="10" height="{long}"', (10.0, None))):
+            with self.subTest(attr=attr):
+                res, got = svg_result(svg(size=size))
+                self.assertEqual((fails(res), got), ([("svg.parse", "logo/a.svg")], want))
+                self.assertIn(f"unreadable {attr}", message(res, "svg.parse"))
+
+    def test_non_finite_viewbox_is_too_large_to_compare(self) -> None:
+        for vb in ("0 0 nan 10", "0 0 10 inf", "0 0 1e999 10"):
+            for png in ("logo/a.png", "logo/a@2x.png"):
+                with self.subTest(viewBox=vb, png=png):
+                    _, size = svg_result(svg(size=f'viewBox="{vb}"'))
+                    res = ca.Results()
+                    ca.check_png_vs_svg({png: (10, 10)}, {"logo/a.svg": size}, "spruit", res)
+                    self.assertEqual([p for _, p in fails(res)], [png])
+
+    def test_size_that_overflows_when_doubled(self) -> None:
+        for svg_size in ((1.7e308, 5.0), (10.0, 1.7e308)):
+            with self.subTest(svg_size=svg_size):
+                res = ca.Results()
+                ca.check_png_vs_svg({"logo/spruit-wordmark@2x.png": (20, 10)},
+                                    {"logo/spruit-wordmark.svg": svg_size}, "spruit", res)
+                self.assertEqual(fails(res), [("png.2x-size", "logo/spruit-wordmark@2x.png")])
+                self.assertIn("too large to compare", message(res, "png.2x-size"))
+
+    @unittest.skipUnless(hasattr(sys, "set_int_max_str_digits"), "this Python has no limit on int() digits")
+    def test_overlong_rgb_number_is_an_unknown_colour(self) -> None:
+        # The limit can be configured, so set it: the test must not pass because it is off.
+        self.addCleanup(sys.set_int_max_str_digits, sys.get_int_max_str_digits())
+        sys.set_int_max_str_digits(4300)
+        value = "rgb(" + "1" * 5000 + ", 0, 0)"
+        self.assertEqual(ca.norm_colour(value), ("unknown", value))
+
+    def test_rgb_numbers_may_have_leading_zeros(self) -> None:
+        cases = {"rgb(0000000255, 0, 0)": ("#FF0000", None), "rgb(0256, 0, 0)": ("unknown", "rgb(0256, 0, 0)"),
+                 "rgb(000, 0001, 00)": ("#000100", None),
+                 "rgb(\u0662\u0665\u0665, 0, 0)": ("#FF0000", None)}
+        for value, want in cases.items():
+            with self.subTest(value=value):
+                self.assertEqual(ca.norm_colour(value), want)
+
+    def test_long_fallback_chain_is_judged_by_its_last_colour(self) -> None:
+        for last in ("#17625A", "#123456"):
+            with self.subTest(last=last):
+                self.assertEqual(ca.norm_colour("url(#a) " * 3000 + last), (last, None))
+
+    def test_short_paint_fallbacks(self) -> None:
+        cases = {"url(#a) url(#b) red": ("unknown", "red"), "url(#a) url(#b)": ("url", "url(#b)"),
+                 "url(#a)none": ("keyword", "none"), "URL(#a) #fff": ("#FFFFFF", None),
+                 "url(#a": ("url", "url(#a"), "url(#a)\u00a0 #fff": ("#FFFFFF", None),
+                 "url(#\u0130) red": ("unknown", "red"), "url(#\u0130) url(#b)": ("url", "url(#b)")}
+        for value, want in cases.items():
+            with self.subTest(value=value):
+                self.assertEqual(ca.norm_colour(value), want)
+
+    def test_processing_instruction_before_the_root_fails(self) -> None:
+        data = b'<?xml-stylesheet href="a.css" type="text/css"?>' + svg()
+        res, _ = svg_result(data)
+        self.assertEqual(fails(res), [("svg.metadata", "logo/a.svg")])
+        self.assertIn("processing instruction before the root", message(res, "svg.metadata"))
+
+    def test_xml_declaration_is_not_an_instruction(self) -> None:
+        res, size = svg_result(b'<?xml version="1.0" encoding="UTF-8"?>\n' + svg())
+        self.assertEqual((fails(res), size), ([], (10.0, 10.0)))
+
+
 if __name__ == "__main__":
     unittest.main()

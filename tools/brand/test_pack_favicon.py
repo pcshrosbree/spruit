@@ -12,11 +12,13 @@ import io
 import os
 import pathlib
 import shutil
+import signal
 import struct
 import sys
 import tempfile
 import unittest
 import zlib
+from typing import Iterator
 from unittest import mock
 
 sys.dont_write_bytecode = True  # importing pack_favicon.py must not leave a __pycache__ in the clone
@@ -287,6 +289,84 @@ class FormatTest(unittest.TestCase):
         for header in [struct.pack("<HHH", 1, 1, 0), struct.pack("<HHH", 0, 2, 0)]:
             with self.subTest(header=header), self.assertRaises(ValueError):
                 pf.read_ico(header)
+
+
+# --------------------------------------------------------------------------
+# Links and files that are not regular files
+
+
+def can_link() -> bool:
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            (pathlib.Path(d) / "l").symlink_to(pathlib.Path(d) / "t")
+        except (OSError, NotImplementedError):
+            return False
+    return True
+
+
+LINKS = can_link()
+CAN_FIFO = hasattr(os, "mkfifo") and hasattr(signal, "SIGALRM")
+
+
+@contextlib.contextmanager
+def deadline(seconds: int) -> Iterator[None]:
+    """Fail, rather than wait for ever, if the body blocks (opening a named pipe)."""
+    def expired(signum: int, frame: object) -> None:
+        raise TimeoutError("the packer blocked")
+
+    old = signal.signal(signal.SIGALRM, expired)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old)
+
+
+class RefusedFileTest(PackFolder):
+    @unittest.skipUnless(LINKS, "this system cannot make symbolic links")
+    def test_linked_source_is_refused(self) -> None:
+        outside = pathlib.Path(self.tmp.name) / "outside.png"
+        outside.write_bytes((self.assets / LIGHT[0]).read_bytes())
+        (self.assets / LIGHT[0]).unlink()
+        (self.assets / LIGHT[0]).symlink_to(outside)
+        code, out = self.main()
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL icon/favicon.ico: icon/spruit-icon-16.png is a link or not a regular file; not packed",
+                      out)
+        self.assertFalse((self.assets / "icon/favicon.ico").exists())
+        self.assertIn("OK icon/favicon-dark.ico:", out)
+
+    @unittest.skipUnless(LINKS, "this system cannot make symbolic links")
+    def test_linked_output_is_refused(self) -> None:
+        outside = pathlib.Path(self.tmp.name) / "outside.ico"
+        outside.write_bytes(b"not an icon")
+        (self.assets / "icon/favicon.ico").symlink_to(outside)
+        code, out = self.main()
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL icon/favicon.ico: icon/favicon.ico is a link or not a regular file; not packed", out)
+        self.assertEqual(outside.read_bytes(), b"not an icon")
+        self.assertIn("OK icon/favicon-dark.ico:", out)
+
+    def test_directory_output_is_refused(self) -> None:
+        # Needs neither links nor named pipes, so it runs on every system.
+        (self.assets / "icon/favicon.ico").mkdir()
+        for args in ((), ("--check",)):
+            with self.subTest(args=args):
+                _, out = self.main(*args)
+                self.assertIn("FAIL icon/favicon.ico: icon/favicon.ico is a link or not a regular file; not packed",
+                              out)
+
+    @unittest.skipUnless(CAN_FIFO, "this system has no named pipes or no SIGALRM")
+    def test_named_pipe_output_is_refused_in_check(self) -> None:
+        self.main()
+        (self.assets / "icon/favicon.ico").unlink()
+        os.mkfifo(self.assets / "icon/favicon.ico")
+        with deadline(5):
+            code, out = self.main("--check")
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL icon/favicon.ico: icon/favicon.ico is a link or not a regular file; not packed", out)
+        self.assertIn("OK icon/favicon-dark.ico:", out)
 
 
 if __name__ == "__main__":
