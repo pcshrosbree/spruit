@@ -33,3 +33,4 @@ the last record is 0026, name the new one `0027-short-title.md`.
 | [0024](0024-brand-assets-ownership-licence-and-use.md) | Brand assets: who owns them, their licence (0003's MIT OR Apache-2.0), and using the name and logo; supersedes 0022 | Accepted |
 | [0025](0025-brand-assets-in-assets-following-codicil.md) | Brand assets: the `assets/` folder, laid out and checked as in codicil | Accepted |
 | [0026](0026-merge-time-is-a-running-maximum.md) | The merge orders by a running maximum of the enqueued time, and a checkpoint keeps it; supersedes part of 0017 | Accepted |
+| [0027](0027-core-packages-take-only-needed-dependencies.md) | The core packages take only the dependencies their function needs, and small conveniences under its conditions; support for anything else goes in optional packages | Accepted |

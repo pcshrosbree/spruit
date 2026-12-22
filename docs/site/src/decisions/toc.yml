@@ -52,3 +52,5 @@
   href: ../../../decisions/0025-brand-assets-in-assets-following-codicil.md
 - name: "0026. The merge orders by a running maximum"
   href: ../../../decisions/0026-merge-time-is-a-running-maximum.md
+- name: "0027. The core packages take only the dependencies they need"
+  href: ../../../decisions/0027-core-packages-take-only-needed-dependencies.md

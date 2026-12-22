@@ -42,6 +42,7 @@ decisions/0023-naming-rules-for-the-public-interface.html
 decisions/0024-brand-assets-ownership-licence-and-use.html
 decisions/0025-brand-assets-in-assets-following-codicil.html
 decisions/0026-merge-time-is-a-running-maximum.html
+decisions/0027-core-packages-take-only-needed-dependencies.html
 decisions/README.html
 guide/index.html
 index.html
