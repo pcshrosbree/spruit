@@ -5,7 +5,7 @@
 > gap item waits, a consumer that only reads the stream is not told of the gap, and if the other partition stays idle, it may never be.
 > Invariant 7 now says so.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0033](0033-a-group-that-carries-on.md)
 - **Date:** 2026-12-21
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#61](https://github.com/pcshrosbree/spruit/issues/61)

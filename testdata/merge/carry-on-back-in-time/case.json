@@ -1,0 +1,32 @@
+{
+  "rules": [
+    "MERGE-20"
+  ],
+  "about": "B blocks A's event at 10, but B's next event comes before the set time has passed: no gap item, and no event is moved.",
+  "sources": {
+    "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-1.jsonl"
+  },
+  "script": [
+    {
+      "give": "eventhubs/ns/hub/1",
+      "lines": 1,
+      "yields": 0
+    },
+    {
+      "give": "eventhubs/ns/hub/0",
+      "lines": 1,
+      "yields": 1
+    },
+    {
+      "give": "eventhubs/ns/hub/1",
+      "lines": 1,
+      "yields": 1
+    },
+    {
+      "give": "eventhubs/ns/hub/0",
+      "lines": 1,
+      "yields": 1
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "rules": [
+    "MERGE-20"
+  ],
+  "about": "B goes quiet at 0 and is passed over; A's events at 10 and 20 come out. B's late event at 3 gets release time 20, and waits for A to pass 20, since A's id sorts first. B's event at 21 is not moved. This is decision 0033's example.",
+  "sources": {
+    "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-1.jsonl"
+  },
+  "script": [
+    {
+      "give": "eventhubs/ns/hub/1",
+      "lines": 1,
+      "yields": 0
+    },
+    {
+      "give": "eventhubs/ns/hub/0",
+      "lines": 2,
+      "yields": 1
+    },
+    {
+      "stall": true,
+      "yields": 3
+    },
+    {
+      "give": "eventhubs/ns/hub/1",
+      "lines": 2,
+      "yields": 0
+    },
+    {
+      "give": "eventhubs/ns/hub/0",
+      "lines": 1,
+      "yields": 2
+    },
+    {
+      "give": "eventhubs/ns/hub/1",
+      "lines": 1,
+      "yields": 1
+    }
+  ]
+}

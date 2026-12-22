@@ -41,8 +41,9 @@ the merged events, and their order, must be identical in every run
 origin it was read from. That holds while no partition's stream ends. Runs that end with a source's
 error can stop at different events of that order, so their endings are checked against
 [MERGE-17](../../spec/merge.md#items-of-the-merged-stream). Mode-change items depend on when each source switches, so
-they are checked separately, and runs that carry on through a stall are tested for their gap
-items, not for order ([Stall policy](groups-and-merge.md#stall-policy)).
+they are checked separately. Runs that carry on through a stall are checked for their gap items, for
+keys (release time, source id, sequence number) that only increase within the run, and, as long as no
+partition's stream ends, for each partition's events, all there and in order ([Stall policy](groups-and-merge.md#stall-policy)).
 
 ## Fault injection
 

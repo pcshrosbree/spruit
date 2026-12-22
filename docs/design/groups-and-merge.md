@@ -1,6 +1,6 @@
 # Partition groups and merge
 
-> *A partition group is a configured set of partitions merged into one stream, ordered by merge time (the greatest enqueued time so far), source and sequence number. Watermarks decide only when an event is released, never its order. Each group is configured either to wait for a stalled source or to carry on and report a gap. A replay from blobs from the same checkpoints gives the same order as reading live, unless the group carried on through a stall.*
+> *A partition group is a configured set of partitions merged into one stream, ordered by merge time (the greatest enqueued time so far), source and sequence number. Unless the group carries on through a stall, watermarks decide only when an event is released, never its order. Each group is configured either to wait for a stalled source or to carry on and report a gap. A replay from blobs from the same checkpoints gives the same order as reading live, unless the group carried on through a stall, when a late event can be ordered by a later release time.*
 
 > **Status:** design; not implemented yet. The exact merge rules are in
 > [the specification](../../spec/merge.md), with golden merge cases; the points that wait on the
@@ -31,7 +31,9 @@ may also hold partitions from different brokers; see
 
 - A k-way merge orders events by a three-part key: merge time, then source id, then
   sequence number
-  ([invariant 11](invariants.md)). The merge time is the running maximum below.
+  ([invariant 11](invariants.md)). The merge time is the running maximum below. In a group that
+  carries on through a stall, a *release time* takes its place, there and in the release rule below, and
+  a partition that has been passed over does not hold the others back (see [Stall policy](#stall-policy)).
 - A *watermark* at time W is a promise that the partition will deliver no further event whose
   merge time is before W ([invariant 10](invariants.md)).
 - An event is released only when no other source in the group can still deliver an event with
@@ -58,7 +60,7 @@ may also hold partitions from different brokers; see
 - Read-ahead follows the merge frontier in time, under a global memory budget. The merge
   consumes from whichever partition is furthest behind, so buffering by bytes per partition
   wastes memory on partitions that are hours ahead ([invariant 13](invariants.md)).
-- Under the *wait* policy, when a partition's stream fails, the merged stream releases the events
+- When a partition's stream fails, the merged stream releases the events
   it still may, each with the mode changes and gap items behind it. It gives up the other events
   it holds, and no checkpoint passes them. Then it yields the mode changes and gap items that are
   left, and ends with the error
@@ -67,8 +69,8 @@ may also hold partitions from different brokers; see
   punctuations (Trill's progress markers), and let the engine merge. See
   [.NET and F#](dotnet.md#rx-and-trill).
 
-Watermarks decide only when an event is released, never its order. So, unless the group carried
-on through a stall (see [Stall policy](#stall-policy)), the order is deterministic: the same on
+Unless the group carried on through a stall (see [Stall policy](#stall-policy)), watermarks decide
+only when an event is released, never its order. So the order is deterministic: the same on
 every replay from the same checkpoints (their positions and merge times) over the same events, and
 replaying a group from blobs yields the same order as reading it live, across hubs too. A replay
 from other checkpoints can differ, because a merge time depends on the events before it. Across hubs, though, enqueued times come from different brokers' clocks, so the order
@@ -90,9 +92,16 @@ advancing, and the merged stream waits unless the policy is to carry on. The cho
 
 - **Wait.** Preserves order. A gap item behind an event that is held back waits with it
   ([decision 0031](../decisions/0031-a-gap-item-waits-in-its-place.md)).
-- **Carry on and emit a gap item**, the stream item that reports a break to the consumer
-  ([invariant 7](invariants.md)). This gives up determinism for that stretch: a replay may give
-  a different order.
+- **Carry on and emit a gap item.** When the merge has held events for a set time without releasing any, it
+  passes over every partition that keeps the earliest of them from being released, and releases that
+  event. Right before the event it yields a gap item for each of them, which here says that the partition was passed over, not that events are
+  missing. When a partition comes back, its events are
+  delivered. One that belongs before what the consumer already has gets a later *release time*, which
+  keeps the stream in order, and keeps its own merge time beside it
+  ([decision 0033](../decisions/0033-a-group-that-carries-on.md)). This gives up determinism for that
+  stretch: a replay may give a different order.
+
+Under both policies, a partition that fails ends the merged stream.
 
 ## Checkpoints and coordination
 

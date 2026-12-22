@@ -40,7 +40,9 @@ The ones most easily broken by accident:
 - Every buffer is bounded. A slow consumer stalls the reader; the reader never grows memory without
   bound or drops events.
 - The merge order is merge time (the greatest enqueued time so far in the partition), then
-  source id, then sequence number. Watermarks decide when an event is released, never the order.
+  source id, then sequence number. In a group set to carry on through a stall, a *release time*
+  that can be later takes the merge time's place ([decision 0033](docs/decisions/0033-a-group-that-carries-on.md)).
+  Watermarks decide when an event is released, never the order.
 - Do not design or publish the connector interface until a second connector exists.
 - The .NET and Rust implementations must produce identical item streams from the same inputs,
   except where the specification states a freedom, such as the order across sources of some

@@ -1,6 +1,6 @@
 # Overview
 
-> *Spruit is a .NET and Rust client library, at the design stage, that reads each Event Hubs partition as one continuous stream: old events from Capture blobs, recent ones over AMQP. Partitions from different hubs, namespaces and subscriptions can form a partition group, and Spruit merges each group into one deterministic stream. Its coordinator, which assigns groups to service instances and stores checkpoints, replaces the Event Processor.*
+> *Spruit is a .NET and Rust client library, at the design stage, that reads each Event Hubs partition as one continuous stream: old events from Capture blobs, recent ones over AMQP. Partitions from different hubs, namespaces and subscriptions can form a partition group, and Spruit merges each group into one stream, in a deterministic order unless the group carries on through a stall. Its coordinator, which assigns groups to service instances and stores checkpoints, replaces the Event Processor.*
 
 > **Status:** design; not implemented yet.
 
@@ -34,7 +34,8 @@ watch for or ignore.
 - A choice of starting position: earliest, latest, a sequence number or a time. A separate
   query says how far back the available history goes.
 - Partition groups: sets of partitions that may span hubs, namespaces and subscriptions. Each
-  group is merged into one deterministic stream. See
+  group is merged into one stream, in a deterministic order unless it carries on through a
+  stall. See
   [Partition groups and merge](groups-and-merge.md).
 - A coordinator that assigns groups to service instances and stores checkpoints, replacing the
   Event Processor. See [Coordination and checkpoints](coordination.md).

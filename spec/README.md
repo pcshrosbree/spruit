@@ -15,8 +15,8 @@ parts:
   These rules say how continuity is proven at a seam, and what is reported when it cannot be
   proven.
 - **Merge rules.** A partition group is a set of partitions whose streams are merged into one.
-  These rules give the deterministic order of the events in the merged stream, and say when the
-  merged stream may release an event.
+  These rules give the order of the events in the merged stream, which is deterministic unless the
+  group carries on through a stall, and say when the merged stream may release an event.
 
 ## Pages
 

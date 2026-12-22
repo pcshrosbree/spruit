@@ -39,8 +39,8 @@ The numbers are stable. Cite an invariant by its number, for example "invariant 
    consumer receives a gap item. The item carries the known bounds of the break and the reason.
    In a merged stream it keeps its place among its partition's items: the consumer receives it
    before any later event of that partition, and before the stream ends with an error. While
-   the event before it is held back, the gap item waits too, without limit if another partition
-   stays idle ([decision 0031](../decisions/0031-a-gap-item-waits-in-its-place.md)).
+   the event before it is held back, the gap item waits too, under the *wait* policy without limit
+   if another partition stays idle ([decision 0031](../decisions/0031-a-gap-item-waits-in-its-place.md)).
 8. **One event type.** After normalisation, the same event must be identical whether it was
    read from a blob or over AMQP. See [Fidelity](reader.md#fidelity).
 9. **Stream items are a union.** A stream yields event batches, watermarks (see invariant 10),
@@ -51,9 +51,15 @@ The numbers are stable. Cite an invariant by its number, for example "invariant 
     time among the event and the events before it that its partition's stream has admitted in
     this run, starting on a resume from the seed that
     [decision 0026](../decisions/0026-merge-time-is-a-running-maximum.md) gives the checkpoint. It
-    is the event's own enqueued time unless an earlier event was enqueued later.
-11. **Deterministic merge.** A merged stream orders events by merge time (invariant 10), then
-    by the id of the partition source (invariant 1), then by sequence number. Watermarks only decide
+    is the event's own enqueued time unless an earlier event was enqueued later. The watermark of a
+    merged stream promises that it will deliver no further event whose *release time* (invariant 11)
+    is before W.
+11. **Deterministic merge.** A merged stream orders events by release time, then
+    by the id of the partition source (invariant 1), then by sequence number. An event's *release
+    time* is its merge time (invariant 10), unless its group has carried on through a stall of its
+    partition. Then it is the earliest time, not before the merge time, that puts the event after the
+    last one released and is not before a watermark that the merged stream has yielded
+    ([decision 0033](../decisions/0033-a-group-that-carries-on.md)). Apart from that, watermarks only decide
     when an event may be released, never the order. Replaying from blobs, from the same checkpoints
     (their positions and merge times) over the same events, therefore yields the same order as
     reading live, unless the group carries on through a stall.

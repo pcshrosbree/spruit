@@ -22,7 +22,7 @@ implementation detail. Cite an invariant by its number, which never changes.
 | [Core model and invariants](invariants.md) | The 14 numbered rules the rest of the design follows from |
 | [Architecture and packages](architecture.md) | The three layers, the planned packages and crates, and the rule on the connector interface |
 | [The per-partition hybrid reader](reader.md) | The reader's states and the situations it must handle. How it attaches, seeks, reads Capture blobs in archive mode and switches between the archive and the live hub. How it returns identical data for the same event from either source (fidelity) |
-| [Partition groups and merge](groups-and-merge.md) | How partitions are grouped and how the streams in each group are merged into one deterministic stream. The stall policy: what a group does when one of its sources stalls |
+| [Partition groups and merge](groups-and-merge.md) | How partitions are grouped and how the streams in each group are merged into one stream, in an order that is deterministic unless the group carries on through a stall. The stall policy: what a group does when one of its sources stalls |
 | [Coordination and checkpoints](coordination.md) | How groups are assigned to service instances, how stale owners are fenced off, and how checkpoints are stored and committed |
 | [Other brokers](other-brokers.md) | Which parts of the design carry over to other brokers. Groups that mix brokers, and chained sources: history from one backend, then the rest from another |
 | [Platform facts](platform-facts.md) | The verified Event Hubs and Capture facts the design relies on, with sources, and the Avro record schema |
