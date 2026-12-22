@@ -16,7 +16,7 @@
    [the specification](../../spec/README.md), in the same change as both implementations, and golden cases can check the counts.
 3. **No call for each event.** Counts of events and bytes add to a plain local integer, published once per batch. Everything else is
    published when it happens, such as a switch, a gap, a finished request or the end of a wait, since no batch may follow it. How the
-   counts of decision 0019 are published is open ([below](#counts-that-wait-for-decision-0019)).
+   counts of decision 0019 are published is settled with the first implementation ([below](#counts-that-wait-for-decision-0019)).
 4. **Never reported,** in a metric, a log event or a span: a property key, a property value, an event body, a partition key, a message
    id, a token, a connection string or a signed URL.
 5. **Labels are few and come from closed lists,** apart from the names of the namespace, hub and partition. An error is reported by its
@@ -123,13 +123,13 @@ another kind that 0019 names.
 | Point | Name | Type, unit | Other labels | Counts |
 | --- | --- | --- | --- | --- |
 | 7 | `spruit.properties.converted` | counter, `{property}` | kind | Live values converted to Capture's form, by AMQP type |
-| 7, 8 | `spruit.properties.dropped` | counter, `{property}` | origin, kind | Values dropped: live by AMQP type; in the archive, all error texts as one kind, and other recognisable drops by a kind that 0019 names |
+| 7, 8 | `spruit.properties.dropped` | counter, `{property}` | origin, kind | Values dropped: live by AMQP type; in the archive by one of the three kinds that point 7 names |
 | 6 | `spruit.annotations.clashes` | counter, `{annotation}` | none | Live annotations left out because the properties section set the same field |
 | 12 | `spruit.capture.mapping.changes` | counter, `{change}` | none | Confirmed changes in what Capture stores. What confirms one is open |
 | 14 | `spruit.seam.differences` | counter, `{event}` | origin checked | Overlap events whose common views differ unexpectedly, after continuity held |
 | 15 | `spruit.archive.stalls` | counter, `{stall}` | none | Stalled archives noticed |
 
-- **When the property counts are published is open.** Decision 0019 lets the reader decode properties late, after the batch was yielded or
+- **When the property counts are published is settled with the first implementation,** within rule 3: never a call for each event. Decision 0019 lets the reader decode properties late, after the batch was yielded or
   even after the reader has ended. Telemetry never forces an early decode.
 - **Zero does not mean that nothing was changed.** The counts cover only properties that were decoded, and the wrapped `long` of point 8
   cannot be recognised in the archive.
@@ -167,7 +167,7 @@ These wait for decision 0019:
 | `capture.mapping.changed` | warning | `kind` |
 
 The counts go on when a warning is capped. A capped warning says when it is the last one, so that silence afterwards is not mistaken for health. The size of the cap, and whether it
-is per reader, go with decision 0019.
+is per reader, are settled with the first implementation.
 
 ## Spans
 

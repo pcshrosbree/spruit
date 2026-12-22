@@ -7,9 +7,10 @@
 > the entry says so.
 
 Each entry has the same five parts: what triggers it, what happens and what does not, what Spruit
-does, its status, and the evidence. The observations were made in December 2026 on one namespace,
+does, its status, and the evidence. The observations were made in December 2026,
 in the experiments (spikes) described in [spike A's results](../../spikes/results/spike-a.md) and
-[spike C's results](../../spikes/results/spike-c.md), and in the runs that
+[spike C's results](../../spikes/results/spike-c.md), all on one namespace; in
+[spike D](../../spikes/results/spike-d.md), in a deployment of its own; and in the runs that
 [decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) records. They are
 observations, not documented behaviour or bounds. Where two sources give different figures, the
 entry gives the later one, with its date. The facts that Microsoft documents are on
@@ -34,7 +35,8 @@ of two places:
   alone on a partition. A string and a `long` sent as the value body were stored.
 
 The bytes sent were valid AMQP 1.0. Sent as message annotations, the same three values failed to
-send; the reason was not recorded. The character U+00E9, which is inside the basic plane, was
+send on 18 December; the reason was not recorded. On 21 December they were refused, with `amqp:invalid-field` for the
+two decimals and `amqp:decode-error` for the character. The character U+00E9, which is inside the basic plane, was
 stored as a string, as a property and as an annotation.
 
 **What happens, and what does not.**
@@ -91,8 +93,8 @@ Proposed, the reader is designed to notice a stall and read live:
 - Until a stall is noticed, the partition delivers nothing.
 - Point 5 of the same decision makes the three types unsupported. The live reader drops such a
   value, with a "dropped" indicator, from application properties and from the message
-  annotations that point 6 passes to point 5. What the reader delivers when the message body
-  holds one is open.
+  annotations that point 6 passes to point 5. A message body that holds one is delivered live
+  as its bytes as received: the encoded AMQP value section.
 - How the reader detects a stall in detail, such as the default time and how often it asks the
   hub, is open, in [issue #40](https://github.com/pcshrosbree/spruit/issues/40).
 
@@ -147,7 +149,7 @@ correlation ids, and some parts of a message. The hub accepted every one of thes
 **What Spruit does.** Under [decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md),
 which is Proposed:
 
-- For the storage mappings measured so far, an event read from either source is to give the same
+- For the storage mappings that the decision's promise covers, an event read from either source is to give the same
   common view, apart from its origin flag and the one exception below. The reader converts live
   values to Capture's form, and message and correlation ids on live events to Capture's string
   form.
@@ -158,9 +160,11 @@ which is Proposed:
   text is dropped too.
 - Where a type has not yet been probed in a place, dropping it from live events there is
   provisional, and what Capture stores for it is not known. Today that covers a described type as
-  an annotation, and the three types of the stall as annotations, whose sends failed.
+  an annotation.
+- An AMQP value body is stored as its encoded section. Plain data can hold the same bytes, and nothing in the archive
+  tells the two apart. What a consumer is told is open, in [#16](https://github.com/pcshrosbree/spruit/issues/16).
 - It reports the drops: decoding an event's properties gives a "dropped" indicator, the reader
-  warns for the first keys it drops, up to a cap, and telemetry counts drops by kind for the
+  warns for the first values it drops, up to a cap, and telemetry counts drops by kind for the
   properties it decodes.
 - It cannot catch a wrapped unsigned value in the archive. Among the application properties, and
   the annotations the reader keeps, that value is delivered from the archive as the negative
@@ -178,16 +182,19 @@ The replaced and wrapped values are reported to Microsoft. No fix is recorded. C
 what it stores without changing the schema, and a blob does not say which behaviour wrote it. Not
 known:
 
-- whether the conversions give the same result when read live, which is not yet verified;
+- whether one event with these values gives the same result from both sources. Spike D read the same kinds of value live with
+  Capture off. For 96 messages the same value, sent on another day, gave the same result, and for 10 more only the kind of
+  result could be checked;
 - the letter case Capture uses for a bytes id;
 - how Capture stores a timestamp before year 1, or further past 9999;
 - whether Capture keeps a NaN's payload;
-- whether Capture's map can hold a key twice;
-- whether a second client confirms the results for a symbol and a map.
+- whether Capture's map can hold a key twice: in the one record looked at, it did not;
+- whether Capture stores a symbol and a map from a second client in the same way. Each has the same type on the wire as the first client's.
 
 **Evidence.** [Spike A, what Capture stores](../../spikes/results/spike-a.md#what-capture-stores);
-[decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md), its Context table
-and points 5 to 9; [Platform facts, observed in the spikes](platform-facts.md#observed-in-the-spikes).
+[Spike D, raw-section mode](../../spikes/results/spike-d.md#raw-section-mode);
+[decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md), its Context table,
+points 5 to 9, and "Before acceptance"; [Platform facts, observed in the spikes](platform-facts.md#observed-in-the-spikes).
 
 ## A start at an expired position
 

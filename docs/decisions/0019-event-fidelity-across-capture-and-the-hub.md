@@ -16,8 +16,8 @@
 > - ***Three types are unsupported,** by decision: `decimal32`, `decimal64` and a character
 >   outside the basic plane. One value of each type was probed in each of two places, as an
 >   application property and as the message body, and each stopped Capture for its
->   partition. No stall ended by itself while watched. The live reader drops them as point 5
->   sets out, with the indicator; no archive event has held one.*
+>   partition. No stall ended by itself while watched. The live reader drops such a property as point 5
+>   sets out, with the indicator, and delivers such a body as the bytes received; no archive event has held one.*
 > - ***A stalled archive is noticed, not waited on.** When the hub stays ahead of the archive
 >   for a set time, the reader reads live, and delivers a gap item when continuity cannot be
 >   established. Turning Capture off and on ended a stall caused by a property, but Capture
@@ -25,8 +25,8 @@
 > - ***One known exception to "the same":** an unsigned value above the signed maximum is a
 >   negative `long` from the archive and absent from live.*
 > - ***The promise covers the storage mappings measured** on 17 and 18 December 2026, and those
->   the acceptance gate adds. The record is not accepted until every AMQP type has a verified
->   rule.*
+>   the acceptance gate adds, subject to the limits in point 12. The record is not accepted until each case of the gate has a
+>   verified rule, is unsupported, is a named exception, or is covered by a stated limit.*
 > - ***Left out:** the epoch gap (issue #15), and eager or lazy decoding.*
 
 - **Status:** Proposed
@@ -207,12 +207,18 @@ Capture blob) or *live* (the hub, over AMQP). It is not the partition source of
    - **Unsupported: `decimal32`, `decimal64` and a character outside the basic plane.** The
      live reader drops them, with the indicator, as application properties, and as message
      annotations that point 6 passes to point 5. The archive reader has no rule for them,
-     because no archive event has held one. What the reader delivers for an AMQP value body
-     that holds one is left to the acceptance gate. This rule is a decision, and wider than
+     because no archive event has held one. This rule is a decision, and wider than
      the measurement: one value of each type was probed in each of two places, as an
      application property and as the message body, and a `decimal32` property was sent again
      on two fresh hubs. Each stopped Capture for its partition until Capture was turned off
      and on, or the observation ended (point 15).
+   - **A message body of one of the three types** (an AMQP value section) is delivered as its
+     bytes as received: the encoded section, its descriptor and type mark included. It is not a
+     dropped value, and does not set the indicator. Capture stored a string and a `long` sent as the value body as
+     encoded sections too. The reader does not decode the value; a consumer that does may find that its
+     AMQP library refuses it or changes it. Data that a sender put in an ordinary data body can hold
+     the very same bytes, and nothing in a Capture record tells the two apart. What a consumer is
+     told about that is open, in [#16](https://github.com/pcshrosbree/spruit/issues/16).
    - **A timestamp after year 9999** is dropped from both origins. The live reader drops
      it, with the indicator. One such value was probed, in two events: as a property and as
      an annotation. Capture stored both events, each with the text
@@ -230,14 +236,16 @@ Capture blob) or *live* (the hub, over AMQP). It is not the partition source of
      unchanged, and the order of conversion and checks above still holds.
    - **Provisional, until the acceptance gate is met:** a type not yet probed in a place is
      dropped from live there. The archive may hold it in some form, so the two origins can
-     differ for it. Today that covers a described type as an annotation, and the three
-     unsupported types as annotations, whose sends failed.
+     differ for it. Today that covers a described type as an annotation. The three
+     unsupported types as annotations are not provisional: the live reader drops one when point 6 passes it to
+     this point. What Capture would store for one is not known.
 6. **Message annotations** are handled in this order:
    - the hub's own fields and, in the archive, the properties-section fields are taken out
      for the envelope. Each properties-section field taken out passes the type check below
      before it is accepted;
    - annotations that only live carries are left out of the common view, by name;
-     `x-opt-sequence-number-epoch` is the one known;
+     `x-opt-sequence-number-epoch` is the one known. Spike D saw four hub annotations on every message
+     it received; the other three are the envelope's sequence number, offset and enqueued time;
    - a null annotation is left out, without the indicator. Capture stored nothing for it, so
      the archive cannot show that it was sent;
    - an annotation named like a properties-section field follows what Capture stored for
@@ -256,21 +264,32 @@ Capture blob) or *live* (the hub, over AMQP). It is not the partition source of
        field's type is dropped, with the indicator, before either origin accepts it.
      - The reserved texts apply last, as point 2 says.
 
-     The first two steps are measured for `subject` with string values, and proposed for
-     the other names until they are probed. The third is proposed until it is probed for
-     each kind of field;
+     The first two steps are measured for `subject` with string values. For the other names,
+     and for the third step, the gate probes one name of each kind of field. Its result stands
+     for the other names of that kind;
    - the sender's other annotations follow point 5.
 7. **Dropped values are reported, never delivered.** Point 8 is the one value that cannot be
    recognised, and so is delivered from the archive.
    - Decoding an event's properties gives the properties and a "dropped" indicator together.
      The indicator does not change once given. If decoding is deferred, it exists when the
      properties are first read; a consumer that never reads them never sees it.
-   - The reader warns for the first keys it drops, up to a cap. For one of the three
+   - The reader warns for the first values it drops, up to a cap. The warning gives the
+     partition, the event's sequence number, the kind of value and the place it was in. It
+     never prints the key or the value
+     ([decision 0030](0030-telemetry-interfaces-and-names.md), point 7). For one of the three
      unsupported types, the warning says that such a value stopped Capture for its partition
      where it was measured.
    - Telemetry counts conversions and drops by kind, for the properties the reader has
-     decoded. Live counts by AMQP type. The archive cannot tell which type an error text
-     replaced, so it counts those as one kind.
+     decoded. Live counts by AMQP type. The archive sees only what Capture stored, so its
+     drops have three kinds of their own. Each drop is counted once, by the check that dropped it; for a field of the
+     properties section, point 6's type check comes before the reserved texts:
+
+     | Kind | What the archive reader dropped |
+     | --- | --- |
+     | `capture-error-text` | After any type check of a field, a string with the reserved ending of point 5. Which type it replaced cannot be told, nor whether a sender wrote it |
+     | `timestamp-out-of-range` | After any type check of a field, a string equal to the reserved text of point 5 for a timestamp after year 9999 |
+     | `field-type-mismatch` | Any value that fails point 6's type check of the properties-section field it was stored under, a string with either reserved text included |
+
 8. **One mangled value cannot be caught.** Capture stored each unsigned value probed above
    the signed maximum as a negative `long`: 2^63 + 5, 2^63 and 2^64 − 1 as application
    properties, and 2^63 and 2^64 − 1 as annotations. Nothing in the file shows it. The rule
@@ -285,10 +304,12 @@ Capture blob) or *live* (the hub, over AMQP). It is not the partition source of
      a decimal, a described type, a list, a map, a large unsigned value, a string with a
      reserved text. The common view never has them. The rule against mangled data forbids
      damaged representations, not what the hub itself delivered.
-   - **Live delivery of the values first probed on 18 December is not verified.** An array,
-     a `decimal32`, a `decimal64`, a character outside the basic plane and a null annotation
-     were not read back live, and three of the annotation sends failed. The native view
-     promises to keep what arrives, not that these arrive.
+   - **It promises to keep what arrives, not what was sent.** [Spike D](../../spikes/results/spike-d.md#raw-section-mode)
+     read the raw bytes of 115 messages on 21 December 2026. The three unsupported types
+     arrived as application properties. A later look at the same bytes, not on that page, also
+     found an array as an application property and a null annotation. The same three types as
+     annotations were refused when they were sent. One `decimal128` annotation, sent as 12.5, arrived as
+     1.25 × 10⁻⁴⁶⁰⁷; the logs do not show where it changed.
    - **An archive event has no native view.** Its absence is explicit in how the connector
      exposes the native view: an option in F#, a nullable reference in C#, and in Rust an
      optional value when the native view of an event is asked for. Rust's output stays
@@ -303,7 +324,9 @@ Capture blob) or *live* (the hub, over AMQP). It is not the partition source of
     which decodes the overlap event's properties. This is a goal, to be measured. Eager or
     lazy decoding is a separate question.
 12. **What the promise covers.** The common view is the same from both origins for the storage
-    mappings measured on the dates above, and for those the acceptance gate adds.
+    mappings measured on the dates above, and for those the acceptance gate adds. For message
+    bodies that means data bodies, and any other body whose encoded bytes have been compared
+    with live.
     - Capture can change what it stores without changing the schema, and a blob does not say
       which behaviour wrote it.
     - Two checks sample for such a change: the comparison of point 14, and an opt-in live
@@ -316,17 +339,16 @@ Capture blob) or *live* (the hub, over AMQP). It is not the partition source of
       one revises the rules for the affected kinds. Blobs give no boundary between the old
       behaviour and the new, so for those kinds the promise does not hold around the change.
 13. **Invariant 8 becomes:** "An event has a common view, and an event read live may also have
-    a native view. For the storage mappings recorded in decision 0019, the common view is the
-    same whether the event was read from a blob or over AMQP, apart from its origin flag and
+    a native view. For the storage mappings that decision 0019's promise covers, the common view
+    is the same whether the event was read from a blob or over AMQP, apart from its origin flag and
     the one exception that decision names, an unsigned 64-bit property above the signed
     maximum. The reader never uses the native view to decide order, de-duplication,
     continuity or checkpoints."
 
-    This record leaves invariants 11 and 12 untouched. The merge key is the merge time of
-    [decision 0026](0026-merge-time-is-a-running-maximum.md), the partition source's id and the
-    sequence number. The id comes from configuration. The merge time is a running maximum of the
-    enqueued time, and the enqueued time and the sequence number are envelope fields that do not
-    depend on the origin.
+    This record leaves invariants 11 and 12 untouched. The merge orders events by the key of
+    [MERGE-1](../../spec/merge.md#merge-time). Of what that key uses, the enqueued time and the sequence number are
+    envelope fields, which do not depend on the origin; a missing or differing enqueued time is
+    [#16](https://github.com/pcshrosbree/spruit/issues/16)'s (MERGE-5). How a source gets its id is open in MERGE-8.
 14. **The seam check.** Continuity is decided first and unchanged, on sequence number, offset
     and enqueued time ([invariants 4, 5 and 7](../design/invariants.md)). Where identity
     cannot be established, after a forced promotion included, the reader emits a gap item as
@@ -336,7 +358,8 @@ Capture blob) or *live* (the hub, over AMQP). It is not the partition source of
     holds the key and kind of each property dropped, not only the indicator, and for an
     unsigned value above the signed maximum the `long` Capture would store for it (the same
     64 bits read as signed). The indicators are compared after point 8's keys are set aside. Any other
-    difference is a warning and a telemetry count, never a gap item.
+    difference is a warning and a telemetry count, never a gap item. The warning names the
+    envelope fields or the kinds of property that differ, never a key or a value.
     After a resume there is no earlier copy to compare; the reader skips this comparison,
     never the continuity check.
 15. **A stalled archive.** Capture can stop writing a partition while the hub still receives
@@ -407,21 +430,22 @@ Capture blob) or *live* (the hub, over AMQP). It is not the partition source of
 
 ### Before acceptance
 
-The record is accepted only when the probe matrix is closed. The matrix is defined by section
-and by the types AMQP permits there: for each type and each edge value, in each place it can
-occur (application property, message annotation, properties-section id), a probe ends in one
-of three outcomes:
+The maintainer decides whether to accept this record after one more run, when every case has an
+outcome. The cases are each type and each edge value, in each place it can occur: an application property, a message
+annotation, a field of the properties section, and the message body. Each ends in one of four outcomes:
 
 - a common rule, verified from both origins;
-- unsupported: dropped from both origins, which needs the archive to be able to recognise it,
-  or never to hold it, as with the three types of point 5;
-- a named exception, like point 8's, written into invariant 8.
+- unsupported. For a property or an annotation that means dropped from both origins, which needs the archive to be able
+  to recognise it, or never to hold it, as with the three types of point 5. A message body of those types has
+  the rule of point 5, verified live alone;
+- a named exception, like point 8's, written into invariant 8, and followed by the replay promise and the tests below;
+- a limit that this record states, and that the maintainer agrees to by accepting it.
 
 **What the probes of 18 December settle.** They settle what Capture stores, for these cases:
 
 - Together with the earlier probes, every primitive AMQP type, and a list, a map and an
   array, sent as an application property, now either has a stored form or stopped Capture.
-  As a message annotation the same holds, apart from the three failed sends below.
+  As a message annotation the same holds, apart from the three sends that failed.
 - An unsigned 64-bit value up to the signed maximum, which point 5 had as "not yet probed".
 - The edge values: 0.1, a NaN, both zeros and both infinities, as a float and as a double;
   unsigned 64-bit zero, the signed maximum, one above it and the largest value; a boolean
@@ -438,39 +462,63 @@ of three outcomes:
   clamped. Three events stopped Capture instead: for as long as they were observed, their
   partitions' archives ended before them.
 
-**What stays open:**
+**What spike D settles.** On 21 December 2026 it read the raw bytes of 115 messages live, with two
+libraries ([results](../../spikes/results/spike-d.md#raw-section-mode)). The rules above were then applied to those bytes, and
+the results compared with what Capture had stored on 18 December for the same kind of value in the same place. The script that did this is not in the repository.
 
-- **The live half of every rule.** No probe value has been read back live with its wire
-  type, so no rule is yet verified from both origins. That needs a receiver that reads the
-  raw sections, proposed in [#33](https://github.com/pcshrosbree/spruit/issues/33) as an
-  addition to [spike D](https://github.com/pcshrosbree/spruit/issues/13). It also shows
-  which hub annotations are delivered live and absent from Capture.
-- **The three failed annotation sends:** a `decimal32`, a `decimal64` and the character
-  U+1F600 as message annotations. Whether the hub refused them is not known.
-- **A symbol and a map from a second client.**
-- **Whether Capture's map can hold a key twice.** The spike's reader keeps one value for a
-  repeated key, so a second `subject` entry in the encoded map would not have shown.
-- **The stall:** other values of the three types, and whether a stall ever ends by itself
-  (one has not in about 63 hours), or when the hub drops the stalled event. On B the stalled
-  event left the hub around the time Capture was turned off, so that case was not seen.
-  Where a `decimal32` property had stalled it, turning Capture off and on restarted Capture,
-  and it did not fill in what it had missed, so the archive has a hole: on the stalled
-  partition, and on the hub's other partitions with traffic (see Context). Turning it off
-  and on was not tried on a stall that a message body had caused.
-  [Invariant 6](../design/invariants.md) can flag a missing window, where empty files are
-  written, or a jump in sequence numbers; neither shows which events were lost. That is resolved before
-  continuity is promised for a partition whose archive may have such a hole.
-- **The three types as an AMQP value body.** Each stopped Capture, so no archive event has
-  held one, and what the reader delivers for such a body is not yet a rule. It is settled,
-  and verified, before the record is accepted.
-- **A timestamp before year 1.** If Capture clamps it to a text that a timestamp within
+- For 96 messages, both sides gave the same result for the same value. For 10, it is not certain that Capture had been given
+  the same value; the rule gave the right kind of result. For 4, the results differ as point 8 says. Three held one of the
+  three types as a property, which the live rule dropped. Two were control messages.
+- This compared single values, sent on different days, not whole events: Capture was off during spike D. Each message was sent
+  once.
+- A later look at the same bytes showed that a second encoder's symbol and map each had the same type on the wire as the first encoder's.
+
+Separately, one record of 18 December, in which an annotation and a field were both named `subject`, was read again entry by
+entry. Its encoded map held the name once, with the properties section's value.
+
+**What one more run has to show.** With Capture on, each event is read live and looked for in Capture, so that both
+sides see the same event:
+
+- the kinds that spike D could compare in kind only, every field of the properties section, and a timestamp
+  whose milliseconds are not zero;
+- a symbol and a map from a second client;
+- a described type, as an application property and as an annotation;
+- **a timestamp before year 1.** If Capture clamps it to a text that a timestamp within
   range also produces, the archive cannot recognise it. It then becomes a second named
-  exception in invariant 8, like point 8's.
-- **A creation or expiry time after year 9999,** for the proposed rule of point 2.
-- **An annotation named like each kind of properties-section field,** with a value that
-  fits the field's type and one that does not, for the proposed rules of point 6.
-- **Smaller cases:** the letter case of a bytes id; a timestamp further past year 9999 than
-  the one probed; a NaN with a payload; and a described type as an annotation.
+  exception in invariant 8, like point 8's;
+- a creation time and an expiry time after year 9999, for the proposed rule of point 2;
+- an annotation named like each kind of properties-section field, for the proposed rules of point 6: with a value that
+  fits the field's type, with one that does not, and with a value that competes with the real field. The stored map is read
+  entry by entry, so that a name held twice would show;
+- the letter case of a bytes id; a timestamp further past year 9999 than the one probed; and a NaN with a
+  payload;
+- an ordinary string as an AMQP value body. Spike A compared the content of four value and sequence bodies by hand; this compares
+  the section's bytes.
+
+With Capture off, and read live alone: each of the three types as an AMQP value body, for the rule of point 5. No value
+known to stop Capture is sent to a hub where Capture is on.
+
+A value that stops Capture in that run is recorded, and not tried again. It then needs one of the four outcomes like any other.
+
+**Limits that this record states.** No run is planned for these:
+
+- **The three types as a message body, from the archive.** Each stopped Capture, so no archive event has held one.
+- **Other AMQP value bodies, and sequence bodies.** Their encoded bytes have not been compared between the two origins. The common view's
+  promise leaves them out until that comparison is made.
+- **The three types as message annotations.** On 18 December their sends failed, for a reason not recorded. On 21
+  December they were refused, with `amqp:invalid-field` for the two decimals and `amqp:decode-error` for the
+  character; the log does not show whether the hub refused them.
+- **Annotation names.** One name of each kind of field is probed, and stands for the others of its kind.
+- **Other values of the three types.** One value of each was tried. Spruit treats every other as one that may stop Capture.
+- **Whether a stall ends** by itself (one had not in about 63 hours), when the hub drops the stalled event, or when Capture is turned off and on after a stall that a message
+  body caused. On B the stalled event left the hub around the time Capture was turned off, so that case was not seen.
+  These are questions of [#40](https://github.com/pcshrosbree/spruit/issues/40).
+- **Continuity across a hole in the archive.** Where a `decimal32` property had stalled it, turning Capture off and on
+  restarted Capture, and it did not fill in what it had missed: on the stalled
+  partition, and on the hub's other partitions with traffic (see Context).
+  [Invariant 6](../design/invariants.md) can flag a missing window, where empty files are
+  written, or warn of a jump in sequence numbers; neither shows which events were lost, or that any were. This record
+  promises no continuity for a partition whose archive may have such a hole.
 
 AMQP does not allow a list, a map or an array as an application property value, so those
 probes are tolerance cases: they show what happens when a client sends one anyway. The hub
@@ -536,7 +584,8 @@ When the gate is met, the provisional rule of point 5 goes.
   switch-position tests expect the same common view, and for the exception of point 8 the
   documented result for each origin. The three unsupported types have no blob. Their cases
   are fixtures: recorded AMQP messages built from the bytes that were sent. They are not
-  part of the opt-in live test, and their delivery by the hub is not yet verified. The
+  part of the opt-in live test. The hub delivered them as application properties to spike D; as message
+  bodies that is not yet verified. The
   stall rule is tested with an archive that stops growing.
 
 ## Alternatives considered
@@ -586,7 +635,9 @@ nothing is lost, and the overlap check proves it.
   it: a fallback to Capture's whole-second string would make the order depend on a file's
   age.
 - AMQP value and sequence bodies. Capture stores them as encoded sections. Until that is
-  verified against live, the common view's promise covers data bodies only.
+  verified against live, the common view's promise covers data bodies only. How a consumer can tell an
+  encoded section from plain data that holds the same bytes is a question for
+  [#16](https://github.com/pcshrosbree/spruit/issues/16).
 - How two `double` values compare, for the comparison of point 14. Capture kept the sign of
   a zero, so zeros can be compared by their bits. One NaN of each width was probed; whether
   Capture keeps a NaN's payload is not measured.
@@ -595,7 +646,6 @@ nothing is lost, and the overlap check proves it.
   Turning Capture off and on ended a stall caused by a property on two hubs, and Capture then
   wrote only later events (see Context). Both questions go to
   [#40](https://github.com/pcshrosbree/spruit/issues/40).
-- Whether each AMQP library exposes the encoded sections, so that the native view can be
-  those bytes, and the wire types the hub delivers. Both need a receiver that reads the raw
-  sections, proposed in [#33](https://github.com/pcshrosbree/spruit/issues/33) as an
-  addition to [spike D](https://github.com/pcshrosbree/spruit/issues/13).
+- How the native view gets the sections as they arrived. Spike D got the received bytes of all 115 messages from both .NET
+  libraries: from Microsoft.Azure.Amqp through its public `ToStream()`, and from AMQP Lite through members that are not public
+  ([results](../../spikes/results/spike-d.md#raw-section-mode)). For Rust it is not known.

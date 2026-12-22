@@ -93,7 +93,7 @@ The items each partition yields are in [Stream items](stream-items.md).
   names it in configuration or the connector derives it from namespace, hub and partition
   ([#31](https://github.com/pcshrosbree/spruit/issues/31),
   [#34](https://github.com/pcshrosbree/spruit/issues/34)). Decision 0019 (Proposed), point 13,
-  says the id comes from configuration. If it is derived, the parts that the service treats as
+  leaves that to this rule. If it is derived, the parts that the service treats as
   case-insensitive are written in one case, so that two spellings of one hub give one id.
 
 ## Release
