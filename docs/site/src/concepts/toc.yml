@@ -24,5 +24,7 @@
   href: ../../../design/rust.md
 - name: "Performance"
   href: ../../../design/performance.md
+- name: "Telemetry"
+  href: ../../../design/telemetry.md
 - name: "Testing strategy"
   href: ../../../design/testing-strategy.md

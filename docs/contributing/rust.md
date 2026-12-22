@@ -77,7 +77,7 @@ When the crates have code, the hot modules and functions are listed here. A pull
 - **Derive `Debug` on every public type** (the `missing_debug_implementations` lint enforces it). Derive `Clone`, `Copy` and `Default` only when the type's design calls for them: `Clone` on a type that owns heap memory puts a deep copy one call away, `Copy` exempts every copy from rule 2 of [Shared rules](#shared-rules), and `Default` on an identifier invents a meaningless value. Adding one to an existing public type changes its API, so propose it first.
 - **Keep error types small.** The largest variant of an error enum sets the size of every `Result` that carries it. Box a large payload or leave it out. Do not silence `clippy::result_large_err` on a hot path.
 - **Errors** are `Result<T, E>` with an error enum derived with `thiserror`. Never swallow an error; propagate it with `?`.
-- **Logging** uses `tracing`, never `println!` or `eprintln!` in library code.
+- **Logging** uses `tracing`, never `println!` or `eprintln!` in library code. Metrics go through the core's own interface ([Telemetry](../design/telemetry.md)).
 
 ### When the borrow checker objects
 
