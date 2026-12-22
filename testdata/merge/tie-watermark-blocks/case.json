@@ -1,0 +1,10 @@
+{
+  "rules": [
+    "MERGE-11"
+  ],
+  "about": "Same time, 10. A's event is released first (smaller id). B's event waits: A holds none, and A's watermark equals 10 while A's id sorts before B's, so A could still yield (10, A, ...).",
+  "sources": {
+    "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-1.jsonl"
+  }
+}

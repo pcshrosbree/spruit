@@ -16,7 +16,7 @@ This page covers the stream of one Event Hubs partition source
 The core treats a position as opaque
 ([decision 0013](../docs/decisions/0013-mixed-broker-groups-through-connectors.md)), so the
 fields that carry one are the Event Hubs connector's form of them. The items of a group's merged
-stream, which carries the events of several partitions, are in the merge rules ([#61](https://github.com/pcshrosbree/spruit/issues/61)). The
+stream, which carries the events of several partitions, are in [the merge rules](merge.md). The
 fields of an event are in the event model ([#16](https://github.com/pcshrosbree/spruit/issues/16)),
 which waits for [decision 0019](../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md);
 this page uses only the fields it needs to place items in order.
@@ -250,7 +250,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   - which failures the reader carries on after, and from where, and which end the stream
     ([#27](https://github.com/pcshrosbree/spruit/issues/27));
   - the gap item of a group that carries on through a stall, which belongs to the merged
-    stream (the merge rules ([#61](https://github.com/pcshrosbree/spruit/issues/61)),
+    stream ([the merge rules](merge.md#stall-policy),
     [#23](https://github.com/pcshrosbree/spruit/issues/23)).
 
   A connector may attach a detail to a gap item in its own terms, such as the name of the blob

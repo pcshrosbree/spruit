@@ -1,0 +1,10 @@
+{
+  "rules": [
+    "MERGE-11"
+  ],
+  "about": "A's event at 10 is released although B holds none: B's watermark equals 10, and B's id sorts after A's, so B cannot yield an event that sorts before (10, A, 1).",
+  "sources": {
+    "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-1.jsonl"
+  }
+}

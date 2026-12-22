@@ -1,0 +1,10 @@
+{
+  "rules": [
+    "MERGE-2"
+  ],
+  "about": "A's second event was enqueued at 8, before its first at 10. Its merge time is the running maximum, 10, so A's own order is kept and B's event at 9 is released before both.",
+  "sources": {
+    "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-1.jsonl"
+  }
+}

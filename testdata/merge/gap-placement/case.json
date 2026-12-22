@@ -1,0 +1,10 @@
+{
+  "rules": [
+    "MERGE-16"
+  ],
+  "about": "A's gap item follows A's event 10 at once, before any event released after it, so B's events at 20 and 30 come after it. A's event 40 is released; B's 50 is not, as A's watermark is 40.",
+  "sources": {
+    "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-1.jsonl"
+  }
+}

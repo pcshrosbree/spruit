@@ -1,0 +1,11 @@
+{
+  "rules": [
+    "MERGE-16",
+    "ITEM-19"
+  ],
+  "about": "A fresh start at sequence number 2, earlier than anything A holds, gives a gap item before A's first event. It is yielded at once, before B's event at 10: until A's event arrives, A has no watermark and holds the group back.",
+  "sources": {
+    "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-1.jsonl"
+  }
+}

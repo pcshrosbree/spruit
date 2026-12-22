@@ -1,0 +1,16 @@
+{
+  "rules": [
+    "MERGE-3"
+  ],
+  "about": "A resumes from a checkpoint whose merge time is 30. Its first event, enqueued at 20, gets merge time 30, so B's event at 25 comes first. A fresh run would have put A's event first.",
+  "sources": {
+    "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-1.jsonl"
+  },
+  "checkpoints": {
+    "eventhubs/ns/hub/0": {
+      "seq": 4,
+      "merge_time": "2026-12-17T22:21:30.000Z"
+    }
+  }
+}

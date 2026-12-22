@@ -27,14 +27,17 @@ match. This is the acceptance test for the reader ([invariant 8](invariants.md),
 ## Cross-implementation
 
 Run the .NET and Rust implementations on the same golden inputs. They must give identical item
-streams: the same items in the same order.
+streams: the same items in the same order, except where the specification states a freedom,
+such as the order across sources of some mode changes and gap items in a merged stream
+([the merge rules](../../spec/merge.md#golden-merge-cases)).
 
 ## Deterministic merge
 
 Property tests merge the same events many times. Each run varies when events arrive, and
 whether each partition is read from Capture blobs or over AMQP. Under the Wait stall policy,
 the merged events, and their order, must be identical in every run
-([invariant 11](invariants.md)). Mode-change items depend on when each source switches, so
+([invariant 11](invariants.md)), compared without each event's origin flag, which follows the
+origin it was read from. Mode-change items depend on when each source switches, so
 they are checked separately, and runs that carry on through a stall are tested for their gap
 items, not for order ([Stall policy](groups-and-merge.md#stall-policy)).
 

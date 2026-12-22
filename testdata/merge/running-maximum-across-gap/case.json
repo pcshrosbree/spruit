@@ -1,0 +1,11 @@
+{
+  "rules": [
+    "MERGE-2",
+    "MERGE-3"
+  ],
+  "about": "The running maximum does not restart at a gap item: A's event 5, enqueued at 8, keeps merge time 10, so it follows B's event at 9, which was released before it.",
+  "sources": {
+    "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-1.jsonl"
+  }
+}
