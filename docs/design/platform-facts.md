@@ -55,9 +55,9 @@ noted below the schema:
 }
 ```
 
-Spruit's planned Avro decoder is specialised to this schema and falls back to a generic decoder
-if a file's writer schema differs
-([decision 0012](../decisions/0012-hand-written-avro-decoder.md)).
+Spruit's planned Avro decoder is specialised to these six fields
+([decision 0012](../decisions/0012-hand-written-avro-decoder.md)). A file whose writer schema is not one that Spruit
+expects stops the read with an error ([decision 0035](../decisions/0035-an-unexpected-capture-schema-stops-the-read.md)).
 
 In a sample of 132 files that spike A checked one by one, every file had a writer schema that
 differs from this one in one place: the union of `Properties` map values has a fifth member,

@@ -1,6 +1,6 @@
 # 0012. Hand-written Avro decoder with a generic fallback
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0035](0035-an-unexpected-capture-schema-stops-the-read.md)
 - **Date:** 2026-12-16
 - **Deciders:** Peter Shrosbree
 
