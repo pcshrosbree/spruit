@@ -37,6 +37,10 @@ The numbers are stable. Cite an invariant by its number, for example "invariant 
    raises a warning.
 7. **Gaps are never silent.** If the reader cannot rule out a break in continuity, the
    consumer receives a gap item. The item carries the known bounds of the break and the reason.
+   In a merged stream it keeps its place among its partition's items: the consumer receives it
+   before any later event of that partition, and before the stream ends with an error. While
+   the event before it is held back, the gap item waits too, without limit if another partition
+   stays idle ([decision 0031](../decisions/0031-a-gap-item-waits-in-its-place.md)).
 8. **One event type.** After normalisation, the same event must be identical whether it was
    read from a blob or over AMQP. See [Fidelity](reader.md#fidelity).
 9. **Stream items are a union.** A stream yields event batches, watermarks (see invariant 10),

@@ -1,0 +1,10 @@
+{
+  "rules": [
+    "MERGE-16"
+  ],
+  "about": "A's event at 30 is held (B's watermark is 20) and B stays idle, so the gap item behind it waits too: the merge never yields it ahead of the event it follows.",
+  "sources": {
+    "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-1.jsonl"
+  }
+}

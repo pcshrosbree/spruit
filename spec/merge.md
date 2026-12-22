@@ -178,14 +178,12 @@ The items each partition yields are in [Stream items](stream-items.md).
     20 is released before both of A's events, and so before the gap item.
   - If the event before an item is held because another source is idle under *wait*, the item
     waits behind it, as does every later event of its source, so no event after a waiting gap
-    item is released before it. For a mode change that is all. For a gap item it is open
-    ([#61](https://github.com/pcshrosbree/spruit/issues/61)): the consumer does not receive the
-    gap while it waits, which lasts as long as the other source stays idle, and invariant 7
-    says the consumer receives it. This case is therefore not settled by the points above, and
-    no golden case covers it. Whatever settles it must get the gap item to the consumer, for
-    example by yielding it ahead of its source's held events as an exception to the first point
-    above, or be a decision that changes invariant 7. Whether telemetry reports such a gap at once is
-    [#35](https://github.com/pcshrosbree/spruit/issues/35)'s.
+    item is released before it. This holds for a gap item as for a mode change
+    ([decision 0031](../docs/decisions/0031-a-gap-item-waits-in-its-place.md)): the consumer does not
+    receive the gap item until the event before it is released, and while the other source stays
+    idle, that wait has no limit. The end of the stream is MERGE-17's.
+    Telemetry counts and logs the gap when the partition's own stream yields it
+    ([Telemetry](../docs/design/telemetry.md#a-gap-that-a-merge-holds-back)).
   - A gap item with no upper bound follows the same rules. That the partition stream yields it
     without waiting for a later event ([ITEM-17](stream-items.md#gap-items)) rests on decision
     0019 (Proposed), point 15.
@@ -196,8 +194,9 @@ The items each partition yields are in [Stream items](stream-items.md).
   releases what MERGE-11 allows, and what becomes of mode changes and gap items it has received
   but not yet yielded. The same question covers the errors of MERGE-10. Whatever is chosen
   must keep invariant 7 for the consumer: every gap item the merge has received reaches the
-  consumer before any event after it, and before the merged stream ends. A gap item that waits
-  behind an event held by an idle source is MERGE-16's open point. When
+  consumer before any later event of its source, and before the merged stream ends with an
+  error. That includes a gap item that waits under MERGE-16 behind an event that MERGE-11 does
+  not allow to be released; how the merge then keeps both rules is part of this question. When
   a failed reader stops or carries on is [#27](https://github.com/pcshrosbree/spruit/issues/27)'s,
   not this rule's.
 
@@ -250,9 +249,7 @@ under [`testdata/merge/`](../testdata/merge/):
   event comes after a watermark that rules it out, and it holds no `end` line (MERGE-17 is
   open). An empty file is a source that yields nothing. Unlike expected outputs, inputs may hold
   watermark lines, with fixed values (MERGE-13). So that every item's place is fixed
-  (MERGE-16), no watermark line comes before a mode change or gap item in the same input. No
-  input puts a gap item after an event that the merge cannot release, since that is MERGE-16's
-  open case.
+  (MERGE-16), no watermark line comes before a mode change or gap item in the same input.
 - **An exhausted input** is a source that stays idle, with no final watermark implied: a
   partition stream does not end by running out of events.
 - **`expected.jsonl`:** what a merge under *wait* yields from the complete inputs, without
@@ -267,4 +264,4 @@ under [`testdata/merge/`](../testdata/merge/):
   after the last, may come in another order across sources, each source's own keeping their
   order. It follows that a source's lines in the merged stream, without `source`, equal its
   input without watermark lines, up to just before its first event that was not released: a
-  mode change that comes after an event still held is not yet yielded.
+  mode change or gap item that comes after an event still held is not yet yielded.

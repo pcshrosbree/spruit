@@ -1,0 +1,10 @@
+{
+  "rules": [
+    "MERGE-16"
+  ],
+  "about": "A yields events at 10 and 30, a gap item and an event at 40; B yields 20 and then 35. B's 35 releases A's event at 30, and the gap item follows it at once, before B's 35. A's 40 is held, as B's watermark is 35. Without B's 35, this is gap-waits-behind-idle-source.",
+  "sources": {
+    "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-1.jsonl"
+  }
+}

@@ -47,6 +47,7 @@ decisions/0027-core-packages-take-only-needed-dependencies.html
 decisions/0028-what-sequence-numbers-may-be-used-for.html
 decisions/0029-positions-are-opaque-and-both-seam-checks-compare-three-fields.html
 decisions/0030-telemetry-interfaces-and-names.html
+decisions/0031-a-gap-item-waits-in-its-place.html
 decisions/README.html
 guide/index.html
 index.html
