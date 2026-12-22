@@ -62,3 +62,5 @@
   href: ../../../decisions/0030-telemetry-interfaces-and-names.md
 - name: "0031. A gap item waits in its place in a merged stream"
   href: ../../../decisions/0031-a-gap-item-waits-in-its-place.md
+- name: "0032. How a merged stream ends"
+  href: ../../../decisions/0032-how-a-merged-stream-ends.md

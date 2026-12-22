@@ -1,0 +1,12 @@
+{
+  "rules": [
+    "MERGE-17",
+    "MERGE-16"
+  ],
+  "about": "C is idle at 15 and holds A and B back when B fails. A's two mode changes and its gap item come out in A's order, although a held event stands between them, and so does the gap item that is B's last item before its error.",
+  "sources": {
+    "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-1.jsonl",
+    "eventhubs/ns/hub/2": "inputs/source-2.jsonl"
+  }
+}

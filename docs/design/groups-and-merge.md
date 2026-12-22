@@ -58,6 +58,11 @@ may also hold partitions from different brokers; see
 - Read-ahead follows the merge frontier in time, under a global memory budget. The merge
   consumes from whichever partition is furthest behind, so buffering by bytes per partition
   wastes memory on partitions that are hours ahead ([invariant 13](invariants.md)).
+- Under the *wait* policy, when a partition's stream fails, the merged stream releases the events
+  it still may, each with the mode changes and gap items behind it. It gives up the other events
+  it holds, and no checkpoint passes them. Then it yields the mode changes and gap items that are
+  left, and ends with the error
+  ([decision 0032](../decisions/0032-how-a-merged-stream-ends.md)).
 - For Trill, an alternative is to skip this merge, send each partition's events to Trill with
   punctuations (Trill's progress markers), and let the engine merge. See
   [.NET and F#](dotnet.md#rx-and-trill).

@@ -110,7 +110,8 @@ Every metric about a partition carries `spruit.namespace`, `spruit.hub` and `spr
 
 A merged stream can hold a gap item back while another partition is idle ([MERGE-16](../../spec/merge.md)). The gap is counted and logged when
 the partition's stream yields it, and not again when the merge releases it. An operator who collects these metrics or logs can
-therefore learn of the gap while the consumer still waits for the gap item.
+therefore learn of the gap while the consumer still waits for the gap item. If the merged stream ends with an error, the consumer gets the
+waiting gap item first; if the consumer cancels, it does not ([decision 0032](../decisions/0032-how-a-merged-stream-ends.md)).
 
 ### Counts that wait for decision 0019
 
@@ -208,5 +209,3 @@ Spruit adds no other monitoring interface. No need was found that the interfaces
   [#40](https://github.com/pcshrosbree/spruit/issues/40). For a stalled live link: [#30](https://github.com/pcshrosbree/spruit/issues/30).
 - **Which failures end the stream, and the bounds of unresolved gaps:** [#27](https://github.com/pcshrosbree/spruit/issues/27).
 - **Thresholds, defaults and the names of settings:** [#28](https://github.com/pcshrosbree/spruit/issues/28).
-- **What becomes of a gap that waits in a merge when the stream ends:** [#61](https://github.com/pcshrosbree/spruit/issues/61). Until then it
-  waits in its place ([decision 0031](../decisions/0031-a-gap-item-waits-in-its-place.md)).

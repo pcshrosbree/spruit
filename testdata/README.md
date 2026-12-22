@@ -19,7 +19,7 @@ Planned contents:
 | [`merge/`](merge/) | Golden merge cases: each source's item stream as input, and the merged stream expected from them ([the merge rules](../spec/merge.md#golden-merge-cases)) | Written by hand from the rules each case's `case.json` names. No Azure was used, and the events are invented |
 
 Expected item streams use the canonical form in [Stream items](../spec/stream-items.md#canonical-form).
-In a merged stream, each event, mode change and gap item also carries its source
+In a merged stream, each event, mode change, gap item and `end` line also carries its source
 ([the merge rules](../spec/merge.md#canonical-form)).
 
 ## Rules

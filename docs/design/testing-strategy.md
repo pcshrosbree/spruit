@@ -38,7 +38,9 @@ Property tests merge the same events many times. Each run varies when events arr
 whether each partition is read from Capture blobs or over AMQP. Under the Wait stall policy,
 the merged events, and their order, must be identical in every run
 ([invariant 11](invariants.md)), compared without each event's origin flag, which follows the
-origin it was read from. Mode-change items depend on when each source switches, so
+origin it was read from. That holds while no partition's stream ends. Runs that end with a source's
+error can stop at different events of that order, so their endings are checked against
+[MERGE-17](../../spec/merge.md#items-of-the-merged-stream). Mode-change items depend on when each source switches, so
 they are checked separately, and runs that carry on through a stall are tested for their gap
 items, not for order ([Stall policy](groups-and-merge.md#stall-policy)).
 
