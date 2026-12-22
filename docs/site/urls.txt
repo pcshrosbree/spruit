@@ -15,6 +15,7 @@ concepts/performance.html
 concepts/platform-facts.html
 concepts/reader.html
 concepts/rust.html
+concepts/telemetry.html
 concepts/testing-strategy.html
 decisions/0001-record-decisions.html
 decisions/0002-single-repository.html
@@ -45,6 +46,7 @@ decisions/0026-merge-time-is-a-running-maximum.html
 decisions/0027-core-packages-take-only-needed-dependencies.html
 decisions/0028-what-sequence-numbers-may-be-used-for.html
 decisions/0029-positions-are-opaque-and-both-seam-checks-compare-three-fields.html
+decisions/0030-telemetry-interfaces-and-names.html
 decisions/README.html
 guide/index.html
 index.html

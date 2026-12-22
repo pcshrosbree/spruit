@@ -55,6 +55,8 @@ so that a partition group can hold partitions from different brokers.
 | `Spruit.Reactive` | none | `IObservable` adapter |
 | `Spruit.Trill` | none | Feeds events into [a fork of Trill](https://github.com/pcshrosbree/Trill), a .NET stream-processing engine |
 | none | `spruit-arrow` | Arrow record batches for a columnar Rust stream-processing engine built on Arrow |
+| to be named | none | Passes Spruit's log events on to `ILogger` ([Telemetry](telemetry.md)) |
+| none | to be named | Passes the Rust core's metrics on to `opentelemetry` ([Telemetry](telemetry.md)) |
 
 The .NET packages are described in [.NET and F#](dotnet.md), the Rust crates in [Rust](rust.md).
 Whether the Trill adapter and the Arrow adapter live in this repository or each in its engine's

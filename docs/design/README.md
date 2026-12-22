@@ -30,6 +30,7 @@ implementation detail. Cite an invariant by its number, which never changes.
 | [.NET and F#](dotnet.md) | Design notes for the C# core, the AMQP transport, blob access, the F# package, Rx and Trill (a stream-processing engine) |
 | [Rust](rust.md) | Design notes for the Rust crates: runtime, transport, columnar output and API |
 | [Performance](performance.md) | Where the speed is expected to come from, and what is measured first |
+| [Telemetry](telemetry.md) | What the reader reports to operators as metrics, log events and spans, under which names, and how the cost is measured |
 | [Testing strategy](testing-strategy.md) | Which parts of the design need testing, and why |
 
 ## Related
