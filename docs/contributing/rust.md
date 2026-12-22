@@ -207,7 +207,7 @@ Signs of a missing seam, in tests: `std::env::set_var`, a sleep aimed at a timin
 - **Never skip, filter or `#[ignore]` a failing test** to make a change pass. Fix the bug.
 - **Compare failure counts only between runs with `--no-fail-fast`.** Nextest's default profile stops at the first failure.
 - **Say what an allocation test proves.** Comparing allocation counts for two workload sizes is a growth test. "Zero allocations" needs a measured, warmed interval with a count of zero on every participating thread.
-- **Test the composed path,** not only each part. When parts are verified one by one, also verify the whole, and report any difference the parts do not explain as a finding of its own. The golden files under `testdata/` are shared with the .NET implementation, and both must produce identical item streams from them.
+- **Test the composed path,** not only each part. When parts are verified one by one, also verify the whole, and report any difference the parts do not explain as a finding of its own. The golden files under `testdata/` are shared with the .NET implementation, and both must produce identical item streams from them, except where the specification states a freedom ([Testing strategy](../design/testing-strategy.md#cross-implementation)).
 - **Layout.** Unit tests sit in the same file, in a `#[cfg(test)] mod tests`, or in a sibling file for a large module. Integration tests go in the crate's `tests/` directory.
 
 ### Fuzzing

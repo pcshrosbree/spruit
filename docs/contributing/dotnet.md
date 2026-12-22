@@ -44,7 +44,7 @@ Data-structure and contract design is the maintainers' decision. Stop and report
 
 - **changes a public signature:** a public member's name, parameters, return type or accessibility, in any package. That includes every line in a `PublicAPI.Shipped.txt` or `PublicAPI.Unshipped.txt`, and an `internal` member granted to another product assembly by `InternalsVisibleTo` (a grant to a test project does not count);
 - **changes a data shape other code depends on:** a struct's layout, a record's fields, a union's cases, or a field moved into a shared or lazily created wrapper;
-- **changes a wire or file format,** or anything the specification or the golden test data fixes: the .NET and Rust implementations must produce identical item streams from the same inputs;
+- **changes a wire or file format,** or anything the specification or the golden test data fixes: the .NET and Rust implementations must produce identical item streams from the same inputs, except where the specification states a freedom ([Testing strategy](../design/testing-strategy.md#cross-implementation));
 - **adds to a [hot path](#hot-paths) an allocation, lock or boxing step**, or an interface or virtual dispatch the design does not name; or
 - **needs new unsafe code:** in C#, a pointer dereference, pointer arithmetic, `fixed`, `stackalloc` into a pointer, or a call to `Unsafe.*`, `MemoryMarshal.*` or `NativeMemory.*`, even inside a type already declared `unsafe`; in F#, `NativePtr`, `NativeInterop`, `Unsafe.*`, `MemoryMarshal` or `Marshal` code, a P/Invoke, or a `#nowarn` of a safety warning, one about unverifiable code such as [FS0009](https://learn.microsoft.com/dotnet/fsharp/language-reference/compiler-messages/fs0009).
 
