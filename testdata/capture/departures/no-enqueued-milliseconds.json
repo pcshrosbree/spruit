@@ -1,0 +1,23 @@
+{
+  "about": "The event has no x-opt-enqueued-time. What the reader does without it is not settled (#16).",
+  "schema": "observed",
+  "codec": "null",
+  "events": [
+    {
+      "seq": 1,
+      "offset": "100",
+      "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+      "system_properties": [],
+      "properties": [
+        [
+          "kind",
+          {
+            "string": "sample"
+          }
+        ]
+      ],
+      "body": "68656c6c6f"
+    }
+  ],
+  "error": null
+}

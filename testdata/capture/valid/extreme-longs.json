@@ -1,0 +1,42 @@
+{
+  "about": "Longs at both ends of the range, and one that a double cannot represent exactly.",
+  "schema": "observed",
+  "codec": "null",
+  "events": [
+    {
+      "seq": 9223372036854775807,
+      "offset": "922337203685477580700",
+      "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+      "system_properties": [
+        [
+          "x-opt-enqueued-time",
+          {
+            "long": 1797546074123
+          }
+        ]
+      ],
+      "properties": [
+        [
+          "min",
+          {
+            "long": -9223372036854775808
+          }
+        ],
+        [
+          "max",
+          {
+            "long": 9223372036854775807
+          }
+        ],
+        [
+          "past-a-double",
+          {
+            "long": 9007199254740993
+          }
+        ]
+      ],
+      "body": "68656c6c6f"
+    }
+  ],
+  "error": null
+}

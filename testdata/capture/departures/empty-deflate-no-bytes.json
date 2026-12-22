@@ -1,0 +1,8 @@
+{
+  "about": "Deflate: a block of no records and no stored bytes, so not even a deflate stream. Not valid Avro. What an empty window's file looks like with deflate is not known (#20).",
+  "open": "Whether a decoder takes a block of no records and no stored bytes as empty (#20).",
+  "schema": "observed",
+  "codec": "deflate",
+  "events": [],
+  "error": "deflate-truncated"
+}

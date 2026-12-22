@@ -51,6 +51,7 @@ dependencies = [
  "apache-avro",
  "flate2",
  "proptest",
+ "serde_json",
  "thiserror",
 ]
 

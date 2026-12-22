@@ -1,0 +1,54 @@
+{
+  "about": "Doubles compared by their bits: -0, infinity, the smallest subnormal and two NaNs.",
+  "schema": "observed",
+  "codec": "null",
+  "events": [
+    {
+      "seq": 1,
+      "offset": "100",
+      "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+      "system_properties": [
+        [
+          "x-opt-enqueued-time",
+          {
+            "long": 1797546074123
+          }
+        ]
+      ],
+      "properties": [
+        [
+          "minus-zero",
+          {
+            "double": "8000000000000000"
+          }
+        ],
+        [
+          "infinity",
+          {
+            "double": "7ff0000000000000"
+          }
+        ],
+        [
+          "tiny",
+          {
+            "double": "0000000000000001"
+          }
+        ],
+        [
+          "nan",
+          {
+            "double": "7ff8000000000000"
+          }
+        ],
+        [
+          "nan-with-payload",
+          {
+            "double": "7ff8000000abcdef"
+          }
+        ]
+      ],
+      "body": "68656c6c6f"
+    }
+  ],
+  "error": null
+}

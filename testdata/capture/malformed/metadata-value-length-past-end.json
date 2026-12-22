@@ -1,0 +1,7 @@
+{
+  "about": "The schema's length runs past the end of the file.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "length-exceeds-input"
+}

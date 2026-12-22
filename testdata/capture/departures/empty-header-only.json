@@ -1,0 +1,8 @@
+{
+  "about": "A header and no block, which Avro does not allow. No real file seen so far has this layout.",
+  "open": "Whether a decoder accepts it (#20).",
+  "schema": "observed",
+  "codec": "null",
+  "events": [],
+  "error": null
+}

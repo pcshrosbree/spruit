@@ -1,0 +1,8 @@
+{
+  "about": "The SystemProperties union has null as well.",
+  "open": "Whether a union of the same five types in another order, or in SystemProperties as well, is expected (#20).",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "unexpected-schema"
+}

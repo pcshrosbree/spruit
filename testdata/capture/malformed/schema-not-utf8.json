@@ -1,0 +1,7 @@
+{
+  "about": "A byte of the schema's doc text is not UTF-8.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "invalid-utf8"
+}

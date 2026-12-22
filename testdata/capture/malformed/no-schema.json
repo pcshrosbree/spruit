@@ -1,0 +1,7 @@
+{
+  "about": "The header has no avro.schema.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "missing-schema"
+}
