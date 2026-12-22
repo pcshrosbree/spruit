@@ -26,14 +26,17 @@
 The crate facts above (descriptions, labels, release dates and versions) come from search listings
 dated 16 December 2026. Check them against each crate's documentation before relying on them.
 
-## Columnar output
+## Events and their memory
 
-The main intended Rust consumer is a columnar Rust stream-processing engine built on Arrow,
-which works entirely on Arrow buffers. Spruit's Rust output is therefore columnar from the
-start: Avro blocks and AMQP messages are decoded straight into Arrow arrays, with no row structs
-in between ([decision 0009](../decisions/0009-rust-output-is-columnar.md)). The `spruit-arrow`
-crate groups those arrays into Arrow record batches for such an engine; see
-[Architecture](architecture.md#proposed-packages).
+An event batch owns its memory, and an event is a view that borrows from its batch, so safe code
+cannot use an event after its batch is gone. A consumer that wants to keep one event copies it into
+an owned event, or keeps the whole batch ([decision 0036](../decisions/0036-who-owns-an-events-memory.md)).
+
+## Arrow output
+
+The core crates do not use Arrow. The `spruit-arrow` crate makes Arrow arrays and record batches
+from Spruit's batches, for a consumer such as a columnar Rust stream-processing engine built on
+Arrow; see [Architecture](architecture.md#proposed-packages).
 
 Suggested envelope columns (event metadata and body):
 
@@ -45,12 +48,12 @@ Suggested envelope columns (event metadata and body):
 | Partition key | `Utf8` |
 | Body | `Binary` |
 
-The event type also holds system and application properties. How they map to Arrow (for
+An event also has system and application properties. How they map to Arrow (for
 example as a map column, or as named columns chosen by the caller) is open; the specification
 settles it.
 
-The caller may supply a decoder that turns event bodies into Arrow columns. It runs inside the
-reader.
+The caller may supply a decoder that turns event bodies into Arrow columns. It runs inside
+`spruit-arrow`, as the Arrow data is made ([decision 0036](../decisions/0036-who-owns-an-events-memory.md)).
 
 ## API
 

@@ -1,6 +1,6 @@
 # 0008. Pull-based primary API: `IAsyncEnumerable` and `Stream` of stream items
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0036](0036-who-owns-an-events-memory.md)
 - **Date:** 2026-12-16
 - **Deciders:** Peter Shrosbree
 

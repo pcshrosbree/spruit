@@ -10,7 +10,7 @@ Behaviour (the event model, the archive-live seam and merge rules, gaps and wate
 
 - **Which rule wins.** The specification and decision records, then this page, then the upstream guides. See [Which rule wins](#which-rule-wins).
 - **Stop and report.** Some changes are the maintainers' to decide. See [Stop and report](#stop-and-report).
-- **Hot paths.** No heap allocation, boxing or thrown exception in steady state on a hot path, and no lock or interface or virtual dispatch unless the design says so. See [Hot paths](#hot-paths).
+- **Hot paths.** No heap allocation (with one exception, for the default form of an event), boxing or thrown exception in steady state on a hot path, and no lock or interface or virtual dispatch unless the design says so. See [Hot paths](#hot-paths).
 - **Function length.** A product function over 50 code lines may not grow; no new one over 80. A test function over 100 code lines may not grow; no new one over 150. See [Function length](#function-length).
 - **Comments** say why, about the code as it is, with no history. See [Comments and documentation](#comments-and-documentation).
 - **Untrusted input.** Capture blobs, AMQP frames and HTTP responses are bounded before use. See [Untrusted input](#untrusted-input).
@@ -94,7 +94,7 @@ A hot path is code that runs per event, per Avro record or block, per AMQP messa
 
 On a hot path:
 
-- **No heap allocation in steady state.** In C# that also means no boxing, no capturing or non-static lambda, no LINQ, no string formatting or interpolation, no `params` array, and no iterator or `async` state machine per item. In F#: `voption` rather than `option`, struct tuples for short returns, no `Seq` in the per-item loop, no `sprintf` or `%A`, no closure capturing a struct.
+- **No heap allocation in steady state.** In C# that also means no boxing, no capturing or non-static lambda, no LINQ, no string formatting or interpolation, no `params` array, and no iterator or `async` state machine per item. In F#: `voption` rather than `option`, struct tuples for short returns, no `Seq` in the per-item loop, no `sprintf` or `%A`, no closure capturing a struct. One exception: where the default form of an event is made, the record that the consumer owns and the memory for what it holds, such as its body, may be allocated; the pooled form gets no exception ([decision 0036](../decisions/0036-who-owns-an-events-memory.md)).
 - **No lock** unless the design says so.
 - **No interface or virtual dispatch** unless the design says so. A seam on a hot path (a place where an implementation can be substituted) is a `struct` implementing the interface, passed as a constrained generic argument (`TSink : struct, ISink`), so the JIT specialises the call away. A call through an interface-typed field is dispatch, whatever type implements it.
 - **No exception thrown in steady state.**
@@ -298,7 +298,7 @@ Acronyms are written as words (`Amqp`, `Sas`); two-letter acronyms follow the .N
 ### The surface over the C# core
 
 - The F# package wraps the C# core; it does not reimplement it. In order of value: stream items as a union so a caller must handle gaps; pipe-friendly modules with curried functions; units of measure on sequence numbers, offsets and ticks; a small computation expression for configuration. No custom operators.
-- **Ownership:** a buffer handed to a callback is valid only until the callback returns; a consumer that keeps any of it copies it first. Disposables have one owner; use `use` for a local.
+- **Ownership:** a buffer that a callback borrows is valid only until the callback returns; a consumer that keeps any of it copies it first. An event with memory of its own, the default form, stays valid. Disposables have one owner; use `use` for a local.
 - **Async code** uses `task { }` and accepts a `CancellationToken`; never block on a task in product code.
 
 ### Compiler warnings

@@ -314,10 +314,9 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
 ## Canonical form
 
 Golden data needs one form of an item stream that both implementations can be compared
-against. Rust's event batches hold Arrow arrays and .NET's hold pooled memory
-([decisions 0008](../docs/decisions/0008-pull-based-primary-api.md) and
-[0009](../docs/decisions/0009-rust-output-is-columnar.md)), so the comparison is on this form,
-not on either language's types.
+against. The two hold their events in memory in different ways
+([decision 0036](../docs/decisions/0036-who-owns-an-events-memory.md)), so the comparison is on
+this form, not on either language's types.
 
 ### Lines
 

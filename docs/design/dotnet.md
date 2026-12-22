@@ -1,6 +1,6 @@
 # .NET and F# design
 
-> *The .NET API is pull-based: `IAsyncEnumerable` of stream items, with event batches in pooled memory. AMQP goes through an AMQP library behind a narrow interface: AMQP Lite by decision 0010, or `Microsoft.Azure.Amqp` if a spike confirms proposed decision 0018. Capture files go through a hand-written Avro decoder. F#, Rx and Trill adapters sit on top, and none of them may break backpressure: a slow consumer must still slow the reader.*
+> *The .NET API is pull-based: `IAsyncEnumerable` of stream items, with event batches whose events have memory of their own; batches in pooled memory are an option. AMQP goes through an AMQP library behind a narrow interface: AMQP Lite by decision 0010, or `Microsoft.Azure.Amqp` if a spike confirms proposed decision 0018. Capture files go through a hand-written Avro decoder. F#, Rx and Trill adapters sit on top, and none of them may break backpressure: a slow consumer must still slow the reader.*
 
 > **Status:** design; not implemented yet. Coding conventions are in the
 > [contributor guide for .NET](../contributing/dotnet.md); this page covers design.
@@ -11,8 +11,12 @@
   [partition group](groups-and-merge.md#partition-groups)
   ([decision 0008](../decisions/0008-pull-based-primary-api.md)). A stream item is an event
   batch, a watermark, a mode change or a gap ([invariant 9](invariants.md)).
-- Event batches own pooled memory. Event bodies are `ReadOnlyMemory<byte>` slices of the
-  batch buffer. The public API documentation must say clearly how long a body stays valid.
+- An event batch holds simple records, and each record has memory of its own, body included, so
+  a consumer can keep it as long as it likes
+  ([decision 0036](../decisions/0036-who-owns-an-events-memory.md)).
+- Event batches in pooled memory are an option that the consumer turns on. Event bodies are then
+  `ReadOnlyMemory<byte>` slices of the batch buffer, valid until the buffer is given back. The
+  public API documentation must say clearly who gives it back, and with which call.
 - Target frameworks: see [decision 0005](../decisions/0005-dotnet-sdk-and-targets.md).
 
 ## AMQP
