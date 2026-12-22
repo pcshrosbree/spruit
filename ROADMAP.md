@@ -3,8 +3,7 @@
 > *Spruit has a design and no reader yet. The work comes in five stages: spikes
 > against real Capture files and a real hub, a written specification with golden test data, the
 > per-partition reader in .NET and Rust, then groups, merging and coordination, then the .NET
-> adapters. The spikes come first: one of them decides whether the library is worth building,
-> and the specification depends on what they find.*
+> adapters. The spikes come first, because the specification depends on what they find.*
 
 [Spruit](README.md) is a client library for .NET and Rust that will present each Azure Event
 Hubs partition as one continuous stream, reading old events from Event Hubs Capture blobs and
@@ -30,14 +29,13 @@ a Premium namespace for a few hours.
   ([decision 0012](docs/decisions/0012-hand-written-avro-decoder.md),
   [decision 0011](docs/decisions/0011-rust-runtime-and-credentials.md)).
 - **B. Throughput.** Compare reading a range of events from blobs with reading it from the hub,
-  on the Standard and Premium tiers ([Performance](docs/design/performance.md)). This is the
-  gate: Spruit exists because blob reads should be much faster, and if they are not, the rest
-  of the library is not worth building. The pass mark is fixed before measuring, on one
-  partition of a Premium hub with decoding included. Blob reads at 5 or more times the events
-  per second of a tuned receiver from the official Event Hubs SDK, reading the same events,
-  mean go; below 2 times means stop; a result in between goes to the maintainers to decide.
-  Before measuring either path, the spike records the SDK, its version and the receiver's
-  settings.
+  on the Standard and Premium tiers ([Performance](docs/design/performance.md)). On one partition,
+  with decoding included, blob reads gave about 1.9 times the events per second of a tuned
+  receiver from the official Event Hubs SDK on Premium, and about 25 times on Standard
+  ([results](spikes/results/spike-b.md)). This spike was to be the gate: a rule fixed before
+  measuring said that a Premium ratio below 2 means stop. The maintainer withdrew that rule after seeing
+  the result, and [decision 0034](docs/decisions/0034-spike-b-does-not-decide-whether-to-build.md)
+  says why the work goes on.
 - **C. Seam behaviour.** What the hub returns for an inclusive start at a position it no longer
   retains; whether management requests take a receiver slot in a consumer group; whether
   sequence numbers skip, as seen in production; and whether enqueued time can go backwards
@@ -53,8 +51,8 @@ The behaviour of the seam check after a forced geo-replication promotion needs a
 namespace with geo-replication; it will be tracked as its own issue rather than as part of
 these spikes.
 
-**Done when** spike B has a result, and every other question above has an answer on record or
-an issue that says why it cannot be answered yet.
+**Done when** every question above has an answer on record or an issue that says why it cannot be
+answered yet.
 
 ## 2. Specification and golden data
 
@@ -99,8 +97,7 @@ comes with the reader in stage 3.
 
 ## Where to start
 
-Spikes A and B, on one setup: B decides whether to go on, and everything after it depends on
-what real Capture files contain. Spikes C and D can follow on the same namespace. Work that needs
+The spikes: everything after them depends on what real Capture files contain. Work that needs
 no Azure can start alongside them: a prototype Avro decoder, tested against Capture-shaped
 files made with a general Avro library, to inform the specification, and the outline of the
 specification itself.

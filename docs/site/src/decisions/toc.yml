@@ -66,3 +66,5 @@
   href: ../../../decisions/0032-how-a-merged-stream-ends.md
 - name: "0033. A group that carries on passes over a quiet partition"
   href: ../../../decisions/0033-a-group-that-carries-on.md
+- name: "0034. Spike B's result does not decide whether Spruit is built"
+  href: ../../../decisions/0034-spike-b-does-not-decide-whether-to-build.md

@@ -29,7 +29,7 @@ implementation detail. Cite an invariant by its number, which never changes.
 | [Known limitations and platform issues](known-limitations.md) | The Event Hubs and Capture behaviours seen in the spikes that limit what Spruit can deliver, and what its design proposes for each |
 | [.NET and F#](dotnet.md) | Design notes for the C# core, the AMQP transport, blob access, the F# package, Rx and Trill (a stream-processing engine) |
 | [Rust](rust.md) | Design notes for the Rust crates: runtime, transport, columnar output and API |
-| [Performance](performance.md) | Where the speed is expected to come from, and what is measured first |
+| [Performance](performance.md) | What has been measured so far, and the techniques planned to make reads faster |
 | [Telemetry](telemetry.md) | What the reader reports to operators as metrics, log events and spans, under which names, and how the cost is measured |
 | [Testing strategy](testing-strategy.md) | Which parts of the design need testing, and why |
 

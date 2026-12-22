@@ -35,17 +35,20 @@ The name is Afrikaans and South African English for a small stream. Most English
 
 ## Why
 
-- Reading blobs is expected to be much faster than reading from the hub; spike B in the
-  [roadmap](ROADMAP.md) measures it ([Performance](docs/design/performance.md)). Blob reads do not use the hub's
-  egress allowance.
 - Capture keeps history long after the hub's retention period has ended, for as long as the
   storage account keeps the blobs. A Standard hub keeps
   events for at most 7 days, Premium and Dedicated for 90; a compacted hub eventually keeps only
   the latest event per key.
-- Blob reads are not bound by the hub's limits on concurrent readers. A consumer that can accept
+- Blob reads are not bound by the hub's limits on concurrent readers, and do not use its egress
+  allowance. A consumer that can accept
   running about one Capture window behind the hub can read from the blobs alone; that lag is a
   target while Capture and storage are healthy, not a bound.
 - With existing clients, you read each source separately and stitch the two together by hand.
+
+Spruit does not depend on being faster. An early experiment, spike B, compared a simple blob reader
+with a tuned SDK receiver, on one partition of one Premium hub and one Standard hub. The blob
+reader gave about 1.9 times the receiver's events per second on Premium, and about 25 times on
+Standard. The receiver's speed varied widely in tuning, so neither figure is a promise for other hubs ([Performance](docs/design/performance.md)).
 
 ## What is planned
 

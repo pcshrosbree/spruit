@@ -121,6 +121,10 @@ experiments. Decision 0019 records the later Capture stall experiments.
 - **Retention.** On a hub with 1-hour retention, events were removed in steps about an hour
   apart, and the oldest retained event was up to about 1 hour 55 minutes old. Retention is not
   an exact age; readings every 10 minutes cannot show whether it is a strict minimum.
+- **Read speed.** On one partition, decoding included, a simple blob reader gave about 1.9 times
+  the events per second of a tuned receiver from the .NET Event Hubs SDK on a Premium namespace,
+  and about 25 times on a Standard one. The cause of Standard's larger ratio was not investigated
+  ([spike B's results](../../spikes/results/spike-b.md)).
 - **A start at an expired position.** With the Python SDK (`azure-eventhub` 5.15.1), a receiver
   started at a sequence number, offset or enqueued time older than the oldest retained event
   delivered from the oldest retained event, with no error.
@@ -130,9 +134,6 @@ experiments. Decision 0019 records the later Capture stall experiments.
 The design also rests on statements that no source above confirms. Each is to be checked in
 the spikes, and the open questions about the platform will be tracked as issues.
 
-- Reading a range of events from Capture blobs is much faster than reading the same events
-  from the hub. Spike B in the [roadmap](../../ROADMAP.md) measures this
-  ([Performance](performance.md)).
 - A ranged GET of roughly the first 64 KB of a blob reads its first record in the common case.
   An event can be larger than that, so 64 KB is a first estimate, and the reader reads further,
   in bounded steps, when the first record does not fit.
