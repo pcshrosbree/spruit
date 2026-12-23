@@ -3,7 +3,7 @@
 > *When a Capture file's schema is not one that Spruit expects, Spruit's planned reader reports it and stops with an error. The core packages carry no
 > general Avro library to read such a file another way. This replaces the fallback of decision 0012. Spruit's own decoder and its two codecs stay.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0037](0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)
 - **Date:** 2026-12-22
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#20](https://github.com/pcshrosbree/spruit/issues/20)
