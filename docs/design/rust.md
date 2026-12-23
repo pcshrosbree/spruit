@@ -61,6 +61,7 @@ The caller may supply a decoder that turns event bodies into Arrow columns. It r
   event batches, watermarks, mode changes and gaps. [Invariant 9](invariants.md) defines the four
   cases, and [decision 0008](../decisions/0008-pull-based-primary-api.md) records the choice of
   a pull-based API.
+- What the API could look like is in [A sketch of the public API](api.md).
 - Semantics and golden tests are shared with .NET. The two implementations must produce
   identical item streams from the same inputs, except where the specification states a
   freedom. See [Testing strategy](testing-strategy.md#cross-implementation).

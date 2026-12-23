@@ -17,6 +17,7 @@
 - Event batches in pooled memory are an option that the consumer turns on. Event bodies are then
   `ReadOnlyMemory<byte>` slices of the batch buffer, valid until the buffer is given back. The
   public API documentation must say clearly who gives it back, and with which call.
+- What the API could look like is in [A sketch of the public API](api.md).
 - Target frameworks: see [decision 0005](../decisions/0005-dotnet-sdk-and-targets.md).
 
 ## AMQP

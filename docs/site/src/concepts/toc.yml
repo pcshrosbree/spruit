@@ -6,6 +6,8 @@
   href: ../../../design/invariants.md
 - name: "Architecture and packages"
   href: ../../../design/architecture.md
+- name: "A sketch of the public API"
+  href: ../../../design/api.md
 - name: "The per-partition hybrid reader"
   href: ../../../design/reader.md
 - name: "The decoder boundary"
