@@ -12,7 +12,9 @@ speaks the Kafka protocol to clients and gets its events from Spruit's public st
 ([decision 0007](../decisions/0007-connector-interface-stays-internal.md)).
 
 Each finding is *measured*, *read* in the source linked, *inferred*, or marked *run*; the rest is a proposal. The facade research was
-done on 22 December 2026, and its own probes used neither Azure nor the Event Hubs emulator. A run on a Standard hub on 23 December
+done on 22 December 2026, and its own probes used neither Azure nor the Event Hubs emulator. The emulator was
+left out because using it means accepting [Microsoft's own terms][eula], and because a run on a real hub shows what the
+service itself does. A run on a Standard hub on 23 December
 measured several of the mappings below ([its results][run]). One reading from that run is not reported here.
 
 ## What comes first
@@ -24,6 +26,9 @@ measured several of the mappings below ([its results][run]). One reading from th
    not like Event Hubs, and serves only what was converted.
 3. **The server,** if a test needs to run without a broker, to see Event Hubs' own behaviour, or to follow a live
    stream. It would use the same mapping.
+
+The converter comes before the server because it is less work (inferred, see the sizes below), and because a stock broker
+already has mature consumer groups, which a server would have to build again for any test that uses them.
 
 If another tool learns to load events with their offsets and times, Spruit may need neither the converter nor the server.
 
@@ -95,8 +100,9 @@ encode its headers, which Event Hubs would otherwise pass on as they are.
   booleans and `float`, and has changed or replaced some values
   ([spike A](../../spikes/results/spike-a.md#what-capture-stores)). It stores an AMQP value or sequence body as an encoded
   section, so that value can differ too. Nothing is made up, and what is lost is documented.
-- **A header sent twice reaches a Kafka consumer of Event Hubs with both values, but a Spruit replay keeps only the last**
-  (run; [decision 0045](../decisions/0045-the-event-model.md), EVENT-15). The first value can't be brought back.
+- **A header sent twice reaches a Kafka consumer of Event Hubs with both values, but only the last reaches Spruit** (run). Event Hubs
+  had already left the first out of the AMQP message and the Capture record, so a replay can't bring it back, and nothing shows that it is missing
+  ([decision 0045](../decisions/0045-the-event-model.md)).
 - **With `LogAppendTime`, a new batch starts when the millisecond changes,** because a client gives every record of such a
   batch the batch's time ([read][batch]). With `CreateTime`, each record has its own.
 - **A gap item is not a hole.** A skipped sequence number doesn't by itself mean a loss, and stays a hole in the offsets.
@@ -120,11 +126,12 @@ These are proposals to the issues named, not changes to the design.
   another way. Either way, the event would need a place for them.
 
 **Old files may not be readable at all.** [The 2019 sample][sample] has no `x-opt-enqueued-time`, and decision 0037 stops the read
-when an event has no time in milliseconds. The ten events that Spruit sent through Kafka's endpoint in December 2026 all have it.
+when an event has no time in milliseconds. The [ten events](../../spikes/results/kafka-run.md) that Spruit sent through Kafka's endpoint in December 2026 all have it.
 
 ## One server, in Rust
 
-Clients connect over a socket, so one server serves every language, and a second one would reach no new client. The
+Clients connect over a socket, so one server serves every language, and a second one would reach no new client.
+So, unlike the reader, it would not be built in both .NET and Rust. The
 maintainer prefers Rust, because a single program without a runtime is simple to deploy. The research found no decisive
 advantage in either language:
 

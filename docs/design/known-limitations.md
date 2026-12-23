@@ -97,6 +97,12 @@ stored as a string, as a property and as an annotation.
 - How the reader detects a stall in detail, such as the default time and how often it asks the
   hub, is open, in [issue #40](https://github.com/pcshrosbree/spruit/issues/40).
 
+**Why Spruit does not repair Capture.** Spruit notices a stall and reads live. It does not restart Capture or repair the
+archive: that is a choice, because the fault is the service's, and so is the repair. Capture can be turned off and on only for
+a whole hub. In the runs, that ended the stalls it was tried on, but left holes in the archive, on the hub's other partitions
+with traffic too. The "not known" list below gives the limits of what was observed; no further runs are planned
+([#40](https://github.com/pcshrosbree/spruit/issues/40)).
+
 **Status.** Reported to Microsoft. No fix is recorded. Not known:
 
 - whether a stall ever ends by itself, or ends when the hub drops the stalled event. On the one
@@ -191,7 +197,7 @@ what it stores without changing the schema, and a blob does not say which behavi
 known:
 
 - what Capture stores for a creation or expiry time before year 1;
-- how events sent through the Kafka endpoint, or over HTTPS, behave beyond the eleven measured, ten and one, in one run on one Standard namespace;
+- how events sent through the Kafka endpoint, or over HTTPS, behave beyond the eleven measured, ten and one, in [one run](../../spikes/results/kafka-run.md) on one Standard namespace;
 - whether other values of the kinds probed behave in the same way. The probes cover selected values of each kind.
 
 **Evidence.** [Spike A, what Capture stores](../../spikes/results/spike-a.md#what-capture-stores);

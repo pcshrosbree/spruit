@@ -437,6 +437,8 @@ jobs:
           exit $LASTEXITCODE
       # Runs for pull requests, forks included, can read the caches of main. Decision 0044 does not let
       # Spruit pass on a copyleft build tool, so each such tool's folder is removed before the save.
+      # GitHub's own dependency submission job has a NuGet cache too. The repository variable
+      # GH_DEPENDENCY_SUBMISSION_SKIP_CACHE, set to true, turns that cache off; keep it set.
       - name: Leave copyleft build tools out of the NuGet cache
         if: github.ref == 'refs/heads/main' && steps.nuget-cache.outputs.cache-hit != 'true'
         run: rm -rf ~/.nuget/packages/tetractic.codeanalysis.exceptionanalyzers

@@ -68,7 +68,7 @@ One wrong expectation was also put in on purpose, in a second comparison, and wa
 - **The hub.** One Standard namespace with one throughput unit, and one hub of 12 partitions with Capture every 60 seconds, empty files included.
 - **Two rounds.** Two events through Kafka and one over AMQP went first, and were read all three ways before the others were sent.
 - **Partitions.** The events named their partitions, except the one with an AMQP partition key. Seven of the events sent through Kafka, and the HTTPS event, each had a partition of their own, where only a plain AMQP event followed.
-- **The Kafka client** was librdkafka 2.16.0, through confluent-kafka 2.16.2 for Python, with its retries and its idempotent producer off.
+- **The Kafka client** was librdkafka 2.16.0, through confluent-kafka 2.16.2 for Python, with its retries and its idempotent producer off. Retries were off so that no event could be sent again after an unclear answer: a second copy could have been taken for something that Capture did. The idempotent producer needs retries, so it was off too, as it is by default in this client.
 - **The AMQP libraries** were Microsoft.Azure.Amqp 2.7.5 and AMQPNetLite.Core 2.5.5.
 - **One partition got no event.** With both AMQP libraries, reads of it ended early, as reads of other partitions had while those were still empty.
 - **The machine.** A Linux x86-64 workstation, not in Azure.

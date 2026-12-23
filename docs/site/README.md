@@ -7,7 +7,11 @@
 This folder holds the source of Spruit's documentation site, published on GitHub Pages at
 <https://pcshrosbree.github.io/spruit/>. The site is built with [DocFX](https://dotnet.github.io/docfx/)
 and publishes the design, the specification, the decision records and the API reference of both
-implementations. The design, the specification and the decision records each have one copy in
+implementations.
+It has been from the start; no comparison with other tools is on record. DocFX builds the
+Markdown pages and the .NET reference, from the code, into one site, and publishes rustdoc's
+output beside them.
+The design, the specification and the decision records each have one copy in
 this repository, and the site reads them where they are: from `docs/design/`, `spec/` and
 `docs/decisions/`. This folder holds only the pages
 written for the site, the navigation, the template, and the files that build and test the site.

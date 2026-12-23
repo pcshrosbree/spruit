@@ -121,9 +121,9 @@ documentation; it needs Node and Chrome.
 3. Commit with a [Conventional Commits](https://www.conventionalcommits.org/) message.
 4. Run `just check`, or with one language's tools `just rust-check` or `just dotnet-check`
    (CI runs the rest), then push and open a pull request. Fill in the template and link the issue, if there is one.
-   Until you have had a commit merged into this repository, CI on a pull request from your
-   fork waits until a maintainer approves its workflow runs. You need do nothing, and the wait
-   is not a failure.
+   If you are an outside contributor, CI on a pull request from your fork waits until a maintainer
+   approves its workflow runs, even if you have had commits merged here before. You need do
+   nothing, and the wait is not a failure.
 5. A maintainer reviews every pull request and merges the ones accepted. GitHub's ruleset on
    `main` requires a pull request for every change, passing [required checks](docs/contributing/git-workflow.md#pull-requests),
    and squash merges, and blocks force pushes and deleting the branch. It does not require an approving review.
