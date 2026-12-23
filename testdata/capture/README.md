@@ -11,8 +11,8 @@ in the three folders below. Do not edit them by hand: change the script, run it,
 | Folder | What it holds |
 | --- | --- |
 | [`valid/`](valid/) | Files of the two Capture schemas, with the `null` and `deflate` codecs, that a decoder reads whole |
-| [`malformed/`](malformed/) | Files with one fault each, that a decoder refuses |
-| [`departures/`](departures/) | Files that are not in the form seen in real Capture files so far: another schema or codec, another form of time or offset, another layout of a file with no events. `empty-header-only` and `empty-deflate-no-bytes` are not valid Avro; the rest are |
+| [`malformed/`](malformed/) | Files that a decoder refuses. Each has one fault, except those whose names start with `order-`: they have two, and show which is found first |
+| [`departures/`](departures/) | Files that are not in the form seen in real Capture files so far: another schema or codec, another form of time, offset or number, another layout of a file with no events. A decoder refuses some of them. `empty-header-only` and `empty-deflate-no-bytes` are not valid Avro; the rest are |
 
 ## A case
 
@@ -47,8 +47,9 @@ Where a value is read from too few bytes there are two: `length-exceeds-input` w
 is more than the bytes left, and `truncated` when the bytes end before or inside a value that has no
 stored length, such as a number or a sync marker.
 
-`unexpected-schema` means that the file's schema is neither of the two. The decoder finds that before it
-reads any block. The files of these cases are valid Avro all the same, and their records follow the
+`unexpected-schema` means that the decoder does not accept the file's schema as one of the two, for
+example because the type of `SequenceNumber`, a `long`, has the logical type `timestamp-millis`. The
+decoder finds that before it reads any block. The files of these cases are valid Avro all the same, and their records follow the
 schema they have. Whether a schema that Avro does not allow can get this name too is open
 (`schema-name-not-allowed`).
 

@@ -1,5 +1,7 @@
 - name: "Specification"
   href: ../../../../spec/README.md
+- name: "The Capture file"
+  href: ../../../../spec/capture-file.md
 - name: "Stream items"
   href: ../../../../spec/stream-items.md
 - name: "The merge rules"

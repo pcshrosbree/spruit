@@ -183,8 +183,9 @@ ONE, TWO, THREE = event(1), event(2), event(3)
 H = header()
 EMPTY = block(0, b"")
 KIND = entry("kind", "string", "sample", FIVE)
+TEXT = "Whether a property key or value that is not UTF-8 is refused (#20, #16)."
 SAME_BLOCK = "Whether a block's events are delivered when a fault is found later in the same block."
-FRAMING = "Whether a block's events may be delivered before the sync marker after it has been checked."
+FRAMING = "Whether a block's records may be decoded before the sync marker after it has been checked."
 STRICT = "Whether a decoder is strict enough to refuse this (#20)."
 
 
@@ -399,6 +400,12 @@ def header_faults(bad):
         header(extra=[(b"avro.codec", b"null")]) + good,
         "duplicate-metadata-key",
     )
+    head(
+        "codec-not-utf8",
+        "The codec is one byte that is not UTF-8. A decoder compares the bytes with the names it supports.",
+        header(codec=b"\xff") + good,
+        "unsupported-codec",
+    )
     head("schema-not-json", "The schema's text is cut short.", header(OBSERVED[:-1]) + good, "invalid-schema")
     head(
         "schema-not-utf8",
@@ -418,6 +425,18 @@ def header_faults(bad):
         header(OBSERVED.replace('"Offset"', '"Off-set"')) + good,
         "invalid-schema",
         "Whether a decoder tells this from a schema that is only unexpected. Either way it refuses the file.",
+    )
+    head(
+        "order-value-before-duplicate-key",
+        "Two faults: avro.schema appears twice, and the second one's length is -1. The value is read first.",
+        H[: -len(SYNC) - 1] + long(1) + text("avro.schema") + long(-1) + long(0) + SYNC + good,
+        "negative-length",
+    )
+    head(
+        "order-codec-before-schema",
+        "Two faults: an unsupported codec and an unexpected schema. The codec is checked first.",
+        header(OBSERVED.replace('"EventData"', '"Event"'), codec=b"snappy") + block(1, snappy(record(ONE))),
+        "unsupported-codec",
     )
     start = b"Obj\x01" + long(1) + text("avro.schema")
     rest = OBSERVED.encode() + long(0) + SYNC + good
@@ -503,6 +522,7 @@ def block_faults(bad):
         "The second block claims no records but holds data.",
         block(0, data),
         "block-trailing-bytes",
+        STRICT,
     )
     bad(
         "count-one-more-than-records",
@@ -511,6 +531,13 @@ def block_faults(bad):
         "truncated",
         [ONE],
         open_question=SAME_BLOCK,
+    )
+    after_one(
+        "order-sync-marker-before-records",
+        "Two faults in the second block: an offset's length is -1, and the sync marker is wrong.",
+        block(1, record(TWO, offset=long(-1)), sync=bytes(16)),
+        "bad-sync-marker",
+        FRAMING,
     )
     bad(
         "bytes-after-last-record",
@@ -532,6 +559,12 @@ def block_faults(bad):
         b"\xff" * 9 + b"\x02" + second[1:],
         "varint-overflow",
     )
+    after_one(
+        "varint-ten-bytes-then-end",
+        "The file ends after ten bytes of the second block's record count, the last of which says that another follows.",
+        b"\x80" * 10,
+        "varint-overflow",
+    )
 
 
 def record_faults(bad):
@@ -544,6 +577,12 @@ def record_faults(bad):
         "The offset's length runs past the block's data.",
         record(TWO, offset=long(500) + b"200"),
         "length-exceeds-input",
+    )
+    after_one(
+        "order-offset-before-body",
+        "Two faults in one record: the offset is not UTF-8, and the body's length is -1. Each field is checked as it is read.",
+        record(TWO, offset=raw(b"\xff\xfe"), body=long(1) + long(-1)),
+        "invalid-utf8",
     )
     after_one("string-not-utf8", "The offset is not UTF-8.", record(TWO, offset=raw(b"\xff\xfe")), "invalid-utf8")
     after_one(
@@ -611,10 +650,21 @@ def map_faults(bad):
         "A property's key is not UTF-8.",
         long(1) + raw(b"\xff") + long(0) + long(0) + long(0),
         "invalid-utf8",
+        open_question=f"{TEXT} {SAME_BLOCK}",
     )
     value = text("k") + long(2) + raw(b"\xff")
     after_one(
-        "property-string-not-utf8", "A string property's value is not UTF-8.", long(1) + value + long(0), "invalid-utf8"
+        "property-string-not-utf8",
+        "A string property's value is not UTF-8.",
+        long(1) + value + long(0),
+        "invalid-utf8",
+        open_question=f"{TEXT} {SAME_BLOCK}",
+    )
+    after_one(
+        "order-map-count-before-entries",
+        "Two faults in one map: it claims 1,000 entries, and the first one's key has the length -1. The count is checked first.",
+        long(1000) + long(-1) + entry("", "string", "sample", FIVE)[1:] + long(0),
+        "map-count-exceeds-data",
     )
     after_one(
         "map-count-past-block",
@@ -694,6 +744,7 @@ def departure_cases():
         case(f"departures/{name}", about, data, events, open_question=question, **more)
 
     body = events_block(ONE)
+    other_keys = "Whether a decoder passes over a header key that it does not know, also when it is repeated (#114)."
     text_only = "Whether a schema that differs only in its text, and not in how records are read, is expected."
     departs(
         "schema-doc-added", "The schema has a doc attribute.", header(schema(doc="An event.")) + body, text_only, [ONE]
@@ -716,6 +767,59 @@ def departure_cases():
         "The schema has a seventh field.",
         schema(extra=[{"name": "Extra", "type": "long"}]),
         data=record(ONE) + long(7),
+    )
+    logical = "Whether a Capture field with a logical type is expected (#114)."
+    plain = '{"name":"SequenceNumber","type":"long"}'
+
+    def number(**attributes):
+        return OBSERVED.replace(plain, json.dumps({"name": "SequenceNumber", "type": {"type": "long", **attributes}}))
+
+    departs(
+        "schema-type-as-object",
+        "SequenceNumber's type is an object that says only long.",
+        header(number()) + body,
+        text_only,
+        [ONE],
+    )
+    unexpected(
+        "schema-logical-type",
+        "SequenceNumber is a long with the logical type timestamp-millis.",
+        number(logicalType="timestamp-millis"),
+        logical,
+    )
+    departs(
+        "schema-logical-type-unknown",
+        "SequenceNumber is a long with a logical type that Avro does not define, which Avro says to ignore.",
+        header(number(logicalType="made-up")) + body,
+        logical,
+        [ONE],
+    )
+    departs(
+        "schema-logical-type-misplaced",
+        "SequenceNumber is a long with the logical type date, which Avro defines for int only and says to ignore here.",
+        header(number(logicalType="date")) + body,
+        logical,
+        [ONE],
+    )
+    departs(
+        "schema-logical-type-on-field",
+        "The attribute logicalType is on the field SequenceNumber, beside its name, and not on its type.",
+        header(OBSERVED.replace(plain, plain[:-1] + ',"logicalType":"timestamp-millis"}')) + body,
+        text_only,
+        [ONE],
+    )
+    unexpected(
+        "schema-logical-type-in-map",
+        "The long in the SystemProperties union has the logical type timestamp-millis.",
+        schema(system=[{"type": "long", "logicalType": "timestamp-millis"}, *FOUR[1:]]),
+        logical,
+    )
+    departs(
+        "long-not-shortest",
+        "The sequence number, 1, is written in two bytes; one is enough.",
+        H + block(1, b"\x82\x00" + record(ONE)[1:]),
+        "Whether a long must be written in as few bytes as it can be (#20).",
+        [ONE],
     )
     unexpected(
         "schema-fields-swapped",
@@ -782,25 +886,35 @@ def departure_cases():
     e = event(1, properties=[("k", "long", 1), ("k", "long", 2)])
     departs(
         "property-key-repeated",
-        "A key appears twice. A decoder returns both entries, in the order stored.",
+        "A key appears twice. A decoder returns both entries, in the order stored. What that means is not settled (#16).",
         H + events_block(e),
-        "What a repeated key means (#20).",
-        [e],
+        events=[e],
     )
     departs(
         "header-key-added",
         "The header has a third key.",
         header(extra=[(b"writer", b"test")]) + body,
-        events=[ONE],
+        other_keys,
+        [ONE],
+    )
+
+    departs(
+        "header-key-twice",
+        "The header has a third key, twice.",
+        header(extra=[(b"writer", b"test"), (b"writer", b"other")]) + body,
+        other_keys,
+        [ONE],
     )
 
     empty = " What an empty window's file looks like with deflate is not known (#20)."
     d = header(codec=b"deflate")
     departs(
         "empty-header-only",
-        "A header and no block, which Avro does not allow. No real file seen so far has this layout.",
+        "A header and no block, which Avro does not allow. A file cut after its header looks the same. No real file seen "
+        "so far has this layout.",
         H,
-        "Whether a decoder accepts it (#20).",
+        "Whether a decoder refuses it (#20).",
+        error="truncated",
     )
     departs(
         "empty-two-blocks",

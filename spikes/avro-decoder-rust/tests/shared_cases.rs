@@ -13,7 +13,7 @@ use avro_decoder_spike::{
 use serde_json::{Value, json};
 
 /// The number of cases. Change it with the cases, so that a lost one is noticed.
-const CASES: usize = 100;
+const CASES: usize = 115;
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
@@ -179,6 +179,11 @@ fn generic_record(case: &str) -> Generic {
     ];
     match case {
         "schema-record-renamed" | "schema-null-system-property" => {}
+        "schema-logical-type" => fields[0].1 = Generic::TimestampMillis(1),
+        "schema-logical-type-in-map" => {
+            let time = Generic::TimestampMillis(MILLISECONDS);
+            fields[3].1 = map("x-opt-enqueued-time", 0, time);
+        }
         "schema-field-added" => fields.push(("Extra", Generic::Long(7))),
         "schema-field-renamed" => fields[1].0 = "Position",
         "schema-field-type-changed" => fields[2].1 = Generic::Long(MILLISECONDS),
@@ -215,5 +220,5 @@ fn files_with_an_unexpected_schema_are_valid_avro() {
         assert_eq!(records, [generic_record(name)], "{name}");
         checked += 1;
     }
-    assert_eq!(checked, 8);
+    assert_eq!(checked, 10);
 }

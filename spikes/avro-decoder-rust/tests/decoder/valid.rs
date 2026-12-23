@@ -3,7 +3,8 @@
 
 use apache_avro::Schema;
 use avro_decoder_spike::{
-    Codec, ContainerReader, DOCUMENTED_CANONICAL, Limits, OBSERVED_CANONICAL, SchemaForm,
+    Codec, ContainerReader, DOCUMENTED_CANONICAL, DecodeError, Limits, OBSERVED_CANONICAL,
+    SchemaForm,
 };
 
 use crate::support::{
@@ -97,13 +98,21 @@ fn empty_window_file_is_a_header_and_one_block_of_zero_records() {
     }
 }
 
+/// `apache-avro` writes such a file when it is given no records, and reads it as empty. Avro's
+/// specification asks for one block or more, and a file cut after its header looks the same.
 #[test]
-fn header_with_no_blocks() {
+fn header_with_no_blocks_is_refused() {
     for form in FORMS {
         for codec in CODECS {
             let file = write_capture(form, codec, &[], None);
             let label = format!("no blocks ({form:?}, {})", codec.name());
-            assert_eq!(check_against_library(&file, Some(&[]), &label), 0);
+            assert_eq!(decode_avro(&file), [], "{label}");
+            let mut reader = ContainerReader::open(&file, Limits::default()).unwrap();
+            let error = reader.next_block().expect_err(&label);
+            assert!(
+                matches!(error, DecodeError::Truncated { .. }),
+                "{label}: {error}"
+            );
         }
     }
 }

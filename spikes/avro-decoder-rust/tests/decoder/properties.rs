@@ -13,8 +13,8 @@ use avro_decoder_spike::{FileReader, Limits, SchemaForm, read_file};
 use proptest::prelude::*;
 
 use crate::support::{
-    Gen, GenRecord, OwnedRecord, TestCodec, assert_records_equal, decode_avro, decode_ours,
-    expected, write_capture, write_capture_by_hand,
+    Gen, GenRecord, OwnedRecord, TestCodec, append_empty_block, assert_records_equal, decode_avro,
+    decode_ours, expected, write_capture, write_capture_by_hand,
 };
 
 fn double() -> impl Strategy<Value = f64> {
@@ -114,8 +114,13 @@ proptest! {
     #[test]
     fn random_records_round_trip((form, codec, records, per_block) in file_parts()) {
         let written: Vec<OwnedRecord> = records.iter().map(|r| expected(r, form)).collect();
+        let mut by_library = write_capture(form, codec, &records, per_block);
+        if records.is_empty() {
+            // The library writes no block then, and a file needs one.
+            append_empty_block(&mut by_library, codec);
+        }
         for (writer, file) in [
-            ("apache-avro", write_capture(form, codec, &records, per_block)),
+            ("apache-avro", by_library),
             ("hand encoder", write_capture_by_hand(form, codec, &records, per_block)),
         ] {
             let ours = decode_ours(&file, Limits::default()).unwrap();

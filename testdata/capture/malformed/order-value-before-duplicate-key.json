@@ -1,0 +1,7 @@
+{
+  "about": "Two faults: avro.schema appears twice, and the second one's length is -1. The value is read first.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "negative-length"
+}

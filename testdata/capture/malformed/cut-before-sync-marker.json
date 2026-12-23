@@ -1,6 +1,6 @@
 {
   "about": "The file ends before the second block's sync marker.",
-  "open": "Whether a block's events may be delivered before the sync marker after it has been checked.",
+  "open": "Whether a block's records may be decoded before the sync marker after it has been checked.",
   "schema": "observed",
   "codec": "null",
   "events": [

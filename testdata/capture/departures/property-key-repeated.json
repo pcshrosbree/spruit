@@ -1,6 +1,5 @@
 {
-  "about": "A key appears twice. A decoder returns both entries, in the order stored.",
-  "open": "What a repeated key means (#20).",
+  "about": "A key appears twice. A decoder returns both entries, in the order stored. What that means is not settled (#16).",
   "schema": "observed",
   "codec": "null",
   "events": [
