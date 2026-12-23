@@ -17,7 +17,11 @@ use crate::capture::limits::Limits;
 use crate::capture::reader::BlockReader;
 use crate::capture::records::CaptureSchema;
 
-const FOLDERS: [&str; 3] = ["valid", "malformed", "departures"];
+const FOLDERS: [&str; 4] = ["valid", "malformed", "departures", "limits"];
+/// So that a case cannot get lost: a change in the number of cases has to be made here too.
+const HEADER_FAULTS: usize = 18;
+const SCHEMA_FAULTS: usize = 12;
+const READ_TO_THEIR_END: usize = 121;
 /// The results that need the schema to be looked at, which comes after the header.
 const SCHEMA_ERRORS: [&str; 2] = ["invalid-schema", "unexpected-schema"];
 
@@ -35,7 +39,7 @@ fn cases() -> Vec<PathBuf> {
     files
 }
 
-/// The name that the specification gives an error (CAP-33). The limits have none yet.
+/// The name that the specification gives an error (CAP-33).
 fn shared_name(error: &DecodeError) -> &'static str {
     match error {
         DecodeError::BadMagic => "bad-magic",
@@ -54,20 +58,52 @@ fn shared_name(error: &DecodeError) -> &'static str {
         DecodeError::NegativeBlockCount { .. } => "negative-block-count",
         DecodeError::BadSyncMarker { .. } => "bad-sync-marker",
         DecodeError::DeflateCorrupt { .. } => "deflate-corrupt",
-        DecodeError::DeflateTruncated { .. } => "deflate-truncated",
         DecodeError::DeflateTrailingData { .. } => "deflate-trailing-data",
         DecodeError::BlockCountExceedsData { .. } => "block-count-exceeds-data",
         DecodeError::BlockTrailingBytes { .. } => "block-trailing-bytes",
-        DecodeError::MetadataEntryTooLarge { .. }
-        | DecodeError::MapTooLarge { .. }
-        | DecodeError::BlockTooManyRecords { .. }
-        | DecodeError::BlockTooLarge { .. }
-        | DecodeError::DecompressedBlockTooLarge { .. }
-        | DecodeError::CompressionRatioExceeded { .. }
-        | DecodeError::DecompressedFileTooLarge { .. }
-        | DecodeError::BatchTooLarge { .. }
-        | DecodeError::AllocationFailed { .. } => "over a limit, which no shared case is",
+        DecodeError::LimitExceeded { .. } => "limit-exceeded",
+        DecodeError::AllocationFailed { .. } => "out of memory, which no shared case is",
     }
+}
+
+/// The limits of a case: the defaults, but for those that its `limits` names.
+fn limits_of(case: &Value) -> Limits {
+    let mut limits = Limits::default();
+    let Some(given) = case.get("limits") else {
+        return limits;
+    };
+    for (name, value) in given.as_object().unwrap() {
+        let value = value.as_u64().unwrap();
+        let bytes = || usize::try_from(value).unwrap();
+        match name.as_str() {
+            "metadata-entries" => limits.max_metadata_entries = value,
+            "metadata-entry-bytes" => limits.max_metadata_entry_bytes = bytes(),
+            "block-records" => limits.max_block_records = value,
+            "block-bytes" => limits.max_block_bytes = bytes(),
+            "decompressed-block-bytes" => limits.max_decompressed_block_bytes = bytes(),
+            "decompressed-file-bytes" => limits.max_decompressed_file_bytes = value,
+            "map-entries" => limits.max_map_entries = value,
+            "batch-bytes" => limits.max_batch_bytes = bytes(),
+            other => panic!("a limit called {other}"),
+        }
+    }
+    limits
+}
+
+/// Compares an error with what the case says: its name, and for a limit which one it is and its value.
+fn check_error(case: &Value, given: Option<&DecodeError>, path: &str) {
+    assert_eq!(given.map(shared_name), case["error"].as_str(), "{path}");
+    let limit = match given {
+        Some(DecodeError::LimitExceeded { limit, value, .. }) => {
+            Some((limit.to_string(), json!(value)))
+        }
+        _ => None,
+    };
+    let expected = case.get("limit").map(|name| {
+        let name = name.as_str().unwrap();
+        (name.to_owned(), case["limits"][name].clone())
+    });
+    assert_eq!(limit, expected, "{path}");
 }
 
 /// An event as the cases write it down.
@@ -98,13 +134,13 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// Reads all blocks. Gives the events, and the name of the error if there is one.
+/// Reads all blocks. Gives the events, and the error if there is one.
 fn read_blocks(
     file: &[u8],
     header: &Header<'_>,
     schema: CaptureSchema,
-) -> (Vec<Value>, Option<&'static str>) {
-    let limits = Limits::default();
+    limits: Limits,
+) -> (Vec<Value>, Option<DecodeError>) {
     let mut reader = BlockReader::new(file, header, schema, limits);
     let mut batch = Batch::new();
     let mut found = Vec::new();
@@ -115,7 +151,7 @@ fn read_blocks(
             Ok(true) => {}
             Ok(false) => return (found, None),
             Err(BlockError::File(fault) | BlockError::Record { fault, .. }) => {
-                return (found, Some(shared_name(&fault)));
+                return (found, Some(fault));
             }
         }
     }
@@ -125,12 +161,13 @@ fn read_blocks(
 fn every_shared_case_is_read_or_refused_as_expected() {
     let (mut header_faults, mut schema_faults, mut whole) = (0, 0, 0);
     for path in cases() {
-        let name = path.display();
+        let name = path.display().to_string();
         let file = fs::read(&path).unwrap();
         let expected: Value =
             serde_json::from_slice(&fs::read(path.with_extension("json")).unwrap()).unwrap();
         let error = expected["error"].as_str();
-        let header = Header::read(&file, &Limits::default());
+        let limits = limits_of(&expected);
+        let header = Header::read(&file, &limits);
         let schema = match expected["schema"].as_str() {
             Some("observed") => CaptureSchema::Observed,
             Some("documented") => CaptureSchema::Documented,
@@ -141,8 +178,8 @@ fn every_shared_case_is_read_or_refused_as_expected() {
                 continue;
             }
             None => {
-                let refused = shared_name(&header.expect_err("a fault in the header"));
-                assert_eq!(Some(refused), error, "{name}");
+                let refused = header.expect_err("a fault in the header");
+                check_error(&expected, Some(&refused), &name);
                 header_faults += 1;
                 continue;
             }
@@ -153,11 +190,13 @@ fn every_shared_case_is_read_or_refused_as_expected() {
             Codec::Deflate => "deflate",
         };
         assert_eq!(Some(codec), expected["codec"].as_str(), "{name}");
-        let (events, refused) = read_blocks(&file, &header, schema);
-        assert_eq!(refused, error, "{name}");
+        let (events, refused) = read_blocks(&file, &header, schema, limits);
+        check_error(&expected, refused.as_ref(), &name);
         assert_eq!(Value::Array(events), expected["events"], "{name}");
         whole += 1;
     }
-    // So that a case cannot get lost: a change in the number of cases has to be made here too.
-    assert_eq!((header_faults, schema_faults, whole), (15, 12, 89));
+    assert_eq!(
+        (header_faults, schema_faults, whole),
+        (HEADER_FAULTS, SCHEMA_FAULTS, READ_TO_THEIR_END)
+    );
 }

@@ -1,0 +1,11 @@
+{
+  "about": "The first event's body takes it over the limit. The second event starts with a number that is too long.",
+  "schema": "observed",
+  "codec": "null",
+  "events": [],
+  "error": "limit-exceeded",
+  "limits": {
+    "batch-bytes": 234
+  },
+  "limit": "batch-bytes"
+}

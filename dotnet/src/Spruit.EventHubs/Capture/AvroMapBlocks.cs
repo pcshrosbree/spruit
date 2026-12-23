@@ -17,6 +17,7 @@ internal struct AvroMapBlocks
     /// <summary>The fewest bytes of an entry: one for the key's length, one for a value's length or union index.</summary>
     private const int MinEntryBytes = 2;
 
+    private readonly CaptureLimitName _limit;
     private readonly long _maxEntries;
     private long _leftInBlock;
     private long _total;
@@ -25,9 +26,13 @@ internal struct AvroMapBlocks
     private bool _sized;
     private bool _finished;
 
-    /// <summary>A map of at most <paramref name="maxEntries"/> entries, counted over all its blocks.</summary>
-    public AvroMapBlocks(long maxEntries)
+    /// <summary>
+    /// A map of at most <paramref name="maxEntries"/> entries, counted over all its blocks. <paramref name="limit"/> is the
+    /// name of that limit.
+    /// </summary>
+    public AvroMapBlocks(CaptureLimitName limit, long maxEntries)
     {
+        _limit = limit;
         _maxEntries = maxEntries;
     }
 
@@ -98,11 +103,7 @@ internal struct AvroMapBlocks
         // The total so far is within the limit, so this difference is not negative, and the sum below cannot overflow.
         if (count > _maxEntries - _total)
         {
-            CaptureFormatException.Throw(
-                CaptureError.MapTooLarge,
-                start,
-                $"The map block at byte {start} takes its map over the limit of {_maxEntries} entries."
-            );
+            CaptureFormatException.ThrowLimit(_limit, _maxEntries, start, "The map block");
         }
         _total += count;
         if (count > cursor.Remaining / MinEntryBytes)

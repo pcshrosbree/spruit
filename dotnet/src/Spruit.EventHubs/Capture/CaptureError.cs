@@ -1,8 +1,7 @@
 namespace Spruit.EventHubs.Capture;
 
 /// <summary>
-/// Why a Capture file is refused. Each value is an error of <c>spec/capture-file.md</c> (CAP-33), except the
-/// limits, whose names are still open there.
+/// Why a Capture file is refused. Each value is an error of <c>spec/capture-file.md</c> (CAP-33).
 /// </summary>
 internal enum CaptureError
 {
@@ -24,9 +23,6 @@ internal enum CaptureError
     /// <summary>A string, a metadata key or the writer schema is not valid UTF-8.</summary>
     InvalidUtf8,
 
-    /// <summary>A metadata key or value is longer than its limit.</summary>
-    MetadataEntryTooLarge,
-
     /// <summary><c>avro.schema</c> or <c>avro.codec</c> appears twice.</summary>
     DuplicateMetadataKey,
 
@@ -38,9 +34,6 @@ internal enum CaptureError
 
     /// <summary>The count of a map block is the lowest <c>long</c>, whose absolute value does not fit in a <c>long</c>.</summary>
     MapCountOverflow,
-
-    /// <summary>A map has more entries than its limit.</summary>
-    MapTooLarge,
 
     /// <summary>A map block claims more entries than its bytes can hold.</summary>
     MapCountExceedsData,
@@ -54,32 +47,14 @@ internal enum CaptureError
     /// <summary>A block's record count is negative.</summary>
     NegativeBlockCount,
 
-    /// <summary>A block claims more records than its limit.</summary>
-    BlockTooManyRecords,
-
-    /// <summary>A block is longer than its limit, as stored.</summary>
-    BlockTooLarge,
-
     /// <summary>The bytes after a block's data are not the file's sync marker.</summary>
     BadSyncMarker,
 
-    /// <summary>A block's data is not valid deflate.</summary>
+    /// <summary>A block's data is not valid deflate, or ends before the stream does.</summary>
     DeflateCorrupt,
-
-    /// <summary>A block's data ends before its deflate stream does.</summary>
-    DeflateTruncated,
 
     /// <summary>Bytes follow the end of a block's deflate stream.</summary>
     DeflateTrailingData,
-
-    /// <summary>A block is longer than its limit once it is decompressed.</summary>
-    DecompressedBlockTooLarge,
-
-    /// <summary>A block grows by more than its limit when it is decompressed.</summary>
-    CompressionRatioExceeded,
-
-    /// <summary>A file's blocks are longer than their limit once they are decompressed.</summary>
-    DecompressedFileTooLarge,
 
     /// <summary>A block claims more records than its data can hold.</summary>
     BlockCountExceedsData,
@@ -87,6 +62,9 @@ internal enum CaptureError
     /// <summary>Bytes follow a block's last record.</summary>
     BlockTrailingBytes,
 
-    /// <summary>A block's events are more than one batch may hold.</summary>
-    BatchTooLarge,
+    /// <summary>
+    /// The file goes over one of the decoder's limits, which the caller can raise. The exception says which one, and its
+    /// value.
+    /// </summary>
+    LimitExceeded,
 }

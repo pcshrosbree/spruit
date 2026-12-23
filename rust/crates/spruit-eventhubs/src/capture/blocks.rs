@@ -5,7 +5,7 @@ use super::cursor::Cursor;
 use super::error::DecodeError;
 use super::header::{Codec, Header, SYNC_BYTES};
 use super::inflate::{InflateError, Inflater};
-use super::limits::Limits;
+use super::limits::{self, LimitName, Limits};
 
 /// The fewest bytes a record takes with either expected schema: one for each of its six fields.
 const MIN_RECORD_BYTES: usize = 6;
@@ -90,7 +90,7 @@ impl<'f> Blocks<'f> {
             Codec::Null => stored,
             Codec::Deflate => {
                 let data = self.inflate(stored, data_offset)?;
-                after.decompressed = decompressed.saturating_add(to_u64(data.len()));
+                after.decompressed = decompressed.saturating_add(limits::to_u64(data.len()));
                 data
             }
         };
@@ -117,10 +117,10 @@ impl<'f> Blocks<'f> {
         let count = count.cast_unsigned();
         let limit = self.limits.max_block_records;
         if count > limit {
-            return Err(DecodeError::BlockTooManyRecords {
+            return Err(DecodeError::LimitExceeded {
                 offset,
-                count,
-                limit,
+                limit: LimitName::BlockRecords,
+                value: limit,
             });
         }
         Ok(count)
@@ -131,51 +131,45 @@ impl<'f> Blocks<'f> {
         let size = cursor.read_len("block data")?;
         let limit = self.limits.max_block_bytes;
         if size > limit {
-            return Err(DecodeError::BlockTooLarge {
+            return Err(DecodeError::LimitExceeded {
                 offset,
-                size,
-                limit,
+                limit: LimitName::BlockBytes,
+                value: limits::to_u64(limit),
             });
         }
         Ok(size)
     }
 
-    /// Decompresses a block whose stored bytes start at `offset`. The smallest limit that applies names the error, and of
-    /// equal ones the first: the block's own, its ratio, what the whole file has left.
+    /// Decompresses a block whose stored bytes start at `offset`. The smaller of the two limits names the error: the
+    /// block's own, or what the whole file has left. If they are equal, it is the block's.
     fn inflate(&mut self, stored: &[u8], offset: usize) -> Result<&[u8], DecodeError> {
         let Limits {
             max_decompressed_block_bytes,
-            max_compression_ratio,
             max_decompressed_file_bytes,
             ..
         } = self.limits;
         let mut limit = max_decompressed_block_bytes;
-        let mut over = DecodeError::DecompressedBlockTooLarge { offset, limit };
-        let grown = stored.len().saturating_mul(max_compression_ratio);
-        if grown < limit {
-            limit = grown;
-            over = DecodeError::CompressionRatioExceeded {
-                offset,
-                limit: max_compression_ratio,
-            };
-        }
+        let mut over = (LimitName::DecompressedBlockBytes, limits::to_u64(limit));
         let left = max_decompressed_file_bytes.saturating_sub(self.at.decompressed);
         let left = usize::try_from(left).unwrap_or(usize::MAX);
         if left < limit {
             limit = left;
-            over = DecodeError::DecompressedFileTooLarge {
-                offset,
-                limit: max_decompressed_file_bytes,
-            };
+            over = (
+                LimitName::DecompressedFileBytes,
+                max_decompressed_file_bytes,
+            );
         }
         self.inflater
             .get_or_insert_with(Inflater::new)
             .inflate(stored, limit)
             .map_err(|error| match error {
                 InflateError::Corrupt => DecodeError::DeflateCorrupt { offset },
-                InflateError::Truncated => DecodeError::DeflateTruncated { offset },
                 InflateError::TrailingData => DecodeError::DeflateTrailingData { offset },
-                InflateError::OverLimit => over,
+                InflateError::OverLimit => DecodeError::LimitExceeded {
+                    offset,
+                    limit: over.0,
+                    value: over.1,
+                },
                 InflateError::Allocation(bytes) => DecodeError::AllocationFailed { offset, bytes },
             })
     }
@@ -183,7 +177,7 @@ impl<'f> Blocks<'f> {
 
 /// Checks a block's record count against its decompressed data. `offset` is where the block starts.
 fn check_count(count: u64, available: usize, offset: usize) -> Result<(), DecodeError> {
-    if count > to_u64(available / MIN_RECORD_BYTES) {
+    if count > limits::to_u64(available / MIN_RECORD_BYTES) {
         return Err(DecodeError::BlockCountExceedsData {
             offset,
             count,
@@ -197,8 +191,4 @@ fn check_count(count: u64, available: usize, offset: usize) -> Result<(), Decode
         });
     }
     Ok(())
-}
-
-fn to_u64(bytes: usize) -> u64 {
-    u64::try_from(bytes).unwrap_or(u64::MAX)
 }

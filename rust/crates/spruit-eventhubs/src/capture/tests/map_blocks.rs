@@ -5,15 +5,18 @@ use proptest::prelude::*;
 use super::{END, MORE, count, entry, long, sized};
 use crate::capture::cursor::Cursor;
 use crate::capture::error::DecodeError;
+use crate::capture::limits::LimitName;
 use crate::capture::map_blocks::MapBlocks;
 
 const NO_LIMIT: u64 = u64::MAX;
+/// The name that the maps here are read with. The header's map has another.
+const LIMIT: LimitName = LimitName::MapEntries;
 
 type Entries = Vec<(Vec<u8>, Vec<u8>)>;
 
 fn read_map(input: &[u8], max_entries: u64) -> Result<Entries, DecodeError> {
     let mut cursor = Cursor::new(input);
-    let mut blocks = MapBlocks::new(max_entries);
+    let mut blocks = MapBlocks::new(LIMIT, max_entries);
     let mut entries = Vec::new();
     while blocks.next_entry(&mut cursor)? {
         let key = cursor.read_bytes("key")?.to_vec();
@@ -32,7 +35,7 @@ fn block_of_size(count: i64, size: i64, entries: &[u8]) -> Vec<u8> {
 fn a_map_that_is_over_stays_over() {
     let input = [vec![END], long(1), entry(b"k", b"v")].concat();
     let mut cursor = Cursor::new(&input);
-    let mut blocks = MapBlocks::new(NO_LIMIT);
+    let mut blocks = MapBlocks::new(LIMIT, NO_LIMIT);
     assert_eq!(blocks.next_entry(&mut cursor), Ok(false));
     assert_eq!(blocks.next_entry(&mut cursor), Ok(false));
     assert_eq!(cursor.pos(), 1);
@@ -149,9 +152,10 @@ fn a_map_may_have_as_many_entries_as_its_limit() {
 
 #[test]
 fn a_map_over_its_limit_is_refused_at_the_block_that_goes_over() {
-    let refused = Err(DecodeError::MapTooLarge {
+    let refused = Err(DecodeError::LimitExceeded {
         offset: 3,
-        limit: 1,
+        limit: LIMIT,
+        value: 1,
     });
     assert_eq!(read_map(&TWO_BLOCKS, 1), refused);
 }
@@ -161,7 +165,11 @@ fn a_map_over_its_limit_is_refused_at_the_block_that_goes_over() {
 fn the_entries_of_all_blocks_are_added_without_overflow() {
     let limit = i64::MAX.cast_unsigned();
     let input = [long(1), vec![0, 0], long(i64::MAX)].concat();
-    let refused = Err(DecodeError::MapTooLarge { offset: 3, limit });
+    let refused = Err(DecodeError::LimitExceeded {
+        offset: 3,
+        limit: LIMIT,
+        value: limit,
+    });
     assert_eq!(read_map(&input, limit), refused);
 }
 
@@ -179,18 +187,20 @@ fn a_bad_block_size_comes_before_the_limit() {
 /// Order: the limit comes before the check that the bytes can hold the count.
 #[test]
 fn the_limit_comes_before_a_count_that_the_bytes_cannot_hold() {
-    let refused = Err(DecodeError::MapTooLarge {
+    let refused = Err(DecodeError::LimitExceeded {
         offset: 0,
-        limit: 1,
+        limit: LIMIT,
+        value: 1,
     });
     assert_eq!(read_map(&long(2), 1), refused);
 }
 
 #[test]
 fn a_block_with_a_size_counts_towards_the_limit_too() {
-    let refused = Err(DecodeError::MapTooLarge {
+    let refused = Err(DecodeError::LimitExceeded {
         offset: 0,
-        limit: 1,
+        limit: LIMIT,
+        value: 1,
     });
     let input = [block_of_size(2, 4, &[0; 4]), vec![END]].concat();
     assert_eq!(read_map(&input, 1), refused);

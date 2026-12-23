@@ -5,7 +5,7 @@ namespace Spruit.EventHubs.Capture;
 /// are there.
 /// </summary>
 /// <remarks>
-/// The defaults are guesses that let through every file seen so far. The final names and values are open
+/// The defaults are guesses that let through every file seen so far, and are still open
 /// (https://github.com/pcshrosbree/spruit/issues/20).
 /// </remarks>
 internal sealed record CaptureLimits
@@ -30,12 +30,6 @@ internal sealed record CaptureLimits
     /// a limit of that or more works as one byte less.
     /// </summary>
     public int MaxDecompressedBlockBytes { get; init; } = 128 * 1024 * 1024;
-
-    /// <summary>
-    /// Most that a <c>deflate</c> block may grow when it is decompressed, as a multiple of its stored size. The default is
-    /// the most that deflate can reach, so it refuses no valid block.
-    /// </summary>
-    public int MaxCompressionRatio { get; init; } = 1032;
 
     /// <summary>
     /// Most bytes that all blocks of a <c>deflate</c> file may take together once decompressed. It bounds the work that a

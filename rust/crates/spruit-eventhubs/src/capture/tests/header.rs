@@ -5,7 +5,7 @@ use proptest::prelude::*;
 use super::{CODEC_KEY, MAGIC, SCHEMA_KEY, SYNC, entry, header, long};
 use crate::capture::error::DecodeError;
 use crate::capture::header::{Codec, Header, SYNC_BYTES};
-use crate::capture::limits::Limits;
+use crate::capture::limits::{LimitName, Limits};
 
 const SCHEMA: &str = "\"long\"";
 
@@ -118,10 +118,10 @@ fn a_metadata_key_or_value_over_its_limit_is_refused() {
         // A value that is passed over has the same limit.
         (vec![entry(b"k", &[b' '; 12]), schema()], 7),
     ] {
-        let refused = Err(DecodeError::MetadataEntryTooLarge {
+        let refused = Err(DecodeError::LimitExceeded {
             offset,
-            length: 12,
-            limit: 11,
+            limit: LimitName::MetadataEntryBytes,
+            value: 11,
         });
         assert_eq!(Header::read(&header(&entries), &eleven_bytes()), refused);
     }
@@ -149,9 +149,10 @@ fn metadata_may_have_as_many_entries_as_its_limit() {
 #[test]
 fn metadata_over_its_limit_is_refused() {
     let input = header(&[schema(), entry(b"k", b"v"), entry(b"k", b"v")]);
-    let refused = Err(DecodeError::MapTooLarge {
+    let refused = Err(DecodeError::LimitExceeded {
         offset: 4,
-        limit: 2,
+        limit: LimitName::MetadataEntries,
+        value: 2,
     });
     assert_eq!(Header::read(&input, &eleven_bytes()), refused);
 }
@@ -165,7 +166,6 @@ fn the_default_limits_are_these() {
         max_block_records: 1_048_576,
         max_block_bytes: 134_217_728,
         max_decompressed_block_bytes: 134_217_728,
-        max_compression_ratio: 1032,
         max_decompressed_file_bytes: 1_073_741_824,
         max_map_entries: 16_384,
         max_batch_bytes: 536_870_912,

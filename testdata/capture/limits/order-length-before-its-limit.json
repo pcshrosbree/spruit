@@ -1,0 +1,10 @@
+{
+  "about": "The block's size is past the end of the file, and over its limit.",
+  "schema": "observed",
+  "codec": "null",
+  "events": [],
+  "error": "length-exceeds-input",
+  "limits": {
+    "block-bytes": 1
+  }
+}

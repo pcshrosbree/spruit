@@ -1,0 +1,11 @@
+{
+  "about": "The deflate stream goes over the limit, and three bytes follow its end.",
+  "schema": "observed",
+  "codec": "deflate",
+  "events": [],
+  "error": "limit-exceeded",
+  "limits": {
+    "decompressed-block-bytes": 157
+  },
+  "limit": "decompressed-block-bytes"
+}

@@ -1,0 +1,11 @@
+{
+  "about": "The event's first three fields take it over the limit. Its first property map has a faulty count.",
+  "schema": "observed",
+  "codec": "null",
+  "events": [],
+  "error": "limit-exceeded",
+  "limits": {
+    "batch-bytes": 120
+  },
+  "limit": "batch-bytes"
+}

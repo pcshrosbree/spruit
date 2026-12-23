@@ -89,4 +89,11 @@ internal static class AvroBytes
         refusal.Offset.ShouldBe(offset);
         return refusal;
     }
+
+    /// <summary>Runs <paramref name="read"/>, which has to go over this limit at this place.</summary>
+    public static void ShouldExceed(Action read, CaptureLimitName limit, long value, long offset)
+    {
+        CaptureFormatException refusal = ShouldRefuse(read, CaptureError.LimitExceeded, offset);
+        (refusal.Limit, refusal.LimitValue).ShouldBe((limit, value));
+    }
 }

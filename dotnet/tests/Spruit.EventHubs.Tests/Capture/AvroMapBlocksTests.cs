@@ -18,7 +18,7 @@ public sealed class AvroMapBlocksTests
     private static List<(string Key, string Value)> ReadMap(byte[] input, long maxEntries = long.MaxValue)
     {
         AvroCursor cursor = new(input);
-        AvroMapBlocks blocks = new(maxEntries);
+        AvroMapBlocks blocks = new(CaptureLimitName.MapEntries, maxEntries);
         List<(string, string)> entries = [];
         while (blocks.NextEntry(ref cursor))
         {
@@ -75,7 +75,7 @@ public sealed class AvroMapBlocksTests
     public void NextEntry_AfterTheEnd_StaysAtTheEnd()
     {
         AvroCursor cursor = new([End, .. Long(1), .. Entry("k", "v")]);
-        AvroMapBlocks blocks = new(long.MaxValue);
+        AvroMapBlocks blocks = new(CaptureLimitName.MapEntries, long.MaxValue);
         blocks.NextEntry(ref cursor).ShouldBeFalse();
         blocks.NextEntry(ref cursor).ShouldBeFalse();
         cursor.Position.ShouldBe(1);
@@ -155,21 +155,26 @@ public sealed class AvroMapBlocksTests
     [Fact]
     public void NextEntry_MoreEntriesThanTheLimitInTwoBlocks_IsRefusedAtTheSecond()
     {
-        ShouldRefuse(() => ReadMap(s_twoBlocks, maxEntries: 1), CaptureError.MapTooLarge, 3);
+        ShouldExceed(() => ReadMap(s_twoBlocks, maxEntries: 1), CaptureLimitName.MapEntries, 1, 3);
     }
 
     [Fact]
     public void NextEntry_BlockWithASizeOverTheLimit_IsRefused()
     {
         byte[] input = [.. BlockOfSize(2, 4, new byte[4]), End];
-        ShouldRefuse(() => ReadMap(input, maxEntries: 1), CaptureError.MapTooLarge, 0);
+        ShouldExceed(() => ReadMap(input, maxEntries: 1), CaptureLimitName.MapEntries, 1, 0);
     }
 
     /// <summary>The two counts add up to one more than the greatest <c>long</c>, which is the limit.</summary>
     [Fact]
     public void NextEntry_CountsThatAddUpPastALong_AreRefused()
     {
-        ShouldRefuse(() => ReadMap([.. Long(1), 0, 0, .. Long(long.MaxValue)]), CaptureError.MapTooLarge, 3);
+        ShouldExceed(
+            () => ReadMap([.. Long(1), 0, 0, .. Long(long.MaxValue)]),
+            CaptureLimitName.MapEntries,
+            long.MaxValue,
+            3
+        );
     }
 
     /// <summary>Order: a block's size is read before its count is compared with the limit.</summary>
@@ -184,7 +189,7 @@ public sealed class AvroMapBlocksTests
     [Fact]
     public void NextEntry_OverTheLimitAndPastTheBytes_IsRefusedForTheLimit()
     {
-        ShouldRefuse(() => ReadMap(Long(2), maxEntries: 1), CaptureError.MapTooLarge, 0);
+        ShouldExceed(() => ReadMap(Long(2), maxEntries: 1), CaptureLimitName.MapEntries, 1, 0);
     }
 
     /// <summary>
@@ -209,7 +214,7 @@ public sealed class AvroMapBlocksTests
         for (int round = 0; round < Rounds; round++)
         {
             AvroCursor cursor = new(input);
-            AvroMapBlocks blocks = new(2);
+            AvroMapBlocks blocks = new(CaptureLimitName.MapEntries, 2);
             while (blocks.NextEntry(ref cursor))
             {
                 cursor.ReadString("key");

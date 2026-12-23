@@ -68,7 +68,7 @@ public sealed class CaptureHeaderTests
     public void Read_UnknownKeysValueLongerThanTheLimit_IsRefused()
     {
         byte[] header = Header(Entry("k", new string(' ', 12)), s_schema);
-        ShouldRefuse(() => Read(header, s_elevenBytes), CaptureError.MetadataEntryTooLarge, 7);
+        ShouldExceed(() => Read(header, s_elevenBytes), CaptureLimitName.MetadataEntryBytes, 11, 7);
     }
 
     /// <summary>The place is where the schema starts, wherever in it the bad byte is.</summary>
@@ -123,14 +123,14 @@ public sealed class CaptureHeaderTests
     public void Read_ValueLongerThanTheLimit_IsRefused()
     {
         byte[] header = Header(Entry(SchemaKey, new string(' ', 12)));
-        ShouldRefuse(() => Read(header, s_elevenBytes), CaptureError.MetadataEntryTooLarge, 17);
+        ShouldExceed(() => Read(header, s_elevenBytes), CaptureLimitName.MetadataEntryBytes, 11, 17);
     }
 
     [Fact]
     public void Read_KeyLongerThanTheLimit_IsRefused()
     {
         byte[] header = Header(Entry(new string('k', 12), ""), s_schema);
-        ShouldRefuse(() => Read(header, s_elevenBytes), CaptureError.MetadataEntryTooLarge, 5);
+        ShouldExceed(() => Read(header, s_elevenBytes), CaptureLimitName.MetadataEntryBytes, 11, 5);
     }
 
     /// <summary>Order: a length is compared with the bytes that are left before it is compared with its limit.</summary>
@@ -150,7 +150,12 @@ public sealed class CaptureHeaderTests
     [Fact]
     public void Read_MoreEntriesThanTheLimit_IsRefused()
     {
-        ShouldRefuse(() => Read(Header(s_schema, s_other, s_other), s_elevenBytes), CaptureError.MapTooLarge, 4);
+        ShouldExceed(
+            () => Read(Header(s_schema, s_other, s_other), s_elevenBytes),
+            CaptureLimitName.MetadataEntries,
+            2,
+            4
+        );
     }
 
     /// <summary>The Rust decoder has the same ones.</summary>
@@ -164,7 +169,6 @@ public sealed class CaptureHeaderTests
             MaxBlockRecords = 1_048_576,
             MaxBlockBytes = 134_217_728,
             MaxDecompressedBlockBytes = 134_217_728,
-            MaxCompressionRatio = 1032,
             MaxDecompressedFileBytes = 1_073_741_824,
             MaxMapEntries = 16_384,
             MaxBatchBytes = 536_870_912,

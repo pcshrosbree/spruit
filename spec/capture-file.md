@@ -6,8 +6,8 @@
 > defines what it means, and the reader decides what to do after an error. Rules marked open name the issue that settles them.*
 
 > **Status:** specified, with open points ([#20](https://github.com/pcshrosbree/spruit/issues/20),
-> [#114](https://github.com/pcshrosbree/spruit/issues/114)). Neither library has a decoder yet. Two prototypes follow most of
-> these rules, and the shared [Capture file cases](../testdata/capture/README.md) test them.
+> [#114](https://github.com/pcshrosbree/spruit/issues/114)). Both libraries have the parts of a decoder,
+> and no reader uses them yet. The shared [Capture file cases](../testdata/capture/README.md) test them.
 
 A Capture file is an [Avro object container
 file](https://avro.apache.org/docs/1.12.0/specification/#object-container-files). Spruit reads it with a decoder of its
@@ -129,9 +129,9 @@ boundary](../docs/design/decoder-boundary.md)).
 - **CAP-15. Two codecs:** `null`, and `deflate`, which is raw deflate with no zlib header or checksum. A header without
   `avro.codec` means `null`, as Avro says. The metadata holds the codec's name as bytes, and a decoder compares those
   bytes: anything but these two names is `unsupported-codec`. No real file with `deflate` has been seen.
-- **CAP-16. A `deflate` block** holds one whole stream. If the bytes show that it is not valid deflate, that is
-  `deflate-corrupt`. If they end before the stream does, and nothing before that was wrong, that is `deflate-truncated`.
-  *Proposed* (#20): bytes after the stream's end are refused, with `deflate-trailing-data`.
+- **CAP-16. A `deflate` block** holds one whole stream. If its bytes are not valid deflate, or end before the stream
+  does, that is `deflate-corrupt`. That includes a copy from before the start of the data, where some decompressors
+  fill in zeros. *Proposed* (#20): bytes after the stream's end are refused, with `deflate-trailing-data`.
 
 ## Blocks
 
@@ -150,9 +150,9 @@ boundary](../docs/design/decoder-boundary.md)).
 - **CAP-20. The records must fill the block.** *Proposed* (#20): bytes left after the last record are refused, with
   `block-trailing-bytes`. They can mean that the count is wrong and that records would be lost.
 - **CAP-21. A block of no records** is no fault, and the decoder reads on after it: later blocks count. *Proposed*
-  (#20): its data, once decompressed, is empty, and anything in it is `block-trailing-bytes`, by CAP-20. With `deflate`,
-  its data is a stream that decompresses to nothing. No bytes at all is not a deflate stream, and is
-  `deflate-truncated`.
+  (#20), all of the rest: its data, once decompressed, is empty, and anything in it is `block-trailing-bytes`, by
+  CAP-20. With `deflate`, its data is a stream that decompresses to nothing. No bytes at all is not a deflate stream,
+  and is `deflate-corrupt`.
 
 ## Values
 
@@ -177,7 +177,7 @@ boundary](../docs/design/decoder-boundary.md)).
   1. A count of −2⁶³ is `map-count-overflow`, since its absolute value does not fit in a signed 64-bit integer.
   2. The size, if there is one, is a length, by CAP-23.
   3. A count of more entries than the bytes left can hold, at two bytes an entry, is `map-count-exceeds-data`. For a
-     block with a size, those are the bytes of the size (CAP-27).
+     block with a size, those are the bytes of the size, as CAP-27 proposes.
 - **CAP-27. A map block with a size** ends where its size says. *Proposed* (#20): the size bounds the count check of
   CAP-26 and every read of an entry, and the entries fill it exactly.
 
@@ -216,54 +216,89 @@ error texts, is the event model's: #16 and [decision
 
 ## Limits
 
-- **CAP-31. A decoder has limits,** and refuses a file that goes over one. A user can raise them ([decision
-  0037](../docs/decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)).
-  *Open* (#20): which limits, their values, and their names as errors. The prototypes' values are guesses:
+- **CAP-31. A decoder has limits,** and refuses a file that goes over one with `limit-exceeded`. A user can raise them
+  ([decision 0037](../docs/decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)), so the error
+  also gives the limit's name and its value. Both languages have the same limits. Each names its settings after this
+  table, in its own style:
 
-  | Limit | Prototypes |
-  | --- | --- |
-  | Entries in the header's metadata | 64 |
-  | Bytes in one metadata key or value, the schema included | 64 KiB |
-  | Bytes in one block, as stored | 128 MiB |
-  | Bytes in one block, decompressed | 128 MiB |
-  | Records in one block | 1,048,576 |
-  | Entries in one property map | 16,384 |
-  | Decompressed bytes in one `deflate` file | 1 GiB |
-  | Decompressed size of a block against its stored size | 1,032 to 1 |
-  | Bytes in a whole file | 512 MiB in .NET, none in Rust |
+  | Limit | What it bounds | Default |
+  | --- | --- | --- |
+  | `metadata-entries` | Entries in the header's metadata | 64 |
+  | `metadata-entry-bytes` | Bytes in one metadata key or value, the schema included | 64 KiB |
+  | `block-records` | Records in one block | 1,048,576 |
+  | `block-bytes` | Bytes in one block, as stored | 128 MiB |
+  | `decompressed-block-bytes` | Bytes in one `deflate` block, decompressed | 128 MiB |
+  | `decompressed-file-bytes` | Bytes in all blocks of a `deflate` file together, decompressed | 1 GiB |
+  | `map-entries` | Entries in one of an event's two property maps | 16,384 |
+  | `batch-bytes` | The events of one block, counted as below | 512 MiB |
 
-  A limit must let through every file that Capture can write with the schemas and codecs that Spruit supports. The
-  largest event is 1 MB, or 20 MB on the Dedicated tier, and the size at which a window closes can be set to 524,288,000
-  bytes ([Platform facts](../docs/design/platform-facts.md)). How large Capture makes a block is not documented, so the
-  values still need evidence.
-- **CAP-32. When a limit is checked.** *Open* (#20): when a limit on the whole file is checked, if there is one. .NET
-  checks it before the magic bytes. *Proposed* (#20) for the others, as both prototypes do:
+  - **`batch-bytes` is a count and not the memory in use,** which differs between the languages. A block of many tiny
+    properties needs far more memory than its bytes in the file. Each event counts 96, and each entry of its property
+    maps 40. Added to that are the bytes of the event's `Offset`, `EnqueuedTimeUtc` and body, and of each entry's key and
+    its `string` or `bytes` value, all as stored. Numbers and nulls add nothing more.
+  - **There is no limit on the size of a file in storage.** `decompressed-file-bytes` is about what a `deflate` file
+    holds once it is decompressed, all blocks together. There is none on how far a block expands either: valid deflate
+    never gives more than [1,032 bytes for one](https://www.zlib.net/zlib_tech.html), and the two limits on decompressed
+    bytes bound what a small file can cause.
+  - **The limit's name is a value of an enum** in both languages, not a text. A limit can be added later without
+    breaking a program: the Rust enum is marked `#[non_exhaustive]`, and the documentation of the .NET one says that it
+    can grow. So a program has to cope with a limit that it does not know.
+  - *Open* (#20): the defaults. A limit must let through every file that Capture can write with the schemas and codecs
+    that Spruit supports. The largest event is 1 MB, or 20 MB on the Dedicated tier, and the size at which a window
+    closes can be set to 524,288,000 bytes ([Platform facts](../docs/design/platform-facts.md)). How large Capture makes
+    a block is not documented, so the values still need evidence.
+- **CAP-32. When a limit is checked.** The first fault decides here too (CAP-2), with one exception for `deflate`:
   - A length is compared with the bytes left first, and with its limit after that.
   - A block's record count is compared with its limit before the block's size is read.
-  - A map's entries are counted over all its blocks, and compared with their limit before CAP-26's third check.
-  - Decompression stops as soon as it goes over the smallest limit that applies, or if it can go no further and has not
-    ended. A buffer that an earlier block made larger does not raise the limit.
+  - A map's entries are counted over all its blocks, and compared with their limit after CAP-26's first two checks and
+    before its third.
+  - Decompression stops as soon as it goes over the smaller of its two limits. The smaller one is the limit that the
+    error names: `decompressed-block-bytes`, or what is left of `decompressed-file-bytes`. If they are equal, it is the
+    first. A stream that is valid and whole but goes over a limit is `limit-exceeded`, whether or not bytes follow it. If
+    a stream is not valid, or ends too early, and a decoder goes over a limit while it reads it, the decoder may give
+    either `limit-exceeded` or `deflate-corrupt`, at the same position. Both are true of it, and not every decompressor
+    can say which it met first. A buffer that an earlier block made larger does not raise a limit. The value that an
+    error gives is always the one that was set, and not what is left of it.
+  - An event is counted towards `batch-bytes` as it is read: after its first three fields, after each property, and
+    after its body.
 
 ## Errors
 
-- **CAP-33. Each error has one name,** used by the shared cases. Each language maps it to its own type. An error never
-  holds an event's contents: no body, property key or property value. *Proposed* (#20): it also says where the fault is.
-  For the header or a block's framing, that is a position in the file; for a record, it is the block's position in the
-  file and a position in the block's decompressed data. Some faults, such as a missing schema, have no position. The
-  cases do not check this.
+- **CAP-33. Each error has one name,** used by the shared cases. Each language maps it to its own type.
+  - **It says where the fault is,** as a position in the file. For a fault in a record, that is where its block starts, and
+    the record's number in its block and a position in the block's decompressed data are given beside it. All of them
+    count from 0. Some faults, such as a missing schema, have no position. The cases do not check positions. That
+    position, or for a fault in a record the one in the block's data, is where the thing at fault starts: a number, a
+    length, a block or a sync marker. For these errors that needs saying:
 
-This table lists every error in the shared cases. The errors for limits are open (CAP-31).
+    | Error | Position |
+    | --- | --- |
+    | `invalid-utf8`, `duplicate-metadata-key`, `unsupported-codec` | Where the bytes of the text start, after their length. For a key that appears twice, it is the second one |
+    | `map-count-overflow`, `map-count-exceeds-data` | Where the map block starts |
+    | `map-block-size-mismatch` | Where the entries ended |
+    | `block-count-exceeds-data`, `block-trailing-bytes` | Where the block starts |
+    | `deflate-corrupt`, `deflate-trailing-data` | Where the stream starts |
+    | `limit-exceeded` | Where the thing that is counted starts, and not where the count went over: the block for `block-records`, the length or size itself for `metadata-entry-bytes` and `block-bytes`, the map block that goes over for `metadata-entries` and `map-entries`, the stream for the two limits on decompressed bytes, and the record for `batch-bytes` |
+
+  - **It never holds an event's contents:** no body, property key or property value.
+  - **It quotes no text from the file,** except for `unsupported-codec`: at most the first 32 bytes of the codec's name,
+    with every byte escaped that is not printable ASCII.
+  - **It never holds a secret,** such as a signed URL, a token or a connection string, even in an error that it wraps. This
+    binds the reader, which knows where the file came from: it names a blob by its name.
+
+This table lists every error in the shared cases.
 
 | Error | Rules |
 | --- | --- |
+| `limit-exceeded` | CAP-31, CAP-32 |
 | `bad-magic` | CAP-6 |
 | `truncated` | CAP-6, CAP-9, CAP-17, CAP-18, CAP-22, CAP-27: the bytes end before or inside a count, a length, another number or a sync marker, or before the first block |
 | `missing-schema`, `duplicate-metadata-key` | CAP-8 |
 | `invalid-schema` | CAP-14 |
 | `unexpected-schema` | CAP-11 to CAP-13 |
 | `unsupported-codec` | CAP-15 |
-| `deflate-corrupt`, `deflate-trailing-data` | CAP-16 |
-| `deflate-truncated` | CAP-16, CAP-21 |
+| `deflate-corrupt` | CAP-16, CAP-21, CAP-32 |
+| `deflate-trailing-data` | CAP-16 |
 | `negative-block-count`, `bad-sync-marker` | CAP-18 |
 | `block-count-exceeds-data` | CAP-19 |
 | `block-trailing-bytes` | CAP-20, CAP-21 |

@@ -1,0 +1,11 @@
+{
+  "about": "The limit on a block's stored bytes is for a deflate block too, and comes before its stream is looked at.",
+  "schema": "observed",
+  "codec": "deflate",
+  "events": [],
+  "error": "limit-exceeded",
+  "limits": {
+    "block-bytes": 79
+  },
+  "limit": "block-bytes"
+}

@@ -19,6 +19,9 @@ public sealed class CaptureBlocksTests
     /// <summary>The first three bits say that this is the last block, and of a type that deflate does not have.</summary>
     private static readonly byte[] s_corrupt = [0b111, 0, 0];
 
+    /// <summary>Four bytes that hold eight, an <c>a</c> and a copy of it seven times.</summary>
+    private static readonly byte[] s_eightFromFour = [0x4B, 0x84, 0x02, 0x00];
+
     private static CaptureBlocks Open(byte[] file, CaptureLimits? limits = null) =>
         new(file, CaptureHeader.Read(file, CaptureLimits.Default), limits ?? CaptureLimits.Default);
 
@@ -82,9 +85,10 @@ public sealed class CaptureBlocksTests
     public void TryRead_MoreRecordsThanTheLimitAndABadSize_IsRefusedForTheLimit()
     {
         byte[] file = CaptureFile("null", [.. Long(2), .. Long(-1)]);
-        ShouldRefuse(
+        ShouldExceed(
             () => ReadAll(file, new() { MaxBlockRecords = 1 }),
-            CaptureError.BlockTooManyRecords,
+            CaptureLimitName.BlockRecords,
+            1,
             FirstBlock("null")
         );
     }
@@ -99,9 +103,10 @@ public sealed class CaptureBlocksTests
     public void TryRead_BlockOverTheLimit_IsRefusedAtItsSize()
     {
         byte[] file = CaptureFile("null", Block(2, s_data));
-        ShouldRefuse(
+        ShouldExceed(
             () => ReadAll(file, new() { MaxBlockBytes = 11 }),
-            CaptureError.BlockTooLarge,
+            CaptureLimitName.BlockBytes,
+            11,
             FirstBlock("null") + 1
         );
     }
@@ -139,9 +144,10 @@ public sealed class CaptureBlocksTests
     public void TryRead_DecompressedBlockOverItsLimit_IsRefused()
     {
         byte[] file = CaptureFile("deflate", Block(2, Deflate(s_data)));
-        ShouldRefuse(
+        ShouldExceed(
             () => ReadAll(file, new() { MaxDecompressedBlockBytes = 11 }),
-            CaptureError.DecompressedBlockTooLarge,
+            CaptureLimitName.DecompressedBlockBytes,
+            11,
             FirstBlock("deflate") + 2
         );
     }
@@ -152,53 +158,46 @@ public sealed class CaptureBlocksTests
     {
         byte[] packed = Block(2, Deflate(s_data));
         List<string> found = [];
-        ShouldRefuse(
+        ShouldExceed(
             () =>
                 ReadAll(CaptureFile("deflate", packed, packed, packed), new() { MaxDecompressedFileBytes = 35 }, found),
-            CaptureError.DecompressedFileTooLarge,
+            CaptureLimitName.DecompressedFileBytes,
+            35,
             FirstBlock("deflate") + (2 * packed.Length) + 2
         );
         found.ShouldBe(["2: twelve bytes", "2: twelve bytes"]);
     }
 
-    /// <summary>Four bytes that hold eight, an <c>a</c> and a copy of it seven times.</summary>
-    private static readonly byte[] s_eightFromFour = [0x4B, 0x84, 0x02, 0x00];
-
-    [Fact]
-    public void TryRead_GrowsAsMuchAsTheLimit_IsRead()
-    {
-        List<string> found = [];
-        ReadAll(CaptureFile("deflate", Block(1, s_eightFromFour)), new() { MaxCompressionRatio = 2 }, found);
-        found.ShouldBe(["1: aaaaaaaa"]);
-    }
-
-    /// <summary>
-    /// The limits are for eight bytes that come from four. Each row lowers one of them below the others, or makes two the
-    /// same.
-    /// </summary>
+    /// <summary>The block holds eight bytes. If the two limits are the same, the block's own names the error.</summary>
     [Theory]
-    [InlineData(3, 1, 4, nameof(CaptureError.DecompressedBlockTooLarge))]
-    [InlineData(5, 1, 5, nameof(CaptureError.CompressionRatioExceeded))]
-    [InlineData(4, 1, 3, nameof(CaptureError.DecompressedFileTooLarge))]
-    [InlineData(4, 1, 4, nameof(CaptureError.DecompressedBlockTooLarge))]
-    [InlineData(5, 1, 4, nameof(CaptureError.CompressionRatioExceeded))]
-    [InlineData(7, 2, 7, nameof(CaptureError.DecompressedBlockTooLarge))]
-    [InlineData(7, 2, 6, nameof(CaptureError.DecompressedFileTooLarge))]
-    public void TryRead_OverSeveralLimitsOnDecompressedBytes_NamesTheSmallest(
+    [InlineData(6, 7, nameof(CaptureLimitName.DecompressedBlockBytes), 6)]
+    [InlineData(7, 6, nameof(CaptureLimitName.DecompressedFileBytes), 6)]
+    [InlineData(7, 7, nameof(CaptureLimitName.DecompressedBlockBytes), 7)]
+    public void TryRead_OverBothLimitsOnDecompressedBytes_NamesTheSmaller(
         int blockBytes,
-        int ratio,
         long fileBytes,
-        string error
+        string limit,
+        long value
     )
     {
-        CaptureLimits limits = new()
-        {
-            MaxDecompressedBlockBytes = blockBytes,
-            MaxCompressionRatio = ratio,
-            MaxDecompressedFileBytes = fileBytes,
-        };
+        CaptureLimits limits = new() { MaxDecompressedBlockBytes = blockBytes, MaxDecompressedFileBytes = fileBytes };
         byte[] file = CaptureFile("deflate", Block(1, s_eightFromFour));
-        ShouldRefuse(() => ReadAll(file, limits), Enum.Parse<CaptureError>(error), FirstBlock("deflate") + 2);
+        ShouldExceed(
+            () => ReadAll(file, limits),
+            Enum.Parse<CaptureLimitName>(limit),
+            value,
+            FirstBlock("deflate") + 2
+        );
+    }
+
+    /// <summary>The first block uses up what the file may hold, and the second one, a sound stream, holds nothing.</summary>
+    [Fact]
+    public void TryRead_EmptyDeflateBlockWithNothingLeftOfTheFilesLimit_IsRead()
+    {
+        List<string> found = [];
+        byte[] file = CaptureFile("deflate", Block(2, Deflate(s_data)), Block(0, Deflate([])));
+        ReadAll(file, new() { MaxDecompressedFileBytes = 12 }, found);
+        found.ShouldBe(["2: twelve bytes", "0: "]);
     }
 
     /// <summary>A header with nothing after it.</summary>
@@ -276,7 +275,7 @@ public sealed class CaptureBlocksTests
     public void TryRead_StreamCutShort_IsRefusedAtTheStream()
     {
         byte[] file = CaptureFile("deflate", Block(2, Deflate(s_data)[..4]));
-        ShouldRefuse(() => ReadAll(file), CaptureError.DeflateTruncated, FirstBlock("deflate") + 2);
+        ShouldRefuse(() => ReadAll(file), CaptureError.DeflateCorrupt, FirstBlock("deflate") + 2);
     }
 
     [Fact]

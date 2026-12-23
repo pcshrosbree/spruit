@@ -119,10 +119,11 @@ internal sealed class CaptureBlocks
         }
         if (count > _limits.MaxBlockRecords)
         {
-            CaptureFormatException.Throw(
-                CaptureError.BlockTooManyRecords,
+            CaptureFormatException.ThrowLimit(
+                CaptureLimitName.BlockRecords,
+                _limits.MaxBlockRecords,
                 start,
-                $"The block at byte {start} claims {count} records, over the limit of {_limits.MaxBlockRecords}."
+                "The block's record count"
             );
         }
         return count;
@@ -134,66 +135,54 @@ internal sealed class CaptureBlocks
         int size = cursor.ReadLength("block's data");
         if (size > _limits.MaxBlockBytes)
         {
-            CaptureFormatException.Throw(
-                CaptureError.BlockTooLarge,
+            CaptureFormatException.ThrowLimit(
+                CaptureLimitName.BlockBytes,
+                _limits.MaxBlockBytes,
                 start,
-                $"The block's data at byte {start} is {size} bytes, over the limit of {_limits.MaxBlockBytes}."
+                "The block's size"
             );
         }
         return size;
     }
 
     /// <summary>
-    /// Decompresses the stored bytes at <paramref name="offset"/>. The smallest limit that applies names the error, and of
-    /// equal ones the first: the block's own, its ratio, what the whole file has left.
+    /// Decompresses the stored bytes at <paramref name="offset"/>. The smaller of the two limits names the error: the block's
+    /// own, or what the whole file has left. If they are equal, it is the block's.
     /// </summary>
     private ReadOnlySpan<byte> Inflate(int offset, int size)
     {
         long limit = _limits.MaxDecompressedBlockBytes;
-        CaptureError over = CaptureError.DecompressedBlockTooLarge;
-        long grown = (long)size * _limits.MaxCompressionRatio;
-        if (grown < limit)
-        {
-            limit = grown;
-            over = CaptureError.CompressionRatioExceeded;
-        }
+        CaptureLimitName over = CaptureLimitName.DecompressedBlockBytes;
+        long value = limit;
         long left = _limits.MaxDecompressedFileBytes - _at.Decompressed;
         if (left < limit)
         {
             limit = left;
-            over = CaptureError.DecompressedFileTooLarge;
+            over = CaptureLimitName.DecompressedFileBytes;
+            value = _limits.MaxDecompressedFileBytes;
         }
         _inflater ??= new CaptureInflater();
         ReadOnlyMemory<byte> stored = _file.Slice(offset, size);
         // The limit is at most the block's own, which is an int.
         InflateResult result = _inflater.Inflate(stored, (int)limit, out ReadOnlySpan<byte> data);
+        if (result == InflateResult.OverLimit)
+        {
+            CaptureFormatException.ThrowLimit(over, value, offset, "The deflate stream");
+        }
         if (result != InflateResult.Done)
         {
-            ThrowNotInflated(result, offset, over);
+            ThrowNotInflated(result, offset);
         }
         return data;
     }
 
     [System.Diagnostics.CodeAnalysis.DoesNotReturn]
-    private void ThrowNotInflated(InflateResult result, int offset, CaptureError over)
+    private static void ThrowNotInflated(InflateResult result, int offset)
     {
-        CaptureError error = result switch
-        {
-            InflateResult.Corrupt => CaptureError.DeflateCorrupt,
-            InflateResult.Truncated => CaptureError.DeflateTruncated,
-            InflateResult.TrailingData => CaptureError.DeflateTrailingData,
-            _ => over,
-        };
-        string what = error switch
-        {
-            CaptureError.DeflateCorrupt => "is corrupt",
-            CaptureError.DeflateTruncated => "is cut short",
-            CaptureError.DeflateTrailingData => "is followed by other bytes in its block",
-            CaptureError.CompressionRatioExceeded => $"grows to more than {_limits.MaxCompressionRatio} times its size",
-            CaptureError.DecompressedFileTooLarge =>
-                $"takes its file over the limit of {_limits.MaxDecompressedFileBytes} decompressed bytes",
-            _ => $"holds more than the limit of {_limits.MaxDecompressedBlockBytes} bytes",
-        };
+        (CaptureError error, string what) =
+            result == InflateResult.TrailingData
+                ? (CaptureError.DeflateTrailingData, "is followed by other bytes in its block")
+                : (CaptureError.DeflateCorrupt, "is not valid, or ends too early");
         CaptureFormatException.Throw(error, offset, $"The deflate stream at byte {offset} {what}.");
     }
 

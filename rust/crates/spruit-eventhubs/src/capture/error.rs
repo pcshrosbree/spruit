@@ -1,5 +1,7 @@
 //! Why a Capture file could not be decoded.
 
+use super::limits::LimitName;
+
 /// The first fault met in a file. An offset is a position in the bytes being read: the file, for its header and the
 /// framing of its blocks, or a block's decompressed data, for a record. No variant holds an event's contents.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -54,16 +56,6 @@ pub(crate) enum DecodeError {
         /// Which string.
         what: &'static str,
     },
-    /// A metadata key or value is longer than the limit.
-    #[error("header metadata entry at byte {offset} is {length} bytes, over the limit of {limit}")]
-    MetadataEntryTooLarge {
-        /// Where its length starts.
-        offset: usize,
-        /// The length read.
-        length: u64,
-        /// The limit.
-        limit: usize,
-    },
     /// `avro.schema` or `avro.codec` appears twice in the header.
     #[error("header metadata key {key} appears again at byte {offset}")]
     DuplicateMetadataKey {
@@ -88,14 +80,6 @@ pub(crate) enum DecodeError {
     MapCountOverflow {
         /// Where the count starts.
         offset: usize,
-    },
-    /// A map has more entries than the limit.
-    #[error("map at byte {offset} has more than {limit} entries")]
-    MapTooLarge {
-        /// Where the offending map block starts.
-        offset: usize,
-        /// The limit.
-        limit: u64,
     },
     /// A map block claims more entries than its bytes could hold: the bytes left in its input,
     /// or its declared size for a block that has one.
@@ -136,41 +120,15 @@ pub(crate) enum DecodeError {
         /// The count read.
         count: i64,
     },
-    /// A block claims more records than the limit.
-    #[error("block at byte {offset} claims {count} records, over the limit of {limit}")]
-    BlockTooManyRecords {
-        /// Where the block starts.
-        offset: usize,
-        /// The count read.
-        count: u64,
-        /// The limit.
-        limit: u64,
-    },
-    /// A block is longer than the limit, as stored.
-    #[error("block data at byte {offset} is {size} bytes, over the limit of {limit}")]
-    BlockTooLarge {
-        /// Where its size starts.
-        offset: usize,
-        /// The size read.
-        size: usize,
-        /// The limit.
-        limit: usize,
-    },
     /// The bytes after a block's data are not the file's sync marker.
     #[error("the block ending at byte {offset} is not followed by the file's sync marker")]
     BadSyncMarker {
         /// Where the marker starts.
         offset: usize,
     },
-    /// A block's data is not valid deflate.
-    #[error("the deflate stream at byte {offset} is corrupt")]
+    /// A block's data is not valid deflate, or ends before the stream does.
+    #[error("the deflate stream at byte {offset} is not valid, or ends too early")]
     DeflateCorrupt {
-        /// Where the stream starts.
-        offset: usize,
-    },
-    /// A block's data ends before its deflate stream does.
-    #[error("the deflate stream at byte {offset} is cut short")]
-    DeflateTruncated {
         /// Where the stream starts.
         offset: usize,
     },
@@ -179,32 +137,6 @@ pub(crate) enum DecodeError {
     DeflateTrailingData {
         /// Where the stream starts. Not every decompressor can say where it ends.
         offset: usize,
-    },
-    /// A block is longer than the limit once it is decompressed.
-    #[error("the deflate stream at byte {offset} holds more than the limit of {limit} bytes")]
-    DecompressedBlockTooLarge {
-        /// Where the stream starts.
-        offset: usize,
-        /// The limit.
-        limit: usize,
-    },
-    /// A block grows by more than the limit when it is decompressed.
-    #[error("the deflate stream at byte {offset} grows to more than {limit} times its size")]
-    CompressionRatioExceeded {
-        /// Where the stream starts.
-        offset: usize,
-        /// The limit.
-        limit: usize,
-    },
-    /// A file's blocks are longer than the limit once they are decompressed.
-    #[error(
-        "the deflate stream at byte {offset} takes its file over the limit of {limit} decompressed bytes"
-    )]
-    DecompressedFileTooLarge {
-        /// Where the stream that goes over the limit starts.
-        offset: usize,
-        /// The limit.
-        limit: u64,
     },
     /// A block claims more records than its data can hold.
     #[error("block at byte {offset} claims {count} records in {available} bytes")]
@@ -224,13 +156,16 @@ pub(crate) enum DecodeError {
         /// How many there are.
         extra: usize,
     },
-    /// A block's events are more than one batch may hold.
-    #[error("the record at byte {offset} takes its batch over the limit of {limit} bytes")]
-    BatchTooLarge {
-        /// Where the record starts.
+    /// The file goes over one of the decoder's limits (CAP-31), which the caller can raise.
+    #[error("{limit} goes over its limit of {value} at byte {offset}")]
+    LimitExceeded {
+        /// Where what is counted starts, and not where the count goes over: the record count or the size of a block, a
+        /// metadata entry, the map block, the deflate stream, or the record.
         offset: usize,
-        /// The limit.
-        limit: usize,
+        /// Which limit.
+        limit: LimitName,
+        /// The limit's value.
+        value: u64,
     },
     /// There is no memory for a block's data or its events.
     #[error("no memory for {bytes} bytes, needed at byte {offset}")]

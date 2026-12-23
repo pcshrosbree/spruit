@@ -51,14 +51,34 @@ fn decompression_stops_one_byte_over_its_limit() {
     }
 }
 
-/// One stored byte, and then a block of a type that deflate does not have. If the byte is over the limit, that comes first.
+/// Whether bytes follow the end cannot matter once the limit is passed.
 #[test]
-fn a_corrupt_stream_is_over_its_limit_only_if_that_comes_first() {
-    let stream = [0x00, 0x01, 0x00, 0xfe, 0xff, 0x41, 0x07, 0x00];
+fn a_whole_stream_over_its_limit_is_over_it_whatever_follows() {
+    let stream = [deflate(b"hello"), vec![0; 3]].concat();
     let mut inflater = Inflater::new();
-    assert_eq!(inflater.inflate(&stream, 0), Err(InflateError::OverLimit));
-    assert_eq!(inflater.inflate(&stream, 1), Err(InflateError::Corrupt));
-    assert_eq!(inflater.inflate(&stream, 2), Err(InflateError::Corrupt));
+    assert_eq!(inflater.inflate(&stream, 4), Err(InflateError::OverLimit));
+    assert_eq!(
+        inflater.inflate(&stream, 5),
+        Err(InflateError::TrailingData)
+    );
+}
+
+/// One stored byte, and then a block of a type that deflate does not have, or nothing. With a limit of zero, both errors
+/// are right (CAP-32).
+#[test]
+fn a_faulty_stream_is_corrupt_unless_it_goes_over_its_limit_too() {
+    let one_byte = [0x00, 0x01, 0x00, 0xfe, 0xff, 0x41];
+    let mut inflater = Inflater::new();
+    for stream in [[&one_byte[..], &[0x07, 0x00]].concat(), one_byte.to_vec()] {
+        assert!(matches!(
+            inflater.inflate(&stream, 0),
+            Err(InflateError::OverLimit | InflateError::Corrupt)
+        ));
+        for limit in [1, 2] {
+            let result = inflater.inflate(&stream, limit);
+            assert_eq!(result, Err(InflateError::Corrupt), "a limit of {limit}");
+        }
+    }
 }
 
 #[test]
@@ -72,12 +92,12 @@ fn a_short_stream_after_a_long_one_is_only_itself() {
 }
 
 #[test]
-fn a_stream_cut_anywhere_is_refused_as_cut() {
+fn a_stream_cut_anywhere_is_corrupt() {
     let stream = deflate(b"hello, hello, hello");
     for end in 0..stream.len() {
         let mut inflater = Inflater::new();
         let result = inflater.inflate(&stream[..end], 100);
-        assert_eq!(result, Err(InflateError::Truncated), "cut at {end}");
+        assert_eq!(result, Err(InflateError::Corrupt), "cut at {end}");
     }
 }
 

@@ -118,11 +118,7 @@ internal sealed class CaptureBatch
         // The total is within the limit, so this difference is not negative.
         if (more > _maxBytes - _held)
         {
-            CaptureFormatException.Throw(
-                CaptureError.BatchTooLarge,
-                _place,
-                $"The record at byte {_place} takes its batch over the limit of {_maxBytes} bytes."
-            );
+            CaptureFormatException.ThrowLimit(CaptureLimitName.BatchBytes, _maxBytes, _place, "The record");
         }
         _held += more;
     }

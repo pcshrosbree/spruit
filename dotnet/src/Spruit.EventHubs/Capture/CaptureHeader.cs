@@ -67,7 +67,7 @@ internal readonly record struct CaptureHeader(string Schema, CaptureCodec Codec,
     {
         schema = default;
         codec = default;
-        AvroMapBlocks blocks = new(limits.MaxMetadataEntries);
+        AvroMapBlocks blocks = new(CaptureLimitName.MetadataEntries, limits.MaxMetadataEntries);
         while (blocks.NextEntry(ref cursor))
         {
             ReadOnlySpan<byte> key = ReadEntry(ref cursor, limits, out Entry keyPlace);
@@ -107,10 +107,11 @@ internal readonly record struct CaptureHeader(string Schema, CaptureCodec Codec,
         int length = cursor.ReadLength("metadata entry");
         if (length > limits.MaxMetadataEntryBytes)
         {
-            CaptureFormatException.Throw(
-                CaptureError.MetadataEntryTooLarge,
+            CaptureFormatException.ThrowLimit(
+                CaptureLimitName.MetadataEntryBytes,
+                limits.MaxMetadataEntryBytes,
                 start,
-                $"The metadata entry at byte {start} has {length} bytes, over the limit of {limits.MaxMetadataEntryBytes}."
+                "The metadata entry"
             );
         }
         place = new Entry(cursor.Position, length, IsPresent: true);

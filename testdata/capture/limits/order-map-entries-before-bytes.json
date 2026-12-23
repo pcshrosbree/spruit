@@ -1,0 +1,11 @@
+{
+  "about": "A property map claims more entries than its limit, and more than the block's bytes can hold.",
+  "schema": "observed",
+  "codec": "null",
+  "events": [],
+  "error": "limit-exceeded",
+  "limits": {
+    "map-entries": 2
+  },
+  "limit": "map-entries"
+}

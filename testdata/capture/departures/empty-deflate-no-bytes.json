@@ -4,5 +4,5 @@
   "schema": "observed",
   "codec": "deflate",
   "events": [],
-  "error": "deflate-truncated"
+  "error": "deflate-corrupt"
 }

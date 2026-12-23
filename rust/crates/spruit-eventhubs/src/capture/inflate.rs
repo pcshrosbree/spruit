@@ -10,12 +10,9 @@ const FIRST_BUFFER_BYTES: usize = 64 * 1024;
 /// Why a block could not be decompressed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum InflateError {
-    /// The bytes are not valid deflate.
-    #[error("the stream is corrupt")]
+    /// The bytes are not valid deflate, or end before the stream does.
+    #[error("the stream is not valid, or ends too early")]
     Corrupt,
-    /// The bytes end before the stream does.
-    #[error("the stream is cut short")]
-    Truncated,
     /// Bytes follow the stream's end.
     #[error("the stream is followed by other bytes")]
     TrailingData,
@@ -48,6 +45,8 @@ impl Inflater {
 
     /// Decompresses `input`, which must be one whole raw deflate stream, into at most `limit` bytes. They are in this
     /// decompressor's buffer until its next call.
+    ///
+    /// A stream that is not valid can also go over the limit. Then either error is right (CAP-32).
     pub(crate) fn inflate(&mut self, input: &[u8], limit: usize) -> Result<&[u8], InflateError> {
         self.state.init();
         // One byte more than the limit, so that a stream that writes it is known to be over. The buffer can be larger
@@ -78,9 +77,7 @@ impl Inflater {
                     return self.buffer.get(..written).ok_or(InflateError::OverLimit);
                 }
                 TINFLStatus::Done => return Err(InflateError::TrailingData),
-                TINFLStatus::FailedCannotMakeProgress | TINFLStatus::NeedsMoreInput => {
-                    return Err(InflateError::Truncated);
-                }
+                // Not valid, or no more bytes to read.
                 _ => return Err(InflateError::Corrupt),
             }
         }

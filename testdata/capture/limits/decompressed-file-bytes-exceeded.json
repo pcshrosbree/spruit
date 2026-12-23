@@ -1,0 +1,56 @@
+{
+  "about": "Three deflate blocks that hold as many bytes each. All of them count, the third one too. The limit is one less.",
+  "schema": "observed",
+  "codec": "deflate",
+  "events": [
+    {
+      "seq": 1,
+      "offset": "100",
+      "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+      "system_properties": [
+        [
+          "x-opt-enqueued-time",
+          {
+            "long": 1797546074123
+          }
+        ]
+      ],
+      "properties": [
+        [
+          "kind",
+          {
+            "string": "sample"
+          }
+        ]
+      ],
+      "body": "68656c6c6f"
+    },
+    {
+      "seq": 2,
+      "offset": "200",
+      "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+      "system_properties": [
+        [
+          "x-opt-enqueued-time",
+          {
+            "long": 1797546074123
+          }
+        ]
+      ],
+      "properties": [
+        [
+          "kind",
+          {
+            "string": "sample"
+          }
+        ]
+      ],
+      "body": "68656c6c6f"
+    }
+  ],
+  "error": "limit-exceeded",
+  "limits": {
+    "decompressed-file-bytes": 236
+  },
+  "limit": "decompressed-file-bytes"
+}

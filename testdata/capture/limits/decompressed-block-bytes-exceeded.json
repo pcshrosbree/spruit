@@ -1,0 +1,11 @@
+{
+  "about": "A deflate block that holds 158 bytes. The limit is one less.",
+  "schema": "observed",
+  "codec": "deflate",
+  "events": [],
+  "error": "limit-exceeded",
+  "limits": {
+    "decompressed-block-bytes": 157
+  },
+  "limit": "decompressed-block-bytes"
+}

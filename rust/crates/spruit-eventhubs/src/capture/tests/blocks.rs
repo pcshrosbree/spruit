@@ -4,7 +4,7 @@ use super::{MORE, block, deflate, file, long, sized};
 use crate::capture::blocks::Blocks;
 use crate::capture::error::DecodeError;
 use crate::capture::header::Header;
-use crate::capture::limits::Limits;
+use crate::capture::limits::{self, LimitName, Limits};
 
 /// Twelve bytes, room for two records.
 const DATA: &[u8] = b"twelve bytes";
@@ -100,10 +100,10 @@ fn a_block_of_more_records_than_its_limit_is_refused_before_its_size() {
         ..Limits::default()
     };
     let input = file(b"null", &[[long(2), long(-1)].concat()]);
-    let refused = DecodeError::BlockTooManyRecords {
+    let refused = DecodeError::LimitExceeded {
         offset: first_block(b"null"),
-        count: 2,
-        limit: 1,
+        limit: LimitName::BlockRecords,
+        value: 1,
     };
     assert_eq!(refusal(&input, limits), refused);
 }
@@ -123,10 +123,10 @@ fn a_block_over_its_limit_is_refused_at_its_size() {
         max_block_bytes: DATA.len() - 1,
         ..Limits::default()
     };
-    let refused = DecodeError::BlockTooLarge {
+    let refused = DecodeError::LimitExceeded {
         offset: first_block(b"null") + 1,
-        size: DATA.len(),
-        limit: DATA.len() - 1,
+        limit: LimitName::BlockBytes,
+        value: limits::to_u64(DATA.len() - 1),
     };
     assert_eq!(refusal(&file(b"null", &[block(2, DATA)]), limits), refused);
 }
@@ -178,9 +178,10 @@ fn a_block_over_its_limit_once_decompressed_is_refused() {
         max_decompressed_block_bytes: DATA.len() - 1,
         ..Limits::default()
     };
-    let refused = DecodeError::DecompressedBlockTooLarge {
+    let refused = DecodeError::LimitExceeded {
         offset: first_block(b"deflate") + 2,
-        limit: DATA.len() - 1,
+        limit: LimitName::DecompressedBlockBytes,
+        value: limits::to_u64(DATA.len() - 1),
     };
     let input = file(b"deflate", &[block(2, &deflate(DATA))]);
     assert_eq!(refusal(&input, limits), refused);
@@ -209,9 +210,10 @@ fn a_file_over_its_limit_once_decompressed_is_refused_at_that_block() {
         b"deflate",
         &[packed.clone(), packed.clone(), packed.clone()],
     );
-    let refused = DecodeError::DecompressedFileTooLarge {
+    let refused = DecodeError::LimitExceeded {
         offset: first_block(b"deflate") + 2 * packed.len() + 2,
-        limit: 35,
+        limit: LimitName::DecompressedFileBytes,
+        value: 35,
     };
     assert_eq!(
         read(&input, limits),
@@ -222,38 +224,24 @@ fn a_file_over_its_limit_once_decompressed_is_refused_at_that_block() {
 /// Four bytes that hold eight, an `a` and a copy of it seven times.
 const EIGHT_FROM_FOUR: [u8; 4] = [0x4b, 0x84, 0x02, 0x00];
 
+/// The limits are for the eight bytes. The smaller one names the error, and if they are the same, the block's.
 #[test]
-fn a_block_may_grow_as_much_as_its_limit() {
-    let limits = Limits {
-        max_compression_ratio: 2,
-        ..Limits::default()
-    };
-    let input = file(b"deflate", &[block(1, &EIGHT_FROM_FOUR)]);
-    let expected = vec![(1, b"aaaaaaaa".to_vec())];
-    assert_eq!(read(&input, limits), (expected, Ok(())));
-}
-
-/// The limits are for eight bytes that come from four. Each row lowers one of them below the others, or makes two the same.
-#[test]
-fn the_smallest_limit_on_decompressed_bytes_names_the_error() {
+fn the_smaller_limit_on_decompressed_bytes_names_the_error() {
     let offset = first_block(b"deflate") + 2;
-    let block_limit = |limit| DecodeError::DecompressedBlockTooLarge { offset, limit };
-    let ratio_limit = |limit| DecodeError::CompressionRatioExceeded { offset, limit };
-    let file_limit = |limit| DecodeError::DecompressedFileTooLarge { offset, limit };
-    for (block_bytes, ratio, file_bytes, refused) in [
-        (3, 1, 4, block_limit(3)),
-        (5, 1, 5, ratio_limit(1)),
-        (4, 1, 3, file_limit(3)),
-        (4, 1, 4, block_limit(4)),
-        (5, 1, 4, ratio_limit(1)),
-        (7, 2, 7, block_limit(7)),
-        (7, 2, 6, file_limit(6)),
+    for (block_bytes, file_bytes, limit, value) in [
+        (6, 7, LimitName::DecompressedBlockBytes, 6),
+        (7, 6, LimitName::DecompressedFileBytes, 6),
+        (7, 7, LimitName::DecompressedBlockBytes, 7),
     ] {
         let limits = Limits {
             max_decompressed_block_bytes: block_bytes,
-            max_compression_ratio: ratio,
             max_decompressed_file_bytes: file_bytes,
             ..Limits::default()
+        };
+        let refused = DecodeError::LimitExceeded {
+            offset,
+            limit,
+            value,
         };
         let input = file(b"deflate", &[block(1, &EIGHT_FROM_FOUR)]);
         assert_eq!(refusal(&input, limits), refused);
@@ -310,6 +298,15 @@ fn a_fault_in_the_framing_says_where_it_is() {
                 what: "block record count",
             },
         ),
+        // A size that is cut short.
+        (
+            [long(2), vec![MORE]].concat(),
+            DecodeError::Truncated {
+                offset: start + 1,
+                end: start + 2,
+                what: "block data",
+            },
+        ),
         (
             [long(2), long(-1)].concat(),
             DecodeError::NegativeLength {
@@ -350,10 +347,7 @@ fn a_fault_in_a_deflate_stream_says_where_it_is() {
     let longer = [stream.clone(), vec![0; 3]].concat();
     for (stored, refused) in [
         (vec![0b111], DecodeError::DeflateCorrupt { offset }),
-        (
-            stream[..4].to_vec(),
-            DecodeError::DeflateTruncated { offset },
-        ),
+        (stream[..4].to_vec(), DecodeError::DeflateCorrupt { offset }),
         (longer, DecodeError::DeflateTrailingData { offset }),
     ] {
         let input = file(b"deflate", &[block(2, &stored)]);

@@ -133,7 +133,7 @@ Capture blobs, AMQP frames, management responses and anything read from storage 
 - **Decode from borrowed byte slices** with explicit readers (`u64::from_le_bytes`, checked slice splits, `split_first_chunk`). Never cast or transmute over input bytes.
 - **Never panic on malformed input:** truncated blocks, bad varints, oversized lengths, unknown codecs, a writer schema that is itself invalid. A valid but unexpected writer schema is not malformed: report it, and stop the read with an error unless another decoder accepts it (decisions [0035](../decisions/0035-an-unexpected-capture-schema-stops-the-read.md) and [0037](../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)). Return a structured error that carries the offset or the field, not an opaque string.
 - **Compute every size from input with checked arithmetic** before allocating, indexing or slicing.
-- **Charge allocation and decompression to a budget,** cumulative across stages, and cap the expansion ratio of compressed blocks. Bounding recursion and iteration does not prevent memory exhaustion.
+- **Charge allocation and decompression to a budget,** cumulative across stages, and cap what compressed data may expand to, for each block and for a whole file. Bounding recursion and iteration does not prevent memory exhaustion.
 - **Bound recursion and loops explicitly,** so corrupt input ends in an error, not a stack overflow or an endless loop.
 
 A module that decodes untrusted bytes carries a module-level lint profile:

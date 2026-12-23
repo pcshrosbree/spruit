@@ -62,21 +62,33 @@ public sealed class CaptureInflaterTests
         data.ShouldBe(s_long[..(limit + 1)]);
     }
 
-    /// <summary>
-    /// One stored byte, and then a block of a type that deflate does not have. If the byte is over the limit, that comes
-    /// first.
-    /// </summary>
+    /// <summary>Whether bytes follow the end cannot matter once the limit is passed.</summary>
     [Theory]
-    [InlineData(0, nameof(InflateResult.OverLimit))]
-    [InlineData(1, nameof(InflateResult.Corrupt))]
-    [InlineData(2, nameof(InflateResult.Corrupt))]
-    public void Inflate_CorruptNearTheLimit_IsOverTheLimitOnlyIfThatComesFirst(int limit, string expected)
+    [InlineData(4, nameof(InflateResult.OverLimit))]
+    [InlineData(5, nameof(InflateResult.TrailingData))]
+    public void Inflate_WholeStreamAndMoreBytes_IsOverTheLimitFirst(int limit, string expected)
     {
-        byte[] input = [0x00, 0x01, 0x00, 0xFE, 0xFF, 0x41, 0x07, 0x00];
+        byte[] input = [.. Deflate(s_hello), 0, 0, 0];
         Inflate(new CaptureInflater(), input, limit).Result.ShouldBe(Enum.Parse<InflateResult>(expected));
     }
 
-    /// <summary>What a faulty stream leaves behind must not spoil the next one. The three are corrupt, cut short and too long.</summary>
+    /// <summary>
+    /// One stored byte, and then a block of a type that deflate does not have, or nothing. With a limit of zero, both results
+    /// are right (CAP-32).
+    /// </summary>
+    [Theory]
+    [InlineData(new byte[] { 0x00, 0x01, 0x00, 0xFE, 0xFF, 0x41, 0x07, 0x00 })]
+    [InlineData(new byte[] { 0x00, 0x01, 0x00, 0xFE, 0xFF, 0x41 })]
+    public void Inflate_FaultyStream_IsCorruptUnlessItGoesOverTheLimitToo(byte[] input)
+    {
+        CaptureInflater inflater = new();
+        Inflate(inflater, input, 0).Result.ShouldBeOneOf(InflateResult.OverLimit, InflateResult.Corrupt);
+        Inflate(inflater, input, 1).Result.ShouldBe(InflateResult.Corrupt);
+        Inflate(inflater, input, 2).Result.ShouldBe(InflateResult.Corrupt);
+    }
+
+    /// <summary>What a faulty stream leaves behind must not spoil the next one. The three are corrupt, cut short
+    /// and followed by another byte.</summary>
     [Fact]
     public void Inflate_AfterAFaultyStream_ReadsTheNextOne()
     {
@@ -104,12 +116,12 @@ public sealed class CaptureInflaterTests
     }
 
     [Fact]
-    public void Inflate_StreamCutAnywhere_IsRefusedAsCut()
+    public void Inflate_StreamCutAnywhere_IsCorrupt()
     {
         byte[] stream = Deflate([.. "hello, hello, hello"u8]);
         for (int length = 0; length < stream.Length; length++)
         {
-            Inflate(new CaptureInflater(), stream[..length], 100).Result.ShouldBe(InflateResult.Truncated, $"{length}");
+            Inflate(new CaptureInflater(), stream[..length], 100).Result.ShouldBe(InflateResult.Corrupt, $"{length}");
         }
     }
 
