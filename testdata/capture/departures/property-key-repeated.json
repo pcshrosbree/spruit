@@ -1,0 +1,37 @@
+{
+  "about": "A key appears twice. A decoder returns both entries, in the order stored.",
+  "open": "What a repeated key means (#20).",
+  "schema": "observed",
+  "codec": "null",
+  "events": [
+    {
+      "seq": 1,
+      "offset": "100",
+      "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+      "system_properties": [
+        [
+          "x-opt-enqueued-time",
+          {
+            "long": 1797546074123
+          }
+        ]
+      ],
+      "properties": [
+        [
+          "k",
+          {
+            "long": 1
+          }
+        ],
+        [
+          "k",
+          {
+            "long": 2
+          }
+        ]
+      ],
+      "body": "68656c6c6f"
+    }
+  ],
+  "error": null
+}

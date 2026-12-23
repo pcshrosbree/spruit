@@ -1,0 +1,7 @@
+{
+  "about": "The fourth byte is 2, not 1.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "bad-magic"
+}

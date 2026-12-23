@@ -1,0 +1,7 @@
+{
+  "about": "The metadata's second map block claims 60 entries and holds one.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "map-count-exceeds-data"
+}

@@ -1,0 +1,854 @@
+"""Makes the shared Capture file cases in testdata/capture/, or checks that they are up to date.
+
+Every file is built here byte by byte from invented events, so no Avro library and no Azure is
+needed. What a case expects is written from the events and the fault put into the file, never read
+back through a decoder. The format of a case is described in testdata/capture/README.md.
+
+Usage: python3 make_cases.py [--check]
+"""
+
+import base64
+import copy
+import json
+import pathlib
+import struct
+import sys
+import zlib
+
+OUT = pathlib.Path(__file__).resolve().parents[2] / "testdata" / "capture"
+SYNC = b"spruit-test-sync"
+OTHER_SYNC = b"another-sync-16b"
+FOUR = ["long", "double", "string", "bytes"]
+FIVE = [*FOUR, "null"]
+INT64_MIN = -(1 << 63)
+INT64_MAX = (1 << 63) - 1
+
+
+# ---- Avro's binary encoding ----
+
+
+def long(value):
+    rest = ((value << 1) ^ (value >> 63)) & 0xFFFF_FFFF_FFFF_FFFF
+    out = bytearray()
+    while rest >= 0x80:
+        out.append(rest & 0x7F | 0x80)
+        rest >>= 7
+    return bytes([*out, rest])
+
+
+def raw(data):
+    return long(len(data)) + data
+
+
+def text(value):
+    return raw(value.encode())
+
+
+def entry(key, kind, value, union):
+    encoded = {
+        "long": lambda: long(value),
+        "double": lambda: struct.pack("<d", value),
+        "string": lambda: text(value),
+        "bytes": lambda: raw(value),
+        "null": lambda: b"",
+    }[kind]()
+    return text(key) + long(union.index(kind)) + encoded
+
+
+def avro_map(entries, union):
+    if not entries:
+        return long(0)
+    return long(len(entries)) + b"".join(entry(*e, union) for e in entries) + long(0)
+
+
+# ---- The schema, the header and the blocks ----
+
+
+def schema(properties=None, system=None, extra=(), swap=False, **attributes):
+    fields = [
+        {"name": "SequenceNumber", "type": "long"},
+        {"name": "Offset", "type": "string"},
+        {"name": "EnqueuedTimeUtc", "type": "string"},
+        {"name": "SystemProperties", "type": {"type": "map", "values": system or FOUR}},
+        {"name": "Properties", "type": {"type": "map", "values": properties or FIVE}},
+        {"name": "Body", "type": ["null", "bytes"]},
+        *extra,
+    ]
+    if swap:
+        fields[1], fields[2] = fields[2], fields[1]
+    record = {"type": "record", "name": "EventData", "namespace": "Microsoft.ServiceBus.Messaging"}
+    return json.dumps({**record, **attributes, "fields": fields}, separators=(",", ":"))
+
+
+OBSERVED = schema()
+DOCUMENTED = schema(properties=FOUR)
+
+
+def metadata(writer=OBSERVED, codec=b"null"):
+    pairs = [(b"avro.codec", codec)] if codec is not None else []
+    return [*pairs, (b"avro.schema", writer.encode() if isinstance(writer, str) else writer)]
+
+
+def header(writer=OBSERVED, codec=b"null", extra=()):
+    pairs = [*metadata(writer, codec), *extra]
+    return b"Obj\x01" + long(len(pairs)) + b"".join(raw(k) + raw(v) for k, v in pairs) + long(0) + SYNC
+
+
+def block(count, data, size=None, sync=SYNC):
+    return long(count) + long(len(data) if size is None else size) + data + sync
+
+
+def stored(data):
+    """A raw deflate stream that holds `data` uncompressed: one final stored block."""
+    return b"\x01" + struct.pack("<HH", len(data), len(data) ^ 0xFFFF) + data
+
+
+def snappy(data):
+    """Avro's snappy block for 61 to 256 bytes: one literal, then the CRC-32 of `data`."""
+    if not 61 <= len(data) <= 256:
+        raise ValueError("this encoder writes one literal with a one-byte length")
+    size = bytes([len(data) & 0x7F | 0x80, 1]) if len(data) >= 0x80 else bytes([len(data)])
+    return size + bytes([60 << 2, len(data) - 1]) + data + struct.pack(">I", zlib.crc32(data))
+
+
+# ---- Events ----
+
+
+def event(seq, **changes):
+    """An invented event. `changes` replaces fields by name."""
+    base = {
+        "seq": seq,
+        "offset": str(seq * 100),
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [("x-opt-enqueued-time", "long", 1_797_546_074_123)],
+        "properties": [("kind", "string", "sample")],
+        "body": b"hello",
+    }
+    return {**base, **changes}
+
+
+def record(e, union=FIVE, system=None, properties=None, offset=None, time=None, body=None):
+    """One event as Avro. The named arguments replace a field's encoded bytes, to put a fault in it."""
+    if body is None:
+        body = long(0) if e["body"] is None else long(1) + raw(e["body"])
+    return b"".join(
+        [
+            long(e["seq"]),
+            text(e["offset"]) if offset is None else offset,
+            text(e["enqueued_time_utc"]) if time is None else time,
+            avro_map(e["system_properties"], FOUR) if system is None else system,
+            avro_map(e["properties"], union) if properties is None else properties,
+            body,
+        ]
+    )
+
+
+def events_block(*events, union=FIVE):
+    return block(len(events), b"".join(record(e, union) for e in events))
+
+
+def json_value(kind, value):
+    if kind == "double":
+        return {"double": struct.pack(">d", value).hex()}
+    if kind == "bytes":
+        return {"bytes": value.hex()}
+    return {kind: value}
+
+
+def json_event(e):
+    out = copy.copy(e)
+    for name in ("system_properties", "properties"):
+        out[name] = [[key, json_value(kind, value)] for key, kind, value in e[name]]
+    out["body"] = None if e["body"] is None else e["body"].hex()
+    return out
+
+
+# ---- The cases ----
+
+CASES = {}
+
+
+def case(name, about, data, events=(), error=None, form="observed", codec="null", open_question=None):
+    """Adds a case. `events` are those that come before `error`, or all of them if there is none."""
+    if name in CASES:
+        raise ValueError(f"two cases named {name}")
+    expected = {"about": about}
+    if open_question:
+        expected["open"] = open_question
+    expected |= {"schema": form, "codec": codec, "events": [json_event(e) for e in events], "error": error}
+    CASES[name] = (data, expected)
+
+
+ONE, TWO, THREE = event(1), event(2), event(3)
+H = header()
+EMPTY = block(0, b"")
+KIND = entry("kind", "string", "sample", FIVE)
+SAME_BLOCK = "Whether a block's events are delivered when a fault is found later in the same block."
+FRAMING = "Whether a block's events may be delivered before the sync marker after it has been checked."
+STRICT = "Whether a decoder is strict enough to refuse this (#20)."
+
+
+def valid_cases():
+    def valid(name, about, data, events, **more):
+        case(f"valid/{name}", about, data, events, **more)
+
+    def one(name, about, e):
+        valid(name, about, H + events_block(e), [e])
+
+    valid(
+        "two-blocks",
+        "Two blocks, of two records and one.",
+        H + events_block(ONE, TWO) + events_block(THREE),
+        [ONE, TWO, THREE],
+    )
+    valid(
+        "documented-schema",
+        "The schema Microsoft documents: no null in the Properties union.",
+        header(DOCUMENTED) + events_block(ONE, TWO, union=FOUR),
+        [ONE, TWO],
+        form="documented",
+    )
+    valid("sequence-hole", "Sequence numbers may have holes.", H + events_block(ONE, event(7)), [ONE, event(7)])
+    one(
+        "every-property-kind",
+        "One property of each kind, in both maps where the schema allows it.",
+        event(
+            1,
+            system_properties=[
+                ("x-opt-enqueued-time", "long", 1_797_546_074_123),
+                ("a-double", "double", 0.5),
+                ("a-string", "string", "text"),
+                ("some-bytes", "bytes", b"\x00\xff"),
+            ],
+            properties=[
+                ("a-long", "long", -3),
+                ("a-double", "double", 2.5),
+                ("a-string", "string", "text"),
+                ("some-bytes", "bytes", b"\x00\xff"),
+                ("a-null", "null", None),
+            ],
+        ),
+    )
+    longs = [("min", "long", INT64_MIN), ("max", "long", INT64_MAX), ("past-a-double", "long", 9_007_199_254_740_993)]
+    one(
+        "extreme-longs",
+        "Longs at both ends of the range, and one that a double cannot represent exactly.",
+        event(INT64_MAX, properties=longs),
+    )
+    doubles = [
+        ("minus-zero", "double", -0.0),
+        ("infinity", "double", float("inf")),
+        ("tiny", "double", 5e-324),
+        ("nan", "double", float("nan")),
+        ("nan-with-payload", "double", struct.unpack(">d", bytes.fromhex("7ff8000000abcdef"))[0]),
+    ]
+    one(
+        "special-doubles",
+        "Doubles compared by their bits: -0, infinity, the smallest subnormal and two NaNs.",
+        event(1, properties=doubles),
+    )
+    one("empty-body", "A body of no bytes, which is not a null body.", event(1, body=b""))
+    one("null-body", "A null body, which is not an empty body.", event(1, body=None))
+    one(
+        "smallest-record",
+        "A record of six bytes, the fewest that one can take, alone in its block.",
+        event(0, offset="", enqueued_time_utc="", system_properties=[], properties=[], body=None),
+    )
+    one("empty-maps", "Neither map has an entry.", event(1, system_properties=[], properties=[]))
+    one(
+        "text-beyond-ascii",
+        "UTF-8 of two, three and four bytes, in a key and in a value.",
+        event(1, properties=[("clé-鍵-🔑", "string", "é-語-🎈")]),
+    )
+    one(
+        "empty-key-and-values",
+        "A key, a string and bytes of no length.",
+        event(1, properties=[("", "string", ""), ("b", "bytes", b"")]),
+    )
+    two = event(1, properties=[("a", "long", 1), ("b", "long", 2)])
+    a, b = (entry(*e, FIVE) for e in two["properties"])
+    valid(
+        "map-of-two-blocks",
+        "A property map written as two map blocks of one entry each.",
+        H + block(1, record(two, properties=long(1) + a + long(1) + b + long(0))),
+        [two],
+    )
+    valid(
+        "map-block-with-size",
+        "A map block with a negative count, followed by its size in bytes.",
+        H + block(1, record(ONE, properties=long(-1) + long(len(KIND)) + KIND + long(0))),
+        [ONE],
+    )
+    sized = b"".join(raw(k) + raw(v) for k, v in metadata())
+    valid(
+        "header-map-with-size",
+        "The header's metadata as a map block with a negative count and a size.",
+        b"Obj\x01" + long(-2) + long(len(sized)) + sized + long(0) + SYNC + events_block(ONE),
+        [ONE],
+    )
+    valid(
+        "no-codec-key",
+        "A header with no avro.codec, which Avro defines as the null codec.",
+        header(codec=None) + events_block(ONE),
+        [ONE],
+    )
+    valid(
+        "empty-window",
+        "The layout of an empty window's file seen so far: a header and one block of no records.",
+        H + EMPTY,
+        [],
+    )
+    valid(
+        "empty-block-first",
+        "Records after a block of no records are read.",
+        H + EMPTY + events_block(ONE, TWO),
+        [ONE, TWO],
+    )
+    valid(
+        "empty-block-between",
+        "A block of no records between two others.",
+        H + events_block(ONE) + EMPTY + events_block(TWO),
+        [ONE, TWO],
+    )
+    valid("empty-block-last", "A block of no records at the end.", H + events_block(ONE, TWO) + EMPTY, [ONE, TWO])
+    deflate_cases(valid)
+
+
+# The record of `long_body()` as a raw deflate stream, made once with zlib 1.3.1 at level 9. Its bytes
+# are fixed here because another zlib may compress the same data differently.
+COMPRESSED = "Y2IzNDDQMTTSNzTXNzIwMlMwNLAyMrQyNFEI8GVSq9DNLyjRTc0rLE0tTU3RLcnMTWWY1nD44YUMBiaO7My8FBae4sTcgpxUBqYNLMUFRaWZJQqjFBoFAA=="
+
+
+def long_body():
+    return event(1, body=b"spruit " * 40)
+
+
+def deflate_cases(valid):
+    d = header(codec=b"deflate")
+    first, second = record(ONE) + record(TWO), record(THREE)
+    valid(
+        "deflate-stored",
+        "Deflate blocks that hold their data uncompressed.",
+        d + block(2, stored(first)) + block(1, stored(second)),
+        [ONE, TWO, THREE],
+        codec="deflate",
+    )
+    squeezed = base64.b64decode(COMPRESSED)
+    if zlib.decompress(squeezed, -15) != record(long_body()):
+        raise ValueError("COMPRESSED does not hold the record of long_body()")
+    valid(
+        "deflate-compressed",
+        "A deflate block that is compressed, with repeats longer than one symbol.",
+        d + block(1, squeezed),
+        [long_body()],
+        codec="deflate",
+    )
+    valid(
+        "deflate-documented-schema",
+        "The documented schema with the deflate codec.",
+        header(DOCUMENTED, codec=b"deflate") + block(1, stored(record(ONE, FOUR))),
+        [ONE],
+        form="documented",
+        codec="deflate",
+    )
+    longer = event(1, body=b"x" * 300)
+    valid(
+        "deflate-short-block-after-long",
+        "The second block is shorter than the first, so nothing left from the first may show.",
+        d + block(1, stored(record(longer))) + block(1, stored(record(TWO))),
+        [longer, TWO],
+        codec="deflate",
+    )
+
+
+def malformed_cases():
+    def bad(name, about, data, error, events=(), **more):
+        case(f"malformed/{name}", about, data, events, error, **more)
+
+    header_faults(bad)
+    block_faults(bad)
+    record_faults(bad)
+    map_faults(bad)
+    deflate_faults(bad)
+
+
+def header_faults(bad):
+    good = events_block(ONE)
+
+    def head(name, about, data, error, open_question=None):
+        bad(name, about, data, error, form=None, codec=None, open_question=open_question)
+
+    head("no-bytes", "A file of no bytes.", b"", "truncated")
+    head("bad-magic", "The fourth byte is 2, not 1.", b"Obj\x02" + H[4:] + good, "bad-magic")
+    head("header-cut-in-sync-marker", "The file ends inside the header's sync marker.", H[:-3], "truncated")
+    head(
+        "no-schema",
+        "The header has no avro.schema.",
+        b"Obj\x01" + long(1) + text("avro.codec") + text("null") + long(0) + SYNC + good,
+        "missing-schema",
+    )
+    head(
+        "schema-twice",
+        "avro.schema appears twice.",
+        header(extra=[(b"avro.schema", OBSERVED.encode())]) + good,
+        "duplicate-metadata-key",
+    )
+    head(
+        "codec-twice",
+        "avro.codec appears twice.",
+        header(extra=[(b"avro.codec", b"null")]) + good,
+        "duplicate-metadata-key",
+    )
+    head("schema-not-json", "The schema's text is cut short.", header(OBSERVED[:-1]) + good, "invalid-schema")
+    head(
+        "schema-not-utf8",
+        "A byte of the schema's doc text is not UTF-8.",
+        header(schema(doc="?").encode().replace(b'"?"', b'"\xff"')) + good,
+        "invalid-utf8",
+    )
+    head(
+        "metadata-key-not-utf8",
+        "A metadata key that is not UTF-8.",
+        header(extra=[(b"\xc3\x28", b"x")]) + good,
+        "invalid-utf8",
+    )
+    head(
+        "schema-name-not-allowed",
+        "The schema is valid JSON, but a field's name, Off-set, is not one that Avro allows.",
+        header(OBSERVED.replace('"Offset"', '"Off-set"')) + good,
+        "invalid-schema",
+        "Whether a decoder tells this from a schema that is only unexpected. Either way it refuses the file.",
+    )
+    start = b"Obj\x01" + long(1) + text("avro.schema")
+    rest = OBSERVED.encode() + long(0) + SYNC + good
+    head(
+        "metadata-value-length-negative",
+        "The schema's length is -1.",
+        start + long(-1) + rest,
+        "negative-length",
+    )
+    head(
+        "metadata-value-length-past-end",
+        "The schema's length runs past the end of the file.",
+        start + long(10_000) + rest,
+        "length-exceeds-input",
+    )
+    head(
+        "metadata-count-past-end",
+        "The metadata's second map block claims 60 entries and holds one.",
+        H[: -len(SYNC) - 1] + long(60) + text("key") + text("value") + long(0) + SYNC + EMPTY,
+        "map-count-exceeds-data",
+    )
+
+
+def block_faults(bad):
+    good, second = events_block(ONE), events_block(TWO)
+    data = record(TWO)
+
+    def after_one(name, about, tail, error, open_question=None):
+        bad(name, about, H + good + tail, error, [ONE], open_question=open_question)
+
+    after_one("cut-inside-count", "The file ends inside the second block's record count.", b"\x80", "truncated")
+    after_one("cut-after-count", "The file ends after the second block's record count.", long(1), "truncated")
+    after_one("cut-inside-data", "The file ends inside the second block's data.", second[:-30], "length-exceeds-input")
+    after_one(
+        "cut-before-sync-marker",
+        "The file ends before the second block's sync marker.",
+        second[:-16],
+        "truncated",
+        FRAMING,
+    )
+    after_one(
+        "cut-inside-sync-marker",
+        "The file ends inside the second block's sync marker.",
+        second[:-8],
+        "truncated",
+        FRAMING,
+    )
+    after_one(
+        "bad-sync-marker",
+        "Another sync marker follows the second block.",
+        block(1, data, sync=OTHER_SYNC),
+        "bad-sync-marker",
+        FRAMING,
+    )
+    after_one(
+        "bad-sync-marker-after-no-records",
+        "Another sync marker follows a second block, which has no records.",
+        block(0, b"", sync=OTHER_SYNC),
+        "bad-sync-marker",
+    )
+    after_one("block-count-negative", "The second block claims -1 records.", block(-1, data), "negative-block-count")
+    after_one("block-size-negative", "The second block's size is -1.", block(1, data, size=-1), "negative-length")
+    after_one(
+        "block-size-past-end",
+        "The second block's size runs past the end of the file.",
+        block(1, data, size=5000),
+        "length-exceeds-input",
+    )
+    after_one(
+        "block-size-huge",
+        "The second block's size is the largest long.",
+        block(1, data, size=INT64_MAX),
+        "length-exceeds-input",
+    )
+    after_one(
+        "block-count-past-data",
+        "The second block claims 1,000 records, more than its data could hold.",
+        block(1000, data),
+        "block-count-exceeds-data",
+    )
+    after_one(
+        "no-records-but-data",
+        "The second block claims no records but holds data.",
+        block(0, data),
+        "block-trailing-bytes",
+    )
+    bad(
+        "count-one-more-than-records",
+        "The block claims two records and holds one, so the second cannot be read.",
+        H + block(2, record(ONE)),
+        "truncated",
+        [ONE],
+        open_question=SAME_BLOCK,
+    )
+    bad(
+        "bytes-after-last-record",
+        "Three bytes follow the block's last record. Here the error takes that record's place.",
+        H + block(2, record(ONE) + data + b"\x00\x00\x00"),
+        "block-trailing-bytes",
+        [ONE],
+        open_question=f"{STRICT} {SAME_BLOCK}",
+    )
+    after_one(
+        "varint-too-long",
+        "The second block's record count is 1, written in 11 bytes; a long takes at most ten.",
+        b"\x82" + b"\x80" * 9 + b"\x00" + second[1:],
+        "varint-overflow",
+    )
+    after_one(
+        "varint-past-64-bits",
+        "The second block's record count takes ten bytes and more than 64 bits.",
+        b"\xff" * 9 + b"\x02" + second[1:],
+        "varint-overflow",
+    )
+
+
+def record_faults(bad):
+    def after_one(name, about, faulty, error):
+        bad(name, about, H + block(2, record(ONE) + faulty), error, [ONE], open_question=SAME_BLOCK)
+
+    after_one("string-length-negative", "The offset's length is -1.", record(TWO, offset=long(-1)), "negative-length")
+    after_one(
+        "string-length-past-block",
+        "The offset's length runs past the block's data.",
+        record(TWO, offset=long(500) + b"200"),
+        "length-exceeds-input",
+    )
+    after_one("string-not-utf8", "The offset is not UTF-8.", record(TWO, offset=raw(b"\xff\xfe")), "invalid-utf8")
+    after_one(
+        "body-length-past-block",
+        "The body's length runs past the block's data.",
+        record(TWO, body=long(1) + long(6) + b"hello"),
+        "length-exceeds-input",
+    )
+    after_one(
+        "body-length-negative", "The body's length is -1.", record(TWO, body=long(1) + long(-1)), "negative-length"
+    )
+    after_one(
+        "body-branch-past-union",
+        "The body's union index is 2; the union has two branches.",
+        record(TWO, body=long(2)),
+        "union-index-out-of-range",
+    )
+    after_one(
+        "body-branch-negative", "The body's union index is -1.", record(TWO, body=long(-1)), "union-index-out-of-range"
+    )
+
+
+def map_faults(bad):
+    def after_one(name, about, faulty_map, error, body=None, open_question=SAME_BLOCK):
+        faulty = record(TWO, properties=faulty_map, body=body)
+        bad(name, about, H + block(2, record(ONE) + faulty), error, [ONE], open_question=open_question)
+
+    def branch(index):
+        return long(1) + text("k") + long(index) + long(0) + long(0)
+
+    after_one(
+        "property-branch-past-union",
+        "A property's union index is 5; the observed union has five branches.",
+        branch(5),
+        "union-index-out-of-range",
+    )
+    after_one("property-branch-negative", "A property's union index is -1.", branch(-1), "union-index-out-of-range")
+    after_one(
+        "property-branch-past-32-bits",
+        "A property's union index is 2^32, which a cast to 32 bits turns into 0.",
+        branch(1 << 32),
+        "union-index-out-of-range",
+    )
+    documented = record(TWO, properties=long(1) + text("k") + long(4) + long(0))
+    bad(
+        "null-property-in-documented-schema",
+        "A property's union index is 4, which only the observed schema has.",
+        header(DOCUMENTED) + block(2, record(ONE, FOUR) + documented),
+        "union-index-out-of-range",
+        [ONE],
+        form="documented",
+        open_question=SAME_BLOCK,
+    )
+    system = record(TWO, system=long(1) + text("k") + long(4) + long(0))
+    bad(
+        "null-system-property",
+        "A system property's union index is 4. Neither schema allows null there.",
+        H + block(2, record(ONE) + system),
+        "union-index-out-of-range",
+        [ONE],
+        open_question=SAME_BLOCK,
+    )
+    after_one(
+        "property-key-not-utf8",
+        "A property's key is not UTF-8.",
+        long(1) + raw(b"\xff") + long(0) + long(0) + long(0),
+        "invalid-utf8",
+    )
+    value = text("k") + long(2) + raw(b"\xff")
+    after_one(
+        "property-string-not-utf8", "A string property's value is not UTF-8.", long(1) + value + long(0), "invalid-utf8"
+    )
+    after_one(
+        "map-count-past-block",
+        "A map claims 1,000 entries, more than the block's bytes could hold.",
+        long(1000) + KIND + long(0),
+        "map-count-exceeds-data",
+    )
+    nulls = b"".join(entry(key, "null", None, FIVE) for key in "abcdefgh")
+    after_one(
+        "map-count-past-declared-size",
+        "A map block holds the 8 entries it claims, but declares 13 bytes, too few for any 8 entries.",
+        long(-8) + long(13) + nulls + long(0),
+        "map-count-exceeds-data",
+        open_question=f"{STRICT} {SAME_BLOCK}",
+    )
+    after_one(
+        "map-count-lowest-long",
+        "A map block's count is the lowest long, whose absolute value does not fit in a long.",
+        long(INT64_MIN) + long(len(KIND)) + KIND + long(0),
+        "map-count-overflow",
+    )
+    after_one(
+        "map-block-size-too-large",
+        "A map block's size is one byte more than its entries take.",
+        long(-1) + long(len(KIND) + 1) + KIND + long(0),
+        "map-block-size-mismatch",
+        open_question=f"{STRICT} {SAME_BLOCK}",
+    )
+    after_one(
+        "map-block-size-too-small",
+        "A map block's size is one byte less than its entries take.",
+        long(-1) + long(len(KIND) - 1) + KIND + long(0),
+        "length-exceeds-input",
+        open_question=f"{STRICT} {SAME_BLOCK}",
+    )
+    after_one(
+        "map-block-size-negative", "A map block's size is -1.", long(-1) + long(-1) + KIND + long(0), "negative-length"
+    )
+    double = text("k") + long(1) + bytes(3)
+    after_one("double-cut-short", "The block ends inside a double.", long(1) + double, "truncated", body=b"")
+
+
+def deflate_faults(bad):
+    d = header(codec=b"deflate")
+    good = d + block(1, stored(record(ONE)))
+
+    def after_one(name, about, stream, error, open_question=None):
+        data = good + block(1, stream)
+        bad(name, about, data, error, [ONE], codec="deflate", open_question=open_question)
+
+    stream = stored(record(TWO))
+    after_one(
+        "deflate-corrupt",
+        "The second block's stream starts with a reserved deflate block type.",
+        b"\x07" + stream[1:],
+        "deflate-corrupt",
+    )
+    after_one(
+        "deflate-cut-short",
+        "The second block's stored stream lacks its last four data bytes.",
+        stream[:-4],
+        "deflate-truncated",
+    )
+    after_one(
+        "deflate-bytes-after-stream",
+        "Three bytes follow the end of the second block's stream.",
+        stream + b"\x00\x00\x00",
+        "deflate-trailing-data",
+        f"{STRICT} {SAME_BLOCK}",
+    )
+
+
+def departure_cases():
+    """Files that are not in the form seen so far. A case that is not valid Avro says so."""
+
+    def departs(name, about, data, question=None, events=(), **more):
+        case(f"departures/{name}", about, data, events, open_question=question, **more)
+
+    body = events_block(ONE)
+    text_only = "Whether a schema that differs only in its text, and not in how records are read, is expected."
+    departs(
+        "schema-doc-added", "The schema has a doc attribute.", header(schema(doc="An event.")) + body, text_only, [ONE]
+    )
+    departs(
+        "schema-spaces",
+        "The schema's text has other white space.",
+        header(json.dumps(json.loads(OBSERVED), indent=1)) + body,
+        text_only,
+        [ONE],
+    )
+
+    def unexpected(name, about, writer, question=None, data=None):
+        """`data` is the block's one datum, written with the schema; by default, the usual record."""
+        data = header(writer) + block(1, record(ONE) if data is None else data)
+        departs(name, about, data, question, error="unexpected-schema", form=None, codec=None)
+
+    unexpected(
+        "schema-field-added",
+        "The schema has a seventh field.",
+        schema(extra=[{"name": "Extra", "type": "long"}]),
+        data=record(ONE) + long(7),
+    )
+    unexpected(
+        "schema-fields-swapped",
+        "Offset and EnqueuedTimeUtc have changed places, in the schema and in the record.",
+        schema(swap=True),
+        data=record(ONE, offset=text(ONE["enqueued_time_utc"]), time=text(ONE["offset"])),
+    )
+    unexpected("schema-field-renamed", "Offset is named Position.", OBSERVED.replace('"Offset"', '"Position"'))
+    unexpected("schema-record-renamed", "The record is named Event.", OBSERVED.replace('"EventData"', '"Event"'))
+    unexpected(
+        "schema-field-type-changed",
+        "EnqueuedTimeUtc is a long.",
+        OBSERVED.replace('"EnqueuedTimeUtc","type":"string"', '"EnqueuedTimeUtc","type":"long"'),
+        data=record(ONE, time=long(1_797_546_074_123)),
+    )
+    unions = (
+        "Whether a union of the same five types in another order, or in SystemProperties as well, is expected (#20)."
+    )
+    unexpected(
+        "schema-union-reordered",
+        "null comes first in the Properties union.",
+        schema(properties=["null", *FOUR]),
+        unions,
+        data=record(ONE, union=["null", *FOUR]),
+    )
+    unexpected(
+        "schema-null-system-property", "The SystemProperties union has null as well.", schema(system=FIVE), unions
+    )
+    unexpected("schema-not-a-record", "The writer schema is one string.", '"string"', data=text("text"))
+    departs(
+        "codec-snappy",
+        "A codec Spruit does not support.",
+        header(codec=b"snappy") + block(1, snappy(record(ONE))),
+        error="unsupported-codec",
+        form=None,
+        codec=None,
+    )
+
+    as_stored = " A decoder returns the text as stored. What the reader does with it is not settled."
+    for name, about, stored_text in [
+        (
+            "time-day-first",
+            "The enqueued time is day first.",
+            "17/12/2026 10:21:14 PM",
+        ),
+        ("time-iso-8601", "The enqueued time is in ISO 8601.", "2026-12-17T22:21:14.123Z"),
+        (
+            "times-disagree",
+            "The enqueued time is a second later than x-opt-enqueued-time cut to whole seconds.",
+            "12/17/2026 10:21:15 PM",
+        ),
+    ]:
+        e = event(1, enqueued_time_utc=stored_text)
+        departs(name, about + as_stored, H + events_block(e), events=[e])
+    e = event(1, offset="1:100")
+    departs("offset-not-digits", "The offset is not only decimal digits." + as_stored, H + events_block(e), events=[e])
+    e = event(1, system_properties=[])
+    departs(
+        "no-enqueued-milliseconds",
+        "The event has no x-opt-enqueued-time. What the reader does without it is not settled (#16).",
+        H + events_block(e),
+        events=[e],
+    )
+    e = event(1, properties=[("k", "long", 1), ("k", "long", 2)])
+    departs(
+        "property-key-repeated",
+        "A key appears twice. A decoder returns both entries, in the order stored.",
+        H + events_block(e),
+        "What a repeated key means (#20).",
+        [e],
+    )
+    departs(
+        "header-key-added",
+        "The header has a third key.",
+        header(extra=[(b"writer", b"test")]) + body,
+        events=[ONE],
+    )
+
+    empty = " What an empty window's file looks like with deflate is not known (#20)."
+    d = header(codec=b"deflate")
+    departs(
+        "empty-header-only",
+        "A header and no block, which Avro does not allow. No real file seen so far has this layout.",
+        H,
+        "Whether a decoder accepts it (#20).",
+    )
+    departs(
+        "empty-two-blocks",
+        "A header and two blocks of no records. No real file seen so far has this layout.",
+        H + EMPTY + EMPTY,
+    )
+    departs(
+        "empty-deflate-empty-stream",
+        "Deflate: a block of no records, whose stream decompresses to nothing." + empty,
+        d + block(0, stored(b"")),
+        codec="deflate",
+    )
+    departs(
+        "empty-deflate-no-bytes",
+        "Deflate: a block of no records and no stored bytes, so not even a deflate stream. Not valid Avro." + empty,
+        d + EMPTY,
+        "Whether a decoder takes a block of no records and no stored bytes as empty (#20).",
+        codec="deflate",
+        error="deflate-truncated",
+    )
+
+
+def main():
+    valid_cases()
+    malformed_cases()
+    departure_cases()
+    wanted = {}
+    for name, (data, expected) in CASES.items():
+        wanted[OUT / f"{name}.avro"] = data
+        wanted[OUT / f"{name}.json"] = (json.dumps(expected, indent=2, ensure_ascii=False) + "\n").encode()
+    present = {p for p in OUT.rglob("*") if p.suffix in (".avro", ".json")}
+    if sys.argv[1:] == ["--check"]:
+        stale = [p for p, data in wanted.items() if p not in present or p.read_bytes() != data]
+        problems = sorted({*stale, *(present - set(wanted))})
+        for path in problems:
+            print(f"out of date: {path.relative_to(OUT)}")
+        return 1 if problems else 0
+    if sys.argv[1:]:
+        print(__doc__)
+        return 2
+    for path, data in wanted.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    for path in present - set(wanted):
+        print(f"not made by this script, left alone: {path.relative_to(OUT)}")
+    print(f"{len(CASES)} cases, {sum(len(d) for d in wanted.values())} bytes")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

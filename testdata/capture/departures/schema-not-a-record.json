@@ -1,0 +1,7 @@
+{
+  "about": "The writer schema is one string.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "unexpected-schema"
+}

@@ -1,0 +1,7 @@
+{
+  "about": "avro.schema appears twice.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "duplicate-metadata-key"
+}

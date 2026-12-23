@@ -1,0 +1,8 @@
+{
+  "about": "The schema is valid JSON, but a field's name, Off-set, is not one that Avro allows.",
+  "open": "Whether a decoder tells this from a schema that is only unexpected. Either way it refuses the file.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "invalid-schema"
+}

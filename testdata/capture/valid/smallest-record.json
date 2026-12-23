@@ -1,0 +1,16 @@
+{
+  "about": "A record of six bytes, the fewest that one can take, alone in its block.",
+  "schema": "observed",
+  "codec": "null",
+  "events": [
+    {
+      "seq": 0,
+      "offset": "",
+      "enqueued_time_utc": "",
+      "system_properties": [],
+      "properties": [],
+      "body": null
+    }
+  ],
+  "error": null
+}

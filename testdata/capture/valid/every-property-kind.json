@@ -1,0 +1,72 @@
+{
+  "about": "One property of each kind, in both maps where the schema allows it.",
+  "schema": "observed",
+  "codec": "null",
+  "events": [
+    {
+      "seq": 1,
+      "offset": "100",
+      "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+      "system_properties": [
+        [
+          "x-opt-enqueued-time",
+          {
+            "long": 1797546074123
+          }
+        ],
+        [
+          "a-double",
+          {
+            "double": "3fe0000000000000"
+          }
+        ],
+        [
+          "a-string",
+          {
+            "string": "text"
+          }
+        ],
+        [
+          "some-bytes",
+          {
+            "bytes": "00ff"
+          }
+        ]
+      ],
+      "properties": [
+        [
+          "a-long",
+          {
+            "long": -3
+          }
+        ],
+        [
+          "a-double",
+          {
+            "double": "4004000000000000"
+          }
+        ],
+        [
+          "a-string",
+          {
+            "string": "text"
+          }
+        ],
+        [
+          "some-bytes",
+          {
+            "bytes": "00ff"
+          }
+        ],
+        [
+          "a-null",
+          {
+            "null": null
+          }
+        ]
+      ],
+      "body": "68656c6c6f"
+    }
+  ],
+  "error": null
+}

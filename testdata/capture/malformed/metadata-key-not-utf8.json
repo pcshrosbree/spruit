@@ -1,0 +1,7 @@
+{
+  "about": "A metadata key that is not UTF-8.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "invalid-utf8"
+}

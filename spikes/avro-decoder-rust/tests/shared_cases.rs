@@ -1,0 +1,219 @@
+//! The shared cases in `testdata/capture/`, which the .NET decoder is to read as well. Their format
+//! is in that folder's README. The test reports every case whose result differs, not only the first.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use apache_avro::types::Value as Generic;
+use avro_decoder_spike::{
+    CaptureRecord, Codec, ContainerReader, DecodeError, FileReader, Limits, PropertyMap,
+    PropertyValue, SchemaForm, read_file,
+};
+use serde_json::{Value, json};
+
+/// The number of cases. Change it with the cases, so that a lost one is noticed.
+const CASES: usize = 100;
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn properties(map: &PropertyMap<'_>) -> Value {
+    map.iter()
+        .map(|entry| {
+            let (key, value) = entry.unwrap();
+            let value = match value {
+                PropertyValue::Long(value) => json!({ "long": value }),
+                PropertyValue::Double(value) => {
+                    json!({ "double": format!("{:016x}", value.to_bits()) })
+                }
+                PropertyValue::String(value) => json!({ "string": value }),
+                PropertyValue::Bytes(value) => json!({ "bytes": hex(value) }),
+                PropertyValue::Null => json!({ "null": null }),
+            };
+            json!([key, value])
+        })
+        .collect()
+}
+
+fn event(record: &CaptureRecord<'_>) -> Value {
+    json!({
+        "seq": record.sequence_number,
+        "offset": record.offset,
+        "enqueued_time_utc": record.enqueued_time_utc,
+        "system_properties": properties(&record.system_properties),
+        "properties": properties(&record.properties),
+        "body": record.body.map(hex),
+    })
+}
+
+/// The shared name of a refusal.
+fn error_name(error: &DecodeError) -> &'static str {
+    match error.root() {
+        DecodeError::BadMagic => "bad-magic",
+        DecodeError::Truncated { .. } => "truncated",
+        DecodeError::VarintOverflow { .. } => "varint-overflow",
+        DecodeError::NegativeLength { .. } => "negative-length",
+        DecodeError::LengthExceedsInput { .. } => "length-exceeds-input",
+        DecodeError::InvalidUtf8 { .. } => "invalid-utf8",
+        DecodeError::DuplicateMetadataKey { .. } => "duplicate-metadata-key",
+        DecodeError::MissingSchema => "missing-schema",
+        DecodeError::UnsupportedCodec { .. } => "unsupported-codec",
+        DecodeError::InvalidSchema { .. } => "invalid-schema",
+        DecodeError::UnexpectedSchema => "unexpected-schema",
+        DecodeError::NegativeBlockCount { .. } => "negative-block-count",
+        DecodeError::BlockCountExceedsData { .. } => "block-count-exceeds-data",
+        DecodeError::BadSyncMarker { .. } => "bad-sync-marker",
+        DecodeError::DeflateCorrupt { .. } => "deflate-corrupt",
+        DecodeError::DeflateTruncated { .. } => "deflate-truncated",
+        DecodeError::DeflateTrailingData { .. } => "deflate-trailing-data",
+        DecodeError::MapCountOverflow { .. } => "map-count-overflow",
+        DecodeError::MapCountExceedsData { .. } => "map-count-exceeds-data",
+        DecodeError::MapBlockSizeMismatch { .. } => "map-block-size-mismatch",
+        DecodeError::UnionIndexOutOfRange { .. } => "union-index-out-of-range",
+        DecodeError::BlockTrailingBytes { .. } => "block-trailing-bytes",
+        other => panic!("no shared name for {other:?}"),
+    }
+}
+
+fn read_blocks(
+    reader: &mut ContainerReader<'_>,
+    events: &mut Vec<Value>,
+) -> Result<(), DecodeError> {
+    while let Some(block) = reader.next_block()? {
+        for record in block.records() {
+            events.push(event(&record?));
+        }
+    }
+    Ok(())
+}
+
+/// What the prototype makes of a file, in the form of a case's expected result.
+fn decode(file: &[u8]) -> Value {
+    let mut reader = match ContainerReader::open(file, Limits::default()) {
+        Ok(reader) => reader,
+        Err(error) => {
+            return json!({ "schema": null, "codec": null, "events": [], "error": error_name(&error) });
+        }
+    };
+    let schema = match reader.form() {
+        SchemaForm::Documented => "documented",
+        SchemaForm::Observed => "observed",
+    };
+    let codec = match reader.codec() {
+        Codec::Null => "null",
+        Codec::Deflate => "deflate",
+    };
+    let mut events = Vec::new();
+    let error = read_blocks(&mut reader, &mut events).err();
+    json!({ "schema": schema, "codec": codec, "events": events, "error": error.as_ref().map(error_name) })
+}
+
+/// The cases' paths, without their extension. Each must have both its files.
+fn case_files() -> Vec<PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/capture");
+    let files: Vec<PathBuf> = ["valid", "malformed", "departures"]
+        .iter()
+        .flat_map(|folder| fs::read_dir(root.join(folder)).unwrap())
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    let with = |extension: &str| -> BTreeSet<PathBuf> {
+        files
+            .iter()
+            .filter(|path| path.extension().is_some_and(|found| found == extension))
+            .map(|path| path.with_extension(""))
+            .collect()
+    };
+    let cases = with("avro");
+    assert_eq!(
+        cases,
+        with("json"),
+        "each case has an .avro and a .json file"
+    );
+    cases.into_iter().collect()
+}
+
+#[test]
+fn every_shared_case_gives_its_expected_result() {
+    let files = case_files();
+    assert_eq!(files.len(), CASES);
+    let mut differences = Vec::new();
+    for path in files {
+        let mut expected: Value =
+            serde_json::from_slice(&fs::read(path.with_extension("json")).unwrap()).unwrap();
+        let fields = expected.as_object_mut().unwrap();
+        fields.remove("about");
+        fields.remove("open");
+        let actual = decode(&fs::read(path.with_extension("avro")).unwrap());
+        if actual != expected {
+            differences.push(format!(
+                "{}\n  expected {expected}\n  actual   {actual}",
+                path.display()
+            ));
+        }
+    }
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+}
+
+/// The one record of a case with an unexpected schema, as the generic reader gives it.
+fn generic_record(case: &str) -> Generic {
+    const MILLISECONDS: i64 = 1_797_546_074_123;
+    let text = |value: &str| Generic::String(value.to_owned());
+    let map = |key: &str, branch, value| {
+        Generic::Map([(key.to_owned(), Generic::Union(branch, Box::new(value)))].into())
+    };
+    let mut fields = vec![
+        ("SequenceNumber", Generic::Long(1)),
+        ("Offset", text("100")),
+        ("EnqueuedTimeUtc", text("12/17/2026 10:21:14 PM")),
+        (
+            "SystemProperties",
+            map("x-opt-enqueued-time", 0, Generic::Long(MILLISECONDS)),
+        ),
+        ("Properties", map("kind", 2, text("sample"))),
+        (
+            "Body",
+            Generic::Union(1, Box::new(Generic::Bytes(b"hello".to_vec()))),
+        ),
+    ];
+    match case {
+        "schema-record-renamed" | "schema-null-system-property" => {}
+        "schema-field-added" => fields.push(("Extra", Generic::Long(7))),
+        "schema-field-renamed" => fields[1].0 = "Position",
+        "schema-field-type-changed" => fields[2].1 = Generic::Long(MILLISECONDS),
+        "schema-fields-swapped" => fields.swap(1, 2),
+        "schema-union-reordered" => fields[4].1 = map("kind", 3, text("sample")),
+        "schema-not-a-record" => return text("text"),
+        other => panic!("no record is given here for {other}"),
+    }
+    Generic::Record(
+        fields
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value))
+            .collect(),
+    )
+}
+
+/// A file with an unexpected schema must be sound otherwise, or its case would show two faults. The
+/// specialised reader stops at the schema and cannot tell, so the generic reader reads the records.
+#[test]
+fn files_with_an_unexpected_schema_are_valid_avro() {
+    let mut checked = 0;
+    for path in case_files() {
+        let expected: Value =
+            serde_json::from_slice(&fs::read(path.with_extension("json")).unwrap()).unwrap();
+        if expected["error"] != "unexpected-schema" {
+            continue;
+        }
+        let file = fs::read(path.with_extension("avro")).unwrap();
+        let FileReader::Generic(reader) = read_file(&file, Limits::default()).unwrap() else {
+            panic!("{} has a Capture schema", path.display());
+        };
+        let records: Vec<_> = reader.collect::<Result<_, _>>().unwrap();
+        let name = path.file_name().unwrap().to_str().unwrap();
+        assert_eq!(records, [generic_record(name)], "{name}");
+        checked += 1;
+    }
+    assert_eq!(checked, 8);
+}

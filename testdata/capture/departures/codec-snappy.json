@@ -1,0 +1,7 @@
+{
+  "about": "A codec Spruit does not support.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "unsupported-codec"
+}

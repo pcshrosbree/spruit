@@ -1,0 +1,7 @@
+{
+  "about": "The schema's length is -1.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "negative-length"
+}

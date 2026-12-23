@@ -1,0 +1,7 @@
+{
+  "about": "Offset and EnqueuedTimeUtc have changed places, in the schema and in the record.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "unexpected-schema"
+}

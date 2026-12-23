@@ -1,0 +1,31 @@
+{
+  "about": "The offset is not UTF-8.",
+  "open": "Whether a block's events are delivered when a fault is found later in the same block.",
+  "schema": "observed",
+  "codec": "null",
+  "events": [
+    {
+      "seq": 1,
+      "offset": "100",
+      "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+      "system_properties": [
+        [
+          "x-opt-enqueued-time",
+          {
+            "long": 1797546074123
+          }
+        ]
+      ],
+      "properties": [
+        [
+          "kind",
+          {
+            "string": "sample"
+          }
+        ]
+      ],
+      "body": "68656c6c6f"
+    }
+  ],
+  "error": "invalid-utf8"
+}

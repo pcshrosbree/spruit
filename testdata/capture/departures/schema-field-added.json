@@ -1,0 +1,7 @@
+{
+  "about": "The schema has a seventh field.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "unexpected-schema"
+}

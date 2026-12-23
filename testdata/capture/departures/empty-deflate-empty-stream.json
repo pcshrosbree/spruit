@@ -1,0 +1,7 @@
+{
+  "about": "Deflate: a block of no records, whose stream decompresses to nothing. What an empty window's file looks like with deflate is not known (#20).",
+  "schema": "observed",
+  "codec": "deflate",
+  "events": [],
+  "error": null
+}
