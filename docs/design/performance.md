@@ -47,7 +47,7 @@ AMQP reads. It will also report both rates for the merged output of a
   ([invariant 13](invariants.md)).
 - **Decoding.** Each Avro container block between sync markers can be decoded independently. Decode
   blocks in parallel, then return the records in their original order.
-- **Parser.** A decoder specialised to Capture's fixed schema avoids allocating a generic Avro
+- **Parser.** A decoder specialised to the Capture schemas that Spruit recognises avoids allocating a generic Avro
   object for each record. Each event body is a zero-copy slice of the buffer the record was read
   into ([decision 0012](../decisions/0012-hand-written-avro-decoder.md)).
 - **Listing.** List blobs by date prefix and cache the listings. Never list a whole container.

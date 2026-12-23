@@ -131,7 +131,7 @@ A panic is for a programming bug or a broken internal invariant. Never panic on 
 Capture blobs, AMQP frames, management responses and anything read from storage or the network are untrusted bytes, whatever their source claims to be.
 
 - **Decode from borrowed byte slices** with explicit readers (`u64::from_le_bytes`, checked slice splits, `split_first_chunk`). Never cast or transmute over input bytes.
-- **Never panic on malformed input:** truncated blocks, bad varints, oversized lengths, unknown codecs, a writer schema that is itself invalid. A valid writer schema that differs from the expected one is not malformed: it goes to the generic decoder ([decision 0012](../decisions/0012-hand-written-avro-decoder.md)). Return a structured error that carries the offset or the field, not an opaque string.
+- **Never panic on malformed input:** truncated blocks, bad varints, oversized lengths, unknown codecs, a writer schema that is itself invalid. A valid but unexpected writer schema is not malformed: report it and stop the read with an error ([decision 0035](../decisions/0035-an-unexpected-capture-schema-stops-the-read.md)). Return a structured error that carries the offset or the field, not an opaque string.
 - **Compute every size from input with checked arithmetic** before allocating, indexing or slicing.
 - **Charge allocation and decompression to a budget,** cumulative across stages, and cap the expansion ratio of compressed blocks. Bounding recursion and iteration does not prevent memory exhaustion.
 - **Bound recursion and loops explicitly,** so corrupt input ends in an error, not a stack overflow or an endless loop.

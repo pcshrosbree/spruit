@@ -18,7 +18,7 @@ the last record is 0026, name the new one `0027-short-title.md`.
 | [0009](0009-rust-output-is-columnar.md) | Rust output is columnar on Arrow, with no row structs | Accepted |
 | [0010](0010-amqp-transport.md) | AMQP transport: AMQP Lite and fe2o3-amqp behind narrow interfaces | Accepted |
 | [0011](0011-rust-runtime-and-credentials.md) | Rust runtime and credentials: tokio and azure_identity | Accepted |
-| [0012](0012-hand-written-avro-decoder.md) | Hand-written Avro decoder with a generic fallback | Accepted |
+| [0012](0012-hand-written-avro-decoder.md) | Hand-written Avro decoder with a generic fallback | Superseded in part by 0035 |
 | [0013](0013-mixed-broker-groups-through-connectors.md) | Mixed-broker groups through per-broker connectors, never a multiplexing source | Accepted |
 | [0014](0014-chained-sources-not-precluded.md) | Chained sources: neither built nor precluded | Accepted |
 | [0015](0015-fsharp-package-priorities.md) | F# package priorities | Accepted |
@@ -41,3 +41,4 @@ the last record is 0026, name the new one `0027-short-title.md`.
 | [0032](0032-how-a-merged-stream-ends.md) | How a merged stream ends: on an error it releases what it may, gives up the held events, yields the waiting gap items, then gives the error; on a cancellation, nothing more | Accepted |
 | [0033](0033-a-group-that-carries-on.md) | A group that carries on passes over a quiet partition after a set time, and delivers its late events with a later release time; a failed partition ends the stream; changes invariants 7, 10 and 11, and supersedes parts of 0026 and 0031 | Accepted |
 | [0034](0034-spike-b-does-not-decide-whether-to-build.md) | Spike B's result does not decide whether Spruit is built: its rule said stop, and the maintainer withdrew the rule after seeing the result; speed is something to measure and improve | Accepted |
+| [0035](0035-an-unexpected-capture-schema-stops-the-read.md) | A Capture file with an unexpected schema is reported and stops the read; the core packages carry no general Avro library; supersedes part of 0012 | Accepted |

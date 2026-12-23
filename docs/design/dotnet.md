@@ -39,10 +39,10 @@
 
 - Ranged downloads, through either `Azure.Storage.Blobs` or plain HTTP. The choice between them
   is still open; the spike (an early experiment against the real service) is to settle it.
-- A hand-written Avro container decoder specialised to the six-field Capture schema. If the
-  writer schema in the file header differs from that schema, the decoder falls back to a
-  generic Avro library. The hand-written decoder supports the null and deflate codecs
-  ([decision 0012](../decisions/0012-hand-written-avro-decoder.md)).
+- A hand-written Avro container decoder specialised to the six-field Capture schema. It
+  supports the null and deflate codecs ([decision 0012](../decisions/0012-hand-written-avro-decoder.md)).
+  A file whose writer schema is not one that Spruit expects stops the read with an error
+  ([decision 0035](../decisions/0035-an-unexpected-capture-schema-stops-the-read.md)).
 
 ## F# package
 
@@ -56,8 +56,8 @@
 4. A small computation expression for source and group configuration, plus `taskSeq` interop
    for consuming.
 5. No custom operators.
-6. Type providers are deferred. The Capture envelope schema is fixed by the platform today (a differing writer schema goes to
-   the generic decoder), and putting configuration in
+6. Type providers are deferred. Capture defines the envelope, so a provider would be more useful for the application's
+   payload. Putting configuration in
    a provider needs Azure credentials at compile time. The one good use for a type provider is to
    generate payload types from Schema Registry or a sample Capture blob, in an optional package
    later.
