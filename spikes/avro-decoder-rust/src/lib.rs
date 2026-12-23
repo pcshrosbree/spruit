@@ -31,6 +31,8 @@
     clippy::panic_in_result_fn
 )]
 
+mod batch;
+mod batches;
 mod blocks;
 mod container;
 mod cursor;
@@ -43,6 +45,8 @@ mod map_blocks;
 mod record;
 mod schema;
 
+pub use batch::{Batch, Event};
+pub use batches::BatchReader;
 pub use container::{Block, ContainerReader, Records};
 pub use error::DecodeError;
 pub use fallback::{FileReader, GenericReader, read_file};

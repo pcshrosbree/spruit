@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use avro_decoder_spike::{FileReader, Limits, SchemaForm, read_file};
 use proptest::prelude::*;
 
+use crate::batches::compare_readers;
 use crate::support::{
     Gen, GenRecord, OwnedRecord, TestCodec, append_empty_block, assert_records_equal, decode_avro,
     decode_ours, expected, write_capture, write_capture_by_hand,
@@ -243,9 +244,13 @@ fn damage_reaches_every_outcome() {
     let mut runner = TestRunner::deterministic();
     let strategy = (file_parts(), prop::collection::vec(damage(), 1..4));
     let mut seen = BTreeMap::new();
+    let mut events_before_an_error = 0;
     for _ in 0..2000 {
         let (parts, damages) = strategy.new_tree(&mut runner).unwrap().current();
         let file = damaged_file(&parts, &damages);
+        if let (1.., true) = compare_readers(&file, Limits::default(), 3) {
+            events_before_an_error += 1;
+        }
         *seen
             .entry(format!("{:?}", read_everything(&file)))
             .or_insert(0) += 1;
@@ -262,6 +267,10 @@ fn damage_reaches_every_outcome() {
             "{outcome:?} never seen: {seen:?}"
         );
     }
+    assert!(
+        events_before_an_error > 100,
+        "only {events_before_an_error}"
+    );
     println!("outcomes of 2000 damaged files: {seen:?}");
 }
 
@@ -288,5 +297,27 @@ proptest! {
         damages in prop::collection::vec(damage(), 1..4),
     ) {
         read_everything(&damaged_file(&parts, &damages));
+    }
+
+    /// The batch reader and the record reader agree on damaged files.
+    ///
+    /// **What this shows:** on the files tried, both give the same events, and end with the same error at the same
+    /// place or both at the end of the file, at the batch size tried.
+    ///
+    /// **Why random inputs matter:** a fault can fall anywhere: in a batch's first or last event,
+    /// between two batches of one block, or in a later block.
+    ///
+    /// **Parameters:** a file as in `random_records_round_trip`, with 0 to 3 changes as in
+    /// `damaged_files_never_panic`, batches of at most 1 to 5 events, and a limit of 2 to 7 entries
+    /// in a map, which some of the files' maps go over.
+    #[test]
+    fn batches_and_records_agree_on_damaged_files(
+        parts in file_parts(),
+        damages in prop::collection::vec(damage(), 0..4),
+        size in 1usize..6,
+        max_map_entries in 2u64..8,
+    ) {
+        let limits = Limits { max_map_entries, ..Limits::default() };
+        compare_readers(&damaged_file(&parts, &damages), limits, size);
     }
 }

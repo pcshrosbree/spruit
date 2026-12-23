@@ -87,8 +87,9 @@ pub enum DecodeError {
         /// The parser's message.
         message: String,
     },
-    /// The writer schema is valid but is not one the specialised decoder handles. Only
-    /// [`ContainerReader::open`](crate::ContainerReader::open) returns this; [`read_file`](crate::read_file)
+    /// The writer schema is valid but is not one the specialised decoder handles.
+    /// [`ContainerReader::open`](crate::ContainerReader::open) and
+    /// [`BatchReader::open`](crate::BatchReader::open) return this; [`read_file`](crate::read_file)
     /// opens the generic reader instead.
     #[error("the writer schema is not an expected Capture schema")]
     UnexpectedSchema,
@@ -180,12 +181,13 @@ pub enum DecodeError {
         /// The budget.
         limit: u64,
     },
-    /// The buffer for a deflate block's decompressed data could not be grown.
-    #[error("could not allocate {bytes} bytes to decompress the block at byte {offset}")]
+    /// The buffer for a deflate block's decompressed data, or a [`Batch`](crate::Batch), could not
+    /// be grown.
+    #[error("could not allocate {bytes} bytes for the block at byte {offset}")]
     AllocationFailed {
         /// Where the block starts.
         offset: usize,
-        /// The buffer size asked for.
+        /// The whole size asked for, for decompression; the bytes to add, for a batch.
         bytes: usize,
     },
     /// A map's block count cannot be negated (it is `i64::MIN`).

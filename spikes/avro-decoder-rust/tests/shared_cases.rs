@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use apache_avro::types::Value as Generic;
 use avro_decoder_spike::{
-    CaptureRecord, Codec, ContainerReader, DecodeError, FileReader, Limits, PropertyMap,
-    PropertyValue, SchemaForm, read_file,
+    Batch, BatchReader, CaptureRecord, Codec, ContainerReader, DecodeError, Event, FileReader,
+    Limits, PropertyMap, PropertyValue, SchemaForm, read_file,
 };
 use serde_json::{Value, json};
 
@@ -19,10 +19,9 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn properties(map: &PropertyMap<'_>) -> Value {
-    map.iter()
-        .map(|entry| {
-            let (key, value) = entry.unwrap();
+fn properties<'b>(entries: impl Iterator<Item = (&'b str, PropertyValue<'b>)>) -> Value {
+    entries
+        .map(|(key, value)| {
             let value = match value {
                 PropertyValue::Long(value) => json!({ "long": value }),
                 PropertyValue::Double(value) => {
@@ -37,14 +36,29 @@ fn properties(map: &PropertyMap<'_>) -> Value {
         .collect()
 }
 
+fn checked<'b>(map: &PropertyMap<'b>) -> impl Iterator<Item = (&'b str, PropertyValue<'b>)> {
+    map.iter().map(Result::unwrap)
+}
+
 fn event(record: &CaptureRecord<'_>) -> Value {
     json!({
         "seq": record.sequence_number,
         "offset": record.offset,
         "enqueued_time_utc": record.enqueued_time_utc,
-        "system_properties": properties(&record.system_properties),
-        "properties": properties(&record.properties),
+        "system_properties": properties(checked(&record.system_properties)),
+        "properties": properties(checked(&record.properties)),
         "body": record.body.map(hex),
+    })
+}
+
+fn batch_event(event: Event<'_>) -> Value {
+    json!({
+        "seq": event.sequence_number(),
+        "offset": event.offset(),
+        "enqueued_time_utc": event.enqueued_time_utc(),
+        "system_properties": properties(event.system_properties()),
+        "properties": properties(event.properties()),
+        "body": event.body().map(hex),
     })
 }
 
@@ -97,17 +111,43 @@ fn decode(file: &[u8]) -> Value {
             return json!({ "schema": null, "codec": null, "events": [], "error": error_name(&error) });
         }
     };
-    let schema = match reader.form() {
+    let mut events = Vec::new();
+    let error = read_blocks(&mut reader, &mut events).err();
+    result(reader.form(), reader.codec(), &events, error.as_ref())
+}
+
+fn result(form: SchemaForm, codec: Codec, events: &[Value], error: Option<&DecodeError>) -> Value {
+    let schema = match form {
         SchemaForm::Documented => "documented",
         SchemaForm::Observed => "observed",
     };
-    let codec = match reader.codec() {
+    let codec = match codec {
         Codec::Null => "null",
         Codec::Deflate => "deflate",
     };
+    json!({ "schema": schema, "codec": codec, "events": events, "error": error.map(error_name) })
+}
+
+/// As [`decode`], through batches of at most `size` events, all read into `batch`.
+fn decode_batches(file: &[u8], size: usize, batch: &mut Batch) -> Value {
+    let mut reader = match BatchReader::open(file, Limits::default(), size) {
+        Ok(reader) => reader,
+        Err(error) => {
+            return json!({ "schema": null, "codec": null, "events": [], "error": error_name(&error) });
+        }
+    };
     let mut events = Vec::new();
-    let error = read_blocks(&mut reader, &mut events).err();
-    json!({ "schema": schema, "codec": codec, "events": events, "error": error.as_ref().map(error_name) })
+    let error = loop {
+        match reader.next_batch(batch) {
+            Ok(true) => {
+                assert!((1..=size).contains(&batch.len()), "{} events", batch.len());
+                events.extend(batch.events().map(batch_event));
+            }
+            Ok(false) => break None,
+            Err(error) => break Some(error),
+        }
+    };
+    result(reader.form(), reader.codec(), &events, error.as_ref())
 }
 
 /// The cases' paths, without their extension. Each must have both its files.
@@ -134,8 +174,23 @@ fn case_files() -> Vec<PathBuf> {
     cases.into_iter().collect()
 }
 
+/// Batches of at most 1, 2 and 1,000 events. One batch is filled again for every file.
+#[test]
+fn batches_of_any_size_give_every_expected_result() {
+    let mut batch = Batch::new();
+    for size in [1, 2, 1000] {
+        check_cases(&format!("batches of {size}"), |file| {
+            decode_batches(file, size, &mut batch)
+        });
+    }
+}
+
 #[test]
 fn every_shared_case_gives_its_expected_result() {
+    check_cases("records", decode);
+}
+
+fn check_cases(reader: &str, mut decode: impl FnMut(&[u8]) -> Value) {
     let files = case_files();
     assert_eq!(files.len(), CASES);
     let mut differences = Vec::new();
@@ -153,7 +208,11 @@ fn every_shared_case_gives_its_expected_result() {
             ));
         }
     }
-    assert!(differences.is_empty(), "{}", differences.join("\n"));
+    assert!(
+        differences.is_empty(),
+        "{reader}\n{}",
+        differences.join("\n")
+    );
 }
 
 /// The one record of a case with an unexpected schema, as the generic reader gives it.
