@@ -211,7 +211,7 @@ boundary](../docs/design/decoder-boundary.md)).
   consumer gets, and for how long, is [decision 0036](../docs/decisions/0036-who-owns-an-events-memory.md)'s.
 
 What the fields mean, among them the types of property values, message bodies that are not plain data, and Capture's
-error texts, is the event model's: #16 and proposed [decision
+error texts, is the event model's: #16 and [decision
 0019](../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md).
 
 ## Limits

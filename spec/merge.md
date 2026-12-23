@@ -66,9 +66,8 @@ The items each partition yields are in [Stream items](stream-items.md).
   where a source with no committed position starts, are open
   ([#31](https://github.com/pcshrosbree/spruit/issues/31), as decision 0026 says).
 - **MERGE-5. The enqueued time must be the same from both origins,** to the millisecond, or the
-  merge time depends on the origin (decision 0026, point 2). Which field supplies it rests on
-  decision 0019, which is not yet accepted: its point 2 takes it from `x-opt-enqueued-time`, and
-  whether every archive record has that field is open there. How a finer time is converted, and
+  merge time depends on the origin (decision 0026, point 2). Decision 0019,
+  point 2, takes it from `x-opt-enqueued-time`. Some published records of 2019 lack that field. How a finer time is converted, and
   what the reader does when the field is missing or the origins disagree, are
   [#16](https://github.com/pcshrosbree/spruit/issues/16)'s.
 
@@ -92,7 +91,7 @@ The items each partition yields are in [Stream items](stream-items.md).
 - **MERGE-8 (open). The canonical form of an Event Hubs source id,** and whether the consumer
   names it in configuration or the connector derives it from namespace, hub and partition
   ([#31](https://github.com/pcshrosbree/spruit/issues/31),
-  [#34](https://github.com/pcshrosbree/spruit/issues/34)). Decision 0019 (Proposed), point 13,
+  [#34](https://github.com/pcshrosbree/spruit/issues/34)). Decision 0019, point 13,
   leaves that to this rule. If it is derived, the parts that the service treats as
   case-insensitive are written in one case, so that two spellings of one hub give one id.
 
@@ -141,8 +140,8 @@ The items each partition yields are in [Stream items](stream-items.md).
 - **MERGE-14. Events.** The merged stream yields events in the order MERGE-11, or MERGE-20 in a group that
   carries on, releases them.
   A merged batch can hold events of several sources and of both origins. Each event carries the
-  id of its source and its origin flag. Both origins in one batch and the origin flag rest on
-  decision 0019 (Proposed), point 4.
+  id of its source and its origin flag. Both origins in one batch and the origin flag are
+  decision 0019's, point 4.
 - **MERGE-15. The group's watermark** is the earliest, over the sources, of the merge time of
   the source's earliest held event if it holds one, otherwise the source's watermark
   (MERGE-10). While any source has neither, the group has no watermark. A watermark item W is
@@ -188,8 +187,8 @@ The items each partition yields are in [Stream items](stream-items.md).
     Telemetry counts and logs the gap when the partition's own stream yields it
     ([Telemetry](../docs/design/telemetry.md#a-gap-that-a-merge-holds-back)).
   - A gap item with no upper bound follows the same rules. That the partition stream yields it
-    without waiting for a later event ([ITEM-17](stream-items.md#gap-items)) rests on decision
-    0019 (Proposed), point 15.
+    without waiting for a later event ([ITEM-17](stream-items.md#gap-items)) is decision
+    0019's, point 15.
 - **MERGE-17. Ending.** A partition stream ends only with an error or a cancellation
   ([Stream items](stream-items.md#what-is-not-an-item)), and so does the merged stream
   ([decision 0032](../docs/decisions/0032-how-a-merged-stream-ends.md)). They hold under

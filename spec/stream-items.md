@@ -5,7 +5,7 @@
 > relative to the others, and what a start or a resume promises. It also defines the canonical
 > form of an item stream: the language-neutral text that golden data uses, so that the .NET and
 > Rust readers can be checked against the same expected output. Rules marked open name the issue
-> that settles them, and rules that rest on decision 0019 say so.*
+> that settles them.*
 
 > **Status:** specified, with open points; its golden data comes with
 > [#19](https://github.com/pcshrosbree/spruit/issues/19)
@@ -18,14 +18,14 @@ The core treats a position as opaque
 fields that carry one are the Event Hubs connector's form of them. The items of a group's merged
 stream, which carries the events of several partitions, are in [the merge rules](merge.md). The
 fields of an event are in the event model ([#16](https://github.com/pcshrosbree/spruit/issues/16)),
-which waits for [decision 0019](../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md);
+which follows [decision 0019](../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md);
 this page uses only the fields it needs to place items in order.
 
 ## Terms
 
 - **Item:** one value that the stream yields. The four kinds are those of
   [invariant 9](../docs/design/invariants.md).
-- **Origin:** where an event was read from, *archive* or *live*, as decision 0019 (Proposed)
+- **Origin:** where an event was read from, *archive* or *live*, as decision 0019
   names them. The archive is the Capture blobs; live is the hub, over AMQP. Names that say
   which source fed a stream are role words outside the Event Hubs connector
   ([decision 0023](../docs/decisions/0023-naming-rules-for-the-public-interface.md)), and the
@@ -124,7 +124,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   | Reason | From | To | Trigger |
   | --- | --- | --- | --- |
   | `caught-up` | archive | live | The archive is exhausted and the consumer accepts less lag than waiting for the next blob would give ([Switching policy](../docs/design/reader.md#switching-policy)) |
-  | `archive-stalled` | archive | live | For the configured time, the hub has held a later event than the archive and no blob has brought one; an archive that holds no event counts. It applies whatever lag the consumer accepts. This rests on decision 0019, point 15, and its detection is [#40](https://github.com/pcshrosbree/spruit/issues/40)'s |
+  | `archive-stalled` | archive | live | For the configured time, the hub has held a later event than the archive and no blob has brought one; an archive that holds no event counts. It applies whatever lag the consumer accepts. This is decision 0019, point 15, and its detection is [#40](https://github.com/pcshrosbree/spruit/issues/40)'s |
   | `fell-behind` | live | archive | Lag behind the partition's newest event exceeds the return threshold |
   | `live-position-expired` | live | archive | The hub no longer holds the reference |
   | `live-stalled` | live | archive | The live link delivered nothing for the set time, and the archive holds a later event |
@@ -133,11 +133,11 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   reference (decision 0019, point 15, "Back to the archive"). Which reason a mode change carries
   when several triggers hold at once is open (#28, #40).
 
-- **ITEM-13 (rests on 0019). Choosing where to begin is not a switch.** Until the stream has yielded
+- **ITEM-13. Choosing where to begin is not a switch.** Until the stream has yielded
   its first event, the reader may begin in either origin and may move from one to the other, for
   example a new reader whose archive holds no event that then reads live for lag. None of that
   yields a mode change. The first event's origin says where the stream began (decision 0019,
-  point 4). If decision 0019 is accepted without the origin flag, this rule is revisited.
+  point 4).
 - **ITEM-14. A mode change comes before the gap item of the same switch.** When the
   check at a switch fails, the stream yields the mode change, then the gap item, then the first
   event from the new origin, if there is one.
@@ -171,7 +171,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   failures end the stream is open
   ([#27](https://github.com/pcshrosbree/spruit/issues/27)).
 - **ITEM-18. Reasons.** Each names the check that failed. What triggered the check is
-  on the mode change before it, if there is one, as decision 0019 (Proposed), point 15, says for a
+  on the mode change before it, if there is one, as decision 0019, point 15, says for a
   stalled archive.
 
   | Reason | Check | Fails when |
@@ -264,7 +264,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   - **The earliest event or the newest event.** The start itself yields no gap item, whatever
     the archive holds; failures after it still do (below). That includes a new reader whose
     archive holds no event, and one that then reads live for lag or because the archive has
-    stalled (decision 0019 (Proposed), point 15).
+    stalled (decision 0019, point 15).
   - **A time T.** Compare T with the smallest enqueued time either origin holds, which need not
     be the first event's, since enqueued times can go backwards. A start at T no earlier than that
     time yields no gap item by itself, as above. A start at T earlier than every enqueued time
@@ -303,7 +303,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
 - **ITEM-20. Warnings and telemetry** go to logging and metrics, not into the stream
   ([#35](https://github.com/pcshrosbree/spruit/issues/35)). That covers invariant 6's warning
   for a jump in sequence numbers between blobs, and decision 0019's warnings for dropped
-  values.
+  and replaced values.
 - **ITEM-21. The end of the stream.** A partition stream has no bounded read: it ends
   only with an error or when the consumer cancels it. The error is not an item, and the stream
   yields nothing after it. In .NET the enumerator throws and is finished. In Rust the `Stream`
@@ -342,7 +342,7 @@ this form, not on either language's types.
   checkpoint written before decision 0026, its enqueued time; for one imported without either
   time, none, so the maximum starts at the first event admitted after the resume (point 4; that
   resume's continuity check is #31's).
-- **Origin.** The `origin` key rests on decision 0019, point 4, which is Proposed. It is the
+- **Origin.** The `origin` key is that of decision 0019, point 4. It is the
   item's record of where the event was read from, not one of the event's own fields that
   [invariant 8](../docs/design/invariants.md) requires to be the same from both origins.
 - **Times** are strings in UTC with exactly three fractional digits:

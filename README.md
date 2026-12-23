@@ -68,7 +68,8 @@ Standard. The receiver's speed varied widely in tuning, so neither figure is a p
 | `Spruit.EventHubs` | `spruit-eventhubs` | Hybrid reader for Event Hubs with Capture |
 
 More packages follow once the reader passes its fidelity tests, which check that reading the
-same range from Capture and from the hub gives identical events.
+same range from Capture and from the hub gives the same events, as
+[invariant 8](docs/design/invariants.md) defines it.
 
 ## Repository layout
 

@@ -17,8 +17,8 @@ watch for or ignore.
   [Platform facts](platform-facts.md).
 - Blob reads are not bound by the hub's limits on readers: a fixed number of consumer groups,
   and a few readers per partition in each. Nor do they use the hub's egress allowance. A consumer
-  that can accept running about one Capture
-  window behind the hub can read from the blobs alone, however many other readers there are.
+  that can accept running about one Capture window behind the hub can read from the blobs alone while
+  Capture keeps writing, however many other readers there are.
   See [Switching policy](reader.md#switching-policy).
 - With existing clients, a consumer that needs both sources must read them separately and
   stitch the two streams together by hand.

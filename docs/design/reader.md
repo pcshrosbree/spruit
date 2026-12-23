@@ -1,6 +1,6 @@
 # The per-partition hybrid reader
 
-> *The reader reads one partition from Capture blobs until they run out. Then, if the consumer needs events sooner than Capture writes them, it switches to the live hub; otherwise it waits for the next blob. It can also start on the hub. It returns to the blobs when it falls far behind, when the hub no longer retains its position, or when the live link stalls while Capture keeps writing. At each switch it checks that no event was lost or repeated. If it cannot confirm this, it reports a gap.*
+> *The reader reads one partition from Capture blobs until they run out. Then, if the consumer needs events sooner than Capture writes them, or if Capture has stalled, it reads from the live hub; otherwise it waits for the next blob. It can also start on the hub. It returns to the blobs when it falls far behind, when the hub no longer retains its position, or when the live link stalls while Capture keeps writing. At each switch it checks that no event was lost or repeated. If it cannot confirm this, it reports a gap.*
 
 > **Status:** design; not implemented yet. The exact rules go into [`spec/`](../../spec/README.md)
 > once the spikes have been run. Spikes are early experiments against real Capture files and a
@@ -17,18 +17,24 @@ moves between the two is the *seam*, and at each seam the reader checks continui
    go straight to step 4.
 2. **Archive.** Read blobs in time order, which is name order for the default name format (see
    [Seeking](#seeking)). Decode and emit their events.
-3. **Seam check.** When the archive is exhausted (see [Archive mode](#archive-mode)), open AMQP at
-   the last delivered sequence number, inclusive, and verify the overlap: the first event returned
-   must be the last event already delivered ([invariant 4](invariants.md)).
+3. **Seam check.** When the archive is exhausted (see [Archive mode](#archive-mode)), wait for the next
+   blob, unless the consumer needs events sooner or the archive has stalled (see
+   [Switching policy](#switching-policy)). Then open AMQP at the last delivered event, inclusive, and verify the overlap:
+   the first event returned must be that same event ([invariant 4](invariants.md)). On a resume, the
+   checkpoint's event takes its place until the first event is delivered. A new start has no such event;
+   [ITEM-19](../../spec/stream-items.md#starts-and-resumes) says what each start promises.
 4. **Live.** Receive over AMQP.
 5. **Back to Archive.** When lag behind the partition's newest event exceeds a threshold, when the hub reports
    the position is no longer retained, or when the live link has stalled while Capture holds a later
    event (see [Switching policy](#switching-policy)), run the reverse seam check: find the last
-   delivered event in the blobs ([invariant 5](invariants.md)). Then return to step 2.
+   delivered event in the blobs ([invariant 5](invariants.md)). Then return to step 2. After an archive
+   stall the archive can still trail the last delivered event. While it does, and the hub holds the
+   position, the reader stays live, and that is no failed check.
 
-If a check fails in either direction, the reader emits a *gap item*, the stream item that
-reports a possible break to the consumer ([invariant 7](invariants.md)). It then continues from the
-best known position.
+If neither source can establish continuity, the reader emits a *gap item*, the stream item that
+reports a possible break to the consumer ([invariant 7](invariants.md)). [ITEM-18](../../spec/stream-items.md#gap-items)
+has the exact rules, and what is still open: a check that fails while the other source can still
+prove continuity, and when the reader can carry on after a gap, and from where.
 
 ## Attaching
 
@@ -56,7 +62,8 @@ little after the next blob's name were found in the earlier blob
   reader seeks then is an open question for the spikes.
 - **By sequence number.** Blob names do not carry sequence ranges. Binary-search the blob list
   by each blob's first sequence number, leaving out blobs with no records. For each blob the
-  search examines, read only its first Avro block, with a ranged GET.
+  search examines, read only as far as its first record, with ranged GETs. That is usually in the
+  first Avro block, but a block with no records does not show that the blob has none.
 - **Index.** Cache one entry per blob: name, first sequence number, first enqueued time, size
   and ETag. A blob with no records has no first sequence number or time, and its entry says so.
   Avro has no footer, so the index does not hold a blob's last sequence number; it is lower than
@@ -82,12 +89,14 @@ little after the next blob's name were found in the earlier blob
 ## Switching policy
 
 - Switch from archive to live only when the archive is exhausted and the consumer needs events
-  sooner than Capture will write them. The consumer sets how far behind the hub it accepts
+  sooner than Capture will write them, or when the archive has stalled. The consumer sets how far behind the hub it accepts
   being, as a time: lag that makes the reader switch, in either direction, is never a
   distance in sequence numbers ([decision 0028](../decisions/0028-what-sequence-numbers-may-be-used-for.md)).
   If waiting for the next blob would keep the lag within that time, lag alone does not make the
-  reader open a receiver.
-- A consumer that accepts a lag of about one Capture window never needs an event receiver. That window
+  reader open a receiver. A stalled archive does, whatever lag the consumer accepts
+  ([decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md), point 15).
+- While Capture keeps writing, a consumer that accepts a lag of about one Capture window needs no
+  event receiver. That window
   is up to its time limit (60 to 900 seconds, set per hub), or less when its size limit closes
   it first, plus the time to list and read the new blob. That figure holds while Capture and
   storage are healthy: a Capture delay or a storage outage lengthens the lag, so the setting is
@@ -108,10 +117,11 @@ little after the next blob's name were found in the earlier blob
   ([Platform facts](platform-facts.md#observed-behaviour-not-in-the-documentation)). A quiet
   receiver alone cannot tell this from a partition with no new events. So when the live link
   has delivered nothing for a set time, the reader lists the archive. If Capture holds an event
-  later than the last one delivered, the link has stalled: the reader closes the receiver,
-  switches to the archive with the check of [invariant 5](invariants.md), and reads on from the
-  blobs. It returns to live under the rule above, with the usual overlap check
-  ([invariant 4](invariants.md)). If Capture holds nothing newer, the reader keeps the
+  later than the last one delivered, the link has stalled, and the reader makes the check of
+  [invariant 5](invariants.md). If a blob holds the last delivered event, the reader closes the
+  receiver, switches to the archive and reads on from the blobs. Otherwise
+  [ITEM-18](../../spec/stream-items.md#gap-items) applies. From the archive, the reader goes live
+  again under the rule above, with the usual overlap check ([invariant 4](invariants.md)). If Capture holds nothing newer, the reader keeps the
   receiver and checks again after the next Capture window. Where they work, the hub's
   management requests give a second signal: a newest sequence number above the last one
   delivered also shows a stall. If Capture stops writing during the stall too, and the
@@ -119,28 +129,32 @@ little after the next blob's name were found in the earlier blob
   from a quiet partition; it can only wait, and the group's
   [stall policy](groups-and-merge.md#stall-policy) decides what the merged stream does.
 - Emit a mode-change item on every switch, telling the consumer that the reader has switched
-  source ([invariant 9](invariants.md)).
+  source ([invariant 9](invariants.md)). Choosing where to begin, before the first event, is not a
+  switch.
 
 ## Fidelity
 
-The reader must produce the same output for a given event whether it reads it from Capture or
-over AMQP ([invariant 8](invariants.md)).
+The reader must produce the same common view of a given event whether it reads it from Capture or
+over AMQP, for the values that decision 0019 covers, apart from the origin flag and one named
+exception ([invariant 8](invariants.md)).
 
 - Blob records give body bytes and two maps, system properties and application properties,
   whose values are long, double, string or bytes; in the files checked so far, an application
   property can also be null (see the
   [Avro record schema](platform-facts.md#avro-record-schema)). AMQP gives richer
   types and several body section kinds. Capture changes some values without an error
-  ([Platform facts](platform-facts.md#observed-in-the-spikes)); how the reader keeps its promise
-  of identical output despite that is an open design question.
-- The event type holds only the fields available from both sources: sequence
-  number, offset, enqueued time, partition key, system properties, application properties,
-  body bytes.
-- `EnqueuedTimeUtc` is a string in Avro and must be parsed. In the files seen so far it has
-  whole seconds only, while `x-opt-enqueued-time` in the system properties has milliseconds
-  ([Platform facts](platform-facts.md#observed-in-the-spikes)).
+  ([Platform facts](platform-facts.md#observed-in-the-spikes)); how the reader keeps that
+  promise is settled in
+  [decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md).
+- The common view holds only the fields available from both sources: sequence number, offset
+  (optional, off by default), enqueued time, partition key, system properties, application
+  properties, body bytes.
+- The enqueued time comes from `x-opt-enqueued-time` in the system properties, which has
+  milliseconds. `EnqueuedTimeUtc` is a string in Avro, with whole seconds only in the files seen so far
+  ([Platform facts](platform-facts.md#observed-in-the-spikes)). Whether the reader reads that text at
+  all is open in [#16](https://github.com/pcshrosbree/spruit/issues/16).
 - The acceptance test is differential: read the same range of events from both sources and
-  compare every field. See [Testing strategy](testing-strategy.md).
+  compare the common view. See [Testing strategy](testing-strategy.md).
 
 ## Situations the reader must handle
 

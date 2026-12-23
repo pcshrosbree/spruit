@@ -2,7 +2,7 @@
 
 > *This page lists the Event Hubs and Capture behaviours that the project's experiments against the real service observed, and that limit what Spruit can deliver, with what Spruit's design proposes for each. The first is the Capture stall: in the experiments, one value of each of three AMQP types stopped Capture for its partition, although the hub had accepted the event that held it. The page offers no workaround.*
 
-> **Status:** as of 21 December 2026. Spruit's reader is not implemented yet, so "What Spruit
+> **Status:** as of 23 December 2026. Spruit's reader is not implemented yet, so "What Spruit
 > does" describes the design. Where that rule is in a decision record that is still Proposed,
 > the entry says so.
 
@@ -68,8 +68,7 @@ stored as a string, as a property and as an annotation.
 - Whether Capture reported an error anywhere was not recorded.
 
 **What Spruit does.** Under point 15 of
-[decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md), which is
-Proposed, the reader is designed to notice a stall and read live:
+[decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md), the reader is designed to notice a stall and read live:
 
 - While it waits for the next blob, the reader asks the hub for the partition's newest sequence
   number. The archive counts as stalled when, for a configured time, the hub has held a later
@@ -122,21 +121,23 @@ correlation ids, and some parts of a message. The hub accepted every one of thes
 **What happens, and what does not.**
 
 - **The type is lost and the value kept:** integers of 8, 16 and 32 bits, unsigned 64-bit values
-  up to the signed maximum, booleans, floats, a character of the basic plane, a UUID, timestamps,
-  and, from one client, a symbol. A boolean becomes the `long` 1 or 0. A float becomes a
+  up to the signed maximum, booleans, floats, a character of the basic plane, a UUID, timestamps and a symbol. A boolean becomes the `long` 1 or 0. A float becomes a
   `double`: 0.1 reads 0.10000000149011612.
 - **The value is replaced by an error text:** a `decimal128`, a list, a map and an array, as
-  application properties and as message annotations, and three described types, as application
-  properties. Each became a string that ends in a space and `cannot be converted to an Avro type`.
-  The map and the array came from one client. AMQP does not allow a list, a map or an array as an
+  application properties and as message annotations, and described types, three as application
+  properties and one as an annotation. Each became a string that ends in a space and `cannot be converted to an Avro type`.
+  The array came from one client. AMQP does not allow a list, a map or an array as an
   application property value, so those sends show only what happens when a client sends one
   anyway. A sender's own string with that ending is stored unchanged.
 - **The value wraps:** each unsigned 64-bit value probed above the signed maximum became a
   negative `long`: 2^63 + 5, 2^63 and 2^64 − 1 as application properties, and 2^63 and 2^64 − 1
   as annotations. The probes of 18 December added all but 2^63 + 5.
-- **The value is clamped:** one timestamp, 1 January 10000, was sent in two events, as a property
-  and as an annotation. Each was stored as the string `9999-12-31T23:59:59.9999999`, with no `Z`,
-  and both events were stored.
+- **The value is clamped:** a timestamp after year 9999 is stored as the string
+  `9999-12-31T23:59:59.9999999`, and one before year 1 as `0001-01-01T00:00:00.0000000`, both with
+  no `Z`. Two values after year 9999 and one before year 1 were sent, as properties and as
+  annotations, and every event was stored.
+- **A timestamp annotation out of range can also change on its way to a live reader:** the one before year 1
+  arrived as the first millisecond of year 1, and 1 January 100000 as 1 January 10000.
 - **Ids:** message and correlation ids are stored as strings, whatever type was sent. The stored
   form does not show the type: empty bytes and an empty string both became an empty string.
 - **Not stored:** a null annotation, which leaves no entry for its key; the message header, the
@@ -146,8 +147,7 @@ correlation ids, and some parts of a message. The hub accepted every one of thes
   leave no sign, and a clamped value leaves only its missing `Z`. The type that was sent cannot
   be recovered from the file.
 
-**What Spruit does.** Under [decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md),
-which is Proposed:
+**What Spruit is to do,** under [decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md):
 
 - For the storage mappings that the decision's promise covers, an event read from either source is to give the same
   common view, apart from its origin flag and the one exception below. The reader converts live
@@ -156,11 +156,15 @@ which is Proposed:
 - It drops the values it can recognise as changed. From live events: a `decimal128`, a described
   type, a list, a map, an array, an unsigned value above the signed maximum, and a timestamp after
   year 9999. From both sources: a string that ends in a space and `cannot be converted to an Avro
-  type`, and a string equal to `9999-12-31T23:59:59.9999999`. A sender's own string with either
-  text is dropped too.
-- Where a type has not yet been probed in a place, dropping it from live events there is
-  provisional, and what Capture stores for it is not known. Today that covers a described type as
-  an annotation.
+  type`, and a string equal to `9999-12-31T23:59:59.9999999`. In an application property, a
+  timestamp before year 1 and its stored text are dropped too. The reader cannot tell a sender's own
+  string with one of these texts from Capture's, so it treats both alike.
+- A timestamp before year 1 in a sender's annotation, or in a creation or expiry time, becomes the
+  first millisecond of year 1 from both sources, without the "dropped" indicator. A sender's own
+  string or symbol with exactly the stored text gains the `Z` in an annotation, and in the string
+  fields of the properties section, ids included. An annotation named like a field is still left out
+  if the real field is set, and dropped if its value does not fit the field's type. A live reader
+  cannot tell such an annotation from one that was sent with that value.
 - An AMQP value body is stored as its encoded section. Plain data can hold the same bytes, and nothing in the archive
   tells the two apart. What a consumer is told is open, in [#16](https://github.com/pcshrosbree/spruit/issues/16).
 - It reports the drops: decoding an event's properties gives a "dropped" indicator, the reader
@@ -182,19 +186,15 @@ The replaced and wrapped values are reported to Microsoft. No fix is recorded. C
 what it stores without changing the schema, and a blob does not say which behaviour wrote it. Not
 known:
 
-- whether one event with these values gives the same result from both sources. Spike D read the same kinds of value live with
-  Capture off. For 96 messages the same value, sent on another day, gave the same result, and for 10 more only the kind of
-  result could be checked;
-- the letter case Capture uses for a bytes id;
-- how Capture stores a timestamp before year 1, or further past 9999;
-- whether Capture keeps a NaN's payload;
-- whether Capture's map can hold a key twice: in the one record looked at, it did not;
-- whether Capture stores a symbol and a map from a second client in the same way. Each has the same type on the wire as the first client's.
+- what Capture stores for a creation or expiry time before year 1;
+- how an event sent through the Kafka endpoint, or over HTTPS, arrives live and is stored: every event measured was sent over AMQP;
+- whether other values of the kinds probed behave in the same way. The probes cover selected values of each kind.
 
 **Evidence.** [Spike A, what Capture stores](../../spikes/results/spike-a.md#what-capture-stores);
+[Fidelity run](../../spikes/results/fidelity-run.md);
 [Spike D, raw-section mode](../../spikes/results/spike-d.md#raw-section-mode);
 [decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md), its Context table,
-points 5 to 9, and "Before acceptance"; [Platform facts, observed in the spikes](platform-facts.md#observed-in-the-spikes).
+points 5 to 9, and "Outcome of the acceptance gate"; [Platform facts, observed in the spikes](platform-facts.md#observed-in-the-spikes).
 
 ## A start at an expired position
 
@@ -240,7 +240,7 @@ filter the client sent and the hub's exact answer, and what other clients receiv
   hour, and removes a segment once its newest event is older than the retention. It is a model;
   segments were not observed.
 
-**What Spruit does.** Nothing specific. Decision 0019 (Proposed) notes that the reader cannot tell
+**What Spruit does.** Nothing specific. Decision 0019 notes that the reader cannot tell
 from the retention setting how long the hub holds an event. A position the hub no longer holds is
 handled as in the entry above.
 

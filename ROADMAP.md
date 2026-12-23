@@ -83,7 +83,7 @@ Built in .NET and Rust side by side, from the same specification and the same go
 **Done when** both kinds of test in [the testing guide](docs/contributing/testing.md) pass:
 cross-implementation tests, in which the .NET and Rust readers produce identical item streams
 from the same inputs, and differential fidelity tests, in which the same range read from blobs
-and from the hub gives identical events ([invariants](docs/design/invariants.md)).
+and from the hub gives the same events, as [invariant 8](docs/design/invariants.md) defines it.
 
 ## 4. Groups, merging and coordination
 
