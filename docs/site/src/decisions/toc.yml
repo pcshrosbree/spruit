@@ -88,3 +88,5 @@
   href: ../../../decisions/0043-the-public-error-for-a-refused-capture-file.md
 - name: "0044. Copyleft build tools for .NET"
   href: ../../../decisions/0044-copyleft-build-tools-for-dotnet.md
+- name: "0045. The event model"
+  href: ../../../decisions/0045-the-event-model.md

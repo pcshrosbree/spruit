@@ -231,8 +231,8 @@ boundary](../docs/design/decoder-boundary.md)).
   | `Body` | bytes, or null. A null body and an empty one stay different |
 
 - **CAP-29. A map's entries keep their stored order,** and a repeated key is handed on each time it appears. Whether
-  Capture ever writes one is not known. *Open* ([#16](https://github.com/pcshrosbree/spruit/issues/16)): what a repeated
-  key means for the event.
+  Capture ever writes one is not known. What a repeated key means for the event is
+  [EVENT-15](event-model.md#what-cannot-be-kept)'s.
 - **CAP-30. How long a value lives.** A decoder may hand out a value that points into memory it does not own, instead of
   a copy. Such a value is valid only until that memory is released or used again: a decoder that decompresses every
   block into the same buffer ends the values of one block when it reads the next. Whoever keeps values for longer has to
@@ -240,8 +240,7 @@ boundary](../docs/design/decoder-boundary.md)).
   consumer gets, and for how long, is [decision 0036](../docs/decisions/0036-who-owns-an-events-memory.md)'s.
 
 What the fields mean, among them the types of property values, message bodies that are not plain data, and Capture's
-error texts, is the event model's: #16 and [decision
-0019](../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md).
+error texts, is [the event model](event-model.md)'s.
 
 ## Limits
 
@@ -357,8 +356,9 @@ This table lists every error in the shared cases.
 
   *Open* (#114): what a decoder tells the reader about the container; what a report holds and how often it comes; what the
   reader does with an unexpected schema in a file with no events; and whether the live hub can supply the events that
-  remain after an error. *Open* ([#27](https://github.com/pcshrosbree/spruit/issues/27)): when a gap item comes before the error. *Open* (#16): when an
-  offset or a time counts as missing or not understood.
+  remain after an error. *Open* ([#27](https://github.com/pcshrosbree/spruit/issues/27)): when a gap item comes before the error. When
+  an offset or a time counts as missing or not understood is the event model's
+  ([EVENT-4 and EVENT-5](event-model.md#fields)).
 
   | Departure | Who can notice it. "Decoder" here includes Spruit's reading of the container |
   | --- | --- |
@@ -367,9 +367,9 @@ This table lists every error in the shared cases.
   | `deflate`, which is supported but not yet seen | Only the decoder |
   | Another header key | Only the decoder. The prototypes pass over it |
   | Another layout of a file with no events | Only the decoder, by CAP-17 and CAP-21 |
-  | An offset that is not decimal digits | The reader, from the stored event |
-  | An `x-opt-enqueued-time` that is missing or is not a `long` | The reader, from the stored event. What it means for the event is #16's |
-  | An `EnqueuedTimeUtc` not in the form `12/17/2026 10:21:14 PM`, or that does not agree with `x-opt-enqueued-time` | Only a reader that reads that text. Whether Spruit's does is open (#16) |
+  | An offset that is not decimal digits | The reader, from the stored event. An empty one stops the read with an error (EVENT-5) |
+  | An `x-opt-enqueued-time` that is missing or is not a `long` | The reader, from the stored event. It stops with an error (EVENT-4) |
+  | An `EnqueuedTimeUtc` not in the form `12/17/2026 10:21:14 PM`, or that does not agree with `x-opt-enqueued-time` | Only a reader that interprets that text. Spruit's does not (EVENT-4) |
 
 Some changes leave no sign in a file. An ordinary-looking value may be stored in a new way, and an optional system
 property that is no longer written looks like one that was never sent.

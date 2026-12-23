@@ -17,7 +17,7 @@ The core treats a position as opaque
 ([decision 0013](../docs/decisions/0013-mixed-broker-groups-through-connectors.md)), so the
 fields that carry one are the Event Hubs connector's form of them. The items of a group's merged
 stream, which carries the events of several partitions, are in [the merge rules](merge.md). The
-fields of an event are in the event model ([#16](https://github.com/pcshrosbree/spruit/issues/16)),
+fields of an event are in [the event model](event-model.md),
 which follows [decision 0019](../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md);
 this page uses only the fields it needs to place items in order.
 
@@ -251,7 +251,10 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
     ([invariant 6](../docs/design/invariants.md)), and the `skipEmptyArchives` case
     ([#21](https://github.com/pcshrosbree/spruit/issues/21));
   - which failures the reader carries on after, and from where, and which end the stream
-    ([#27](https://github.com/pcshrosbree/spruit/issues/27)).
+    ([#27](https://github.com/pcshrosbree/spruit/issues/27));
+  - what the reader yields when an unusable field prevents a continuity check, or prevents the reader from
+    giving a required bound of a gap item ([EVENT-5](event-model.md#fields),
+    [#27](https://github.com/pcshrosbree/spruit/issues/27)).
 
   One more reason, `source-stalled`, appears in merged streams only: the merge yields it for a
   partition that a group has passed over. It reports that, and not a break in the partition's stream, so
@@ -329,7 +332,7 @@ this form, not on either language's types.
 
   | Kind | Keys, each always present |
   | --- | --- |
-  | `event` | `seq` (integer), `enqueued` (time), `merge_time` (time), `origin` (`archive` or `live`); the event model (#16) adds the rest |
+  | `event` | `seq` (integer), `enqueued` (time), `merge_time` (time), `origin` (`archive` or `live`); [the event model](event-model.md#canonical-form) adds the rest |
   | `watermark` | `time` (time) |
   | `mode_change` | `from`, `to` (origins), `reason` (string), `reference` (integer) |
   | `gap` | `last_known`, `next_found` (each a bound or `null`), `reason` (string), `requested` (integer or `null`) |
@@ -350,12 +353,13 @@ this form, not on either language's types.
   [invariant 8](../docs/design/invariants.md) requires to be the same from both origins.
 - **Times** are strings in UTC with exactly three fractional digits:
   `2026-12-17T22:21:14.123Z`. Where a time comes from, and its precision, is the event model's
-  (#16); a time in any other form is invalid here.
+  ([EVENT-4](event-model.md#fields)); a time in any other form is invalid here.
 - **Sequence numbers** are JSON integers, written with no fraction or exponent, in the range of a
   signed 64-bit integer. A reader of the form parses them as signed 64-bit integers, never
   through a floating-point number. The golden data of #19 is to include 9007199254740993, which a
   floating-point parser reads as 9007199254740992.
-- **Keys** are `snake_case`. A line with a repeated key is invalid. **Reasons** are `kebab-case`
+- **Keys** are `snake_case`, apart from the names of an event's own properties, annotations and fields
+  ([the event model](event-model.md#canonical-form)). A line with a repeated key is invalid. **Reasons** are `kebab-case`
   strings; each language maps a reason to its own enumeration case by name. The lists of reasons
   may grow, so a consumer handles a reason it does not know, but an expected output holds only
   reasons this page defines.
@@ -379,7 +383,7 @@ this form, not on either language's types.
 ### Example
 
 The archive stalls after event 41, and the reader switches to live. The hub no longer holds the
-reference:
+reference. The events are shown without the keys that the event model adds:
 
 ```jsonl
 {"event": {"seq": 41, "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z", "origin": "archive"}}

@@ -22,8 +22,8 @@ the same range of events. They will be checked in with their expected outputs un
 ## Differential fidelity
 
 Read the same range of events from Capture blobs and over AMQP. The common view of every event must
-match, for the values that
-[decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) covers. The origin flag is
+match, for the values that decisions
+[0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) and [0045](../decisions/0045-the-event-model.md) cover. The origin flag is
 checked apart, and an unsigned 64-bit property above the signed maximum has a documented result for each
 origin. This is the acceptance test for the reader ([invariant 8](invariants.md),
 [Fidelity](reader.md#fidelity)).

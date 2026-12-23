@@ -73,8 +73,8 @@ other APIs). It may not be the smallest: no run was limited to lower versions.
 | Timestamp | Enqueued time in milliseconds | azemu |
 | Timestamp type | `LogAppendTime` for all: an approximation | azemu reports `CreateTime` for events sent over AMQP |
 | Value | The body; a `null` body is a null value | Inferred |
-| Key | The annotation `x-opt-kafka-key` if the event has it, otherwise null | Proposed. The annotation is in [one Capture sample from 2019][sample], as bytes |
-| Header `x-opt-partition-key` | The partition key, if there is no `x-opt-kafka-key` | [Microsoft][key]. azemu makes it the record's key instead: the two disagree |
+| Key | The annotation `x-opt-kafka-key` if its value is bytes, otherwise null | Proposed. The annotation is in [one Capture sample from 2019][sample], as bytes |
+| Header `x-opt-partition-key` | The partition key, if there is no such `x-opt-kafka-key` | [Microsoft][key]. azemu makes it the record's key instead: the two disagree |
 | Header, from a standard property | Seven of them, such as `message-id` and `creation-time`, as text | [Microsoft][protocols]. azemu reports that the others are dropped |
 | Header, from a binary application property | Its bytes as they are | azemu |
 | Header, from a null application property | A null header | azemu |
@@ -87,8 +87,8 @@ like any other.
   0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md)). The native view has the original AMQP types and
   would give truer headers, but only for live events, so a record would change with its source. With the common view the
   record is the same from a file and from the hub, as far as 0019 promises that for the event. Its promise covers the
-  storage mappings measured for events sent over AMQP, with a data body or a string as an AMQP value body. Events sent
-  through Kafka are not covered yet, because none has been measured. Its named exception is an unsigned 64-bit property
+  storage mappings measured for events sent over AMQP, with a data body or a string as an AMQP value body. [Decision
+  0045](../decisions/0045-the-event-model.md) adds events sent through Kafka's endpoint. The named exception is an unsigned 64-bit property
   above the signed maximum.
 - **So header bytes can differ from what Event Hubs sends.** Capture has lost some types, such as integer widths,
   booleans and `float`, and has changed or replaced some values
@@ -104,8 +104,8 @@ like any other.
 
 These are proposals to the issues named, not changes to the design.
 
-- **The event (#16):** give `x-opt-kafka-key`, which decision 0019 treats like other annotations, one type from both
-  sources. Which type it has live is not known. Keep `null` and empty bodies apart, and say what a repeated property name does.
+- **The event (#16):** give the bytes of `x-opt-kafka-key` alike from both sources, keep `null` and empty bodies apart, and say what a repeated property name does.
+  [The event model](../../spec/event-model.md) now does all three (EVENT-12, EVENT-6 and EVENT-15).
 - **Reading from files (#112):** give a partition's first and last sequence number, and the first event at or after a
   time, without reading everything. Give the files an end that a program can see. Accept a start at a sequence number
   that doesn't exist.
@@ -117,7 +117,7 @@ These are proposals to the issues named, not changes to the design.
   another way. Either way, the event would need a place for them.
 
 **Old files may not be readable at all.** The 2019 sample has no `x-opt-enqueued-time`, and decision 0037 stops the read
-when an event has no time in milliseconds. Whether files of Kafka-sent events have it today is not known.
+when an event has no time in milliseconds. The ten events that Spruit sent through Kafka's endpoint in December 2026 all have it.
 
 ## One server, in Rust
 
@@ -160,8 +160,6 @@ A run on a Standard hub could check, for the events it sends:
 
 - whether the Kafka offset is the sequence number;
 - which timestamp type each sender's events have;
-- whether a Kafka-sent event always has `x-opt-kafka-key`, of which type live and in Capture, and whether its Capture
-  record has a time in milliseconds;
 - what happens to an AMQP partition key;
 - which bytes each property type gives as a header, and what a `null`, a value or a sequence body becomes.
 

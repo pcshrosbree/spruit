@@ -2,6 +2,8 @@
   href: ../../../../spec/README.md
 - name: "The Capture file"
   href: ../../../../spec/capture-file.md
+- name: "The event model"
+  href: ../../../../spec/event-model.md
 - name: "Stream items"
   href: ../../../../spec/stream-items.md
 - name: "The merge rules"
