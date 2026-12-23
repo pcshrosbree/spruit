@@ -11,7 +11,8 @@ namespace Spruit.EventHubs.Tests.Capture;
 /// <summary>Whole files: blocks of records, what comes before a fault, and random and damaged files.</summary>
 public sealed class CaptureBlockReaderTests
 {
-    private const int Rounds = 100;
+    /// <summary>The blocks that are measured together.</summary>
+    private const int Blocks = 100;
 
     /// <summary>A little more than was measured, on .NET 10 and 11.</summary>
     private const int MostForADecompressor = 1000;
@@ -213,17 +214,14 @@ public sealed class CaptureBlockReaderTests
     [Fact]
     public void ReadBlock_OnceWarm_AllocatesOnlyTheEvents()
     {
-        long byHand = 0;
-        for (int i = 0; i < Rounds; i++)
-        {
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            AllocateByHand();
-            byHand = GC.GetAllocatedBytesForCurrentThread() - before;
-        }
-        AllocatedByABlock("null", 1).ShouldBe(byHand);
+        long byHand = Allocations.InRounds(Blocks, () => AllocateByHand());
+        AllocatedByBlocks("null", 1).ShouldBe(byHand);
     }
 
-    /// <summary>A null property, an empty byte string and an empty body cost no more than the event and its arrays.</summary>
+    /// <summary>
+    /// A null property, an empty byte string and an empty body cost nothing beside the event, its properties' names and its
+    /// arrays.
+    /// </summary>
     [Fact]
     public void ReadBlock_EmptyValuesOnceWarm_AllocateNoBytes()
     {
@@ -237,10 +235,8 @@ public sealed class CaptureBlockReaderTests
             Properties = own,
             Body = ReadOnlyMemory<byte>.Empty,
         };
-        long byHand = 0;
-        for (int i = 0; i < Rounds; i++)
+        long byHand = Allocations.InRounds(Blocks, () =>
         {
-            long before = GC.GetAllocatedBytesForCurrentThread();
             GC.KeepAlive(new string('x', 1));
             GC.KeepAlive(new string('x', 1));
             GC.KeepAlive(
@@ -254,40 +250,35 @@ public sealed class CaptureBlockReaderTests
                     Body = null,
                 }
             );
-            byHand = GC.GetAllocatedBytesForCurrentThread() - before;
-        }
-        AllocatedByABlock("null", 1, stored).ShouldBe(byHand);
+        });
+        AllocatedByBlocks("null", 1, stored).ShouldBe(byHand);
     }
 
     /// <summary>
-    /// With <c>deflate</c>, a block also costs a decompressor. That is the same for a block of one event and of a hundred, so
-    /// nothing grows with the data.
+    /// With <c>deflate</c>, blocks also cost their decompressors: within a bound, and as much for blocks of one event as of a
+    /// hundred.
     /// </summary>
     [Fact]
     public void ReadBlock_DeflateOnceWarm_AllocatesADecompressorBesidesTheEvents()
     {
-        long small = AllocatedByABlock("deflate", 1) - AllocatedByABlock("null", 1);
-        long large = AllocatedByABlock("deflate", 100) - AllocatedByABlock("null", 100);
-        small.ShouldBeInRange(1, MostForADecompressor);
+        long small = AllocatedByBlocks("deflate", 1) - AllocatedByBlocks("null", 1);
+        long large = AllocatedByBlocks("deflate", 100) - AllocatedByBlocks("null", 100);
+        small.ShouldBeInRange(1, Blocks * MostForADecompressor);
         large.ShouldBe(small);
     }
 
-    /// <summary>What the last of many equal blocks allocates, when everything has grown and is compiled.</summary>
-    private static long AllocatedByABlock(string codec, int events, StoredEvent? stored = null)
+    /// <summary>What <see cref="Blocks"/> equal blocks allocate, when everything has grown.</summary>
+    private static long AllocatedByBlocks(string codec, int events, StoredEvent? stored = null)
     {
         byte[] data = Records([.. Enumerable.Repeat(stored ?? Sample(1), events)]);
         byte[] block = Block(events, string.Equals(codec, "null", StringComparison.Ordinal) ? data : Deflate(data));
-        byte[] file = CaptureFile(codec, [.. Enumerable.Repeat(block, Rounds)]);
+        byte[] file = CaptureFile(codec, [.. Enumerable.Repeat(block, Allocations.Groups * Blocks)]);
         CaptureHeader header = CaptureHeader.Read(file, CaptureLimits.Default);
         CaptureBlockReader reader = new(file, header, CaptureSchema.Observed, CaptureLimits.Default);
         CaptureBatch batch = new();
-        long allocated = 0;
-        for (int i = 0; i < Rounds; i++)
-        {
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            reader.ReadBlock(batch);
-            allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        }
+        bool read = true;
+        long allocated = Allocations.InRounds(Blocks, () => read &= reader.ReadBlock(batch));
+        read.ShouldBeTrue();
         return allocated;
     }
 
