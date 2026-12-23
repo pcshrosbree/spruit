@@ -2,7 +2,7 @@
 
 > *Branch from `main`, run `just hooks-install` once per clone, and write
 > Conventional Commits. Maintainers sign every commit; contributors may sign theirs, but need not.
-> Open a pull request: CI must pass (the **CI result** check), a maintainer reviews, and the
+> Open a pull request: the required checks must pass, a maintainer reviews, and the
 > pull request is squash-merged.*
 
 ## Branches
@@ -145,14 +145,17 @@ The shared files, which run both suites, are `spec/`, `testdata/`, `justfile`,
    tested. Link the issue, if there is one; `Fixes #123` closes it on merge.
 4. Keep a pull request to one concern. Split unrelated changes.
 5. If you change behaviour that users see, update the documentation in the same pull request.
-6. **CI must pass.** The required check is **CI result**, which summarises the jobs that gate
-   merging. Until a contributor has had a commit merged into this repository, the workflow runs
-   on a pull request from their fork wait until a maintainer approves them. The contributor need
-   do nothing, and the wait is not a failure.
+6. **CI must pass.** The required checks are **CI result**, **CodeQL result** and **Docs result**. Each
+   summarises the jobs of one workflow that gate merging. A new CodeQL error, or a new security
+   alert of high severity or above, blocks the merge too. Do not put `[skip ci]` or a similar
+   instruction in a commit message: the checks then never report, and the pull request cannot merge
+   until you push a commit without it. Until a contributor has had a commit merged into this
+   repository, the workflow runs on a pull request from their fork wait until a maintainer approves
+   them. The contributor need do nothing, and the wait is not a failure.
 7. A maintainer reviews every pull request ([`CODEOWNERS`](../../.github/CODEOWNERS)). A
    review applies to the commit it was given on. After a new push, a maintainer reviews the
    change again. That review is the project's practice, not a GitHub rule. The ruleset on
-   `main` requires a pull request for every change, the **CI result** check, and squash
+   `main` requires a pull request for every change, the required checks above, and squash
    merges, and blocks force pushes and deleting the branch. It does not require an approving
    review.
 8. If `main` moves and your branch conflicts, rebase onto `main` or merge `main` in. Either
@@ -173,19 +176,20 @@ both of the hook's checks passed.
 | | .NET | Both target frameworks on every platform. Linux: `just dotnet-check` and the documentation site's tests (`just docs-test`). Windows and macOS: build, `tools/tasks.cs` build, and the tests through `just dotnet-coverage` | Yes |
 | | Spikes | Linux only: `just spikes-check`: the C# probe's format check and build, and the offline checks of the Azure set-up's template, which `just spikes-setup-check` runs alone, the check that the shared Capture file cases are up to date, and the Rust prototype's checks ([`spikes/`](../../spikes/README.md)) | Yes |
 | | Supply chain | `just rust-deny`: advisories, licences, bans, sources | Yes |
-| | Coverage | `just rust-coverage`, `just dotnet-coverage`; reports uploaded as an artifact | No |
-| [`pages.yml`](../../.github/workflows/pages.yml) | Docs | `just docs-test`, `just docs-build` and the check in Chrome, when a change touches `docs/`, `spec/`, the code the API reference is built from, the recipes, or the shared build files (the README, the roadmap and the other root documents do not). On `main`, it then deploys the site to GitHub Pages | No |
-| | Docs tests and build | `just docs-test`, `just docs-build` on Windows and macOS, when the Docs job runs; no check in Chrome and no deployment | No |
-| [`codeql.yml`](../../.github/workflows/codeql.yml) | CodeQL | Code scanning of C#, Rust, JavaScript, Python and the workflows; findings appear in the Security tab | No |
+| | Coverage | `just rust-coverage`, `just dotnet-coverage`; reports uploaded as an artifact. It fails if its tests or tools fail; there is no minimum percentage | Yes |
+| [`pages.yml`](../../.github/workflows/pages.yml) | Docs | `just docs-test`, `just docs-build` and the check in Chrome, when a change touches `docs/`, `spec/`, the code the API reference is built from, the recipes, or the shared build files (the README, the roadmap and the other root documents do not). On `main`, it then deploys the site to GitHub Pages | Yes |
+| | Docs tests and build | `just docs-test`, `just docs-build` on Windows and macOS, when the Docs job runs; no check in Chrome and no deployment | Yes |
+| [`codeql.yml`](../../.github/workflows/codeql.yml) | CodeQL | Code scanning of C#, Rust, JavaScript, Python and the workflows; findings appear in the Security tab | Yes |
 | [`scheduled.yml`](../../.github/workflows/scheduled.yml) | Supply chain | Daily: `just rust-deny`, so a new advisory is seen without a code change | No |
 | | .NET advisories | Daily: `just dotnet-audit`, a forced restore of the .NET solution, the documentation site's tests and the spike probe with NuGet audit on for every package at every severity, then the local tools in both tool manifests against [OSV](https://osv.dev); any advisory fails it | No |
 | | External links | Daily: `just links online`, every link including external URLs | No |
 
 - **Path scoping.** On a pull request, the Rust jobs run only when the change touches Rust,
   `spec/`, `testdata/` or the build files, and likewise for .NET. The Spikes job runs when the
-  change touches `spikes/`, the spike recipes, the shared files or the .NET configuration.
+  change touches `spikes/`, the spike recipes, the shared files or the .NET configuration. The Docs
+  jobs run when it touches what the site is built from.
   [`.githooks/lib/areas.sh`](../../.githooks/lib/areas.sh) defines which files count.
-  A skipped job counts as passed. A push to `main` runs every job in `ci.yml`.
+  A job that is skipped because its area is not touched counts as passed. A push to `main` runs every job in `ci.yml`.
 - **Cancellation.** A new push to a pull request cancels its older run. Runs of `ci.yml` on
   `main` are never cancelled, so every push to `main` gets a complete result for the commit it
   pushed.

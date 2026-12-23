@@ -29,6 +29,11 @@ SPIKES='^(spikes/|just/spikes\.just$|just/dotnet\.just$)'
 # sources, local tools and formatting settings. A change here runs the spikes job too.
 DOTNET_CONFIG='^(global\.json|NuGet\.Config|\.config/dotnet-tools\.json|\.editorconfig|\.csharpier[a-z]*(\.[a-z]+)?)$'
 
+# What the documentation site is built from: its pages, the code that the API reference comes from,
+# and the shared build inputs of the docs tests, rustdoc and that reference. Only the Docs workflow
+# (pages.yml) uses it. Its list of paths for pushes to main has the same entries, except this file.
+DOCS_SITE='^(assets/|docs/|spec/|dotnet/(src|samples)/|rust/crates/|just/|tools/tasks\.cs$|\.github/workflows/pages\.yml$|\.githooks/lib/areas\.sh$|global\.json$|NuGet\.Config$|\.editorconfig$|dotnet/Directory\.(Build|Packages)\.props$|rust/Cargo\.(toml|lock)$|rust-toolchain\.toml$|\.cargo/config\.toml$|justfile$)'
+
 # Inputs that both implementations' tests read, and the files that drive the checks.
 # A change here runs both languages' tests.
 SHARED='^(spec/|testdata/|justfile$|\.github/workflows/ci\.yml$|\.githooks/lib/areas\.sh$)'
@@ -56,4 +61,16 @@ git_paths() {
 # the pipeline would fail even though a path matched.
 touches() {
     grep -E -- "$1" >/dev/null
+}
+
+# touched REGEX: print true if any path on stdin matches REGEX, and false if none does. Fails if grep
+# fails, for example on a broken REGEX, so that an error never reads as "not touched". CI uses it.
+touched() {
+    _touched_status=0
+    touches "$1" || _touched_status=$?
+    case "$_touched_status" in
+        0) echo true ;;
+        1) echo false ;;
+        *) return "$_touched_status" ;;
+    esac
 }

@@ -2,6 +2,8 @@
 # brand check) and the workflows themselves. Results appear under
 # the repository's Security tab. No build is needed: every language uses build mode
 # "none", which analyses the source directly.
+#
+# The codeql-ok job, "CodeQL result", is a required check: one result for all the languages.
 
 name: CodeQL
 
@@ -44,3 +46,20 @@ jobs:
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
+
+  codeql-ok:
+    name: CodeQL result
+    if: always()
+    needs: analyze
+    runs-on: ubuntu-latest
+    # It reads only the other job's result.
+    permissions: {}
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every language was analysed
+        env:
+          # One result for the whole matrix: success only if every language succeeded.
+          RESULT: ${{ needs.analyze.result }}
+        run: |
+          echo "Analysis: $RESULT"
+          [ "$RESULT" = success ]

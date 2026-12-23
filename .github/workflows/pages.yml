@@ -6,10 +6,11 @@
 #   docs-check   both, then every URL in urls.txt, the top bar, search and the 404 page, in
 #                headless Chrome (this workflow runs check-site.mjs directly for that last step)
 #
-# Pull requests build and check the site. A push to main deploys it, and so does a manual run
-# on main. The deploy job needs
-# the repository's Pages source set to "GitHub Actions" before the first deployment
-# (docs/site/README.md).
+# A pull request builds and checks the site if it touches what the site is built from (DOCS_SITE in
+# .githooks/lib/areas.sh). The docs-ok job, "Docs result", reports whether the site is touched or not,
+# because it is a required check. A push to main that touches the same paths, areas.sh excepted, deploys
+# the site, and so does a manual run on main. The deploy job needs the repository's Pages source set to
+# "GitHub Actions" before the first deployment (docs/site/README.md).
 #
 # The build-platforms job runs docs-test and docs-build on Windows and macOS as well, without the
 # Chrome check; it uploads and deploys nothing.
@@ -17,30 +18,12 @@
 name: Docs
 
 on:
+  # No path filter here: "Docs result" is a required check, and a required check that never reports
+  # blocks the merge. The changes job decides whether the site is built.
   pull_request:
-    paths:
-      - 'assets/**'
-      - 'docs/**'
-      - 'spec/**'
-      - 'dotnet/src/**'
-      - 'dotnet/samples/**'
-      - 'rust/crates/**'
-      - 'just/**'
-      - 'tools/tasks.cs'
-      - '.github/workflows/pages.yml'
-      # Shared build inputs of the docs tests, rustdoc and the .NET API reference.
-      - 'global.json'
-      - 'NuGet.Config'
-      - '.editorconfig'
-      - 'dotnet/Directory.Build.props'
-      - 'dotnet/Directory.Packages.props'
-      - 'rust/Cargo.toml'
-      - 'rust/Cargo.lock'
-      - 'rust-toolchain.toml'
-      - '.cargo/config.toml'
-      - 'justfile'
   push:
     branches: [main]
+    # The same entries as DOCS_SITE in .githooks/lib/areas.sh, except that file itself.
     paths:
       - 'assets/**'
       - 'docs/**'
@@ -86,8 +69,39 @@ env:
   TESTINGPLATFORM_TELEMETRY_OPTOUT: true
 
 jobs:
+  changes:
+    name: Docs changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs: ${{ steps.areas.outputs.docs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Look for changes to what the site is built from
+        id: areas
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "Not a pull request: the site is built."
+            echo "docs=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A pull_request checkout is the merge commit; its first parent is the base tip.
+          . .githooks/lib/areas.sh
+          changed=$(git_paths diff -z --no-renames --name-only HEAD^1 HEAD)
+          docs=$(printf '%s\n' "$changed" | touched "$DOCS_SITE")
+          echo "docs=$docs"
+          echo "docs=$docs" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build and check the site
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -121,10 +135,12 @@ jobs:
           path: docs/site/_site
 
   # The docs tests and the site build on Windows and macOS, so that the recipes, the docs tests and
-  # tools/tasks.cs are known to work there. The path rules are the workflow's, so these legs run
-  # whenever the build job does. The Chrome check stays on Linux.
+  # tools/tasks.cs are known to work there. These legs run whenever the build job does. The Chrome
+  # check stays on Linux.
   build-platforms:
     name: Docs tests and build (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -156,6 +172,30 @@ jobs:
         run: |
           just docs-test docs-build
           exit $LASTEXITCODE
+
+  docs-ok:
+    name: Docs result
+    if: always()
+    needs: [changes, build, build-platforms]
+    runs-on: ubuntu-latest
+    # It reads only the other jobs' results.
+    permissions: {}
+    timeout-minutes: 5
+    steps:
+      # A skipped build passes only if the changes job said that the site is not touched.
+      - name: Fail unless the site was built and checked, or is not touched
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          TOUCHED: ${{ needs.changes.outputs.docs }}
+          BUILD: ${{ needs.build.result }}
+          PLATFORMS: ${{ needs.build-platforms.result }}
+        run: |
+          echo "changes: $CHANGES, site touched: $TOUCHED, build: $BUILD, platforms: $PLATFORMS"
+          case "$CHANGES/$TOUCHED/$BUILD/$PLATFORMS" in
+            success/true/success/success) echo "The site was built and checked." ;;
+            success/false/skipped/skipped) echo "This change does not touch the site." ;;
+            *) echo "The site was not built and checked."; exit 1 ;;
+          esac
 
   deploy:
     name: Deploy to GitHub Pages
