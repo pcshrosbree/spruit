@@ -1,22 +1,23 @@
 //! The Capture file cases in `testdata/capture/`, which the .NET implementation reads too.
 //!
-//! Until the whole decoder is here, each case is checked as far as the header goes: the error of one
-//! that is refused there, and otherwise that the header is read, with its codec. Where a case
-//! stops follows from its expected result, so no list of names has to be kept.
+//! Comparing schemas is the caller's part. So a case says which schema its file has, and one that is refused for its
+//! schema is read as far as the header. Which cases those are follows from their expected results, so no list of
+//! names has to be kept.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use crate::capture::error::DecodeError;
+use super::stored::{self, Entries, Stored, events};
+use crate::capture::batch::Batch;
+use crate::capture::error::{BlockError, DecodeError};
 use crate::capture::header::{Codec, Header};
 use crate::capture::limits::Limits;
+use crate::capture::reader::BlockReader;
+use crate::capture::records::CaptureSchema;
 
 const FOLDERS: [&str; 3] = ["valid", "malformed", "departures"];
-/// So that a case cannot get lost: a change in the number of cases has to be made here too.
-const CASES: usize = 115;
-const HEADER_FAULTS: usize = 15;
 /// The results that need the schema to be looked at, which comes after the header.
 const SCHEMA_ERRORS: [&str; 2] = ["invalid-schema", "unexpected-schema"];
 
@@ -50,44 +51,113 @@ fn shared_name(error: &DecodeError) -> &'static str {
         DecodeError::MapCountExceedsData { .. } => "map-count-exceeds-data",
         DecodeError::MapBlockSizeMismatch { .. } => "map-block-size-mismatch",
         DecodeError::UnionIndexOutOfRange { .. } => "union-index-out-of-range",
-        DecodeError::MetadataEntryTooLarge { .. } | DecodeError::MapTooLarge { .. } => {
-            "over a limit, which no shared case is"
+        DecodeError::NegativeBlockCount { .. } => "negative-block-count",
+        DecodeError::BadSyncMarker { .. } => "bad-sync-marker",
+        DecodeError::DeflateCorrupt { .. } => "deflate-corrupt",
+        DecodeError::DeflateTruncated { .. } => "deflate-truncated",
+        DecodeError::DeflateTrailingData { .. } => "deflate-trailing-data",
+        DecodeError::BlockCountExceedsData { .. } => "block-count-exceeds-data",
+        DecodeError::BlockTrailingBytes { .. } => "block-trailing-bytes",
+        DecodeError::MetadataEntryTooLarge { .. }
+        | DecodeError::MapTooLarge { .. }
+        | DecodeError::BlockTooManyRecords { .. }
+        | DecodeError::BlockTooLarge { .. }
+        | DecodeError::DecompressedBlockTooLarge { .. }
+        | DecodeError::CompressionRatioExceeded { .. }
+        | DecodeError::DecompressedFileTooLarge { .. }
+        | DecodeError::BatchTooLarge { .. }
+        | DecodeError::AllocationFailed { .. } => "over a limit, which no shared case is",
+    }
+}
+
+/// An event as the cases write it down.
+fn written(event: &Stored) -> Value {
+    let entries = |entries: &Entries| entries.iter().map(written_entry).collect::<Vec<_>>();
+    json!({
+        "seq": event.sequence_number,
+        "offset": event.offset,
+        "enqueued_time_utc": event.enqueued_time_utc,
+        "system_properties": entries(&event.system_properties),
+        "properties": entries(&event.properties),
+        "body": event.body.as_deref().map(hex),
+    })
+}
+
+fn written_entry((key, value): &(String, stored::Value)) -> Value {
+    let value = match value {
+        stored::Value::Long(value) => json!({ "long": value }),
+        stored::Value::Double(bits) => json!({ "double": format!("{bits:016x}") }),
+        stored::Value::String(value) => json!({ "string": value }),
+        stored::Value::Bytes(value) => json!({ "bytes": hex(value) }),
+        stored::Value::Null => json!({ "null": null }),
+    };
+    json!([key, value])
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Reads all blocks. Gives the events, and the name of the error if there is one.
+fn read_blocks(
+    file: &[u8],
+    header: &Header<'_>,
+    schema: CaptureSchema,
+) -> (Vec<Value>, Option<&'static str>) {
+    let limits = Limits::default();
+    let mut reader = BlockReader::new(file, header, schema, limits);
+    let mut batch = Batch::new();
+    let mut found = Vec::new();
+    loop {
+        let read = reader.read_block(&mut batch);
+        found.extend(events(&batch).iter().map(written));
+        match read {
+            Ok(true) => {}
+            Ok(false) => return (found, None),
+            Err(BlockError::File(fault) | BlockError::Record { fault, .. }) => {
+                return (found, Some(shared_name(&fault)));
+            }
         }
     }
 }
 
 #[test]
-fn every_shared_header_is_read_or_refused_as_expected() {
-    let (mut checked, mut faults) = (0, 0);
+fn every_shared_case_is_read_or_refused_as_expected() {
+    let (mut header_faults, mut schema_faults, mut whole) = (0, 0, 0);
     for path in cases() {
+        let name = path.display();
         let file = fs::read(&path).unwrap();
         let expected: Value =
             serde_json::from_slice(&fs::read(path.with_extension("json")).unwrap()).unwrap();
         let error = expected["error"].as_str();
-        let result = Header::read(&file, &Limits::default());
-        checked += 1;
-        // A case that names no schema was refused before its schema was accepted.
-        let stops_in_header = expected["schema"].is_null()
-            && !error.is_some_and(|name| SCHEMA_ERRORS.contains(&name));
-        if stops_in_header {
-            faults += 1;
-            let refused = shared_name(&result.expect_err("a fault in the header"));
-            assert_eq!(Some(refused), error, "{}", path.display());
-            continue;
-        }
-        let header = result.unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-        if let Some(codec) = expected["codec"].as_str() {
-            let read = match header.codec {
-                Codec::Null => "null",
-                Codec::Deflate => "deflate",
-            };
-            assert_eq!(read, codec, "{}", path.display());
-        }
-        if error.is_none() {
-            // A sound file ends with its marker, and has a block after the header.
-            assert!(file.ends_with(&header.sync), "{}", path.display());
-            assert!(header.end < file.len(), "{}", path.display());
-        }
+        let header = Header::read(&file, &Limits::default());
+        let schema = match expected["schema"].as_str() {
+            Some("observed") => CaptureSchema::Observed,
+            Some("documented") => CaptureSchema::Documented,
+            Some(other) => panic!("{name}: a schema called {other}"),
+            None if error.is_some_and(|error| SCHEMA_ERRORS.contains(&error)) => {
+                assert!(header.is_ok(), "{name}: {header:?}");
+                schema_faults += 1;
+                continue;
+            }
+            None => {
+                let refused = shared_name(&header.expect_err("a fault in the header"));
+                assert_eq!(Some(refused), error, "{name}");
+                header_faults += 1;
+                continue;
+            }
+        };
+        let header = header.unwrap_or_else(|error| panic!("{name}: {error}"));
+        let codec = match header.codec {
+            Codec::Null => "null",
+            Codec::Deflate => "deflate",
+        };
+        assert_eq!(Some(codec), expected["codec"].as_str(), "{name}");
+        let (events, refused) = read_blocks(&file, &header, schema);
+        assert_eq!(refused, error, "{name}");
+        assert_eq!(Value::Array(events), expected["events"], "{name}");
+        whole += 1;
     }
-    assert_eq!((checked, faults), (CASES, HEADER_FAULTS));
+    // So that a case cannot get lost: a change in the number of cases has to be made here too.
+    assert_eq!((header_faults, schema_faults, whole), (15, 12, 88));
 }
