@@ -103,6 +103,22 @@ def stored(data):
     return b"\x01" + struct.pack("<HH", len(data), len(data) ^ 0xFFFF) + data
 
 
+def zeros_from_before(data):
+    """A raw deflate stream of `data`, then ten bytes copied from 257 bytes back, all of them from before the start of the
+    stream. Some decompressors give zeros for such bytes."""
+    # A last block with fixed codes: the length 10, the distance 257, and the end of the block.
+    copy = b"\x43\x04\x00\x00"
+    if len(data) > 257 - 10:
+        raise ValueError("the copy would reach into the data")
+    stream = b"\x00" + struct.pack("<HH", len(data), len(data) ^ 0xFFFF) + data + copy
+    # With 257 bytes that all count from here, the copy has to give the first ten of them, and the stream has to end.
+    before = bytes(i % 251 for i in range(257 - len(data)))
+    check = zlib.decompressobj(-15, zdict=before)
+    if check.decompress(stream) != data + before[:10] or not check.eof or check.unused_data:
+        raise ValueError("the stream is not what this says")
+    return stream
+
+
 def snappy(data):
     """Avro's snappy block for 61 to 256 bytes: one literal, then the CRC-32 of `data`."""
     if not 61 <= len(data) <= 256:
@@ -720,6 +736,14 @@ def deflate_faults(bad):
         "deflate-corrupt",
         "The second block's stream starts with a reserved deflate block type.",
         b"\x07" + stream[1:],
+        "deflate-corrupt",
+    )
+    zeros = event(2, body=b"zeros" + bytes(10))
+    after_one(
+        "deflate-distance-too-far",
+        "The second block's stream copies ten bytes from before its start. A decompressor that gives zeros for them makes an "
+        "event that looks sound.",
+        zeros_from_before(record(zeros)[:-10]),
         "deflate-corrupt",
     )
     after_one(

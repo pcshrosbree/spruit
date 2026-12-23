@@ -20,10 +20,6 @@ use crate::schema::{SchemaForm, parse_schema};
 /// A file opened by [`read_file`]: by the specialised reader when its writer schema is an
 /// expected Capture schema, and by the generic reader otherwise.
 #[derive(Debug)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "there is one for each open file, and it is moved once"
-)]
 pub enum FileReader<'f> {
     /// The specialised reader.
     Capture(ContainerReader<'f>),

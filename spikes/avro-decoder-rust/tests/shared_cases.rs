@@ -13,7 +13,7 @@ use avro_decoder_spike::{
 use serde_json::{Value, json};
 
 /// The number of cases. Change it with the cases, so that a lost one is noticed.
-const CASES: usize = 115;
+const CASES: usize = 116;
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
