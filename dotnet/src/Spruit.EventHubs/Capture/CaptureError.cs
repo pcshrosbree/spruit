@@ -1,7 +1,7 @@
 namespace Spruit.EventHubs.Capture;
 
 /// <summary>
-/// Why a Capture file is refused. Each value is an error of <c>spec/capture-file.md</c> (CAP-33), except the two
+/// Why a Capture file is refused. Each value is an error of <c>spec/capture-file.md</c> (CAP-33), except the
 /// limits, whose names are still open there.
 /// </summary>
 internal enum CaptureError
@@ -50,4 +50,43 @@ internal enum CaptureError
 
     /// <summary>A union index names no branch of its union.</summary>
     UnionIndexOutOfRange,
+
+    /// <summary>A block's record count is negative.</summary>
+    NegativeBlockCount,
+
+    /// <summary>A block claims more records than its limit.</summary>
+    BlockTooManyRecords,
+
+    /// <summary>A block is longer than its limit, as stored.</summary>
+    BlockTooLarge,
+
+    /// <summary>The bytes after a block's data are not the file's sync marker.</summary>
+    BadSyncMarker,
+
+    /// <summary>A block's data is not valid deflate.</summary>
+    DeflateCorrupt,
+
+    /// <summary>A block's data ends before its deflate stream does.</summary>
+    DeflateTruncated,
+
+    /// <summary>Bytes follow the end of a block's deflate stream.</summary>
+    DeflateTrailingData,
+
+    /// <summary>A block is longer than its limit once it is decompressed.</summary>
+    DecompressedBlockTooLarge,
+
+    /// <summary>A block grows by more than its limit when it is decompressed.</summary>
+    CompressionRatioExceeded,
+
+    /// <summary>A file's blocks are longer than their limit once they are decompressed.</summary>
+    DecompressedFileTooLarge,
+
+    /// <summary>A block claims more records than its data can hold.</summary>
+    BlockCountExceedsData,
+
+    /// <summary>Bytes follow a block's last record.</summary>
+    BlockTrailingBytes,
+
+    /// <summary>A block's events are more than one batch may hold.</summary>
+    BatchTooLarge,
 }

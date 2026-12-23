@@ -1,5 +1,5 @@
-using System.Buffers.Binary;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Shouldly;
 using Spruit.EventHubs.Capture;
 using Xunit;
@@ -7,16 +7,17 @@ using Xunit;
 namespace Spruit.EventHubs.Tests.Capture;
 
 /// <summary>
-/// The Capture file cases in <c>testdata/capture/</c>, which the Rust implementation reads too. Until the whole
-/// decoder is here, each case is checked as far as the header goes: the error of one that is refused there, and otherwise that
-/// the header is read, with its codec. Where a case stops follows from its expected
-/// result, so no list of names has to be kept.
+/// The Capture file cases in <c>testdata/capture/</c>, which the Rust implementation reads too. Comparing
+/// schemas is the caller's part. So a case says which schema its file has, and one that is refused for its schema
+/// is read as far as the header. Which cases those are follows from their expected results, so no list of names has to be
+/// kept.
 /// </summary>
 public sealed class SharedCaseTests
 {
     /// <summary>So that a case cannot get lost: a change in the number of cases has to be made here too.</summary>
-    private const int Cases = 115;
     private const int HeaderFaults = 15;
+    private const int SchemaFaults = 12;
+    private const int ReadToTheirEnd = 88;
 
     /// <summary>The results that need the schema to be looked at, which comes after the header.</summary>
     private static readonly string[] s_schemaErrors = ["invalid-schema", "unexpected-schema"];
@@ -47,30 +48,61 @@ public sealed class SharedCaseTests
             return;
         }
         CaptureHeader header = CaptureHeader.Read(file, CaptureLimits.Default);
-        if (Text(expected, "codec") is string codec)
+        if (Text(expected, "schema") is not string schema)
         {
-            header.Codec.ToString().ToLowerInvariant().ShouldBe(codec);
+            return;
         }
-        if (error is null)
-        {
-            // A sound file ends with its marker, and has a block after the header.
-            BinaryPrimitives.ReadUInt128LittleEndian(file.AsSpan()[^CaptureHeader.SyncBytes..]).ShouldBe(header.Sync);
-            header.End.ShouldBeLessThan(file.Length);
-        }
+        header.Codec.ToString().ToLowerInvariant().ShouldBe(Text(expected, "codec"));
+        (List<StoredEvent> events, CaptureError? fault) = ReadBlocks(
+            file,
+            header,
+            Enum.Parse<CaptureSchema>(schema, true)
+        );
+        (fault is CaptureError found ? SharedName(found) : null).ShouldBe(error);
+        JsonNode? given = JsonNode.Parse(StoredEvents.Written(events));
+        JsonNode? wanted = JsonNode.Parse(expected.RootElement.GetProperty("events").GetRawText());
+        JsonNode.DeepEquals(given, wanted).ShouldBeTrue($"{given}");
     }
 
     [Fact]
     public void Files_InTheTestFolder_AreAsManyAsExpected()
     {
-        string[] names = [.. Files().Select(row => row.Data)];
-        names.Length.ShouldBe(Cases);
-        names
-            .Count(name =>
+        int headerFaults = 0;
+        int schemaFaults = 0;
+        int whole = 0;
+        foreach (string name in Files().Select(row => row.Data))
+        {
+            using JsonDocument expected = Expected(name);
+            headerFaults += StopsInHeader(expected) ? 1 : 0;
+            schemaFaults += s_schemaErrors.Contains(Text(expected, "error")) ? 1 : 0;
+            whole += Text(expected, "schema") is null ? 0 : 1;
+        }
+        (headerFaults, schemaFaults, whole).ShouldBe((HeaderFaults, SchemaFaults, ReadToTheirEnd));
+    }
+
+    /// <summary>Reads all blocks. Gives the events, those before a fault included, and the fault if there is one.</summary>
+    private static (List<StoredEvent> Events, CaptureError? Fault) ReadBlocks(
+        byte[] file,
+        CaptureHeader header,
+        CaptureSchema schema
+    )
+    {
+        CaptureBlockReader reader = new(file, header, schema, CaptureLimits.Default);
+        CaptureBatch batch = new();
+        List<StoredEvent> events = [];
+        try
+        {
+            while (reader.ReadBlock(batch))
             {
-                using JsonDocument expected = Expected(name);
-                return StopsInHeader(expected);
-            })
-            .ShouldBe(HeaderFaults);
+                events.AddRange(batch.Events);
+            }
+            return (events, null);
+        }
+        catch (CaptureFormatException fault)
+        {
+            events.AddRange(batch.Events);
+            return (events, fault.Error);
+        }
     }
 
     private static JsonDocument Expected(string name) =>

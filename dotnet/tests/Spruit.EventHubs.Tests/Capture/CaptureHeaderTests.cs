@@ -49,6 +49,43 @@ public sealed class CaptureHeaderTests
         Read(Header(other, s_schema, other)).Schema.ShouldBe(SchemaText);
     }
 
+    /// <summary>Empty is not the same as absent: the schema is there, and is refused later as no JSON.</summary>
+    [Fact]
+    public void Read_EmptySchema_IsASchema()
+    {
+        Read(Header(Entry(SchemaKey, ""))).Schema.ShouldBe("");
+    }
+
+    /// <summary>Empty is not the same as absent, which would mean <c>null</c>.</summary>
+    [Fact]
+    public void Read_EmptyCodec_IsRefused()
+    {
+        ShouldRefuse(() => Read(Header(Entry(CodecKey, ""), s_schema)), CaptureError.UnsupportedCodec, 17);
+    }
+
+    /// <summary>A value that is passed over has the same limit as one that is kept.</summary>
+    [Fact]
+    public void Read_UnknownKeysValueLongerThanTheLimit_IsRefused()
+    {
+        byte[] header = Header(Entry("k", new string(' ', 12)), s_schema);
+        ShouldRefuse(() => Read(header, s_elevenBytes), CaptureError.MetadataEntryTooLarge, 7);
+    }
+
+    /// <summary>The place is where the schema starts, wherever in it the bad byte is.</summary>
+    [Fact]
+    public void Read_SchemaNotUtf8AfterAGoodByte_IsRefusedAtItsFirstByte()
+    {
+        ShouldRefuse(() => Read(Header(Entry(SchemaKey, [(byte)'{', 0xFF]))), CaptureError.InvalidUtf8, 18);
+    }
+
+    /// <summary>The place is where the key starts, wherever in it the bad byte is.</summary>
+    [Fact]
+    public void Read_KeyNotUtf8AfterAGoodByte_IsRefusedAtItsFirstByte()
+    {
+        byte[] entry = [.. Sized([(byte)'k', 0xFF]), .. Sized([])];
+        ShouldRefuse(() => Read(Header(entry, s_schema)), CaptureError.InvalidUtf8, 6);
+    }
+
     [Fact]
     public void Read_NoMetadata_HasNoSchema()
     {
@@ -116,11 +153,23 @@ public sealed class CaptureHeaderTests
         ShouldRefuse(() => Read(Header(s_schema, s_other, s_other), s_elevenBytes), CaptureError.MapTooLarge, 4);
     }
 
-    /// <summary>The Rust decoder has the same two.</summary>
+    /// <summary>The Rust decoder has the same ones.</summary>
     [Fact]
-    public void Default_Limits_Are64EntriesAnd64KiB()
+    public void Default_Limits_AreThese()
     {
-        CaptureLimits.Default.ShouldBe(new() { MaxMetadataEntries = 64, MaxMetadataEntryBytes = 65_536 });
+        CaptureLimits expected = new()
+        {
+            MaxMetadataEntries = 64,
+            MaxMetadataEntryBytes = 65_536,
+            MaxBlockRecords = 1_048_576,
+            MaxBlockBytes = 134_217_728,
+            MaxDecompressedBlockBytes = 134_217_728,
+            MaxCompressionRatio = 1032,
+            MaxDecompressedFileBytes = 1_073_741_824,
+            MaxMapEntries = 16_384,
+            MaxBatchBytes = 536_870_912,
+        };
+        CaptureLimits.Default.ShouldBe(expected);
     }
 
     /// <summary>Order: the schema's text is checked before the codec.</summary>

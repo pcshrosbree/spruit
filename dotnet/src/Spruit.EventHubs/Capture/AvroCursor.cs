@@ -6,8 +6,8 @@ namespace Spruit.EventHubs.Capture;
 
 /// <summary>
 /// Reads Avro's basic values from a span (CAP-22 to CAP-25). Every read first checks the bytes that are left, and
-/// a read that succeeds allocates nothing: a string or byte string comes back as a slice of the input. The caller owns the input, and a slice
-/// is valid until the caller releases that memory or uses it again.
+/// a read that succeeds allocates nothing: a string or byte string comes back as a slice of the input. The caller owns
+/// the input, and a slice is valid until the caller releases that memory or uses it again.
 /// </summary>
 [StructLayout(LayoutKind.Auto)]
 internal ref struct AvroCursor
@@ -18,10 +18,12 @@ internal ref struct AvroCursor
     private readonly ReadOnlySpan<byte> _data;
     private int _end;
 
-    public AvroCursor(ReadOnlySpan<byte> data)
+    /// <summary>Starts at <paramref name="position"/>, and counts its offsets from the start of <paramref name="data"/>.</summary>
+    public AvroCursor(ReadOnlySpan<byte> data, int position = 0)
     {
         _data = data;
         _end = data.Length;
+        Position = position;
     }
 
     /// <summary>Where the next read starts, counted from the start of the data.</summary>
@@ -110,7 +112,7 @@ internal ref struct AvroCursor
                 $"The {what} at byte {start} claims {length} bytes, but {Remaining} are left."
             );
         }
-        return (int)length; // At most Remaining, which is an int.
+        return (int)length; // From 0 to Remaining, which is an int.
     }
 
     /// <summary>Reads Avro <c>bytes</c>.</summary>

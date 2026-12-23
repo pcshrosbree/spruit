@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text;
 using Shouldly;
 using Spruit.EventHubs.Capture;
@@ -55,6 +56,30 @@ internal static class AvroBytes
         byte[] block = entries.Length == 0 ? [] : [.. Long(entries.Length), .. entries.SelectMany(entry => entry)];
         return [.. Magic, .. block, End, .. Encoding.ASCII.GetBytes(Marker)];
     }
+
+    /// <summary>The data as one raw deflate stream.</summary>
+    public static byte[] Deflate(byte[] data)
+    {
+        // DeflateStream writes nothing at all for no data. The shortest whole stream is an empty last block.
+        if (data.Length == 0)
+        {
+            return [3, 0];
+        }
+        using MemoryStream packed = new();
+        using (DeflateStream stream = new(packed, CompressionLevel.Optimal))
+        {
+            stream.Write(data);
+        }
+        return packed.ToArray();
+    }
+
+    /// <summary>A block that claims this many records, with <paramref name="data"/> as it is stored.</summary>
+    public static byte[] Block(long records, byte[] data) =>
+        [.. Long(records), .. Sized(data), .. Encoding.ASCII.GetBytes(Marker)];
+
+    /// <summary>A header with this codec, then the blocks. The schema is not looked at.</summary>
+    public static byte[] CaptureFile(string codec, params byte[][] blocks) =>
+        [.. Header(Entry(SchemaKey, "{}"), Entry(CodecKey, codec)), .. blocks.SelectMany(block => block)];
 
     /// <summary>Runs <paramref name="read"/>, which has to be refused with this error at this place.</summary>
     public static CaptureFormatException ShouldRefuse(Action read, CaptureError error, long? offset)

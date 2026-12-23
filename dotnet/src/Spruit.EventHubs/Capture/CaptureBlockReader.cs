@@ -1,0 +1,125 @@
+namespace Spruit.EventHubs.Capture;
+
+/// <summary>Which of the two expected schemas a file has (CAP-10).</summary>
+internal enum CaptureSchema
+{
+    /// <summary>The one that Microsoft documents.</summary>
+    Documented,
+
+    /// <summary>The one in real files, with <c>null</c> as a fifth member of the <c>Properties</c> union.</summary>
+    Observed,
+}
+
+/// <summary>
+/// Reads the events of a file, one block at a time, once its header has been read and its schema is known. For one caller
+/// at a time.
+/// </summary>
+internal sealed class CaptureBlockReader
+{
+    /// <summary>The members of the <c>SystemProperties</c> union, and of the documented <c>Properties</c> union.</summary>
+    private const int DocumentedBranches = 4;
+
+    /// <summary>The same with <c>null</c>.</summary>
+    private const int ObservedBranches = 5;
+
+    /// <summary>The members of the <c>Body</c> union: null, then bytes.</summary>
+    private const int BodyBranches = 2;
+
+    private readonly CaptureBlocks _blocks;
+    private readonly int _propertyBranches;
+    private readonly long _maxMapEntries;
+    private readonly long _maxBatchBytes;
+
+    /// <summary>Reads <paramref name="file"/> after its header, as a file of this schema.</summary>
+    public CaptureBlockReader(
+        ReadOnlyMemory<byte> file,
+        CaptureHeader header,
+        CaptureSchema schema,
+        CaptureLimits limits
+    )
+    {
+        _blocks = new CaptureBlocks(file, header, limits);
+        _propertyBranches = schema == CaptureSchema.Observed ? ObservedBranches : DocumentedBranches;
+        _maxMapEntries = limits.MaxMapEntries;
+        _maxBatchBytes = limits.MaxBatchBytes;
+    }
+
+    /// <summary>
+    /// Empties <paramref name="batch"/>, gives it this reader's limit and reads the next block's events into it. False means the end of the file. A block
+    /// of no records gives true and an empty batch.
+    /// </summary>
+    /// <remarks>
+    /// After an exception, the batch has the events of the faulty block that come before the fault. If bytes follow the
+    /// last record, the last event is not among them: the count, that record or those bytes are wrong, and nothing shows
+    /// which (CAP-3). Called again, the reader gives the same events and the same error, never the end of the file.
+    /// </remarks>
+    /// <exception cref="CaptureFormatException">The block or one of its records is damaged or goes over a limit.</exception>
+    public bool ReadBlock(CaptureBatch batch)
+    {
+        batch.Clear(_maxBatchBytes);
+        if (!_blocks.TryRead(out CaptureBlock block))
+        {
+            return false;
+        }
+        AvroCursor cursor = new(block.Data);
+        long record = 0;
+        try
+        {
+            for (; record < block.Count; record++)
+            {
+                ReadRecord(ref cursor, batch);
+            }
+        }
+        catch (CaptureFormatException fault)
+        {
+            throw fault.InRecord(block.Offset, record);
+        }
+        if (cursor.Remaining > 0)
+        {
+            batch.RemoveLast();
+            CaptureBlocks.ThrowTrailingBytes(block.Offset, cursor.Remaining);
+        }
+        _blocks.Pass(block.After);
+        return true;
+    }
+
+    /// <summary>Reads one record at the cursor into a new last event of <paramref name="batch"/>.</summary>
+    private void ReadRecord(ref AvroCursor cursor, CaptureBatch batch)
+    {
+        int start = cursor.Position;
+        long sequenceNumber = cursor.ReadLong("SequenceNumber");
+        ReadOnlySpan<byte> offset = cursor.ReadString("Offset");
+        ReadOnlySpan<byte> enqueuedTimeUtc = cursor.ReadString("EnqueuedTimeUtc");
+        batch.StartEvent(start, sequenceNumber, offset, enqueuedTimeUtc);
+        AvroMapBlocks entries = new(_maxMapEntries);
+        while (entries.NextEntry(ref cursor))
+        {
+            ReadOnlySpan<byte> key = cursor.ReadString("property key");
+            batch.AddSystemProperty(key, ReadValue(ref cursor, DocumentedBranches));
+        }
+        entries = new AvroMapBlocks(_maxMapEntries);
+        while (entries.NextEntry(ref cursor))
+        {
+            ReadOnlySpan<byte> key = cursor.ReadString("property key");
+            batch.AddProperty(key, ReadValue(ref cursor, _propertyBranches));
+        }
+        if (cursor.ReadUnionIndex(BodyBranches, "Body union") == 0)
+        {
+            batch.EndEvent();
+        }
+        else
+        {
+            batch.EndEvent(cursor.ReadBytes("Body"));
+        }
+    }
+
+    private static BorrowedValue ReadValue(ref AvroCursor cursor, int branches) =>
+        (PropertyKind)cursor.ReadUnionIndex(branches, "property union") switch
+        {
+            PropertyKind.Long => BorrowedValue.OfLong(cursor.ReadLong("long property")),
+            PropertyKind.Double => BorrowedValue.OfDouble(cursor.ReadDouble("double property")),
+            PropertyKind.String => BorrowedValue.OfText(cursor.ReadString("string property")),
+            PropertyKind.Bytes => BorrowedValue.OfBytes(cursor.ReadBytes("bytes property")),
+            _ => BorrowedValue.Null,
+        };
+}
