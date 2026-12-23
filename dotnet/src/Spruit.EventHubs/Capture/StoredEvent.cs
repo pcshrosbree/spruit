@@ -1,0 +1,123 @@
+using System.Runtime.InteropServices;
+
+namespace Spruit.EventHubs.Capture;
+
+/// <summary>The type of a property's value. The numbers are the indexes in the union of the file's schema (CAP-10).</summary>
+internal enum PropertyKind
+{
+    /// <summary>A 64-bit integer.</summary>
+    Long,
+
+    /// <summary>A double.</summary>
+    Double,
+
+    /// <summary>Text.</summary>
+    String,
+
+    /// <summary>Bytes.</summary>
+    Bytes,
+
+    /// <summary>Null, which only the observed schema has.</summary>
+    Null,
+}
+
+/// <summary>One entry of a property map, with memory of its own.</summary>
+[StructLayout(LayoutKind.Auto)]
+internal readonly struct StoredProperty
+{
+    private readonly long _bits;
+    private readonly object? _value;
+
+    /// <summary>Copies what is borrowed.</summary>
+    public StoredProperty(string key, in BorrowedValue value)
+    {
+        Key = key;
+        Kind = value.Kind;
+        _bits = value.Bits;
+        _value = value.Kind switch
+        {
+            PropertyKind.String => System.Text.Encoding.UTF8.GetString(value.Bytes),
+            PropertyKind.Bytes => value.Bytes.ToArray(),
+            _ => null,
+        };
+    }
+
+    /// <summary>The key, as stored.</summary>
+    public string Key { get; }
+
+    /// <summary>The value's type, which says which of the properties below to read.</summary>
+    public PropertyKind Kind { get; }
+
+    /// <summary>The value, if it is a <see cref="PropertyKind.Long"/>.</summary>
+    public long Long => _bits;
+
+    /// <summary>The value, if it is a <see cref="PropertyKind.Double"/>.</summary>
+    public double Double => BitConverter.Int64BitsToDouble(_bits);
+
+    /// <summary>The value, if it is a <see cref="PropertyKind.String"/>.</summary>
+    public string Text => (string?)_value ?? "";
+
+    /// <summary>The value, if it is a <see cref="PropertyKind.Bytes"/>.</summary>
+    public ReadOnlyMemory<byte> Bytes => (byte[]?)_value ?? [];
+}
+
+/// <summary>A property's value in memory that the reader does not own, valid for one call.</summary>
+[StructLayout(LayoutKind.Auto)]
+internal readonly ref struct BorrowedValue
+{
+    private BorrowedValue(PropertyKind kind, long bits, ReadOnlySpan<byte> bytes)
+    {
+        Kind = kind;
+        Bits = bits;
+        Bytes = bytes;
+    }
+
+    /// <summary>The value's type.</summary>
+    public PropertyKind Kind { get; }
+
+    /// <summary>An integer, or the bits of a double.</summary>
+    public long Bits { get; }
+
+    /// <summary>Bytes, or text as UTF-8.</summary>
+    public ReadOnlySpan<byte> Bytes { get; }
+
+    /// <summary>A null.</summary>
+    public static BorrowedValue Null => new(PropertyKind.Null, 0, default);
+
+    /// <summary>An integer.</summary>
+    public static BorrowedValue OfLong(long value) => new(PropertyKind.Long, value, default);
+
+    /// <summary>A double.</summary>
+    public static BorrowedValue OfDouble(double value) =>
+        new(PropertyKind.Double, BitConverter.DoubleToInt64Bits(value), default);
+
+    /// <summary>Text, whose bytes have been checked to be UTF-8.</summary>
+    public static BorrowedValue OfText(ReadOnlySpan<byte> utf8) => new(PropertyKind.String, 0, utf8);
+
+    /// <summary>Bytes.</summary>
+    public static BorrowedValue OfBytes(ReadOnlySpan<byte> bytes) => new(PropertyKind.Bytes, 0, bytes);
+}
+
+/// <summary>
+/// An event as a Capture file stores it (CAP-28), with memory of its own: whoever has it can keep it (decision 0036).
+/// </summary>
+internal sealed class StoredEvent
+{
+    /// <summary><c>SequenceNumber</c>.</summary>
+    public required long SequenceNumber { get; init; }
+
+    /// <summary><c>Offset</c>, as stored.</summary>
+    public required string Offset { get; init; }
+
+    /// <summary><c>EnqueuedTimeUtc</c>, as stored.</summary>
+    public required string EnqueuedTimeUtc { get; init; }
+
+    /// <summary><c>SystemProperties</c>, in the order stored, with every repeated key.</summary>
+    public required StoredProperty[] SystemProperties { get; init; }
+
+    /// <summary><c>Properties</c>, in the order stored, with every repeated key.</summary>
+    public required StoredProperty[] Properties { get; init; }
+
+    /// <summary><c>Body</c>. Null is a null body, which is not the same as an empty one.</summary>
+    public required ReadOnlyMemory<byte>? Body { get; init; }
+}

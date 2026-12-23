@@ -4,7 +4,7 @@ namespace Spruit.EventHubs.Capture;
 
 /// <summary>
 /// Walks the blocks of an Avro map (CAP-26 and CAP-27), so that the caller reads only keys and values. The header's
-/// metadata is such a map, and so are an event's two sets of properties, which come with the records.
+/// metadata is such a map, and so are an event's two sets of properties.
 /// </summary>
 /// <remarks>
 /// A block is a <c>long</c> count and that many entries, and a count of zero ends the map. A negative count means its
