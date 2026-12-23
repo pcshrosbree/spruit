@@ -1,0 +1,34 @@
+// What a library must not use (RS0030). An approved exception is a suppression where it is used, with its reason.
+// A name that is misspelt here reports nothing: try each new entry on a use of it.
+
+// Time comes from a clock that a test can replace.
+P:System.DateTime.Now;Use timeProvider.GetLocalNow(). Keep the offset if possible. For a machine-local DateTime, use its LocalDateTime property.
+P:System.DateTime.UtcNow;Use timeProvider.GetUtcNow(), and its UtcDateTime where a DateTime is needed.
+P:System.DateTime.Today;Use timeProvider.GetLocalNow().Date.
+P:System.DateTimeOffset.Now;Use timeProvider.GetLocalNow().
+P:System.DateTimeOffset.UtcNow;Use timeProvider.GetUtcNow().
+M:System.Threading.Tasks.Task.Delay(System.Int32);Use Task.Delay(TimeSpan, TimeProvider, CancellationToken).
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan);Use Task.Delay(TimeSpan, TimeProvider, CancellationToken).
+M:System.Threading.Tasks.Task.Delay(System.Int32,System.Threading.CancellationToken);Use Task.Delay(TimeSpan, TimeProvider, CancellationToken).
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan,System.Threading.CancellationToken);Use Task.Delay(TimeSpan, TimeProvider, CancellationToken).
+
+// Never wait by sleeping.
+M:System.Threading.Thread.Sleep(System.Int32);Wait on the condition itself.
+M:System.Threading.Thread.Sleep(System.TimeSpan);Wait on the condition itself.
+
+// Every buffer is bounded.
+M:System.Threading.Channels.Channel.CreateUnbounded``1;Use Channel.CreateBounded.
+M:System.Threading.Channels.Channel.CreateUnbounded``1(System.Threading.Channels.UnboundedChannelOptions);Use Channel.CreateBounded.
+M:System.Threading.Channels.Channel.CreateUnboundedPrioritized``1;Use Channel.CreateBounded. It has no priorities: if they are needed, agree on a bounded design.
+M:System.Threading.Channels.Channel.CreateUnboundedPrioritized``1(System.Threading.Channels.UnboundedPrioritizedChannelOptions{``0});Use Channel.CreateBounded. It has no priorities: if they are needed, agree on a bounded design.
+
+// Without this option, code that waits for the task can run inside the call that completes it.
+M:System.Threading.Tasks.TaskCompletionSource.#ctor;Pass TaskCreationOptions.RunContinuationsAsynchronously.
+M:System.Threading.Tasks.TaskCompletionSource.#ctor(System.Object);Pass TaskCreationOptions.RunContinuationsAsynchronously.
+M:System.Threading.Tasks.TaskCompletionSource`1.#ctor;Pass TaskCreationOptions.RunContinuationsAsynchronously.
+M:System.Threading.Tasks.TaskCompletionSource`1.#ctor(System.Object);Pass TaskCreationOptions.RunContinuationsAsynchronously.
+
+// These can go round the runtime's safety checks.
+T:System.Runtime.CompilerServices.Unsafe;Needs a maintainer's approval. The suppression here says so.
+T:System.Runtime.InteropServices.MemoryMarshal;Needs a maintainer's approval. The suppression here says so.
+T:System.Runtime.InteropServices.NativeMemory;Needs a maintainer's approval. The suppression here says so.
