@@ -39,6 +39,38 @@
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
   </PropertyGroup>
 
+  <!-- Strong names, for every project (docs/decisions/0038-strong-names-for-the-dotnet-assemblies.md).
+       The key pair is public on purpose: a strong name is part of an assembly's identity and
+       proves nothing about who built it. Never change the key: that changes the identity of
+       every assembly. The SDK adds PublicKey to each InternalsVisibleTo item that names no key
+       of its own, so test projects are signed too. -->
+  <PropertyGroup>
+    <SignAssembly>true</SignAssembly>
+    <AssemblyOriginatorKeyFile>$(MSBuildThisFileDirectory)Spruit.snk</AssemblyOriginatorKeyFile>
+    <PublicKey>0024000004800000140100000602000000240000525341310008000001000100db6c92b4663d04004b15c021242b9d84aaba597e5cca2d57e04532edb31242b1e1e87e4a04ccc4fddf8becb02a379c49b5e68aeafb2066022513d4ed53e54c0dcb85249e56a5e4b7113354f736440c04840c2f9dc77aed9e2cef43e956387e7958a4370aa7f125aacd31e48bcc7debaa7e466682135d3a986a9fc134e28d8dac803d25930b24b2d545c01c0b347c266e9bc4b986cc77b129e798b98d4a22413f9fa2311e7d4fc750866263c5045a4fdc5257ff958e4e41c7a93de0f6a3127f513da26dead2d0255567af08de4d48da53db24c938b2846b9cbacf3e297ff82d258a77a4ed27126f76e3d497694f582b9f63a8d26108788dda1e2ddf936bc50192</PublicKey>
+  </PropertyGroup>
+
+  <!-- Check the compiled assembly itself, before it is copied to the output folder: a project that
+       turns signing off, or signs with another key, does not build. The token is written here, not
+       in a property, so that no project can change what is expected. Public and delayed signing
+       give the right token but no signature, so they are refused too. -->
+  <Target Name="SpruitCheckStrongName" BeforeTargets="CopyFilesToOutputDirectory">
+    <GetAssemblyIdentity AssemblyFiles="@(IntermediateAssembly)">
+      <Output TaskParameter="Assemblies" ItemName="_SpruitBuiltAssembly" />
+    </GetAssemblyIdentity>
+    <PropertyGroup>
+      <_SpruitBuiltToken>@(_SpruitBuiltAssembly->'%(PublicKeyToken)')</_SpruitBuiltToken>
+    </PropertyGroup>
+    <Error
+      Condition="'$(_SpruitBuiltToken)' != '2e8cbd6ca92efa5f'"
+      Text="$(AssemblyName) does not have Spruit's strong name: its public key token is '$(_SpruitBuiltToken)', not '2e8cbd6ca92efa5f'. See decision 0038."
+    />
+    <Error
+      Condition="'$(PublicSign)' == 'true' or '$(DelaySign)' == 'true'"
+      Text="$(AssemblyName) is not fully signed: PublicSign or DelaySign is on. See decision 0038."
+    />
+  </Target>
+
   <!-- Language and quality settings for every project. LangVersion is left unset, so each
        target framework compiles with its SDK default language version (decision 0005). -->
   <PropertyGroup>

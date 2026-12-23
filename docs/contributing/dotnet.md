@@ -135,6 +135,7 @@ Everything below except the SDK, which `global.json` pins, is set in `dotnet/Dir
 - **Package metadata** (authors, licence `MIT`, repository, Source Link) is set once for every packable project. Each packable project keeps a `README.md` beside its project file. That README becomes the package's page on nuget.org.
 - **Package icon:** to give a package its own icon, set `PackageIcon` in a `PropertyGroup` of its project file. The value is the PNG's file name in [`assets/icon/`](../../assets/README.md#nuget-package-icons), without a folder. If you leave `PackageIcon` out, the package ships `spruit-icon-128-dark.png`.
 - **Public API:** each C# library tracks its public surface in `PublicAPI.Shipped.txt` and `PublicAPI.Unshipped.txt`. A new public member goes into `PublicAPI.Unshipped.txt`; the build fails without it (RS0016).
+- **Strong names:** every assembly is signed with `dotnet/Spruit.snk`, and the build fails if one is not. A project needs no setting of its own, and an `InternalsVisibleTo` item without a key gets Spruit's public key. The key pair is public on purpose. Never change it ([decision 0038](../decisions/0038-strong-names-for-the-dotnet-assemblies.md)).
 - **Warnings raised by an MSBuild task** (`warning :` with no code, such as Source Link's "no remote" warning) are not made errors by `TreatWarningsAsErrors`. Read the build's warnings yourself.
 - **Solution:** `dotnet/Spruit.slnx`.
 

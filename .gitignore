@@ -56,6 +56,8 @@ Thumbs.db
 !.env.example
 *.pfx
 *.snk
+# Spruit's strong-name key pair is public on purpose (decision 0038)
+!/dotnet/Spruit.snk
 local.settings.json
 appsettings.*.local.json
 

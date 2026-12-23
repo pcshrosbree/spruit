@@ -74,3 +74,5 @@
   href: ../../../decisions/0036-who-owns-an-events-memory.md
 - name: "0037. Which Capture files Spruit reads, and a decoder that can be replaced"
   href: ../../../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md
+- name: "0038. Strong names for the .NET assemblies"
+  href: ../../../decisions/0038-strong-names-for-the-dotnet-assemblies.md
