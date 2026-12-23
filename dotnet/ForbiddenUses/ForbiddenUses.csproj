@@ -3,13 +3,15 @@
        checks that the compiler reports each use. It is not in the solution, and nothing references it.
        It is not under src/, because the documentation site builds every project there. -->
   <PropertyGroup>
-    <TargetFrameworks>net10.0</TargetFrameworks>
+    <!-- .NET 11, since ZstandardStream is not in .NET 10. -->
+    <TargetFrameworks>net11.0</TargetFrameworks>
     <IsPackable>false</IsPackable>
     <!-- The compiler refuses SkipLocalsInit without this. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ErrorLog>$(MSBuildProjectDirectory)/obj/uses.sarif,version=2.1</ErrorLog>
-    <!-- The uses also leave objects undisposed and exceptions undocumented. Any other report fails the check. -->
-    <NoWarn>$(NoWarn);CA2000;Ex0100;IDISP004</NoWarn>
+    <!-- The uses also leave objects undisposed, exceptions undocumented and a class out of the public API's list. Any other
+         report fails the check. -->
+    <NoWarn>$(NoWarn);CA2000;Ex0100;IDISP004;RS0016</NoWarn>
     <RightList>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '../src/BannedSymbols.txt'))</RightList>
   </PropertyGroup>
 

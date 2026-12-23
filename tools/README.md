@@ -5,8 +5,8 @@ Developer tools for working on Spruit. Six exist today:
 - [`tasks.cs`](tasks.cs), the tasks that the `just` recipes run when one command is not enough:
   `coverage` (for `just dotnet-coverage`), `docs-build` (for `just docs-build`) and
   `forbidden-uses` (for `just dotnet-forbidden-uses`: that the build reports each use that a
-  `BannedSymbols.txt` forbids). It is a C#
-  file-based program, so it runs the same on Linux, macOS and Windows; `just` runs it with
+  `BannedSymbols.txt` forbids, and a breach of each rule in its own list, which `.editorconfig`
+  raises to errors for the .NET code). It is a C# file-based program, so it runs the same on Linux, macOS and Windows; `just` runs it with
   `dotnet run --file tools/tasks.cs -- <task>`.
 - [`tool-advisories.cs`](tool-advisories.cs), which checks the .NET local tools pinned in the
   tool manifests against the [OSV](https://osv.dev) advisory database, for `just dotnet-audit`.

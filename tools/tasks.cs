@@ -76,19 +76,50 @@ internal static class Tasks
     // ---------------------------------------------------------------------------------------------
 
     // The rules that .editorconfig raises to errors for all of dotnet/, one use each in both projects.
-    private static readonly string[] s_raisedRules = ["CA1031", "IDE0250", "IDE0251", "MA0168"];
+    // Where parts of a rule can be switched off alone, each has its own use; the words name the part.
+    private static readonly string[] s_raisedRules =
+    [
+        "CA1031",
+        "IDE0008 built-in type",
+        "IDE0008 other type",
+        "IDE0044",
+        "IDE0250",
+        "IDE0251",
+        "IDE0300",
+        "IDE0301",
+        "IDE0303",
+        "IDE0305",
+        "IDE1006 class",
+        "IDE1006 delegate",
+        "IDE1006 enum",
+        "IDE1006 event",
+        "IDE1006 interface",
+        "IDE1006 local",
+        "IDE1006 local function",
+        "IDE1006 method",
+        "IDE1006 namespace",
+        "IDE1006 parameter",
+        "IDE1006 property",
+        "IDE1006 struct",
+        "IDE1006 type parameter",
+        "MA0053",
+        "MA0134",
+        "MA0168",
+    ];
 
     private static int ForbiddenUses()
     {
-        int libraries = ForbiddenUses("dotnet/ForbiddenUses", "dotnet/src/BannedSymbols.txt");
-        int tests = ForbiddenUses("dotnet/tests/ForbiddenUses.Tests", "dotnet/tests/BannedSymbols.txt");
+        int libraries = ForbiddenUses("dotnet/ForbiddenUses", "dotnet/src/BannedSymbols.txt", "MA0191");
+        int tests = ForbiddenUses("dotnet/tests/ForbiddenUses.Tests", "dotnet/tests/BannedSymbols.txt", "xUnit1004");
         return Math.Max(libraries, tests);
     }
 
     // The project's Uses.cs has a use of each entry, under a comment that names it. A misspelt entry
-    // reports nothing, so only a use shows that an entry works.
-    private static int ForbiddenUses(string project, string list)
+    // reports nothing, so only a use shows that an entry works. `alone` is the rule that is an error
+    // for this kind of project alone.
+    private static int ForbiddenUses(string project, string list, string alone)
     {
+        string[] rules = [.. s_raisedRules, alone];
         string[] entries = File.ReadLines(list)
             .Where(line => line.Length > 0 && !line.StartsWith("//", StringComparison.Ordinal))
             .Select(line => line.Split(';')[0])
@@ -109,7 +140,7 @@ internal static class Tasks
 
         List<(string Claim, int First, int Last)> claims = Claims(project + "/Uses.cs");
         List<(string Claim, string File, int Line)> errors = Errors(log);
-        string[] expected = entries.Select(entry => "RS0030 " + entry).Concat(s_raisedRules).ToArray();
+        string[] expected = entries.Select(entry => "RS0030 " + entry).Concat(rules).ToArray();
         var faults = new List<string>();
         foreach (string claim in expected)
         {
@@ -144,12 +175,20 @@ internal static class Tasks
         }
         if (faults.Count == 0)
         {
-            Console.WriteLine($"{list}: all {entries.Length} entries are reported, and {s_raisedRules.Length} rules");
+            Console.WriteLine(
+                $"{list}: all {entries.Length} entries are reported, and {rules.Length} uses of other rules"
+            );
         }
         return faults.Count == 0 ? 0 : 1;
 
         static bool Proves((string Claim, string File, int Line) error, string claim, int first, int last) =>
-            error.Claim == claim && error.File == "Uses.cs" && error.Line >= first && error.Line <= last;
+            (
+                error.Claim == claim
+                || (!claim.StartsWith("RS0030", StringComparison.Ordinal) && claim.Split(' ')[0] == error.Claim)
+            )
+            && error.File == "Uses.cs"
+            && error.Line >= first
+            && error.Line <= last;
     }
 
     // What each "// proves: " comment claims, and the lines that it is for: from the next one, up to

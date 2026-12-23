@@ -36,7 +36,7 @@ dotnet-tasks-build:
     dotnet build tools/tool-advisories.cs -c Release
 
 # Check that the build reports a use of each entry of the two BannedSymbols.txt lists, and of each
-# rule raised to an error for all of dotnet/. The uses are in two projects that must not build.
+# rule in the list in tools/tasks.cs, which .editorconfig raises to errors for this code. The uses are in two projects that must not build.
 [doc('Check that the build reports each forbidden use')]
 dotnet-forbidden-uses:
     dotnet run --file tools/tasks.cs -c Release -- forbidden-uses

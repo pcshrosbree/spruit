@@ -58,3 +58,6 @@ T:System.IO.Compression.DeflateStream;Limit what comes out, as CaptureInflater d
 T:System.IO.Compression.GZipStream;Limit what comes out, as CaptureInflater does. A use with a limit, or one that only compresses, needs a suppression that says so.
 T:System.IO.Compression.ZLibStream;Limit what comes out, as CaptureInflater does. A use with a limit, or one that only compresses, needs a suppression that says so.
 T:System.IO.Compression.BrotliStream;Limit what comes out, as CaptureInflater does. A use with a limit, or one that only compresses, needs a suppression that says so.
+T:System.IO.Compression.ZstandardStream;Limit what comes out, as CaptureInflater does. A use with a limit, or one that only compresses, needs a suppression that says so.
+T:System.IO.Compression.BrotliDecoder;Limit all that comes out, not only each call's buffer. A use with a limit needs a suppression that says so.
+T:System.IO.Compression.ZipArchive;Limit the bytes that come out, of each entry and of the whole archive: the sizes in the archive may lie. A use with a limit, or one that only compresses, needs a suppression that says so.

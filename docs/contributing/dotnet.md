@@ -16,7 +16,7 @@ Behaviour (the event model, the archive-live seam and merge rules, gaps and wate
 - **Untrusted input.** Capture blobs, AMQP frames and HTTP responses are bounded before use. See [Untrusted input](#untrusted-input).
 - **Exceptions that consumers see.** Standard types first, no secret or event contents in any error, and no base class for all of Spruit's exceptions. See [Exceptions that consumers see](#exceptions-that-consumers-see).
 - **Exception comments.** Every member with code, private ones too, says which exceptions can really leave it. See [Exception comments](#exception-comments).
-- **C#:** in a new file, `var` only when the type is named on the right-hand side; seal classes not designed for derivation; `!` only with a reason; `ConfigureAwait(false)` on every `await` in a library; catch-all only at a containment boundary; suppressions name their rule and reason. See [C# conventions](#c-conventions).
+- **C#:** `var` only when the right-hand side makes the type plain; seal classes not designed for derivation; `!` only with a reason; `ConfigureAwait(false)` on every `await` in a library; catch-all only at a containment boundary; suppressions name their rule and reason. See [C# conventions](#c-conventions).
 - **F#:** Fantomas formats; errors are values or specific exceptions, with no `failwith` in product code; nulls stay at the edges; match every case of a repository union where each case does something different. See [F# conventions](#f-conventions).
 - **Tests.** xUnit v3 on Microsoft.Testing.Platform; Shouldly in C#, Unquote in F#, CsCheck for properties; a test counts once you have seen it fail. See [Tests](#tests).
 - **Before you finish.** Run the recipes. See [Before you finish](#before-you-finish).
@@ -190,7 +190,7 @@ Everything below except the SDK, which `global.json` pins, is set in `dotnet/Dir
 
 - **A test project** is any project whose name ends in `.Tests`. It is an executable on Microsoft.Testing.Platform and is never packed.
 - **Severity changes** go in the root `.editorconfig`, each with a comment saying why. The `[*.cs]` section is for all C# in the repository, `[dotnet/**.cs]` for the libraries and their tests, and `[dotnet/tests/**.cs]` for the tests alone; the later one wins. For a single site, suppress it there with its reason instead (see [Suppressions](#suppressions)).
-- **Forbidden calls (C#):** the build fails on a use of anything in [`dotnet/src/BannedSymbols.txt`](../../dotnet/src/BannedSymbols.txt), for libraries, or in [`dotnet/tests/BannedSymbols.txt`](../../dotnet/tests/BannedSymbols.txt), for tests (`RS0030`). An approved exception is a [suppression](#suppressions) where it is used. A misspelt entry reports nothing, so give each new one a use, once, in [`dotnet/ForbiddenUses/Uses.cs`](../../dotnet/ForbiddenUses/Uses.cs) (libraries) or [`dotnet/tests/ForbiddenUses.Tests/Uses.cs`](../../dotnet/tests/ForbiddenUses.Tests/Uses.cs) (tests), under a comment that names it. `just dotnet-forbidden-uses` fails if an entry has no use, or if a use does not report its own entry. The analyzer does not see an attribute on a local function, so `just lint` looks for `[UnsafeAccessor]`, `[UnsafeAccessorType]` and `[SkipLocalsInit]` in the libraries' text; an approved one takes a `#pragma`.
+- **Forbidden calls (C#):** the build fails on a use of anything in [`dotnet/src/BannedSymbols.txt`](../../dotnet/src/BannedSymbols.txt), for libraries, or in [`dotnet/tests/BannedSymbols.txt`](../../dotnet/tests/BannedSymbols.txt), for tests (`RS0030`). An approved exception is a [suppression](#suppressions) where it is used. A misspelt entry reports nothing, so give each new one a use, once, in [`dotnet/ForbiddenUses/Uses.cs`](../../dotnet/ForbiddenUses/Uses.cs) (libraries) or [`dotnet/tests/ForbiddenUses.Tests/Uses.cs`](../../dotnet/tests/ForbiddenUses.Tests/Uses.cs) (tests), under a comment that names it. `just dotnet-forbidden-uses` fails if an entry has no use, or if a use does not report its own entry. It does the same for the rules in a list of its own, which `.editorconfig` raises to errors for this code. Add a rule shared by both projects to `s_raisedRules` in `tools/tasks.cs`, with a use in both files. For a rule that applies to only one project, extend `ForbiddenUses` to accept more than one such rule, add the rule to that project's call and give it a use in that project's file. The analyzer does not see an attribute on a local function, so `just lint` looks for `[UnsafeAccessor]`, `[UnsafeAccessorType]` and `[SkipLocalsInit]` in the libraries' text; an approved one takes a `#pragma`.
 - **Packages:** versions live in `dotnet/Directory.Packages.props` (central package management); a project file names a package without a version. Analyzer references use `PrivateAssets="all"`. The only package source is nuget.org (`NuGet.Config`). Check a new dependency's licence first: Spruit's .NET packages are MIT-licensed, so a dependency they ship with must have a licence compatible with MIT ([decision 0003](../decisions/0003-licensing.md)). A build tool may be under a copyleft licence on three conditions ([decision 0044](../decisions/0044-copyleft-build-tools-for-dotnet.md)).
 - **A core package takes a dependency that reaches its users only when its function needs it,** or when it is a small convenience under decision 0027's conditions. `Spruit.Core` and `Spruit.EventHubs` are core packages; support for anything else goes in a separate optional package. Test projects' packages, and `PrivateAssets="all"` tools that add no package or library to what ships, are outside this rule ([decision 0027](../decisions/0027-core-packages-take-only-needed-dependencies.md)).
 - **Package metadata** (authors, licence `MIT`, repository, Source Link) is set once for every packable project. Each packable project keeps a `README.md` beside its project file. That README becomes the package's page on nuget.org.
@@ -225,11 +225,11 @@ Public names in C# and F# also follow [decision 0023](../decisions/0023-naming-r
 | Private or internal static field | `s_camelCase` | `s_sharedPool` |
 | Thread-static field | `t_camelCase` | `t_scratch` |
 | Parameter, local | camelCase | `sequenceNumber` |
-| Primary-constructor parameter | camelCase, no `_` | `options` |
+| Primary-constructor parameter | camelCase without a leading `_`, except PascalCase for positional record parameters | `options` |
 | Type parameter | `T`, or `T` plus a descriptive name | `TSink` |
 | Flags enum | plural | `ReaderOptions` |
 
-- The field prefixes are dotnet/runtime's convention, and the build enforces them (IDE1006). Naming rules cannot see `[ThreadStatic]`, so a `t_` field carries `#pragma warning disable IDE1006 // Thread-static fields are named t_camelCase.` and its restore.
+- **The build enforces the capitals and prefixes** (IDE1006), and `Async` (VSTHRD200). Left to review are the thread-static prefix, the flags enum's plural, a namespace that does not match its folder, and whether a name describes its thing. The field prefixes are dotnet/runtime's convention. Naming rules cannot see `[ThreadStatic]`, so a `t_` field carries `#pragma warning disable IDE1006 // Thread-static fields are named t_camelCase.` and its restore.
 - **Acronyms in Spruit's own names are PascalCase**, two letters included: `AmqpLink`, `SasToken`. Framework names keep their own casing (`System.IO`).
 - No abbreviations a newcomer would have to guess. Booleans read as assertions: `isLive`, `hasGap`. Use `nameof(...)` rather than a string literal that names a member.
 
@@ -246,15 +246,15 @@ CSharpier owns layout. What it does not decide:
 
 ### `var`
 
-In a new file, use `var` only when the type is named on the right-hand side: a `new` expression or an explicit cast. Otherwise write the type, including in `foreach`. Target-typed `new()` is fine when the type is named on the left. In an existing file, follow the file's style. Review checks this; the build does not. This is stricter than Microsoft's conventions, which also allow `var` for literals.
+Use `var` only when the right-hand side makes the type plain: a `new` expression, a cast, or a call that names the type it returns, such as `TimeSpan.FromSeconds(1)`. Otherwise write the type, including in `foreach`. Always write a built-in type, such as `int`, `string` or `object`, even after a cast: `int n = (int)size`. Target-typed `new()` is fine when the type is named on the left. The build enforces this in the libraries and tests (`IDE0008`).
 
 ### Types
 
-- **Seal every non-static class** unless it is designed for derivation. CA1852 reports this only in an assembly without `InternalsVisibleTo`, so review is the check.
+- **Seal every non-static class** unless it is designed for derivation. The build enforces it (`MA0053`). Where it reports a class that is designed for derivation, a suppression says so.
 - **Prefer `internal` to `public`.** A type is public only when a user of the package needs it.
 - **Records** for immutable data with value equality; `readonly record struct` for small immutable values.
-- **`readonly`** on fields assigned only during construction, on structs that are never mutated, and on each member that does not change its struct. Do not pass a mutable struct with `in`. Calling a non-readonly member through that parameter can make a defensive copy. Changes to the copy's fields do not reach the caller. The build checks the structs, their members and the `in` parameters (`IDE0250`, `IDE0251`, `MA0168`).
-- **Collection expressions** (`[1, 2, 3]`, `[]`) for initialising collections.
+- **`readonly`** on fields assigned only during construction, on structs that are never mutated, and on each member that does not change its struct. Do not pass a mutable struct with `in`. Calling a non-readonly member through that parameter can make a defensive copy. Changes to the copy's fields do not reach the caller. The build checks all four (`IDE0044`, for private fields; `IDE0250`, `IDE0251`, `MA0168`).
+- **Collection expressions** (`[1, 2, 3]`, `[]`) for initialising collections. The build asks for one in place of an array initialiser, an empty collection, a `Create` method, or a `ToArray` or `ToList` that ends a chain of calls (`IDE0300`, `IDE0301`, `IDE0303`, `IDE0305`).
 - **Public API parameters** take the least specific type the method needs; on a hot path, the concrete type or a span. Never return `null` for a collection.
 
 ### Nullability
@@ -262,7 +262,7 @@ In a new file, use `var` only when the type is named on the right-hand side: a `
 - Do not null-check a non-nullable parameter of a private or internal method.
 - **At a public API**, check with `ArgumentNullException.ThrowIfNull(x)` and the other throw helpers (CA1510 to CA1513).
 - Prefer `is null` and `is not null`.
-- **The null-forgiving operator `!`** is allowed only where you can state why the value cannot be null, in a comment on that line or the one above. Prefer fixing the flow analysis (`[NotNullWhen(true)]`, `[MemberNotNull]`). In tests, `null!` to exercise argument validation needs no comment.
+- **The null-forgiving operator `!`** is allowed only where you can state why the value cannot be null, in a comment on that line or the one above. Prefer fixing the flow analysis (`[NotNullWhen(true)]`, `[MemberNotNull]`). In tests, `null!` to exercise argument validation needs no comment. In a library, the build refuses `null!` and `default!` (`MA0191`); review checks every other `!`.
 
 ### Strings
 
@@ -282,7 +282,7 @@ In a new file, use `var` only when the type is named on the right-hand side: a `
 ### Async
 
 - **`ConfigureAwait(false)` on every `await` in a library**: library code may run under a caller's `SynchronizationContext`. Not in tests. The build enforces it (CA2007, MA0004).
-- **Never block on a task** (`.Result`, `.Wait()`, `.GetAwaiter().GetResult()`) in code that can be async. No `async void`.
+- **Never block on a task** (`.Result`, `.Wait()`, `.GetAwaiter().GetResult()`) in code that can be async. No `async void`. The build also refuses a call whose task is dropped on the spot, with `_ =` too, except `_ =` inside an async method (`MA0134`). It cannot follow a task that is stored or passed on.
 - **Cancellation:** a public async method takes a `CancellationToken` as its last parameter and passes it on. In xUnit v3 tests, pass `TestContext.Current.CancellationToken`.
 - **No synchronous I/O inside an async method** (CA1849, VSTHRD103).
 
@@ -309,6 +309,25 @@ In a new file, use `var` only when the type is named on the right-hand side: a `
 - **Every `#pragma warning disable` names its rule IDs and carries a reason**, and is restored as close after the code as possible: `#pragma warning disable CA1031 // Observer dispatch: a user callback must not stop the reader.`
 - **Never write a bare `#pragma warning disable`.** `just lint` fails if one names no rule or gives no reason, or if a `SuppressMessage` names no rule or has no `Justification`. Whether the reason is a good one is for review.
 - Prefer `[SuppressMessage("Category", "ID:Title", Justification = "...")]` on the narrowest member when a whole member is exempt.
+
+### What gets past the build
+
+Where a tool can check a rule exactly, we aim to let the build enforce it ([decision 0047](../decisions/0047-static-analysis.md)). These mistakes get past it, or some forms of them do. Look for them in review, and write the test where one is named.
+
+| What can go wrong | What to ask, or test |
+| --- | --- |
+| A length, offset or count from outside is used before it is checked | Which line checks it? A test with a damaged input for each check |
+| A sum with numbers from outside overflows | Are its parts compared first, so that Spruit's own error comes out and not `OverflowException`? |
+| `stackalloc` takes a size without a limit | Which constant limits it? |
+| A lock or semaphore stays taken after an error | Is it released once on every way out, an exception's too? |
+| Two tasks change one field | Who reads and writes this field, and what orders them? |
+| A value task is awaited twice | Can any path use it twice? The build sees some cases (`CA2012`), but not a parameter that is awaited twice |
+| A `TaskCompletionSource` is made with `TaskCreationOptions.None` | Do its options include `RunContinuationsAsynchronously`? The ban list sees the constructor, not the value |
+| `CancellationTokenSource.CancelAfter` runs on the real clock | Did its source get the clock that a test controls? |
+| A task is dropped with `_ =` inside an async method, or stored or passed on | Who waits for it, and who sees its failure? |
+| A background loop still runs after `Dispose` | A test for each such type |
+| An internal exception gets out, or an error holds a secret or an event's contents | A test for each public error |
+| A test asserts nothing | Which change to the code makes it fail? |
 
 ## F# conventions
 
@@ -391,7 +410,7 @@ No new `#nowarn` without a comment giving the reason; prefer a scoped `#nowarn` 
 - **Assertions:** Shouldly in C# (`result.ShouldBe(expected)`, `Should.Throw<T>(...)`), not `Assert.Equal`. In F#, Unquote (`test <@ ... @>`) where the expression can be quoted, and xUnit's `Assert` where it cannot (FS3155). No new Shouldly in F#.
 - **Property tests:** CsCheck, in both languages, not FsCheck. With one library, a generator written once can serve the C# tests and the F# tests to come. CsCheck shrinks a failing case by generating smaller cases from the same generator, so a shrunk case still has every property the generator guarantees, such as sequence numbers that increase with holes. Use property tests for the invariants: ordering, continuity, round trips, the merge.
 - **Names:** C# tests are `Method_Scenario_Expected` (`Seek_ExpiredSequenceNumber_ReturnsGap`). F# tests are backtick sentences, written as functions (`let ``an expired position yields a gap`` () =`).
-- **Skip** only for an environmental precondition the test cannot meet, with xUnit's `Assert.Skip`, `Assert.SkipUnless` or `Assert.SkipWhen`, naming the precondition. In C#, that takes a suppression of `RS0030`, with the precondition as its reason. Never skip, filter out or weaken a test to make a run pass.
+- **Skip** only for an environmental precondition the test cannot meet, with xUnit's `Assert.Skip`, `Assert.SkipUnless` or `Assert.SkipWhen`, naming the precondition. In C#, that takes a suppression of `RS0030`, with the precondition as its reason. The build refuses a skip in the attribute, `[Fact(Skip = "...")]` (`xUnit1004`). Never skip, filter out or weaken a test to make a run pass.
 - **Do not sleep to wait.** No `Thread.Sleep` or `Task.Delay` to wait for something to happen; wait on the condition itself, with a bound. To test what depends on time, pass a `TimeProvider` that the test controls; `Task.Delay` takes one.
 - **Process-global state** (environment variables, statics, `EventSource`, `Meter`): xUnit runs test classes in parallel within one process. Inject the dependency instead (a `Func<string, string?>` for environment variables); use `[Collection]` only for state that cannot be injected, never to hide a flaky test.
 - **Synchronisation protocols** built on `Interlocked`, `Volatile` or several locks can be tested with [Microsoft Coyote](https://microsoft.github.io/coyote/), which explores the interleavings of a test's tasks, as [Loom](rust.md#miri-and-loom) does in Rust. It checks only the schedules it explores; say what it covered. Coyote is MIT, per [its licence file](https://github.com/microsoft/coyote/blob/main/LICENSE); version 1.8.0, of 15 December 2026, lists `net10.0` and `net11.0` in its packages. It is not a dependency yet: the change that first uses it adds it, and checks the packages it references against [decision 0003](../decisions/0003-licensing.md).
