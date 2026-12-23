@@ -1,0 +1,7 @@
+{
+  "about": "The offset holds an overlong encoding of NUL (U+0000), in two bytes. That is not UTF-8, but a lax decoder accepts it.",
+  "schema": "observed",
+  "codec": "null",
+  "events": [],
+  "error": "invalid-utf8"
+}

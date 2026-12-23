@@ -271,6 +271,18 @@ public sealed class CaptureBlocksTests
         ShouldRefuse(() => ReadAll(file), CaptureError.DeflateCorrupt, FirstBlock("deflate") + 2);
     }
 
+    /// <summary>Behind a size of two bytes, the stream starts one byte later.</summary>
+    [Fact]
+    public void TryRead_LongCorruptStream_IsRefusedBehindItsLongerSize()
+    {
+        const int TwoByteSize = 64; // The smallest one.
+        byte[] stored = new byte[TwoByteSize];
+        s_corrupt.CopyTo(stored, 0);
+        int offset = FirstBlock("deflate") + Long(2).Length + Long(TwoByteSize).Length;
+        byte[] file = CaptureFile("deflate", Block(2, stored));
+        ShouldRefuse(() => ReadAll(file), CaptureError.DeflateCorrupt, offset);
+    }
+
     [Fact]
     public void TryRead_StreamCutShort_IsRefusedAtTheStream()
     {

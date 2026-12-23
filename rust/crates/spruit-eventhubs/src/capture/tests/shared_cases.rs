@@ -19,8 +19,8 @@ use crate::capture::schema;
 const FOLDERS: [&str; 5] = ["valid", "malformed", "departures", "schemas", "limits"];
 /// So that a case cannot get lost: a change in the number of cases has to be made here too.
 const HEADER_FAULTS: usize = 18;
-const SCHEMA_FAULTS: usize = 34;
-const READ_TO_THEIR_END: usize = 133;
+const SCHEMA_FAULTS: usize = 35;
+const READ_TO_THEIR_END: usize = 148;
 
 fn cases() -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../testdata/capture");

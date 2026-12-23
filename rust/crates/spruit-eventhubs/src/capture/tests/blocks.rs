@@ -1,6 +1,6 @@
 //! A block's framing and its limits, beside what the shared cases cover. The data here is not made of records.
 
-use super::{MORE, block, deflate, file, long, sized};
+use super::{MORE, block, count, deflate, file, long, sized};
 use crate::capture::blocks::Blocks;
 use crate::capture::error::DecodeError;
 use crate::capture::header::Header;
@@ -340,19 +340,36 @@ fn a_fault_in_the_framing_says_where_it_is() {
     }
 }
 
+/// The start of a last deflate block of type 3, which deflate does not define.
+const RESERVED_TYPE: u8 = 0b111;
+
 #[test]
 fn a_fault_in_a_deflate_stream_says_where_it_is() {
     let offset = first_block(b"deflate") + 2;
     let stream = deflate(DATA);
     let longer = [stream.clone(), vec![0; 3]].concat();
     for (stored, refused) in [
-        (vec![0b111], DecodeError::DeflateCorrupt { offset }),
+        (vec![RESERVED_TYPE], DecodeError::DeflateCorrupt { offset }),
         (stream[..4].to_vec(), DecodeError::DeflateCorrupt { offset }),
         (longer, DecodeError::DeflateTrailingData { offset }),
     ] {
         let input = file(b"deflate", &[block(2, &stored)]);
         assert_eq!(refusal(&input, Limits::default()), refused);
     }
+}
+
+/// The smallest size that takes two bytes.
+const TWO_BYTE_SIZE: usize = 64;
+
+/// Behind a size of two bytes, the stream starts one byte later.
+#[test]
+fn a_fault_in_a_long_deflate_stream_is_placed_behind_its_longer_size() {
+    let mut stored = vec![0; TWO_BYTE_SIZE];
+    stored[0] = RESERVED_TYPE;
+    let offset = first_block(b"deflate") + long(2).len() + long(count(TWO_BYTE_SIZE)).len();
+    let input = file(b"deflate", &[block(2, &stored)]);
+    let refused = refusal(&input, Limits::default());
+    assert_eq!(refused, DecodeError::DeflateCorrupt { offset });
 }
 
 /// Each file differs from a sound one in one byte of the block's marker, the first or the last.
@@ -384,7 +401,12 @@ fn a_wrong_marker_comes_before_a_count_that_does_not_fit() {
 /// Order: the marker is checked before the data is decompressed.
 #[test]
 fn a_wrong_marker_comes_before_a_corrupt_stream() {
-    let bytes = [long(2), sized(&[0b111]), b"another-sync-mrk".to_vec()].concat();
+    let bytes = [
+        long(2),
+        sized(&[RESERVED_TYPE]),
+        b"another-sync-mrk".to_vec(),
+    ]
+    .concat();
     let result = refusal(&file(b"deflate", &[bytes]), Limits::default());
     assert!(
         matches!(result, DecodeError::BadSyncMarker { .. }),

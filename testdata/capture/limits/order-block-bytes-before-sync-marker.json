@@ -1,0 +1,11 @@
+{
+  "about": "The block's data is over its limit, and its sync marker differs from the header's.",
+  "schema": "observed",
+  "codec": "null",
+  "events": [],
+  "error": "limit-exceeded",
+  "limits": {
+    "block-bytes": 157
+  },
+  "limit": "block-bytes"
+}
