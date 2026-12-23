@@ -1,0 +1,4 @@
+# What a run writes. The seeds are the shared cases in testdata/capture/.
+/artifacts/
+/corpus/
+/coverage/

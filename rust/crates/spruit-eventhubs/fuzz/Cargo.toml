@@ -1,0 +1,25 @@
+# Fuzz targets for spruit-eventhubs. Outside the Rust workspace, never published, and run by hand.
+[package]
+name = "spruit-eventhubs-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# Its own workspace, so that Cargo does not look for one in a parent folder.
+[workspace]
+
+[dependencies]
+# (MIT OR Apache-2.0) AND NCSA. It is part of the fuzz targets only.
+libfuzzer-sys = "0.4"
+spruit-eventhubs = { path = ".." }
+
+[[bin]]
+name = "fuzz_capture_header"
+path = "fuzz_targets/fuzz_capture_header.rs"
+test = false
+doc = false
+bench = false

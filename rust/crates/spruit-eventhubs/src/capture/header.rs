@@ -1,0 +1,128 @@
+//! The container file's header: magic bytes, metadata map and sync marker.
+
+use super::cursor::Cursor;
+use super::error::DecodeError;
+use super::limits::Limits;
+use super::map_blocks::MapBlocks;
+
+const MAGIC: &[u8; 4] = b"Obj\x01";
+/// The length of the sync marker that ends the header and follows every block.
+pub(crate) const SYNC_BYTES: usize = 16;
+const SCHEMA_KEY: &str = "avro.schema";
+const CODEC_KEY: &str = "avro.codec";
+/// How much of the name of an unknown codec an error keeps. The names that Avro defines are shorter.
+const CODEC_NAME_BYTES: usize = 32;
+
+/// A block codec the decoder supports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Codec {
+    /// No compression.
+    Null,
+    /// Raw deflate (RFC 1951), with no zlib header or checksum.
+    Deflate,
+}
+
+/// What the header holds that the decoder uses.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Header<'f> {
+    pub(crate) schema_json: &'f str,
+    pub(crate) codec: Codec,
+    pub(crate) sync: [u8; SYNC_BYTES],
+    /// Where the first block starts.
+    pub(crate) end: usize,
+}
+
+impl<'f> Header<'f> {
+    /// Reads the header at the start of `input`. The schema comes back as its text: whether it is one
+    /// that Spruit expects is not decided here.
+    pub(crate) fn read(input: &'f [u8], limits: &Limits) -> Result<Self, DecodeError> {
+        let mut cursor = Cursor::new(input);
+        let magic = cursor.take_array::<{ MAGIC.len() }>("magic bytes")?;
+        if &magic != MAGIC {
+            return Err(DecodeError::BadMagic);
+        }
+        let (schema, codec) = read_metadata(&mut cursor, limits)?;
+        let (schema_offset, schema_bytes) = schema.ok_or(DecodeError::MissingSchema)?;
+        let schema_json =
+            std::str::from_utf8(schema_bytes).map_err(|_| DecodeError::InvalidUtf8 {
+                offset: schema_offset,
+                what: SCHEMA_KEY,
+            })?;
+        let codec = parse_codec(codec)?;
+        let sync = cursor.take_array::<SYNC_BYTES>("header sync marker")?;
+        Ok(Self {
+            schema_json,
+            codec,
+            sync,
+            end: cursor.pos(),
+        })
+    }
+}
+
+/// A metadata value: where its bytes start in the file, and the bytes.
+type Entry<'f> = (usize, &'f [u8]);
+type Metadata<'f> = (Option<Entry<'f>>, Option<Entry<'f>>);
+
+/// Reads the metadata map, keeping `avro.schema` and `avro.codec` and skipping the rest. Every key
+/// must be UTF-8, the ones skipped included: keys are Avro strings. Values are Avro bytes.
+fn read_metadata<'f>(
+    cursor: &mut Cursor<'f>,
+    limits: &Limits,
+) -> Result<Metadata<'f>, DecodeError> {
+    let mut blocks = MapBlocks::new(limits.max_metadata_entries);
+    let (mut schema, mut codec) = (None, None);
+    while blocks.next_entry(cursor)? {
+        let (key_offset, key) = read_metadata_entry(cursor, limits)?;
+        let key = std::str::from_utf8(key).map_err(|_| DecodeError::InvalidUtf8 {
+            offset: key_offset,
+            what: "header metadata key",
+        })?;
+        let value = read_metadata_entry(cursor, limits)?;
+        let (slot, name) = match key {
+            SCHEMA_KEY => (&mut schema, SCHEMA_KEY),
+            CODEC_KEY => (&mut codec, CODEC_KEY),
+            _ => continue,
+        };
+        if slot.is_some() {
+            return Err(DecodeError::DuplicateMetadataKey {
+                offset: key_offset,
+                key: name,
+            });
+        }
+        *slot = Some(value);
+    }
+    Ok((schema, codec))
+}
+
+/// Reads a metadata key or value: a length and that many bytes, which is the encoding of both an
+/// Avro string and Avro bytes. Returns where the bytes start, after the length, and the bytes.
+fn read_metadata_entry<'f>(
+    cursor: &mut Cursor<'f>,
+    limits: &Limits,
+) -> Result<Entry<'f>, DecodeError> {
+    let offset = cursor.pos();
+    let length = cursor.read_len("header metadata entry")?;
+    if length > limits.max_metadata_entry_bytes {
+        return Err(DecodeError::MetadataEntryTooLarge {
+            offset,
+            length: u64::try_from(length).unwrap_or(u64::MAX),
+            limit: limits.max_metadata_entry_bytes,
+        });
+    }
+    let start = cursor.pos();
+    Ok((start, cursor.take(length, "header metadata entry")?))
+}
+
+fn parse_codec(codec: Option<Entry<'_>>) -> Result<Codec, DecodeError> {
+    match codec {
+        None | Some((_, b"null")) => Ok(Codec::Null),
+        Some((_, b"deflate")) => Ok(Codec::Deflate),
+        Some((offset, name)) => {
+            let start = name.get(..CODEC_NAME_BYTES).unwrap_or(name);
+            Err(DecodeError::UnsupportedCodec {
+                offset,
+                name: start.escape_ascii().to_string(),
+            })
+        }
+    }
+}

@@ -12,7 +12,8 @@
 //!
 //! [`spruit-core`]: https://github.com/pcshrosbree/spruit/tree/main/rust/crates/spruit-core
 //!
-//! The parts below are planned, not written. Their exact rules will be set by
+//! The parts below are planned. Only the first piece of the Avro decoder is
+//! written, and it is internal: nothing uses it yet. Their exact rules will be set by
 //! the specification in the repository's `spec/` directory, which the .NET and
 //! Rust implementations share.
 //!
@@ -37,3 +38,21 @@
     html_favicon_url = "https://raw.githubusercontent.com/pcshrosbree/spruit/main/assets/icon/spruit-icon-32-dark.png"
 )]
 #![forbid(unsafe_code)]
+
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the archive reader, its only user, is not written yet"
+    )
+)]
+mod capture;
+
+/// Reads a Capture file's header for the fuzz target, and returns where the header ends. cargo-fuzz sets
+/// `cfg(fuzzing)`; no other build has this function.
+#[cfg(fuzzing)]
+#[doc(hidden)]
+#[must_use]
+pub fn fuzz_capture_header(input: &[u8]) -> Option<usize> {
+    capture::header_end(input)
+}
