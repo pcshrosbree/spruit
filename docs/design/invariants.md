@@ -72,6 +72,11 @@ The numbers are stable. Cite an invariant by its number, for example "invariant 
     delivered since the last checkpoint may be delivered again. Within one run, each event is
     delivered once and in order.
 
+**With a decoder that is not Spruit's own,** Spruit applies these rules to the events that the decoder gives. Invariants 7,
+8 and 14, and the same order on a replay in 11, then hold only if those are the events in the file. Invariant 13 does not
+cover memory that the decoder takes for itself. Spruit cannot check either
+([decision 0037](../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)).
+
 ## Where each invariant is applied
 
 | Invariant | Applied in |

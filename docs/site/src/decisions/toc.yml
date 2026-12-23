@@ -72,3 +72,5 @@
   href: ../../../decisions/0035-an-unexpected-capture-schema-stops-the-read.md
 - name: "0036. Who owns an event's memory"
   href: ../../../decisions/0036-who-owns-an-events-memory.md
+- name: "0037. Which Capture files Spruit reads, and a decoder that can be replaced"
+  href: ../../../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md

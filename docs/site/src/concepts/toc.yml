@@ -8,6 +8,8 @@
   href: ../../../design/architecture.md
 - name: "The per-partition hybrid reader"
   href: ../../../design/reader.md
+- name: "The decoder boundary"
+  href: ../../../design/decoder-boundary.md
 - name: "Partition groups and merge"
   href: ../../../design/groups-and-merge.md
 - name: "Coordination and checkpoints"
