@@ -39,7 +39,8 @@ second are rounded here; the ratios were worked out from the full figures.
 
 **Why Standard's receiver was so slow was not investigated.** It received about 1.17 MB of event bodies a second. One throughput unit is documented to allow
 2 MB or 4,096 events a second. What the hub counts against that limit was not measured, so whether the limit played a part is not known. One of the 24 tuning trials on Standard ran at 19,646 events a second; the other
-23 ran at 663 to 1,414. So this ratio is no promise for other Standard hubs.
+23 ran at 663 to 1,414. So this ratio is no promise for other Standard hubs. A later run
+[looked at the throughput units](large-bodies.md#what-limited-the-live-reader).
 
 ### Speed in bytes, and memory
 
