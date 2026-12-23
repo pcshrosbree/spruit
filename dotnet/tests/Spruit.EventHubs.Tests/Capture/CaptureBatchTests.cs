@@ -85,34 +85,6 @@ public sealed class CaptureBatchTests
     }
 
     [Fact]
-    public void RemoveLast_BetweenTwoEvents_LeavesBothWhole()
-    {
-        CaptureBatch batch = Limited(long.MaxValue);
-        Add(batch, 1);
-        Add(batch, 2);
-        batch.RemoveLast();
-        Add(batch, 3);
-        CaptureBatch expected = Limited(long.MaxValue);
-        Add(expected, 1);
-        Add(expected, 3);
-        Written(batch.Events).ShouldBe(Written(expected.Events));
-    }
-
-    /// <summary>So that both languages refuse the same block: in Rust, its values stay behind until the batch is emptied.</summary>
-    [Fact]
-    public void StartEvent_AfterOneWasTakenOut_StillCountsThatOne()
-    {
-        CaptureBatch batch = Limited(192);
-        for (int i = 0; i < 2; i++)
-        {
-            batch.StartEvent(0, 1, [], []);
-            batch.EndEvent();
-        }
-        batch.RemoveLast();
-        ShouldExceed(() => batch.StartEvent(12, 1, [], []), CaptureLimitName.BatchBytes, 192, 12);
-    }
-
-    [Fact]
     public void StartEvent_NewBatchWithoutALimit_IsRefused()
     {
         CaptureBatch batch = new();

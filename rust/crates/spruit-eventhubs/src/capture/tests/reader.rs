@@ -11,7 +11,7 @@ use crate::capture::limits::{LimitName, Limits};
 use crate::capture::reader::BlockReader;
 use crate::capture::records::CaptureSchema;
 
-/// The events of each block. The last entry of a file with a fault has those of the faulty block.
+/// The events of each block. The last entry of a file with a fault is what the faulty block gave.
 type Blocks = Vec<Vec<Stored>>;
 
 fn read_as(input: &[u8], schema: CaptureSchema, limits: Limits) -> (Blocks, Option<BlockError>) {
@@ -63,7 +63,7 @@ fn a_block_of_no_records_gives_an_empty_batch() {
 
 /// The first record is whole. The second one has a body of an unknown type at its last byte.
 #[test]
-fn a_fault_in_a_record_names_its_block_and_its_place_and_keeps_the_events_before_it() {
+fn a_fault_in_a_record_names_its_block_and_its_place_and_takes_the_whole_block() {
     let sound = block_of(&[sample(1)]);
     let first = sample(2).record(MapForm::Plain);
     let data = [first.clone(), vec![0, 0, 0, 0, 0, 4]].concat();
@@ -78,20 +78,20 @@ fn a_fault_in_a_record_names_its_block_and_its_place_and_keeps_the_events_before
             what: "Body union",
         },
     };
-    let given = vec![vec![sample(1)], vec![sample(2)]];
+    let given = vec![vec![sample(1)], vec![]];
     assert_eq!(read(&input), (given, Some(refused)));
 }
 
-/// Nothing shows whether the count, the last record or the byte after it is wrong.
+/// Both records are whole. The count, one of them or the byte after them is wrong, and nothing shows which.
 #[test]
-fn bytes_after_the_last_record_take_the_last_event_with_them() {
+fn bytes_after_the_last_record_take_the_whole_block() {
     let data = [records(&[sample(1), sample(2)], MapForm::Plain), vec![0]].concat();
     let refused = BlockError::File(DecodeError::BlockTrailingBytes {
         offset: first_block(),
         extra: 1,
     });
     let input = file(b"null", &[block(2, &data)]);
-    assert_eq!(read(&input), (vec![vec![sample(1)]], Some(refused)));
+    assert_eq!(read(&input), (vec![vec![]], Some(refused)));
 }
 
 /// An event with nothing in it counts 96. The reader gives the batch its limit, whatever the batch had before.
@@ -106,7 +106,7 @@ fn a_block_of_as_much_as_a_batch_may_hold_is_read() {
     assert_eq!((blocks.concat().len(), fault), (2, None));
 }
 
-/// The second event goes over the limit, and the first one is given.
+/// The second event goes over the limit, and the first one is not given either.
 #[test]
 fn a_block_of_more_than_a_batch_may_hold_is_refused() {
     let limits = Limits {
@@ -115,7 +115,7 @@ fn a_block_of_more_than_a_batch_may_hold_is_refused() {
     };
     let input = file(b"null", &[block(2, &[SMALLEST, SMALLEST].concat())]);
     let (blocks, fault) = read_as(&input, CaptureSchema::Observed, limits);
-    assert_eq!(blocks.iter().map(Vec::len).collect::<Vec<_>>(), [1]);
+    assert_eq!(blocks, [Vec::new()]);
     let refused = BlockError::Record {
         block_offset: first_block(),
         record: 1,
@@ -278,8 +278,8 @@ proptest! {
 
     /// Damaged records give events or an error, and never a panic.
     ///
-    /// **What this proves:** whatever is wrong with a block's records, reading it ends, with at most as many events as
-    /// the block claims.
+    /// **What this proves:** whatever is wrong with a block's records, reading it ends, with as many events as the block
+    /// claims, or with an error and none.
     ///
     /// **Why random inputs matter:** nobody thinks of every way to damage a record. The framing and the count stay sound, so
     /// every change gets as far as the records.
@@ -300,7 +300,8 @@ proptest! {
         }
         let schema = if documented { CaptureSchema::Documented } else { CaptureSchema::Observed };
         let input = file(b"null", &[block(count(events.len()), &data)]);
-        let (read, _) = read_as(&input, schema, Limits::default());
-        prop_assert!(read.concat().len() <= events.len());
+        let (read, fault) = read_as(&input, schema, Limits::default());
+        let given = if fault.is_some() { 0 } else { events.len() };
+        prop_assert_eq!(read.concat().len(), given);
     }
 }

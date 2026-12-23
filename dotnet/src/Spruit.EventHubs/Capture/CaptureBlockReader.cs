@@ -49,9 +49,8 @@ internal sealed class CaptureBlockReader
     /// of no records gives true and an empty batch.
     /// </summary>
     /// <remarks>
-    /// After an exception, the batch has the events of the faulty block that come before the fault. If bytes follow the
-    /// last record, the last event is not among them: the count, that record or those bytes are wrong, and nothing shows
-    /// which (CAP-3). Called again, the reader gives the same events and the same error, never the end of the file.
+    /// After any exception, the batch is empty: nothing of a faulty block is delivered (CAP-3). Called again, the reader
+    /// reads the same block, and never gives the end of the file. So a fault comes again; a lack of memory may not.
     /// </remarks>
     /// <exception cref="CaptureFormatException">The block or one of its records is damaged or goes over a limit.</exception>
     public bool ReadBlock(CaptureBatch batch)
@@ -61,6 +60,29 @@ internal sealed class CaptureBlockReader
         {
             return false;
         }
+        bool whole = false;
+        try
+        {
+            ReadRecords(block, batch);
+            whole = true;
+        }
+        finally
+        {
+            if (!whole)
+            {
+                batch.Clear(_maxBatchBytes);
+            }
+        }
+        _blocks.Pass(block.After);
+        return true;
+    }
+
+    /// <summary>
+    /// Reads the records of <paramref name="block"/> into the empty <paramref name="batch"/>. After an exception, it still
+    /// has those before the fault.
+    /// </summary>
+    private void ReadRecords(in CaptureBlock block, CaptureBatch batch)
+    {
         AvroCursor cursor = new(block.Data);
         long record = 0;
         try
@@ -76,11 +98,8 @@ internal sealed class CaptureBlockReader
         }
         if (cursor.Remaining > 0)
         {
-            batch.RemoveLast();
             CaptureBlocks.ThrowTrailingBytes(block.Offset, cursor.Remaining);
         }
-        _blocks.Pass(block.After);
-        return true;
     }
 
     /// <summary>Reads one record at the cursor into a new last event of <paramref name="batch"/>.</summary>

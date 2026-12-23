@@ -1,31 +1,8 @@
 {
   "about": "A string property's value is not UTF-8.",
-  "open": "Whether a property key or value that is not UTF-8 is refused (#20, #16). Whether a block's events are delivered when a fault is found later in the same block.",
+  "open": "Whether a property key or value that is not UTF-8 is refused (#20, #16).",
   "schema": "observed",
   "codec": "null",
-  "events": [
-    {
-      "seq": 1,
-      "offset": "100",
-      "enqueued_time_utc": "12/17/2026 10:21:14 PM",
-      "system_properties": [
-        [
-          "x-opt-enqueued-time",
-          {
-            "long": 1797546074123
-          }
-        ]
-      ],
-      "properties": [
-        [
-          "kind",
-          {
-            "string": "sample"
-          }
-        ]
-      ],
-      "body": "68656c6c6f"
-    }
-  ],
+  "events": [],
   "error": "invalid-utf8"
 }

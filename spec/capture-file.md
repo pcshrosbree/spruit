@@ -48,11 +48,12 @@ boundary](../docs/design/decoder-boundary.md)).
      against its data, and then its records in order. The fields of a record are read in the schema's order, and each is
      checked as it is read. In a map, that is each block's count and size, and then for each entry the key and the
      value.
-- **CAP-3. What comes before a fault.** The stored events of every block before the one at fault are delivered. *Open*
-  (#20): which events of the faulty block are delivered before the error, and whether a decoder may decode a block's
-  records before it has checked the sync marker after them, which would change CAP-2's order. The cases check the marker
-  first, then deliver each event as it is decoded. If they find bytes after the last record (CAP-20), the error takes
-  the last event's place: the count, the last record or the bytes after it are wrong, and nothing shows which.
+- **CAP-3. What comes before a fault.** A normal read, which is any read that this page describes, delivers no event of a
+  block in which it finds a fault or that goes over a limit. The stored events of every block before it are delivered.
+  A block has no checksum, so once one thing in it is wrong, nothing shows which of its events are sound. It follows
+  that no event is delivered before its whole block has been read. *Open* (#20): whether a decoder may decode a block's
+  records before it has checked the sync marker after them, which would change CAP-2's order. The cases check the
+  marker first.
 - **CAP-4. Part of a file.** The end of a range of bytes that the reader asked for is not the end of the file, and says
   nothing about whether the file is sound. *Open* (#20): how seeking finds the first event when the first block has no
   records, and what a decoder may return from the start of a block before it has the rest, which

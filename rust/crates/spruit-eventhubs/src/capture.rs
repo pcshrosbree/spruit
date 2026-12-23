@@ -68,9 +68,9 @@ pub(crate) fn count_events(input: &[u8]) -> [usize; 2] {
                 Ok(true) => {}
                 Ok(false) => return events,
                 Err(fault) => {
-                    let before = batch.len();
+                    assert_eq!(batch.len(), 0);
                     assert_eq!(reader.read_block(&mut batch), Err(fault));
-                    assert_eq!(batch.len(), before);
+                    assert_eq!(batch.len(), 0);
                     return events;
                 }
             }

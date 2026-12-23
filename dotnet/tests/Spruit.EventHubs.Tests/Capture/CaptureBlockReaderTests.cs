@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using CsCheck;
 using Shouldly;
 using Spruit.EventHubs.Capture;
@@ -17,20 +18,9 @@ public sealed class CaptureBlockReaderTests
 
     private static readonly StoredProperty[] s_two = [StoredEvents.Long("a", 1), StoredEvents.Long("b", 2)];
 
-    /// <summary>What <see cref="Smallest"/> is read as.</summary>
-    private static readonly StoredEvent s_empty = new()
-    {
-        SequenceNumber = 0,
-        Offset = "",
-        EnqueuedTimeUtc = "",
-        SystemProperties = [],
-        Properties = [],
-        Body = null,
-    };
-
     /// <summary>
     /// The events of each block, and the fault that ended the reading, if there is one. The last entry of a file with a fault
-    /// has the events of the faulty block.
+    /// is what the faulty block gave.
     /// </summary>
     private static (List<string> Blocks, CaptureFormatException? Fault) Read(
         byte[] file,
@@ -60,6 +50,7 @@ public sealed class CaptureBlockReaderTests
             (again.Error, again.Offset, again.DataOffset, again.Record).ShouldBe(
                 (fault.Error, fault.Offset, fault.DataOffset, fault.Record)
             );
+            (again.Limit, again.LimitValue).ShouldBe((fault.Limit, fault.LimitValue));
             Written(batch.Events).ShouldBe(blocks[^1]);
             return (blocks, fault);
         }
@@ -71,6 +62,9 @@ public sealed class CaptureBlockReaderTests
     private static byte[] BlockOf(params StoredEvent[] events) => Block(events.Length, Records(events));
 
     private static int FirstBlock => CaptureFile("null").Length;
+
+    /// <summary>How many events a block gave, from what <see cref="Written"/> made of them.</summary>
+    private static int EventsIn(string block) => JsonNode.Parse(block).ShouldNotBeNull().AsArray().Count;
 
     /// <summary>The place is one in the file. For a fault in a record, that is its block's start.</summary>
     private static void ShouldBeAt(
@@ -98,24 +92,24 @@ public sealed class CaptureBlockReaderTests
 
     /// <summary>The first record is whole. The second one has a body of an unknown type at its last byte.</summary>
     [Fact]
-    public void ReadBlock_FaultInARecord_NamesItsPlaceAndKeepsTheEventsBeforeIt()
+    public void ReadBlock_FaultInARecord_NamesItsPlaceAndTakesTheWholeBlock()
     {
         byte[] sound = BlockOf(Sample(1));
         byte[] first = Record(Sample(2));
         (List<string> blocks, CaptureFormatException? fault) = Read(
             CaptureFile("null", sound, Block(2, [.. first, 0, 0, 0, 0, 0, 4]))
         );
-        blocks.ShouldBe([Written([Sample(1)]), Written([Sample(2)])]);
+        blocks.ShouldBe([Written([Sample(1)]), "[]"]);
         ShouldBeAt(fault, CaptureError.UnionIndexOutOfRange, FirstBlock + sound.Length, first.Length + 5, 1);
     }
 
-    /// <summary>Nothing shows whether the count, the last record or the byte after it is wrong.</summary>
+    /// <summary>Both records are whole. The count, one of them or the byte after them is wrong, and nothing shows which.</summary>
     [Fact]
-    public void ReadBlock_BytesAfterTheLastRecord_TakeTheLastEventWithThem()
+    public void ReadBlock_BytesAfterTheLastRecord_TakeTheWholeBlock()
     {
         byte[] data = [.. Records([Sample(1), Sample(2)]), 0];
         (List<string> blocks, CaptureFormatException? fault) = Read(CaptureFile("null", Block(2, data)));
-        blocks.ShouldBe([Written([Sample(1)])]);
+        blocks.ShouldBe(["[]"]);
         ShouldBeAt(fault, CaptureError.BlockTrailingBytes, FirstBlock);
     }
 
@@ -126,16 +120,18 @@ public sealed class CaptureBlockReaderTests
     public void ReadBlock_AsMuchAsABatchMayHold_IsRead()
     {
         byte[] file = CaptureFile("null", Block(2, [.. Smallest, .. Smallest]));
-        Read(file, limits: new() { MaxBatchBytes = 192 }).Fault.ShouldBeNull();
+        (List<string> blocks, CaptureFormatException? fault) = Read(file, limits: new() { MaxBatchBytes = 192 });
+        fault.ShouldBeNull();
+        EventsIn(blocks.ShouldHaveSingleItem()).ShouldBe(2);
     }
 
-    /// <summary>The second event goes over the limit, and the first one is given.</summary>
+    /// <summary>The second event goes over the limit, and the first one is not given either.</summary>
     [Fact]
     public void ReadBlock_MoreThanABatchMayHold_IsRefused()
     {
         byte[] file = CaptureFile("null", Block(2, [.. Smallest, .. Smallest]));
         (List<string> blocks, CaptureFormatException? fault) = Read(file, limits: new() { MaxBatchBytes = 191 });
-        blocks.ShouldBe([Written([s_empty])]);
+        blocks.ShouldBe(["[]"]);
         ShouldBeAt(fault, CaptureError.LimitExceeded, FirstBlock, 6, 1);
         (fault?.Limit, fault?.LimitValue).ShouldBe((CaptureLimitName.BatchBytes, 191));
     }
@@ -380,7 +376,7 @@ public sealed class CaptureBlockReaderTests
 
     /// <summary>Damaged records give events or the documented exception, and never another one.</summary>
     /// <remarks>
-    /// <para><b>What this proves:</b> whatever is wrong with a block's records, reading it ends.</para>
+    /// <para><b>What this proves:</b> whatever is wrong with a block's records, reading it ends, and a fault leaves no event.</para>
     /// <para>
     /// <b>Why random inputs matter:</b> nobody thinks of every way to damage a record. The framing and the count stay sound,
     /// so every change gets as far as the records.
@@ -407,7 +403,11 @@ public sealed class CaptureBlockReaderTests
                     {
                         data[place % data.Length] = value;
                     }
-                    CaptureFormatException? fault = Read(CaptureFile("null", Block(events.Length, data)), schema).Fault;
+                    (List<string> blocks, CaptureFormatException? fault) = Read(
+                        CaptureFile("null", Block(events.Length, data)),
+                        schema
+                    );
+                    EventsIn(blocks.ShouldHaveSingleItem()).ShouldBe(fault is null ? events.Length : 0);
                     if (fault?.Record is long record)
                     {
                         record.ShouldBeInRange(0, events.Length - 1);

@@ -92,19 +92,35 @@ fn error_name(error: &DecodeError) -> &'static str {
     }
 }
 
-fn read_blocks(
-    reader: &mut ContainerReader<'_>,
-    events: &mut Vec<Value>,
-) -> Result<(), DecodeError> {
-    while let Some(block) = reader.next_block()? {
-        for record in block.records() {
-            events.push(event(&record?));
-        }
-    }
-    Ok(())
+/// Everything that the prototype's record reader gives.
+struct Read {
+    events: Vec<Value>,
+    /// How many of the events are in blocks before the faulty one.
+    sound: usize,
+    error: Option<DecodeError>,
 }
 
-/// What the prototype makes of a file, in the form of a case's expected result.
+fn read_blocks(reader: &mut ContainerReader<'_>) -> Read {
+    let mut read = Read {
+        events: Vec::new(),
+        sound: 0,
+        error: None,
+    };
+    read.error = (|| {
+        while let Some(block) = reader.next_block()? {
+            for record in block.records() {
+                read.events.push(event(&record?));
+            }
+            read.sound = read.events.len();
+        }
+        Ok(())
+    })()
+    .err();
+    read
+}
+
+/// What the prototype makes of a file, in the form of a case's expected result. The prototype hands on a block's events
+/// as it decodes them. The specification (CAP-3) wants none of a faulty block, so those are left out here.
 fn decode(file: &[u8]) -> Value {
     let mut reader = match ContainerReader::open(file, Limits::default()) {
         Ok(reader) => reader,
@@ -112,9 +128,13 @@ fn decode(file: &[u8]) -> Value {
             return json!({ "schema": null, "codec": null, "events": [], "error": error_name(&error) });
         }
     };
-    let mut events = Vec::new();
-    let error = read_blocks(&mut reader, &mut events).err();
-    result(reader.form(), reader.codec(), &events, error.as_ref())
+    let read = read_blocks(&mut reader);
+    result(
+        reader.form(),
+        reader.codec(),
+        &read.events[..read.sound],
+        read.error.as_ref(),
+    )
 }
 
 fn result(form: SchemaForm, codec: Codec, events: &[Value], error: Option<&DecodeError>) -> Value {
@@ -148,6 +168,10 @@ fn decode_batches(file: &[u8], size: usize, batch: &mut Batch) -> Value {
             Err(error) => break Some(error),
         }
     };
+    // Nothing may be left out before the two readers were compared whole.
+    let records = read_blocks(&mut ContainerReader::open(file, Limits::default()).unwrap());
+    assert_eq!(events, records.events, "batches of {size}");
+    events.truncate(records.sound);
     result(reader.form(), reader.codec(), &events, error.as_ref())
 }
 
