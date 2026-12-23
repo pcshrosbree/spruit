@@ -1,0 +1,7 @@
+{
+  "about": "Two faults: an unsupported codec and an unexpected schema. The codec is checked first.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "unsupported-codec"
+}

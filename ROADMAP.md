@@ -61,8 +61,10 @@ rules for switching between archive and live. Fill [`testdata/`](testdata/README
 Capture blobs, recorded AMQP messages and the item streams both implementations must produce.
 
 **Done when** the specification covers one partition end to end and every rule in it has golden
-data. This first specification comes before any implementation; from stage 3 on, a change to
-`spec/` or `testdata/` lands with both implementations in the same pull request.
+data. This first specification comes before any implementation, with one exception: the Avro
+decoder of stage 3 may start once [its own page](spec/capture-file.md) and that page's shared
+test files are in the repository. From stage 3 on, a change to `spec/` or `testdata/` lands with
+both implementations in the same pull request.
 
 ## 3. The per-partition reader
 

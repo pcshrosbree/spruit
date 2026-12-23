@@ -56,6 +56,7 @@ decisions/0036-who-owns-an-events-memory.html
 decisions/README.html
 guide/index.html
 index.html
+specification/capture-file.html
 specification/README.html
 specification/merge.html
 specification/stream-items.html

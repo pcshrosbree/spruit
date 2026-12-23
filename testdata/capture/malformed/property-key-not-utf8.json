@@ -1,6 +1,6 @@
 {
   "about": "A property's key is not UTF-8.",
-  "open": "Whether a block's events are delivered when a fault is found later in the same block.",
+  "open": "Whether a property key or value that is not UTF-8 is refused (#20, #16). Whether a block's events are delivered when a fault is found later in the same block.",
   "schema": "observed",
   "codec": "null",
   "events": [

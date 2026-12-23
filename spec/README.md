@@ -7,6 +7,7 @@ It is written page by page, from what the spikes (short experiments against real
 and a real hub) observe, so that it records observed behaviour rather than assumptions. Its
 parts:
 
+- **The Capture file.** The container, its schema, blocks and codecs, and every check a decoder makes.
 - **Event model.** The fields of a Spruit event, and how a Capture record and an AMQP message
   are each normalised to those fields.
 - **Stream items.** Event batches, watermarks, mode changes and gaps. A mode change is the item
@@ -22,6 +23,7 @@ parts:
 
 | Page | Covers | Issue |
 | --- | --- | --- |
+| [The Capture file](capture-file.md) | How a decoder reads a Capture file: the container, its schema, blocks and codecs, every check and its error | [#20](https://github.com/pcshrosbree/spruit/issues/20) |
 | [Stream items](stream-items.md) | The four kinds of item, their fields and order, and the canonical form golden data uses | [#17](https://github.com/pcshrosbree/spruit/issues/17) |
 | [The merge rules](merge.md) | The merge key, source ids, the release rule, the merged stream's items and the stall policy | [#61](https://github.com/pcshrosbree/spruit/issues/61) |
 

@@ -15,6 +15,8 @@ use crate::limits::Limits;
 #[derive(Debug)]
 pub(crate) struct BlockFraming<'f> {
     input: &'f [u8],
+    /// Where the first block starts.
+    first: usize,
     pos: usize,
     codec: Codec,
     sync: [u8; SYNC_BYTES],
@@ -45,6 +47,7 @@ impl<'f> BlockFraming<'f> {
     pub(crate) fn new(input: &'f [u8], header: &Header<'f>, limits: Limits) -> Self {
         Self {
             input,
+            first: header.end,
             pos: header.end,
             codec: header.codec,
             sync: header.sync,
@@ -65,7 +68,8 @@ impl<'f> BlockFraming<'f> {
     }
 
     /// Reads and checks the next block's framing and decompresses its data, or returns `None`
-    /// at the end of the file. A block that claims more than [`Limits::max_block_records`] is
+    /// at the end of the file. A file must have at least one block, though it may have no records:
+    /// one that ends after its header may have been cut there. A block that claims more than [`Limits::max_block_records`] is
     /// refused before its data is read. `min_record_bytes` is the fewest bytes one record can
     /// take; a block that claims more records than its data could hold is refused, unless it is
     /// 0, when only the limit bounds the count. A block of no records must have no data.
@@ -73,7 +77,8 @@ impl<'f> BlockFraming<'f> {
         &mut self,
         min_record_bytes: usize,
     ) -> Result<Option<BlockInfo>, DecodeError> {
-        if self.pos >= self.input.len() {
+        // guard: no-blocks. At the first block, the read below finds the end of the file.
+        if self.pos >= self.input.len() && self.pos != self.first {
             return Ok(None);
         }
         let offset = self.pos;

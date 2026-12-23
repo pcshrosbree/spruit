@@ -1,0 +1,7 @@
+{
+  "about": "The codec is one byte that is not UTF-8. A decoder compares the bytes with the names it supports.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "unsupported-codec"
+}

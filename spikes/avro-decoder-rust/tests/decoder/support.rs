@@ -399,8 +399,8 @@ impl RecordParts {
 }
 
 /// Writes Capture records with the hand encoder, in the layout `write_capture` gives: a block
-/// after every `per_block` records (or one block), and no block for no records. Map entries are
-/// written in the order given, so the bytes depend only on `records`.
+/// after every `per_block` records (or one block). For no records it writes one empty block, as
+/// Capture does. Map entries are written in the order given, so the bytes depend only on `records`.
 pub fn write_capture_by_hand(
     form: SchemaForm,
     codec: TestCodec,
@@ -419,6 +419,9 @@ pub fn write_capture_by_hand(
             TestCodec::Deflate => deflate_raw(&data),
         };
         file.extend(block(i64::try_from(chunk.len()).unwrap(), &data));
+    }
+    if records.is_empty() {
+        append_empty_block(&mut file, codec);
     }
     file
 }
