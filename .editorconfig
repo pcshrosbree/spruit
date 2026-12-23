@@ -146,6 +146,21 @@ dotnet_diagnostic.CA1056.severity = suggestion
 dotnet_diagnostic.CA1308.severity = suggestion
 # CA1805: do not initialise unnecessarily. A suggestion.
 dotnet_diagnostic.CA1805.severity = suggestion
+# Ex0100, Ex0101 and Ex0103: an exception can leave a member, an accessor or an implicit
+# constructor, and has no <exception> tag. Errors: the list of a member is only as good as the
+# lists of the members that it calls. Only library projects run this analyzer.
+dotnet_diagnostic.Ex0100.severity = error
+dotnet_diagnostic.Ex0101.severity = error
+dotnet_diagnostic.Ex0103.severity = error
+# Ex0000: the compiler did not read the documentation comments, so the three above see nothing.
+dotnet_diagnostic.Ex0000.severity = error
+# Ex0104 and Ex0105: an exception from a field's initializer or from an iterator. Ex0200 and
+# Ex0201: a tag for an exception that the base member does not declare. Off: a tag does not
+# satisfy the first two, and the last two refuse tags that the rule asks for.
+dotnet_diagnostic.Ex0104.severity = none
+dotnet_diagnostic.Ex0105.severity = none
+dotnet_diagnostic.Ex0200.severity = none
+dotnet_diagnostic.Ex0201.severity = none
 
 # === Test projects ===
 [dotnet/tests/**.cs]

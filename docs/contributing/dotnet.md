@@ -145,7 +145,32 @@ The tag says when the exception comes, in the terms of this member. Where the na
 private int ReadSize(ref AvroCursor cursor)
 ```
 
-When a change lets a new exception out of a member, or stops one, follow its callers and correct their tags too. Review keeps this rule, and checks that the words are true. The F# compiler does not check the type that a tag names.
+When a change lets a new exception out of a member, or stops one, follow its callers and correct their tags too.
+
+**The build of a C# library fails on most missing tags** (`Ex0100`, `Ex0101` and `Ex0103`, from an analyzer). When it does:
+
+- If the exception can leave the member, add the tag, and check the callers. For `Ex0103`, write the constructor out, so that it can carry the tag.
+- If the code rules the exception out, say why in a comment on the member, and add a line that tells the analyzer:
+
+  ```csharp
+  // The format is a constant and valid.
+  // ExceptionAdjustment: M:System.Int32.ToString(System.String) -T:System.FormatException
+  ```
+
+  If the reason holds throughout Spruit, put the adjustment in [`dotnet/ExceptionAdjustments.txt`](../../dotnet/ExceptionAdjustments.txt) instead. Omit the `// ExceptionAdjustment:` prefix and explain the reason in a comment beginning with `#`. The [analyzer's README](https://github.com/Tetractic/ExceptionAnalyzers#exception-adjustments) describes the format.
+- `Ex0000` means that the project has no documentation file, so the analyzer sees nothing. Set `GenerateDocumentationFile` to `true` again.
+
+**Review also checks the following cases, which the analyzer can miss:**
+
+- a tag for an exception that can no longer leave the member, and words that are not true;
+- an exception that the language itself throws, from a cast or checked arithmetic, for example;
+- an exception from a field's initializer, an iterator, an implicit conversion operator, or a call that the compiler adds, such as `Dispose` at the end of a `using`;
+- an exception from a delegate whose type does not document it, or from a task that is not awaited at once;
+- an exception that the called member does not document, or documents wrongly;
+- `ArgumentException`, `InvalidCastException`, `IndexOutOfRangeException`, `DivideByZeroException` and `KeyNotFoundException`, and types derived from them, when they come from a call;
+- `InvalidOperationException`, and types derived from it, when it comes from a public or protected member;
+- `NullReferenceException`, `StackOverflowException` and `UnreachableException`, even if the member throws them itself;
+- F# code. Its compiler does not check the type that a tag names either.
 
 ## Build settings
 
@@ -159,13 +184,13 @@ Everything below except the SDK, which `global.json` pins, is set in `dotnet/Dir
 | Warnings as errors | all | all |
 | `AnalysisLevel` | `latest-all` | `latest-recommended` |
 | `EnforceCodeStyleInBuild` | yes | yes |
-| Third-party analyzers (C#) | Meziantou, IDisposableAnalyzers, VS Threading, PublicApiAnalyzers | Meziantou, IDisposableAnalyzers, VS Threading |
+| Third-party analyzers (C#) | Meziantou, IDisposableAnalyzers, VS Threading, PublicApiAnalyzers, Tetractic's ExceptionAnalyzers | Meziantou, IDisposableAnalyzers, VS Threading |
 | `GenerateDocumentationFile` | yes | no |
 | Package validation, AOT and trimming analysis | yes | no |
 
 - **A test project** is any project whose name ends in `.Tests`. It is an executable on Microsoft.Testing.Platform and is never packed.
 - **Severity changes** go in the root `.editorconfig`, each with a comment saying why: the `[*.cs]` section for libraries, the `[dotnet/tests/**.cs]` section for tests. For a single site, suppress it there with its reason instead (see [Suppressions](#suppressions)).
-- **Packages:** versions live in `dotnet/Directory.Packages.props` (central package management); a project file names a package without a version. Analyzer references use `PrivateAssets="all"`. The only package source is nuget.org (`NuGet.Config`). Check a new dependency's licence first: Spruit's .NET packages are MIT-licensed, so a dependency they ship with must have a licence compatible with MIT ([decision 0003](../decisions/0003-licensing.md)).
+- **Packages:** versions live in `dotnet/Directory.Packages.props` (central package management); a project file names a package without a version. Analyzer references use `PrivateAssets="all"`. The only package source is nuget.org (`NuGet.Config`). Check a new dependency's licence first: Spruit's .NET packages are MIT-licensed, so a dependency they ship with must have a licence compatible with MIT ([decision 0003](../decisions/0003-licensing.md)). A build tool may be under a copyleft licence on three conditions ([decision 0044](../decisions/0044-copyleft-build-tools-for-dotnet.md)).
 - **A core package takes a dependency that reaches its users only when its function needs it,** or when it is a small convenience under decision 0027's conditions. `Spruit.Core` and `Spruit.EventHubs` are core packages; support for anything else goes in a separate optional package. Test projects' packages, and `PrivateAssets="all"` tools that add no package or library to what ships, are outside this rule ([decision 0027](../decisions/0027-core-packages-take-only-needed-dependencies.md)).
 - **Package metadata** (authors, licence `MIT`, repository, Source Link) is set once for every packable project. Each packable project keeps a `README.md` beside its project file. That README becomes the package's page on nuget.org.
 - **Package icon:** to give a package its own icon, set `PackageIcon` in a `PropertyGroup` of its project file. The value is the PNG's file name in [`assets/icon/`](../../assets/README.md#nuget-package-icons), without a folder. If you leave `PackageIcon` out, the package ships `spruit-icon-128-dark.png`.

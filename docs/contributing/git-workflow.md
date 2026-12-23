@@ -193,7 +193,8 @@ both of the hook's checks passed.
 - **Cancellation.** A new push to a pull request cancels its older run. Runs of `ci.yml` on
   `main` are never cancelled, so every push to `main` gets a complete result for the commit it
   pushed.
-- **Caching.** Pull requests restore the Rust and NuGet caches; only `main` writes them.
+- **Caching.** Pull requests restore the Rust and NuGet caches; only `main` writes them. A copyleft build
+  tool is left out of the NuGet cache ([decision 0044](../decisions/0044-copyleft-build-tools-for-dotnet.md)).
 - **Advisories.** A new security advisory can fail the supply-chain job on an unchanged
   lockfile. It is a separate job so that such a failure is not mistaken for a code failure.
 - **External links** are checked daily, not on pull requests, so an outside site going down

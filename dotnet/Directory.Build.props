@@ -151,6 +151,14 @@
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
   </ItemGroup>
 
+  <!-- C# libraries: the build fails on most exceptions that leave a member without an <exception> tag
+       ("Exception comments" in docs/contributing/dotnet.md). The reference must stay private
+       (docs/decisions/0044-copyleft-build-tools-for-dotnet.md). -->
+  <ItemGroup Condition="'$(MSBuildProjectExtension)' == '.csproj' AND '$(SpruitIsTestProject)' != 'true'">
+    <PackageReference Include="Tetractic.CodeAnalysis.ExceptionAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)ExceptionAdjustments.txt" Visible="false" />
+  </ItemGroup>
+
   <!-- Test projects get the test platform, coverage and crash evidence. Each test project
        names its assertion libraries itself: Shouldly and CsCheck in C#, Unquote and CsCheck in
        F#. -->
