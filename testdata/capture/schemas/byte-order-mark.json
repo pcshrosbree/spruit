@@ -1,0 +1,7 @@
+{
+  "about": "The schema's text starts with a byte order mark.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "invalid-schema"
+}

@@ -100,30 +100,58 @@ boundary](../docs/design/decoder-boundary.md)).
   what follows, and what another decoder changes. The two schemas of CAP-10 are expected, and no other ([decision
   0037](../docs/decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)).
 - **CAP-12. Schemas are compared by what they say,** not by their text ([decision
-  0037](../docs/decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)).
-  The record's full name must be the same, and so must the fields, their types and the members of each union, all in the
-  same order. White space, the order of attributes, and attributes such as `doc` do not matter for that. Avro's [Parsing
-  Canonical Form](https://avro.apache.org/docs/1.12.0/specification/#parsing-canonical-form-for-schemas) leaves them out,
-  and logical types too (CAP-13). A schema that Avro does not allow must never match because its canonical form comes out
-  the same. The reader reports an expected schema whose text differs (CAP-34), so the text has to be compared too. *Open*
-  (#114): which exact text of each schema it is compared with. *Open* (#20): what a decoder does with a schema in which a JSON object has the same member twice.
+  0037](../docs/decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)). A decoder looks at the
+  parts that decide how bytes are read, and at logical types (CAP-13):
+  - **The record:** its `type` is the text `record`, and not an object. Its full name is its `name` if that holds a dot, and otherwise its
+    `namespace`, a dot and its `name`. Each of the two that is used has to be a text. Its `fields` is an array.
+  - **Each field,** in order: its `name` and its `type`.
+  - **Each type,** a field's or one inside it, is a name, such as `"long"`; an object whose `type` is `map`, with its `values`; any other object
+    whose `type` is a text, which counts as that name; or an array, which is a union and whose members count in their
+    order.
+
+  Names are compared character by character, with JSON's escapes read first and without Unicode normalisation. If all
+  of this is as in one of the two schemas, the file has that schema. Spacing and the order of attributes do not
+  matter. An attribute counts only where this rule or CAP-13 names it: `doc` never does, and `fields` does not in
+  `{"type": "long", "fields": 5}`, which is still a `long`. One that does not count is not checked, so its value can
+  be one that Avro does not allow ([decision
+  0042](../docs/decisions/0042-schema-parts-that-do-not-affect-reading-are-not-checked.md)). The reader reports an
+  expected schema whose text differs (CAP-34), so the text has to be compared too. *Open* (#114): which exact text of
+  each schema it is compared with.
 - **CAP-13. Logical types.** A logical type says how a stored value is to be read, such as a `long` that is a time. It
   is the attribute `logicalType` of a type, including a type inside a map or a union. The same attribute on a field,
-  beside the field's name, means nothing. The canonical form leaves logical types out, so a decoder that compares by it
-  looks for them separately.
-  - A logical type that [Avro defines](https://avro.apache.org/docs/1.12.0/specification/#logical-types), and that is
-    valid where it stands, makes the schema unexpected, because it changes what the value means ([decision
-    0037](../docs/decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)).
-  - *Proposed* (#114): any other logical type is ignored, and the schema counts as the one it would be without it. Avro
-    says that a reader must ignore one that it does not know, and should ignore an invalid one, such as `date` on a
-    `long`, or a `decimal` whose scale is greater than its precision.
-  - The cases follow both rules. The prototypes parse schemas with general Avro libraries. Both refuse the two cases
-    with `timestamp-millis`. Rust reads `schema-logical-type-unknown` and `schema-logical-type-misplaced`, and .NET
-    refuses both as `invalid-schema`.
-- **CAP-14. A schema that cannot be read** is `invalid-utf8` if its bytes are not UTF-8, and `invalid-schema` if its
-  text is not JSON. *Open* (#20): whether JSON that Avro does not allow as a schema is `invalid-schema` or
-  `unexpected-schema`. For a field named `Off-set`, the Rust prototype and the case give the first, and the .NET
-  prototype the second. Either way the file is refused.
+  beside the field's name, means nothing.
+  - **These make the schema unexpected,** because they change what the value means ([decision
+    0037](../docs/decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)). The list is that of
+    [Avro 1.12](https://avro.apache.org/docs/1.12.0/specification/#logical-types), and grows only when this page does:
+
+    | On | Logical types |
+    | --- | --- |
+    | `long` | `time-micros`, `timestamp-millis`, `timestamp-micros`, `timestamp-nanos`, `local-timestamp-millis`, `local-timestamp-micros`, `local-timestamp-nanos` |
+    | `string` | `uuid` |
+    | `bytes` | `decimal`, `big-decimal` |
+
+  - *Proposed* (#114): any other `logicalType` is ignored: a name that is not in the list, one on another type, such as
+    `date` on a `long`, and a value that is not a string.
+  - *Proposed* (#114): a `decimal` on `bytes` counts whatever its precision and scale are, also if they are missing or
+    make no sense. This departs from Avro, which says that a reader should ignore a `decimal` whose scale is greater
+    than its precision. Such a schema says that the bytes are a number, and only its details are wrong. So the decoder
+    refuses the file and does not take the bytes for a plain body.
+- **CAP-14. A schema that cannot be read** is `invalid-utf8` if its bytes are not UTF-8. It is `invalid-schema` if its
+  text is not JSON by [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259), or if one of these holds anywhere in it, also
+  in an attribute that does not count:
+  - an object has the same member twice. The names are compared as in CAP-12: escapes are read first, and nothing is
+    normalised. JSON libraries differ on which of the two counts;
+  - an escape is half of a surrogate pair and not part of a whole one. A whole pair is a high half and right after it a
+    low one, such as `\uD83D\uDE00`. It is one character, and is allowed;
+  - objects and arrays are nested more than 64 deep, the outermost counted as 1. This is no limit of CAP-31, and a user
+    cannot raise it;
+  - the text starts with a byte order mark.
+
+  A number has to be written as RFC 8259 says, and can be of any size: `1e400` is allowed. All of this is checked
+  before the schema is compared, so a schema with a member twice and a wrong name is `invalid-schema`.
+
+  Any other JSON is `unexpected-schema` if it is not one of the two schemas, also if Avro would not allow it as a
+  schema, such as one with a field named `Off-set`.
 
 ## Codecs
 
@@ -275,6 +303,7 @@ error texts, is the event model's: #16 and [decision
     | Error | Position |
     | --- | --- |
     | `invalid-utf8`, `duplicate-metadata-key`, `unsupported-codec` | Where the bytes of the text start, after their length. For a key that appears twice, it is the second one |
+    | `invalid-schema`, `unexpected-schema` | Where the schema's text starts, after its length |
     | `map-count-overflow`, `map-count-exceeds-data` | Where the map block starts |
     | `map-block-size-mismatch` | Where the entries ended |
     | `block-count-exceeds-data`, `block-trailing-bytes` | Where the block starts |

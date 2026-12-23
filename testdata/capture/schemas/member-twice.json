@@ -1,0 +1,7 @@
+{
+  "about": "The record has the member name twice, with the same value.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "invalid-schema"
+}

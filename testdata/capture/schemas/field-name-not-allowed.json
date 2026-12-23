@@ -1,0 +1,7 @@
+{
+  "about": "A field's name, Off-set, is not one that Avro allows. The text is JSON all the same.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "unexpected-schema"
+}

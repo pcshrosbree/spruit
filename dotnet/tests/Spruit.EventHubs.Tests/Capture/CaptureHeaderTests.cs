@@ -30,7 +30,7 @@ public sealed class CaptureHeaderTests
     {
         byte[] header = Header(Entry(SchemaKey, "\"\u00E9\""), Entry(CodecKey, "deflate"));
         UInt128 sync = BinaryPrimitives.ReadUInt128LittleEndian(Encoding.ASCII.GetBytes(Marker));
-        CaptureHeader expected = new("\"\u00E9\"", CaptureCodec.Deflate, sync, header.Length);
+        CaptureHeader expected = new("\"\u00E9\"", 18, CaptureCodec.Deflate, sync, header.Length);
         Read([.. header, 1, 2, 3]).ShouldBe(expected);
     }
 

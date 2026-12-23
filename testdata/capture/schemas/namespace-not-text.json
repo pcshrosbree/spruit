@@ -1,0 +1,7 @@
+{
+  "about": "The record's namespace is a number.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "unexpected-schema"
+}

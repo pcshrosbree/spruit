@@ -1,4 +1,4 @@
-//! Reads any bytes as the header of a Capture file.
+//! Reads any bytes as the header of a Capture file, and compares its schema with the two expected ones.
 //!
 //! **Crash contract:** no panic, whatever the bytes are. A header that is read ends inside the input, and it is
 //! read again, with the same end, from its own bytes alone. One byte fewer is not a header.
@@ -9,7 +9,7 @@
 //! mkdir -p corpus/fuzz_capture_header
 //! cases=../../../../testdata/capture
 //! cargo fuzz run --sanitizer none fuzz_capture_header corpus/fuzz_capture_header \
-//!     $cases/valid $cases/malformed $cases/departures -- -max_total_time=300
+//!     $cases/valid $cases/malformed $cases/departures $cases/schemas -- -max_total_time=300
 //! ```
 //!
 //! The address sanitizer needs a nightly toolchain. This leaves it out: the crate forbids unsafe code, and

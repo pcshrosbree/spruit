@@ -1,8 +1,6 @@
 //! The Capture file cases in `testdata/capture/`, which the .NET implementation reads too.
 //!
-//! Comparing schemas is the caller's part. So a case says which schema its file has, and one that is refused for its
-//! schema is read as far as the header. Which cases those are follows from their expected results, so no list of
-//! names has to be kept.
+//! Each file is read in three steps: the header, the schema, and the blocks. A case says which of them refuses its file.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,14 +14,13 @@ use crate::capture::header::{Codec, Header};
 use crate::capture::limits::Limits;
 use crate::capture::reader::BlockReader;
 use crate::capture::records::CaptureSchema;
+use crate::capture::schema;
 
-const FOLDERS: [&str; 4] = ["valid", "malformed", "departures", "limits"];
+const FOLDERS: [&str; 5] = ["valid", "malformed", "departures", "schemas", "limits"];
 /// So that a case cannot get lost: a change in the number of cases has to be made here too.
 const HEADER_FAULTS: usize = 18;
-const SCHEMA_FAULTS: usize = 12;
-const READ_TO_THEIR_END: usize = 121;
-/// The results that need the schema to be looked at, which comes after the header.
-const SCHEMA_ERRORS: [&str; 2] = ["invalid-schema", "unexpected-schema"];
+const SCHEMA_FAULTS: usize = 34;
+const READ_TO_THEIR_END: usize = 133;
 
 fn cases() -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../testdata/capture");
@@ -50,6 +47,8 @@ fn shared_name(error: &DecodeError) -> &'static str {
         DecodeError::InvalidUtf8 { .. } => "invalid-utf8",
         DecodeError::DuplicateMetadataKey { .. } => "duplicate-metadata-key",
         DecodeError::MissingSchema => "missing-schema",
+        DecodeError::InvalidSchema { .. } => "invalid-schema",
+        DecodeError::UnexpectedSchema { .. } => "unexpected-schema",
         DecodeError::UnsupportedCodec { .. } => "unsupported-codec",
         DecodeError::MapCountOverflow { .. } => "map-count-overflow",
         DecodeError::MapCountExceedsData { .. } => "map-count-exceeds-data",
@@ -104,6 +103,13 @@ fn check_error(case: &Value, given: Option<&DecodeError>, path: &str) {
         (name.to_owned(), case["limits"][name].clone())
     });
     assert_eq!(limit, expected, "{path}");
+}
+
+/// Checks the case of a file that is refused before its first block: nothing of the file is known or delivered.
+fn check_not_opened(case: &Value, refused: &DecodeError, path: &str) {
+    check_error(case, Some(refused), path);
+    let rest = [&case["schema"], &case["codec"], &case["events"]];
+    assert_eq!(rest, [&Value::Null, &Value::Null, &json!([])], "{path}");
 }
 
 /// An event as the cases write it down.
@@ -165,26 +171,28 @@ fn every_shared_case_is_read_or_refused_as_expected() {
         let file = fs::read(&path).unwrap();
         let expected: Value =
             serde_json::from_slice(&fs::read(path.with_extension("json")).unwrap()).unwrap();
-        let error = expected["error"].as_str();
         let limits = limits_of(&expected);
-        let header = Header::read(&file, &limits);
-        let schema = match expected["schema"].as_str() {
-            Some("observed") => CaptureSchema::Observed,
-            Some("documented") => CaptureSchema::Documented,
-            Some(other) => panic!("{name}: a schema called {other}"),
-            None if error.is_some_and(|error| SCHEMA_ERRORS.contains(&error)) => {
-                assert!(header.is_ok(), "{name}: {header:?}");
-                schema_faults += 1;
-                continue;
-            }
-            None => {
-                let refused = header.expect_err("a fault in the header");
-                check_error(&expected, Some(&refused), &name);
+        let header = match Header::read(&file, &limits) {
+            Ok(header) => header,
+            Err(refused) => {
+                check_not_opened(&expected, &refused, &name);
                 header_faults += 1;
                 continue;
             }
         };
-        let header = header.unwrap_or_else(|error| panic!("{name}: {error}"));
+        let schema = match schema::identify(header.schema_json, header.schema_offset) {
+            Ok(schema) => schema,
+            Err(refused) => {
+                check_not_opened(&expected, &refused, &name);
+                schema_faults += 1;
+                continue;
+            }
+        };
+        let schema_name = match schema {
+            CaptureSchema::Documented => "documented",
+            CaptureSchema::Observed => "observed",
+        };
+        assert_eq!(Some(schema_name), expected["schema"].as_str(), "{name}");
         let codec = match header.codec {
             Codec::Null => "null",
             Codec::Deflate => "deflate",

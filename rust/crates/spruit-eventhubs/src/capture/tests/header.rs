@@ -26,6 +26,7 @@ fn a_header_gives_its_schema_codec_marker_and_end() {
     let input = header(&[entry(SCHEMA_KEY, "\"é\"".as_bytes()), codec(b"deflate")]);
     let expected = Header {
         schema_json: "\"é\"",
+        schema_offset: 18,
         codec: Codec::Deflate,
         sync: SYNC,
         end: input.len(),

@@ -1,0 +1,7 @@
+{
+  "about": "Two faults: the record has the member name twice, and it is not the expected one. That the text can be read is checked first.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "invalid-schema"
+}

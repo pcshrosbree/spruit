@@ -1,0 +1,7 @@
+{
+  "about": "The bytes of Body have the logical type decimal.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "unexpected-schema"
+}

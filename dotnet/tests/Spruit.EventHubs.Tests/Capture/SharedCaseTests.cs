@@ -7,17 +7,15 @@ using Xunit;
 namespace Spruit.EventHubs.Tests.Capture;
 
 /// <summary>
-/// The Capture file cases in <c>testdata/capture/</c>, which the Rust implementation reads too. Comparing
-/// schemas is the caller's part. So a case says which schema its file has, and one that is refused for its schema
-/// is read as far as the header. Which cases those are follows from their expected results, so no list of names has to be
-/// kept.
+/// The Capture file cases in <c>testdata/capture/</c>, which the Rust implementation reads too. Each file is read in three
+/// steps: the header, the schema, and the blocks. A case says which of them refuses its file.
 /// </summary>
 public sealed class SharedCaseTests
 {
     /// <summary>So that a case cannot get lost: a change in the number of cases has to be made here too.</summary>
     private const int HeaderFaults = 18;
-    private const int SchemaFaults = 12;
-    private const int ReadToTheirEnd = 121;
+    private const int SchemaFaults = 34;
+    private const int ReadToTheirEnd = 133;
 
     /// <summary>The results that need the schema to be looked at, which comes after the header.</summary>
     private static readonly string[] s_schemaErrors = ["invalid-schema", "unexpected-schema"];
@@ -41,24 +39,19 @@ public sealed class SharedCaseTests
         CaptureLimits limits = Limits(expected);
         if (StopsInHeader(expected))
         {
-            CaptureFormatException refusal = Should.Throw<CaptureFormatException>(() =>
-                CaptureHeader.Read(file, limits)
-            );
-            ShouldBeTheError(expected, refusal);
+            ShouldNotOpen(expected, () => CaptureHeader.Read(file, limits));
             return;
         }
         CaptureHeader header = CaptureHeader.Read(file, limits);
-        if (Text(expected, "schema") is not string schema)
+        if (Text(expected, "schema") is not string wantedSchema)
         {
+            ShouldNotOpen(expected, () => CaptureSchemaText.Identify(header));
             return;
         }
+        CaptureSchema schema = CaptureSchemaText.Identify(header);
+        schema.ToString().ToLowerInvariant().ShouldBe(wantedSchema);
         header.Codec.ToString().ToLowerInvariant().ShouldBe(Text(expected, "codec"));
-        (List<StoredEvent> events, CaptureFormatException? fault) = ReadBlocks(
-            file,
-            header,
-            Enum.Parse<CaptureSchema>(schema, true),
-            limits
-        );
+        (List<StoredEvent> events, CaptureFormatException? fault) = ReadBlocks(file, header, schema, limits);
         ShouldBeTheError(expected, fault);
         JsonNode? given = JsonNode.Parse(StoredEvents.Written(events));
         JsonNode? wanted = JsonNode.Parse(expected.RootElement.GetProperty("events").GetRawText());
@@ -79,6 +72,15 @@ public sealed class SharedCaseTests
             whole += Text(expected, "schema") is null ? 0 : 1;
         }
         (headerFaults, schemaFaults, whole).ShouldBe((HeaderFaults, SchemaFaults, ReadToTheirEnd));
+    }
+
+    /// <summary>The case of a file that is refused before its first block: nothing of the file is known or delivered.</summary>
+    private static void ShouldNotOpen(JsonDocument expected, Action read)
+    {
+        ShouldBeTheError(expected, Should.Throw<CaptureFormatException>(read));
+        Text(expected, "schema").ShouldBeNull();
+        Text(expected, "codec").ShouldBeNull();
+        expected.RootElement.GetProperty("events").GetArrayLength().ShouldBe(0);
     }
 
     /// <summary>Reads all blocks. Gives the events, those before a fault included, and the fault if there is one.</summary>

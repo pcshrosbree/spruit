@@ -100,12 +100,13 @@ In C# and F#, put the same three paragraphs in the test's XML doc comment, insid
 
 ## Shared golden data and cross-implementation tests
 
-> **Status:** planned. Today each package and crate has only a smoke test; the specification,
-> the golden data and the tests below are written once the spikes have been run. This section
-> describes the tests to write.
+> **Status:** mostly planned. Both decoders of Capture files already share
+> [a specification](../../spec/capture-file.md) and the made-up files in
+> [`testdata/capture/`](../../testdata/capture/README.md). The rest of this section describes
+> tests to write.
 
-The .NET and Rust implementations will share one specification, in
-[`spec/`](../../spec/README.md). The shared tests keep their behaviour identical.
+The .NET and Rust implementations share one specification, in
+[`spec/`](../../spec/README.md), as far as it is written. The shared tests keep their behaviour identical.
 
 - **Golden data.** `testdata/` will hold small, real Capture blobs and recorded AMQP messages
   for the same ranges, with the expected output for each range. These files are the source of

@@ -1,0 +1,8 @@
+{
+  "about": "The bytes of Body have the logical type decimal, with a scale greater than its precision. Avro says that a reader should ignore that. A decoder refuses it all the same.",
+  "open": "Whether a decimal whose precision and scale make no sense is refused, or ignored as Avro says (#114).",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "unexpected-schema"
+}

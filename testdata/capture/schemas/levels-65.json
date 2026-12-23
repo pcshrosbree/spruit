@@ -1,0 +1,7 @@
+{
+  "about": "Objects and arrays are nested 65 deep, in an attribute that a decoder passes over.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "invalid-schema"
+}

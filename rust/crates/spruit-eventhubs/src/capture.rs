@@ -1,7 +1,7 @@
 //! Decodes Event Hubs Capture files, by the rules in `spec/capture-file.md`.
 //!
-//! Written so far: the file's header, its blocks with both codecs, and the records in them. The comparison of schemas
-//! follows; until then, the caller says which schema a file has.
+//! [`header::Header::read`] reads the header and [`schema::identify`] says which of the two expected schemas the file has.
+//! [`reader::BlockReader`] then reads the blocks, with both codecs, and the records in them.
 //!
 //! All input is untrusted. Each length is checked against the bytes that are there before they are taken, and each count
 //! before the entries or records that it announces are read. Whatever the bytes are, the result is a value or an error:
@@ -26,18 +26,21 @@ mod cursor;
 mod error;
 mod header;
 mod inflate;
+mod json;
 mod limits;
 mod map_blocks;
 mod reader;
 mod records;
+mod schema;
 
-/// Where the header at the start of `input` ends, if it is sound. For the fuzz target.
+/// Where the header at the start of `input` ends, if it is sound. Its schema is compared too. For the fuzz target.
 #[cfg(fuzzing)]
 pub(crate) fn header_end(input: &[u8]) -> Option<usize> {
     let limits = limits::Limits::default();
-    header::Header::read(input, &limits)
-        .ok()
-        .map(|header| header.end)
+    let header = header::Header::read(input, &limits).ok()?;
+    // Either answer is right for some input, so it is not looked at. What is tested is that nothing panics.
+    let _ = schema::identify(header.schema_json, header.schema_offset);
+    Some(header.end)
 }
 
 /// Reads `input` as a whole file, once with each expected schema, and returns how many events each gave. For the fuzz

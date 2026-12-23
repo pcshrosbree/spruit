@@ -1,0 +1,7 @@
+{
+  "about": "The record has the member name twice, once with its first letter written as an escape.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "invalid-schema"
+}
