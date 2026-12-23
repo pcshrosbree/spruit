@@ -1,0 +1,7 @@
+{
+  "about": "Two faults: an unexpected schema, and a first block whose record count is -1. The schema is checked first.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "unexpected-schema"
+}

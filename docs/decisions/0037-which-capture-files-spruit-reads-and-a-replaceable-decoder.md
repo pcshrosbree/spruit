@@ -4,7 +4,7 @@
 > record is read. Another decoder can take the place of Spruit's own, through a boundary that is internal at first. What
 > Spruit promises about a stream then rests on that decoder too.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0042](0042-schema-parts-that-do-not-affect-reading-are-not-checked.md)
 - **Date:** 2026-12-22
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#114](https://github.com/pcshrosbree/spruit/issues/114)

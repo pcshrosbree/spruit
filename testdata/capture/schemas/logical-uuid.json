@@ -1,0 +1,7 @@
+{
+  "about": "Offset is a string with the logical type uuid.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "unexpected-schema"
+}

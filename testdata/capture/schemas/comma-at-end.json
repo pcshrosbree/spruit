@@ -1,0 +1,7 @@
+{
+  "about": "A comma follows the last field.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "invalid-schema"
+}

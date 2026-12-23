@@ -18,14 +18,15 @@ internal enum CaptureCodec
 
 /// <summary>
 /// What the header of a Capture file holds (CAP-6 to CAP-9): the writer schema's text, the codec and the sync marker.
-/// Whether the schema is one that Spruit expects is not decided here.
+/// Whether the schema is one that Spruit expects is for <see cref="CaptureSchemaText"/> to say.
 /// </summary>
 /// <param name="Schema">The writer schema's text.</param>
+/// <param name="SchemaStart">Where that text starts in the file, after its length.</param>
 /// <param name="Codec">The codec of the blocks.</param>
 /// <param name="Sync">The 16 bytes that end the header and every block, as one number, to compare without a copy.</param>
 /// <param name="End">Where the first block starts.</param>
 [StructLayout(LayoutKind.Auto)]
-internal readonly record struct CaptureHeader(string Schema, CaptureCodec Codec, UInt128 Sync, int End)
+internal readonly record struct CaptureHeader(string Schema, int SchemaStart, CaptureCodec Codec, UInt128 Sync, int End)
 {
     /// <summary>The length of a sync marker.</summary>
     public const int SyncBytes = 16;
@@ -56,7 +57,7 @@ internal readonly record struct CaptureHeader(string Schema, CaptureCodec Codec,
             ? ParseCodec(file.Slice(codec.Start, codec.Length), codec.Start)
             : CaptureCodec.Null;
         UInt128 sync = BinaryPrimitives.ReadUInt128LittleEndian(cursor.Take(SyncBytes, "header's sync marker"));
-        return new CaptureHeader(Encoding.UTF8.GetString(text), parsed, sync, cursor.Position);
+        return new CaptureHeader(Encoding.UTF8.GetString(text), schema.Start, parsed, sync, cursor.Position);
     }
 
     /// <summary>

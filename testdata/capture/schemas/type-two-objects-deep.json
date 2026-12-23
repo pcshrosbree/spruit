@@ -1,0 +1,7 @@
+{
+  "about": "A member of the SystemProperties union is an object whose type is an object, which Avro does not allow.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "unexpected-schema"
+}

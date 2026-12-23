@@ -1,0 +1,7 @@
+{
+  "about": "An attribute that a decoder passes over holds, in a list, an object with a member twice.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "invalid-schema"
+}

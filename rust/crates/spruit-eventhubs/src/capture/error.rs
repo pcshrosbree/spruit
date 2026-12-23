@@ -67,6 +67,18 @@ pub(crate) enum DecodeError {
     /// The header has no `avro.schema`.
     #[error("header has no avro.schema")]
     MissingSchema,
+    /// The writer schema is not JSON, or not JSON that every reader reads in the same way (CAP-14).
+    #[error("the schema at byte {offset} cannot be read")]
+    InvalidSchema {
+        /// Where the schema's text starts, after its length.
+        offset: usize,
+    },
+    /// The writer schema is not one of the two that Spruit expects (CAP-11).
+    #[error("the schema at byte {offset} is not one that Spruit expects")]
+    UnexpectedSchema {
+        /// Where the schema's text starts, after its length.
+        offset: usize,
+    },
     /// The header names a codec other than `null` or `deflate`.
     #[error("unsupported codec \"{name}\" at byte {offset}")]
     UnsupportedCodec {
@@ -167,10 +179,10 @@ pub(crate) enum DecodeError {
         /// The limit's value.
         value: u64,
     },
-    /// There is no memory for a block's data or its events.
+    /// There is no memory for the schema, a block's data or its events.
     #[error("no memory for {bytes} bytes, needed at byte {offset}")]
     AllocationFailed {
-        /// Where the deflate stream or the record starts.
+        /// Where the schema's text, the deflate stream or the record starts.
         offset: usize,
         /// The bytes asked for.
         bytes: usize,

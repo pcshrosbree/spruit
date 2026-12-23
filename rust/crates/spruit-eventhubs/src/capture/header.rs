@@ -26,6 +26,8 @@ pub(crate) enum Codec {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Header<'f> {
     pub(crate) schema_json: &'f str,
+    /// Where the schema's text starts, after its length.
+    pub(crate) schema_offset: usize,
     pub(crate) codec: Codec,
     pub(crate) sync: [u8; SYNC_BYTES],
     /// Where the first block starts.
@@ -34,7 +36,7 @@ pub(crate) struct Header<'f> {
 
 impl<'f> Header<'f> {
     /// Reads the header at the start of `input`. The schema comes back as its text: whether it is one
-    /// that Spruit expects is not decided here.
+    /// that Spruit expects is for [`identify`](super::schema::identify) to say.
     pub(crate) fn read(input: &'f [u8], limits: &Limits) -> Result<Self, DecodeError> {
         let mut cursor = Cursor::new(input);
         let magic = cursor.take_array::<{ MAGIC.len() }>("magic bytes")?;
@@ -52,6 +54,7 @@ impl<'f> Header<'f> {
         let sync = cursor.take_array::<SYNC_BYTES>("header sync marker")?;
         Ok(Self {
             schema_json,
+            schema_offset,
             codec,
             sync,
             end: cursor.pos(),

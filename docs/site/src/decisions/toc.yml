@@ -82,3 +82,5 @@
   href: ../../../decisions/0040-how-a-deflate-block-is-refused.md
 - name: "0041. Nothing of a faulty block is delivered"
   href: ../../../decisions/0041-nothing-of-a-faulty-block-is-delivered.md
+- name: "0042. Schema parts that do not affect reading are not checked"
+  href: ../../../decisions/0042-schema-parts-that-do-not-affect-reading-are-not-checked.md

@@ -6,14 +6,27 @@ use super::error::DecodeError;
 use super::limits::{self, LimitName};
 use super::map_blocks::MapBlocks;
 
-/// The type of one member of a property map's union.
+/// A type that has a value of its own, such as a member of a property map's union.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ValueKind {
+pub(crate) enum ValueKind {
     Long,
     Double,
     String,
     Bytes,
     Null,
+}
+
+impl ValueKind {
+    /// The name that Avro gives the type.
+    pub(crate) fn avro_name(self) -> &'static str {
+        match self {
+            Self::Long => "long",
+            Self::Double => "double",
+            Self::String => "string",
+            Self::Bytes => "bytes",
+            Self::Null => "null",
+        }
+    }
 }
 
 const DOCUMENTED_UNION: &[ValueKind] = &[
@@ -42,7 +55,11 @@ pub(crate) enum CaptureSchema {
 }
 
 impl CaptureSchema {
-    fn properties_union(self) -> &'static [ValueKind] {
+    /// The union of the values in `SystemProperties`, the same in both schemas.
+    pub(crate) const SYSTEM_PROPERTIES_UNION: &'static [ValueKind] = DOCUMENTED_UNION;
+
+    /// The union of the values in `Properties`.
+    pub(crate) fn properties_union(self) -> &'static [ValueKind] {
         match self {
             Self::Documented => DOCUMENTED_UNION,
             Self::Observed => OBSERVED_UNION,
@@ -103,7 +120,7 @@ fn read_record(
         .map_err(full)?;
     let mut entries = MapBlocks::new(LimitName::MapEntries, max_map_entries);
     while entries.next_entry(cursor)? {
-        let (key, value) = read_entry(cursor, DOCUMENTED_UNION)?;
+        let (key, value) = read_entry(cursor, CaptureSchema::SYSTEM_PROPERTIES_UNION)?;
         event.system_property(key, value).map_err(full)?;
     }
     let mut entries = MapBlocks::new(LimitName::MapEntries, max_map_entries);

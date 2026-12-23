@@ -442,13 +442,6 @@ def header_faults(bad):
         "invalid-utf8",
     )
     head(
-        "schema-name-not-allowed",
-        "The schema is valid JSON, but a field's name, Off-set, is not one that Avro allows.",
-        header(OBSERVED.replace('"Offset"', '"Off-set"')) + good,
-        "invalid-schema",
-        "Whether a decoder tells this from a schema that is only unexpected. Either way it refuses the file.",
-    )
-    head(
         "order-value-before-duplicate-key",
         "Two faults: avro.schema appears twice, and the second one's length is -1. The value is read first.",
         H[: -len(SYNC) - 1] + long(1) + text("avro.schema") + long(-1) + long(0) + SYNC + good,
@@ -959,6 +952,242 @@ def departure_cases():
     )
 
 
+def with_attribute(name, value):
+    """The observed schema with one more attribute of the record, whose value is given as JSON text."""
+    return f'{OBSERVED[:-1]},"{name}":{value}}}'
+
+
+def schema_cases():
+    """Schemas that the prototypes do not read by the specification's rules, since they leave them to Avro libraries."""
+
+    def judged(name, about, writer, error=None, data=None, question=None):
+        """`data` is the block's one datum, written with the schema; by default, the usual record."""
+        file = header(writer) + block(1, record(ONE) if data is None else data)
+        if error is None:
+            case(f"schemas/{name}", about, file, [ONE], open_question=question)
+        else:
+            case(f"schemas/{name}", about, file, error=error, form=None, codec=None, open_question=question)
+
+    schemas_not_readable(judged)
+    schemas_by_name_and_type(judged)
+    schemas_with_logical_types(judged)
+    schemas_with_unchecked_attributes(judged)
+    order_member_twice_before_name()
+    order_schema_before_block()
+
+
+def schemas_not_readable(judged):
+    def bad(name, about, writer):
+        judged(name, about, writer, "invalid-schema")
+
+    name = '"name":"EventData"'
+    bad(
+        "member-twice",
+        "The record has the member name twice, with the same value.",
+        OBSERVED.replace(name, f"{name},{name}"),
+    )
+    bad(
+        "member-twice-by-escape",
+        "The record has the member name twice, once with its first letter written as an escape.",
+        OBSERVED.replace(name, name + ',"\\u006eame":"EventData"'),
+    )
+    bad(
+        "member-twice-in-attribute",
+        "An attribute that a decoder passes over holds, in a list, an object with a member twice.",
+        with_attribute("sample", '[{"a":1,"a":2}]'),
+    )
+    judged(
+        "members-alike",
+        "An attribute that a decoder passes over holds an object with two members whose names look alike: \u00e9 as one character, "
+        "and as an e with an accent after it. They are two names.",
+        with_attribute("sample", '{"\\u00e9":1,"e\\u0301":2}'),
+    )
+    bad(
+        "levels-65",
+        "Objects and arrays are nested 65 deep, in an attribute that a decoder passes over.",
+        with_attribute("sample", "[" * 64 + "]" * 64),
+    )
+    judged(
+        "levels-64",
+        "Objects and arrays are nested 64 deep, the record's own object included. That is as deep as is allowed.",
+        with_attribute("sample", "[" * 63 + "]" * 63),
+    )
+    bad(
+        "half-surrogate-pair",
+        "The record's doc has an escape that is half of a surrogate pair.",
+        with_attribute("doc", '"\\ud800"'),
+    )
+    bad(
+        "half-surrogate-pair-in-list",
+        "An attribute that a decoder passes over holds a list with a text that is half of a surrogate pair.",
+        with_attribute("sample", '["\\ud800"]'),
+    )
+    judged(
+        "surrogate-pair",
+        "The record's doc has a character written as two escapes, which are the two halves of a surrogate pair.",
+        with_attribute("doc", '"\\ud83d\\ude00"'),
+    )
+    judged(
+        "number-too-large",
+        "An attribute that a decoder passes over holds a number that is too large for 64 bits of floating point.",
+        with_attribute("sample", "1e400"),
+    )
+    bad("byte-order-mark", "The schema's text starts with a byte order mark.", "\ufeff" + OBSERVED)
+    bad("comma-at-end", "A comma follows the last field.", OBSERVED[:-2] + ",]}")
+    bad("text-after-end", "Two brackets follow the schema.", OBSERVED + "{}")
+
+
+def schemas_by_name_and_type(judged):
+    def unexpected(name, about, writer, data=None):
+        judged(name, about, writer, "unexpected-schema", data)
+
+    names = '"name":"EventData","namespace":"Microsoft.ServiceBus.Messaging"'
+    judged(
+        "full-name-in-name",
+        "The record's name is its full name. The namespace beside it is another one, and Avro ignores it.",
+        OBSERVED.replace(names, '"name":"Microsoft.ServiceBus.Messaging.EventData","namespace":"another"'),
+    )
+    judged(
+        "name-with-escape",
+        "The first letter of the field name Offset is written as an escape.",
+        OBSERVED.replace('"Offset"', '"\\u004fffset"'),
+    )
+    judged(
+        "member-with-escape",
+        "The first letter of the record's member type is written as an escape.",
+        OBSERVED.replace('"type":"record"', '"\\u0074ype":"record"'),
+    )
+    unexpected(
+        "record-type-as-object",
+        "The type of the schema itself is an object whose type is record.",
+        OBSERVED.replace('"type":"record"', '"type":{"type":"record"}'),
+    )
+    unexpected("namespace-changed", "The record has another namespace.", OBSERVED.replace("ServiceBus", "Other"))
+    unexpected(
+        "namespace-missing",
+        "The record has no namespace.",
+        OBSERVED.replace(',"namespace":"Microsoft.ServiceBus.Messaging"', ""),
+    )
+    unexpected(
+        "namespace-not-text",
+        "The record's namespace is a number.",
+        OBSERVED.replace('"Microsoft.ServiceBus.Messaging"', "5"),
+    )
+    unexpected(
+        "field-name-not-allowed",
+        "A field's name, Off-set, is not one that Avro allows. The text is JSON all the same.",
+        OBSERVED.replace('"Offset"', '"Off-set"'),
+    )
+    body = ',{"name":"Body","type":["null","bytes"]}'
+    unexpected(
+        "field-missing",
+        "The schema has no field Body, and neither has the record.",
+        OBSERVED.replace(body, ""),
+        data=record(ONE, body=b""),
+    )
+    unexpected(
+        "field-twice",
+        "The schema has the field Body twice, which Avro does not allow, and so has the record.",
+        OBSERVED.replace(body, body + body),
+        data=record(ONE) + long(1) + raw(ONE["body"]),
+    )
+    unexpected(
+        "body-union-reversed",
+        "In the union of Body, bytes comes before null.",
+        OBSERVED.replace('["null","bytes"]}]', '["bytes","null"]}]'),
+        data=record(ONE, body=long(0) + raw(ONE["body"])),
+    )
+    unexpected(
+        "type-two-objects-deep",
+        "A member of the SystemProperties union is an object whose type is an object, which Avro does not allow.",
+        schema(system=[{"type": {"type": "long"}}, *FOUR[1:]]),
+    )
+
+
+def order_member_twice_before_name():
+    name = '"name":"Event"'
+    case(
+        "schemas/order-member-twice-before-name",
+        "Two faults: the record has the member name twice, and it is not the expected one. That the text can be read is "
+        "checked first.",
+        header(OBSERVED.replace('"name":"EventData"', f"{name},{name}")) + block(1, record(ONE)),
+        error="invalid-schema",
+        form=None,
+        codec=None,
+    )
+
+
+def order_schema_before_block():
+    case(
+        "schemas/order-schema-before-block",
+        "Two faults: an unexpected schema, and a first block whose record count is -1. The schema is checked first.",
+        header(OBSERVED.replace('"EventData"', '"Event"')) + block(-1, b""),
+        error="unexpected-schema",
+        form=None,
+        codec=None,
+    )
+
+
+def schemas_with_logical_types(judged):
+    offset = '"Offset","type":"string"'
+    body = '["null","bytes"]'
+
+    def with_type(old, name, **attributes):
+        kind = json.dumps({"type": name, **attributes}, separators=(",", ":"))
+        return OBSERVED.replace(old, old.replace(f'"{name}"', kind))
+
+    logical = "Whether a logical type that Avro says to ignore leaves the schema expected (#114)."
+    small = record(ONE, body=long(1) + raw(b"\x05"))
+    judged(
+        "logical-uuid",
+        "Offset is a string with the logical type uuid.",
+        with_type(offset, "string", logicalType="uuid"),
+        "unexpected-schema",
+        data=record(ONE, offset=text("01234567-89ab-4def-8123-456789abcdef")),
+    )
+    judged(
+        "logical-decimal",
+        "The bytes of Body have the logical type decimal.",
+        with_type(body, "bytes", logicalType="decimal", precision=9, scale=2),
+        "unexpected-schema",
+        data=small,
+    )
+    judged(
+        "logical-decimal-unsound",
+        "The bytes of Body have the logical type decimal, with a scale greater than its precision. Avro says that a reader "
+        "should ignore that. A decoder refuses it all the same.",
+        with_type(body, "bytes", logicalType="decimal", precision=2, scale=9),
+        "unexpected-schema",
+        data=small,
+        question="Whether a decimal whose precision and scale make no sense is refused, or ignored as Avro says (#114).",
+    )
+    judged(
+        "logical-type-not-text",
+        "Offset is a string whose logicalType is a number.",
+        with_type(offset, "string", logicalType=5),
+        question=logical,
+    )
+
+
+def schemas_with_unchecked_attributes(judged):
+    """Each has one attribute whose value Avro does not allow. It decides nothing about the stored bytes, so the schema is
+    still the observed one."""
+    number = '{"name":"SequenceNumber","type":"long"'
+    passed = " Avro does not allow that, and a decoder passes over it."
+    judged("doc-not-text", "The record's doc is a number." + passed, with_attribute("doc", "5"))
+    judged("aliases-not-texts", "The record's aliases hold a number." + passed, with_attribute("aliases", "[5]"))
+    judged(
+        "unknown-order",
+        "The order of the field SequenceNumber is sideways." + passed,
+        OBSERVED.replace(number, number + ',"order":"sideways"'),
+    )
+    judged(
+        "default-of-other-type",
+        "The default of the field SequenceNumber, a long, is a string." + passed,
+        OBSERVED.replace(number, number + ',"default":"x"'),
+    )
+
+
 def batch_count(*events):
     """What events count towards `batch-bytes` (CAP-31)."""
     total = 0
@@ -1200,6 +1429,7 @@ def main():
     valid_cases()
     malformed_cases()
     departure_cases()
+    schema_cases()
     limit_cases()
     more_limit_cases()
     batch_order_cases()

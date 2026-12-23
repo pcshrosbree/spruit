@@ -1,0 +1,7 @@
+{
+  "about": "The type of the schema itself is an object whose type is record.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "unexpected-schema"
+}

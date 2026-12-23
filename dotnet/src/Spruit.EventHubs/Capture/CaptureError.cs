@@ -29,6 +29,12 @@ internal enum CaptureError
     /// <summary>The header has no <c>avro.schema</c>.</summary>
     MissingSchema,
 
+    /// <summary>The writer schema is not JSON, or not JSON that every program reads in the same way (CAP-14).</summary>
+    InvalidSchema,
+
+    /// <summary>The writer schema is not one of the two that Spruit expects (CAP-11).</summary>
+    UnexpectedSchema,
+
     /// <summary>The header names a codec other than <c>null</c> or <c>deflate</c>.</summary>
     UnsupportedCodec,
 

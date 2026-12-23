@@ -1,0 +1,7 @@
+{
+  "about": "The schema has no field Body, and neither has the record.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "unexpected-schema"
+}

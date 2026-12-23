@@ -1,0 +1,7 @@
+{
+  "about": "An attribute that a decoder passes over holds a list with a text that is half of a surrogate pair.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "invalid-schema"
+}

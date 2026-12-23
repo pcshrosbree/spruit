@@ -1,0 +1,7 @@
+{
+  "about": "The record's doc has an escape that is half of a surrogate pair.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "invalid-schema"
+}

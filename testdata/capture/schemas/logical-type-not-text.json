@@ -1,0 +1,31 @@
+{
+  "about": "Offset is a string whose logicalType is a number.",
+  "open": "Whether a logical type that Avro says to ignore leaves the schema expected (#114).",
+  "schema": "observed",
+  "codec": "null",
+  "events": [
+    {
+      "seq": 1,
+      "offset": "100",
+      "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+      "system_properties": [
+        [
+          "x-opt-enqueued-time",
+          {
+            "long": 1797546074123
+          }
+        ]
+      ],
+      "properties": [
+        [
+          "kind",
+          {
+            "string": "sample"
+          }
+        ]
+      ],
+      "body": "68656c6c6f"
+    }
+  ],
+  "error": null
+}

@@ -5,7 +5,7 @@
 > file.*
 
 [`spikes/capture-cases/make_cases.py`](../../spikes/capture-cases/make_cases.py) writes every file
-in the four folders below. Do not edit them by hand: change the script, run it, and commit both.
+in the five folders below. Do not edit them by hand: change the script, run it, and commit both.
 `python3 spikes/capture-cases/make_cases.py --check` reports a file that is out of date.
 
 | Folder | What it holds |
@@ -13,6 +13,7 @@ in the four folders below. Do not edit them by hand: change the script, run it, 
 | [`valid/`](valid/) | Files of the two Capture schemas, with the `null` and `deflate` codecs, that a decoder reads whole |
 | [`malformed/`](malformed/) | Files that a decoder refuses. Each has one fault, except those whose names start with `order-`: they have two, and show which is found first |
 | [`departures/`](departures/) | Files that are not in the form seen in real Capture files so far: another schema or codec, another form of time, offset or number, another layout of a file with no events. A decoder refuses some of them. `empty-header-only` and `empty-deflate-no-bytes` are not valid Avro; the rest are |
+| [`schemas/`](schemas/) | Files whose schema is not JSON that every program reads in the same way, says something else than the two Capture schemas, or says the same in other words. A decoder refuses most of them. Those whose names start with `order-` have two faults, and show which is found first. The prototypes do not read these cases: they leave schemas to general Avro libraries, which judge some of them in another way |
 | [`limits/`](limits/) | Files that reach a limit or go over it, each with the limits that it is read with. Those whose names start with `order-` have two faults, and show which is found first |
 
 ## A case
@@ -52,9 +53,13 @@ stored length, such as a number or a sync marker.
 
 `unexpected-schema` means that the decoder does not accept the file's schema as one of the two, for
 example because the type of `SequenceNumber`, a `long`, has the logical type `timestamp-millis`. The
-decoder finds that before it reads any block. The files of these cases are valid Avro all the same, and their records follow the
-schema they have. Whether a schema that Avro does not allow can get this name too is open
-(`schema-name-not-allowed`).
+decoder finds that before it reads any block. The files of these cases in
+`departures/` are valid Avro all the same. In both `departures/` and `schemas/`, the records follow the schema they have,
+if it can be read.
+
+In `schemas/`, some files have a schema that Avro does not allow, and `about` says so. If the rule that it breaks is
+about a name or a type, as in `field-name-not-allowed`, the schema is unexpected. If it is about an attribute that
+decides nothing about the stored bytes, as in `unknown-order`, the file is read all the same.
 
 The events of the blocks before the one at fault are always delivered, and those of the faulty block
 never. The cases give the result of a decoder that checks a block's count, size and sync marker before
