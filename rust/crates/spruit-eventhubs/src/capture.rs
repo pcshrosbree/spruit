@@ -1,7 +1,7 @@
 //! Decodes Event Hubs Capture files, by the rules in `spec/capture-file.md`.
 //!
-//! Written so far: Avro's basic values, the blocks of a map, and the file's header. Blocks, records and the
-//! comparison of schemas follow.
+//! Written so far: the file's header, its blocks with both codecs, and the records in them. The comparison of schemas
+//! follows; until then, the caller says which schema a file has.
 //!
 //! All input is untrusted. Each length and count is checked against the bytes that are there before
 //! the data that it announces is read, and whatever the bytes are, the result is a value or a [`DecodeError`]. The code knows
@@ -18,11 +18,16 @@
     clippy::panic_in_result_fn
 )]
 
+mod batch;
+mod blocks;
 mod cursor;
 mod error;
 mod header;
+mod inflate;
 mod limits;
 mod map_blocks;
+mod reader;
+mod records;
 
 /// Where the header at the start of `input` ends, if it is sound. For the fuzz target.
 #[cfg(fuzzing)]
@@ -31,6 +36,44 @@ pub(crate) fn header_end(input: &[u8]) -> Option<usize> {
     header::Header::read(input, &limits)
         .ok()
         .map(|header| header.end)
+}
+
+/// Reads `input` as a whole file, once with each expected schema, and returns how many events each gave. For the fuzz
+/// target.
+#[cfg(fuzzing)]
+pub(crate) fn count_events(input: &[u8]) -> [usize; 2] {
+    // Small enough that a compressed input cannot make a run slow.
+    const MAX_BYTES: usize = 1024 * 1024;
+    let limits = limits::Limits {
+        max_decompressed_block_bytes: MAX_BYTES,
+        ..limits::Limits::default()
+    };
+    [
+        records::CaptureSchema::Documented,
+        records::CaptureSchema::Observed,
+    ]
+    .map(|schema| {
+        let Ok(header) = header::Header::read(input, &limits) else {
+            return 0;
+        };
+        let mut reader = reader::BlockReader::new(input, &header, schema, limits);
+        let mut batch = batch::Batch::new();
+        let mut events: usize = 0;
+        loop {
+            let read = reader.read_block(&mut batch);
+            events = events.saturating_add(batch.len());
+            match read {
+                Ok(true) => {}
+                Ok(false) => return events,
+                Err(fault) => {
+                    let before = batch.len();
+                    assert_eq!(reader.read_block(&mut batch), Err(fault));
+                    assert_eq!(batch.len(), before);
+                    return events;
+                }
+            }
+        }
+    })
 }
 
 #[cfg(test)]

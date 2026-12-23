@@ -12,8 +12,8 @@
 //!
 //! [`spruit-core`]: https://github.com/pcshrosbree/spruit/tree/main/rust/crates/spruit-core
 //!
-//! The parts below are planned. Only the first piece of the Avro decoder is
-//! written, and it is internal: nothing uses it yet. Their exact rules will be set by
+//! The parts below are planned. Only part of the Avro decoder is written, and it
+//! is internal: nothing uses it yet. Their exact rules will be set by
 //! the specification in the repository's `spec/` directory, which the .NET and
 //! Rust implementations share.
 //!
@@ -55,4 +55,17 @@ mod capture;
 #[must_use]
 pub fn fuzz_capture_header(input: &[u8]) -> Option<usize> {
     capture::header_end(input)
+}
+
+/// Reads `input` as a whole Capture file for the fuzz target, once with each expected schema, and returns how many
+/// events each gave.
+///
+/// # Panics
+///
+/// If a fault does not come again, with the same events before it, when the reader is asked again.
+#[cfg(fuzzing)]
+#[doc(hidden)]
+#[must_use]
+pub fn fuzz_capture_file(input: &[u8]) -> [usize; 2] {
+    capture::count_events(input)
 }

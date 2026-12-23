@@ -48,6 +48,24 @@ fn an_unknown_metadata_key_is_passed_over_however_often_it_comes() {
     assert_eq!(read(&input).map(|h| h.schema_json), Ok(SCHEMA));
 }
 
+/// Empty is not the same as absent: the schema is there, and is refused later as no JSON.
+#[test]
+fn an_empty_schema_is_a_schema() {
+    let input = header(&[entry(SCHEMA_KEY, b"")]);
+    assert_eq!(read(&input).map(|h| h.schema_json), Ok(""));
+}
+
+/// Empty is not the same as absent, which would mean `null`.
+#[test]
+fn an_empty_codec_is_no_codec_that_there_is() {
+    let input = header(&[codec(b""), schema()]);
+    let refused = Err(DecodeError::UnsupportedCodec {
+        offset: 17,
+        name: String::new(),
+    });
+    assert_eq!(read(&input), refused);
+}
+
 #[test]
 fn a_header_with_no_metadata_has_no_schema() {
     assert_eq!(read(&header(&[])), Err(DecodeError::MissingSchema));
@@ -78,15 +96,18 @@ fn an_unknown_codec_is_named_in_short_and_escaped() {
 }
 
 /// `avro.schema` has eleven bytes, so the key is within this limit too.
-const ELEVEN_BYTES: Limits = Limits {
-    max_metadata_entries: 2,
-    max_metadata_entry_bytes: 11,
-};
+fn eleven_bytes() -> Limits {
+    Limits {
+        max_metadata_entries: 2,
+        max_metadata_entry_bytes: 11,
+        ..Limits::default()
+    }
+}
 
 #[test]
 fn a_metadata_entry_may_be_as_long_as_its_limit() {
     let input = header(&[entry(SCHEMA_KEY, &[b' '; 11])]);
-    assert!(Header::read(&input, &ELEVEN_BYTES).is_ok());
+    assert!(Header::read(&input, &eleven_bytes()).is_ok());
 }
 
 #[test]
@@ -94,13 +115,15 @@ fn a_metadata_key_or_value_over_its_limit_is_refused() {
     for (entries, offset) in [
         (vec![entry(SCHEMA_KEY, &[b' '; 12])], 17),
         (vec![entry(&[b'k'; 12], b""), schema()], 5),
+        // A value that is passed over has the same limit.
+        (vec![entry(b"k", &[b' '; 12]), schema()], 7),
     ] {
         let refused = Err(DecodeError::MetadataEntryTooLarge {
             offset,
             length: 12,
             limit: 11,
         });
-        assert_eq!(Header::read(&header(&entries), &ELEVEN_BYTES), refused);
+        assert_eq!(Header::read(&header(&entries), &eleven_bytes()), refused);
     }
 }
 
@@ -114,13 +137,13 @@ fn a_length_past_the_end_comes_before_its_limit() {
         available: 3,
         what: "header metadata entry",
     });
-    assert_eq!(Header::read(&input, &ELEVEN_BYTES), refused);
+    assert_eq!(Header::read(&input, &eleven_bytes()), refused);
 }
 
 #[test]
 fn metadata_may_have_as_many_entries_as_its_limit() {
     let input = header(&[schema(), entry(b"k", b"v")]);
-    assert!(Header::read(&input, &ELEVEN_BYTES).is_ok());
+    assert!(Header::read(&input, &eleven_bytes()).is_ok());
 }
 
 #[test]
@@ -130,15 +153,22 @@ fn metadata_over_its_limit_is_refused() {
         offset: 4,
         limit: 2,
     });
-    assert_eq!(Header::read(&input, &ELEVEN_BYTES), refused);
+    assert_eq!(Header::read(&input, &eleven_bytes()), refused);
 }
 
-/// The .NET decoder has the same two.
+/// The .NET decoder has the same ones.
 #[test]
-fn the_default_limits_are_64_entries_and_64_kib() {
+fn the_default_limits_are_these() {
     let expected = Limits {
         max_metadata_entries: 64,
         max_metadata_entry_bytes: 65_536,
+        max_block_records: 1_048_576,
+        max_block_bytes: 134_217_728,
+        max_decompressed_block_bytes: 134_217_728,
+        max_compression_ratio: 1032,
+        max_decompressed_file_bytes: 1_073_741_824,
+        max_map_entries: 16_384,
+        max_batch_bytes: 536_870_912,
     };
     assert_eq!(Limits::default(), expected);
 }
@@ -211,13 +241,26 @@ fn a_missing_schema_comes_before_what_follows_it() {
     assert_eq!(read(&input), Err(DecodeError::MissingSchema));
 }
 
+/// The place is where the key starts, wherever in it the bad byte is.
 #[test]
 fn a_key_that_is_not_utf8_is_refused_at_its_first_byte() {
     let refused = Err(DecodeError::InvalidUtf8 {
         offset: 6,
         what: "header metadata key",
     });
-    assert_eq!(read(&header(&[entry(&[0xff], b""), schema()])), refused);
+    for key in [[0xff].as_slice(), b"k\xff"] {
+        assert_eq!(read(&header(&[entry(key, b""), schema()])), refused);
+    }
+}
+
+/// The place is where the schema starts, wherever in it the bad byte is.
+#[test]
+fn a_schema_that_is_not_utf8_is_refused_at_its_first_byte() {
+    let refused = Err(DecodeError::InvalidUtf8 {
+        offset: 18,
+        what: "avro.schema",
+    });
+    assert_eq!(read(&header(&[entry(SCHEMA_KEY, b"{\xff")])), refused);
 }
 
 /// The error and its place for a cut in each part of the metadata.

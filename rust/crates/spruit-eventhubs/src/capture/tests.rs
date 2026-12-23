@@ -1,10 +1,17 @@
-//! Tests of the values, the map blocks and the header, and what writes their input. The tests of an order
-//! break two rules at once, on purpose; the others break one at most.
+//! Tests of the decoder, and what writes their input. The tests of an order break two rules at once, on purpose, and the
+//! property tests damage their input at random. The others break one rule at most.
 
+mod batch;
+mod blocks;
 mod header;
+mod inflate;
 mod map_blocks;
+mod reader;
 mod shared_cases;
+mod stored;
 mod values;
+
+use miniz_oxide::deflate::compress_to_vec;
 
 use super::header::SYNC_BYTES;
 
@@ -40,6 +47,23 @@ fn count(of: usize) -> i64 {
 /// A length and the bytes: an Avro string or byte string.
 fn sized(bytes: &[u8]) -> Vec<u8> {
     [long(count(bytes.len())), bytes.to_vec()].concat()
+}
+
+/// `data` as one raw deflate stream.
+fn deflate(data: &[u8]) -> Vec<u8> {
+    const USUAL_LEVEL: u8 = 6;
+    compress_to_vec(data, USUAL_LEVEL)
+}
+
+/// A block that claims `count` records, with `data` as it is stored.
+fn block(records: i64, data: &[u8]) -> Vec<u8> {
+    [long(records), sized(data), SYNC.to_vec()].concat()
+}
+
+/// A header with this codec, then the blocks. The schema is not looked at.
+fn file(codec: &[u8], blocks: &[Vec<u8>]) -> Vec<u8> {
+    let header = header(&[entry(SCHEMA_KEY, b"{}"), entry(CODEC_KEY, codec)]);
+    [header, blocks.concat()].concat()
 }
 
 fn entry(key: &[u8], value: &[u8]) -> Vec<u8> {

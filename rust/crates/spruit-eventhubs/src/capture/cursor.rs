@@ -19,7 +19,12 @@ pub(crate) struct Cursor<'a> {
 
 impl<'a> Cursor<'a> {
     pub(crate) fn new(data: &'a [u8]) -> Self {
-        Self { data, pos: 0 }
+        Self::at(data, 0)
+    }
+
+    /// A cursor that starts at `pos`, and counts its offsets from the start of `data`.
+    pub(crate) fn at(data: &'a [u8], pos: usize) -> Self {
+        Self { data, pos }
     }
 
     pub(crate) fn pos(&self) -> usize {

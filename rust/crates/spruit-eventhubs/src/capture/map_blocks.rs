@@ -1,5 +1,5 @@
 //! The block structure of an Avro map. The header's metadata is one, and so are an event's two sets of
-//! properties, which come with the records.
+//! properties.
 //!
 //! A map is a series of blocks, each a `long` count followed by that many entries, ended by a
 //! block of count zero. A negative count means its absolute value, followed by the block's size

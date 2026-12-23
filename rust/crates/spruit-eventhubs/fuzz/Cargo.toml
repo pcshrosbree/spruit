@@ -23,3 +23,10 @@ path = "fuzz_targets/fuzz_capture_header.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "fuzz_capture_file"
+path = "fuzz_targets/fuzz_capture_file.rs"
+test = false
+doc = false
+bench = false

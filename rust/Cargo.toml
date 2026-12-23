@@ -23,6 +23,9 @@ publish = false
 # with `name.workspace = true`. Check a dependency's licence against
 # rust/deny.toml before adding it.
 [workspace.dependencies]
+# Raw deflate for the `deflate` codec. It is Rust alone, without unsafe code. Used directly, not through flate2, whose
+# streaming accepts a distance that reaches before the start of the data. MIT OR Zlib OR Apache-2.0.
+miniz_oxide = { version = "0.9.1", default-features = false }
 # MIT OR Apache-2.0.
 thiserror = "2.0.21"
 # Tests only. MIT OR Apache-2.0.
