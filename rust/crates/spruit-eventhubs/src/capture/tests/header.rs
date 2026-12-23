@@ -1,0 +1,283 @@
+//! The file's header, beside what the shared cases cover.
+
+use proptest::prelude::*;
+
+use super::{CODEC_KEY, MAGIC, SCHEMA_KEY, SYNC, entry, header, long};
+use crate::capture::error::DecodeError;
+use crate::capture::header::{Codec, Header, SYNC_BYTES};
+use crate::capture::limits::Limits;
+
+const SCHEMA: &str = "\"long\"";
+
+fn schema() -> Vec<u8> {
+    entry(SCHEMA_KEY, SCHEMA.as_bytes())
+}
+
+fn codec(name: &[u8]) -> Vec<u8> {
+    entry(CODEC_KEY, name)
+}
+
+fn read(input: &[u8]) -> Result<Header<'_>, DecodeError> {
+    Header::read(input, &Limits::default())
+}
+
+#[test]
+fn a_header_gives_its_schema_codec_marker_and_end() {
+    let input = header(&[entry(SCHEMA_KEY, "\"é\"".as_bytes()), codec(b"deflate")]);
+    let expected = Header {
+        schema_json: "\"é\"",
+        codec: Codec::Deflate,
+        sync: SYNC,
+        end: input.len(),
+    };
+    assert_eq!(read(&[input, b"rest".to_vec()].concat()), Ok(expected));
+}
+
+#[test]
+fn no_codec_and_the_codec_null_mean_the_same() {
+    for entries in [vec![schema()], vec![schema(), codec(b"null")]] {
+        assert_eq!(read(&header(&entries)).map(|h| h.codec), Ok(Codec::Null));
+    }
+}
+
+/// Its value may be any bytes: only keys are text.
+#[test]
+fn an_unknown_metadata_key_is_passed_over_however_often_it_comes() {
+    let other = entry(b"writer", &[0xff]);
+    let input = header(&[other.clone(), schema(), other]);
+    assert_eq!(read(&input).map(|h| h.schema_json), Ok(SCHEMA));
+}
+
+#[test]
+fn a_header_with_no_metadata_has_no_schema() {
+    assert_eq!(read(&header(&[])), Err(DecodeError::MissingSchema));
+}
+
+#[test]
+fn a_repeated_key_is_refused_at_the_second_key() {
+    let first = header(&[schema(), codec(b"null")]);
+    // Before the second key are its length, and what ends the header after the first two entries.
+    let offset = first.len() - SYNC_BYTES;
+    for (key, name) in [(SCHEMA_KEY, "avro.schema"), (CODEC_KEY, "avro.codec")] {
+        let input = header(&[schema(), codec(b"null"), entry(key, b"")]);
+        let refused = Err(DecodeError::DuplicateMetadataKey { offset, key: name });
+        assert_eq!(read(&input), refused);
+    }
+}
+
+/// An error keeps the start of the name only, and nothing in it that could disturb a log.
+#[test]
+fn an_unknown_codec_is_named_in_short_and_escaped() {
+    let long_name = [b"a\n\xff\"\\".as_slice(), &[b'z'; 50]].concat();
+    let input = header(&[codec(&long_name), schema()]);
+    let refused = Err(DecodeError::UnsupportedCodec {
+        offset: 17,
+        name: format!(r#"a\n\xff\"\\{}"#, "z".repeat(27)),
+    });
+    assert_eq!(read(&input), refused);
+}
+
+/// `avro.schema` has eleven bytes, so the key is within this limit too.
+const ELEVEN_BYTES: Limits = Limits {
+    max_metadata_entries: 2,
+    max_metadata_entry_bytes: 11,
+};
+
+#[test]
+fn a_metadata_entry_may_be_as_long_as_its_limit() {
+    let input = header(&[entry(SCHEMA_KEY, &[b' '; 11])]);
+    assert!(Header::read(&input, &ELEVEN_BYTES).is_ok());
+}
+
+#[test]
+fn a_metadata_key_or_value_over_its_limit_is_refused() {
+    for (entries, offset) in [
+        (vec![entry(SCHEMA_KEY, &[b' '; 12])], 17),
+        (vec![entry(&[b'k'; 12], b""), schema()], 5),
+    ] {
+        let refused = Err(DecodeError::MetadataEntryTooLarge {
+            offset,
+            length: 12,
+            limit: 11,
+        });
+        assert_eq!(Header::read(&header(&entries), &ELEVEN_BYTES), refused);
+    }
+}
+
+/// Order: a length is compared with the bytes that are left before it is compared with its limit.
+#[test]
+fn a_length_past_the_end_comes_before_its_limit() {
+    let input = [MAGIC.to_vec(), long(1), long(12), vec![0; 3]].concat();
+    let refused = Err(DecodeError::LengthExceedsInput {
+        offset: 5,
+        length: 12,
+        available: 3,
+        what: "header metadata entry",
+    });
+    assert_eq!(Header::read(&input, &ELEVEN_BYTES), refused);
+}
+
+#[test]
+fn metadata_may_have_as_many_entries_as_its_limit() {
+    let input = header(&[schema(), entry(b"k", b"v")]);
+    assert!(Header::read(&input, &ELEVEN_BYTES).is_ok());
+}
+
+#[test]
+fn metadata_over_its_limit_is_refused() {
+    let input = header(&[schema(), entry(b"k", b"v"), entry(b"k", b"v")]);
+    let refused = Err(DecodeError::MapTooLarge {
+        offset: 4,
+        limit: 2,
+    });
+    assert_eq!(Header::read(&input, &ELEVEN_BYTES), refused);
+}
+
+/// The .NET decoder has the same two.
+#[test]
+fn the_default_limits_are_64_entries_and_64_kib() {
+    let expected = Limits {
+        max_metadata_entries: 64,
+        max_metadata_entry_bytes: 65_536,
+    };
+    assert_eq!(Limits::default(), expected);
+}
+
+/// Order: the schema's text is checked before the codec.
+#[test]
+fn a_schema_that_is_not_utf8_comes_before_an_unknown_codec() {
+    let input = header(&[entry(SCHEMA_KEY, &[0xff]), codec(b"snappy")]);
+    let refused = Err(DecodeError::InvalidUtf8 {
+        offset: 18,
+        what: "avro.schema",
+    });
+    assert_eq!(read(&input), refused);
+}
+
+/// Order: the codec is checked before the marker.
+#[test]
+fn an_unknown_codec_comes_before_a_marker_that_is_cut_short() {
+    let mut input = header(&[schema(), codec(b"snappy")]);
+    input.pop();
+    let result = read(&input);
+    assert!(
+        matches!(result, Err(DecodeError::UnsupportedCodec { .. })),
+        "{result:?}"
+    );
+}
+
+/// No part of a header can be missing without a sign: every cut is refused, as bytes that ran out.
+#[test]
+fn a_header_cut_anywhere_is_refused() {
+    let input = header(&[schema(), codec(b"null")]);
+    let marker = input.len() - SYNC_BYTES;
+    for end in 0..input.len() {
+        let refused = read(&input[..end]).expect_err("a header that is cut");
+        match refused {
+            DecodeError::Truncated { offset, .. } if end < MAGIC.len() => assert_eq!(offset, 0),
+            DecodeError::Truncated { offset, .. } if end >= marker => assert_eq!(offset, marker),
+            DecodeError::Truncated { .. }
+            | DecodeError::LengthExceedsInput { .. }
+            | DecodeError::MapCountExceedsData { .. }
+                if (MAGIC.len()..marker).contains(&end) => {}
+            other => panic!("cut at {end}: {other}"),
+        }
+    }
+}
+
+#[test]
+fn other_magic_bytes_are_refused() {
+    for other in [b"obj\x01", b"OBj\x01", b"ObJ\x01", b"Obj\x02"] {
+        assert_eq!(read(other), Err(DecodeError::BadMagic), "{other:?}");
+    }
+}
+
+/// Order: a key is checked before its value is read.
+#[test]
+fn a_key_that_is_not_utf8_comes_before_a_bad_value() {
+    let input = [MAGIC.to_vec(), long(1), vec![2, 0xff], long(-1)].concat();
+    let refused = Err(DecodeError::InvalidUtf8 {
+        offset: 6,
+        what: "header metadata key",
+    });
+    assert_eq!(read(&input), refused);
+}
+
+/// Order: a missing schema comes before an unknown codec and before a marker that is cut short.
+#[test]
+fn a_missing_schema_comes_before_what_follows_it() {
+    let mut input = header(&[codec(b"snappy")]);
+    input.pop();
+    assert_eq!(read(&input), Err(DecodeError::MissingSchema));
+}
+
+#[test]
+fn a_key_that_is_not_utf8_is_refused_at_its_first_byte() {
+    let refused = Err(DecodeError::InvalidUtf8 {
+        offset: 6,
+        what: "header metadata key",
+    });
+    assert_eq!(read(&header(&[entry(&[0xff], b""), schema()])), refused);
+}
+
+/// The error and its place for a cut in each part of the metadata.
+#[test]
+fn a_cut_in_the_metadata_is_refused_where_it_shows() {
+    let input = header(&[schema(), codec(b"null")]);
+    let truncated = |offset, what| DecodeError::Truncated {
+        offset,
+        end: offset,
+        what,
+    };
+    let too_long = |offset, length, available| DecodeError::LengthExceedsInput {
+        offset,
+        length,
+        available,
+        what: "header metadata entry",
+    };
+    let too_many = DecodeError::MapCountExceedsData {
+        offset: 4,
+        count: 2,
+        available: 3,
+    };
+    for (end, refused) in [
+        (4, truncated(4, "map block count")),
+        (8, too_many),
+        (9, too_long(5, 11, 3)),
+        (17, truncated(17, "header metadata entry")),
+        (20, too_long(17, 6, 2)),
+        (40, truncated(40, "map block count")),
+    ] {
+        assert_eq!(read(&input[..end]), Err(refused), "cut at {end}");
+    }
+}
+
+proptest! {
+    /// A damaged header gives a header or an error, and never a panic.
+    ///
+    /// **What this proves:** whatever is wrong with a header, reading it ends, and a header that is read
+    /// ends inside the input.
+    ///
+    /// **Why random inputs matter:** nobody thinks of every way to damage a file. Changes to a sound
+    /// header also get past its first checks, which bytes that are random altogether seldom do.
+    ///
+    /// **Parameters:** `changes`: 0 to 3 bytes, each set to any value at any place. `cut`: where the input
+    /// ends, from no bytes to all of them. As many bytes follow the header as it has itself, so that about
+    /// half of the cuts leave it whole.
+    #[test]
+    fn a_damaged_header_never_panics(
+        changes in prop::collection::vec((any::<prop::sample::Index>(), any::<u8>()), 0..=3),
+        cut in any::<prop::sample::Index>(),
+    ) {
+        let mut input = header(&[schema(), codec(b"null"), entry(b"k", b"v")]);
+        input.resize(2 * input.len(), 0);
+        for (place, byte) in changes {
+            let place = place.index(input.len());
+            input[place] = byte;
+        }
+        input.truncate(cut.index(input.len() + 1));
+        if let Ok(header) = read(&input) {
+            prop_assert!(header.end <= input.len());
+        }
+    }
+}
