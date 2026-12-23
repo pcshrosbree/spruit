@@ -1,6 +1,6 @@
 {
   "about": "SequenceNumber is a long with the logical type date, which Avro defines for int only and says to ignore here.",
-  "open": "Whether a Capture field with a logical type is expected (#114).",
+  "open": "Whether a logical type that Avro says to ignore leaves the schema expected (#114).",
   "schema": "observed",
   "codec": "null",
   "events": [

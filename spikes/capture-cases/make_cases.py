@@ -744,17 +744,12 @@ def departure_cases():
         case(f"departures/{name}", about, data, events, open_question=question, **more)
 
     body = events_block(ONE)
-    other_keys = "Whether a decoder passes over a header key that it does not know, also when it is repeated (#114)."
-    text_only = "Whether a schema that differs only in its text, and not in how records are read, is expected."
-    departs(
-        "schema-doc-added", "The schema has a doc attribute.", header(schema(doc="An event.")) + body, text_only, [ONE]
-    )
+    departs("schema-doc-added", "The schema has a doc attribute.", header(schema(doc="An event.")) + body, events=[ONE])
     departs(
         "schema-spaces",
         "The schema's text has other white space.",
         header(json.dumps(json.loads(OBSERVED), indent=1)) + body,
-        text_only,
-        [ONE],
+        events=[ONE],
     )
 
     def unexpected(name, about, writer, question=None, data=None):
@@ -768,7 +763,7 @@ def departure_cases():
         schema(extra=[{"name": "Extra", "type": "long"}]),
         data=record(ONE) + long(7),
     )
-    logical = "Whether a Capture field with a logical type is expected (#114)."
+    logical = "Whether a logical type that Avro says to ignore leaves the schema expected (#114)."
     plain = '{"name":"SequenceNumber","type":"long"}'
 
     def number(**attributes):
@@ -778,14 +773,12 @@ def departure_cases():
         "schema-type-as-object",
         "SequenceNumber's type is an object that says only long.",
         header(number()) + body,
-        text_only,
-        [ONE],
+        events=[ONE],
     )
     unexpected(
         "schema-logical-type",
         "SequenceNumber is a long with the logical type timestamp-millis.",
         number(logicalType="timestamp-millis"),
-        logical,
     )
     departs(
         "schema-logical-type-unknown",
@@ -805,14 +798,12 @@ def departure_cases():
         "schema-logical-type-on-field",
         "The attribute logicalType is on the field SequenceNumber, beside its name, and not on its type.",
         header(OBSERVED.replace(plain, plain[:-1] + ',"logicalType":"timestamp-millis"}')) + body,
-        text_only,
-        [ONE],
+        events=[ONE],
     )
     unexpected(
         "schema-logical-type-in-map",
         "The long in the SystemProperties union has the logical type timestamp-millis.",
         schema(system=[{"type": "long", "logicalType": "timestamp-millis"}, *FOUR[1:]]),
-        logical,
     )
     departs(
         "long-not-shortest",
@@ -835,19 +826,13 @@ def departure_cases():
         OBSERVED.replace('"EnqueuedTimeUtc","type":"string"', '"EnqueuedTimeUtc","type":"long"'),
         data=record(ONE, time=long(1_797_546_074_123)),
     )
-    unions = (
-        "Whether a union of the same five types in another order, or in SystemProperties as well, is expected (#20)."
-    )
     unexpected(
         "schema-union-reordered",
         "null comes first in the Properties union.",
         schema(properties=["null", *FOUR]),
-        unions,
         data=record(ONE, union=["null", *FOUR]),
     )
-    unexpected(
-        "schema-null-system-property", "The SystemProperties union has null as well.", schema(system=FIVE), unions
-    )
+    unexpected("schema-null-system-property", "The SystemProperties union has null as well.", schema(system=FIVE))
     unexpected("schema-not-a-record", "The writer schema is one string.", '"string"', data=text("text"))
     departs(
         "codec-snappy",
@@ -858,7 +843,7 @@ def departure_cases():
         codec=None,
     )
 
-    as_stored = " A decoder returns the text as stored. What the reader does with it is not settled."
+    as_stored = " A decoder returns the text as stored. Whether the reader can use it is not settled (#16)."
     for name, about, stored_text in [
         (
             "time-day-first",
@@ -879,7 +864,7 @@ def departure_cases():
     e = event(1, system_properties=[])
     departs(
         "no-enqueued-milliseconds",
-        "The event has no x-opt-enqueued-time. What the reader does without it is not settled (#16).",
+        "The event has no x-opt-enqueued-time. Whether the reader can take its time from elsewhere is not settled (#16).",
         H + events_block(e),
         events=[e],
     )
@@ -894,15 +879,14 @@ def departure_cases():
         "header-key-added",
         "The header has a third key.",
         header(extra=[(b"writer", b"test")]) + body,
-        other_keys,
-        [ONE],
+        events=[ONE],
     )
 
     departs(
         "header-key-twice",
         "The header has a third key, twice.",
         header(extra=[(b"writer", b"test"), (b"writer", b"other")]) + body,
-        other_keys,
+        "Whether a decoder passes over a header key that it does not know when it is repeated (#114).",
         [ONE],
     )
 

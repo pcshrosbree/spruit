@@ -14,6 +14,13 @@ file](https://avro.apache.org/docs/1.12.0/specification/#object-container-files)
 own ([decision 0012](../docs/decisions/0012-hand-written-avro-decoder.md)). This page does not repeat Avro's
 specification. It says which parts of it a decoder must handle, and settles what Avro leaves to the reader.
 
+Another decoder can take the place of Spruit's own ([decision
+0037](../docs/decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)).
+The rules on this page are for a file that Spruit's own decoder reads. With a replacement, Spruit still reads the
+container and checks it by these rules, compares the schema with the ones that it knows (CAP-12), and reports what it
+finds (CAP-34). The replacement answers for the schemas that it accepts, and for the records ([The decoder
+boundary](../docs/design/decoder-boundary.md)).
+
 ## Terms
 
 - **Decoder:** the code that turns a file's bytes into stored events. It knows nothing of storage, of the hub, or of
@@ -49,7 +56,9 @@ specification. It says which parts of it a decoder must handle, and settles what
 - **CAP-4. Part of a file.** The end of a range of bytes that the reader asked for is not the end of the file, and says
   nothing about whether the file is sound. *Open* (#20): how seeking finds the first event when the first block has no
   records, and what a decoder may return from the start of a block before it has the rest, which
-  [Seeking](../docs/design/reader.md#seeking) needs. *Proposed* (#20): the reader may use that to seek. A read gives the
+  [Seeking](../docs/design/reader.md#seeking) needs. *Proposed* (#20): the reader may use that to
+  seek, and passes over blocks of no records ([Finding a starting
+  place](../docs/design/decoder-boundary.md#finding-a-starting-place)). A read gives the
   same events and the same error however the file was cut into ranges.
 - **CAP-5. A file cut at the end of a block looks whole.** An Avro file does not say where it ends, so a decoder cannot
   tell that blocks are missing after a whole one. The reader has to compare the bytes it read with the length that
@@ -63,8 +72,10 @@ specification. It says which parts of it a decoder must handle, and settles what
 - **CAP-7. The metadata** is an Avro map from strings to bytes, read by CAP-23, CAP-26 and CAP-27. Every key must be
   valid UTF-8, or the file is refused with `invalid-utf8`.
 - **CAP-8. `avro.schema` must be there** (`missing-schema`), once. A second `avro.schema` or `avro.codec` is
-  `duplicate-metadata-key`. The files examined so far had only these two keys. *Proposed* (#114): any other entry is
-  read and checked by CAP-7, and then passed over, even if its key is repeated. The cases do that.
+  `duplicate-metadata-key`. The files examined so far had only these two keys. An entry with another key is read and
+  checked by CAP-7, and then passed over if its key appears once ([decision
+  0037](../docs/decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)).
+  *Proposed* (#114): a repeated one is passed over too, each time. The cases do that.
 - **CAP-9. The sync marker** is the 16 bytes after the metadata. If fewer are left, that is `truncated`.
 
 ## The schema
@@ -83,27 +94,29 @@ specification. It says which parts of it a decoder must handle, and settles what
 
   Microsoft gives the *documented* one ([Platform facts](../docs/design/platform-facts.md#avro-record-schema)). Every
   real file whose whole schema was checked has the *observed* one.
-- **CAP-11. A file whose schema is not expected is refused** with `unexpected-schema`, before any of its records is read
-  ([decision 0035](../docs/decisions/0035-an-unexpected-capture-schema-stops-the-read.md)). *Open* (#114): which schemas
-  are expected. The cases expect the two of CAP-10.
-- **CAP-12. How schemas are compared.** *Open* (#114): by their exact text, or by Avro's [Parsing Canonical
-  Form](https://avro.apache.org/docs/1.12.0/specification/#parsing-canonical-form-for-schemas), which ignores white
-  space, the order of attributes, and attributes such as `doc`. The cases use the second. Either way, the match must be
-  of what the schema says: the record's name, and the fields, types and union members in their order. A schema that Avro
-  does not allow must never match because its text comes out the same. *Open* (#20): what a decoder does with a schema
-  in which a JSON object has the same member twice.
+- **CAP-11. Spruit's own decoder refuses a file whose schema is not expected** with `unexpected-schema`, before any of its
+  records is read ([decision 0035](../docs/decisions/0035-an-unexpected-capture-schema-stops-the-read.md)). CAP-34 says
+  what follows, and what another decoder changes. The two schemas of CAP-10 are expected, and no other ([decision
+  0037](../docs/decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)).
+- **CAP-12. Schemas are compared by what they say,** not by their text ([decision
+  0037](../docs/decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)).
+  The record's full name must be the same, and so must the fields, their types and the members of each union, all in the
+  same order. White space, the order of attributes, and attributes such as `doc` do not matter for that. Avro's [Parsing
+  Canonical Form](https://avro.apache.org/docs/1.12.0/specification/#parsing-canonical-form-for-schemas) leaves them out,
+  and logical types too (CAP-13). A schema that Avro does not allow must never match because its canonical form comes out
+  the same. The reader reports an expected schema whose text differs (CAP-34), so the text has to be compared too. *Open*
+  (#114): which exact text of each schema it is compared with. *Open* (#20): what a decoder does with a schema in which a JSON object has the same member twice.
 - **CAP-13. Logical types.** A logical type says how a stored value is to be read, such as a `long` that is a time. It
   is the attribute `logicalType` of a type, including a type inside a map or a union. The same attribute on a field,
   beside the field's name, means nothing. The canonical form leaves logical types out, so a decoder that compares by it
   looks for them separately.
-  - *Proposed* (#114): a logical type that [Avro
-    defines](https://avro.apache.org/docs/1.12.0/specification/#logical-types), and that is valid where it stands, makes
-    the schema unexpected, because it changes what the value means.
+  - A logical type that [Avro defines](https://avro.apache.org/docs/1.12.0/specification/#logical-types), and that is
+    valid where it stands, makes the schema unexpected, because it changes what the value means ([decision
+    0037](../docs/decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)).
   - *Proposed* (#114): any other logical type is ignored, and the schema counts as the one it would be without it. Avro
     says that a reader must ignore one that it does not know, and should ignore an invalid one, such as `date` on a
     `long`, or a `decimal` whose scale is greater than its precision.
-  - If CAP-12 settles on exact text, any of these makes the schema unexpected.
-  - The cases follow both proposals. The prototypes parse schemas with general Avro libraries. Both refuse the two cases
+  - The cases follow both rules. The prototypes parse schemas with general Avro libraries. Both refuse the two cases
     with `timestamp-millis`. Rust reads `schema-logical-type-unknown` and `schema-logical-type-misplaced`, and .NET
     refuses both as `invalid-schema`.
 - **CAP-14. A schema that cannot be read** is `invalid-utf8` if its bytes are not UTF-8, and `invalid-schema` if its
@@ -203,8 +216,9 @@ error texts, is the event model's: #16 and proposed [decision
 
 ## Limits
 
-- **CAP-31. A decoder has limits,** and refuses a file that goes over one. *Open* (#20): which limits, their values,
-  their names as errors, and which of them a user can change. The prototypes' values are guesses:
+- **CAP-31. A decoder has limits,** and refuses a file that goes over one. A user can raise them ([decision
+  0037](../docs/decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)).
+  *Open* (#20): which limits, their values, and their names as errors. The prototypes' values are guesses:
 
   | Limit | Prototypes |
   | --- | --- |
@@ -262,15 +276,25 @@ This table lists every error in the shared cases. The errors for limits are open
 
 ## Departures from the known form
 
-- **CAP-34. Who can notice a departure.** The table says where each one can be seen. *Open* (#114): what a decoder tells
-  the reader about the container, and what the reader reports and does. Decision 0035 settles one of them: the decoder
-  refuses an unexpected schema, and the reader reports it and stops. That record leaves open what the reader does if the
-  file has no events, what the report holds, and when a gap item comes first.
+- **CAP-34. Who can notice a departure, and what follows.** The table says where each one can be seen. Decisions 0035 and
+  [0037](../docs/decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)
+  settle what the reader does:
+  - **A schema that is not expected** is always reported, whoever decodes the file. If the file has events, the reader then
+    stops with an error, unless another decoder accepts the schema.
+  - **An expected schema with other text** is reported, and the reader goes on.
+  - **Any other departure** in a sound file with an expected schema that the reader can notice is reported, and the reader
+    goes on. If a value that it needs is missing or cannot be understood, it stops with an error instead. It needs each
+    event's offset, and its time in milliseconds.
 
-  | Departure | Who can notice it |
+  *Open* (#114): what a decoder tells the reader about the container; what a report holds and how often it comes; what the
+  reader does with an unexpected schema in a file with no events; and whether the live hub can supply the events that
+  remain after an error. *Open* ([#27](https://github.com/pcshrosbree/spruit/issues/27)): when a gap item comes before the error. *Open* (#16): when an
+  offset or a time counts as missing or not understood.
+
+  | Departure | Who can notice it. "Decoder" here includes Spruit's reading of the container |
   | --- | --- |
   | Another schema or codec | The decoder, by CAP-11 and CAP-15 |
-  | A schema with the same meaning but other text, or with a logical type that is ignored | Only the decoder |
+  | A schema with the same meaning but other text (CAP-12), or with a logical type that is ignored (CAP-13) | Only the decoder |
   | `deflate`, which is supported but not yet seen | Only the decoder |
   | Another header key | Only the decoder. The prototypes pass over it |
   | Another layout of a file with no events | Only the decoder, by CAP-17 and CAP-21 |

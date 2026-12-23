@@ -1,6 +1,5 @@
 {
   "about": "SequenceNumber's type is an object that says only long.",
-  "open": "Whether a schema that differs only in its text, and not in how records are read, is expected.",
   "schema": "observed",
   "codec": "null",
   "events": [

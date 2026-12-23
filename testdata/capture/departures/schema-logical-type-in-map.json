@@ -1,6 +1,5 @@
 {
   "about": "The long in the SystemProperties union has the logical type timestamp-millis.",
-  "open": "Whether a Capture field with a logical type is expected (#114).",
   "schema": null,
   "codec": null,
   "events": [],
