@@ -9,8 +9,7 @@
 [Decision 0037](../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md) says that there is such
 a boundary in both languages, and that it is internal at first. This page says how it is meant to work. It can change
 without a new record, as long as the points of that record hold. The rules for the file itself are in [the
-specification](../../spec/capture-file.md), and win over this page. Its rules on an unexpected schema, CAP-11 and
-CAP-34, describe a reader without a replacement until they are updated. What is marked *proposed* here changes what a
+specification](../../spec/capture-file.md), and win over this page. What is marked *proposed* here changes what a
 user sees, and becomes a rule only in the specification.
 
 ## Who does what

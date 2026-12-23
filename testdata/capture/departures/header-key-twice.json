@@ -1,6 +1,6 @@
 {
   "about": "The header has a third key, twice.",
-  "open": "Whether a decoder passes over a header key that it does not know, also when it is repeated (#114).",
+  "open": "Whether a decoder passes over a header key that it does not know when it is repeated (#114).",
   "schema": "observed",
   "codec": "null",
   "events": [

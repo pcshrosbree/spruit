@@ -1,6 +1,5 @@
 {
   "about": "The attribute logicalType is on the field SequenceNumber, beside its name, and not on its type.",
-  "open": "Whether a schema that differs only in its text, and not in how records are read, is expected.",
   "schema": "observed",
   "codec": "null",
   "events": [
