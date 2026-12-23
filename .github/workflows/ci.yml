@@ -435,6 +435,11 @@ jobs:
           $recipes = $env:RECIPES -split ' '
           just @recipes
           exit $LASTEXITCODE
+      # Runs for pull requests, forks included, can read the caches of main. Decision 0044 does not let
+      # Spruit pass on a copyleft build tool, so each such tool's folder is removed before the save.
+      - name: Leave copyleft build tools out of the NuGet cache
+        if: github.ref == 'refs/heads/main' && steps.nuget-cache.outputs.cache-hit != 'true'
+        run: rm -rf ~/.nuget/packages/tetractic.codeanalysis.exceptionanalyzers
       - name: Save the NuGet cache
         if: github.ref == 'refs/heads/main' && steps.nuget-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

@@ -1,0 +1,12 @@
+# Exceptions that a .NET library member documents and that cannot come out of it in Spruit's code. The analyser
+# Tetractic.CodeAnalysis.ExceptionAnalyzers reads this file. Its README describes the format. Each group says why.
+
+# Spruit's arrays have one dimension, hold their own element type and are not longer than an int can count, and it
+# copies only between arrays of the same type. Look at these lines again before adding code that takes an Array, uses an
+# array with more dimensions, copies between arrays of different types, or takes an array of a reference type that can
+# really be one of a derived type.
+P:System.Array.Length get -T:System.OverflowException
+M:System.Array.CopyTo(System.Array,System.Int32) -T:System.ArrayTypeMismatchException
+M:System.Array.CopyTo(System.Array,System.Int32) -T:System.RankException
+M:System.MemoryExtensions.AsSpan``1(``0[],System.Int32,System.Int32) -T:System.ArrayTypeMismatchException
+M:System.ReadOnlyMemory`1.#ctor(`0[]) -T:System.ArrayTypeMismatchException
