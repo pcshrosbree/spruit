@@ -4,5 +4,10 @@
   "private": true,
   "dependencies": {
     "markdownlint-cli": "0.50.1"
+  },
+  "overrides": {
+    "micromark-extension-math@3.1.0": {
+      "katex": "0.18.2"
+    }
   }
 }
