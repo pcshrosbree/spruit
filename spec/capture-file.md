@@ -269,6 +269,10 @@ error texts, is the event model's: #16 and [decision
     holds once it is decompressed, all blocks together. There is none on how far a block expands either: valid deflate
     never gives more than [1,032 bytes for one](https://www.zlib.net/zlib_tech.html), and the two limits on decompressed
     bytes bound what a small file can cause.
+  - **`decompressed-block-bytes` has a highest value: 2,147,483,590,** in both languages. A higher setting is refused when it
+    is made, as an error of the program and not of a file. The longest byte array in .NET is one byte longer, and a decoder
+    needs that byte to see whether a stream goes on after the limit. So both languages can read a block of exactly the
+    limit, if the other limits allow it and there is memory for it.
   - **The limit's name is a value of an enum** in both languages, not a text. A limit can be added later without
     breaking a program: the Rust enum is marked `#[non_exhaustive]`, and the documentation of the .NET one says that it
     can grow. So a program has to cope with a limit that it does not know.

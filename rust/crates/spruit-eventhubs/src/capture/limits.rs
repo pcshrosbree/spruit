@@ -19,7 +19,7 @@ pub(crate) struct Limits {
     /// Largest block, in bytes as stored.
     pub(crate) max_block_bytes: usize,
     /// Largest `deflate` block, in bytes once decompressed.
-    pub(crate) max_decompressed_block_bytes: usize,
+    pub(crate) max_decompressed_block_bytes: DecompressedBlockBytes,
     /// Most bytes that all blocks of a `deflate` file may take together once decompressed. It bounds the work that a
     /// small file can cause, not the memory: one block is in memory at a time.
     pub(crate) max_decompressed_file_bytes: u64,
@@ -27,6 +27,26 @@ pub(crate) struct Limits {
     pub(crate) max_map_entries: u64,
     /// Most that the events of one block may count: their values, and a charge for each event and property.
     pub(crate) max_batch_bytes: usize,
+}
+
+/// A limit on the bytes of a decompressed block. It is a type of its own because it has a highest value (CAP-31), so that a
+/// higher one is refused where it is set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DecompressedBlockBytes(usize);
+
+impl DecompressedBlockBytes {
+    /// One byte less than the longest array in .NET, which has the same limit. Decompression needs that byte to see whether
+    /// a stream goes on after the limit.
+    pub(crate) const HIGHEST: usize = 2_147_483_590;
+
+    /// `None` if `bytes` is more than [`HIGHEST`](Self::HIGHEST).
+    pub(crate) fn new(bytes: usize) -> Option<Self> {
+        (bytes <= Self::HIGHEST).then_some(Self(bytes))
+    }
+
+    pub(crate) fn get(self) -> usize {
+        self.0
+    }
 }
 
 /// The names of the decoder's limits (CAP-31 in `spec/capture-file.md`). There can be more later.
@@ -74,7 +94,7 @@ impl Default for Limits {
             max_metadata_entry_bytes: 64 * KIB,
             max_block_records: 1024 * 1024,
             max_block_bytes: 128 * MIB,
-            max_decompressed_block_bytes: 128 * MIB,
+            max_decompressed_block_bytes: DecompressedBlockBytes(128 * MIB),
             max_decompressed_file_bytes: 1024 * 1024 * 1024,
             max_map_entries: 16 * 1024,
             max_batch_bytes: 512 * MIB,

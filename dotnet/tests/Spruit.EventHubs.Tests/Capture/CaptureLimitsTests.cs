@@ -27,9 +27,22 @@ public sealed class CaptureLimitsTests
 
     [Theory]
     [MemberData(nameof(EachLimit))]
-    public void Limit_ZeroOrMore_IsKept(CaptureLimitName name)
+    public void Limit_ZeroOrSeven_IsKept(CaptureLimitName name)
     {
         Set(name, 0).ShouldBe(0);
         Set(name, 7).ShouldBe(7);
     }
+
+    /// <summary>The numbers are CAP-31's, and the same as in the Rust tests.</summary>
+    [Fact]
+    public void MaxDecompressedBlockBytes_OverItsHighestValue_IsRefused()
+    {
+        Set(CaptureLimitName.DecompressedBlockBytes, 2_147_483_590).ShouldBe(2_147_483_590);
+        Should.Throw<ArgumentOutOfRangeException>(() => Set(CaptureLimitName.DecompressedBlockBytes, 2_147_483_591));
+    }
+
+    /// <summary>If a later .NET has shorter arrays, a block of the highest limit could not be read any more.</summary>
+    [Fact]
+    public void HighestDecompressedBlockBytes_AndOneMore_FitAnArray() =>
+        (Array.MaxLength - CaptureLimits.HighestDecompressedBlockBytes).ShouldBeGreaterThanOrEqualTo(1);
 }

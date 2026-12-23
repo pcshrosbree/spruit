@@ -45,11 +45,16 @@ internal sealed class CaptureInflater
     /// A stream that is not valid can also go over the limit. Then either result is right (CAP-32): the exception that
     /// <see cref="DeflateStream"/> throws does not say how much it had written.
     /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The limit is negative, or more than <see cref="CaptureLimits.HighestDecompressedBlockBytes"/>.
+    /// </exception>
     public InflateResult Inflate(ReadOnlyMemory<byte> input, int limit, out ReadOnlySpan<byte> data)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(limit);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, CaptureLimits.HighestDecompressedBlockBytes);
         // One byte more than the limit, so that a stream that writes it is known to be over. The buffer can be larger than
         // that from an earlier block, and must not raise this block's limit.
-        int ceiling = (int)Math.Min(limit + 1L, Array.MaxLength);
+        int ceiling = limit + 1;
         _source.Start(input);
         InflateResult result = Read(ceiling, out int written);
         data = result is InflateResult.Done or InflateResult.OverLimit ? _buffer.AsSpan(0, written) : default;

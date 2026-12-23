@@ -5,7 +5,7 @@ use proptest::prelude::*;
 use super::{CODEC_KEY, MAGIC, SCHEMA_KEY, SYNC, entry, header, long};
 use crate::capture::error::DecodeError;
 use crate::capture::header::{Codec, Header, SYNC_BYTES};
-use crate::capture::limits::{CaptureLimitName, Limits};
+use crate::capture::limits::{CaptureLimitName, DecompressedBlockBytes, Limits};
 
 const SCHEMA: &str = "\"long\"";
 
@@ -166,12 +166,21 @@ fn the_default_limits_are_these() {
         max_metadata_entry_bytes: 65_536,
         max_block_records: 1_048_576,
         max_block_bytes: 134_217_728,
-        max_decompressed_block_bytes: 134_217_728,
+        max_decompressed_block_bytes: DecompressedBlockBytes::new(134_217_728).unwrap(),
         max_decompressed_file_bytes: 1_073_741_824,
         max_map_entries: 16_384,
         max_batch_bytes: 536_870_912,
     };
     assert_eq!(Limits::default(), expected);
+}
+
+/// The numbers are CAP-31's, and the same as in the .NET tests.
+#[test]
+fn a_decompressed_blocks_limit_over_its_highest_value_is_refused() {
+    for bytes in [0, 2_147_483_590] {
+        assert_eq!(DecompressedBlockBytes::new(bytes).unwrap().get(), bytes);
+    }
+    assert_eq!(DecompressedBlockBytes::new(2_147_483_591), None);
 }
 
 /// Order: the schema's text is checked before the codec.
