@@ -10,6 +10,11 @@ namespace Spruit.EventHubs.Tests.Capture;
 /// <summary>Whole files: blocks of records, what comes before a fault, and random and damaged files.</summary>
 public sealed class CaptureBlockReaderTests
 {
+    private const int Rounds = 100;
+
+    /// <summary>A little more than was measured, on .NET 10 and 11.</summary>
+    private const int MostForADecompressor = 1000;
+
     private static readonly StoredProperty[] s_two = [StoredEvents.Long("a", 1), StoredEvents.Long("b", 2)];
 
     /// <summary>What <see cref="Smallest"/> is read as.</summary>
@@ -52,7 +57,9 @@ public sealed class CaptureBlockReaderTests
             // Asked again, it has to give the same, and never the end of the file.
             CaptureFormatException again = Should.Throw<CaptureFormatException>(() => reader.ReadBlock(batch));
             again.Message.ShouldBe(fault.Message);
-            ShouldBeAt(again, fault.Error, fault.Offset, fault.BlockOffset, fault.Record);
+            (again.Error, again.Offset, again.DataOffset, again.Record).ShouldBe(
+                (fault.Error, fault.Offset, fault.DataOffset, fault.Record)
+            );
             Written(batch.Events).ShouldBe(blocks[^1]);
             return (blocks, fault);
         }
@@ -65,16 +72,17 @@ public sealed class CaptureBlockReaderTests
 
     private static int FirstBlock => CaptureFile("null").Length;
 
+    /// <summary>The place is one in the file. For a fault in a record, that is its block's start.</summary>
     private static void ShouldBeAt(
         CaptureFormatException? fault,
         CaptureError error,
-        long? offset,
-        long? block,
-        long? record
+        long offset,
+        long? dataOffset = null,
+        long? record = null
     )
     {
         fault.ShouldNotBeNull();
-        (fault.Error, fault.Offset, fault.BlockOffset, fault.Record).ShouldBe((error, offset, block, record));
+        (fault.Error, fault.Offset, fault.DataOffset, fault.Record).ShouldBe((error, offset, dataOffset, record));
     }
 
     /// <summary>The reader does not hide a block of no records, since the archive reader has to know the file's layout.</summary>
@@ -98,7 +106,7 @@ public sealed class CaptureBlockReaderTests
             CaptureFile("null", sound, Block(2, [.. first, 0, 0, 0, 0, 0, 4]))
         );
         blocks.ShouldBe([Written([Sample(1)]), Written([Sample(2)])]);
-        ShouldBeAt(fault, CaptureError.UnionIndexOutOfRange, first.Length + 5, FirstBlock + sound.Length, 1);
+        ShouldBeAt(fault, CaptureError.UnionIndexOutOfRange, FirstBlock + sound.Length, first.Length + 5, 1);
     }
 
     /// <summary>Nothing shows whether the count, the last record or the byte after it is wrong.</summary>
@@ -108,7 +116,7 @@ public sealed class CaptureBlockReaderTests
         byte[] data = [.. Records([Sample(1), Sample(2)]), 0];
         (List<string> blocks, CaptureFormatException? fault) = Read(CaptureFile("null", Block(2, data)));
         blocks.ShouldBe([Written([Sample(1)])]);
-        ShouldBeAt(fault, CaptureError.BlockTrailingBytes, FirstBlock, null, null);
+        ShouldBeAt(fault, CaptureError.BlockTrailingBytes, FirstBlock);
     }
 
     /// <summary>
@@ -128,7 +136,8 @@ public sealed class CaptureBlockReaderTests
         byte[] file = CaptureFile("null", Block(2, [.. Smallest, .. Smallest]));
         (List<string> blocks, CaptureFormatException? fault) = Read(file, limits: new() { MaxBatchBytes = 191 });
         blocks.ShouldBe([Written([s_empty])]);
-        ShouldBeAt(fault, CaptureError.BatchTooLarge, 6, FirstBlock, 1);
+        ShouldBeAt(fault, CaptureError.LimitExceeded, FirstBlock, 6, 1);
+        (fault?.Limit, fault?.LimitValue).ShouldBe((CaptureLimitName.BatchBytes, 191));
     }
 
     /// <summary>Two entries in each map: the limit is for one map, not for both together.</summary>
@@ -159,7 +168,8 @@ public sealed class CaptureBlockReaderTests
             : Sample(1, s_two, []);
         byte[] file = CaptureFile("null", Block(1, Record(stored, Enum.Parse<MapForm>(form))));
         CaptureFormatException? fault = Read(file, limits: new() { MaxMapEntries = 1 }).Fault;
-        ShouldBeAt(fault, CaptureError.MapTooLarge, offset, FirstBlock, 0);
+        ShouldBeAt(fault, CaptureError.LimitExceeded, FirstBlock, offset, 0);
+        (fault?.Limit, fault?.LimitValue).ShouldBe((CaptureLimitName.MapEntries, 1));
     }
 
     /// <summary>Every value of the event has the same word in it, and its last byte, the type of the body, is wrong.</summary>
@@ -259,11 +269,6 @@ public sealed class CaptureBlockReaderTests
         small.ShouldBeInRange(1, MostForADecompressor);
         large.ShouldBe(small);
     }
-
-    private const int Rounds = 100;
-
-    /// <summary>A little more than was measured, on .NET 10 and 11.</summary>
-    private const int MostForADecompressor = 1000;
 
     /// <summary>What the last of many equal blocks allocates, when everything has grown and is compiled.</summary>
     private static long AllocatedByABlock(string codec, int events, StoredEvent? stored = null)
@@ -406,7 +411,8 @@ public sealed class CaptureBlockReaderTests
                     if (fault?.Record is long record)
                     {
                         record.ShouldBeInRange(0, events.Length - 1);
-                        fault.Offset.ShouldNotBeNull().ShouldBeInRange(0, data.Length);
+                        fault.Offset.ShouldBe(FirstBlock);
+                        fault.DataOffset.ShouldNotBeNull().ShouldBeInRange(0, data.Length);
                     }
                 }
             );

@@ -7,6 +7,7 @@
 
 use super::cursor::Cursor;
 use super::error::DecodeError;
+use super::limits::LimitName;
 
 /// The fewest bytes one map entry can take: a one-byte key length and a one-byte value (a union
 /// index or a byte-string length).
@@ -23,16 +24,19 @@ pub(crate) struct MapBlocks<'a> {
     /// For a block with a declared size: where it ends, and the cursor's input outside it.
     sized: Option<(usize, &'a [u8])>,
     total: u64,
+    limit: LimitName,
     max_entries: u64,
     finished: bool,
 }
 
 impl<'a> MapBlocks<'a> {
-    pub(crate) fn new(max_entries: u64) -> Self {
+    /// A map of at most `max_entries` entries. `limit` is the name of that limit.
+    pub(crate) fn new(limit: LimitName, max_entries: u64) -> Self {
         Self {
             entries_left_in_block: 0,
             sized: None,
             total: 0,
+            limit,
             max_entries,
             finished: false,
         }
@@ -94,9 +98,10 @@ impl<'a> MapBlocks<'a> {
         .cast_unsigned();
         self.total = self.total.saturating_add(entries);
         if self.total > self.max_entries {
-            return Err(DecodeError::MapTooLarge {
+            return Err(DecodeError::LimitExceeded {
                 offset,
-                limit: self.max_entries,
+                limit: self.limit,
+                value: self.max_entries,
             });
         }
         let available = cursor.remaining();

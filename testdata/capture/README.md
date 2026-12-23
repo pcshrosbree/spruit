@@ -5,7 +5,7 @@
 > file.*
 
 [`spikes/capture-cases/make_cases.py`](../../spikes/capture-cases/make_cases.py) writes every file
-in the three folders below. Do not edit them by hand: change the script, run it, and commit both.
+in the four folders below. Do not edit them by hand: change the script, run it, and commit both.
 `python3 spikes/capture-cases/make_cases.py --check` reports a file that is out of date.
 
 | Folder | What it holds |
@@ -13,6 +13,7 @@ in the three folders below. Do not edit them by hand: change the script, run it,
 | [`valid/`](valid/) | Files of the two Capture schemas, with the `null` and `deflate` codecs, that a decoder reads whole |
 | [`malformed/`](malformed/) | Files that a decoder refuses. Each has one fault, except those whose names start with `order-`: they have two, and show which is found first |
 | [`departures/`](departures/) | Files that are not in the form seen in real Capture files so far: another schema or codec, another form of time, offset or number, another layout of a file with no events. A decoder refuses some of them. `empty-header-only` and `empty-deflate-no-bytes` are not valid Avro; the rest are |
+| [`limits/`](limits/) | Files that reach a limit or go over it, each with the limits that it is read with. Those whose names start with `order-` have two faults, and show which is found first |
 
 ## A case
 
@@ -28,6 +29,8 @@ files with the same name. The `.avro` file is the input. The `.json` file holds:
 | `codec` | `null` or `deflate`, as a string; JSON's `null` if the decoder refuses the file while opening it |
 | `events` | The events delivered, in order. With an error, the ones before it (see [Errors](#errors)) |
 | `error` | The kind of error with which the decoder refuses the file, or `null` |
+| `limits` | Present in `limits/` only: the limits to read the file with, by their names in [the specification](../../spec/capture-file.md#limits). The others keep their defaults |
+| `limit` | Present with the error `limit-exceeded` only: the name of the limit. The error also gives its value, which is the one in `limits` |
 
 An event has the record's six fields, as stored:
 
@@ -61,7 +64,6 @@ place of the last event if bytes follow the last record. Where another order wou
 
 ## What the cases do not cover
 
-- **Limits,** such as the largest block or the most entries in a map. Their values are not settled,
-  so each decoder tests its own. A length is compared with the bytes left before any limit.
+- **The limits' defaults.** They are not settled, so each decoder tests its own.
 - **What an event's fields mean.** The cases stop at what is stored.
 - **What the reader does about a departure.** They show only what a decoder finds.

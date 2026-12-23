@@ -1,0 +1,11 @@
+{
+  "about": "The block's record count is over its limit, and its size is negative.",
+  "schema": "observed",
+  "codec": "null",
+  "events": [],
+  "error": "limit-exceeded",
+  "limits": {
+    "block-records": 1
+  },
+  "limit": "block-records"
+}

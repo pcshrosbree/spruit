@@ -3,6 +3,7 @@
 use super::batch::{Batch, BatchError, PropertyValue};
 use super::cursor::Cursor;
 use super::error::DecodeError;
+use super::limits::{self, LimitName};
 use super::map_blocks::MapBlocks;
 
 /// The type of one member of a property map's union.
@@ -84,9 +85,10 @@ fn read_record(
 ) -> Result<(), DecodeError> {
     let start = cursor.pos();
     let full = |error| match error {
-        BatchError::TooLarge(limit) => DecodeError::BatchTooLarge {
+        BatchError::TooLarge(limit) => DecodeError::LimitExceeded {
             offset: start,
-            limit,
+            limit: LimitName::BatchBytes,
+            value: limits::to_u64(limit),
         },
         BatchError::Allocation(bytes) => DecodeError::AllocationFailed {
             offset: start,
@@ -99,12 +101,12 @@ fn read_record(
     let mut event = batch
         .start_event(sequence_number, offset, enqueued_time_utc)
         .map_err(full)?;
-    let mut entries = MapBlocks::new(max_map_entries);
+    let mut entries = MapBlocks::new(LimitName::MapEntries, max_map_entries);
     while entries.next_entry(cursor)? {
         let (key, value) = read_entry(cursor, DOCUMENTED_UNION)?;
         event.system_property(key, value).map_err(full)?;
     }
-    let mut entries = MapBlocks::new(max_map_entries);
+    let mut entries = MapBlocks::new(LimitName::MapEntries, max_map_entries);
     while entries.next_entry(cursor)? {
         let (key, value) = read_entry(cursor, schema.properties_union())?;
         event.property(key, value).map_err(full)?;

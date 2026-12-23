@@ -7,7 +7,7 @@ use super::{block, count, deflate, file};
 use crate::capture::batch::Batch;
 use crate::capture::error::{BlockError, DecodeError};
 use crate::capture::header::Header;
-use crate::capture::limits::Limits;
+use crate::capture::limits::{LimitName, Limits};
 use crate::capture::reader::BlockReader;
 use crate::capture::records::CaptureSchema;
 
@@ -119,9 +119,10 @@ fn a_block_of_more_than_a_batch_may_hold_is_refused() {
     let refused = BlockError::Record {
         block_offset: first_block(),
         record: 1,
-        fault: DecodeError::BatchTooLarge {
+        fault: DecodeError::LimitExceeded {
             offset: 6,
-            limit: 191,
+            limit: LimitName::BatchBytes,
+            value: 191,
         },
     };
     assert_eq!(fault, Some(refused));
@@ -175,7 +176,11 @@ fn a_property_map_over_the_limit_is_refused_at_its_block() {
         let refused = BlockError::Record {
             block_offset: first_block(),
             record: 0,
-            fault: DecodeError::MapTooLarge { offset, limit: 1 },
+            fault: DecodeError::LimitExceeded {
+                offset,
+                limit: LimitName::MapEntries,
+                value: 1,
+            },
         };
         let read = read_as(&input, CaptureSchema::Observed, limits);
         assert_eq!(read, (vec![vec![]], Some(refused)));

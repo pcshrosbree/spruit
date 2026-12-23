@@ -1,0 +1,11 @@
+{
+  "about": "The two blocks of the header's metadata have one entry each. They count together.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "limit-exceeded",
+  "limits": {
+    "metadata-entries": 1
+  },
+  "limit": "metadata-entries"
+}

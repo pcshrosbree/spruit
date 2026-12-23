@@ -1,0 +1,12 @@
+{
+  "about": "The deflate block goes over two limits that are equal: its own names the error.",
+  "schema": "observed",
+  "codec": "deflate",
+  "events": [],
+  "error": "limit-exceeded",
+  "limits": {
+    "decompressed-block-bytes": 157,
+    "decompressed-file-bytes": 157
+  },
+  "limit": "decompressed-block-bytes"
+}

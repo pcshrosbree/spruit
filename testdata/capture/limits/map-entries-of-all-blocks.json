@@ -1,0 +1,11 @@
+{
+  "about": "The two blocks of a property map have one entry each. They count together.",
+  "schema": "observed",
+  "codec": "null",
+  "events": [],
+  "error": "limit-exceeded",
+  "limits": {
+    "map-entries": 1
+  },
+  "limit": "map-entries"
+}

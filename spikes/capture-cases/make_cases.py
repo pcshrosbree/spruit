@@ -184,14 +184,21 @@ def json_event(e):
 CASES = {}
 
 
-def case(name, about, data, events=(), error=None, form="observed", codec="null", open_question=None):
-    """Adds a case. `events` are those that come before `error`, or all of them if there is none."""
+def case(
+    name, about, data, events=(), error=None, form="observed", codec="null", open_question=None, limits=None, limit=None
+):
+    """Adds a case. `events` are those that come before `error`, or all of them if there is none. `limits` are the limits
+    that are not the defaults, and `limit` the one that the file goes over."""
     if name in CASES:
         raise ValueError(f"two cases named {name}")
     expected = {"about": about}
     if open_question:
         expected["open"] = open_question
     expected |= {"schema": form, "codec": codec, "events": [json_event(e) for e in events], "error": error}
+    if limits:
+        expected |= {"limits": limits}
+    if limit:
+        expected |= {"error": "limit-exceeded", "limit": limit}
     CASES[name] = (data, expected)
 
 
@@ -750,7 +757,25 @@ def deflate_faults(bad):
         "deflate-cut-short",
         "The second block's stored stream lacks its last four data bytes.",
         stream[:-4],
-        "deflate-truncated",
+        "deflate-corrupt",
+    )
+    after_one(
+        "deflate-no-end-code",
+        "The second block's stream has a block that defines no code for its end, so it can never end.",
+        bytes.fromhex("05208004ffdb"),
+        "deflate-corrupt",
+    )
+    after_one(
+        "deflate-no-code-lengths",
+        "The second block's stream has a block whose code for the code lengths is empty.",
+        bytes.fromhex("05000000"),
+        "deflate-corrupt",
+    )
+    after_one(
+        "deflate-repeat-without-length",
+        "The second block's stream has a block whose first code length says to repeat the one before it.",
+        bytes.fromhex("0560020440"),
+        "deflate-corrupt",
     )
     after_one(
         "deflate-bytes-after-stream",
@@ -941,7 +966,246 @@ def departure_cases():
         d + EMPTY,
         "Whether a decoder takes a block of no records and no stored bytes as empty (#20).",
         codec="deflate",
-        error="deflate-truncated",
+        error="deflate-corrupt",
+    )
+
+
+def batch_count(*events):
+    """What events count towards `batch-bytes` (CAP-31)."""
+    total = 0
+    for e in events:
+        total += 96 + len(e["offset"].encode()) + len(e["enqueued_time_utc"].encode()) + len(e["body"] or b"")
+        for key, kind, value in [*e["system_properties"], *e["properties"]]:
+            data = {"string": lambda: value.encode(), "bytes": lambda: value}.get(kind, bytes)()
+            total += 40 + len(key.encode()) + len(data)
+    return total
+
+
+def limit_cases():
+    """For each limit, one file that reaches it and is read, and the same file with a limit of one less."""
+
+    def both(limit, value, about, data, before, events, **more):
+        case(f"limits/{limit}-reached", f"{about} The limit is as many.", data, events, limits={limit: value}, **more)
+        if before is None:
+            more = {"form": None, "codec": None}
+        about = f"{about} The limit is one less."
+        if limit in ("map-entries", "batch-bytes"):
+            more["open_question"] = SAME_BLOCK
+        case(f"limits/{limit}-exceeded", about, data, before or (), limits={limit: value - 1}, limit=limit, **more)
+
+    two, d = record(ONE) + record(TWO), header(codec=b"deflate")
+    good = H + events_block(ONE, TWO)
+    schema_bytes = len(OBSERVED.encode())
+    both(
+        "metadata-entries",
+        3,
+        "A header with three entries.",
+        header(extra=[(b"k", b"v")]) + events_block(ONE),
+        None,
+        [ONE],
+    )
+    both(
+        "metadata-entry-bytes",
+        schema_bytes,
+        f"A header whose longest value, the schema, has {schema_bytes} bytes.",
+        H + events_block(ONE),
+        None,
+        [ONE],
+    )
+    both("block-records", 2, "A block of two records.", good, [], [ONE, TWO])
+    both("block-bytes", len(two), f"A block of {len(two)} bytes.", good, [], [ONE, TWO])
+    both(
+        "decompressed-block-bytes",
+        len(two),
+        f"A deflate block that holds {len(two)} bytes.",
+        d + block(2, stored(two)),
+        [],
+        [ONE, TWO],
+        codec="deflate",
+    )
+    both(
+        "decompressed-file-bytes",
+        3 * len(record(ONE)),
+        "Three deflate blocks that hold as many bytes each. All of them count, the third one too.",
+        d + b"".join(block(1, stored(record(e))) for e in (ONE, TWO, THREE)),
+        [ONE, TWO],
+        [ONE, TWO, THREE],
+        codec="deflate",
+    )
+    three = event(2, properties=[("a", "long", 1), ("b", "long", 2), ("c", "long", 3)])
+    both(
+        "map-entries",
+        3,
+        "The second event has three properties.",
+        H + events_block(ONE, three),
+        [ONE],
+        [ONE, three],
+    )
+    kinds = event(
+        2,
+        system_properties=[("a", "long", 1), ("b", "bytes", b"four")],
+        properties=[("c", "string", "é"), ("d", "null", None), ("e", "double", 0.5)],
+    )
+    count = batch_count(ONE, kinds)
+    both(
+        "batch-bytes",
+        count,
+        f"Two events that count {count}: 96 for each, 40 for each property, and the bytes of their texts, keys, byte "
+        "strings and bodies.",
+        H + events_block(ONE, kinds),
+        [ONE],
+        [ONE, kinds],
+    )
+    limit_order_cases(d, two)
+
+
+def limit_order_cases(d, two):
+    """What comes first when a file goes over a limit and has another fault, or goes over two limits (CAP-32)."""
+
+    def order(name, about, data, limits, **more):
+        case(f"limits/{name}", about, data, limits=limits, **more)
+
+    order(
+        "order-length-before-its-limit",
+        "The block's size is past the end of the file, and over its limit.",
+        H + long(2) + long(len(two) + 1) + two,
+        {"block-bytes": 1},
+        error="length-exceeds-input",
+    )
+    order(
+        "order-block-records-before-size",
+        "The block's record count is over its limit, and its size is negative.",
+        H + block(2, two, size=-1),
+        {"block-records": 1},
+        limit="block-records",
+    )
+    over = record(ONE, properties=long(3) + b"\x00\x00" + long(0), body=b"")
+    order(
+        "order-map-entries-before-bytes",
+        "A property map claims more entries than its limit, and more than the block's bytes can hold.",
+        H + block(1, over),
+        {"map-entries": 2},
+        limit="map-entries",
+    )
+    order(
+        "order-map-size-before-entries",
+        "A property map's block claims more entries than their limit, and its size is negative.",
+        H + block(1, record(ONE, properties=long(-3) + long(-1) + KIND + long(0))),
+        {"map-entries": 2},
+        error="negative-length",
+    )
+    split = long(1) + KIND + long(1) + KIND + long(0)
+    order(
+        "map-entries-of-all-blocks",
+        "The two blocks of a property map have one entry each. They count together.",
+        H + block(1, record(ONE, properties=split)),
+        {"map-entries": 1},
+        limit="map-entries",
+    )
+    size = len(two)
+    order(
+        "order-decompressed-limits-equal",
+        "The deflate block goes over two limits that are equal: its own names the error.",
+        d + block(2, stored(two)),
+        {"decompressed-block-bytes": size - 1, "decompressed-file-bytes": size - 1},
+        limit="decompressed-block-bytes",
+        codec="deflate",
+    )
+    order(
+        "order-smaller-decompressed-limit",
+        "The deflate block goes over two limits: the smaller one, the file's, names the error.",
+        d + block(2, stored(two)),
+        {"decompressed-block-bytes": size - 1, "decompressed-file-bytes": size - 2},
+        limit="decompressed-file-bytes",
+        codec="deflate",
+    )
+    order(
+        "order-decompressed-limit-before-trailing-data",
+        "The deflate stream goes over the limit, and three bytes follow its end.",
+        d + block(2, stored(two) + bytes(3)),
+        {"decompressed-block-bytes": size - 1},
+        limit="decompressed-block-bytes",
+        codec="deflate",
+    )
+    order(
+        "decompressed-limits-without-deflate",
+        "The limits on decompressed bytes are for the codec deflate. This file has the codec null.",
+        H + block(2, two),
+        {"decompressed-block-bytes": 1, "decompressed-file-bytes": 1},
+        events=[ONE, TWO],
+    )
+
+
+def more_limit_cases():
+    """What a limit counts over more than one block, and the smaller limit in a later block."""
+    d, one = header(codec=b"deflate"), record(ONE)
+    pairs = [raw(k) + raw(v) for k, v in metadata()]
+    split = b"Obj\x01" + long(1) + pairs[0] + long(1) + pairs[1] + long(0) + SYNC
+    case(
+        "limits/metadata-entries-of-all-blocks",
+        "The two blocks of the header's metadata have one entry each. They count together.",
+        split + events_block(ONE),
+        form=None,
+        codec=None,
+        limits={"metadata-entries": 1},
+        limit="metadata-entries",
+    )
+    case(
+        "limits/block-bytes-with-deflate",
+        "The limit on a block's stored bytes is for a deflate block too, and comes before its stream is looked at.",
+        d + block(1, b"\x07" + stored(one)),
+        codec="deflate",
+        limits={"block-bytes": len(one)},
+        limit="block-bytes",
+    )
+    two = record(ONE) + record(TWO)
+    case(
+        "limits/order-decompressed-limits-equal-later",
+        "The first deflate block leaves the file as much as the block's own limit. The second block goes over both, and its "
+        "own names the error.",
+        d + block(1, stored(one)) + block(2, stored(two)),
+        [ONE],
+        codec="deflate",
+        limits={"decompressed-block-bytes": len(two) - 1, "decompressed-file-bytes": len(one) + len(two) - 1},
+        limit="decompressed-block-bytes",
+    )
+
+
+def batch_order_cases():
+    """An event counts towards `batch-bytes` as it is read, so each part of it can come before a fault in what follows."""
+
+    def order(name, about, record_bytes, count, records=1):
+        limits = {"batch-bytes": count - 1}
+        case(f"limits/{name}", about, H + block(records, record_bytes), limits=limits, limit="batch-bytes")
+
+    first_fields = batch_count(event(1, system_properties=[], properties=[], body=None))
+    order(
+        "order-batch-bytes-after-first-fields",
+        "The event's first three fields take it over the limit. Its first property map has a faulty count.",
+        record(ONE, system=long(INT64_MIN)),
+        first_fields,
+    )
+    key, kind, value = ONE["system_properties"][0]
+    two_entries = long(2) + entry(key, kind, value, FOUR) + text("k") + long(9)
+    order(
+        "order-batch-bytes-after-property",
+        "The event's first property takes it over the limit. Its second one has a type outside the union.",
+        record(ONE, system=two_entries),
+        batch_count(event(1, properties=[], body=None)),
+    )
+    case(
+        "limits/order-property-type-before-batch-bytes",
+        "The event's second property would take it over the limit, but its type is outside the union.",
+        H + block(1, record(ONE, system=two_entries)),
+        error="union-index-out-of-range",
+        limits={"batch-bytes": batch_count(event(1, properties=[], body=None))},
+    )
+    order(
+        "order-batch-bytes-after-body",
+        "The first event's body takes it over the limit. The second event starts with a number that is too long.",
+        record(ONE) + b"\xff" * 11 + record(TWO),
+        batch_count(ONE),
+        records=2,
     )
 
 
@@ -949,6 +1213,9 @@ def main():
     valid_cases()
     malformed_cases()
     departure_cases()
+    limit_cases()
+    more_limit_cases()
+    batch_order_cases()
     wanted = {}
     for name, (data, expected) in CASES.items():
         wanted[OUT / f"{name}.avro"] = data

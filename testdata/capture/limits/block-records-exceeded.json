@@ -1,0 +1,11 @@
+{
+  "about": "A block of two records. The limit is one less.",
+  "schema": "observed",
+  "codec": "null",
+  "events": [],
+  "error": "limit-exceeded",
+  "limits": {
+    "block-records": 1
+  },
+  "limit": "block-records"
+}

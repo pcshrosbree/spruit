@@ -1,0 +1,10 @@
+{
+  "about": "A property map's block claims more entries than their limit, and its size is negative.",
+  "schema": "observed",
+  "codec": "null",
+  "events": [],
+  "error": "negative-length",
+  "limits": {
+    "map-entries": 2
+  }
+}

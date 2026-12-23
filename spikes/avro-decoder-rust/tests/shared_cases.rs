@@ -13,7 +13,7 @@ use avro_decoder_spike::{
 use serde_json::{Value, json};
 
 /// The number of cases. Change it with the cases, so that a lost one is noticed.
-const CASES: usize = 116;
+const CASES: usize = 119;
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
@@ -79,8 +79,9 @@ fn error_name(error: &DecodeError) -> &'static str {
         DecodeError::NegativeBlockCount { .. } => "negative-block-count",
         DecodeError::BlockCountExceedsData { .. } => "block-count-exceeds-data",
         DecodeError::BadSyncMarker { .. } => "bad-sync-marker",
-        DecodeError::DeflateCorrupt { .. } => "deflate-corrupt",
-        DecodeError::DeflateTruncated { .. } => "deflate-truncated",
+        DecodeError::DeflateCorrupt { .. } | DecodeError::DeflateTruncated { .. } => {
+            "deflate-corrupt"
+        }
         DecodeError::DeflateTrailingData { .. } => "deflate-trailing-data",
         DecodeError::MapCountOverflow { .. } => "map-count-overflow",
         DecodeError::MapCountExceedsData { .. } => "map-count-exceeds-data",

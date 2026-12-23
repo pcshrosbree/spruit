@@ -1,0 +1,11 @@
+{
+  "about": "A header whose longest value, the schema, has 438 bytes. The limit is one less.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "limit-exceeded",
+  "limits": {
+    "metadata-entry-bytes": 437
+  },
+  "limit": "metadata-entry-bytes"
+}

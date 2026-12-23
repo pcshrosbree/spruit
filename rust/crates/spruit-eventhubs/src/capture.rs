@@ -3,11 +3,13 @@
 //! Written so far: the file's header, its blocks with both codecs, and the records in them. The comparison of schemas
 //! follows; until then, the caller says which schema a file has.
 //!
-//! All input is untrusted. Each length and count is checked against the bytes that are there before
-//! the data that it announces is read, and whatever the bytes are, the result is a value or a [`DecodeError`]. The code knows
+//! All input is untrusted. Each length is checked against the bytes that are there before they are taken, and each count
+//! before the entries or records that it announces are read. Whatever the bytes are, the result is a value or an error:
+//! [`DecodeError`], or [`BlockError`] from the reader of the blocks. The code knows
 //! nothing of Azure: it is given bytes.
 //!
 //! [`DecodeError`]: error::DecodeError
+//! [`BlockError`]: error::BlockError
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,

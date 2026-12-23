@@ -1,0 +1,11 @@
+{
+  "about": "A block of 158 bytes. The limit is one less.",
+  "schema": "observed",
+  "codec": "null",
+  "events": [],
+  "error": "limit-exceeded",
+  "limits": {
+    "block-bytes": 157
+  },
+  "limit": "block-bytes"
+}

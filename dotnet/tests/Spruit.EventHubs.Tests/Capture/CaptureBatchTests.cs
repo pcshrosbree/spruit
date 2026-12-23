@@ -48,7 +48,7 @@ public sealed class CaptureBatchTests
         for (int limit = 0; limit < Pieces; limit++)
         {
             CaptureBatch batch = Limited(limit);
-            ShouldRefuse(() => Add(batch), CaptureError.BatchTooLarge, 7);
+            ShouldExceed(() => Add(batch), CaptureLimitName.BatchBytes, limit, 7);
             batch.Events.ShouldBeEmpty();
         }
     }
@@ -63,7 +63,7 @@ public sealed class CaptureBatchTests
             batch.StartEvent(0, 1, [], []);
             batch.EndEvent();
         }
-        ShouldRefuse(() => batch.StartEvent(12, 1, [], []), CaptureError.BatchTooLarge, 12);
+        ShouldExceed(() => batch.StartEvent(12, 1, [], []), CaptureLimitName.BatchBytes, 192, 12);
     }
 
     [Fact]
@@ -109,14 +109,14 @@ public sealed class CaptureBatchTests
             batch.EndEvent();
         }
         batch.RemoveLast();
-        ShouldRefuse(() => batch.StartEvent(12, 1, [], []), CaptureError.BatchTooLarge, 12);
+        ShouldExceed(() => batch.StartEvent(12, 1, [], []), CaptureLimitName.BatchBytes, 192, 12);
     }
 
     [Fact]
     public void StartEvent_NewBatchWithoutALimit_IsRefused()
     {
         CaptureBatch batch = new();
-        ShouldRefuse(() => batch.StartEvent(0, 1, [], []), CaptureError.BatchTooLarge, 0);
+        ShouldExceed(() => batch.StartEvent(0, 1, [], []), CaptureLimitName.BatchBytes, 0, 0);
     }
 
     [Fact]

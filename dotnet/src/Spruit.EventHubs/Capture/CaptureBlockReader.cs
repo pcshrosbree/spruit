@@ -91,13 +91,13 @@ internal sealed class CaptureBlockReader
         ReadOnlySpan<byte> offset = cursor.ReadString("Offset");
         ReadOnlySpan<byte> enqueuedTimeUtc = cursor.ReadString("EnqueuedTimeUtc");
         batch.StartEvent(start, sequenceNumber, offset, enqueuedTimeUtc);
-        AvroMapBlocks entries = new(_maxMapEntries);
+        AvroMapBlocks entries = new(CaptureLimitName.MapEntries, _maxMapEntries);
         while (entries.NextEntry(ref cursor))
         {
             ReadOnlySpan<byte> key = cursor.ReadString("property key");
             batch.AddSystemProperty(key, ReadValue(ref cursor, DocumentedBranches));
         }
-        entries = new AvroMapBlocks(_maxMapEntries);
+        entries = new AvroMapBlocks(CaptureLimitName.MapEntries, _maxMapEntries);
         while (entries.NextEntry(ref cursor))
         {
             ReadOnlySpan<byte> key = cursor.ReadString("property key");

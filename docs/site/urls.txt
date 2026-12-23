@@ -59,6 +59,7 @@ decisions/0036-who-owns-an-events-memory.html
 decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.html
 decisions/0038-strong-names-for-the-dotnet-assemblies.html
 decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.html
+decisions/0040-how-a-deflate-block-is-refused.html
 decisions/README.html
 guide/index.html
 index.html

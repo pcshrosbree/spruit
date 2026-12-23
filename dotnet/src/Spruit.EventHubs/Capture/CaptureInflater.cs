@@ -8,11 +8,8 @@ internal enum InflateResult
     /// <summary>All of it was decompressed, within the limit, and nothing follows it.</summary>
     Done,
 
-    /// <summary>The bytes are not valid deflate.</summary>
+    /// <summary>The bytes are not valid deflate, or end before the stream does.</summary>
     Corrupt,
-
-    /// <summary>The bytes end before the stream does.</summary>
-    Truncated,
 
     /// <summary>Bytes follow the stream's end.</summary>
     TrailingData,
@@ -44,33 +41,25 @@ internal sealed class CaptureInflater
     /// <paramref name="limit"/> bytes. <paramref name="data"/> is in this decompressor's buffer until its next call. If the
     /// stream goes over the limit, it is what was decompressed until that showed.
     /// </summary>
+    /// <remarks>
+    /// A stream that is not valid can also go over the limit. Then either result is right (CAP-32): the exception that
+    /// <see cref="DeflateStream"/> throws does not say how much it had written.
+    /// </remarks>
     public InflateResult Inflate(ReadOnlyMemory<byte> input, int limit, out ReadOnlySpan<byte> data)
     {
         // One byte more than the limit, so that a stream that writes it is known to be over. The buffer can be larger than
         // that from an earlier block, and must not raise this block's limit.
         int ceiling = (int)Math.Min(limit + 1L, Array.MaxLength);
-        _source.Start(input, int.MaxValue);
-        InflateResult result = Read(ceiling, out int written, out int end);
-        if (result == InflateResult.Corrupt && end == ceiling)
-        {
-            // The exception does not say how much that last read wrote, and it could have written the byte over the limit,
-            // which would come first. Byte by byte, that byte comes back before what follows it is read. Only if one byte of
-            // the stream holds the end of the one and all of the other fault does the stream still count as corrupt.
-            _source.Start(input, 1);
-            result = Read(ceiling, out written, out _);
-        }
+        _source.Start(input);
+        InflateResult result = Read(ceiling, out int written);
         data = result is InflateResult.Done or InflateResult.OverLimit ? _buffer.AsSpan(0, written) : default;
         return result;
     }
 
-    /// <summary>
-    /// Decompresses what the source holds into the buffer, up to <paramref name="ceiling"/>. <paramref name="end"/> is how
-    /// far the last read could write.
-    /// </summary>
-    private InflateResult Read(int ceiling, out int written, out int end)
+    /// <summary>Decompresses what the source holds into the buffer, up to <paramref name="ceiling"/>.</summary>
+    private InflateResult Read(int ceiling, out int written)
     {
         written = 0;
-        end = 0;
         using DeflateStream stream = new(_source, CompressionMode.Decompress, leaveOpen: true);
         try
         {
@@ -80,7 +69,7 @@ internal sealed class CaptureInflater
                 {
                     Grow(ceiling);
                 }
-                end = Math.Min(_buffer.Length, ceiling);
+                int end = Math.Min(_buffer.Length, ceiling);
                 int read = stream.Read(_buffer.AsSpan(written, end - written));
                 written += read;
                 if (written == ceiling)
@@ -95,11 +84,11 @@ internal sealed class CaptureInflater
         }
         catch (InvalidDataException)
         {
-            return _source.RanOut ? InflateResult.Truncated : InflateResult.Corrupt;
+            return InflateResult.Corrupt;
         }
         if (_source.RanOut)
         {
-            return InflateResult.Truncated;
+            return InflateResult.Corrupt;
         }
         return _source.IsUsedUp ? InflateResult.Done : InflateResult.TrailingData;
     }
@@ -121,22 +110,20 @@ internal sealed class CaptureInflater
     {
         private ReadOnlyMemory<byte> _input;
         private int _position;
-        private int _step;
-
-        /// <summary>Starts again with these bytes, and hands out at most <paramref name="step"/> of them at a time.</summary>
-        public void Start(ReadOnlyMemory<byte> input, int step)
-        {
-            _step = step;
-            _input = input;
-            _position = 0;
-            RanOut = false;
-        }
 
         /// <summary>Whether more was asked for than there is.</summary>
         public bool RanOut { get; private set; }
 
         /// <summary>Whether every byte was handed out.</summary>
         public bool IsUsedUp => _position == _input.Length;
+
+        /// <summary>Starts again with these bytes.</summary>
+        public void Start(ReadOnlyMemory<byte> input)
+        {
+            _input = input;
+            _position = 0;
+            RanOut = false;
+        }
 
         public override bool CanRead => true;
 
@@ -160,7 +147,7 @@ internal sealed class CaptureInflater
                 return 0;
             }
             int left = _input.Length - _position;
-            int count = Math.Min(Math.Min(buffer.Length, _step), Math.Max(left - 1, 1));
+            int count = Math.Min(buffer.Length, Math.Max(left - 1, 1));
             _input.Span.Slice(_position, count).CopyTo(buffer);
             _position += count;
             return count;

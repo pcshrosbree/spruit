@@ -26,5 +26,5 @@
       "body": "68656c6c6f"
     }
   ],
-  "error": "deflate-truncated"
+  "error": "deflate-corrupt"
 }
