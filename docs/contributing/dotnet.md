@@ -114,7 +114,7 @@ Capture blobs, AMQP frames, and HTTP and storage responses are untrusted bytes, 
 
 ## Build settings
 
-Everything below except the SDK, which `global.json` pins, is set in `dotnet/Directory.Build.props`, `dotnet/Directory.Packages.props` and the root `.editorconfig`, so a new project inherits it.
+Everything below except the SDK, which `global.json` pins, is set in `dotnet/Directory.Build.props`, `dotnet/Directory.Packages.props` and the root `.editorconfig`, so a new project inherits it. A library can set its own package icon.
 
 | Setting | Libraries (`dotnet/src`) | Tests (`dotnet/tests`) |
 | --- | --- | --- |
@@ -132,7 +132,8 @@ Everything below except the SDK, which `global.json` pins, is set in `dotnet/Dir
 - **Severity changes** go in the root `.editorconfig`, each with a comment saying why: the `[*.cs]` section for libraries, the `[dotnet/tests/**.cs]` section for tests. For a single site, suppress it there with its reason instead (see [Suppressions](#suppressions)).
 - **Packages:** versions live in `dotnet/Directory.Packages.props` (central package management); a project file names a package without a version. Analyzer references use `PrivateAssets="all"`. The only package source is nuget.org (`NuGet.Config`). Check a new dependency's licence first: Spruit's .NET packages are MIT-licensed, so a dependency they ship with must have a licence compatible with MIT ([decision 0003](../decisions/0003-licensing.md)).
 - **A core package takes a dependency that reaches its users only when its function needs it,** or when it is a small convenience under decision 0027's conditions. `Spruit.Core` and `Spruit.EventHubs` are core packages; support for anything else goes in a separate optional package. Test projects' packages, and `PrivateAssets="all"` tools that add no package or library to what ships, are outside this rule ([decision 0027](../decisions/0027-core-packages-take-only-needed-dependencies.md)).
-- **Package metadata** (authors, licence `MIT`, icon, repository, Source Link) is set once for every packable project. Each packable project keeps a `README.md` beside its project file. That README becomes the package's page on nuget.org.
+- **Package metadata** (authors, licence `MIT`, repository, Source Link) is set once for every packable project. Each packable project keeps a `README.md` beside its project file. That README becomes the package's page on nuget.org.
+- **Package icon:** to give a package its own icon, set `PackageIcon` in a `PropertyGroup` of its project file. The value is the PNG's file name in [`assets/icon/`](../../assets/README.md#nuget-package-icons), without a folder. If you leave `PackageIcon` out, the package ships `spruit-icon-128-dark.png`.
 - **Public API:** each C# library tracks its public surface in `PublicAPI.Shipped.txt` and `PublicAPI.Unshipped.txt`. A new public member goes into `PublicAPI.Unshipped.txt`; the build fails without it (RS0016).
 - **Warnings raised by an MSBuild task** (`warning :` with no code, such as Source Link's "no remote" warning) are not made errors by `TreatWarningsAsErrors`. Read the build's warnings yourself.
 - **Solution:** `dotnet/Spruit.slnx`.

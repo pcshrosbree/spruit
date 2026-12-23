@@ -72,12 +72,13 @@
     <AnalysisLevel>latest-recommended</AnalysisLevel>
   </PropertyGroup>
 
-  <!-- Package icon, readme and licence text. Each packable project keeps a README.md beside
+  <!-- Package icon, readme and licence text. A project that sets PackageIcon to another PNG in
+       assets/icon ships that one: items see the project's own value. Each packable project keeps a README.md beside
        its project file: it is the page nuget.org shows. LICENSE carries the MIT copyright and
        permission notice that the MIT expression alone does not. -->
   <ItemGroup Condition="'$(SpruitIsTestProject)' != 'true'">
     <None
-      Include="$(MSBuildThisFileDirectory)../assets/icon/spruit-icon-128-dark.png"
+      Include="$(MSBuildThisFileDirectory)../assets/icon/$(PackageIcon)"
       Pack="true"
       PackagePath="\"
       Visible="false"

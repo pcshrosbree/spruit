@@ -51,6 +51,7 @@ filters, Adam7 included) to read the alpha of the corner pixels.
 # - boards/, docs-icons/ and docs-site/ are asset folders, each with its own expected list,
 #   name rules and corner rule; boards/ and docs-site/ are light only;
 # - icon/ may hold an SVG with the same stem as an icon PNG, and every icon PNG is opaque;
+# - icon/ holds an icon for each NuGet package, as SVG and PNG, dark only;
 # - a board's leading two digits are not read as a size, nor its "dark" as a theme;
 # - the colours of a <clipPath>'s contents are not judged against the palette, and a
 #   url() paint's fallback colour is;
@@ -113,6 +114,17 @@ DOCS_GLYPHS = ["archive", "checkpoint", "gap", "group", "live-stream", "merge",
                "partition", "seam", "watermark"]
 DOCS_INTEGRATIONS = ["azure-event-hubs", "kafka"]
 DOCS_INTEGRATION_SIZES = [16, 24, 32, 64, 128, 192, 256, 512]
+
+# icon/: the NuGet packages with an icon of their own, 128 px, SVG and PNG. A package holds one
+# icon, and Spruit's use the dark tile, so these have no light twin.
+PACKAGE_ICONS = ["core", "eventhubs", "coordination-blobs", "fsharp", "reactive", "trill"]
+
+
+def package_icon_paths(name):
+    """The exact paths of the NuGet packages' icons."""
+    return ["icon/%s-icon-%s-128-dark%s" % (name, p, ext)
+            for p in PACKAGE_ICONS for ext in (".svg", ".png")]
+
 
 # docs-site/: the documentation site header, light only, at this size.
 DOCS_SITE_HEADER = "docs-site/docs-site-header"
@@ -215,11 +227,15 @@ def expected_set(name):
     icon_pair("apple-touch-icon", 180, False)
     icon_pair("maskable", 512, True)
     icon_pair("profile", 1024, True)
-    # In Spruit's icon/, an icon PNG may have an SVG with the same stem. It is allowed, not
+    # In Spruit's icon/, each PNG above may have an SVG with the same stem. It is allowed, not
     # required, and only under the name of the PNG that is present.
     for alts, _ in [r for r in req if r[0][0].startswith("icon/")]:
         for alt in alts:
             allowed[alt[:-len(".png")] + ".svg"] = alt
+
+    # icon/: one icon for each NuGet package.
+    for path in package_icon_paths(n):
+        one(path)
 
     # social/, readme/, slides/: light and dark, SVG and PNG.
     for folder, stems in [
@@ -1120,7 +1136,8 @@ def check_pairs(asset_files, blobs, name, res):
         key, variant = variant_of(rel)
         by_key.setdefault(key, {})[variant] = rel
     for key, members in sorted(by_key.items()):
-        if "dark" in members and "" not in members:
+        if "dark" in members and "" not in members \
+                and members["dark"] not in package_icon_paths(name):
             res.fail("pair.twin", members["dark"], "has no light twin")
         if "" in members and "dark" not in members and not rel_light_only(key, name):
             res.fail("pair.twin", members[""], "has no -dark twin")
