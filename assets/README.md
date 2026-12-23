@@ -40,7 +40,7 @@ and the clear-space rule.
 | --- | --- |
 | README banner | `readme/spruit-readme-banner-1280x640.svg`, and `readme/spruit-readme-banner-1280x640-dark.svg` in dark mode, full width. The alt text gives the words on the banner, so change it if they change |
 | This guide's header | `logo/spruit-lockup-horizontal.svg`, and `logo/spruit-lockup-horizontal-dark.svg` in dark mode, linked to the README |
-| NuGet package icon | `icon/spruit-icon-128-dark.png` (NuGet needs a PNG or JPEG) |
+| NuGet package icons | one for each package, listed under [NuGet package icons](#nuget-package-icons); a package without its own ships `icon/spruit-icon-128-dark.png` (NuGet needs a PNG or JPEG) |
 | Rust documentation logo | `icon/spruit-icon-128-dark.png` |
 | Rust documentation favicon | `icon/spruit-icon-32-dark.png` |
 | GitHub repository social preview | `social/spruit-github-social-preview-1280x640-dark.png` is the image to upload. GitHub takes the preview from the repository settings, not from this folder, so uploading it is a separate step. |
@@ -50,7 +50,7 @@ and the clear-space rule.
 | Documentation site favicon | `icon/spruit-icon-32-dark.png` |
 | Documentation site type | IBM Plex Sans Regular, Italic and SemiBold (`@ibm/plex-sans@1.3.6`), and IBM Plex Mono Regular (`@ibm/plex-mono@2.5.0`). `docs/site/template/public/fonts/` holds the unmodified WOFF2 files from IBM's releases and their licence, the SIL Open Font License 1.1. |
 
-The package, the site and the Rust documentation use the dark icon PNGs, the deep-teal tile. The
+The packages, the site and the Rust documentation use dark icon PNGs, on the deep-teal tile. The
 Rust documentation links them on `main`, in this folder, so documentation built before the folder
 moved here from `docs/brand/` links paths that are no longer on `main`.
 
@@ -96,7 +96,7 @@ From the Brand usage board ([`boards/07-brand-usage.png`](boards/07-brand-usage.
 | --- | --- |
 | Message | **Multiple sources. One continuous stream.** Event Hubs Capture and the live feed are examples, not a limit. |
 | Logo choice | Use the horizontal lockup by default. Use the stacked lockup in narrow spaces. Use the mark alone when the name is already clear or space is tight. |
-| Clear space and small sizes | A channel is one of the mark's two bands, shown on its construction grid on [board 01](boards/01-identity.png). Leave at least one channel thickness of clear space around the mark or lockup. At 48 px and below, use the simple mark or the small icons, which suit those sizes, rather than shrinking a lockup. |
+| Clear space and small sizes | A channel is one of the mark's two bands, shown on its construction grid on [board 01](boards/01-identity.png). Leave at least one channel thickness of clear space around the mark or lockup. At 16 px, use the dedicated favicon rather than shrinking a lockup. |
 | Colour | Use the approved light and dark pairings above. Keep the mark flat and single-colour; use Sandstone as an accent. |
 | Type and icons | Use IBM Plex Sans for headings and body, and IBM Plex Mono for code. Use the 24 px documentation icons at their native size where practical. |
 | Avoid | Don't stretch, rotate, outline or add effects to the mark. Don't place it on a busy or low-contrast background. |
@@ -153,8 +153,8 @@ versions (for example `spruit-symbol-simple-dark-32.png`).
 ## App and package icons (`icon/`)
 
 Every icon is a square with its own opaque tile. Most come in the light version and the `-dark`
-version, as SVG and PNG. `favicon.svg` comes only as a light SVG, and the two `.ico` files hold PNGs
-only.
+version, as SVG and PNG. `favicon.svg` comes only as a light SVG, the two `.ico` files hold PNGs
+only, and the NuGet package icons come only in the `-dark` version.
 
 | Base name | Size (px) | Use |
 | --- | --- | --- |
@@ -165,6 +165,23 @@ only.
 | `apple-touch-icon-180` | 180 × 180 | home-screen icon; full bleed, no rounded corners |
 | `spruit-maskable-512` | 512 × 512 | maskable app icon; the whole mark inside the centred circle of 80 % of the width |
 | `spruit-profile-1024` | 1024 × 1024 | profile picture; the mark inside the centred circle, since profile pictures are cropped round |
+
+### NuGet package icons
+
+Each is the dark app icon at 128 px, unchanged, with one small Sandstone sign above the mark's
+lower channel. They come as SVG and PNG, in the dark version only, because a NuGet package holds
+one icon. A project names its icon in one line of its project file, in a `PropertyGroup`; for example,
+`<PackageIcon>spruit-icon-core-128-dark.png</PackageIcon>`. Without that line, its package ships
+`spruit-icon-128-dark.png`.
+
+| Package | Base name | Sign |
+| --- | --- | --- |
+| `Spruit.Core` | `spruit-icon-core-128-dark` | a disc |
+| `Spruit.EventHubs` | `spruit-icon-eventhubs-128-dark` | two offset bars |
+| `Spruit.Coordination.Blobs` (planned) | `spruit-icon-coordination-blobs-128-dark` | a hollow square |
+| `Spruit.FSharp` (planned) | `spruit-icon-fsharp-128-dark` | two squares on a diagonal |
+| `Spruit.Reactive` (planned) | `spruit-icon-reactive-128-dark` | an upright on a base line |
+| `Spruit.Trill` (planned) | `spruit-icon-trill-128-dark` | three steps |
 
 ## Social images (`social/`), README banner (`readme/`) and slides (`slides/`)
 
@@ -243,7 +260,8 @@ The identity's boards, as PNG, for an overview.
 ## Missing
 
 Nothing known. Every logo and icon in `logo/` and `icon/` has a light and a `-dark` version, except the
-one-colour `-mono-ink` and `-mono-white` files and `icon/favicon.svg`, which is light only.
+one-colour `-mono-ink` and `-mono-white` files, `icon/favicon.svg`, which is light only, and the NuGet
+package icons, which are dark only.
 
 ## Checks
 
@@ -268,7 +286,7 @@ if either `.ico` file differs from the PNGs it packs. After those PNGs are re-ex
 
 Peter Shrosbree owns these assets and licenses them to the project. Like the rest of the project's own material outside `dotnet/`, they are
 licensed under `MIT OR Apache-2.0` ([decision 0024](../docs/decisions/0024-brand-assets-ownership-licence-and-use.md)); the
-full terms are in the licence you choose. The NuGet packages ship the icon under MIT. Separately from the
+full terms are in the licence you choose. Each NuGet package ships its icon under MIT. Separately from the
 licence, the project lets anyone use the name and logo to refer to Spruit, or to say that something works with
 it, as long as the use does not suggest that the project endorses another product. The guidance above shows how
 the assets are meant to look.

@@ -164,6 +164,13 @@ class ListTest(unittest.TestCase):
         names = [n for n in expected_names() if n != "docs-icons/gap-24.svg"]
         self.assertEqual(fails(self.check(names)), [("list.missing", "docs-icons/gap-24.svg")])
 
+    def test_missing_package_icon(self) -> None:
+        for ext in ["svg", "png"]:
+            with self.subTest(ext=ext):
+                gone = f"icon/spruit-icon-eventhubs-128-dark.{ext}"
+                res = self.check([n for n in expected_names() if n != gone])
+                self.assertEqual(fails(res), [("list.missing", gone)])
+
     def test_both_alternatives_present(self) -> None:
         names = expected_names() + ["icon/spruit-icon-16-dark.png"]
         names.remove("icon/spruit-icon-16-dark.png")
@@ -807,6 +814,18 @@ class PairTest(unittest.TestCase):
         for files, want in cases:
             with self.subTest(files=files):
                 self.assertEqual(fails(self.pairs(files)), want)
+
+    def test_dark_only(self) -> None:
+        # Only a listed package's own icon may lack its light twin.
+        cases = {"icon/spruit-icon-core-128-dark.png": False, "icon/spruit-icon-core-128-dark.svg": False,
+                 "icon/spruit-icon-other-128-dark.png": True, "icon/spruit-icon-core-64-dark.png": True,
+                 "logo/spruit-icon-core-128-dark.png": True, "icon/spruit-icon-core-dark-128.png": True,
+                 "icon/spruit-icon-core-128-dark.pdf": True}
+        for rel, fail in cases.items():
+            with self.subTest(rel=rel):
+                res = ca.Results()
+                ca.check_pairs([rel], {rel: b"1"}, "spruit", res)
+                self.assertEqual(fails(res), [("pair.twin", rel)] if fail else [])
 
     def test_light_only(self) -> None:
         for rel in ["brand/spruit-brand-sheet.svg", "boards/01-identity.png", "boards/06-dark-theme-assets.png",

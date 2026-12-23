@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <Description>Spruit's hybrid reader for Azure Event Hubs with Capture: each partition read as one continuous stream, from the Capture archive to live events.</Description>
+    <PackageIcon>spruit-icon-eventhubs-128-dark.png</PackageIcon>
   </PropertyGroup>
 
   <ItemGroup>
