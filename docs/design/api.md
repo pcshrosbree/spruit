@@ -1,8 +1,7 @@
 # A sketch of the public API
 
 > *How a program would use Spruit, in .NET and in Rust side by side: open a partition or a group, say where to start, handle what comes back, set options and stop. The two
-> have the same shape, each in its own idiom. **No name on this page is final.** Two questions have a proposal here and no decision yet: a plain call for bytes
-> already in memory, and channels.*
+> have the same shape, each in its own idiom. A Capture file that a program holds in memory can be read as well, and with the same code. **No name on this page is final.***
 
 > **Status:** a sketch for discussion; nothing here is implemented, and it is no specification. The [decision records](../decisions/README.md) and the
 > [specification](../../spec/README.md) win over it. The names follow the rules of [decision 0023](../decisions/0023-naming-rules-for-the-public-interface.md).
@@ -81,7 +80,7 @@ while let Some(item) = items.try_next().await? {
 }
 ```
 
-- **The Rust samples** run inside a tokio runtime, with `std::pin::pin`, `std::time::Duration` and `futures::TryStreamExt` in scope.
+- **The Rust samples** run inside a tokio runtime, with `std::pin::pin`, `std::time::Duration`, `futures::Stream` and `futures::TryStreamExt` in scope.
 - **Every program should look at gaps, and at their reason.** A gap gives its reason and, where known, the sequence numbers and enqueued times of the events on either side. Most say that events may be missing. In a group, the reason
   `source-stalled` says that a partition was passed over; its events can still come. New reasons can be added, so a program has to cope with one that it does not know
   ([ITEM-16 and ITEM-18](../../spec/stream-items.md#gap-items)).
@@ -169,7 +168,7 @@ the ones left over. So a gap can name an event that the program never received. 
 | --- | --- |
 | .NET, `await foreach` | The reader's exception, from the wait for the next item |
 | .NET, through Rx (`Spruit.Reactive`) | `OnError`, with the reader's exception |
-| .NET, `await Parallel.ForEachAsync` ([below](#2-channels)) | The reader's exception. If a handler failed as well, `await` gives one of them, and the task's `Exception` can hold both |
+| .NET, `await Parallel.ForEachAsync` ([below](#several-workers)) | The reader's exception. If a handler failed as well, `await` gives one of them, and the task's `Exception` can hold both |
 | Rust | An `Err` with the stream's error type, called `ReadError` here, and then the end of the stream |
 
 A .NET program can also meet the exception inside another one. On a task that has failed, `Wait()` throws an `AggregateException` and `Exception` holds one. On a channel whose writer completed it with an error, `ReadAsync`
@@ -201,7 +200,8 @@ handle_all(&batch).await?;
 save(batch.checkpoint()).await?;
 ```
 
-- **A checkpoint is more than a number:** it holds what the reader needs to find the event again and to keep the merge's order ([Coordination and checkpoints](coordination.md#checkpoints)). A program stores it whole.
+- **A checkpoint is more than a number:** it holds what the reader needs to find the event again and to keep the merge's order ([Coordination and checkpoints](coordination.md#checkpoints)). A program stores it whole. The samples here save a partition's; a file's
+  [cannot resume one](#read-a-file-that-is-in-memory).
 - **A group's checkpoint** has a part for each partition, saved together. A partition that has given nothing since the last checkpoint keeps the part it had. One for which no position was ever saved has none, and
   where it starts after a restart is open ([#31](https://github.com/pcshrosbree/spruit/issues/31)).
 - **In which form a program without a coordinator stores a checkpoint,** and how it hands it back at the start, is open. Where several instances share the work, the
@@ -239,13 +239,57 @@ let settings = EventHubSettings::new("example.servicebus.windows.net", "orders",
 
 The two languages differ in form: properties in .NET, methods in Rust. Both let Spruit add an option later without breaking a program.
 
-## Two questions
+## Read a file that is in memory
 
-### 1. Bytes already in memory: a plain call?
+A test, a tool, or a function that a storage event starts can hold a whole Capture file as bytes. There are two ways to read it ([decision 0039](../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md)).
 
-A program can hold a whole Capture file in memory: a test, a tool, or a function that a storage event starts. Decoding it takes processor time but waits for nothing, so it need not be asynchronous.
+**With the handler for a partition.** The asynchronous read gives the same type of item, so one handler serves both. A program opens one source or the other:
 
-**Proposal: yes, one plain call in the Event Hubs package,** built after the reader's own decoding step.
+```csharp
+async Task HandleItemsAsync(IAsyncEnumerable<StreamItem> items)
+{
+    await foreach (StreamItem item in items)
+    {
+        Handle(item);
+    }
+}
+
+if (fromFile)
+{
+    await HandleItemsAsync(CaptureFile.ReadAsync(bytes, cancellationToken));
+}
+else
+{
+    await HandleItemsAsync(partition.ReadAsync(StartPosition.Earliest, cancellationToken));
+}
+```
+
+```rust
+async fn handle_items(items: impl Stream<Item = Result<StreamItem, ReadError>>) -> Result<(), ReadError> {
+    let mut items = pin!(items);
+    while let Some(item) = items.try_next().await? {
+        handle_item(item);
+    }
+    Ok(())
+}
+
+if from_file {
+    handle_items(CaptureFile::read(&bytes)).await?;
+} else {
+    handle_items(partition.read(StartPosition::Earliest)).await?;
+}
+```
+
+What the file's stream promises is less than a partition's:
+
+- **It ends when the file does,** without an error, and the program goes on after the loop. A partition's stream never does that.
+- **A read that succeeds gives event batches only.** That there is no gap says nothing about what is missing: one file cannot show whether there are events before it or after it.
+- **Its checkpoints cannot resume a partition.** A checkpoint says what kind of read it came from, also when it is stored, and a partition's read refuses a file's with an error. Accepted, it could pass over events in silence. So a handler that saves
+  checkpoints needs another place for a file's, or leaves the saving out: one saved over a partition's can cost the last place to resume from.
+- **Its merge times** count from the file's first event, so they can be earlier than a partition's for the same events.
+- **It takes one whole file.** Several files, other starts and groups wait for [#112](https://github.com/pcshrosbree/spruit/issues/112).
+
+**With a plain call,** for code that only wants the events:
 
 ```csharp
 foreach (Event e in CaptureFile.ReadEvents(bytes))
@@ -264,30 +308,29 @@ for block in CaptureFile::open(&bytes)?.blocks() {
 ```
 
 - **Rust gives the file's blocks and .NET its events,** for the reason that holds for batches: a .NET event owns its memory, and a Rust event is a view into the block that does.
-- **It gives the events of one file, in the same form as the reader,** and no stream items. One file cannot show whether events are missing before or after it, so there are no gap items, watermarks or merge times.
-- **It makes the decoder's checks,** and an error can come after some events. One check it cannot make: a file that was cut off exactly between two blocks looks whole, unless the program knows how long it should be.
-- **The other choice is to keep the call internal** until someone needs it. No one has asked for it by name yet, and once it is public its promises stay: how a program sets the limits, how long an event stays
-  valid, and what it does with the events of a faulty block. Keeping it internal defers these while the decoder is being built.
-- **It does not publish the boundary for another decoder,** which stays internal ([decision 0037](../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)).
-- **There is no plain call that reads from a hub, storage or disk.** It would have to block a thread while it waits. A program that can afford that has the means already:
-  `ToBlockingEnumerable()` in .NET, or a tokio runtime's `block_on` in Rust. Neither belongs inside asynchronous code, where blocking can hang or panic.
 
-### 2. Channels
+**For both ways:**
 
-**Inside: yes, bounded, between the stages of the reader** that fetch, decode and deliver. [Performance](performance.md#planned-techniques) already proposes one. In .NET that is
-`System.Threading.Channels`, part of the runtime, and in Rust `tokio::sync::mpsc`. In both, a writer that awaits its write waits while the channel is full. .NET's channel does so in its default mode; its
-other modes drop items, which invariant 13 forbids.
+- **They give the reader's events,** with the same values and the same checks. A fault ends the read with an error, after the events of every block before it. Whether the asynchronous read gives a gap item before that error is open
+  ([#27](https://github.com/pcshrosbree/spruit/issues/27)), so a handler should not assume that a file never gives one. One fault they cannot see: a file that was cut off exactly between two
+  blocks looks whole, unless the program knows how long it should be.
+- **Decoding keeps the thread busy,** in the asynchronous read too: nothing in it waits. Neither way stops in the middle of a block. The asynchronous read in .NET looks at a cancellation before each batch, and in Rust the program can drop the stream.
+- **The boundary for another decoder stays internal** ([decision 0037](../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)).
+
+**There is no plain call that reads from a hub, storage or disk.** It would have to block a thread while it waits. A program that can afford that has the means already: `ToBlockingEnumerable()` in .NET, or a tokio runtime's
+`block_on` in Rust. Neither belongs inside asynchronous code, where blocking can hang or panic.
+
+## Several workers
+
+**Inside, the reader joins its stages with bounded channels** ([decision 0039](../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md)): those that fetch, decode and deliver. In .NET that is `System.Threading.Channels`, part of the runtime, and in Rust `tokio::sync::mpsc`. In both,
+a writer that awaits its write waits while the channel is full. .NET's channel does so in its default mode; its other modes drop items, which invariant 13 forbids.
 
 **A channel's capacity is not enough by itself.** It counts items and not bytes, and one batch can be far larger than another. The memory that a group reads ahead has one budget in
 bytes, which counts all the memory of every batch it keeps, and every copy. And while the program is asking for an item, there must be room for the next item of each partition that holds the merge up or has been passed over. Otherwise
 a full buffer elsewhere could stop the group for good ([MERGE-20](../../spec/merge.md#stall-policy)).
 
-**For the program: proposal, no channel in the API,** in either language. A channel needs a producer and a way to stop it. In .NET, abandoning a `ChannelReader` does not tell the producer. In Rust, dropping the receiver closes the
-channel, and the producer can watch for that. In either language a public channel would be a second way to read, whose cancellation, queued items and failures Spruit would have to specify.
-
-The other choice is an object that owns the channel, and stops the work when it is disposed or dropped. It would serve a program that is built around channels, let the program choose the size of the queue apart from the
-number of workers, and give the queued items to the program after a failed read. A program that needs a queue can put its own channel
-behind the loop. And the most common reason for one, several workers, needs none:
+**The API has no channel,** in either language. It would be a second way to read, whose cancellation, queued items and failures Spruit would have to specify. A program that needs a queue puts its own channel behind the loop, and
+then also has to stop what fills it: in .NET, abandoning a `ChannelReader` does not tell the producer. The most common reason for a queue, several workers, needs none:
 
 ```csharp
 await Parallel.ForEachAsync(
@@ -303,13 +346,15 @@ partition
     .await?;
 ```
 
+The Rust one runs up to eight handlers at a time inside one task: they take turns, and do not run on several threads.
+
 **Both are only for work that may finish in any order.** A gap can then be handled before the batch in front of it is done. After an error, .NET asks the running handlers to stop and waits for them,
 and Rust drops them where they are. In Rust the handler's error has to be the stream's error type, or be mapped to it. A program that needs the order keeps the plain loop.
 
 **Whenever a program hands items on,** to workers or to a queue:
 
 - **Handing an item on is not handling it.** Save a checkpoint only when the work at the far end is done, for that batch and everything before it.
-- **With pooled batches,** the duty to give a batch back passes to whoever accepts it. Each batch is given back exactly once, also one that was refused or never handled. The examples use the default form,
+- **With pooled batches,** the duty to give a batch back passes to whoever accepts it. Each batch is given back exactly once, also one that was refused, or accepted and never handled. The examples use the default form,
   which has no such duty.
 
 A sample that feeds TPL Dataflow may come later.
@@ -329,5 +374,5 @@ A sample that feeds TPL Dataflow may come later.
 - **The consumer group's default,** and whether a reader without a coordinator asks for exclusive access.
 - **Credentials in .NET.** Rust uses `azure_identity` ([decision 0011](../decisions/0011-rust-runtime-and-credentials.md)); no record says what .NET takes.
 - **The call that gives a pooled batch back** (decision 0036).
-- **Reading files with no hub,** and where such a stream ends ([#112](https://github.com/pcshrosbree/spruit/issues/112)), and reading them from a folder
+- **Reading a partition from its files alone,** with a hub named or without one, and what ends such a read ([#112](https://github.com/pcshrosbree/spruit/issues/112)), and reading them from a folder
   ([#119](https://github.com/pcshrosbree/spruit/issues/119)).
