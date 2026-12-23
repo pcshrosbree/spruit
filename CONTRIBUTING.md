@@ -125,8 +125,8 @@ documentation; it needs Node and Chrome.
    fork waits until a maintainer approves its workflow runs. You need do nothing, and the wait
    is not a failure.
 5. A maintainer reviews every pull request and merges the ones accepted. GitHub's ruleset on
-   `main` requires a pull request for every change, the **CI result** check, and squash merges,
-   and blocks force pushes and deleting the branch. It does not require an approving review.
+   `main` requires a pull request for every change, passing [required checks](docs/contributing/git-workflow.md#pull-requests),
+   and squash merges, and blocks force pushes and deleting the branch. It does not require an approving review.
 
 **Change log.** Say in your pull request whether it changes Spruit's behaviour, and whether the
 change is breaking. A change is breaking if code that built and ran against the last release now

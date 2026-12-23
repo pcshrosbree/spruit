@@ -16,8 +16,9 @@
 #                 and tests, and the set-up template's offline checks, on Linux only
 #                 (spikes/README.md)
 #   supply-chain  cargo deny: advisories, licences, bans, sources
-#   coverage      Rust and .NET coverage reports, uploaded as an artifact (not a gate)
-#   ci-ok         the one required status check: fails if any gating job failed
+#   coverage      Rust and .NET coverage reports, uploaded as an artifact; it gates that the run
+#                 works, with no minimum percentage
+#   ci-ok         "CI result", this workflow's required check: fails if any gating job failed
 #
 # A job for an area the change does not touch is skipped, and ci-ok counts a skip as
 # a pass. Pushes to main run every job.
@@ -85,14 +86,11 @@ jobs:
           echo "Changed files:"
           printf '%s\n' "$changed"
           echo "::$token::"
-          rust=false
-          dotnet=false
-          if printf '%s\n' "$changed" | touches "$RUST_CODE|$SHARED"; then rust=true; fi
-          if printf '%s\n' "$changed" | touches "$DOTNET_CODE|$SHARED"; then dotnet=true; fi
+          rust=$(printf '%s\n' "$changed" | touched "$RUST_CODE|$SHARED")
+          dotnet=$(printf '%s\n' "$changed" | touched "$DOTNET_CODE|$SHARED")
           # The spike probe builds with the repository's SDK pin, package sources and local
           # tools, so a change to those runs the spikes job too.
-          spikes=false
-          if printf '%s\n' "$changed" | touches "$SPIKES|$SHARED|$DOTNET_CONFIG"; then spikes=true; fi
+          spikes=$(printf '%s\n' "$changed" | touched "$SPIKES|$SHARED|$DOTNET_CONFIG")
           echo "rust=$rust dotnet=$dotnet spikes=$spikes"
           { echo "rust=$rust"; echo "dotnet=$dotnet"; echo "spikes=$spikes"; } >> "$GITHUB_OUTPUT"
 
@@ -546,7 +544,7 @@ jobs:
   ci-ok:
     name: CI result
     if: always()
-    needs: [changes, lint, lint-windows, lint-macos, rust, dotnet, spikes, supply-chain]
+    needs: [changes, lint, lint-windows, lint-macos, rust, dotnet, spikes, supply-chain, coverage]
     runs-on: ubuntu-latest
     # It reads only the other jobs' results.
     permissions: {}
