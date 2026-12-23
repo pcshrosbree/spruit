@@ -6,7 +6,7 @@ use crate::map_blocks::MapBlocks;
 use crate::schema::{SchemaForm, ValueKind};
 
 /// The branches of the `Body` union, `["null","bytes"]`.
-const BODY_UNION: &[bool] = &[false, true];
+pub(crate) const BODY_UNION: &[bool] = &[false, true];
 
 /// One record of the six-field Capture schema. Strings, byte strings and the body borrow from the
 /// block's data; nothing is copied.

@@ -6,11 +6,11 @@ use crate::error::DecodeError;
 use crate::header::{Codec, Header};
 use crate::limits::Limits;
 use crate::record::{CaptureRecord, read_record};
-use crate::schema::{SchemaForm, parse_schema};
+use crate::schema::SchemaForm;
 
 /// The fewest bytes one record can take: one each for the sequence number, the two string
 /// lengths, the two maps' end markers and the body's union index.
-const MIN_RECORD_BYTES: usize = 6;
+pub(crate) const MIN_RECORD_BYTES: usize = 6;
 
 /// Reads a container file whose writer schema is one of the expected Capture schemas.
 ///
@@ -36,8 +36,8 @@ impl<'f> ContainerReader<'f> {
     /// expected Capture schema; any other variant if the header is malformed.
     pub fn open(input: &'f [u8], limits: Limits) -> Result<Self, DecodeError> {
         let header = Header::read(input, &limits)?;
-        let schema = parse_schema(header.schema_json)?;
-        let form = SchemaForm::of(&schema).ok_or(DecodeError::UnexpectedSchema)?;
+        let form = SchemaForm::match_writer_schema(header.schema_json)?
+            .ok_or(DecodeError::UnexpectedSchema)?;
         Ok(Self::new(input, &header, form, limits))
     }
 

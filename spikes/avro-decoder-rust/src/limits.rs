@@ -40,6 +40,12 @@ pub struct Limits {
     /// reader. The generic reader leaves maps inside a record to `apache-avro`, which does not
     /// apply it.
     pub max_map_entries: u64,
+    /// A [`Batch`](crate::Batch) ends with the event that brings it to this many bytes: its text,
+    /// byte strings and bodies, and the rows that say where they are. It is not a hard bound on
+    /// memory. An event is never split, so a batch can go over by one event, which can take the
+    /// block's decompressed size and the rows of two maps of `max_map_entries`. The spare room of
+    /// the batch's buffers and the decompression buffer are not counted.
+    pub max_batch_bytes: usize,
 }
 
 impl Default for Limits {
@@ -53,6 +59,7 @@ impl Default for Limits {
             max_compression_ratio: 1032,
             max_file_decompressed_bytes: 1024 * 1024 * 1024,
             max_map_entries: 16 * 1024,
+            max_batch_bytes: 16 * MIB,
         }
     }
 }
