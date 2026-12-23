@@ -23,7 +23,7 @@ need not know which it is reading. The types for Event Hubs come from `Spruit.Ev
 The program asks for each item, and the reader works ahead only as far as its bounded buffers allow. So a slow program slows the reader, and needs to do nothing for it
 ([decision 0008](../decisions/0008-pull-based-primary-api.md), [invariant 13](invariants.md)).
 
-**Reading is always asynchronous,** from the hub, from storage and from a file on disk, because each of them can make the program wait.
+**Reading is always asynchronous,** from the hub, from storage and from a file on disk, because each of them can make the program wait. (A call for files on disk is not designed yet: [#119](https://github.com/pcshrosbree/spruit/issues/119).)
 
 **A read of a hub has no end of its own.** When it has caught up, it waits for new events. It goes on until the program stops it or it fails.
 
@@ -81,16 +81,45 @@ while let Some(item) = items.try_next().await? {
 ```
 
 - **The Rust samples** run inside a tokio runtime, with `std::pin::pin`, `std::time::Duration`, `futures::Stream` and `futures::TryStreamExt` in scope.
-- **Every program should look at gaps, and at their reason.** A gap gives its reason and, where known, the sequence numbers and enqueued times of the events on either side. Most say that events may be missing. In a group, the reason
-  `source-stalled` says that a partition was passed over; its events can still come. New reasons can be added, so a program has to cope with one that it does not know
-  ([ITEM-16 and ITEM-18](../../spec/stream-items.md#gap-items)).
-- **Mode changes and watermarks can be ignored.** A watermark promises that no event with an earlier merge time will come, or in a group no event with an earlier release time ([invariant 10](invariants.md)). No stream yields one yet:
+- **Every program should look at gaps, and at their reason.** Every reason but one says that events may be missing. In a group, `source-stalled` says that a partition was passed over; its events can still come, and such a gap never has a `NextFound`. New reasons can be added, so
+  a program has to cope with one that it does not know ([ITEM-16 and ITEM-18](../../spec/stream-items.md#gap-items)).
+- **A gap has two sides:** `LastKnown`, the last event known before it, and `NextFound`, the first one found after it. Each gives a sequence number and, if known, an enqueued time. **Either side can be missing.** Without `LastKnown`, nothing earlier is
+  known. Without `NextFound`, the reader had found nothing later in the origin that it checked, and no second gap follows when it does. (A `source-stalled` gap never has one: it reports a delay.) The specification calls the two *after* and *before*, as
+  in "missing after X and before Y". Don't swap them.
+- **If events may be missing, nothing later in the stream clears the gap.** New events do not show that none was lost. The two times are clues only: enqueued times can go backwards, so a missing event can belong to a day outside them. So keep
+  every daily report that the gap could affect marked as uncertain.
+- **Mode changes and watermarks can be ignored.** A mode change also says which origin it leaves. A watermark promises that no event with an earlier merge time will come, or in a group no event with an earlier release time ([invariant 10](invariants.md)). No stream yields one yet:
   which signals allow it is open ([ITEM-8](../../spec/stream-items.md#watermarks)).
 - **The compiler's help differs.** Rust refuses a `match` that forgets a kind of item. C# does not check such a `switch`. Its new union types are checked in a `switch` expression, but they
   need .NET 11, and Spruit also targets .NET 10 ([decision 0005](../decisions/0005-dotnet-sdk-and-targets.md)). The F# package offers a union of its own, which the compiler does check
   ([decision 0015](../decisions/0015-fsharp-package-priorities.md)).
 - **Memory** follows [decision 0036](../decisions/0036-who-owns-an-events-memory.md). By default a .NET event can be kept or passed on. With pooled batches, its body is valid only until the batch is
   given back. A Rust event borrows from its batch; `event.to_owned()` gives a copy to keep.
+
+## What an event holds
+
+An event has its sequence number, enqueued time, partition key, properties and body, and its *origin*, archive or live. The exact type is [#16](https://github.com/pcshrosbree/spruit/issues/16)'s. A program sees them in a *common view*. For events sent over AMQP,
+the common view is the same from the archive and live, as far as [decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) covers a value, apart from the origin itself and the unsigned number below. For bodies, that is plain data and a string sent as an AMQP value. The
+price is that a live event, too, is shown with the types that Capture keeps:
+
+- **Some application properties change their type.** A boolean or a small integer becomes a 64-bit integer, a `float` a `double`, and a UUID or an ordinary timestamp text.
+- **Some are left out,** among them `decimal128`, lists, maps and timestamps outside the years 1 to 9999. The event's properties then say that something was dropped.
+- **One wrong value cannot be noticed.** An unsigned 64-bit property above the signed maximum is dropped live, and comes from the archive as a negative number, without a sign that it is wrong.
+- **Three types can stop Capture.** In our trials, one value of each stopped it for the partition, both as an application property and as the message body (an AMQP value section): a `decimal32`, a `decimal64`, and an AMQP `char` above U+FFFF. Avoid
+  them in both places when Capture is on ([Known limitations](known-limitations.md)).
+- **The native view keeps what the hub delivered,** which can still differ from what was sent. It is an option, for live events only.
+- **The body can be missing,** which is not the same as an empty one.
+- **Within a partition, sequence numbers rise, with holes.** Never expect `last + 1`, never count events by subtracting, and never compare numbers of two partitions ([invariant 3](invariants.md)).
+
+It also has more than one time:
+
+| Time | What it is | What it is for |
+| --- | --- | --- |
+| Enqueued time | When the hub took the event. It can go backwards within a partition, though we saw no such step in our trials | Reporting when an event reached the hub |
+| Merge time | The running maximum of the enqueued times of events admitted to this partition's stream. It never goes backwards. [Decision 0026](../decisions/0026-merge-time-is-a-running-maximum.md) says where the maximum starts on resume | A partition's watermarks, and the order of a group that waits |
+| Release time | In a group: the merge time, or a later one after the group has passed over the partition ([decision 0033](../decisions/0033-a-group-that-carries-on.md)) | A group's order and watermarks |
+
+So no watermark says that a day by *enqueued* time is complete. In a group that carries on, none says it of a day by *merge* time either.
 
 ## Say where to start
 
@@ -138,6 +167,9 @@ while let Some(item) = items.try_next().await? {
   - *Wait* gives the events in the same order on every replay from the same checkpoints over the same events. But one quiet partition can hold up the group without limit.
   - *Carry on* acts when the merge has held events for the set time without being able to release one. Time in which the program asks for nothing does not count. It then passes over the partitions that hold
     it up, and says so with a gap item for each. Their events can come later, with a later *release time* that keeps this run in order, and a replay can give another order.
+- **When a quiet partition comes back,** its next event makes it count again, and no item says so. A long backlog can then hold up the others. If it holds the group up again for the set time, another gap follows.
+- **A gap keeps its place among its own partition's events,** and that says nothing about time: another partition's event can come before it, although its enqueued time lies between the gap's two. Under *wait*, a gap behind an event that is held back waits with it
+  ([MERGE-16](../../spec/merge.md#items-of-the-merged-stream)).
 - **A partition that fails ends the group's stream,** under both policies ([When a read fails](#when-a-read-fails)).
 - **The start applies to each partition.** Each event, gap and mode change carries the id of its partition's source, which is different for partition 0 of two hubs. What the id looks like is open
   ([#34](https://github.com/pcshrosbree/spruit/issues/34)). One batch can hold events of several partitions.
@@ -162,7 +194,7 @@ while let Some(item) = items.try_next().await? {
 ([#27](https://github.com/pcshrosbree/spruit/issues/27)).
 
 If the program keeps reading and does not cancel, it gets one error, last. Before a group reports a source's error, it releases the events that it still may, each with the mode changes and gaps that follow it, and then yields
-the ones left over. So a gap can name an event that the program never received. Cancelling ends the group at once, even if an error is waiting ([MERGE-17](../../spec/merge.md#items-of-the-merged-stream)).
+the ones left over. So a gap's `LastKnown` can be an event that the program never received. Cancelling ends the group at once, even if an error is waiting ([MERGE-17](../../spec/merge.md#items-of-the-merged-stream)).
 
 | How the program reads | What it gets when a read fails and nothing was cancelled |
 | --- | --- |
@@ -229,11 +261,12 @@ let settings = EventHubSettings::new("example.servicebus.windows.net", "orders",
 | --- | --- | --- |
 | Consumer group | Which of the hub's consumer groups a live read joins | [Switching policy](reader.md#switching-policy) |
 | Accepted lag | How far behind the hub the program accepts to be: a target, not a bound. When the reader has read all files, it waits for the next one if that meets the target, and goes live if not, or if the archive has stalled. A read can also start live | [Switching policy](reader.md#switching-policy) |
+| Return to the archive | By how much time a live read may fall behind the partition's newest event before the reader checks whether it can go back to files | [Switching policy](reader.md#switching-policy) |
 | Time before a silent live link is checked | When the reader looks in the archive for events that the link did not bring | [Switching policy](reader.md#switching-policy) |
 | A file in storage's archive tier | It cannot be read before it is restored. A gap item says so, and this option says whether the reader then goes on or ends with an error. This is no option for a damaged file or an unexpected schema, which have rules of their own ([decision 0037](../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)) | [Archive mode](reader.md#archive-mode) |
 | Include the offset | Off by default. The reader keeps it for its own checks in any case | [Decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) |
 | Native view | A live event as AMQP delivered it, beside the common view. Off by default, and built later | [Decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) |
-| Decoder limits | How large a file's parts may be | [Decision 0037](../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md) |
+| Decoder limits | How large a file's parts may be, also for [a file in memory](#read-a-file-that-is-in-memory) | [Decision 0037](../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md) |
 | Read-ahead memory | How much may be held for a program that is slow, or for a merge | [Invariant 13](invariants.md) |
 | Pooled batches, .NET only | Batches in memory that is used again. Rust needs no such option: its batches already own their memory, and events are views of it | [Decision 0036](../decisions/0036-who-owns-an-events-memory.md) |
 
@@ -241,7 +274,7 @@ The two languages differ in form: properties in .NET, methods in Rust. Both let 
 
 ## Read a file that is in memory
 
-A test, a tool, or a function that a storage event starts can hold a whole Capture file as bytes. There are two ways to read it ([decision 0039](../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md)).
+A test, a tool, or a function that a storage event starts can hold a whole Capture file as bytes. The Event Hubs package has two ways to read it ([decision 0039](../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md)).
 
 **With the handler for a partition.** The asynchronous read gives the same type of item, so one handler serves both. A program opens one source or the other:
 
@@ -311,10 +344,12 @@ for block in CaptureFile::open(&bytes)?.blocks() {
 
 **For both ways:**
 
+- **They take options too,** not shown here: the decoder's limits, and whether an event has its offset.
 - **They give the reader's events,** with the same values and the same checks. A fault ends the read with an error, after the events of every block before it. Whether the asynchronous read gives a gap item before that error is open
   ([#27](https://github.com/pcshrosbree/spruit/issues/27)), so a handler should not assume that a file never gives one. One fault they cannot see: a file that was cut off exactly between two
   blocks looks whole, unless the program knows how long it should be.
 - **Decoding keeps the thread busy,** in the asynchronous read too: nothing in it waits. Neither way stops in the middle of a block. The asynchronous read in .NET looks at a cancellation before each batch, and in Rust the program can drop the stream.
+  In Rust the stream need not give way to other tasks between batches. For a large file, open it and go through its blocks inside tokio's `spawn_blocking`.
 - **The boundary for another decoder stays internal** ([decision 0037](../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)).
 
 **There is no plain call that reads from a hub, storage or disk.** It would have to block a thread while it waits. A program that can afford that has the means already: `ToBlockingEnumerable()` in .NET, or a tokio runtime's
@@ -354,6 +389,7 @@ and Rust drops them where they are. In Rust the handler's error has to be the st
 **Whenever a program hands items on,** to workers or to a queue:
 
 - **Handing an item on is not handling it.** Save a checkpoint only when the work at the far end is done, for that batch and everything before it.
+- **Limit how many batches may be done ahead of the saved checkpoint.** One slow batch holds the checkpoint back while the other workers go on. After a crash, all that work may have to be done again.
 - **With pooled batches,** the duty to give a batch back passes to whoever accepts it. Each batch is given back exactly once, also one that was refused, or accepted and never handled. The examples use the default form,
   which has no such duty.
 
@@ -361,18 +397,25 @@ A sample that feeds TPL Dataflow may come later.
 
 ## What is still open
 
-- **All names.**
+- **All names,** the two sides of a gap among them.
 - **Whether `StreamItem` names its event's type,** as in `StreamItem<TEvent>`. All events share a few fields, and a connector's own fields are carried separately
   ([decision 0013](../decisions/0013-mixed-broker-groups-through-connectors.md)). Would a type parameter help a program to reach them, also in a group with several brokers? It touches the connector interface, so this page does
   not answer it. It follows from the event model ([#16](https://github.com/pcshrosbree/spruit/issues/16)), and has to be settled before the first release, since adding the parameter later breaks every program.
 - **Whether the four kinds of item are a closed set.** The Rust sample assumes it: a fifth kind would break every such `match`. If the enum is marked as one that can grow, Rust asks for a catch-all
   arm, and no longer refuses a forgotten gap. To settle when the Rust reader's public types are written.
-- **Whether the Rust stream borrows the partition, and whether it is `Send`.** `tokio::spawn` requires a `Send + 'static` future. If the stream borrows a partition, one way is to move the partition into the task and start the read there. To settle at the same time.
+- **Whether the Rust stream borrows the partition, and whether it is `Send`.** `tokio::spawn` requires a `Send + 'static` future. If the stream borrows a partition, one way is to move the partition into the task and start the read there. Batches and checkpoints need the same answer. To settle at the same time.
 - **How a program without a coordinator stores a checkpoint and hands it back.** To settle when the reader can first resume.
-- **The public exception types** ([When a read fails](#when-a-read-fails)).
+- **The public exception types** ([When a read fails](#when-a-read-fails)), and how a program sees whether another try is worth it.
+- **How a program finds out which partitions a hub has,** and learns of a new one.
+- **An end for a read,** such as "yesterday, and then stop". A quiet partition may never show that the end has passed.
+- **How a start at a sequence number is kept away from a group,** where it would mean something else in each partition.
+- **Which source id the events of a file in memory carry.**
 - **What a program gives for the Capture settings:** they can be read from Azure or given by hand ([Attaching](reader.md#attaching)).
 - **The consumer group's default,** and whether a reader without a coordinator asks for exclusive access.
 - **Credentials in .NET.** Rust uses `azure_identity` ([decision 0011](../decisions/0011-rust-runtime-and-credentials.md)); no record says what .NET takes.
 - **The call that gives a pooled batch back** (decision 0036).
 - **Reading a partition from its files alone,** with a hub named or without one, and what ends such a read ([#112](https://github.com/pcshrosbree/spruit/issues/112)), and reading them from a folder
   ([#119](https://github.com/pcshrosbree/spruit/issues/119)).
+
+**Decided, but to look at again before the batch type is first published: a file's checkpoint.** [Decision 0039](../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md) gives every batch of a file one that a partition refuses. A program with a store of its own can still save it over a
+partition's. Without one that could not happen, but then every program that saves checkpoints would have to handle a missing one. After the type is published, changing it breaks programs.
