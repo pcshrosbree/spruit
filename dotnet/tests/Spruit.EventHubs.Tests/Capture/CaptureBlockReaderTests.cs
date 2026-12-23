@@ -46,6 +46,7 @@ public sealed class CaptureBlockReaderTests
             blocks.Add(Written(batch.Events));
             // Asked again, it has to give the same, and never the end of the file.
             CaptureFormatException again = Should.Throw<CaptureFormatException>(() => reader.ReadBlock(batch));
+            again.ShouldNotBeSameAs(fault);
             again.Message.ShouldBe(fault.Message);
             (again.Error, again.Offset, again.DataOffset, again.Record).ShouldBe(
                 (fault.Error, fault.Offset, fault.DataOffset, fault.Record)
@@ -77,6 +78,11 @@ public sealed class CaptureBlockReaderTests
     {
         fault.ShouldNotBeNull();
         (fault.Error, fault.Offset, fault.DataOffset, fault.Record).ShouldBe((error, offset, dataOffset, record));
+        fault.InnerException.ShouldBeNull();
+        // Thrown on, and not thrown again: the trace starts where the fault was found.
+        fault
+            .StackTrace.ShouldNotBeNull()
+            .ShouldContain($"{nameof(CaptureFormatException)}.{nameof(CaptureFormatException.Throw)}");
     }
 
     /// <summary>The reader does not hide a block of no records, since the archive reader has to know the file's layout.</summary>

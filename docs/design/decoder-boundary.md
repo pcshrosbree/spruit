@@ -26,7 +26,7 @@ user sees, and becomes a rule only in the specification.
 
 | Call | Goes in | Comes out |
 | --- | --- | --- |
-| **Open,** for each file | The schema's text | A decoder for this file, or a refusal: the schema is not expected, or not valid |
+| **Open,** for each file | The schema's text | A decoder for this file, or a refusal: it does not accept the schema |
 | **First event,** when a search looks at a file | The start of the data of the first block that has records, and whether that is the whole block | The first stored event, in a batch, or "more bytes needed" |
 | **Decode,** for each block that has records | The block's data, its number of records, and a batch to add to | The stored events, added in their order, and the number of bytes used |
 
@@ -34,8 +34,9 @@ Each call can also give an error (see [Errors](#errors)).
 
 - **Before Open,** Spruit refuses a file whose schema cannot be read, by
   [CAP-14](../../spec/capture-file.md#the-schema). It reports a schema that it does not know, and one whose text differs
-  from a known one. So a replacement cannot hide it. For a schema that Spruit does not know, the replacement has to check
-  that Avro allows it, and refuse it if not.
+  from a known one. So a replacement cannot hide it. For a schema that Spruit does not know, the replacement decides
+  whether it accepts it. It need not check that Avro allows it ([decision
+  0042](../decisions/0042-schema-parts-that-do-not-affect-reading-are-not-checked.md)).
 - **Another decoder in use** is reported too, and the documentation says what that means. *Proposed.*
 - **Files can be opened at the same time.** What Open returns is used by one call at a time, and remembers nothing from
   one block to the next: blocks can come in any order. To decode two blocks at once, the reader opens the file twice. It

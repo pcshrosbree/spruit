@@ -4,7 +4,7 @@ use super::{MORE, block, count, deflate, file, long, sized};
 use crate::capture::blocks::Blocks;
 use crate::capture::error::DecodeError;
 use crate::capture::header::Header;
-use crate::capture::limits::{self, LimitName, Limits};
+use crate::capture::limits::{self, CaptureLimitName, Limits};
 
 /// Twelve bytes, room for two records.
 const DATA: &[u8] = b"twelve bytes";
@@ -102,7 +102,7 @@ fn a_block_of_more_records_than_its_limit_is_refused_before_its_size() {
     let input = file(b"null", &[[long(2), long(-1)].concat()]);
     let refused = DecodeError::LimitExceeded {
         offset: first_block(b"null"),
-        limit: LimitName::BlockRecords,
+        limit: CaptureLimitName::BlockRecords,
         value: 1,
     };
     assert_eq!(refusal(&input, limits), refused);
@@ -125,7 +125,7 @@ fn a_block_over_its_limit_is_refused_at_its_size() {
     };
     let refused = DecodeError::LimitExceeded {
         offset: first_block(b"null") + 1,
-        limit: LimitName::BlockBytes,
+        limit: CaptureLimitName::BlockBytes,
         value: limits::to_u64(DATA.len() - 1),
     };
     assert_eq!(refusal(&file(b"null", &[block(2, DATA)]), limits), refused);
@@ -180,7 +180,7 @@ fn a_block_over_its_limit_once_decompressed_is_refused() {
     };
     let refused = DecodeError::LimitExceeded {
         offset: first_block(b"deflate") + 2,
-        limit: LimitName::DecompressedBlockBytes,
+        limit: CaptureLimitName::DecompressedBlockBytes,
         value: limits::to_u64(DATA.len() - 1),
     };
     let input = file(b"deflate", &[block(2, &deflate(DATA))]);
@@ -212,7 +212,7 @@ fn a_file_over_its_limit_once_decompressed_is_refused_at_that_block() {
     );
     let refused = DecodeError::LimitExceeded {
         offset: first_block(b"deflate") + 2 * packed.len() + 2,
-        limit: LimitName::DecompressedFileBytes,
+        limit: CaptureLimitName::DecompressedFileBytes,
         value: 35,
     };
     assert_eq!(
@@ -229,9 +229,9 @@ const EIGHT_FROM_FOUR: [u8; 4] = [0x4b, 0x84, 0x02, 0x00];
 fn the_smaller_limit_on_decompressed_bytes_names_the_error() {
     let offset = first_block(b"deflate") + 2;
     for (block_bytes, file_bytes, limit, value) in [
-        (6, 7, LimitName::DecompressedBlockBytes, 6),
-        (7, 6, LimitName::DecompressedFileBytes, 6),
-        (7, 7, LimitName::DecompressedBlockBytes, 7),
+        (6, 7, CaptureLimitName::DecompressedBlockBytes, 6),
+        (7, 6, CaptureLimitName::DecompressedFileBytes, 6),
+        (7, 7, CaptureLimitName::DecompressedBlockBytes, 7),
     ] {
         let limits = Limits {
             max_decompressed_block_bytes: block_bytes,

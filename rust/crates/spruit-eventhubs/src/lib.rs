@@ -12,10 +12,10 @@
 //!
 //! [`spruit-core`]: https://github.com/pcshrosbree/spruit/tree/main/rust/crates/spruit-core
 //!
-//! The parts below are planned. Only part of the Avro decoder is written, and it
-//! is internal: nothing uses it yet. Their exact rules will be set by
-//! the specification in the repository's `spec/` directory, which the .NET and
-//! Rust implementations share.
+//! The parts below are planned. Only part of the Avro decoder is written. It is
+//! internal and nothing uses it yet; only its error, [`CaptureFormatError`], and
+//! the error's two enums are public. The .NET and Rust implementations share a
+//! specification in the repository's `spec/` directory. Some rules are still open.
 //!
 //! - **The archive reader.** Blob listing by date prefix, an index of each
 //!   blob's first sequence number and enqueued time, ranged reads, and an Avro
@@ -47,6 +47,8 @@
     )
 )]
 mod capture;
+
+pub use capture::{CaptureErrorKind, CaptureFormatError, CaptureLimitName};
 
 /// Reads a Capture file's header for the fuzz target, and returns where the header ends. cargo-fuzz sets
 /// `cfg(fuzzing)`; no other build has this function.

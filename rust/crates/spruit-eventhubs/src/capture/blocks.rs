@@ -5,7 +5,7 @@ use super::cursor::Cursor;
 use super::error::DecodeError;
 use super::header::{Codec, Header, SYNC_BYTES};
 use super::inflate::{InflateError, Inflater};
-use super::limits::{self, LimitName, Limits};
+use super::limits::{self, CaptureLimitName, Limits};
 
 /// The fewest bytes a record takes with either expected schema: one for each of its six fields.
 const MIN_RECORD_BYTES: usize = 6;
@@ -119,7 +119,7 @@ impl<'f> Blocks<'f> {
         if count > limit {
             return Err(DecodeError::LimitExceeded {
                 offset,
-                limit: LimitName::BlockRecords,
+                limit: CaptureLimitName::BlockRecords,
                 value: limit,
             });
         }
@@ -133,7 +133,7 @@ impl<'f> Blocks<'f> {
         if size > limit {
             return Err(DecodeError::LimitExceeded {
                 offset,
-                limit: LimitName::BlockBytes,
+                limit: CaptureLimitName::BlockBytes,
                 value: limits::to_u64(limit),
             });
         }
@@ -149,13 +149,16 @@ impl<'f> Blocks<'f> {
             ..
         } = self.limits;
         let mut limit = max_decompressed_block_bytes;
-        let mut over = (LimitName::DecompressedBlockBytes, limits::to_u64(limit));
+        let mut over = (
+            CaptureLimitName::DecompressedBlockBytes,
+            limits::to_u64(limit),
+        );
         let left = max_decompressed_file_bytes.saturating_sub(self.at.decompressed);
         let left = usize::try_from(left).unwrap_or(usize::MAX);
         if left < limit {
             limit = left;
             over = (
-                LimitName::DecompressedFileBytes,
+                CaptureLimitName::DecompressedFileBytes,
                 max_decompressed_file_bytes,
             );
         }

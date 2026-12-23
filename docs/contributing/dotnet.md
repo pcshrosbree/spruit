@@ -123,7 +123,7 @@ These principles apply to C# and F#. For throwing and catching, see [Exceptions]
 4. **Document every exception that a public member throws,** with an `<exception>` tag. It is part of the contract: throwing a different type later can break a consumer's code.
 5. **Add no base class for the name's sake.** There is no `SpruitException`. A .NET class has only one base class, and it should say what kind of failure happened, not which library met it.
 
-For example, a consumer may want to tell a damaged Capture file from a failed download, and to report where the damage is. `InvalidDataException` says nearly the same thing, but it is sealed. So `CaptureFormatException` derives from `Exception`. It is internal today, and already carries the kind of error and, where there is one, the byte offset. When it becomes public, it will also name the file.
+For example, a consumer may want to tell a damaged Capture file from a failed download, and to report where the damage is. `InvalidDataException` says nearly the same thing, but it is sealed. So `CaptureFormatException` derives from `Exception`. It carries the kind of error, the file's name if it is known and, where there is one, the byte offset ([decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md)).
 
 ## Build settings
 

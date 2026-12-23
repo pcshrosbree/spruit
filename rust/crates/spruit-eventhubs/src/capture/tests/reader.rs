@@ -7,7 +7,7 @@ use super::{block, count, deflate, file};
 use crate::capture::batch::Batch;
 use crate::capture::error::{BlockError, DecodeError};
 use crate::capture::header::Header;
-use crate::capture::limits::{LimitName, Limits};
+use crate::capture::limits::{CaptureLimitName, Limits};
 use crate::capture::reader::BlockReader;
 use crate::capture::records::CaptureSchema;
 
@@ -121,7 +121,7 @@ fn a_block_of_more_than_a_batch_may_hold_is_refused() {
         record: 1,
         fault: DecodeError::LimitExceeded {
             offset: 6,
-            limit: LimitName::BatchBytes,
+            limit: CaptureLimitName::BatchBytes,
             value: 191,
         },
     };
@@ -178,7 +178,7 @@ fn a_property_map_over_the_limit_is_refused_at_its_block() {
             record: 0,
             fault: DecodeError::LimitExceeded {
                 offset,
-                limit: LimitName::MapEntries,
+                limit: CaptureLimitName::MapEntries,
                 value: 1,
             },
         };

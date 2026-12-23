@@ -62,6 +62,7 @@ decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.html
 decisions/0040-how-a-deflate-block-is-refused.html
 decisions/0041-nothing-of-a-faulty-block-is-delivered.html
 decisions/0042-schema-parts-that-do-not-affect-reading-are-not-checked.html
+decisions/0043-the-public-error-for-a-refused-capture-file.html
 decisions/README.html
 guide/index.html
 index.html

@@ -7,7 +7,8 @@ blobs that Event Hubs Capture writes to Azure Storage, and recent events from
 the hub over AMQP 1.0. The switch between the two is automatic, and each switch
 yields a mode-change item, which the consumer may ignore.
 
-**Status: skeleton.** The crate has no public API yet.
+**Status: skeleton.** The only public types are those of the error for a
+Capture file that is refused. No public call gives it yet.
 
 ## What it will hold
 

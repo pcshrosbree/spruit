@@ -3,6 +3,7 @@
 
 mod batch;
 mod blocks;
+mod format_error;
 mod header;
 mod inflate;
 mod json;

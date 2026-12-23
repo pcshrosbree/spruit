@@ -1,15 +1,18 @@
 //! The Capture file cases in `testdata/capture/`, which the .NET implementation reads too.
 //!
 //! Each file is read in three steps: the header, the schema, and the blocks. A case says which of them refuses its file.
+//! An error is compared in its public form.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use super::format_error;
 use super::stored::{self, Entries, Stored, events};
 use crate::capture::batch::Batch;
-use crate::capture::error::{BlockError, DecodeError};
+use crate::capture::error_kind::CaptureErrorKind;
+use crate::capture::format_error::CaptureFormatError;
 use crate::capture::header::{Codec, Header};
 use crate::capture::limits::Limits;
 use crate::capture::reader::BlockReader;
@@ -37,31 +40,30 @@ fn cases() -> Vec<PathBuf> {
 }
 
 /// The name that the specification gives an error (CAP-33).
-fn shared_name(error: &DecodeError) -> &'static str {
-    match error {
-        DecodeError::BadMagic => "bad-magic",
-        DecodeError::Truncated { .. } => "truncated",
-        DecodeError::VarintOverflow { .. } => "varint-overflow",
-        DecodeError::NegativeLength { .. } => "negative-length",
-        DecodeError::LengthExceedsInput { .. } => "length-exceeds-input",
-        DecodeError::InvalidUtf8 { .. } => "invalid-utf8",
-        DecodeError::DuplicateMetadataKey { .. } => "duplicate-metadata-key",
-        DecodeError::MissingSchema => "missing-schema",
-        DecodeError::InvalidSchema { .. } => "invalid-schema",
-        DecodeError::UnexpectedSchema { .. } => "unexpected-schema",
-        DecodeError::UnsupportedCodec { .. } => "unsupported-codec",
-        DecodeError::MapCountOverflow { .. } => "map-count-overflow",
-        DecodeError::MapCountExceedsData { .. } => "map-count-exceeds-data",
-        DecodeError::MapBlockSizeMismatch { .. } => "map-block-size-mismatch",
-        DecodeError::UnionIndexOutOfRange { .. } => "union-index-out-of-range",
-        DecodeError::NegativeBlockCount { .. } => "negative-block-count",
-        DecodeError::BadSyncMarker { .. } => "bad-sync-marker",
-        DecodeError::DeflateCorrupt { .. } => "deflate-corrupt",
-        DecodeError::DeflateTrailingData { .. } => "deflate-trailing-data",
-        DecodeError::BlockCountExceedsData { .. } => "block-count-exceeds-data",
-        DecodeError::BlockTrailingBytes { .. } => "block-trailing-bytes",
-        DecodeError::LimitExceeded { .. } => "limit-exceeded",
-        DecodeError::AllocationFailed { .. } => "out of memory, which no shared case is",
+fn shared_name(kind: CaptureErrorKind) -> &'static str {
+    match kind {
+        CaptureErrorKind::BadMagic => "bad-magic",
+        CaptureErrorKind::Truncated => "truncated",
+        CaptureErrorKind::VarintOverflow => "varint-overflow",
+        CaptureErrorKind::NegativeLength => "negative-length",
+        CaptureErrorKind::LengthExceedsInput => "length-exceeds-input",
+        CaptureErrorKind::InvalidUtf8 => "invalid-utf8",
+        CaptureErrorKind::DuplicateMetadataKey => "duplicate-metadata-key",
+        CaptureErrorKind::MissingSchema => "missing-schema",
+        CaptureErrorKind::InvalidSchema => "invalid-schema",
+        CaptureErrorKind::UnexpectedSchema => "unexpected-schema",
+        CaptureErrorKind::UnsupportedCodec => "unsupported-codec",
+        CaptureErrorKind::MapCountOverflow => "map-count-overflow",
+        CaptureErrorKind::MapCountExceedsData => "map-count-exceeds-data",
+        CaptureErrorKind::MapBlockSizeMismatch => "map-block-size-mismatch",
+        CaptureErrorKind::UnionIndexOutOfRange => "union-index-out-of-range",
+        CaptureErrorKind::NegativeBlockCount => "negative-block-count",
+        CaptureErrorKind::BadSyncMarker => "bad-sync-marker",
+        CaptureErrorKind::DeflateCorrupt => "deflate-corrupt",
+        CaptureErrorKind::DeflateTrailingData => "deflate-trailing-data",
+        CaptureErrorKind::BlockCountExceedsData => "block-count-exceeds-data",
+        CaptureErrorKind::BlockTrailingBytes => "block-trailing-bytes",
+        CaptureErrorKind::LimitExceeded => "limit-exceeded",
     }
 }
 
@@ -90,14 +92,15 @@ fn limits_of(case: &Value) -> Limits {
 }
 
 /// Compares an error with what the case says: its name, and for a limit which one it is and its value.
-fn check_error(case: &Value, given: Option<&DecodeError>, path: &str) {
-    assert_eq!(given.map(shared_name), case["error"].as_str(), "{path}");
-    let limit = match given {
-        Some(DecodeError::LimitExceeded { limit, value, .. }) => {
-            Some((limit.to_string(), json!(value)))
-        }
-        _ => None,
-    };
+fn check_error(case: &Value, given: Option<&CaptureFormatError>, path: &str) {
+    assert_eq!(
+        given.map(|error| shared_name(error.kind())),
+        case["error"].as_str(),
+        "{path}"
+    );
+    let limit = given
+        .and_then(CaptureFormatError::limit)
+        .map(|(limit, value)| (limit.to_string(), json!(value)));
     let expected = case.get("limit").map(|name| {
         let name = name.as_str().unwrap();
         (name.to_owned(), case["limits"][name].clone())
@@ -106,8 +109,8 @@ fn check_error(case: &Value, given: Option<&DecodeError>, path: &str) {
 }
 
 /// Checks the case of a file that is refused before its first block: nothing of the file is known or delivered.
-fn check_not_opened(case: &Value, refused: &DecodeError, path: &str) {
-    check_error(case, Some(refused), path);
+fn check_not_opened(case: &Value, error: &CaptureFormatError, path: &str) {
+    check_error(case, Some(error), path);
     let rest = [&case["schema"], &case["codec"], &case["events"]];
     assert_eq!(rest, [&Value::Null, &Value::Null, &json!([])], "{path}");
 }
@@ -146,7 +149,7 @@ fn read_blocks(
     header: &Header<'_>,
     schema: CaptureSchema,
     limits: Limits,
-) -> (Vec<Value>, Option<DecodeError>) {
+) -> (Vec<Value>, Option<CaptureFormatError>) {
     let mut reader = BlockReader::new(file, header, schema, limits);
     let mut batch = Batch::new();
     let mut found = Vec::new();
@@ -156,9 +159,7 @@ fn read_blocks(
         match read {
             Ok(true) => {}
             Ok(false) => return (found, None),
-            Err(BlockError::File(fault) | BlockError::Record { fault, .. }) => {
-                return (found, Some(fault));
-            }
+            Err(error) => return (found, Some(format_error::refused(error))),
         }
     }
 }
@@ -174,16 +175,16 @@ fn every_shared_case_is_read_or_refused_as_expected() {
         let limits = limits_of(&expected);
         let header = match Header::read(&file, &limits) {
             Ok(header) => header,
-            Err(refused) => {
-                check_not_opened(&expected, &refused, &name);
+            Err(error) => {
+                check_not_opened(&expected, &format_error::refused(error), &name);
                 header_faults += 1;
                 continue;
             }
         };
         let schema = match schema::identify(header.schema_json, header.schema_offset) {
             Ok(schema) => schema,
-            Err(refused) => {
-                check_not_opened(&expected, &refused, &name);
+            Err(error) => {
+                check_not_opened(&expected, &format_error::refused(error), &name);
                 schema_faults += 1;
                 continue;
             }
@@ -198,8 +199,8 @@ fn every_shared_case_is_read_or_refused_as_expected() {
             Codec::Deflate => "deflate",
         };
         assert_eq!(Some(codec), expected["codec"].as_str(), "{name}");
-        let (events, refused) = read_blocks(&file, &header, schema, limits);
-        check_error(&expected, refused.as_ref(), &name);
+        let (events, error) = read_blocks(&file, &header, schema, limits);
+        check_error(&expected, error.as_ref(), &name);
         assert_eq!(Value::Array(events), expected["events"], "{name}");
         whole += 1;
     }

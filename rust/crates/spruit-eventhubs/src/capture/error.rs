@@ -1,6 +1,6 @@
 //! Why a Capture file could not be decoded.
 
-use super::limits::LimitName;
+use super::limits::CaptureLimitName;
 
 /// The first fault met in a file. An offset is a position in the bytes being read: the file, for its header and the
 /// framing of its blocks, or a block's decompressed data, for a record. No variant holds an event's contents.
@@ -175,7 +175,7 @@ pub(crate) enum DecodeError {
         /// metadata entry, the map block, the deflate stream, or the record.
         offset: usize,
         /// Which limit.
-        limit: LimitName,
+        limit: CaptureLimitName,
         /// The limit's value.
         value: u64,
     },

@@ -13,7 +13,7 @@
 
 use super::cursor::Cursor;
 use super::error::DecodeError;
-use super::limits::LimitName;
+use super::limits::CaptureLimitName;
 use super::map_blocks::MapBlocks;
 
 /// The most bytes that a number may take (CAP-22).
@@ -116,7 +116,7 @@ fn expected_block(input: &[u8], max_entries: u64) -> Result<(u64, usize, usize),
     if entries > max_entries {
         return Err(DecodeError::LimitExceeded {
             offset,
-            limit: LimitName::MapEntries,
+            limit: CaptureLimitName::MapEntries,
             value: max_entries,
         });
     }
@@ -187,7 +187,7 @@ fn a_map_block_has_the_entries_that_it_may_claim() {
     let input = any_input(&bytes);
     let max_entries: u64 = kani::any();
     let mut cursor = Cursor::new(input);
-    let mut blocks = MapBlocks::new(LimitName::MapEntries, max_entries);
+    let mut blocks = MapBlocks::new(CaptureLimitName::MapEntries, max_entries);
     let read = blocks.next_entry(&mut cursor);
     match expected_block(input, max_entries) {
         Ok((entries, start, available)) => {

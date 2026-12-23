@@ -113,7 +113,7 @@ and published from `main` by the Docs workflow, [`pages.yml`](../../.github/work
 
 ### Examples in C#, F# and Rust
 
-> **Status:** there is no public API yet, so there are no samples yet; the guide's landing page
+> **Status:** there is no public call yet, so there are no samples yet; the guide's landing page
 > says so.
 
 For each example on a page in the site's Guide section, show C#, F# and Rust in DocFX tabs, in

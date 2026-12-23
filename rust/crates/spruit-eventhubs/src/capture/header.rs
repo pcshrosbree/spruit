@@ -2,7 +2,7 @@
 
 use super::cursor::Cursor;
 use super::error::DecodeError;
-use super::limits::{self, LimitName, Limits};
+use super::limits::{self, CaptureLimitName, Limits};
 use super::map_blocks::MapBlocks;
 
 const MAGIC: &[u8; 4] = b"Obj\x01";
@@ -72,7 +72,10 @@ fn read_metadata<'f>(
     cursor: &mut Cursor<'f>,
     limits: &Limits,
 ) -> Result<Metadata<'f>, DecodeError> {
-    let mut blocks = MapBlocks::new(LimitName::MetadataEntries, limits.max_metadata_entries);
+    let mut blocks = MapBlocks::new(
+        CaptureLimitName::MetadataEntries,
+        limits.max_metadata_entries,
+    );
     let (mut schema, mut codec) = (None, None);
     while blocks.next_entry(cursor)? {
         let (key_offset, key) = read_metadata_entry(cursor, limits)?;
@@ -108,7 +111,7 @@ fn read_metadata_entry<'f>(
     if length > limits.max_metadata_entry_bytes {
         return Err(DecodeError::LimitExceeded {
             offset,
-            limit: LimitName::MetadataEntryBytes,
+            limit: CaptureLimitName::MetadataEntryBytes,
             value: limits::to_u64(limits.max_metadata_entry_bytes),
         });
     }

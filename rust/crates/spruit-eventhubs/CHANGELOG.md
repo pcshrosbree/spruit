@@ -8,3 +8,8 @@ The crate is versioned independently of the other crates and of the NuGet packag
 changes come first in each section.
 
 ## [Unreleased]
+
+### Added
+
+- `CaptureFormatError`, the error for a Capture file that is refused, with `CaptureErrorKind` for its
+  kind and `CaptureLimitName` for the name of a limit. No public call returns it yet.

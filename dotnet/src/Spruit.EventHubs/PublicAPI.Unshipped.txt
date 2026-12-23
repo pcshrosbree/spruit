@@ -1,1 +1,42 @@
 #nullable enable
+override Spruit.EventHubs.CaptureFormatException.Message.get -> string!
+Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.BadMagic = 0 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.BadSyncMarker = 16 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.BlockCountExceedsData = 19 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.BlockTrailingBytes = 20 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.DeflateCorrupt = 17 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.DeflateTrailingData = 18 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.DuplicateMetadataKey = 6 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.InvalidSchema = 8 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.InvalidUtf8 = 5 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.LengthExceedsInput = 4 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.LimitExceeded = 21 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.MapBlockSizeMismatch = 13 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.MapCountExceedsData = 12 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.MapCountOverflow = 11 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.MissingSchema = 7 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.NegativeBlockCount = 15 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.NegativeLength = 3 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.Truncated = 1 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.UnexpectedSchema = 9 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.UnionIndexOutOfRange = 14 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.UnsupportedCodec = 10 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.VarintOverflow = 2 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureFormatException
+Spruit.EventHubs.CaptureFormatException.DataOffset.get -> long?
+Spruit.EventHubs.CaptureFormatException.Error.get -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureFormatException.FileName.get -> string?
+Spruit.EventHubs.CaptureFormatException.Limit.get -> Spruit.EventHubs.CaptureLimitName?
+Spruit.EventHubs.CaptureFormatException.LimitValue.get -> long?
+Spruit.EventHubs.CaptureFormatException.Offset.get -> long?
+Spruit.EventHubs.CaptureFormatException.Record.get -> long?
+Spruit.EventHubs.CaptureLimitName
+Spruit.EventHubs.CaptureLimitName.BatchBytes = 7 -> Spruit.EventHubs.CaptureLimitName
+Spruit.EventHubs.CaptureLimitName.BlockBytes = 3 -> Spruit.EventHubs.CaptureLimitName
+Spruit.EventHubs.CaptureLimitName.BlockRecords = 2 -> Spruit.EventHubs.CaptureLimitName
+Spruit.EventHubs.CaptureLimitName.DecompressedBlockBytes = 4 -> Spruit.EventHubs.CaptureLimitName
+Spruit.EventHubs.CaptureLimitName.DecompressedFileBytes = 5 -> Spruit.EventHubs.CaptureLimitName
+Spruit.EventHubs.CaptureLimitName.MapEntries = 6 -> Spruit.EventHubs.CaptureLimitName
+Spruit.EventHubs.CaptureLimitName.MetadataEntries = 0 -> Spruit.EventHubs.CaptureLimitName
+Spruit.EventHubs.CaptureLimitName.MetadataEntryBytes = 1 -> Spruit.EventHubs.CaptureLimitName

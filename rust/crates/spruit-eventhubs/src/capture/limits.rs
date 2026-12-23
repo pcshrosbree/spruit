@@ -29,29 +29,29 @@ pub(crate) struct Limits {
     pub(crate) max_batch_bytes: usize,
 }
 
-/// The limits' names (CAP-31). There can be more later.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The names of the decoder's limits (CAP-31 in `spec/capture-file.md`). There can be more later.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub(crate) enum LimitName {
-    /// [`Limits::max_metadata_entries`].
+pub enum CaptureLimitName {
+    /// Entries in the header's metadata.
     MetadataEntries,
-    /// [`Limits::max_metadata_entry_bytes`].
+    /// Bytes in one key or value of the header's metadata. The schema is one such value.
     MetadataEntryBytes,
-    /// [`Limits::max_block_records`].
+    /// Records in one block.
     BlockRecords,
-    /// [`Limits::max_block_bytes`].
+    /// Bytes in one block, as stored.
     BlockBytes,
-    /// [`Limits::max_decompressed_block_bytes`].
+    /// Bytes in one `deflate` block, decompressed.
     DecompressedBlockBytes,
-    /// [`Limits::max_decompressed_file_bytes`].
+    /// Bytes in all blocks of a `deflate` file together, decompressed.
     DecompressedFileBytes,
-    /// [`Limits::max_map_entries`].
+    /// Entries in one of an event's two property maps.
     MapEntries,
-    /// [`Limits::max_batch_bytes`].
+    /// What the events of one block count: their values, and a fixed charge for each event and each property.
     BatchBytes,
 }
 
-impl fmt::Display for LimitName {
+impl fmt::Display for CaptureLimitName {
     /// The name in the specification.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {

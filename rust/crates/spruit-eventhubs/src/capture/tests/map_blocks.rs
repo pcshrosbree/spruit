@@ -5,12 +5,12 @@ use proptest::prelude::*;
 use super::{END, MORE, count, entry, long, sized};
 use crate::capture::cursor::Cursor;
 use crate::capture::error::DecodeError;
-use crate::capture::limits::LimitName;
+use crate::capture::limits::CaptureLimitName;
 use crate::capture::map_blocks::MapBlocks;
 
 const NO_LIMIT: u64 = u64::MAX;
 /// The name that the maps here are read with. The header's map has another.
-const LIMIT: LimitName = LimitName::MapEntries;
+const LIMIT: CaptureLimitName = CaptureLimitName::MapEntries;
 
 type Entries = Vec<(Vec<u8>, Vec<u8>)>;
 

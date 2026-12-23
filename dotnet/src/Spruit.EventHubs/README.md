@@ -6,6 +6,7 @@ the Capture archive in Azure Storage, recent ones from the hub over AMQP. It swi
 two sources as often as it needs to. Each switch is called a seam. At each seam, it checks for
 continuity; if it cannot prove continuity there, it reports a gap.
 
-**Status: early development.** The package has no public API yet.
+**Status: early development.** The only public types are those of
+the error for a Capture file that is refused. No public call gives it yet.
 
 Spruit's .NET packages are licensed under the [MIT licence](https://github.com/pcshrosbree/spruit/blob/main/dotnet/LICENSE).
