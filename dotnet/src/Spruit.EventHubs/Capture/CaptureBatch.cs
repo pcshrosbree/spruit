@@ -50,6 +50,7 @@ internal sealed class CaptureBatch
     /// Starts a new event. The two texts are UTF-8, already checked. <paramref name="place"/> is where its record starts,
     /// for the error if it goes over the limit.
     /// </summary>
+    /// <exception cref="CaptureFormatException">The batch goes over its limit.</exception>
     public void StartEvent(
         int place,
         long sequenceNumber,
@@ -66,15 +67,18 @@ internal sealed class CaptureBatch
     }
 
     /// <summary>Adds an entry to <c>SystemProperties</c>, after the ones already there.</summary>
+    /// <exception cref="CaptureFormatException">The batch goes over its limit.</exception>
     public void AddSystemProperty(ReadOnlySpan<byte> key, in BorrowedValue value) => Add(_systemProperties, key, value);
 
     /// <summary>Adds an entry to <c>Properties</c>, after the ones already there.</summary>
+    /// <exception cref="CaptureFormatException">The batch goes over its limit.</exception>
     public void AddProperty(ReadOnlySpan<byte> key, in BorrowedValue value) => Add(_properties, key, value);
 
     /// <summary>Ends the event with a null body.</summary>
     public void EndEvent() => End(null);
 
     /// <summary>Ends the event with this body, which can be empty.</summary>
+    /// <exception cref="CaptureFormatException">The batch goes over its limit.</exception>
     public void EndEvent(ReadOnlySpan<byte> body)
     {
         TakeRoom(body.Length);
@@ -90,6 +94,7 @@ internal sealed class CaptureBatch
         _enqueuedTimeUtc = "";
     }
 
+    /// <exception cref="CaptureFormatException">The batch goes over its limit.</exception>
     private void Add(List<StoredProperty> properties, ReadOnlySpan<byte> key, in BorrowedValue value)
     {
         TakeRoom((long)PropertyCharge + key.Length + value.Bytes.Length);
@@ -110,6 +115,7 @@ internal sealed class CaptureBatch
         );
 
     /// <summary>Counts <paramref name="more"/> towards the limit, before the memory for it is allocated.</summary>
+    /// <exception cref="CaptureFormatException">The batch goes over its limit.</exception>
     private void TakeRoom(long more)
     {
         // The total is within the limit, so this difference is not negative.

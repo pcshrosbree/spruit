@@ -59,6 +59,7 @@ internal static class CaptureSchemaText
     /// <summary>
     /// The exception that said so is not kept as the cause: its message can quote the text, which an error may not (CAP-33).
     /// </summary>
+    /// <exception cref="CaptureFormatException">Always.</exception>
     [DoesNotReturn]
     private static void ThrowNotReadable(int start) =>
         CaptureFormatException.Throw(CaptureError.InvalidSchema, start, $"The schema at byte {start} cannot be read.");

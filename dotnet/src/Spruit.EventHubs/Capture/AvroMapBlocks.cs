@@ -40,6 +40,11 @@ internal struct AvroMapBlocks
     /// Moves to the next entry. True means that an entry follows at the cursor; false means that the map has ended and
     /// the cursor is past it.
     /// </summary>
+    /// <exception cref="CaptureFormatException">
+    /// A block's count is damaged, is <c>long.MinValue</c> or is more than the bytes left can hold. Its size is
+    /// damaged, negative or more than the bytes left. The block before did not end where its size said. Or the map goes over
+    /// its limit.
+    /// </exception>
     public bool NextEntry(ref AvroCursor cursor)
     {
         if (_finished)
@@ -61,6 +66,7 @@ internal struct AvroMapBlocks
     }
 
     /// <summary>Checks that a block with a size ended where it said, and gives the cursor its outer input back.</summary>
+    /// <exception cref="CaptureFormatException">The block did not end where its size said.</exception>
     private void EndSizedBlock(ref AvroCursor cursor)
     {
         if (!_sized)
@@ -80,6 +86,10 @@ internal struct AvroMapBlocks
     }
 
     /// <summary>Reads a block's count, and its size if it has one. Returns the count, zero at the end of the map.</summary>
+    /// <exception cref="CaptureFormatException">
+    /// The count is damaged, is <c>long.MinValue</c> or is more than the bytes left can hold. The size is damaged,
+    /// negative or more than the bytes left. Or the map goes over its limit.
+    /// </exception>
     private long ReadBlockHeader(ref AvroCursor cursor)
     {
         int start = cursor.Position;

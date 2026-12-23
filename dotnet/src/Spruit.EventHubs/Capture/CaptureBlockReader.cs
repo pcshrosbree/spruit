@@ -107,6 +107,7 @@ internal sealed class CaptureBlockReader
     }
 
     /// <summary>Reads one record at the cursor into a new last event of <paramref name="batch"/>.</summary>
+    /// <exception cref="CaptureFormatException">The record is damaged or goes over a limit.</exception>
     private void ReadRecord(ref AvroCursor cursor, CaptureBatch batch)
     {
         int start = cursor.Position;
@@ -136,6 +137,7 @@ internal sealed class CaptureBlockReader
         }
     }
 
+    /// <exception cref="CaptureFormatException">The value is damaged.</exception>
     private static BorrowedValue ReadValue(ref AvroCursor cursor, int branches) =>
         (PropertyKind)cursor.ReadUnionIndex(branches, "property union") switch
         {
