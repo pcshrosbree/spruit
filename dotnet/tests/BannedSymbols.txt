@@ -1,0 +1,13 @@
+// What a test must not use (RS0030). An approved exception is a suppression where it is used, with its reason.
+// A name that is misspelt here reports nothing: try each new entry on a use of it.
+
+// Never wait by sleeping. Task.Delay with a TimeProvider is allowed, for a clock that the test controls.
+M:System.Threading.Thread.Sleep(System.Int32);Wait on the condition itself.
+M:System.Threading.Thread.Sleep(System.TimeSpan);Wait on the condition itself.
+M:System.Threading.Tasks.Task.Delay(System.Int32);Wait on the condition itself, or use Task.Delay(TimeSpan.FromMilliseconds(ms), testClock) with a clock the test controls.
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan);Wait on the condition itself, or pass a TimeProvider that the test controls.
+M:System.Threading.Tasks.Task.Delay(System.Int32,System.Threading.CancellationToken);Wait on the condition itself, or use Task.Delay(TimeSpan.FromMilliseconds(ms), testClock, token) with a clock the test controls.
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan,System.Threading.CancellationToken);Wait on the condition itself, or pass a TimeProvider that the test controls.
+
+// Assertions are Shouldly's. Assert.Skip and its relatives need a suppression that names the precondition.
+T:Xunit.Assert;Assert with Shouldly. To skip a test, suppress this and name the precondition.

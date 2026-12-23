@@ -145,6 +145,21 @@
     <PackageReference Include="Microsoft.VisualStudio.Threading.Analyzers" PrivateAssets="all" />
   </ItemGroup>
 
+  <!-- Forbidden calls, in C#: one list for libraries and one for tests. -->
+  <ItemGroup Condition="'$(MSBuildProjectExtension)' == '.csproj'">
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles
+      Include="$(MSBuildThisFileDirectory)src/BannedSymbols.txt"
+      Condition="'$(SpruitIsTestProject)' != 'true'"
+      Visible="false"
+    />
+    <AdditionalFiles
+      Include="$(MSBuildThisFileDirectory)tests/BannedSymbols.txt"
+      Condition="'$(SpruitIsTestProject)' == 'true'"
+      Visible="false"
+    />
+  </ItemGroup>
+
   <!-- Public API tracking for C# libraries: PublicAPI.Shipped.txt and PublicAPI.Unshipped.txt
        beside each project file. A new public member goes into PublicAPI.Unshipped.txt. -->
   <ItemGroup Condition="'$(MSBuildProjectExtension)' == '.csproj' AND '$(SpruitIsTestProject)' != 'true'">
