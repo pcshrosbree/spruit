@@ -15,4 +15,15 @@
 
 [alias]
 # `cargo lint` runs the same Clippy command as `just rust-clippy`.
-lint = "clippy --workspace --all-targets --all-features --locked -- -D warnings"
+lint = [
+    "clippy",
+    "--workspace",
+    "--all-targets",
+    "--all-features",
+    "--locked",
+    "--config",
+    "build.warnings='deny'",
+    "--",
+    "-D",
+    "warnings",
+]

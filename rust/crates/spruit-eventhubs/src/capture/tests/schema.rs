@@ -57,7 +57,7 @@ fn pointers(value: &Value, here: &str, all: &mut Vec<String>) {
                 pointers(member, &format!("{here}/{name}"), all);
             }
         }
-        _ => {}
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
     }
 }
 
@@ -102,7 +102,9 @@ fn no_member_and_no_item_can_be_missing() {
         match schema.pointer_mut(parent).unwrap() {
             Value::Array(items) => drop(items.remove(last.parse().unwrap())),
             Value::Object(members) => assert!(members.remove(last).is_some()),
-            other => panic!("{other} holds nothing"),
+            other @ (Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_)) => {
+                panic!("{other} holds nothing")
+            }
         }
         assert_eq!(identified(&schema), UNEXPECTED, "{pointer}");
         tried += 1;
@@ -114,10 +116,9 @@ fn no_member_and_no_item_can_be_missing() {
 fn a_text_that_is_not_json_is_an_error_where_it_starts() {
     let invalid = Err(DecodeError::InvalidSchema { offset: OFFSET });
     assert_eq!(schema::identify("", OFFSET), invalid);
-    assert_eq!(
-        schema::identify(&observed().to_string()[1..], OFFSET),
-        invalid
-    );
+    let observed = observed().to_string();
+    let rest = observed.strip_prefix('{').unwrap();
+    assert_eq!(schema::identify(rest, OFFSET), invalid);
 }
 
 /// The header is read first here, with the codec before the schema, so that the place is a real one.

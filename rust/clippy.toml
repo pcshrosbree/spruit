@@ -5,3 +5,10 @@
 # `clippy::unwrap_used` is on for product code. Tests may unwrap: a panic is
 # how a test reports failure.
 allow-unwrap-in-tests = true
+
+# docs/contributing/rust.md, "Function length": no new product function over 80 code lines, and
+# nesting past four levels needs a reason. Clippy also counts the blocks round the code: the function's
+# own, an `impl` and an inline module. So 6 reports a fifth level in a method, and a sixth in a function
+# that stands alone.
+too-many-lines-threshold = 80
+excessive-nesting-threshold = 6

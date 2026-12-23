@@ -213,6 +213,10 @@ fn a_header_cut_anywhere_is_refused() {
     let marker = input.len() - SYNC_BYTES;
     for end in 0..input.len() {
         let refused = read(&input[..end]).expect_err("a header that is cut");
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "any other error fails the test, a new one too"
+        )]
         match refused {
             DecodeError::Truncated { offset, .. } if end < MAGIC.len() => assert_eq!(offset, 0),
             DecodeError::Truncated { offset, .. } if end >= marker => assert_eq!(offset, marker),

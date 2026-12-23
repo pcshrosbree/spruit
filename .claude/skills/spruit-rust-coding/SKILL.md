@@ -11,7 +11,7 @@ The full rules are in `docs/contributing/rust.md`. This skill lists the ones mos
 
 ## The rules most often broken
 
-1. **Do not grow a long function.** A product function over 50 code lines may not grow; extract first. No new product function over 80 code lines. For test functions, the same rules apply at 100 and 150 code lines. Nesting past four levels needs a note in the pull request.
+1. **Do not grow a long function.** A product function over 50 code lines may not grow; extract first. No new product function over 80 code lines. For test functions, the same rules apply at 100 and 150 code lines. Clippy reports a function over 80 lines and most nesting past four levels, in tests too: where it is right, add an `#[expect]` with the reason.
 2. **Stop and report, do not fix,** when the only fix does one of these:
    - changes a type's ownership shape (adds `Arc`, `Rc`, `RefCell`, `Mutex`, `Box` or a lifetime to a struct);
    - changes a public signature;
@@ -22,21 +22,21 @@ The full rules are in `docs/contributing/rust.md`. This skill lists the ones mos
 3. **Hot paths: no heap allocation, no clone of anything owning heap memory, and no lock or `dyn` call unless the design specifies it:** a document under `docs/design/` or an accepted decision record names that lock or call at that place. Cite it in the pull request and your summary; if you cannot, stop and report. Hot means per event, per Avro record or block, per AMQP message, or per merge step, plus anything marked `// HOT`. When in doubt, treat it as hot and ask.
 4. **Every `clone()`, `to_owned()`, `to_string()`, `to_vec()`, `collect()` and `into_owned()` has a reason;** on a hot path, put the reason in a `// clone: <why>` comment. Cheap clones need no comment: `Copy` types, `Arc::clone(&x)` and `Rc::clone`. Write `Arc::clone(&x)`, never `x.clone()` on an `Arc`, so it is visibly a reference-count bump.
 5. **Never fix a borrow error with a wrapper or a clone first.** Walk the ladder: reorder or shrink scopes, borrow, split borrows, `mem::take`, transfer ownership, `Cow` or indices, then shared ownership, interior mutability, and clone last.
-6. **No new `unwrap` in product code.** Refactor the panic away or write `.expect("<the invariant>")`. Never panic on external input; return an error. `let _ =` on a `Result` needs a comment.
+6. **No new `unwrap` in product code.** Refactor the panic away or write `.expect("<the invariant>")`; in `spruit-eventhubs` that needs an exemption with its reason. Never panic on external input; return an error. `let _ =` or `.ok();` on a `Result` needs an `#[expect]` with its reason.
 7. **Every `allow` or `expect` attribute carries `reason = "..."`.** Use `#[expect]` only where the lint fires in every configuration. Never weaken a lint crate-wide.
-8. **Untrusted bytes** (Capture blobs, AMQP frames, HTTP and storage responses): decode from borrowed slices. Use checked arithmetic on every size before allocating or slicing. Set a budget for allocation and decompression. Bound loops and recursion. Apply the module-level deny profile (`unwrap_used`, `expect_used`, `panic`, `indexing_slicing`, `arithmetic_side_effects`, `cast_possible_truncation`, `panic_in_result_fn`).
+8. **Untrusted bytes** (Capture blobs, AMQP frames, HTTP and storage responses): decode from borrowed slices. Use checked arithmetic on every size before allocating or slicing. Set a budget for allocation and decompression. Bound loops and recursion. `spruit-eventhubs` denies the lints for this at its root (`docs/contributing/rust.md`, "Untrusted input", which also lists what they do not see); any other crate that decodes untrusted bytes does the same.
 9. **No `HashMap` or `HashSet` iteration order may reach output, ordering or a checkpoint.** Merge order must be deterministic.
 10. **Never hold a lock across `.await`** or a blocking call.
 11. **Add a seam only for a named, present need** (a named test, a verification tool, a build-enforced boundary, a second implementation), in the cheapest form: pass the value, then a closure, an enum, a `cfg` swap, a narrow generic trait, and `dyn` last. Write the reason in its doc comment and land the test that uses it in the same change. Do not design the connector interface in advance.
 12. **A test counts once you have seen it fail.** One guard per test case. Never skip, filter or `#[ignore]` a failing test.
 
-House style: file-per-module (`foo.rs` plus `foo/`, never `mod.rs`), one major type per file, `///` docs on every public item with `# Errors` and `# Panics` sections where they apply, `Debug` on every public type, `thiserror` for errors, `tracing` for logging, no glob imports outside tests, no magic numbers.
+House style: file-per-module (`foo.rs` plus `foo/`, never `mod.rs`), one major type per file, `///` docs on every public item with `# Errors` and `# Panics` sections where they apply, `Debug` on every public type, `thiserror` for errors, `tracing` for logging, no glob imports except in tests or for enum variants within a block, no magic numbers.
 
 ## Before you finish
 
 Run the recipes from the repository root, not bare Cargo commands:
 
-- `just rust-fmt-check` and `just rust-clippy` (`-D warnings`, all targets and features);
+- `just rust-fmt-check` and `just rust-clippy` (`-D warnings`, all targets and features, and Cargo's own warnings fail too);
 - `just rust-test` (nextest, then the doctests, which nextest skips; report a total failure count only from a run with `--no-fail-fast`);
 - `just rust-doc` (rustdoc warnings denied);
 - `just rust-deny` after any dependency change; dependencies go in `[workspace.dependencies]`, crates.io only, permissive licences only;
