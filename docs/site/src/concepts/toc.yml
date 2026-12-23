@@ -16,6 +16,8 @@
   href: ../../../design/coordination.md
 - name: "Other brokers"
   href: ../../../design/other-brokers.md
+- name: "Research: a Kafka facade"
+  href: ../../../design/kafka-facade.md
 - name: "Platform facts"
   href: ../../../design/platform-facts.md
 - name: "Known limitations and platform issues"

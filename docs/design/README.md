@@ -26,6 +26,7 @@ implementation detail. Cite an invariant by its number, which never changes.
 | [Partition groups and merge](groups-and-merge.md) | How partitions are grouped and how the streams in each group are merged into one stream, in an order that is deterministic unless the group carries on through a stall. The stall policy: what a group does when one of its sources stalls |
 | [Coordination and checkpoints](coordination.md) | How groups are assigned to service instances, how stale owners are fenced off, and how checkpoints are stored and committed |
 | [Other brokers](other-brokers.md) | Which parts of the design carry over to other brokers. Groups that mix brokers, and chained sources: history from one backend, then the rest from another |
+| [Research: a Kafka facade](kafka-facade.md) | Whether Kafka clients could read events through Spruit, what exists already, and how an event would map to a Kafka record. Not planned for the first release |
 | [Platform facts](platform-facts.md) | The verified Event Hubs and Capture facts the design relies on, with sources, and the Avro record schema |
 | [Known limitations and platform issues](known-limitations.md) | The Event Hubs and Capture behaviours seen in the spikes that limit what Spruit can deliver, and what its design proposes for each |
 | [.NET and F#](dotnet.md) | Design notes for the C# core, the AMQP transport, blob access, the F# package, Rx and Trill (a stream-processing engine) |

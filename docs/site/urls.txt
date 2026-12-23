@@ -9,6 +9,7 @@ concepts/decoder-boundary.html
 concepts/dotnet.html
 concepts/groups-and-merge.html
 concepts/invariants.html
+concepts/kafka-facade.html
 concepts/known-limitations.html
 concepts/other-brokers.html
 concepts/overview.html
