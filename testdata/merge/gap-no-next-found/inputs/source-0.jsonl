@@ -1,0 +1,2 @@
+{"event": {"seq": 1, "enqueued": "2026-12-17T22:21:10.000Z", "origin": "archive", "merge_time": "2026-12-17T22:21:10.000Z"}}
+{"gap": {"last_known": {"seq": 1, "enqueued": "2026-12-17T22:21:10.000Z"}, "next_found": null, "reason": "archive-unreadable", "requested": null}}

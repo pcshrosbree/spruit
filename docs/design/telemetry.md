@@ -146,13 +146,13 @@ implementation, and the optional `ILogger` package leaves the field out.
 | `reader.ended` | information | `outcome`: `cancelled` or `failed`; `error_kind` |
 | `origin.switched` | information | `from`, `to`, `reason`, `reference` |
 | `live.stalled` | warning | `reference`. Logged whether or not a mode change follows |
-| `gap` | warning | `reason`, `after`, `before`, `requested` |
+| `gap` | warning | `reason`, `last_known`, `next_found`, `requested` |
 | `archive.jump` | warning | `after`, `before` |
 | `request.retried` | debug | `operation`, `error_kind` |
 | `metric.unsupported` | warning | `metric`. Rust only: the implementation does not know this metric's kind. Logged once for each metric, by the implementation or by the interface's own default |
 
-`reference`, `requested`, `after` and `before` are sequence numbers. The first two have the meanings that [Stream items](../../spec/stream-items.md) gives them.
-For a gap, `after` and `before` are those of the bounds in ITEM-16. For a jump between blobs, they are the last in the earlier blob and
+`reference`, `requested`, `last_known`, `next_found`, `after` and `before` are sequence numbers. The first two have the meanings that [Stream items](../../spec/stream-items.md) gives them.
+`last_known` and `next_found` are those of the bounds in ITEM-16. For a jump between blobs, `after` and `before` are the last in the earlier blob and
 the first in the later one.
 
 These come from decision 0019:
