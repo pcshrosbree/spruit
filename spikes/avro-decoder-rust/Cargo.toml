@@ -15,13 +15,15 @@ publish = false
 # The generic fallback of decision 0012, and the schema comparison (Parsing Canonical Form).
 # Apache-2.0.
 apache-avro = { version = "0.23.0", default-features = false }
-# Raw deflate (RFC 1951) for the `deflate` codec, through miniz_oxide. MIT OR Apache-2.0;
-# miniz_oxide is MIT OR Zlib OR Apache-2.0.
-flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
+# Raw deflate (RFC 1951) for the `deflate` codec. Used directly: through flate2 1.1.11, as a stream, it accepts a
+# distance that reaches before the start of the data. MIT OR Zlib OR Apache-2.0.
+miniz_oxide = { version = "0.9.1", default-features = false }
 # MIT OR Apache-2.0.
 thiserror = "2.0.21"
 
 [dev-dependencies]
+# Compresses the tests' data. MIT OR Apache-2.0.
+flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 # MIT OR Apache-2.0.
 proptest = "1.12.0"
 # Reads the expected results of the shared cases. MIT OR Apache-2.0.

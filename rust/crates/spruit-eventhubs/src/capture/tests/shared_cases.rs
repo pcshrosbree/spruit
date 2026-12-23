@@ -159,5 +159,5 @@ fn every_shared_case_is_read_or_refused_as_expected() {
         whole += 1;
     }
     // So that a case cannot get lost: a change in the number of cases has to be made here too.
-    assert_eq!((header_faults, schema_faults, whole), (15, 12, 88));
+    assert_eq!((header_faults, schema_faults, whole), (15, 12, 89));
 }

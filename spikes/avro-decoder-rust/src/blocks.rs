@@ -3,12 +3,10 @@
 
 use std::ops::Range;
 
-use flate2::Decompress;
-
 use crate::cursor::Cursor;
 use crate::error::DecodeError;
 use crate::header::{Codec, Header, SYNC_BYTES};
-use crate::inflate::{InflateError, inflate};
+use crate::inflate::{Decompressor, InflateError, inflate};
 use crate::limits::Limits;
 
 /// Reads a file's blocks one at a time, after its header.
@@ -21,7 +19,7 @@ pub(crate) struct BlockFraming<'f> {
     codec: Codec,
     sync: [u8; SYNC_BYTES],
     limits: Limits,
-    decompress: Option<Decompress>,
+    decompress: Option<Decompressor>,
     scratch: Vec<u8>,
     decompressed_total: u64,
     /// Where the last block's data is: in the file, or the first bytes of `scratch`.
@@ -158,9 +156,7 @@ impl<'f> BlockFraming<'f> {
             .into_iter()
             .min_by_key(|&(limit, _)| limit)
             .unwrap_or((0, Bound::Block));
-        let decompress = self
-            .decompress
-            .get_or_insert_with(|| Decompress::new(false));
+        let decompress = self.decompress.get_or_insert_with(Decompressor::default);
         let produced =
             inflate(decompress, stored, &mut self.scratch, limit).map_err(|error| match error {
                 InflateError::Corrupt => DecodeError::DeflateCorrupt { offset },
