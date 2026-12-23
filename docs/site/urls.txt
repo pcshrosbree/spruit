@@ -3,6 +3,7 @@ api/index.html
 api/rust/spruit_core/index.html
 api/rust/spruit_eventhubs/index.html
 concepts/README.html
+concepts/api.html
 concepts/architecture.html
 concepts/coordination.html
 concepts/decoder-boundary.html
