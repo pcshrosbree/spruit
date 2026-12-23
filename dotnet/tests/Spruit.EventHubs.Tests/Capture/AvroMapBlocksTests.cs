@@ -193,37 +193,32 @@ public sealed class AvroMapBlocksTests
     }
 
     /// <summary>
-    /// Every kind of read, in a map with and without sizes, after a warm-up and on this one thread: no byte is
-    /// allocated in a thousand rounds.
+    /// Every kind of read, in a map with and without sizes: once warm, a thousand rounds allocate no byte.
     /// </summary>
     [Fact]
     public void NextEntry_OnceWarm_AllocatesNothing()
     {
         byte[] entries = [.. Sized("key"u8.ToArray()), .. Long(1), .. Sized("text"u8.ToArray()), .. new byte[8], 0];
         byte[] input = [.. Long(1), .. entries, .. BlockOfSize(1, entries.Length, entries), 0];
-        ReadEveryKind(input);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        int read = ReadEveryKind(input);
-        (GC.GetAllocatedBytesForCurrentThread() - before).ShouldBe(0);
-        read.ShouldBe(2 * Rounds);
+        int read = 0;
+        Allocations.InRounds(Rounds, () => read += ReadEveryKind(input)).ShouldBe(0);
+        read.ShouldBe(2 * Rounds * Allocations.Groups);
     }
 
+    /// <summary>Reads the map once, and returns how many entries it has.</summary>
     private static int ReadEveryKind(byte[] input)
     {
         int entries = 0;
-        for (int round = 0; round < Rounds; round++)
+        AvroCursor cursor = new(input);
+        AvroMapBlocks blocks = new(CaptureLimitName.MapEntries, 2);
+        while (blocks.NextEntry(ref cursor))
         {
-            AvroCursor cursor = new(input);
-            AvroMapBlocks blocks = new(CaptureLimitName.MapEntries, 2);
-            while (blocks.NextEntry(ref cursor))
-            {
-                cursor.ReadString("key");
-                cursor.ReadUnionIndex(2, "union");
-                cursor.ReadBytes("text");
-                cursor.ReadDouble("double");
-                cursor.ReadLong("long");
-                entries++;
-            }
+            cursor.ReadString("key");
+            cursor.ReadUnionIndex(2, "union");
+            cursor.ReadBytes("text");
+            cursor.ReadDouble("double");
+            cursor.ReadLong("long");
+            entries++;
         }
         return entries;
     }
