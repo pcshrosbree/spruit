@@ -48,8 +48,10 @@ AMQP reads. It will also report both rates for the merged output of a
 - **Decoding.** Each Avro container block between sync markers can be decoded independently. Decode
   blocks in parallel, then return the records in their original order.
 - **Parser.** A decoder specialised to the Capture schemas that Spruit recognises avoids allocating a generic Avro
-  object for each record. Each event body is a zero-copy slice of the buffer the record was read
-  into ([decision 0012](../decisions/0012-hand-written-avro-decoder.md)).
+  object for each record. The decoder gives each event body as a zero-copy slice of the buffer the
+  record was read into ([decision 0012](../decisions/0012-hand-written-avro-decoder.md)). The
+  .NET default normally copies it into the event's own memory; pooled batches can keep the slice
+  ([decision 0036](../decisions/0036-who-owns-an-events-memory.md)).
 - **Listing.** List blobs by date prefix and cache the listings. Never list a whole container.
 - **Index search.** To read a blob's first record, a ranged GET of roughly the first 64 KB of
   the blob should be enough. This size is an estimate to confirm against real files. See

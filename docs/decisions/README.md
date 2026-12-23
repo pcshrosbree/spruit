@@ -14,8 +14,8 @@ the last record is 0026, name the new one `0027-short-title.md`.
 | [0005](0005-dotnet-sdk-and-targets.md) | .NET SDK and target frameworks | Accepted |
 | [0006](0006-rust-toolchain-and-msrv.md) | Rust toolchain and minimum supported version | Accepted |
 | [0007](0007-connector-interface-stays-internal.md) | Keep the connector interface internal until a second connector exists | Accepted |
-| [0008](0008-pull-based-primary-api.md) | Pull-based primary API: `IAsyncEnumerable` and `Stream` of stream items | Accepted |
-| [0009](0009-rust-output-is-columnar.md) | Rust output is columnar on Arrow, with no row structs | Accepted |
+| [0008](0008-pull-based-primary-api.md) | Pull-based primary API: `IAsyncEnumerable` and `Stream` of stream items | Superseded in part by 0036 |
+| [0009](0009-rust-output-is-columnar.md) | Rust output is columnar on Arrow, with no row structs | Superseded in part by 0036 |
 | [0010](0010-amqp-transport.md) | AMQP transport: AMQP Lite and fe2o3-amqp behind narrow interfaces | Accepted |
 | [0011](0011-rust-runtime-and-credentials.md) | Rust runtime and credentials: tokio and azure_identity | Accepted |
 | [0012](0012-hand-written-avro-decoder.md) | Hand-written Avro decoder with a generic fallback | Superseded in part by 0035 |
@@ -42,3 +42,4 @@ the last record is 0026, name the new one `0027-short-title.md`.
 | [0033](0033-a-group-that-carries-on.md) | A group that carries on passes over a quiet partition after a set time, and delivers its late events with a later release time; a failed partition ends the stream; changes invariants 7, 10 and 11, and supersedes parts of 0026 and 0031 | Accepted |
 | [0034](0034-spike-b-does-not-decide-whether-to-build.md) | Spike B's result does not decide whether Spruit is built: its rule said stop, and the maintainer withdrew the rule after seeing the result; speed is something to measure and improve | Accepted |
 | [0035](0035-an-unexpected-capture-schema-stops-the-read.md) | A Capture file with an unexpected schema is reported and stops the read; the core packages carry no general Avro library; supersedes part of 0012 | Accepted |
+| [0036](0036-who-owns-an-events-memory.md) | Who owns an event's memory: the batch in Rust, with events as views; the consumer in .NET, with pooled batches as an option; Arrow only in `spruit-arrow`; supersedes parts of 0008 and 0009 | Accepted |

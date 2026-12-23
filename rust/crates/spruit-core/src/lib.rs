@@ -16,8 +16,9 @@
 //!
 //! - **The event type.** The lowest common denominator of what every source
 //!   delivers: sequence number, offset, enqueued time, partition key, system
-//!   properties, application properties and body bytes. Events are columnar
-//!   from the start, held in Arrow arrays rather than one struct per event.
+//!   properties, application properties and body bytes. An event is a view that
+//!   borrows from its batch, and the batch owns the memory. A consumer that
+//!   wants to keep an event keeps the batch, or copies it into an owned event.
 //! - **Stream items.** A stream yields an enum of four cases: event batches,
 //!   watermarks, mode changes and gaps. A gap carries its known bounds and its
 //!   reason, so a break in continuity is never silent.

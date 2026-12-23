@@ -9,7 +9,8 @@ in the broker's archive, then recent events read live from the broker.
 
 ## What it will hold
 
-- The event type, shared by every source. Events are held in Arrow arrays.
+- The event type, shared by every source. An event is a view into a batch that owns its
+  memory.
 - Stream items: event batches, watermarks, mode changes (switches between the
   archive and the live broker) and gaps.
 - Partition groups (sets of partitions) and the deterministic merge of each

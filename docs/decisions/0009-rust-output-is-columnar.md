@@ -1,6 +1,6 @@
 # 0009. Rust output is columnar on Arrow, with no row structs
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0036](0036-who-owns-an-events-memory.md)
 - **Date:** 2026-12-16
 - **Deciders:** Peter Shrosbree
 

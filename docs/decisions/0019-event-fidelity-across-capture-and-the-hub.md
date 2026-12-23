@@ -312,8 +312,8 @@ Capture blob) or *live* (the hub, over AMQP). It is not the partition source of
      1.25 × 10⁻⁴⁶⁰⁷; the logs do not show where it changed.
    - **An archive event has no native view.** Its absence is explicit in how the connector
      exposes the native view: an option in F#, a nullable reference in C#, and in Rust an
-     optional value when the native view of an event is asked for. Rust's output stays
-     columnar ([decision 0009](0009-rust-output-is-columnar.md)); this adds no row field.
+     optional value when the native view of an event is asked for. In Rust the event is a view
+     into its batch ([decision 0036](0036-who-owns-an-events-memory.md)).
    - **It belongs to the Event Hubs connector's surface,** not to the core event, because it
      is specific to AMQP.
 10. **The native view is off by default, and is built second.** The common view is built

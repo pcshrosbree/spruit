@@ -2,7 +2,7 @@
 
 > *Spruit has a design and no reader yet. The work comes in five stages: spikes
 > against real Capture files and a real hub, a written specification with golden test data, the
-> per-partition reader in .NET and Rust, then groups, merging and coordination, then the .NET
+> per-partition reader in .NET and Rust, then groups, merging and coordination, then the
 > adapters. The spikes come first, because the specification depends on what they find.*
 
 [Spruit](README.md) is a client library for .NET and Rust that will present each Azure Event
@@ -69,9 +69,9 @@ data. This first specification comes before any implementation; from stage 3 on,
 Built in .NET and Rust side by side, from the same specification and the same golden data
 ([reader design](docs/design/reader.md)):
 
-- the Avro decoder ([decision 0012](docs/decisions/0012-hand-written-avro-decoder.md)); in
-  Rust it decodes straight into Arrow arrays
-  ([decision 0009](docs/decisions/0009-rust-output-is-columnar.md));
+- the Avro decoder ([decision 0012](docs/decisions/0012-hand-written-avro-decoder.md));
+- event batches, with the memory rules of
+  [decision 0036](docs/decisions/0036-who-owns-an-events-memory.md);
 - blob listing, indexing and seeking;
 - the AMQP transport in each language;
 - the hybrid reader: archive mode, live mode, the checks at each switch, and noticing a live
@@ -89,11 +89,11 @@ Add the merge rules to the specification, with their golden data. Then build par
 the merge and its watermarks ([Groups and merge](docs/design/groups-and-merge.md)), and
 ownership and checkpoints across instances ([Coordination](docs/design/coordination.md)).
 
-## 5. .NET adapters
+## 5. Adapters
 
 F#, Reactive Extensions (Rx) and Trill, a streaming query engine
-([decision 0015](docs/decisions/0015-fsharp-package-priorities.md)). In Rust, Arrow output
-comes with the reader in stage 3.
+([decision 0015](docs/decisions/0015-fsharp-package-priorities.md)). In Rust, the
+Arrow adapter ([decision 0036](docs/decisions/0036-who-owns-an-events-memory.md)).
 
 ## Where to start
 

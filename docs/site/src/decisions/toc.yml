@@ -70,3 +70,5 @@
   href: ../../../decisions/0034-spike-b-does-not-decide-whether-to-build.md
 - name: "0035. A Capture file with an unexpected schema stops the read"
   href: ../../../decisions/0035-an-unexpected-capture-schema-stops-the-read.md
+- name: "0036. Who owns an event's memory"
+  href: ../../../decisions/0036-who-owns-an-events-memory.md
