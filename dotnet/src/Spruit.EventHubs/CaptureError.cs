@@ -1,9 +1,10 @@
-namespace Spruit.EventHubs.Capture;
+namespace Spruit.EventHubs;
 
 /// <summary>
-/// Why a Capture file is refused. Each value is an error of <c>spec/capture-file.md</c> (CAP-33).
+/// Why a Capture file is refused. Each value is an error of <c>spec/capture-file.md</c> (CAP-33). There can be more later,
+/// so code that reads one has to cope with a value that it does not know.
 /// </summary>
-internal enum CaptureError
+public enum CaptureError
 {
     /// <summary>The file does not start with <c>Obj</c> and the version byte 1.</summary>
     BadMagic,
@@ -69,8 +70,8 @@ internal enum CaptureError
     BlockTrailingBytes,
 
     /// <summary>
-    /// The file goes over one of the decoder's limits, which the caller can raise. The exception says which one, and its
-    /// value.
+    /// The file goes over one of the decoder's limits. It need not be damaged. <see cref="CaptureFormatException.Limit"/> says
+    /// which one, and <see cref="CaptureFormatException.LimitValue"/> gives its value.
     /// </summary>
     LimitExceeded,
 }

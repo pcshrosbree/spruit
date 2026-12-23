@@ -81,6 +81,9 @@ internal sealed class CaptureBlockReader
     /// Reads the records of <paramref name="block"/> into the empty <paramref name="batch"/>. After an exception, it still
     /// has those before the fault.
     /// </summary>
+    /// <exception cref="CaptureFormatException">
+    /// A record is damaged or goes over a limit, or bytes follow the last one.
+    /// </exception>
     private void ReadRecords(in CaptureBlock block, CaptureBatch batch)
     {
         AvroCursor cursor = new(block.Data);
@@ -94,7 +97,8 @@ internal sealed class CaptureBlockReader
         }
         catch (CaptureFormatException fault)
         {
-            throw fault.InRecord(block.Offset, record);
+            fault.SetRecord(block.Offset, record);
+            throw;
         }
         if (cursor.Remaining > 0)
         {

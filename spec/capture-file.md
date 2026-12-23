@@ -314,7 +314,11 @@ error texts, is the event model's: #16 and [decision
   - **It quotes no text from the file,** except for `unsupported-codec`: at most the first 32 bytes of the codec's name,
     with every byte escaped that is not printable ASCII.
   - **It never holds a secret,** such as a signed URL, a token or a connection string, even in an error that it wraps. This
-    binds the reader, which knows where the file came from: it names a blob by its name.
+    binds the reader, which knows where the file came from. It names the file by a blob's name, a path, or a URL without its
+    user part, query and fragment. As a second safeguard, both languages cut the name at the first `?` or `#`. They then
+    keep no name if what is left has an `@`, a control character (Unicode's category Cc), or a colon followed by anything
+    but the digits 0 to 9 before the next `/`, the next `\` or the end. An `@` or such a colon can belong to a password, and
+    a control character can break a line of a log.
 
 This table lists every error in the shared cases.
 

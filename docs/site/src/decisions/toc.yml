@@ -84,3 +84,5 @@
   href: ../../../decisions/0041-nothing-of-a-faulty-block-is-delivered.md
 - name: "0042. Schema parts that do not affect reading are not checked"
   href: ../../../decisions/0042-schema-parts-that-do-not-affect-reading-are-not-checked.md
+- name: "0043. The public error for a refused Capture file"
+  href: ../../../decisions/0043-the-public-error-for-a-refused-capture-file.md

@@ -1,0 +1,151 @@
+using System.Diagnostics.CodeAnalysis;
+
+namespace Spruit.EventHubs;
+
+/// <summary>
+/// A Capture file is refused. <see cref="Error"/> says why: the file is damaged, or it is sound but goes over a limit, or has a
+/// schema or a codec that Spruit does not read.
+/// </summary>
+/// <remarks>
+/// It never holds an event's contents, or a secret such as a signed URL.
+/// </remarks>
+public sealed class CaptureFormatException : Exception
+{
+    // Private, so that every one of these comes from Spruit and has a kind.
+    private CaptureFormatException(CaptureError error, long? offset, string message)
+        : base(message)
+    {
+        Error = error;
+        Offset = offset;
+    }
+
+    /// <summary>What is wrong.</summary>
+    public CaptureError Error { get; }
+
+    /// <summary>
+    /// The file: a blob's name, a path, or a URL without the user part, the query and the fragment. Null if it is not known,
+    /// for example for bytes in memory. The name is cut at the first <c>?</c> or <c>#</c>. The result is null if nothing
+    /// remains, or if what remains contains a sign of a password or a control character.
+    /// </summary>
+    public string? FileName { get; private set; }
+
+    /// <summary>
+    /// Where the fault is, as a position in the file, counted from 0: where the faulty value starts or, for a fault in a record,
+    /// where its block starts. For a map block of the header that ends before its size, it is where its entries ended. Null for a
+    /// fault that has no place, such as a missing schema.
+    /// </summary>
+    public long? Offset { get; private set; }
+
+    /// <summary>For a fault in a record, which one of its block it is, counted from 0. Otherwise null.</summary>
+    public long? Record { get; private set; }
+
+    /// <summary>
+    /// For a fault in a record, where the faulty value starts in the block's decompressed data, counted from 0. For a map block
+    /// of the record that ends before its size, it is where its entries ended. Otherwise null.
+    /// </summary>
+    public long? DataOffset { get; private set; }
+
+    /// <summary>For <see cref="CaptureError.LimitExceeded"/>, which limit. Otherwise null.</summary>
+    public CaptureLimitName? Limit { get; private init; }
+
+    /// <summary>For <see cref="CaptureError.LimitExceeded"/>, the limit's value. Otherwise null.</summary>
+    public long? LimitValue { get; private init; }
+
+    /// <summary>What is wrong and where, in English, for a person to read.</summary>
+    public override string Message
+    {
+        get
+        {
+            string message = Record is null
+                ? base.Message
+                : $"Record {Record} of the block at byte {Offset}: {base.Message}";
+            return FileName is null ? message : $"{FileName}: {message}";
+        }
+    }
+
+    /// <summary>
+    /// Says that the fault is in this record of the block that starts at <paramref name="blockOffset"/>. Until then,
+    /// <see cref="Offset"/> is a position in the block's data.
+    /// </summary>
+    internal void SetRecord(long blockOffset, long record)
+    {
+        DataOffset = Offset;
+        Offset = blockOffset;
+        Record = record;
+    }
+
+    /// <summary>
+    /// Says which file it is. <paramref name="name"/> is a blob's name, a path or a URL that the caller has cleared of secrets.
+    /// As a second safeguard, what could hold one is left out here too, or the whole name is.
+    /// </summary>
+    internal void SetFile(string name) => FileName = WithoutSecrets(name);
+
+    /// <summary>
+    /// Leaves out everything from the first <c>?</c> or <c>#</c>. Null if nothing is left, or if what is left has a sign of a
+    /// password, or a control character. It cannot find a secret that has no such sign.
+    /// </summary>
+    private static string? WithoutSecrets(ReadOnlySpan<char> name)
+    {
+        int end = name.IndexOfAny('?', '#');
+        if (end >= 0)
+        {
+            name = name[..end];
+        }
+        return name.IsEmpty || name.Contains('@') || HasTextAfterColon(name) || HasControl(name)
+            ? null
+            : name.ToString();
+    }
+
+    /// <summary>
+    /// Whether a colon is followed by anything but the digits 0 to 9 before the next slash, the next backslash or the end. So
+    /// a scheme, a port and a drive's letter pass, and a password does not, unless it is a number.
+    /// </summary>
+    private static bool HasTextAfterColon(ReadOnlySpan<char> text)
+    {
+        for (int colon; (colon = text.IndexOf(':')) >= 0; )
+        {
+            text = text[(colon + 1)..].TrimStart("0123456789");
+            if (!text.IsEmpty && text[0] is not ('/' or '\\'))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Whether the text could break a line of a log, or hide part of it.</summary>
+    private static bool HasControl(ReadOnlySpan<char> text)
+    {
+        foreach (char character in text)
+        {
+            if (char.IsControl(character))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Throws the exception. It is made here and not by the callers, which keeps their own code small and fast.</summary>
+    /// <exception cref="CaptureFormatException">Always.</exception>
+    [DoesNotReturn]
+    internal static void Throw(CaptureError error, long? offset, string message) =>
+        throw new CaptureFormatException(error, offset, message);
+
+    /// <summary>
+    /// Throws the exception for a limit. <paramref name="what"/> is what goes over it, and <paramref name="offset"/> is where
+    /// that starts, not where the count goes over.
+    /// </summary>
+    /// <exception cref="CaptureFormatException">Always.</exception>
+    [DoesNotReturn]
+    internal static void ThrowLimit(CaptureLimitName limit, long value, long offset, string what) =>
+        throw new CaptureFormatException(
+            CaptureError.LimitExceeded,
+            offset,
+            $"{what} at byte {offset} goes over the limit {limit} of {value}."
+        )
+        {
+            Limit = limit,
+            LimitValue = value,
+        };
+}

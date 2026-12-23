@@ -5,8 +5,9 @@
 //!
 //! All input is untrusted. Each length is checked against the bytes that are there before they are taken, and each count
 //! before the entries or records that it announces are read. Whatever the bytes are, the result is a value or an error:
-//! [`DecodeError`], or [`BlockError`] from the reader of the blocks. The code knows
-//! nothing of Azure: it is given bytes.
+//! [`DecodeError`], or [`BlockError`] from the reader of the blocks. Either can be made a [`format_error::Failure`]: the public
+//! [`CaptureFormatError`], or a lack of memory. That is for the reader, which is still to come. The code knows nothing of Azure: it is given
+//! bytes.
 //!
 //! [`DecodeError`]: error::DecodeError
 //! [`BlockError`]: error::BlockError
@@ -24,6 +25,8 @@ mod batch;
 mod blocks;
 mod cursor;
 mod error;
+mod error_kind;
+mod format_error;
 mod header;
 mod inflate;
 mod json;
@@ -32,6 +35,10 @@ mod map_blocks;
 mod reader;
 mod records;
 mod schema;
+
+pub use error_kind::CaptureErrorKind;
+pub use format_error::CaptureFormatError;
+pub use limits::CaptureLimitName;
 
 /// Where the header at the start of `input` ends, if it is sound. Its schema is compared too. For the fuzz target.
 #[cfg(fuzzing)]

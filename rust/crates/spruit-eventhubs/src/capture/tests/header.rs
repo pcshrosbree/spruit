@@ -5,7 +5,7 @@ use proptest::prelude::*;
 use super::{CODEC_KEY, MAGIC, SCHEMA_KEY, SYNC, entry, header, long};
 use crate::capture::error::DecodeError;
 use crate::capture::header::{Codec, Header, SYNC_BYTES};
-use crate::capture::limits::{LimitName, Limits};
+use crate::capture::limits::{CaptureLimitName, Limits};
 
 const SCHEMA: &str = "\"long\"";
 
@@ -121,7 +121,7 @@ fn a_metadata_key_or_value_over_its_limit_is_refused() {
     ] {
         let refused = Err(DecodeError::LimitExceeded {
             offset,
-            limit: LimitName::MetadataEntryBytes,
+            limit: CaptureLimitName::MetadataEntryBytes,
             value: 11,
         });
         assert_eq!(Header::read(&header(&entries), &eleven_bytes()), refused);
@@ -152,7 +152,7 @@ fn metadata_over_its_limit_is_refused() {
     let input = header(&[schema(), entry(b"k", b"v"), entry(b"k", b"v")]);
     let refused = Err(DecodeError::LimitExceeded {
         offset: 4,
-        limit: LimitName::MetadataEntries,
+        limit: CaptureLimitName::MetadataEntries,
         value: 2,
     });
     assert_eq!(Header::read(&input, &eleven_bytes()), refused);

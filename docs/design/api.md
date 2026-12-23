@@ -1,9 +1,9 @@
 # A sketch of the public API
 
 > *How a program would use Spruit, in .NET and in Rust side by side: open a partition or a group, say where to start, handle what comes back, set options and stop. The two
-> have the same shape, each in its own idiom. A Capture file that a program holds in memory can be read as well, and with the same code. **No name on this page is final.***
+> have the same shape, each in its own idiom. A Capture file that a program holds in memory can be read as well, and with the same code. **No name on this page is final, except where a decision record settles it.***
 
-> **Status:** a sketch for discussion; nothing here is implemented, and it is no specification. The [decision records](../decisions/README.md) and the
+> **Status:** a sketch for discussion, and no specification. Only the types of the error for a refused Capture file exist, and no public call gives it yet. The [decision records](../decisions/README.md) and the
 > [specification](../../spec/README.md) win over it. The names follow the rules of [decision 0023](../decisions/0023-naming-rules-for-the-public-interface.md).
 
 Spruit reads a partition's older events from the files that Event Hubs Capture writes to Azure Storage, *the archive*, and its recent ones *live* from the hub. A program sees one stream and
@@ -190,7 +190,7 @@ while let Some(item) = items.try_next().await? {
 
 ## When a read fails
 
-**An error is not a gap.** After an error nothing more comes; after a gap the stream can go on. Which failures end a stream, and what the kinds of error are, is open
+**An error is not a gap.** After an error nothing more comes; after a gap the stream can go on. Which failures end a stream, and what the other kinds of error are, is open
 ([#27](https://github.com/pcshrosbree/spruit/issues/27)).
 
 If the program keeps reading and does not cancel, it gets one error, last. Before a group reports a source's error, it releases the events that it still may, each with the mode changes and gaps that follow it, and then yields
@@ -211,8 +211,9 @@ standard .NET type says what went wrong, such as `IOException`, Spruit uses it. 
 
 **Open:**
 
-- **Which types there are, and exactly what they carry.** An error about a Capture file should say what went wrong, which file if known, and where the fault is if it has a position. It never holds an event's contents
-  ([CAP-33](../../spec/capture-file.md#errors)) or a secret, even in an error it wraps. For a blob, it gives the blob's name rather than a signed URL.
+- **Which other types there are, and exactly what they carry.** One is settled: the error for a refused Capture file says what is wrong, which file if known, and where the fault is if it has a position
+  ([decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md)). No error holds an event's contents or a secret, even in an error it wraps
+  ([CAP-33](../../spec/capture-file.md#errors) says so for this one).
 - **How a program tells a failure of the reader from one of its own.** A type that both can throw, such as `IOException`, does not say which failed.
 
 To settle before the reader first throws one to a program.
@@ -397,7 +398,7 @@ A sample that feeds TPL Dataflow may come later.
 
 ## What is still open
 
-- **All names,** the two sides of a gap among them.
+- **All names,** the two sides of a gap among them, but for those of the error for a refused Capture file ([decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md)).
 - **Whether `StreamItem` names its event's type,** as in `StreamItem<TEvent>`. All events share a few fields, and a connector's own fields are carried separately
   ([decision 0013](../decisions/0013-mixed-broker-groups-through-connectors.md)). Would a type parameter help a program to reach them, also in a group with several brokers? It touches the connector interface, so this page does
   not answer it. It follows from the event model ([#16](https://github.com/pcshrosbree/spruit/issues/16)), and has to be settled before the first release, since adding the parameter later breaks every program.
@@ -405,7 +406,7 @@ A sample that feeds TPL Dataflow may come later.
   arm, and no longer refuses a forgotten gap. To settle when the Rust reader's public types are written.
 - **Whether the Rust stream borrows the partition, and whether it is `Send`.** `tokio::spawn` requires a `Send + 'static` future. If the stream borrows a partition, one way is to move the partition into the task and start the read there. Batches and checkpoints need the same answer. To settle at the same time.
 - **How a program without a coordinator stores a checkpoint and hands it back.** To settle when the reader can first resume.
-- **The public exception types** ([When a read fails](#when-a-read-fails)), and how a program sees whether another try is worth it.
+- **The other public exception types** ([When a read fails](#when-a-read-fails)), and how a program sees whether another try is worth it.
 - **How a program finds out which partitions a hub has,** and learns of a new one.
 - **An end for a read,** such as "yesterday, and then stop". A quiet partition may never show that the end has passed.
 - **How a start at a sequence number is kept away from a group,** where it would mean something else in each partition.

@@ -10,3 +10,9 @@ heading names the package and its version, such as `## [Spruit.Core 0.1.0] - YYY
 each section. The Rust crates keep their own changelogs, beside each crate.
 
 ## [Unreleased]
+
+### Added
+
+- `Spruit.EventHubs`: `CaptureFormatException`, the error for a Capture file that is refused, with
+  `CaptureError` for its kind and `CaptureLimitName` for the name of a limit. No public call
+  throws it yet.

@@ -1,15 +1,16 @@
 # API reference
 
-> **Status:** neither implementation has a public API yet, so the reference is still empty. It
-> fills in as the API is written; the tables below list what each package and crate will hold.
+> **Status:** the only public types are those of the error for a refused Capture file, in
+> `Spruit.EventHubs` and `spruit-eventhubs`. The reference fills in as the API is written; the
+> tables below list what each package and crate will hold.
 
 The reference on this site is built from the `main` branch, so it describes unreleased code.
 
 ## .NET
 
 The .NET reference is generated from the XML documentation comments of the packages in
-`dotnet/src`, for the `net10.0` target. The sidebar will list the packages' namespaces once the
-packages have public types.
+`dotnet/src`, for the `net10.0` target. The sidebar lists the namespaces that
+have public types.
 
 | Package | Will hold |
 | --- | --- |
