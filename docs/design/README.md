@@ -21,7 +21,7 @@ implementation detail. Cite an invariant by its number, which never changes.
 | [Overview](overview.md) | The goal, why the library is worth building, and what is in and out of scope |
 | [Core model and invariants](invariants.md) | The 14 numbered rules the rest of the design follows from |
 | [Architecture and packages](architecture.md) | The three layers, the planned packages and crates, and the rule on the connector interface |
-| [A sketch of the public API](api.md) | How a program would use Spruit in .NET and in Rust, side by side, for discussion: no name is final. What a program sees when a read fails. Proposals for a plain call on bytes in memory and for channels |
+| [A sketch of the public API](api.md) | How a program would use Spruit in .NET and in Rust, side by side, for discussion: no name is final. What a program sees when a read fails, how it reads a Capture file that it holds in memory, and how several workers share a stream |
 | [The per-partition hybrid reader](reader.md) | The reader's states and the situations it must handle. How it attaches, seeks, reads Capture blobs in archive mode and switches between the archive and the live hub. How it meets invariant 8 when it reads the same event from either source (fidelity) |
 | [The decoder boundary](decoder-boundary.md) | How the archive reader calls its Capture file decoder, so that another decoder can take the place of Spruit's own, and what Spruit can and cannot check then |
 | [Partition groups and merge](groups-and-merge.md) | How partitions are grouped and how the streams in each group are merged into one stream, in an order that is deterministic unless the group carries on through a stall. The stall policy: what a group does when one of its sources stalls |

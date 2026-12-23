@@ -76,3 +76,5 @@
   href: ../../../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md
 - name: "0038. Strong names for the .NET assemblies"
   href: ../../../decisions/0038-strong-names-for-the-dotnet-assemblies.md
+- name: "0039. A Capture file in memory, and no channels in the API"
+  href: ../../../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md

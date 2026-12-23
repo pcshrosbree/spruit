@@ -49,6 +49,9 @@ coded. See [Testing strategy](testing-strategy.md#models).
   merged stream's checkpoint is a vector, one position per partition.
 - Because storage is per partition, a partition keeps its position when it moves to another
   group.
+- A checkpoint also says what kind of read it came from. One from the read of a single Capture
+  file in memory is refused when a partition's read starts, and when Spruit writes a checkpoint
+  ([decision 0039](../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md)).
 - Existing Event Processor checkpoints hold an offset and a sequence number per partition, but
   no enqueued time. Importing them as a migration path needs that time from somewhere, such as
   the event itself, read again from Capture or the hub; how is not yet specified.
