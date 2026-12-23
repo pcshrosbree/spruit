@@ -104,7 +104,7 @@ just hooks-install        # sets core.hooksPath to .githooks
 
 | Hook | Runs | When |
 | --- | --- | --- |
-| `pre-commit` | `just repo-check`'s checks (spelling, Markdown, shell scripts, the Python under `spikes/`, workflows, the brand assets; a missing tool is skipped) | Always |
+| `pre-commit` | `just repo-check`'s checks (spelling, Markdown, shell scripts, the Python under `spikes/`, C# suppressions, workflows, the brand assets; a missing tool is skipped) | Always |
 | | `just links` (local links and anchors, offline) | A Markdown file is staged |
 | | `just rust-fmt-check rust-clippy` | Rust code or configuration is staged |
 | | `just dotnet-format-check` | .NET code or configuration is staged |
@@ -173,7 +173,7 @@ both of the hook's checks passed.
 | --- | --- | --- | --- |
 | [`ci.yml`](../../.github/workflows/ci.yml) | Lint | `just repo-check`, `just links`, on every change, on Linux, Windows and macOS, with the same pinned lint tools (Python is each runner's own). Windows: the recipes start from PowerShell, then git runs the `pre-commit` hook | Yes |
 | | Rust | Linux: format, clippy, docs, tests. Windows and macOS: clippy, tests | Yes |
-| | .NET | Both target frameworks on every platform. Linux: `just dotnet-check` and the documentation site's tests (`just docs-test`). Windows and macOS: build, `tools/tasks.cs` build, and the tests through `just dotnet-coverage` | Yes |
+| | .NET | Both target frameworks on every platform. Linux: `just dotnet-check` and the documentation site's tests (`just docs-test`). Windows and macOS: build, the programs in `tools/`, and the tests through `just dotnet-coverage` | Yes |
 | | Spikes | Linux only: `just spikes-check`: the C# probe's format check and build, and the offline checks of the Azure set-up's template, which `just spikes-setup-check` runs alone, the check that the shared Capture file cases are up to date, and the Rust prototype's checks ([`spikes/`](../../spikes/README.md)) | Yes |
 | | Supply chain | `just rust-deny`: advisories, licences, bans, sources | Yes |
 | | Coverage | `just rust-coverage`, `just dotnet-coverage`; reports uploaded as an artifact. It fails if its tests or tools fail; there is no minimum percentage | Yes |

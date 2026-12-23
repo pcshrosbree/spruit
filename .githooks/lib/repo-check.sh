@@ -4,11 +4,12 @@
 # every platform, so the checks need no Bash on Windows. They need a git clone, because the file
 # lists come from git.
 #
-#   sh .githooks/lib/repo-check.sh lint            all six below
+#   sh .githooks/lib/repo-check.sh lint            all seven below
 #   sh .githooks/lib/repo-check.sh typos           spelling
 #   sh .githooks/lib/repo-check.sh markdown        Markdown style
 #   sh .githooks/lib/repo-check.sh shell           shell scripts
 #   sh .githooks/lib/repo-check.sh python          Python under spikes/ (ruff)
+#   sh .githooks/lib/repo-check.sh suppressions    each suppression in C# names its rule and a reason
 #   sh .githooks/lib/repo-check.sh actions         GitHub workflows
 #   sh .githooks/lib/repo-check.sh brand           assets/ against its manifest and the brand rules
 #   sh .githooks/lib/repo-check.sh links [online]  local links and anchors; online fetches URLs too
@@ -127,6 +128,20 @@ python_lint() {
     return "$python_failed"
 }
 
+# suppressions: in every C# file git does not ignore, a `#pragma warning disable` names its rules
+# and gives a reason after `//`, and each SuppressMessage names its rule and has a Justification that
+# is not empty. In a library, three forbidden attributes stand only where RS0030 is suppressed: the
+# analyzer does not see one on a local function.
+suppressions() {
+    git_files '*.cs' || return 1
+    if [ ! -s "$tmp/files" ]; then
+        echo "suppressions: no C# files"
+        return 0
+    fi
+    echo "== suppressions ($(count_files "$tmp/files") files)"
+    LC_ALL=C xargs -0 awk -f .githooks/lib/suppressions.awk <"$tmp/files"
+}
+
 actions() {
     echo "== actionlint"
     actionlint
@@ -180,6 +195,7 @@ run_typos() { if have typos "$TYPOS_INSTALL"; then typos_check || failed=1; fi; 
 run_markdown() { if have markdownlint "$MARKDOWNLINT_INSTALL"; then markdown || failed=1; fi; }
 run_shell() { if have shellcheck "$SHELLCHECK_INSTALL"; then shell || failed=1; fi; }
 run_python() { if have ruff "$RUFF_INSTALL"; then python_lint || failed=1; fi; }
+run_suppressions() { suppressions || failed=1; }
 run_brand() {
     if have python3 "$PYTHON_INSTALL" && python3_supported; then
         brand || failed=1
@@ -218,6 +234,7 @@ case "${1:-}" in
         run_markdown
         run_shell
         run_python
+        run_suppressions
         run_actions
         run_brand
         if [ "$failed" -ne 0 ]; then
@@ -230,6 +247,7 @@ case "${1:-}" in
     markdown) run_markdown; exit "$failed" ;;
     shell) run_shell; exit "$failed" ;;
     python) run_python; exit "$failed" ;;
+    suppressions) run_suppressions; exit "$failed" ;;
     actions) run_actions; exit "$failed" ;;
     brand) run_brand; exit "$failed" ;;
     links)
@@ -244,7 +262,7 @@ case "${1:-}" in
         exit "$failed"
         ;;
     *)
-        echo "usage: sh .githooks/lib/repo-check.sh lint|typos|markdown|shell|python|actions|brand|links [offline|online]" >&2
+        echo "usage: sh .githooks/lib/repo-check.sh lint|typos|markdown|shell|python|suppressions|actions|brand|links [offline|online]" >&2
         exit 2
         ;;
 esac

@@ -22,7 +22,7 @@ internal enum InflateResult
 /// Raw deflate decompression into a buffer that is used again, under a size limit. For one caller at a time.
 /// </summary>
 /// <remarks>
-/// <see cref="DeflateStream"/> does not say whether a stream was cut short, or whether bytes follow it. What it asks its
+/// <c>DeflateStream</c> does not say whether a stream was cut short, or whether bytes follow it. What it asks its
 /// source for tells both. It cannot be used again for another stream, so each block costs a new one, with its virtual
 /// calls: .NET 10 has no decompressor that can be reset. Everything else here is used again.
 /// </remarks>
@@ -43,7 +43,7 @@ internal sealed class CaptureInflater
     /// </summary>
     /// <remarks>
     /// A stream that is not valid can also go over the limit. Then either result is right (CAP-32): the exception that
-    /// <see cref="DeflateStream"/> throws does not say how much it had written.
+    /// <c>DeflateStream</c> throws does not say how much it had written.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">
     /// The limit is negative, or more than <see cref="CaptureLimits.HighestDecompressedBlockBytes"/>.
@@ -65,7 +65,9 @@ internal sealed class CaptureInflater
     private InflateResult Read(int ceiling, out int written)
     {
         written = 0;
+#pragma warning disable RS0030 // This is the decompressor with the limit: Read stops at `ceiling` bytes.
         using DeflateStream stream = new(_source, CompressionMode.Decompress, leaveOpen: true);
+#pragma warning restore RS0030
         try
         {
             while (true)
@@ -75,7 +77,9 @@ internal sealed class CaptureInflater
                     Grow(ceiling);
                 }
                 int end = Math.Min(_buffer.Length, ceiling);
+#pragma warning disable RS0030 // As above: `end` is never past `ceiling`.
                 int read = stream.Read(_buffer.AsSpan(written, end - written));
+#pragma warning restore RS0030
                 written += read;
                 if (written == ceiling)
                 {
@@ -102,7 +106,12 @@ internal sealed class CaptureInflater
     private void Grow(int ceiling)
     {
         int size = (int)Math.Min(Math.Max(2L * _buffer.Length, FirstBufferBytes), ceiling);
+        // SAFETY: the array can hold old memory, and none of it is handed out. Read grows the buffer only when this stream has
+        // filled it, so the copy below takes only bytes of this stream. Inflate returns only the first `written` bytes, each of
+        // which the stream has written.
+#pragma warning disable RS0030 // Shown to be safe above.
         byte[] larger = GC.AllocateUninitializedArray<byte>(size);
+#pragma warning restore RS0030
         _buffer.CopyTo(larger, 0);
         _buffer = larger;
     }

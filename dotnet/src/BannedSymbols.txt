@@ -1,16 +1,30 @@
 // What a library must not use (RS0030). An approved exception is a suppression where it is used, with its reason.
-// A name that is misspelt here reports nothing: try each new entry on a use of it.
+// A name that is misspelt here reports nothing. So each entry has a use in dotnet/ForbiddenUses/Uses.cs, which
+// `just dotnet-forbidden-uses` checks.
 
 // Time comes from a clock that a test can replace.
 P:System.DateTime.Now;Use timeProvider.GetLocalNow(). Keep the offset if possible. For a machine-local DateTime, use its LocalDateTime property.
 P:System.DateTime.UtcNow;Use timeProvider.GetUtcNow(), and its UtcDateTime where a DateTime is needed.
-P:System.DateTime.Today;Use timeProvider.GetLocalNow().Date.
+P:System.DateTime.Today;Use timeProvider.GetLocalNow().Date. It is the provider's local date, with the Kind Unspecified.
 P:System.DateTimeOffset.Now;Use timeProvider.GetLocalNow().
 P:System.DateTimeOffset.UtcNow;Use timeProvider.GetUtcNow().
 M:System.Threading.Tasks.Task.Delay(System.Int32);Use Task.Delay(TimeSpan, TimeProvider, CancellationToken).
 M:System.Threading.Tasks.Task.Delay(System.TimeSpan);Use Task.Delay(TimeSpan, TimeProvider, CancellationToken).
 M:System.Threading.Tasks.Task.Delay(System.Int32,System.Threading.CancellationToken);Use Task.Delay(TimeSpan, TimeProvider, CancellationToken).
 M:System.Threading.Tasks.Task.Delay(System.TimeSpan,System.Threading.CancellationToken);Use Task.Delay(TimeSpan, TimeProvider, CancellationToken).
+T:System.Diagnostics.Stopwatch;Keep timeProvider.GetTimestamp(), and pass it to timeProvider.GetElapsedTime(start).
+P:System.Environment.TickCount;Keep timeProvider.GetTimestamp(), and pass it to timeProvider.GetElapsedTime(start).
+P:System.Environment.TickCount64;Keep timeProvider.GetTimestamp(), and pass it to timeProvider.GetElapsedTime(start).
+T:System.Threading.Timer;Use timeProvider.CreateTimer.
+T:System.Timers.Timer;Use timeProvider.CreateTimer.
+M:System.Threading.PeriodicTimer.#ctor(System.TimeSpan);Use PeriodicTimer(TimeSpan, TimeProvider).
+M:System.Threading.CancellationTokenSource.#ctor(System.Int32);Use CancellationTokenSource(TimeSpan, TimeProvider).
+M:System.Threading.CancellationTokenSource.#ctor(System.TimeSpan);Use CancellationTokenSource(TimeSpan, TimeProvider).
+M:System.Threading.Tasks.Task.WaitAsync(System.TimeSpan);Use WaitAsync(TimeSpan, TimeProvider, CancellationToken).
+M:System.Threading.Tasks.Task.WaitAsync(System.TimeSpan,System.Threading.CancellationToken);Use WaitAsync(TimeSpan, TimeProvider, CancellationToken).
+M:System.Threading.Tasks.Task`1.WaitAsync(System.TimeSpan);Use WaitAsync(TimeSpan, TimeProvider, CancellationToken).
+M:System.Threading.Tasks.Task`1.WaitAsync(System.TimeSpan,System.Threading.CancellationToken);Use WaitAsync(TimeSpan, TimeProvider, CancellationToken).
+P:System.TimeProvider.System;Take the clock from the caller. Only the place that sets the default clock may use this, with a suppression.
 
 // Never wait by sleeping.
 M:System.Threading.Thread.Sleep(System.Int32);Wait on the condition itself.
@@ -32,3 +46,15 @@ M:System.Threading.Tasks.TaskCompletionSource`1.#ctor(System.Object);Pass TaskCr
 T:System.Runtime.CompilerServices.Unsafe;Needs a maintainer's approval. The suppression here says so.
 T:System.Runtime.InteropServices.MemoryMarshal;Needs a maintainer's approval. The suppression here says so.
 T:System.Runtime.InteropServices.NativeMemory;Needs a maintainer's approval. The suppression here says so.
+T:System.Runtime.InteropServices.Marshal;Needs a maintainer's approval. The suppression here says so.
+T:System.Runtime.InteropServices.CollectionsMarshal;Needs a maintainer's approval. The suppression here says so.
+T:System.Runtime.CompilerServices.UnsafeAccessorAttribute;Needs a maintainer's approval. The suppression here says so.
+T:System.Runtime.CompilerServices.UnsafeAccessorTypeAttribute;Needs a maintainer's approval. The suppression here says so.
+T:System.Runtime.CompilerServices.SkipLocalsInitAttribute;Needs a maintainer's approval. The suppression here says so.
+M:System.GC.AllocateUninitializedArray``1(System.Int32,System.Boolean);The array can hold old memory. Needs a maintainer's approval: the suppression shows that no byte is read before it is written.
+
+// Decompression has a limit.
+T:System.IO.Compression.DeflateStream;Limit what comes out, as CaptureInflater does. A use with a limit, or one that only compresses, needs a suppression that says so.
+T:System.IO.Compression.GZipStream;Limit what comes out, as CaptureInflater does. A use with a limit, or one that only compresses, needs a suppression that says so.
+T:System.IO.Compression.ZLibStream;Limit what comes out, as CaptureInflater does. A use with a limit, or one that only compresses, needs a suppression that says so.
+T:System.IO.Compression.BrotliStream;Limit what comes out, as CaptureInflater does. A use with a limit, or one that only compresses, needs a suppression that says so.
