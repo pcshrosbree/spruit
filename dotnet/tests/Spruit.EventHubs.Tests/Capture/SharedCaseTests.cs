@@ -14,8 +14,8 @@ public sealed class SharedCaseTests
 {
     /// <summary>So that a case cannot get lost: a change in the number of cases has to be made here too.</summary>
     private const int HeaderFaults = 18;
-    private const int SchemaFaults = 34;
-    private const int ReadToTheirEnd = 133;
+    private const int SchemaFaults = 35;
+    private const int ReadToTheirEnd = 148;
 
     /// <summary>The results that need the schema to be looked at, which comes after the header.</summary>
     private static readonly string[] s_schemaErrors = ["invalid-schema", "unexpected-schema"];

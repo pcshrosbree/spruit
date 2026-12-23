@@ -1,0 +1,7 @@
+{
+  "about": "The offset holds a number past Unicode's last character. That is not UTF-8, but a lax decoder accepts it.",
+  "schema": "observed",
+  "codec": "null",
+  "events": [],
+  "error": "invalid-utf8"
+}

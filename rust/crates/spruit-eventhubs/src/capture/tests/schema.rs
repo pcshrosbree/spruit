@@ -273,7 +273,7 @@ fn a_logical_type_counts_on_the_type_that_it_is_for() {
 }
 
 #[test]
-fn a_logical_type_beside_a_type_means_nothing() {
+fn a_logical_type_on_a_field_or_a_map_is_ignored() {
     let mut on_field = observed();
     on_field["fields"][0]["logicalType"] = json!("timestamp-millis");
     assert_eq!(identified(&on_field), Ok(CaptureSchema::Observed));

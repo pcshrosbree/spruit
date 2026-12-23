@@ -1,0 +1,10 @@
+{
+  "about": "The second entry of the event's second property map would take it over the limit, but its type is outside the union.",
+  "schema": "observed",
+  "codec": "null",
+  "events": [],
+  "error": "union-index-out-of-range",
+  "limits": {
+    "batch-bytes": 230
+  }
+}

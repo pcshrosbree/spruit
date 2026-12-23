@@ -250,7 +250,7 @@ public sealed class CaptureSchemaTextTests
     [Theory]
     [InlineData("fields/0/logicalType")]
     [InlineData("fields/3/type/logicalType")]
-    public void Identify_LogicalTypeBesideAType_MeansNothing(string path)
+    public void Identify_LogicalTypeOnAFieldOrAMap_IsIgnored(string path)
     {
         Identify(With(path, "timestamp-millis").ToJsonString()).ShouldBe(CaptureSchema.Observed);
     }

@@ -302,6 +302,29 @@ def valid_cases():
         H + block(1, record(ONE, properties=long(-1) + long(len(KIND)) + KIND + long(0))),
         [ONE],
     )
+    system = [("x-opt-enqueued-time", "long", 1_797_546_074_123), ("k", "string", "v")]
+    two = event(1, system_properties=system)
+    a, b = (entry(*e, FOUR) for e in system)
+    valid(
+        "system-map-of-two-blocks",
+        "The system properties written as two map blocks of one entry each.",
+        H + block(1, record(two, system=long(1) + a + long(1) + b + long(0))),
+        [two],
+    )
+    valid(
+        "system-map-block-with-size",
+        "The system properties as a map block with a negative count, followed by its size in bytes.",
+        H + block(1, record(ONE, system=long(-1) + long(len(a)) + a + long(0))),
+        [ONE],
+    )
+    codec, writer = (long(1) + raw(k) + raw(v) for k, v in metadata(codec=b"deflate"))
+    valid(
+        "header-map-of-two-blocks",
+        "The header's metadata as two map blocks, with the codec in the first and the schema in the second.",
+        b"Obj\x01" + codec + writer + long(0) + SYNC + block(1, stored(record(ONE))),
+        [ONE],
+        codec="deflate",
+    )
     sized = b"".join(raw(k) + raw(v) for k, v in metadata())
     valid(
         "header-map-with-size",
@@ -337,13 +360,43 @@ def valid_cases():
     deflate_cases(valid)
 
 
-# The record of `long_body()` as a raw deflate stream, made once with zlib 1.3.1 at level 9. Its bytes
-# are fixed here because another zlib may compress the same data differently.
+# Raw deflate streams, made once with zlib 1.3.1 at level 9. Their bytes are fixed here because another zlib may
+# compress the same data differently. This one holds the record of `long_body()`.
 COMPRESSED = "Y2IzNDDQMTTSNzTXNzIwMlMwNLAyMrQyNFEI8GVSq9DNLyjRTc0rLE0tTU3RLcnMTWWY1nD44YUMBiaO7My8FBae4sTcgpxUBqYNLMUFRaWZJQqjFBoFAA=="
+
+# Three records with the bodies of `uneven_body()`. The stream has one inner block, which brings its own codes.
+OWN_CODES = (
+    "rZFNSgNBEIXDEAYXHqJXrgyZGUUhdxC8gpABC00s6wdcuvAMXsgLeAVv4leTK6QHuqer61W996rrx2G4HqfteL+dhumujcNuGnfj"
+    "bXt86K4+Nm8am/n4nnPO+03IYV59f/78/T6vuosXOe7Xl/500Nd51X11FuIWTVs0ax5W9zARcc+IlFohKmlG1MjzCDKlmZHoUlEC"
+    "3EGItwVhYHjO4PTMpQflXEKp0yyi0USF31z309nEON9CGCrVu3ppMYYzx4kJmwSEEKSQJq3IK2LVygYOTXSWYNdiGahftFJRCgBK"
+    "sqXTo+Lq4Scf+v7mXGJoUrUT11xzsd0wGAqnnZUJJ7qWsCKLuyhLVawmahD0rDIRygMTZdTgeC7yQFoNtkor6KwxEcQVhDX5Bw=="
+)
+# The records of `long_body()` and of TWO, in three inner blocks. The one in the middle is empty.
+INNER_BLOCKS = (
+    "YmIzNDDQMTTSNzTXNzIwMlMwNLAyMrQyNFEI8GVSq9DNLyjRTc0rLE0tTU3RLcnMTWWY1nD44YUMBiaO7My8FBae4sTcgpxUBqYN"
+    "LMUFRaWZJQqjFBoFAAAA//9jYTOiThBzZaTm5OQDAA=="
+)
 
 
 def long_body():
     return event(1, body=b"spruit " * 40)
+
+
+def uneven_body(seed):
+    """Letters that are not equally common, so that a compressor makes codes of its own for them."""
+    letters = []
+    for _ in range(130):
+        seed = (seed * 1_103_515_245 + 12_345) & 0x7FFF_FFFF
+        letters.append("sssssprrrruuiiiitttt  "[(seed >> 16) % 22])
+    return "".join(letters).encode()
+
+
+def unpacked(stream, data):
+    """The bytes of a fixed stream, checked against the data that it has to hold."""
+    stream = base64.b64decode(stream)
+    if zlib.decompress(stream, -15) != data:
+        raise ValueError("a fixed deflate stream does not hold what it should")
+    return stream
 
 
 def deflate_cases(valid):
@@ -356,14 +409,26 @@ def deflate_cases(valid):
         [ONE, TWO, THREE],
         codec="deflate",
     )
-    squeezed = base64.b64decode(COMPRESSED)
-    if zlib.decompress(squeezed, -15) != record(long_body()):
-        raise ValueError("COMPRESSED does not hold the record of long_body()")
     valid(
         "deflate-compressed",
         "A deflate block that is compressed, with repeats longer than one symbol.",
-        d + block(1, squeezed),
+        d + block(1, unpacked(COMPRESSED, record(long_body()))),
         [long_body()],
+        codec="deflate",
+    )
+    uneven = [event(seq, body=uneven_body(seq)) for seq in (1, 2, 3)]
+    valid(
+        "deflate-own-codes",
+        "A deflate stream with codes of its own (dynamic Huffman codes).",
+        d + block(3, unpacked(OWN_CODES, b"".join(record(e) for e in uneven))),
+        uneven,
+        codec="deflate",
+    )
+    valid(
+        "deflate-inner-blocks",
+        "A deflate stream of three inner blocks. The one in the middle is empty.",
+        d + block(2, unpacked(INNER_BLOCKS, record(long_body()) + record(TWO))),
+        [long_body(), TWO],
         codec="deflate",
     )
     valid(
@@ -594,6 +659,17 @@ def record_faults(bad):
         "invalid-utf8",
     )
     after_one("string-not-utf8", "The offset is not UTF-8.", record(TWO, offset=raw(b"\xff\xfe")), "invalid-utf8")
+    for name, about, lax in (
+        ("string-overlong", "The offset holds an overlong encoding of NUL (U+0000), in two bytes", b"\xc0\x80"),
+        ("string-half-surrogate", "The offset holds half of a surrogate pair, written in three bytes", b"\xed\xa0\x80"),
+        ("string-past-last-character", "The offset holds a number past Unicode's last character", b"\xf4\x90\x80\x80"),
+    ):
+        after_one(
+            name,
+            f"{about}. That is not UTF-8, but a lax decoder accepts it.",
+            record(TWO, offset=raw(lax)),
+            "invalid-utf8",
+        )
     after_one(
         "body-length-past-block",
         "The body's length runs past the block's data.",
@@ -726,6 +802,15 @@ def deflate_faults(bad):
         "The second block's stream starts with a reserved deflate block type.",
         b"\x07" + stream[1:],
         "deflate-corrupt",
+    )
+    bad(
+        "deflate-no-records-but-data",
+        "The second block claims no records, but its stream holds one.",
+        good + block(0, stream),
+        "block-trailing-bytes",
+        [ONE],
+        codec="deflate",
+        open_question=STRICT,
     )
     zeros = event(2, body=b"zeros" + bytes(10))
     after_one(
@@ -906,6 +991,20 @@ def departure_cases():
         H + events_block(e),
         events=[e],
     )
+    e = event(1, system_properties=[*ONE["system_properties"], ("k", "long", 1), ("k", "long", 2)])
+    departs(
+        "system-property-key-repeated",
+        "A system property's key appears twice. A decoder returns both entries, in the order stored.",
+        H + events_block(e),
+        events=[e],
+    )
+    e = event(-1, offset="100")
+    departs(
+        "sequence-number-negative",
+        "The sequence number is -1. A decoder returns it as stored.",
+        H + events_block(e),
+        events=[e],
+    )
     departs(
         "header-key-added",
         "The header has a third key.",
@@ -940,6 +1039,13 @@ def departure_cases():
         "empty-deflate-empty-stream",
         "Deflate: a block of no records, whose stream decompresses to nothing." + empty,
         d + block(0, stored(b"")),
+        codec="deflate",
+    )
+    departs(
+        "empty-deflate-then-events",
+        "Deflate: a block of no records, whose stream decompresses to nothing, and then a block of one record.",
+        d + block(0, stored(b"")) + block(1, stored(record(ONE))),
+        events=[ONE],
         codec="deflate",
     )
     departs(
@@ -1032,6 +1138,7 @@ def schemas_not_readable(judged):
         "An attribute that a decoder passes over holds a number that is too large for 64 bits of floating point.",
         with_attribute("sample", "1e400"),
     )
+    bad("tab-in-text", "The record's doc has a tab that is not written as an escape.", with_attribute("doc", '"a\tb"'))
     bad("byte-order-mark", "The schema's text starts with a byte order mark.", "\ufeff" + OBSERVED)
     bad("comma-at-end", "A comma follows the last field.", OBSERVED[:-2] + ",]}")
     bad("text-after-end", "Two brackets follow the schema.", OBSERVED + "{}")
@@ -1295,6 +1402,13 @@ def limit_order_cases(d, two):
         {"block-records": 1},
         limit="block-records",
     )
+    order(
+        "order-block-bytes-before-sync-marker",
+        "The block's data is over its limit, and its sync marker differs from the header's.",
+        H + block(2, two, sync=OTHER_SYNC),
+        {"block-bytes": len(two) - 1},
+        limit="block-bytes",
+    )
     over = record(ONE, properties=long(3) + b"\x00\x00" + long(0), body=b"")
     order(
         "order-map-entries-before-bytes",
@@ -1402,7 +1516,7 @@ def batch_order_cases():
         first_fields,
     )
     key, kind, value = ONE["system_properties"][0]
-    two_entries = long(2) + entry(key, kind, value, FOUR) + text("k") + long(9)
+    two_entries = long(2) + entry(key, kind, value, FOUR) + text("k") + long(9) + long(1) + long(0)
     order(
         "order-batch-bytes-after-property",
         "The event's first property takes it over the limit. Its second one has a type outside the union.",
@@ -1415,6 +1529,22 @@ def batch_order_cases():
         H + block(1, record(ONE, system=two_entries)),
         error="union-index-out-of-range",
         limits={"batch-bytes": batch_count(event(1, properties=[], body=None))},
+    )
+    two_entries = long(2) + KIND + text("k") + long(9) + long(0)
+    in_second_map = batch_count(event(1, body=None))
+    order(
+        "order-batch-bytes-in-second-map",
+        "The first entry of the event's second property map takes it over the limit. The next one has a type outside the "
+        "union.",
+        record(ONE, properties=two_entries),
+        in_second_map,
+    )
+    case(
+        "limits/order-property-type-in-second-map",
+        "The second entry of the event's second property map would take it over the limit, but its type is outside the union.",
+        H + block(1, record(ONE, properties=two_entries)),
+        error="union-index-out-of-range",
+        limits={"batch-bytes": in_second_map},
     )
     order(
         "order-batch-bytes-after-body",
