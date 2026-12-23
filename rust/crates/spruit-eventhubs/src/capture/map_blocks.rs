@@ -42,6 +42,13 @@ impl<'a> MapBlocks<'a> {
         }
     }
 
+    /// The entries of the current block that are still to come. The proof of a map's first block needs it to check the
+    /// count without reading an entry.
+    #[cfg(kani)]
+    pub(crate) fn entries_left_in_block(&self) -> u64 {
+        self.entries_left_in_block
+    }
+
     /// Moves to the next entry. `Ok(true)` means an entry follows at the cursor; `Ok(false)` means
     /// the map has ended and the cursor is past it.
     pub(crate) fn next_entry(&mut self, cursor: &mut Cursor<'a>) -> Result<bool, DecodeError> {

@@ -37,7 +37,7 @@ serde_json = "1.0.157"
 # docs/contributing/rust.md explains each setting. Add a lint to these tables;
 # never replace a table, and never weaken a lint crate-wide to quiet one site.
 [workspace.lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)', 'cfg(fuzzing)'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)', 'cfg(fuzzing)', 'cfg(kani)'] }
 missing_docs = "warn"
 missing_debug_implementations = "warn"
 # The crates are safe Rust. Each crate root also sets `#![forbid(unsafe_code)]`,
