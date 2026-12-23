@@ -33,11 +33,19 @@ impl<'f> BlockReader<'f> {
     /// Empties `batch`, gives it this reader's limit and reads the next block's events into it. `false` means the end of the file. A block of no
     /// records gives `true` and an empty batch.
     ///
-    /// After an error, the batch has the events of the faulty block that come before the fault. If bytes follow the last
-    /// record, the last event is not among them: the count, that record or those bytes are wrong, and nothing shows
-    /// which (CAP-3). Called again, the reader gives the same events and the same error, never the end of the file.
+    /// After an error, the batch is empty: nothing of a faulty block is delivered (CAP-3). Called again, the reader reads the
+    /// same block, and never gives the end of the file. So a fault comes again; a lack of memory may not.
     pub(crate) fn read_block(&mut self, batch: &mut Batch) -> Result<bool, BlockError> {
         batch.clear(self.max_batch_bytes);
+        let read = self.read_events(batch);
+        if read.is_err() {
+            batch.clear(self.max_batch_bytes);
+        }
+        read
+    }
+
+    /// Reads the next block's events into the empty `batch`. After an error, it still has those before the fault.
+    fn read_events(&mut self, batch: &mut Batch) -> Result<bool, BlockError> {
         let Some(block) = self.blocks.read()? else {
             return Ok(false);
         };
@@ -55,7 +63,6 @@ impl<'f> BlockReader<'f> {
         })?;
         let extra = block.data.len().saturating_sub(used);
         if extra > 0 {
-            batch.pop();
             return Err(BlockError::File(DecodeError::BlockTrailingBytes {
                 offset: block.offset,
                 extra,

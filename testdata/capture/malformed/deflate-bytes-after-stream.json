@@ -1,6 +1,6 @@
 {
   "about": "Three bytes follow the end of the second block's stream.",
-  "open": "Whether a decoder is strict enough to refuse this (#20). Whether a block's events are delivered when a fault is found later in the same block.",
+  "open": "Whether a decoder is strict enough to refuse this (#20).",
   "schema": "observed",
   "codec": "deflate",
   "events": [

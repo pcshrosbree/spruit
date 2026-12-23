@@ -62,7 +62,8 @@ pub fn fuzz_capture_header(input: &[u8]) -> Option<usize> {
 ///
 /// # Panics
 ///
-/// If a fault does not come again, with the same events before it, when the reader is asked again.
+/// If a fault comes with events of its own block, or does not come again when the reader is asked again. So a run that
+/// is short of memory can panic too.
 #[cfg(fuzzing)]
 #[doc(hidden)]
 #[must_use]

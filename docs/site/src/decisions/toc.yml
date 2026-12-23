@@ -80,3 +80,5 @@
   href: ../../../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md
 - name: "0040. How a deflate block is refused"
   href: ../../../decisions/0040-how-a-deflate-block-is-refused.md
+- name: "0041. Nothing of a faulty block is delivered"
+  href: ../../../decisions/0041-nothing-of-a-faulty-block-is-delivered.md

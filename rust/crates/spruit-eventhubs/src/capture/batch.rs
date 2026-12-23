@@ -13,7 +13,7 @@ pub(crate) const PROPERTY_CHARGE: usize = 40;
 #[derive(Debug)]
 pub(crate) struct Batch {
     max_bytes: usize,
-    /// What counts towards the limit so far. An event that is not ended, or was taken out, still counts.
+    /// What counts towards the limit so far. An event that is not ended still counts.
     held: usize,
     text: String,
     bytes: Vec<u8>,
@@ -122,11 +122,6 @@ impl Batch {
             && self.events.is_empty()
             && self.system_properties.is_empty()
             && self.properties.is_empty()
-    }
-
-    /// Takes the last event out. Its values stay behind, where no event refers to them, until the batch is emptied.
-    pub(crate) fn pop(&mut self) {
-        self.events.pop();
     }
 
     /// Starts a new event. It becomes part of the batch with [`NewEvent::end`]; until then, and if it is dropped

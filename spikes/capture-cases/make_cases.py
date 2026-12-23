@@ -207,7 +207,6 @@ H = header()
 EMPTY = block(0, b"")
 KIND = entry("kind", "string", "sample", FIVE)
 TEXT = "Whether a property key or value that is not UTF-8 is refused (#20, #16)."
-SAME_BLOCK = "Whether a block's events are delivered when a fault is found later in the same block."
 FRAMING = "Whether a block's records may be decoded before the sync marker after it has been checked."
 STRICT = "Whether a decoder is strict enough to refuse this (#20)."
 
@@ -498,21 +497,18 @@ def block_faults(bad):
         "The file ends before the second block's sync marker.",
         second[:-16],
         "truncated",
-        FRAMING,
     )
     after_one(
         "cut-inside-sync-marker",
         "The file ends inside the second block's sync marker.",
         second[:-8],
         "truncated",
-        FRAMING,
     )
     after_one(
         "bad-sync-marker",
         "Another sync marker follows the second block.",
         block(1, data, sync=OTHER_SYNC),
         "bad-sync-marker",
-        FRAMING,
     )
     after_one(
         "bad-sync-marker-after-no-records",
@@ -552,8 +548,6 @@ def block_faults(bad):
         "The block claims two records and holds one, so the second cannot be read.",
         H + block(2, record(ONE)),
         "truncated",
-        [ONE],
-        open_question=SAME_BLOCK,
     )
     after_one(
         "order-sync-marker-before-records",
@@ -564,11 +558,10 @@ def block_faults(bad):
     )
     bad(
         "bytes-after-last-record",
-        "Three bytes follow the block's last record. Here the error takes that record's place.",
+        "Three bytes follow the block's last record.",
         H + block(2, record(ONE) + data + b"\x00\x00\x00"),
         "block-trailing-bytes",
-        [ONE],
-        open_question=f"{STRICT} {SAME_BLOCK}",
+        open_question=STRICT,
     )
     after_one(
         "varint-too-long",
@@ -592,7 +585,7 @@ def block_faults(bad):
 
 def record_faults(bad):
     def after_one(name, about, faulty, error):
-        bad(name, about, H + block(2, record(ONE) + faulty), error, [ONE], open_question=SAME_BLOCK)
+        bad(name, about, H + block(2, record(ONE) + faulty), error)
 
     after_one("string-length-negative", "The offset's length is -1.", record(TWO, offset=long(-1)), "negative-length")
     after_one(
@@ -629,9 +622,9 @@ def record_faults(bad):
 
 
 def map_faults(bad):
-    def after_one(name, about, faulty_map, error, body=None, open_question=SAME_BLOCK):
+    def after_one(name, about, faulty_map, error, body=None, open_question=None):
         faulty = record(TWO, properties=faulty_map, body=body)
-        bad(name, about, H + block(2, record(ONE) + faulty), error, [ONE], open_question=open_question)
+        bad(name, about, H + block(2, record(ONE) + faulty), error, open_question=open_question)
 
     def branch(index):
         return long(1) + text("k") + long(index) + long(0) + long(0)
@@ -655,9 +648,7 @@ def map_faults(bad):
         "A property's union index is 4, which only the observed schema has.",
         header(DOCUMENTED) + block(2, record(ONE, FOUR) + documented),
         "union-index-out-of-range",
-        [ONE],
         form="documented",
-        open_question=SAME_BLOCK,
     )
     system = record(TWO, system=long(1) + text("k") + long(4) + long(0))
     bad(
@@ -665,15 +656,13 @@ def map_faults(bad):
         "A system property's union index is 4. Neither schema allows null there.",
         H + block(2, record(ONE) + system),
         "union-index-out-of-range",
-        [ONE],
-        open_question=SAME_BLOCK,
     )
     after_one(
         "property-key-not-utf8",
         "A property's key is not UTF-8.",
         long(1) + raw(b"\xff") + long(0) + long(0) + long(0),
         "invalid-utf8",
-        open_question=f"{TEXT} {SAME_BLOCK}",
+        open_question=TEXT,
     )
     value = text("k") + long(2) + raw(b"\xff")
     after_one(
@@ -681,7 +670,7 @@ def map_faults(bad):
         "A string property's value is not UTF-8.",
         long(1) + value + long(0),
         "invalid-utf8",
-        open_question=f"{TEXT} {SAME_BLOCK}",
+        open_question=TEXT,
     )
     after_one(
         "order-map-count-before-entries",
@@ -701,7 +690,7 @@ def map_faults(bad):
         "A map block holds the 8 entries it claims, but declares 13 bytes, too few for any 8 entries.",
         long(-8) + long(13) + nulls + long(0),
         "map-count-exceeds-data",
-        open_question=f"{STRICT} {SAME_BLOCK}",
+        open_question=STRICT,
     )
     after_one(
         "map-count-lowest-long",
@@ -714,14 +703,14 @@ def map_faults(bad):
         "A map block's size is one byte more than its entries take.",
         long(-1) + long(len(KIND) + 1) + KIND + long(0),
         "map-block-size-mismatch",
-        open_question=f"{STRICT} {SAME_BLOCK}",
+        open_question=STRICT,
     )
     after_one(
         "map-block-size-too-small",
         "A map block's size is one byte less than its entries take.",
         long(-1) + long(len(KIND) - 1) + KIND + long(0),
         "length-exceeds-input",
-        open_question=f"{STRICT} {SAME_BLOCK}",
+        open_question=STRICT,
     )
     after_one(
         "map-block-size-negative", "A map block's size is -1.", long(-1) + long(-1) + KIND + long(0), "negative-length"
@@ -782,7 +771,7 @@ def deflate_faults(bad):
         "Three bytes follow the end of the second block's stream.",
         stream + b"\x00\x00\x00",
         "deflate-trailing-data",
-        f"{STRICT} {SAME_BLOCK}",
+        STRICT,
     )
 
 
@@ -989,8 +978,6 @@ def limit_cases():
         if before is None:
             more = {"form": None, "codec": None}
         about = f"{about} The limit is one less."
-        if limit in ("map-entries", "batch-bytes"):
-            more["open_question"] = SAME_BLOCK
         case(f"limits/{limit}-exceeded", about, data, before or (), limits={limit: value - 1}, limit=limit, **more)
 
     two, d = record(ONE) + record(TWO), header(codec=b"deflate")
@@ -1038,7 +1025,7 @@ def limit_cases():
         3,
         "The second event has three properties.",
         H + events_block(ONE, three),
-        [ONE],
+        [],
         [ONE, three],
     )
     kinds = event(
@@ -1053,7 +1040,7 @@ def limit_cases():
         f"Two events that count {count}: 96 for each, 40 for each property, and the bytes of their texts, keys, byte "
         "strings and bodies.",
         H + events_block(ONE, kinds),
-        [ONE],
+        [],
         [ONE, kinds],
     )
     limit_order_cases(d, two)

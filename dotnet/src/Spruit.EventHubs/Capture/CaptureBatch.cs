@@ -21,7 +21,7 @@ internal sealed class CaptureBatch
     /// <summary>The limit. Zero, so nothing, until <see cref="Clear"/> sets it.</summary>
     private long _maxBytes;
 
-    /// <summary>What counts towards the limit so far. An event that is not ended, or was taken out, still counts.</summary>
+    /// <summary>What counts towards the limit so far. An event that is not ended still counts.</summary>
     private long _held;
     private int _place;
     private long _sequenceNumber;
@@ -45,9 +45,6 @@ internal sealed class CaptureBatch
         _events.Clear();
         ClearEvent();
     }
-
-    /// <summary>Takes the last event out.</summary>
-    public void RemoveLast() => _events.RemoveAt(_events.Count - 1);
 
     /// <summary>
     /// Starts a new event. The two texts are UTF-8, already checked. <paramref name="place"/> is where its record starts,

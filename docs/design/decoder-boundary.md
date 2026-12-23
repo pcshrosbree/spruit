@@ -83,7 +83,7 @@ file's first block.
 | Kind | What the reader does |
 | --- | --- |
 | The schema is refused | Reports it and stops. A file with no events is open ([#114](https://github.com/pcshrosbree/spruit/issues/114)) |
-| The block is faulty | Stops with an error, after the events before the fault. Which events of the faulty block are among them follows CAP-3, also when the fault is bytes after the last record |
+| The block is faulty | Stops with an error, after the events of the blocks before it, and delivers nothing of that block |
 | The decoder failed, or broke a rule on this page | Stops with an error, and delivers nothing of that block. *Proposed* |
 
 - **No error is taken for the end of the file,** and none that a user sees holds an event's contents.

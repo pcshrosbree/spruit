@@ -27,7 +27,7 @@ files with the same name. The `.avro` file is the input. The `.json` file holds:
 | `open` | Present when the expected result rests on a question that is not settled yet, which it names. The result may change with the answer. A question about what the reader does afterwards is in `about` instead |
 | `schema` | `observed` or `documented`: which of the two [Capture schemas](../../docs/design/platform-facts.md#avro-record-schema) the file has. `observed` is the one in real files, with `null` in the `Properties` union. `null` if the decoder refuses the file while opening it |
 | `codec` | `null` or `deflate`, as a string; JSON's `null` if the decoder refuses the file while opening it |
-| `events` | The events delivered, in order. With an error, the ones before it (see [Errors](#errors)) |
+| `events` | The events delivered, in order. None if opening the file fails. For a block error, only those from earlier blocks (see [Errors](#errors)) |
 | `error` | The kind of error with which the decoder refuses the file, or `null` |
 | `limits` | Present in `limits/` only: the limits to read the file with, by their names in [the specification](../../spec/capture-file.md#limits). The others keep their defaults |
 | `limit` | Present with the error `limit-exceeded` only: the name of the limit. The error also gives its value, which is the one in `limits` |
@@ -56,11 +56,9 @@ decoder finds that before it reads any block. The files of these cases are valid
 schema they have. Whether a schema that Avro does not allow can get this name too is open
 (`schema-name-not-allowed`).
 
-The events of the blocks before the one at fault are always delivered. Which events of the faulty
-block are delivered is not settled. The cases give the result of a decoder that checks a block's
-count, size and sync marker first, then delivers each event as it decodes it, and gives the error in
-place of the last event if bytes follow the last record. Where another order would change the result,
-`open` says so.
+The events of the blocks before the one at fault are always delivered, and those of the faulty block
+never. The cases give the result of a decoder that checks a block's count, size and sync marker before
+its records. Where another order would change the result, `open` says so.
 
 ## What the cases do not cover
 

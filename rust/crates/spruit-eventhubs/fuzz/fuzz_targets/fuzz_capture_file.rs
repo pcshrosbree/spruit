@@ -1,8 +1,8 @@
 //! Reads any bytes as a whole Capture file, once with each of the two schemas.
 //!
-//! **Crash contract:** no panic, whatever the bytes are, and reading ends. A fault comes again, with the same number
-//! of events before it, when the reader is asked again. The two schemas differ only in what a property may be, and
-//! what the documented one allows, the observed one allows too: so it never gives fewer events.
+//! **Crash contract:** no panic, whatever the bytes are, and reading ends. A faulty block gives no event, and its fault
+//! comes again when the reader is asked again. The two schemas differ only in what a property may be, and what the
+//! documented one allows, the observed one allows too: so it never gives fewer events.
 //!
 //! The seeds are the shared Capture cases. From this package's folder, for five minutes:
 //!

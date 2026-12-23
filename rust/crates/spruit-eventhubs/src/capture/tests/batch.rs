@@ -68,28 +68,6 @@ fn an_event_that_is_not_ended_is_not_in_the_batch() {
 }
 
 #[test]
-fn an_event_taken_out_leaves_the_ones_before_and_after_it_whole() {
-    let mut batch = limited(NO_LIMIT);
-    add(&mut batch, &sample(1));
-    add(&mut batch, &sample(2));
-    batch.pop();
-    add(&mut batch, &sample(3));
-    assert_eq!(events(&batch), [sample(1), sample(3)]);
-}
-
-/// Its values stay behind until the batch is emptied, so they have to count until then.
-#[test]
-fn an_event_taken_out_still_counts() {
-    let mut batch = limited(192);
-    for _ in 0..2 {
-        batch.start_event(1, "", "").unwrap().end(None).unwrap();
-    }
-    batch.pop();
-    let third = batch.start_event(1, "", "").map(|_| ());
-    assert_eq!(third, Err(BatchError::TooLarge(192)));
-}
-
-#[test]
 fn a_new_batch_takes_nothing_before_it_has_a_limit() {
     let refused = Batch::new().start_event(1, "", "").map(|_| ());
     assert_eq!(refused, Err(BatchError::TooLarge(0)));
