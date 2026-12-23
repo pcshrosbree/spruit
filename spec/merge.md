@@ -215,7 +215,7 @@ The items each partition yields are in [Stream items](stream-items.md).
     no waiting mode change or gap item, and no error, even if steps 1 to 4 had begun.
   - **Several failures.** The merged stream ends with the first that the merge receives or
     finds, and does not report the others.
-  - **What the consumer sees.** A gap item of step 3 can have an *after* bound, and a mode change
+  - **What the consumer sees.** A gap item of step 3 can have a *last known* bound, and a mode change
     a *reference*, that names an event given up in step 2. No checkpoint passes such an event,
     since it was never released, so a resume from the source's checkpoint starts before it. (Where
     a source with no committed position starts is open, MERGE-4.) The consumer may then receive
@@ -257,9 +257,9 @@ The items each partition yields are in [Stream items](stream-items.md).
     the others. The read-ahead budget leaves room for that; its size is
     [#31](https://github.com/pcshrosbree/spruit/issues/31)'s.
   - **The gap item.** For each source that it passes over, the merge yields one gap item, right before
-    the event that it releases next, in the order of the sources' ids: *after* is the last event
+    the event that it releases next, in the order of the sources' ids: *last known* is the last event
     released from the source in this run, or the checkpoint's event if there is none, or `null`;
-    *before* and *requested* are `null`; the reason is `source-stalled`. It says that the source was
+    *next found* and *requested* are `null`; the reason is `source-stalled`. It says that the source was
     passed over, not that events are missing. These gap items and the event are one step. Whatever the
     merge receives meanwhile, a source's event or error included, it acts on after the event has been
     released. Only a cancellation comes between them.

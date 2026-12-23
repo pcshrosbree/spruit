@@ -1,4 +1,4 @@
-{"gap": {"source": "eventhubs/ns/hub/1", "after": null, "before": null, "reason": "source-stalled", "requested": null}}
-{"gap": {"source": "eventhubs/ns/hub/2", "after": null, "before": null, "reason": "source-stalled", "requested": null}}
+{"gap": {"source": "eventhubs/ns/hub/1", "last_known": null, "next_found": null, "reason": "source-stalled", "requested": null}}
+{"gap": {"source": "eventhubs/ns/hub/2", "last_known": null, "next_found": null, "reason": "source-stalled", "requested": null}}
 {"event": {"source": "eventhubs/ns/hub/0", "seq": 1, "enqueued": "2026-12-17T22:21:10.000Z", "origin": "live", "merge_time": "2026-12-17T22:21:10.000Z", "release_time": "2026-12-17T22:21:10.000Z"}}
 {"event": {"source": "eventhubs/ns/hub/0", "seq": 2, "enqueued": "2026-12-17T22:21:20.000Z", "origin": "live", "merge_time": "2026-12-17T22:21:20.000Z", "release_time": "2026-12-17T22:21:20.000Z"}}

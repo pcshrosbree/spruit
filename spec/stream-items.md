@@ -149,8 +149,8 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   ([invariant 7](../docs/design/invariants.md)). A gap item does not say that events were lost,
   only that the reader cannot prove they were not. One break gives one gap item.
 - **ITEM-16. Fields.**
-  - *after:* the reference when the break was found, or `null` if there is none.
-  - *before:* the first event later than the break that the reader has found in the origin it
+  - *last known:* the reference when the break was found, or `null` if there is none.
+  - *next found:* the first event later than the break that the reader has found in the origin it
     reads after the check, whether or not the stream goes on to yield it; or `null` if it had
     found none there when the check was made, because the origin held none or none it could
     read.
@@ -159,13 +159,16 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
     otherwise `null`.
 
   Each bound gives a sequence number and an enqueued time. In the ordinary case the bounds are
-  exclusive: an event that may be missing has a sequence number greater than *after*'s and less
-  than *before*'s. A `null` *after* means that nothing earlier is known; a `null` *before* means
-  that nothing later was found. The enqueued times let a consumer of a merged stream place the
-  gap in time.
+  exclusive: an event that may be missing has a sequence number greater than that of *last known*
+  and less than that of *next found*. A `null` *last known* means that nothing earlier is known; a
+  `null` *next found* means that nothing later was found. The enqueued times let a consumer of a merged stream place the
+  gap in time. Decisions
+  [0032](../docs/decisions/0032-how-a-merged-stream-ends.md) and
+  [0033](../docs/decisions/0033-a-group-that-carries-on.md) use older names: *after* in both is
+  *last known*, and *before* in 0033 is *next found*.
 - **ITEM-17. Placement.** If the stream carries on after the break, the gap item falls
-  immediately before the event that is its *before*. If the failure ends the stream, the gap item
-  is the last item before the error. When *before* is `null` and the stream carries on, the
+  immediately before the event that is its *next found*. If the failure ends the stream, the gap item
+  is the last item before the error. When *next found* is `null` and the stream carries on, the
   reader yields the gap item as soon as the check is made and does not wait for an event to bound
   it (decision 0019, point 15); the event that later arrives gets no second gap item. Which
   failures end the stream is open
@@ -185,14 +188,14 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   offset and enqueued time all match (invariants 4 and 5). The reader then yields nothing for
   it and carries on from the next event.
 
-  The *before* bound for each reason:
+  The *next found* bound for each reason:
   - `live-position-missing`: the first event the hub returns.
   - `archive-position-missing`: the first event in the archive later than the reference.
   - `archive-unreadable`: the first event of the next listed blob that can be read and holds an
     event, or `null` if none is listed when the reader finds the blob it cannot read. Blobs that
     cannot be read before that event are one break. Empty blobs are passed over.
   - `start-unavailable`: the first event at or after N that the reader has found, or `null` if it
-    has found none. *after* is `null`.
+    has found none. *last known* is `null`.
 
   Silence alone establishes no outcome: a receiver that has returned nothing leaves the check
   pending. A quiet receiver is not enough to tell the three cases at the hub apart: it holds the
@@ -200,8 +203,8 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   invariant 4 confirms it); it holds neither the reference nor any later event, because every
   one has expired (decision 0019, point 15); or nothing has arrived yet (still pending). In the
   second case, once the reader has established it, and unless the archive can still establish
-  continuity (open, below), the stream yields a gap item at once, with *after* the reference and
-  *before* `null` (ITEM-17), and carries on with the next event the hub delivers, which gets no
+  continuity (open, below), the stream yields a gap item at once, with the reference as *last known* and
+  `null` as *next found* (ITEM-17), and carries on with the next event the hub delivers, which gets no
   second gap item. Which reason that gap item carries, and how the
   reader establishes the case rather than waiting on a quiet partition, are open
   ([#40](https://github.com/pcshrosbree/spruit/issues/40),
@@ -241,7 +244,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
     0019, point 15, already prescribes: after `archive-stalled`, a failed overlap yields a gap
     item even though the archive holds the reference, and the reader returns to the archive only
     with invariant 5's confirmation.
-  - **Two gap items that would share a *before* event,** and the bounds when the reader carries on
+  - **Two gap items that would share a *next found* event,** and the bounds when the reader carries on
     from a position other than the one it checked: ITEM-17's placement covers neither
     ([#27](https://github.com/pcshrosbree/spruit/issues/27)).
   - a Capture window with no blob when empty files are written
@@ -329,7 +332,7 @@ this form, not on either language's types.
   | `event` | `seq` (integer), `enqueued` (time), `merge_time` (time), `origin` (`archive` or `live`); the event model (#16) adds the rest |
   | `watermark` | `time` (time) |
   | `mode_change` | `from`, `to` (origins), `reason` (string), `reference` (integer) |
-  | `gap` | `after`, `before` (each a bound or `null`), `reason` (string), `requested` (integer or `null`) |
+  | `gap` | `last_known`, `next_found` (each a bound or `null`), `reason` (string), `requested` (integer or `null`) |
   | `end` | `error` (string): the last line of a stream that ended with an error; not an item |
 
   A bound is `{"seq": <integer>, "enqueued": <time or null>}`. Its enqueued time is `null` only
@@ -381,6 +384,6 @@ reference:
 ```jsonl
 {"event": {"seq": 41, "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z", "origin": "archive"}}
 {"mode_change": {"from": "archive", "to": "live", "reason": "archive-stalled", "reference": 41}}
-{"gap": {"after": {"seq": 41, "enqueued": "2026-12-17T22:21:14.123Z"}, "before": {"seq": 598, "enqueued": "2026-12-18T00:14:44.334Z"}, "reason": "live-position-missing", "requested": null}}
+{"gap": {"last_known": {"seq": 41, "enqueued": "2026-12-17T22:21:14.123Z"}, "next_found": {"seq": 598, "enqueued": "2026-12-18T00:14:44.334Z"}, "reason": "live-position-missing", "requested": null}}
 {"event": {"seq": 598, "enqueued": "2026-12-18T00:14:44.334Z", "merge_time": "2026-12-18T00:14:44.334Z", "origin": "live"}}
 ```

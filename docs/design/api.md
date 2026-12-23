@@ -84,8 +84,8 @@ while let Some(item) = items.try_next().await? {
 - **Every program should look at gaps, and at their reason.** Every reason but one says that events may be missing. In a group, `source-stalled` says that a partition was passed over; its events can still come, and such a gap never has a `NextFound`. New reasons can be added, so
   a program has to cope with one that it does not know ([ITEM-16 and ITEM-18](../../spec/stream-items.md#gap-items)).
 - **A gap has two sides:** `LastKnown`, the last event known before it, and `NextFound`, the first one found after it. Each gives a sequence number and, if known, an enqueued time. **Either side can be missing.** Without `LastKnown`, nothing earlier is
-  known. Without `NextFound`, the reader had found nothing later in the origin that it checked, and no second gap follows when it does. (A `source-stalled` gap never has one: it reports a delay.) The specification calls the two *after* and *before*, as
-  in "missing after X and before Y". Don't swap them.
+  known. Without `NextFound`, the reader had found nothing later in the origin that it checked, and no second gap follows when it does. (A `source-stalled` gap never has one: it reports a delay.) The specification calls the two
+  *last known* and *next found*.
 - **If events may be missing, nothing later in the stream clears the gap.** New events do not show that none was lost. The two times are clues only: enqueued times can go backwards, so a missing event can belong to a day outside them. So keep
   every daily report that the gap could affect marked as uncertain.
 - **Mode changes and watermarks can be ignored.** A mode change also says which origin it leaves. A watermark promises that no event with an earlier merge time will come, or in a group no event with an earlier release time ([invariant 10](invariants.md)). No stream yields one yet:
