@@ -16,7 +16,7 @@
    [the specification](../../spec/README.md), in the same change as both implementations, and golden cases can check the counts.
 3. **No call for each event.** Counts of events and bytes add to a plain local integer, published once per batch. Everything else is
    published when it happens, such as a switch, a gap, a finished request or the end of a wait, since no batch may follow it. How the
-   counts of decision 0019 are published is settled with the first implementation ([below](#counts-that-wait-for-decision-0019)).
+   counts of decision 0019 are published is settled with the first implementation ([below](#counts-of-decision-0019)).
 4. **Never reported,** in a metric, a log event or a span: a property key, a property value, an event body, a partition key, a message
    id, a token, a connection string or a signed URL.
 5. **Labels are few and come from closed lists,** apart from the names of the namespace, hub and partition. An error is reported by its
@@ -113,17 +113,16 @@ the partition's stream yields it, and not again when the merge releases it. An o
 therefore learn of the gap while the consumer still waits for the gap item. If the merged stream ends with an error, the consumer gets the
 waiting gap item first; if the consumer cancels, it does not ([decision 0032](../decisions/0032-how-a-merged-stream-ends.md)).
 
-### Counts that wait for decision 0019
+### Counts of decision 0019
 
-[Decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) is Proposed. These counts are adopted only when it is
-accepted, and follow the wording it then has. The reason `archive-stalled` (ITEM-12) and the rule that nothing before the first event is a
-switch (ITEM-13) rest on it too, and `spruit.switches` follows whatever the specification then says. `spruit.kind` is an AMQP type or
+These counts come from [decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md). `spruit.kind` is an AMQP type or
 another kind that 0019 names.
 
 | Point | Name | Type, unit | Other labels | Counts |
 | --- | --- | --- | --- | --- |
 | 7 | `spruit.properties.converted` | counter, `{property}` | kind | Live values converted to Capture's form, by AMQP type |
 | 7, 8 | `spruit.properties.dropped` | counter, `{property}` | origin, kind | Values dropped: live by AMQP type; in the archive by one of the three kinds that point 7 names |
+| 5 | `spruit.properties.replaced` | counter, `{property}` | origin | Values that the reader replaced and delivered under point 5's rule for a timestamp before year 1, in annotations and in fields of the properties section. A live reader does not see a value that was changed before it arrived |
 | 6 | `spruit.annotations.clashes` | counter, `{annotation}` | none | Live annotations left out because the properties section set the same field |
 | 12 | `spruit.capture.mapping.changes` | counter, `{change}` | none | Confirmed changes in what Capture stores. What confirms one is open |
 | 14 | `spruit.seam.differences` | counter, `{event}` | origin checked | Overlap events whose common views differ unexpectedly, after continuity held |
@@ -156,12 +155,13 @@ implementation, and the optional `ILogger` package leaves the field out.
 For a gap, `after` and `before` are those of the bounds in ITEM-16. For a jump between blobs, they are the last in the earlier blob and
 the first in the later one.
 
-These wait for decision 0019:
+These come from decision 0019:
 
 | Event | Level | Other fields |
 | --- | --- | --- |
 | `archive.stalled` | warning | `reference`. Logged whether or not a mode change follows |
 | `values.dropped` | warning, capped | `kind`, `place`, `sequence_number`. Never the key. For the three types that stopped Capture where they were measured, the message says so (point 7) |
+| `values.replaced` | warning, capped | `place`, `sequence_number`. Never the key. The reader replaced a value under point 5's rule for a timestamp before year 1. The original can also have been a string or a symbol |
 | `annotation.clash` | warning, capped | `field`: which field of AMQP's properties section, from a closed list and not a key that the sender chose; `sequence_number` |
 | `seam.difference` | warning | `sequence_number`; `differs`: the envelope fields or property kinds that differ |
 | `capture.mapping.changed` | warning | `kind` |

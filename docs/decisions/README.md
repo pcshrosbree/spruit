@@ -25,7 +25,7 @@ the last record is 0026, name the new one `0027-short-title.md`.
 | [0016](0016-groups-are-the-unit-of-assignment.md) | Groups are the unit of assignment; the fencing token is also the AMQP epoch | Accepted |
 | [0017](0017-checkpoints-per-partition-committed-per-group.md) | Checkpoints are stored per partition and committed per group | Superseded in part by 0026 |
 | [0018](0018-dotnet-amqp-transport-microsoft-azure-amqp.md) | .NET AMQP transport: Microsoft.Azure.Amqp behind a narrow interface; supersedes 0010 once accepted | Proposed |
-| [0019](0019-event-fidelity-across-capture-and-the-hub.md) | Event fidelity across Capture and the hub: one common view, an optional native view | Proposed |
+| [0019](0019-event-fidelity-across-capture-and-the-hub.md) | Event fidelity across Capture and the hub: one common view, an optional native view | Accepted |
 | [0020](0020-conventions-signing-and-one-language-changes.md) | Coding conventions, tooling and workflow, with optional signing for contributors; supersedes 0004 | Accepted |
 | [0021](0021-third-party-code-on-the-documentation-site.md) | Third-party code on the documentation site: notices, and no elk layout chunk; corrects one sentence of 0003 | Accepted |
 | [0022](0022-brand-assets-authorship-and-use.md) | Brand assets: their licence (0003's MIT OR Apache-2.0) and using the name and logo | Superseded by 0024 |

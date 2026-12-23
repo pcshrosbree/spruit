@@ -9,7 +9,7 @@ same input must agree as the specification requires, or the second implementatio
 having. The reader switches
 between Capture blobs and the live hub over AMQP, and the point where it switches is the *seam*.
 Wherever continuity can be proven, the events must flow across the seam as if from one source:
-none lost, none repeated, every field the same. The consumer may still observe the switch through
+none lost, none repeated, the common view the same ([invariant 8](invariants.md)). The consumer may still observe the switch through
 its mode-change item ([invariant 9](invariants.md)), and any gap the reader reports
 ([invariant 7](invariants.md)). The strategy follows from these two needs.
 
@@ -21,8 +21,11 @@ the same range of events. They will be checked in with their expected outputs un
 
 ## Differential fidelity
 
-Read the same range of events from Capture blobs and over AMQP. Every field of every event must
-match. This is the acceptance test for the reader ([invariant 8](invariants.md),
+Read the same range of events from Capture blobs and over AMQP. The common view of every event must
+match, for the values that
+[decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) covers. The origin flag is
+checked apart, and an unsigned 64-bit property above the signed maximum has a documented result for each
+origin. This is the acceptance test for the reader ([invariant 8](invariants.md),
 [Fidelity](reader.md#fidelity)).
 
 ## Cross-implementation
@@ -36,9 +39,9 @@ such as the order across sources of some mode changes and gap items in a merged 
 
 Property tests merge the same events many times. Each run varies when events arrive, and
 whether each partition is read from Capture blobs or over AMQP. Under the Wait stall policy,
-the merged events, and their order, must be identical in every run
-([invariant 11](invariants.md)), compared without each event's origin flag, which follows the
-origin it was read from. That holds while no partition's stream ends. Runs that end with a source's
+the order of the merged events must be identical in every run ([invariant 11](invariants.md)), and
+their common views the same, as [invariant 8](invariants.md) defines that. Each event's origin flag follows the
+origin it was read from, and only a live event can have a native view; both are checked apart. That holds while no partition's stream ends. Runs that end with a source's
 error can stop at different events of that order, so their endings are checked against
 [MERGE-17](../../spec/merge.md#items-of-the-merged-stream). Mode-change items depend on when each source switches, so
 they are checked separately. Runs that carry on through a stall are checked for their gap items, for

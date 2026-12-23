@@ -1,6 +1,6 @@
 # Fidelity run: the same events, live and from Capture
 
-> *One deployment, 23 December 2026 (UTC). 43 test events were sent once, read live with two .NET AMQP libraries, and looked for in Capture's files, to
+> *The run took place on 23 December 2026 from 00:24 to 02:14 UTC. 43 test events were sent once, read live with two .NET AMQP libraries, and looked for in Capture's files, to
 > test the rules of proposed [decision 0019](../../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md). Everything sent was received, and everything that
 > Capture should store was stored. By the rules fixed before the run, 35 events match and 2 settle an open rule. **Six are not closed:** four with a time around
 > year 1, one with a far year in an annotation, and one whose check missed a time margin by 0.7 ms.*

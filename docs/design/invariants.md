@@ -41,8 +41,13 @@ The numbers are stable. Cite an invariant by its number, for example "invariant 
    before any later event of that partition, and before the stream ends with an error. While
    the event before it is held back, the gap item waits too, under the *wait* policy without limit
    if another partition stays idle ([decision 0031](../decisions/0031-a-gap-item-waits-in-its-place.md)).
-8. **One event type.** After normalisation, the same event must be identical whether it was
-   read from a blob or over AMQP. See [Fidelity](reader.md#fidelity).
+8. **One event, a common view.** An event has a common view, and an event read live may also have
+   a native view. For the storage mappings that
+   [decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md)'s promise covers,
+   the common view is the same whether the event was read from a blob or over AMQP, apart from its
+   origin flag and the one exception that decision names, an unsigned 64-bit property above the
+   signed maximum. The reader never uses the native view to decide order, de-duplication,
+   continuity or checkpoints. See [Fidelity](reader.md#fidelity).
 9. **Stream items are a union.** A stream yields event batches, watermarks (see invariant 10),
    mode changes and gap items. A mode change tells the consumer that the reader has switched
    between blobs and AMQP. It is informational; a consumer may ignore it.
