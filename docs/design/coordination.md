@@ -45,6 +45,8 @@ coded. See [Testing strategy](testing-strategy.md#models).
   from ([decision 0026](../decisions/0026-merge-time-is-a-running-maximum.md)). The sequence
   number is the position. The offset and enqueued time let a resumed reader check that the event
   it finds there is the checkpointed one ([decision 0029](../decisions/0029-positions-are-opaque-and-both-seam-checks-compare-three-fields.md)).
+  The core knows the position, the time and the merge time. The offset is the connector's own data: the
+  core stores it with the position and hands it back unread ([EVENT-18](../../spec/event-model.md#the-cores-event)).
 - All of a group's partition checkpoints are committed together in one conditional write. A
   merged stream's checkpoint is a vector, one position per partition.
 - Because storage is per partition, a partition keeps its position when it moves to another

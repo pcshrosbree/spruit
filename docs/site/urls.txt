@@ -64,10 +64,12 @@ decisions/0041-nothing-of-a-faulty-block-is-delivered.html
 decisions/0042-schema-parts-that-do-not-affect-reading-are-not-checked.html
 decisions/0043-the-public-error-for-a-refused-capture-file.html
 decisions/0044-copyleft-build-tools-for-dotnet.html
+decisions/0045-the-event-model.html
 decisions/README.html
 guide/index.html
 index.html
 specification/capture-file.html
 specification/README.html
+specification/event-model.html
 specification/merge.html
 specification/stream-items.html

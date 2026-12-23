@@ -135,7 +135,8 @@ little after the next blob's name were found in the earlier blob
 ## Fidelity
 
 The reader must produce the same common view of a given event whether it reads it from Capture or
-over AMQP, for the values that decision 0019 covers, apart from the origin flag and one named
+over AMQP, for the values that decisions 0019 and
+[0045](../decisions/0045-the-event-model.md) cover, apart from the origin flag and one named
 exception ([invariant 8](invariants.md)).
 
 - Blob records give body bytes and two maps, system properties and application properties,
@@ -148,11 +149,11 @@ exception ([invariant 8](invariants.md)).
   [decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md).
 - The common view holds only the fields available from both sources: sequence number, offset
   (optional, off by default), enqueued time, partition key, system properties, application
-  properties, body bytes.
+  properties, body bytes. [The event model](../../spec/event-model.md) says where each comes from.
 - The enqueued time comes from `x-opt-enqueued-time` in the system properties, which has
   milliseconds. `EnqueuedTimeUtc` is a string in Avro, with whole seconds only in the files seen so far
-  ([Platform facts](platform-facts.md#observed-in-the-spikes)). Whether the reader reads that text at
-  all is open in [#16](https://github.com/pcshrosbree/spruit/issues/16).
+  ([Platform facts](platform-facts.md#observed-in-the-spikes)), and the reader never uses it
+  ([EVENT-4](../../spec/event-model.md#fields)).
 - The acceptance test is differential: read the same range of events from both sources and
   compare the common view. See [Testing strategy](testing-strategy.md).
 

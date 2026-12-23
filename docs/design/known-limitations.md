@@ -166,7 +166,7 @@ correlation ids, and some parts of a message. The hub accepted every one of thes
   if the real field is set, and dropped if its value does not fit the field's type. A live reader
   cannot tell such an annotation from one that was sent with that value.
 - An AMQP value body is stored as its encoded section. Plain data can hold the same bytes, and nothing in the archive
-  tells the two apart. What a consumer is told is open, in [#16](https://github.com/pcshrosbree/spruit/issues/16).
+  tells the two apart, so the common view does not say which it was ([EVENT-7](../../spec/event-model.md#body)).
 - It reports the drops: decoding an event's properties gives a "dropped" indicator, the reader
   warns for the first values it drops, up to a cap, and telemetry counts drops by kind for the
   properties it decodes.
@@ -177,6 +177,10 @@ correlation ids, and some parts of a message. The hub accepted every one of thes
   decimal digits, above the signed maximum too.
 - An optional native view, off by default, carries what the hub delivered on live events. An
   event read from the archive has none.
+- **For an event sent through Kafka's endpoint with a key,** Capture stored the key's bytes and not the partition key that a live
+  reader gets, in all seven such events measured. Spruit takes the partition key from the key's bytes in both cases, and leaves it out if they are not valid UTF-8
+  ([EVENT-17](../../spec/event-model.md#fields)).
+- **Of a Kafka header that an event repeats,** the hub passed on only the last value, live over AMQP and to Capture, in the one event measured. Spruit cannot tell that there was another.
 
 **Status.** The .NET SDK's maintainers closed the report,
 [azure-sdk-for-net#65782](https://github.com/Azure/azure-sdk-for-net/issues/65782): Capture's
@@ -187,7 +191,7 @@ what it stores without changing the schema, and a blob does not say which behavi
 known:
 
 - what Capture stores for a creation or expiry time before year 1;
-- how an event sent through the Kafka endpoint, or over HTTPS, arrives live and is stored: every event measured was sent over AMQP;
+- how events sent through the Kafka endpoint, or over HTTPS, behave beyond the eleven measured, ten and one, in one run on one Standard namespace;
 - whether other values of the kinds probed behave in the same way. The probes cover selected values of each kind.
 
 **Evidence.** [Spike A, what Capture stores](../../spikes/results/spike-a.md#what-capture-stores);

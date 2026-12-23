@@ -7,7 +7,7 @@ older events from Capture blobs and recent events from the hub; the point where 
 meet is the *seam*. A *partition group* is a set of partitions whose streams Spruit merges into
 one.
 
-Spruit has three layers. Only the bottom one, the connector layer, knows about Event Hubs.
+Spruit has three layers. Only the bottom one, the connector layer, talks to Event Hubs.
 
 ```text
 Adapters     F# package · Rx · Trill          (.NET)     Arrow record batches (Rust)
@@ -22,14 +22,17 @@ Connector    Event Hubs hybrid reader                    (later: Kafka, others)
 
 ## Layer responsibilities
 
-- **Core** is broker-agnostic. It defines the event type and the stream-item union. The union lists
+- **Core** is broker-agnostic. It defines what every event has, a
+  position, a time and a body, and passes a connector's event on with all its fields
+  ([EVENT-18 and EVENT-19](../../spec/event-model.md#the-cores-event)). It also defines the stream-item union. The union lists
   the kinds of item a stream can yield ([invariant 9](invariants.md)). The core also defines
   partition groups, the merge of a group into one stream, the coordinator interface and the
   checkpoint-store interface.
 - **Event Hubs connector** implements the [per-partition hybrid reader](reader.md). It is the
   reference implementation.
 - **Adapters** sit on the core and present its streams through other libraries and engines.
-  They never see a broker.
+  They never talk to a broker. The Arrow adapter needs more of an event than the core knows, to make its
+  columns; how it gets that is open (EVENT-19).
 
 The coordinator assigns partition groups to service instances. Its back ends are pluggable. The
 first are blob leases and static assignment. A back end using a Kubernetes lease follows later. See

@@ -14,7 +14,7 @@ need not know which it is reading. The types for Event Hubs come from `Spruit.Ev
 
 | A program wants to | .NET | Rust |
 | --- | --- | --- |
-| Read | `IAsyncEnumerable<StreamItem>` | `Stream<Item = Result<StreamItem, ReadError>>` |
+| Read | `IAsyncEnumerable<StreamItem<EventHubsEvent>>` | `Stream<Item = Result<StreamItem<EventHubsEvent>, ReadError>>` |
 | Tell the four kinds of item apart | A `switch` on the item's type | A `match` on an enum |
 | Keep an event | Keep it: by default it owns its memory | Copy it, or keep its batch |
 | Learn of an error | The loop throws | The stream yields one `Err`, then ends |
@@ -29,30 +29,30 @@ The program asks for each item, and the reader works ahead only as far as its bo
 
 ## Read one partition
 
-The `settings` say which hub to read and where its Capture files are ([Options](#options)), and the `credential` gives access to both. In .NET:
+The `settings` say which hub to read and where its Capture files are ([Options](#options)), and the `credential` gives access to both. (Whether the two may differ is part of [#34](https://github.com/pcshrosbree/spruit/issues/34).) In .NET:
 
 ```csharp
 await using var hub = new EventHub(settings, credential);
-PartitionSource partition = hub.Partition("0");
+PartitionSource<EventHubsEvent> partition = hub.Partition("0");
 
-await foreach (StreamItem item in partition.ReadAsync(StartPosition.Earliest, cancellationToken))
+await foreach (StreamItem<EventHubsEvent> item in partition.ReadAsync(StartPosition.Earliest, cancellationToken))
 {
     switch (item)
     {
-        case EventBatch batch:
-            foreach (Event e in batch.Events)
+        case EventBatch<EventHubsEvent> batch:
+            foreach (EventHubsEvent e in batch.Events)
             {
                 await HandleAsync(e, cancellationToken);
             }
 
             break;
-        case Watermark watermark:
+        case Watermark<EventHubsEvent> watermark:
             AdvanceTo(watermark.Time);
             break;
-        case ModeChange change:
+        case ModeChange<EventHubsEvent> change:
             Log($"now reading from {change.To}: {change.Reason}");
             break;
-        case Gap gap:
+        case Gap<EventHubsEvent> gap:
             Report(gap);
             break;
     }
@@ -80,6 +80,8 @@ while let Some(item) = items.try_next().await? {
 }
 ```
 
+- **The stream's type names the event's type,** here `EventHubsEvent`, so the compiler knows every field of an event ([decision 0045](../decisions/0045-the-event-model.md)). The price in C# is that each kind of item names it too, and so do the partition and the group. In Rust, where the
+  batch owns the data and an event is a view of it, the parameter says whose events they are; its exact form is open.
 - **The Rust samples** run inside a tokio runtime, with `std::pin::pin`, `std::time::Duration`, `futures::Stream` and `futures::TryStreamExt` in scope.
 - **Every program should look at gaps, and at their reason.** Every reason but one says that events may be missing. In a group, `source-stalled` says that a partition was passed over; its events can still come, and such a gap never has a `NextFound`. New reasons can be added, so
   a program has to cope with one that it does not know ([ITEM-16 and ITEM-18](../../spec/stream-items.md#gap-items)).
@@ -98,8 +100,8 @@ while let Some(item) = items.try_next().await? {
 
 ## What an event holds
 
-An event has its sequence number, enqueued time, partition key, properties and body, and its *origin*, archive or live. The exact type is [#16](https://github.com/pcshrosbree/spruit/issues/16)'s. A program sees them in a *common view*. For events sent over AMQP,
-the common view is the same from the archive and live, as far as [decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) covers a value, apart from the origin itself and the unsigned number below. For bodies, that is plain data and a string sent as an AMQP value. The
+An event has its sequence number, enqueued time, partition key, properties and body, and its *origin*, archive or live. [The event model](../../spec/event-model.md) has all its fields. A program sees them in a *common view*. The common view is the same from the archive and live, as far as decisions [0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) and
+[0045](../decisions/0045-the-event-model.md) cover a value, apart from the origin itself and the unsigned number below. For bodies, that is plain data and a string sent as an AMQP value. The
 price is that a live event, too, is shown with the types that Capture keeps:
 
 - **Some application properties change their type.** A boolean or a small integer becomes a 64-bit integer, a `float` a `double`, and a UUID or an ordinary timestamp text.
@@ -139,12 +141,12 @@ The program always says it. There is no default, because a wrong guess either re
 A group merges the streams of several partitions, also of different hubs, into one ([Partition groups and merge](groups-and-merge.md)). It is read as a partition is. Here `europe` and `asia` are two hubs, opened as above:
 
 ```csharp
-var group = new PartitionGroup(
+var group = new PartitionGroup<EventHubsEvent>(
     "all-sites",
     [europe.Partition("0"), europe.Partition("1"), asia.Partition("0")],
     StallPolicy.CarryOnAfter(TimeSpan.FromMinutes(5)));
 
-await foreach (StreamItem item in group.ReadAsync(StartPosition.At(since), cancellationToken))
+await foreach (StreamItem<EventHubsEvent> item in group.ReadAsync(StartPosition.At(since), cancellationToken))
 {
     Handle(item);
 }
@@ -280,9 +282,9 @@ A test, a tool, or a function that a storage event starts can hold a whole Captu
 **With the handler for a partition.** The asynchronous read gives the same type of item, so one handler serves both. A program opens one source or the other:
 
 ```csharp
-async Task HandleItemsAsync(IAsyncEnumerable<StreamItem> items)
+async Task HandleItemsAsync(IAsyncEnumerable<StreamItem<EventHubsEvent>> items)
 {
-    await foreach (StreamItem item in items)
+    await foreach (StreamItem<EventHubsEvent> item in items)
     {
         Handle(item);
     }
@@ -299,7 +301,7 @@ else
 ```
 
 ```rust
-async fn handle_items(items: impl Stream<Item = Result<StreamItem, ReadError>>) -> Result<(), ReadError> {
+async fn handle_items(items: impl Stream<Item = Result<StreamItem<EventHubsEvent>, ReadError>>) -> Result<(), ReadError> {
     let mut items = pin!(items);
     while let Some(item) = items.try_next().await? {
         handle_item(item);
@@ -326,7 +328,7 @@ What the file's stream promises is less than a partition's:
 **With a plain call,** for code that only wants the events:
 
 ```csharp
-foreach (Event e in CaptureFile.ReadEvents(bytes))
+foreach (EventHubsEvent e in CaptureFile.ReadEvents(bytes))
 {
     Handle(e);
 }
@@ -399,9 +401,7 @@ A sample that feeds TPL Dataflow may come later.
 ## What is still open
 
 - **All names,** the two sides of a gap among them, but for those of the error for a refused Capture file ([decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md)).
-- **Whether `StreamItem` names its event's type,** as in `StreamItem<TEvent>`. All events share a few fields, and a connector's own fields are carried separately
-  ([decision 0013](../decisions/0013-mixed-broker-groups-through-connectors.md)). Would a type parameter help a program to reach them, also in a group with several brokers? It touches the connector interface, so this page does
-  not answer it. It follows from the event model ([#16](https://github.com/pcshrosbree/spruit/issues/16)), and has to be settled before the first release, since adding the parameter later breaks every program.
+- **What the event's type is in a group with several brokers.** Its events share only a position, a time and a body ([EVENT-18](../../spec/event-model.md#the-cores-event)). It waits for the connector interface.
 - **Whether the four kinds of item are a closed set.** The Rust sample assumes it: a fifth kind would break every such `match`. If the enum is marked as one that can grow, Rust asks for a catch-all
   arm, and no longer refuses a forgotten gap. To settle when the Rust reader's public types are written.
 - **Whether the Rust stream borrows the partition, and whether it is `Send`.** `tokio::spawn` requires a `Send + 'static` future. If the stream borrows a partition, one way is to move the partition into the task and start the read there. Batches and checkpoints need the same answer. To settle at the same time.
@@ -413,7 +413,7 @@ A sample that feeds TPL Dataflow may come later.
 - **Which source id the events of a file in memory carry.**
 - **What a program gives for the Capture settings:** they can be read from Azure or given by hand ([Attaching](reader.md#attaching)).
 - **The consumer group's default,** and whether a reader without a coordinator asks for exclusive access.
-- **Credentials in .NET.** Rust uses `azure_identity` ([decision 0011](../decisions/0011-rust-runtime-and-credentials.md)); no record says what .NET takes.
+- **Credentials in .NET.** Rust uses `azure_identity` ([decision 0011](../decisions/0011-rust-runtime-and-credentials.md)); no record says what .NET takes. [#34](https://github.com/pcshrosbree/spruit/issues/34) proposes `TokenCredential` from `Azure.Core`, and lets the credential for storage differ from the hub's.
 - **The call that gives a pooled batch back** (decision 0036).
 - **Reading a partition from its files alone,** with a hub named or without one, and what ends such a read ([#112](https://github.com/pcshrosbree/spruit/issues/112)), and reading them from a folder
   ([#119](https://github.com/pcshrosbree/spruit/issues/119)).

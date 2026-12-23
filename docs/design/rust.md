@@ -38,7 +38,8 @@ The core crates do not use Arrow. The `spruit-arrow` crate makes Arrow arrays an
 from Spruit's batches, for a consumer such as a columnar Rust stream-processing engine built on
 Arrow; see [Architecture](architecture.md#proposed-packages).
 
-Suggested envelope columns (event metadata and body):
+Suggested envelope columns (event metadata and body). The offset and the partition key are Event Hubs
+fields that the core does not know ([EVENT-19](../../spec/event-model.md#the-cores-event)):
 
 | Column | Arrow type |
 | --- | --- |

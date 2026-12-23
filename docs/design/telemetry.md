@@ -115,13 +115,13 @@ waiting gap item first; if the consumer cancels, it does not ([decision 0032](..
 
 ### Counts of decision 0019
 
-These counts come from [decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md). `spruit.kind` is an AMQP type or
-another kind that 0019 names.
+These counts come from [decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md). `spruit.kind` is an AMQP type,
+another kind that 0019 names, or `repeated-key`, for a value whose key a map held twice ([decision 0045](../decisions/0045-the-event-model.md)).
 
 | Point | Name | Type, unit | Other labels | Counts |
 | --- | --- | --- | --- | --- |
 | 7 | `spruit.properties.converted` | counter, `{property}` | kind | Live values converted to Capture's form, by AMQP type |
-| 7, 8 | `spruit.properties.dropped` | counter, `{property}` | origin, kind | Values dropped: live by AMQP type; in the archive by one of the three kinds that point 7 names |
+| 7, 8 | `spruit.properties.dropped` | counter, `{property}` | origin, kind | Values dropped: live by AMQP type; in the archive by one of the three kinds that point 7 names; from both as `repeated-key` |
 | 5 | `spruit.properties.replaced` | counter, `{property}` | origin | Values that the reader replaced and delivered under point 5's rule for a timestamp before year 1, in annotations and in fields of the properties section. A live reader does not see a value that was changed before it arrived |
 | 6 | `spruit.annotations.clashes` | counter, `{annotation}` | none | Live annotations left out because the properties section set the same field |
 | 12 | `spruit.capture.mapping.changes` | counter, `{change}` | none | Confirmed changes in what Capture stores. What confirms one is open |

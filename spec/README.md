@@ -24,6 +24,7 @@ parts:
 | Page | Covers | Issue |
 | --- | --- | --- |
 | [The Capture file](capture-file.md) | How a decoder reads a Capture file: the container, its schema, blocks and codecs, every check and its error | [#20](https://github.com/pcshrosbree/spruit/issues/20) |
+| [The event model](event-model.md) | The fields of an event, where each comes from in either source, and how values are converted | [#16](https://github.com/pcshrosbree/spruit/issues/16) |
 | [Stream items](stream-items.md) | The four kinds of item, their fields and order, and the canonical form golden data uses | [#17](https://github.com/pcshrosbree/spruit/issues/17) |
 | [The merge rules](merge.md) | The merge key, source ids, the release rule, the merged stream's items and the stall policy | [#61](https://github.com/pcshrosbree/spruit/issues/61) |
 

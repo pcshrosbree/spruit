@@ -92,7 +92,7 @@ experiments. Decision 0019 records the later Capture stall experiments.
   a fraction of a second after it were found in the earlier blob. No bound on that is known
   ([spike A's results](../../spikes/results/spike-a.md#blob-names-and-windows)).
 - **Time and offset formats.** `EnqueuedTimeUtc` is a string such as `12/17/2026 10:21:14 PM`:
-  month first, a 12-hour clock and whole seconds. `SystemProperties` also holds
+  month first, a 12-hour clock with no leading zero in the hour, and whole seconds. `SystemProperties` also holds
   `x-opt-enqueued-time`, a `long` of milliseconds since the Unix epoch. `Offset` is a string of
   decimal digits.
 - **Empty windows.** With `skipEmptyArchives` off, the one empty-window file seen so far held

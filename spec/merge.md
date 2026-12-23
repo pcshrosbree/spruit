@@ -67,9 +67,9 @@ The items each partition yields are in [Stream items](stream-items.md).
   ([#31](https://github.com/pcshrosbree/spruit/issues/31), as decision 0026 says).
 - **MERGE-5. The enqueued time must be the same from both origins,** to the millisecond, or the
   merge time depends on the origin (decision 0026, point 2). Decision 0019,
-  point 2, takes it from `x-opt-enqueued-time`. Some published records of 2019 lack that field. How a finer time is converted, and
-  what the reader does when the field is missing or the origins disagree, are
-  [#16](https://github.com/pcshrosbree/spruit/issues/16)'s.
+  point 2, takes it from `x-opt-enqueued-time`. Some published records of 2019 lack that field. What the
+  reader does when the field is missing or cannot be used, or the origins disagree, is in
+  [EVENT-4](event-model.md#fields).
 
 ## Source ids
 
