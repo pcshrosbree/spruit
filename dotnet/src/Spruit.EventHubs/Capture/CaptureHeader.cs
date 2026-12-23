@@ -64,6 +64,7 @@ internal readonly record struct CaptureHeader(string Schema, int SchemaStart, Ca
     /// Reads the metadata, keeps the schema and the codec, and passes over the rest. Every key has to be UTF-8, those
     /// passed over included.
     /// </summary>
+    /// <exception cref="CaptureFormatException">The metadata is damaged, has <c>avro.schema</c> or <c>avro.codec</c> twice, or goes over a limit.</exception>
     private static void ReadMetadata(ref AvroCursor cursor, CaptureLimits limits, out Entry schema, out Entry codec)
     {
         schema = default;
@@ -88,6 +89,7 @@ internal readonly record struct CaptureHeader(string Schema, int SchemaStart, Ca
         }
     }
 
+    /// <exception cref="CaptureFormatException">The slot is taken: the header has the key twice.</exception>
     private static void Keep(ref Entry slot, Entry value, string key, int keyStart)
     {
         if (slot.IsPresent)
@@ -102,6 +104,7 @@ internal readonly record struct CaptureHeader(string Schema, int SchemaStart, Ca
     }
 
     /// <summary>Reads a metadata key or value. Both are a length and that many bytes.</summary>
+    /// <exception cref="CaptureFormatException">The length is damaged, negative, more than the bytes left or over its limit.</exception>
     private static ReadOnlySpan<byte> ReadEntry(ref AvroCursor cursor, CaptureLimits limits, out Entry place)
     {
         int start = cursor.Position;
@@ -119,6 +122,7 @@ internal readonly record struct CaptureHeader(string Schema, int SchemaStart, Ca
         return cursor.Take(length, "metadata entry");
     }
 
+    /// <exception cref="CaptureFormatException">Spruit does not read this codec.</exception>
     private static CaptureCodec ParseCodec(ReadOnlySpan<byte> name, int start)
     {
         if (name.SequenceEqual("null"u8))

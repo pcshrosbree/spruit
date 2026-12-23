@@ -15,6 +15,7 @@ Behaviour (the event model, the archive-live seam and merge rules, gaps and wate
 - **Comments** say why, about the code as it is, with no history. See [Comments and documentation](#comments-and-documentation).
 - **Untrusted input.** Capture blobs, AMQP frames and HTTP responses are bounded before use. See [Untrusted input](#untrusted-input).
 - **Exceptions that consumers see.** Standard types first, no secret or event contents in any error, and no base class for all of Spruit's exceptions. See [Exceptions that consumers see](#exceptions-that-consumers-see).
+- **Exception comments.** Every member with code, private ones too, says which exceptions can really leave it. See [Exception comments](#exception-comments).
 - **C#:** in a new file, `var` only when the type is named on the right-hand side; seal classes not designed for derivation; `!` only with a reason; `ConfigureAwait(false)` on every `await` in a library; catch-all only at a containment boundary; suppressions name their rule and reason. See [C# conventions](#c-conventions).
 - **F#:** Fantomas formats; errors are values or specific exceptions, with no `failwith` in product code; nulls stay at the edges; match every case of a repository union where each case does something different. See [F# conventions](#f-conventions).
 - **Tests.** xUnit v3 on Microsoft.Testing.Platform; Shouldly in C#, Unquote in F#, CsCheck for properties; a test counts once you have seen it fail. See [Tests](#tests).
@@ -65,7 +66,7 @@ Comments are for the reader of the code as it is now.
 - **No codes a reader cannot resolve from the repository**, such as review rounds or finding numbers.
 - **Allowed references**, each written once: a decision record or a section of the specification that makes the behaviour correct, or the issue that tracks an open limitation (`See #123 for the archive-tier case.`). When the issue closes, the comment changes with the code that closes it.
 - **A design that needs pages of prose** belongs in `spec/` or a decision record, linked once from the type's doc comment.
-- **Doc comments on every public item**, saying what it is for and what it guarantees, in one to three sentences for most items. In C# library projects the build fails on a public item without one; F# is checked in review for now ([documentation guide](documentation.md)). Test classes and methods are exempt: their names say what they check. Internal and private members get one only when the name and signature do not tell the reader enough. C# uses XML doc comments (`<summary>`, `<inheritdoc/>` on implementations); F# uses `///` with the same XML tags and no Markdown headings or bold.
+- **Doc comments on every public item**, saying what it is for and what it guarantees, in one to three sentences for most items. In C# library projects the build fails on a public item without one; F# is checked in review for now ([documentation guide](documentation.md)). Test classes and methods are exempt: their names say what they check. Internal and private members get a summary only when the name and signature do not tell the reader enough; the exceptions that can leave them are named either way ([Exception comments](#exception-comments)). C# uses XML doc comments (`<summary>`, `<inheritdoc/>` on implementations); F# uses `///` with the same XML tags and no Markdown headings or bold.
 - **A borrowed buffer's lifetime is documented** where it is handed out: say how long a `ReadOnlyMemory<byte>`, span or array the caller receives stays valid, and who owns it.
 
 Bring a whole file's comments into line in a comment-only pull request, not inside a behaviour change.
@@ -120,10 +121,31 @@ These principles apply to C# and F#. For throwing and catching, see [Exceptions]
 1. **Use a standard .NET type where one fits.** Let an exception from a library underneath pass through unchanged, unless Spruit adds meaning to it; then make the original the inner exception. One limit comes first: **an error never holds a secret, such as a signed URL, or [an event's contents](../design/decoder-boundary.md#errors), even in an error it wraps.** If the original may hold either, throw a new exception that keeps nothing of the original, neither its message nor its data, and says only what is known to be safe. Give a blob's name, never a signed URL.
 2. **Add a type only where a consumer needs it:** to handle that failure differently, or to act on data that the exception carries. The type is public. It derives from the nearest standard type that says the same thing, or from `Exception` if there is none to derive from.
 3. **No internal exception type crosses a public boundary,** not even as an inner exception, because a consumer cannot catch it by its type. Throw the documented public type instead, without the internal one. A change that could let one out brings a test that none gets out.
-4. **Document every exception that a public member throws,** with an `<exception>` tag. It is part of the contract: throwing a different type later can break a consumer's code.
+4. **Document every exception that can leave a public member,** as [Exception comments](#exception-comments) says. It is part of the contract: throwing a different type later can break a consumer's code.
 5. **Add no base class for the name's sake.** There is no `SpruitException`. A .NET class has only one base class, and it should say what kind of failure happened, not which library met it.
 
 For example, a consumer may want to tell a damaged Capture file from a failed download, and to report where the damage is. `InvalidDataException` says nearly the same thing, but it is sealed. So `CaptureFormatException` derives from `Exception`. It carries the kind of error, the file's name if it is known and, where there is one, the byte offset ([decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md)).
+
+## Exception comments
+
+**Every member with code has an `<exception>` tag for each exception that can really leave it.** A member is a method, constructor, property or operator, or an F# function. The exceptions are the ones it throws itself and the ones it lets through from a call, calls into the .NET library included. The rule applies to C# and F#, and to private members too: the list of a public member is only as good as the lists of the members that it calls. Tests are exempt.
+
+| Exception | Has a tag? |
+| --- | --- |
+| One that the code has ruled out, such as for an index that it has checked | No. If it comes anyway, that is a bug |
+| One that any code can meet, such as `OutOfMemoryException` | No, unless the member throws it itself |
+| `OperationCanceledException` | Yes, if the member takes a cancellation token and lets the exception escape |
+| What a caller's own delegate or stream throws | In words, since its type is not known: "An exception from `handler` comes out unchanged" |
+| One that a base class or an interface already declares | `<inheritdoc/>` is enough, if it comes in the same cases |
+
+The tag says when the exception comes, in the terms of this member. Where the name says enough about the rest, the tag stands alone, without a summary:
+
+```csharp
+/// <exception cref="CaptureFormatException">The size is damaged, negative, more than the bytes left or over its limit.</exception>
+private int ReadSize(ref AvroCursor cursor)
+```
+
+When a change lets a new exception out of a member, or stops one, follow its callers and correct their tags too. Review keeps this rule, and checks that the words are true. The F# compiler does not check the type that a tag names.
 
 ## Build settings
 

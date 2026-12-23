@@ -47,6 +47,7 @@ internal ref struct AvroCursor
     public void Widen(int outer) => _end = outer;
 
     /// <summary>Takes the next <paramref name="count"/> bytes.</summary>
+    /// <exception cref="CaptureFormatException">The count is negative, or more than the bytes left.</exception>
     public ReadOnlySpan<byte> Take(int count, string what)
     {
         // The unsigned comparison refuses a negative count too.
@@ -60,6 +61,7 @@ internal ref struct AvroCursor
     }
 
     /// <summary>Reads a zigzag-encoded variable-length <c>long</c>.</summary>
+    /// <exception cref="CaptureFormatException">The value is cut short, or does not fit in 64 bits.</exception>
     public long ReadLong(string what)
     {
         int start = Position;
@@ -92,6 +94,7 @@ internal ref struct AvroCursor
     }
 
     /// <summary>Reads a length: a <c>long</c> that is not negative and no more than the bytes left.</summary>
+    /// <exception cref="CaptureFormatException">The length is damaged, negative or more than the bytes left.</exception>
     public int ReadLength(string what)
     {
         int start = Position;
@@ -116,9 +119,11 @@ internal ref struct AvroCursor
     }
 
     /// <summary>Reads Avro <c>bytes</c>.</summary>
+    /// <exception cref="CaptureFormatException">The length is damaged, negative or more than the bytes left.</exception>
     public ReadOnlySpan<byte> ReadBytes(string what) => Take(ReadLength(what), what);
 
     /// <summary>Reads an Avro <c>string</c> and returns its bytes, which are checked to be UTF-8.</summary>
+    /// <exception cref="CaptureFormatException">The length is damaged, negative or more than the bytes left, or the text is not UTF-8.</exception>
     public ReadOnlySpan<byte> ReadString(string what)
     {
         int length = ReadLength(what);
@@ -132,9 +137,11 @@ internal ref struct AvroCursor
     }
 
     /// <summary>Reads an Avro <c>double</c>: eight bytes, the least significant first.</summary>
+    /// <exception cref="CaptureFormatException">Fewer than eight bytes are left.</exception>
     public double ReadDouble(string what) => BinaryPrimitives.ReadDoubleLittleEndian(Take(sizeof(double), what));
 
     /// <summary>Reads the index of a union's branch, which must be one of <paramref name="branches"/>.</summary>
+    /// <exception cref="CaptureFormatException">The index is damaged, or names none of the branches.</exception>
     public int ReadUnionIndex(int branches, string what)
     {
         int start = Position;
@@ -152,6 +159,7 @@ internal ref struct AvroCursor
     }
 
     /// <summary>Refuses text that is not UTF-8 and whose bytes start at <paramref name="start"/>.</summary>
+    /// <exception cref="CaptureFormatException">Always.</exception>
     [System.Diagnostics.CodeAnalysis.DoesNotReturn]
     public static void ThrowNotUtf8(int start, string what) =>
         CaptureFormatException.Throw(
@@ -160,6 +168,7 @@ internal ref struct AvroCursor
             $"The {what} at byte {start} is not valid UTF-8."
         );
 
+    /// <exception cref="CaptureFormatException">Always.</exception>
     [System.Diagnostics.CodeAnalysis.DoesNotReturn]
     private readonly void ThrowTruncated(int start, string what) =>
         CaptureFormatException.Throw(

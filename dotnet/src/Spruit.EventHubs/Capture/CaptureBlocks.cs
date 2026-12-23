@@ -105,6 +105,7 @@ internal sealed class CaptureBlocks
     /// <summary>Moves on to <paramref name="after"/>, the position after the block that was read last.</summary>
     public void Pass(CapturePosition after) => _at = after;
 
+    /// <exception cref="CaptureFormatException">The count is damaged, negative or over its limit.</exception>
     private long ReadCount(ref AvroCursor cursor)
     {
         int start = cursor.Position;
@@ -129,6 +130,7 @@ internal sealed class CaptureBlocks
         return count;
     }
 
+    /// <exception cref="CaptureFormatException">The size is damaged, negative, more than the bytes left or over its limit.</exception>
     private int ReadSize(ref AvroCursor cursor)
     {
         int start = cursor.Position;
@@ -149,6 +151,7 @@ internal sealed class CaptureBlocks
     /// Decompresses the stored bytes at <paramref name="offset"/>. The smaller of the two limits names the error: the block's
     /// own, or what the whole file has left. If they are equal, it is the block's.
     /// </summary>
+    /// <exception cref="CaptureFormatException">The stream is damaged or goes over a limit, or other bytes follow it.</exception>
     private ReadOnlySpan<byte> Inflate(int offset, int size)
     {
         long limit = _limits.MaxDecompressedBlockBytes;
@@ -176,6 +179,7 @@ internal sealed class CaptureBlocks
         return data;
     }
 
+    /// <exception cref="CaptureFormatException">Always.</exception>
     [System.Diagnostics.CodeAnalysis.DoesNotReturn]
     private static void ThrowNotInflated(InflateResult result, int offset)
     {
@@ -187,6 +191,7 @@ internal sealed class CaptureBlocks
     }
 
     /// <summary>Checks the record count of the block at <paramref name="offset"/> against its decompressed data.</summary>
+    /// <exception cref="CaptureFormatException">The data is too short for the count, or there is data and no record.</exception>
     private static void CheckCount(long count, int available, int offset)
     {
         if (count > available / MinRecordBytes)
@@ -204,6 +209,7 @@ internal sealed class CaptureBlocks
     }
 
     /// <summary>Refuses the block at <paramref name="offset"/>, whose records leave bytes over.</summary>
+    /// <exception cref="CaptureFormatException">Always.</exception>
     [System.Diagnostics.CodeAnalysis.DoesNotReturn]
     public static void ThrowTrailingBytes(int offset, int extra) =>
         CaptureFormatException.Throw(

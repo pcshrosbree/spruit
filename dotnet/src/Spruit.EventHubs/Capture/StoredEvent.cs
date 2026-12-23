@@ -55,9 +55,11 @@ internal readonly struct StoredProperty
     public double Double => BitConverter.Int64BitsToDouble(_bits);
 
     /// <summary>The value, if it is a <see cref="PropertyKind.String"/>.</summary>
+    /// <exception cref="InvalidCastException">The value is a <see cref="PropertyKind.Bytes"/>.</exception>
     public string Text => (string?)_value ?? "";
 
     /// <summary>The value, if it is a <see cref="PropertyKind.Bytes"/>.</summary>
+    /// <exception cref="InvalidCastException">The value is a <see cref="PropertyKind.String"/>.</exception>
     public ReadOnlyMemory<byte> Bytes => (byte[]?)_value ?? [];
 }
 
