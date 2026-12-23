@@ -54,10 +54,9 @@ pub(crate) fn header_end(input: &[u8]) -> Option<usize> {
 /// target.
 #[cfg(fuzzing)]
 pub(crate) fn count_events(input: &[u8]) -> [usize; 2] {
-    // Small enough that a compressed input cannot make a run slow.
-    const MAX_BYTES: usize = 1024 * 1024;
     let limits = limits::Limits {
-        max_decompressed_block_bytes: MAX_BYTES,
+        // For the whole file, and small enough that a compressed input cannot make a run slow.
+        max_decompressed_file_bytes: 1024 * 1024,
         ..limits::Limits::default()
     };
     [

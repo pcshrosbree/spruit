@@ -10,6 +10,12 @@ namespace Spruit.EventHubs.Capture;
 /// </remarks>
 internal sealed record CaptureLimits
 {
+    /// <summary>
+    /// The highest <see cref="MaxDecompressedBlockBytes"/>, one byte less than the longest array (CAP-31). Decompression needs that
+    /// byte to see whether a stream goes on after the limit. The same in Rust.
+    /// </summary>
+    public const int HighestDecompressedBlockBytes = 2_147_483_590;
+
     /// <summary>The defaults.</summary>
     public static CaptureLimits Default { get; } = new();
 
@@ -65,16 +71,18 @@ internal sealed record CaptureLimits
     } = 128 * 1024 * 1024;
 
     /// <summary>
-    /// Largest <c>deflate</c> block, in bytes once decompressed. An array holds at most <see cref="Array.MaxLength"/> bytes, so
-    /// a limit of that or more works as one byte less.
+    /// Largest <c>deflate</c> block, in bytes once decompressed. At most <see cref="HighestDecompressedBlockBytes"/>.
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">The value is negative.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The value is negative, or more than <see cref="HighestDecompressedBlockBytes"/>.
+    /// </exception>
     public int MaxDecompressedBlockBytes
     {
         get;
         init
         {
             ArgumentOutOfRangeException.ThrowIfNegative(value);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, HighestDecompressedBlockBytes);
             field = value;
         }
     } = 128 * 1024 * 1024;

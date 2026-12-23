@@ -4,7 +4,7 @@ use super::{MORE, block, count, deflate, file, long, sized};
 use crate::capture::blocks::Blocks;
 use crate::capture::error::DecodeError;
 use crate::capture::header::Header;
-use crate::capture::limits::{self, CaptureLimitName, Limits};
+use crate::capture::limits::{self, CaptureLimitName, DecompressedBlockBytes, Limits};
 
 /// Twelve bytes, room for two records.
 const DATA: &[u8] = b"twelve bytes";
@@ -152,7 +152,7 @@ fn a_size_past_the_end_comes_before_its_limit() {
 #[test]
 fn the_limits_on_decompressed_bytes_leave_the_codec_null_alone() {
     let limits = Limits {
-        max_decompressed_block_bytes: 1,
+        max_decompressed_block_bytes: DecompressedBlockBytes::new(1).unwrap(),
         max_decompressed_file_bytes: 1,
         ..Limits::default()
     };
@@ -162,7 +162,7 @@ fn the_limits_on_decompressed_bytes_leave_the_codec_null_alone() {
 #[test]
 fn a_block_may_be_as_long_as_its_limit_once_decompressed() {
     let limits = Limits {
-        max_decompressed_block_bytes: DATA.len(),
+        max_decompressed_block_bytes: DecompressedBlockBytes::new(DATA.len()).unwrap(),
         ..Limits::default()
     };
     let input = file(
@@ -175,7 +175,7 @@ fn a_block_may_be_as_long_as_its_limit_once_decompressed() {
 #[test]
 fn a_block_over_its_limit_once_decompressed_is_refused() {
     let limits = Limits {
-        max_decompressed_block_bytes: DATA.len() - 1,
+        max_decompressed_block_bytes: DecompressedBlockBytes::new(DATA.len() - 1).unwrap(),
         ..Limits::default()
     };
     let refused = DecodeError::LimitExceeded {
@@ -234,7 +234,7 @@ fn the_smaller_limit_on_decompressed_bytes_names_the_error() {
         (7, 7, CaptureLimitName::DecompressedBlockBytes, 7),
     ] {
         let limits = Limits {
-            max_decompressed_block_bytes: block_bytes,
+            max_decompressed_block_bytes: DecompressedBlockBytes::new(block_bytes).unwrap(),
             max_decompressed_file_bytes: file_bytes,
             ..Limits::default()
         };

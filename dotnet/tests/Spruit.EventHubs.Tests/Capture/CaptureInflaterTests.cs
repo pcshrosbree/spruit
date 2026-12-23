@@ -154,4 +154,19 @@ public sealed class CaptureInflaterTests
         Inflate(inflater, [0x4B, 0x04, 0x42, 0x00], 100).Result.ShouldBe(InflateResult.Corrupt);
         ShouldGive(inflater, [0x4B, 0x04, 0x02, 0x00], 100, [.. "aaaa"u8]);
     }
+
+    /// <summary>With a higher limit, the buffer could need to be longer than an array can be.</summary>
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(2_147_483_591)]
+    public void Inflate_LimitOutOfRange_IsRefused(int limit) =>
+        Should.Throw<ArgumentOutOfRangeException>(() => Inflate(new CaptureInflater(), Deflate(s_hello), limit));
+
+    [Fact]
+    public void Inflate_HighestLimit_ReadsAShortStream()
+    {
+        (InflateResult result, byte[] data) = Inflate(new CaptureInflater(), Deflate(s_hello), 2_147_483_590);
+        result.ShouldBe(InflateResult.Done);
+        data.ShouldBe(s_hello);
+    }
 }

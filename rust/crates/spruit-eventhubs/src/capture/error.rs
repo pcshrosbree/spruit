@@ -168,7 +168,7 @@ pub(crate) enum DecodeError {
         /// How many there are.
         extra: usize,
     },
-    /// The file goes over one of the decoder's limits (CAP-31), which the caller can raise.
+    /// The file goes over one of the decoder's limits (CAP-31).
     #[error("{limit} goes over its limit of {value} at byte {offset}")]
     LimitExceeded {
         /// Where what is counted starts, and not where the count goes over: the record count or the size of a block, a

@@ -148,7 +148,7 @@ impl<'f> Blocks<'f> {
             max_decompressed_file_bytes,
             ..
         } = self.limits;
-        let mut limit = max_decompressed_block_bytes;
+        let mut limit = max_decompressed_block_bytes.get();
         let mut over = (
             CaptureLimitName::DecompressedBlockBytes,
             limits::to_u64(limit),

@@ -14,7 +14,7 @@ use crate::capture::batch::Batch;
 use crate::capture::error_kind::CaptureErrorKind;
 use crate::capture::format_error::CaptureFormatError;
 use crate::capture::header::{Codec, Header};
-use crate::capture::limits::Limits;
+use crate::capture::limits::{DecompressedBlockBytes, Limits};
 use crate::capture::reader::BlockReader;
 use crate::capture::records::CaptureSchema;
 use crate::capture::schema;
@@ -81,7 +81,9 @@ fn limits_of(case: &Value) -> Limits {
             "metadata-entry-bytes" => limits.max_metadata_entry_bytes = bytes(),
             "block-records" => limits.max_block_records = value,
             "block-bytes" => limits.max_block_bytes = bytes(),
-            "decompressed-block-bytes" => limits.max_decompressed_block_bytes = bytes(),
+            "decompressed-block-bytes" => {
+                limits.max_decompressed_block_bytes = DecompressedBlockBytes::new(bytes()).unwrap()
+            }
             "decompressed-file-bytes" => limits.max_decompressed_file_bytes = value,
             "map-entries" => limits.max_map_entries = value,
             "batch-bytes" => limits.max_batch_bytes = bytes(),
