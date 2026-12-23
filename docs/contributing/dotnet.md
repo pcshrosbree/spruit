@@ -14,6 +14,7 @@ Behaviour (the event model, the archive-live seam and merge rules, gaps and wate
 - **Function length.** A product function over 50 code lines may not grow; no new one over 80. A test function over 100 code lines may not grow; no new one over 150. See [Function length](#function-length).
 - **Comments** say why, about the code as it is, with no history. See [Comments and documentation](#comments-and-documentation).
 - **Untrusted input.** Capture blobs, AMQP frames and HTTP responses are bounded before use. See [Untrusted input](#untrusted-input).
+- **Exceptions that consumers see.** Standard types first, no secret or event contents in any error, and no base class for all of Spruit's exceptions. See [Exceptions that consumers see](#exceptions-that-consumers-see).
 - **C#:** in a new file, `var` only when the type is named on the right-hand side; seal classes not designed for derivation; `!` only with a reason; `ConfigureAwait(false)` on every `await` in a library; catch-all only at a containment boundary; suppressions name their rule and reason. See [C# conventions](#c-conventions).
 - **F#:** Fantomas formats; errors are values or specific exceptions, with no `failwith` in product code; nulls stay at the edges; match every case of a repository union where each case does something different. See [F# conventions](#f-conventions).
 - **Tests.** xUnit v3 on Microsoft.Testing.Platform; Shouldly in C#, Unquote in F#, CsCheck for properties; a test counts once you have seen it fail. See [Tests](#tests).
@@ -111,6 +112,18 @@ Capture blobs, AMQP frames, and HTTP and storage responses are untrusted bytes, 
 - **Bound the work:** cap allocation, decompression, decoding and retained output, and charge the work to a budget that rejects the input when it runs out.
 - **Keep the bounds through a refactor**, and test each refusal with a small injected budget.
 - Never throw an unexpected exception type on bad input: return or throw the documented error.
+
+## Exceptions that consumers see
+
+These principles apply to C# and F#. For throwing and catching, see [Exceptions](#exceptions) for C# and [Errors and nulls](#errors-and-nulls) for F#.
+
+1. **Use a standard .NET type where one fits.** Let an exception from a library underneath pass through unchanged, unless Spruit adds meaning to it; then make the original the inner exception. One limit comes first: **an error never holds a secret, such as a signed URL, or [an event's contents](../design/decoder-boundary.md#errors), even in an error it wraps.** If the original may hold either, throw a new exception that keeps nothing of the original, neither its message nor its data, and says only what is known to be safe. Give a blob's name, never a signed URL.
+2. **Add a type only where a consumer needs it:** to handle that failure differently, or to act on data that the exception carries. The type is public. It derives from the nearest standard type that says the same thing, or from `Exception` if there is none to derive from.
+3. **No internal exception type crosses a public boundary,** not even as an inner exception, because a consumer cannot catch it by its type. Throw the documented public type instead, without the internal one. A change that could let one out brings a test that none gets out.
+4. **Document every exception that a public member throws,** with an `<exception>` tag. It is part of the contract: throwing a different type later can break a consumer's code.
+5. **Add no base class for the name's sake.** There is no `SpruitException`. A .NET class has only one base class, and it should say what kind of failure happened, not which library met it.
+
+For example, a consumer may want to tell a damaged Capture file from a failed download, and to report where the damage is. `InvalidDataException` says nearly the same thing, but it is sealed. So `CaptureFormatException` derives from `Exception`. It is internal today, and already carries the kind of error and, where there is one, the byte offset. When it becomes public, it will also name the file.
 
 ## Build settings
 
@@ -292,7 +305,7 @@ Acronyms are written as words (`Amqp`, `Sas`); two-letter acronyms follow the .N
 ### Errors and nulls
 
 - **Expected failures are values:** a union or `Result<'T, 'Error>`, never `Result` nested in `Result`. A `string` error only for messages a person reads.
-- **Specific failures** that must be exceptions are F# `exception` declarations with named fields, or `nullArg`, `invalidArg` and `invalidOp`. **No `failwith` or `failwithf` in product code**; in tests it is fine for a test's own setup.
+- **Specific failures** that must be exceptions are F# `exception` declarations with named fields, or `nullArg`, `invalidArg` and `invalidOp`. An `exception` declaration derives directly from `Exception` and never sets `InnerException`, not even from a field of type `exn`. If [a new type](#exceptions-that-consumers-see) needs another base type or an inner exception, write a class. **No `failwith` or `failwithf` in product code**; in tests it is fine for a test's own setup.
 - **Catch specific exceptions.** A `with _ ->` that drops the cause needs a comment saying why.
 - **No `null` in F# domain code**, and no `[<AllowNullLiteral>]` on F# types. The first line that receives a .NET value that may be null checks it (`Option.ofObj`, `ValueOption.ofObj`), and nothing past that line sees a null. F#'s `| null` types appear only at that boundary.
 
