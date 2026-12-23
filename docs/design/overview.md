@@ -12,20 +12,19 @@ watch for or ignore.
 
 ## Why it is worth building
 
-- Reading blobs is expected to be much faster than reading from the hub; this is still to be
-  measured. Blob reads do not use the hub's egress allowance. Spike B in the
-  [roadmap](../../ROADMAP.md), an early experiment against the real service, measures the
-  speed difference; see
-  [Performance](performance.md).
 - Capture keeps events long after the hub's retention period has expired. The hub keeps events
   for at most 7 days on Standard and 90 days on Premium and Dedicated. See
   [Platform facts](platform-facts.md).
 - Blob reads are not bound by the hub's limits on readers: a fixed number of consumer groups,
-  and a few readers per partition in each. A consumer that can accept running about one Capture
+  and a few readers per partition in each. Nor do they use the hub's egress allowance. A consumer
+  that can accept running about one Capture
   window behind the hub can read from the blobs alone, however many other readers there are.
   See [Switching policy](reader.md#switching-policy).
 - With existing clients, a consumer that needs both sources must read them separately and
   stitch the two streams together by hand.
+
+Spruit does not depend on being faster ([decision 0034](../decisions/0034-spike-b-does-not-decide-whether-to-build.md)).
+[Performance](performance.md) gives what was measured, and what is still to be tried.
 
 ## In scope
 

@@ -1,12 +1,37 @@
 # Performance
 
-> **Status:** design; not implemented yet. None of the techniques below has been measured yet.
+> **Status:** design; not implemented yet. An early experiment, spike B, has measured a simple blob reader. No technique below has been
+> measured on its own.
 
-Measure before optimising. Spruit rests on the expectation that reading Capture blobs is much faster
-than reading from the hub. Spike B in the [roadmap](../../ROADMAP.md), an early experiment, therefore compares throughput
-from Capture blobs with throughput over AMQP, on real hubs in the Standard and Premium tiers. Its result
-decides whether the rest of the library is worth building; the roadmap gives the pass mark,
-fixed before measuring.
+Measure before optimising. A statement about Spruit's speed cites a measurement.
+
+## What has been measured
+
+Spike B in the [roadmap](../../ROADMAP.md) read the same events from one partition in two ways: from Capture blobs, and over AMQP with a tuned
+receiver from the official Event Hubs SDK. Decoding is included in both.
+
+| Tier | Receiver, median events/s | Capture blobs, median events/s | Ratio of the medians |
+| --- | --- | --- | --- |
+| Premium | 20,954 | 39,716 | 1.895 |
+| Standard | 1,140 | 28,487 | 24.996 |
+
+Standard is for comparison only: why its ratio is so much larger was not investigated. On Premium, the receiver's fastest setting used the largest batch
+that was tried, so a larger batch might make the receiver faster, and the ratio lower.
+
+Neither ratio is a promise for other hubs. The receiver's short tuning trials varied widely on both tiers, for a reason that was not investigated:
+one on Premium, at 42,969 events a second, was faster than any run from Capture blobs, and one on Standard ran at 19,646, against 663 to 1,414 for the
+other 23 ([Tuning the receiver](../../spikes/results/spike-b.md#tuning-the-receiver)).
+
+[Spike B's results](../../spikes/results/spike-b.md) give the runs, the load and the machine. Whether Spruit is built does not depend on this ratio
+([decision 0034](../decisions/0034-spike-b-does-not-decide-whether-to-build.md)).
+
+The spike's blob reader was a simple one. It downloaded each blob whole, and while it decoded one blob it downloaded the next. It did not try parallel ranged reads within a blob, decoding blocks in parallel, or fetching more than one blob ahead, and it read one partition. How much
+each of these would change the ratio is not known.
+
+A further test, made after the result was known, downloaded the same 25 Premium blobs without decoding them. It took 45.1 to 47.3 seconds over one
+connection, and 7.0 to 7.3 seconds over eight. The blob reader's measured runs had taken 46.7 to 48.8 seconds, only a little longer than the download alone
+over one connection, so the download probably limited the reader. This does not show how fast a reader with eight connections would be: how much time decoding
+takes was not measured.
 
 ## Measuring
 
