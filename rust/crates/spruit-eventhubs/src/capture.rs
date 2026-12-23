@@ -78,6 +78,15 @@ pub(crate) fn count_events(input: &[u8]) -> [usize; 2] {
     })
 }
 
+#[cfg(kani)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "a proof fails by panicking, and Kani checks its indexing and arithmetic too"
+)]
+mod proofs;
+
 #[cfg(test)]
 #[allow(
     clippy::expect_used,

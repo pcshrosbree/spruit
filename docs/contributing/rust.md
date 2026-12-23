@@ -225,7 +225,9 @@ The crates forbid `unsafe` code. If the maintainers approve an `unsafe` module, 
 
 ### Kani
 
-The decoder's integer and bounds arithmetic on untrusted bytes (variable-length integers, block lengths, index bounds) may be proved with [Kani](https://model-checking.github.io/kani/), a model checker. It is optional and run by hand, not in CI, and no proof exists yet. A proof shows its property only within its bounds and only for the inputs its harness allows; report both. Proofs can use a great deal of memory, so bound every one (an unwind bound on each loop), set the number of parallel jobs explicitly, and run it under a memory limit. Harnesses go under `#[cfg(kani)]`; when you add the first one, register `kani` beside `docsrs` in the same check-cfg list, as for `loom`. Kani's [installation guide](https://model-checking.github.io/kani/install-guide.html) lists the systems it runs on.
+The decoder's integer and bounds arithmetic on untrusted bytes (variable-length integers, block lengths, index bounds) may be proved with [Kani](https://model-checking.github.io/kani/), a model checker. It is optional and run by hand, not in CI. The proofs are in `rust/crates/spruit-eventhubs/src/capture/proofs.rs`. A proof shows its property only within its bounds and only for the inputs its harness allows; report both. Proofs can use a great deal of memory, so bound every one (an unwind bound on each loop), set the number of parallel jobs explicitly, and run it under a memory limit. Harnesses go under `#[cfg(kani)]`. Kani's [installation guide](https://model-checking.github.io/kani/install-guide.html) lists the systems it runs on.
+
+Kani brings its own Rust compiler (Kani 0.67 has Rust 1.93), and Cargo refuses the crates while that is older than their `rust-version`. In that case, copy `rust/`, lower `rust-version` in the copy's `Cargo.toml` to Kani's, and run the proofs there. Never lower the line in the repository.
 
 ## Readability
 
