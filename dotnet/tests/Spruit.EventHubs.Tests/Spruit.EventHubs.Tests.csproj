@@ -7,4 +7,14 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Spruit.EventHubs\Spruit.EventHubs.csproj" />
   </ItemGroup>
+
+  <!-- The Capture file cases that both languages share, copied beside the tests. A path taken from the source file would not
+       do: in CI the build replaces such paths. -->
+  <ItemGroup>
+    <None
+      Include="..\..\..\testdata\capture\**\*.avro;..\..\..\testdata\capture\**\*.json"
+      LinkBase="testdata\capture"
+      CopyToOutputDirectory="PreserveNewest"
+    />
+  </ItemGroup>
 </Project>

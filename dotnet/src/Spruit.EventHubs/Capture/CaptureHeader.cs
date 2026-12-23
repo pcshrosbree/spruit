@@ -1,0 +1,162 @@
+using System.Buffers.Binary;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Unicode;
+
+namespace Spruit.EventHubs.Capture;
+
+/// <summary>How the blocks of a Capture file are compressed (CAP-15).</summary>
+internal enum CaptureCodec
+{
+    /// <summary>Not at all.</summary>
+    Null,
+
+    /// <summary>With raw deflate (RFC 1951), which has no zlib header or checksum.</summary>
+    Deflate,
+}
+
+/// <summary>
+/// What the header of a Capture file holds (CAP-6 to CAP-9): the writer schema's text, the codec and the sync marker.
+/// Whether the schema is one that Spruit expects is not decided here.
+/// </summary>
+/// <param name="Schema">The writer schema's text.</param>
+/// <param name="Codec">The codec of the blocks.</param>
+/// <param name="Sync">The 16 bytes that end the header and every block, as one number, to compare without a copy.</param>
+/// <param name="End">Where the first block starts.</param>
+[StructLayout(LayoutKind.Auto)]
+internal readonly record struct CaptureHeader(string Schema, CaptureCodec Codec, UInt128 Sync, int End)
+{
+    /// <summary>The length of a sync marker.</summary>
+    public const int SyncBytes = 16;
+
+    /// <summary>How much of the name of an unknown codec an error keeps. The names that Avro defines are shorter.</summary>
+    private const int CodecNameBytes = 32;
+
+    /// <summary>Reads the header at the start of <paramref name="file"/>.</summary>
+    /// <exception cref="CaptureFormatException">The header is damaged, goes over a limit or names another codec.</exception>
+    public static CaptureHeader Read(ReadOnlySpan<byte> file, CaptureLimits limits)
+    {
+        AvroCursor cursor = new(file);
+        if (!cursor.Take(4, "magic number").SequenceEqual("Obj\u0001"u8))
+        {
+            CaptureFormatException.Throw(CaptureError.BadMagic, 0, "The file is not an Avro object container file.");
+        }
+        ReadMetadata(ref cursor, limits, out Entry schema, out Entry codec);
+        if (!schema.IsPresent)
+        {
+            CaptureFormatException.Throw(CaptureError.MissingSchema, null, "The header has no avro.schema.");
+        }
+        ReadOnlySpan<byte> text = file.Slice(schema.Start, schema.Length);
+        if (!Utf8.IsValid(text))
+        {
+            AvroCursor.ThrowNotUtf8(schema.Start, "avro.schema");
+        }
+        CaptureCodec parsed = codec.IsPresent
+            ? ParseCodec(file.Slice(codec.Start, codec.Length), codec.Start)
+            : CaptureCodec.Null;
+        UInt128 sync = BinaryPrimitives.ReadUInt128LittleEndian(cursor.Take(SyncBytes, "header's sync marker"));
+        return new CaptureHeader(Encoding.UTF8.GetString(text), parsed, sync, cursor.Position);
+    }
+
+    /// <summary>
+    /// Reads the metadata, keeps the schema and the codec, and passes over the rest. Every key has to be UTF-8, those
+    /// passed over included.
+    /// </summary>
+    private static void ReadMetadata(ref AvroCursor cursor, CaptureLimits limits, out Entry schema, out Entry codec)
+    {
+        schema = default;
+        codec = default;
+        AvroMapBlocks blocks = new(limits.MaxMetadataEntries);
+        while (blocks.NextEntry(ref cursor))
+        {
+            ReadOnlySpan<byte> key = ReadEntry(ref cursor, limits, out Entry keyPlace);
+            if (!Utf8.IsValid(key))
+            {
+                AvroCursor.ThrowNotUtf8(keyPlace.Start, "metadata key");
+            }
+            ReadEntry(ref cursor, limits, out Entry value);
+            if (key.SequenceEqual("avro.schema"u8))
+            {
+                Keep(ref schema, value, "avro.schema", keyPlace.Start);
+            }
+            else if (key.SequenceEqual("avro.codec"u8))
+            {
+                Keep(ref codec, value, "avro.codec", keyPlace.Start);
+            }
+        }
+    }
+
+    private static void Keep(ref Entry slot, Entry value, string key, int keyStart)
+    {
+        if (slot.IsPresent)
+        {
+            CaptureFormatException.Throw(
+                CaptureError.DuplicateMetadataKey,
+                keyStart,
+                $"The header has {key} again at byte {keyStart}."
+            );
+        }
+        slot = value;
+    }
+
+    /// <summary>Reads a metadata key or value. Both are a length and that many bytes.</summary>
+    private static ReadOnlySpan<byte> ReadEntry(ref AvroCursor cursor, CaptureLimits limits, out Entry place)
+    {
+        int start = cursor.Position;
+        int length = cursor.ReadLength("metadata entry");
+        if (length > limits.MaxMetadataEntryBytes)
+        {
+            CaptureFormatException.Throw(
+                CaptureError.MetadataEntryTooLarge,
+                start,
+                $"The metadata entry at byte {start} has {length} bytes, over the limit of {limits.MaxMetadataEntryBytes}."
+            );
+        }
+        place = new Entry(cursor.Position, length, IsPresent: true);
+        return cursor.Take(length, "metadata entry");
+    }
+
+    private static CaptureCodec ParseCodec(ReadOnlySpan<byte> name, int start)
+    {
+        if (name.SequenceEqual("null"u8))
+        {
+            return CaptureCodec.Null;
+        }
+        if (!name.SequenceEqual("deflate"u8))
+        {
+            CaptureFormatException.Throw(
+                CaptureError.UnsupportedCodec,
+                start,
+                $"The codec \"{Escape(name[..Math.Min(name.Length, CodecNameBytes)])}\" at byte {start} is not supported."
+            );
+        }
+        return CaptureCodec.Deflate;
+    }
+
+    /// <summary>
+    /// The bytes as text, on one line and without a loose quotation mark: written as in a string literal, with every byte
+    /// escaped that is not printable ASCII. For an error's message only.
+    /// </summary>
+    private static string Escape(ReadOnlySpan<byte> bytes)
+    {
+        StringBuilder text = new();
+        foreach (byte b in bytes)
+        {
+            _ = b switch
+            {
+                (byte)'\t' => text.Append("\\t"),
+                (byte)'\r' => text.Append("\\r"),
+                (byte)'\n' => text.Append("\\n"),
+                (byte)'\'' or (byte)'"' or (byte)'\\' => text.Append('\\').Append((char)b),
+                >= (byte)' ' and <= (byte)'~' => text.Append((char)b),
+                _ => text.Append(CultureInfo.InvariantCulture, $"\\x{b:x2}"),
+            };
+        }
+        return text.ToString();
+    }
+
+    /// <summary>Where a metadata key's or value's bytes are in the file.</summary>
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct Entry(int Start, int Length, bool IsPresent);
+}
