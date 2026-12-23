@@ -11,8 +11,9 @@ speaks the Kafka protocol to clients and gets its events from Spruit's public st
 ([decision 0027](../decisions/0027-core-packages-take-only-needed-dependencies.md)) and is not a connector
 ([decision 0007](../decisions/0007-connector-interface-stays-internal.md)).
 
-Each finding is *measured*, *read* in the source linked, or *inferred*; the rest is a proposal. The research was done on
-22 December 2026. **Its own runs used neither Azure nor the Event Hubs emulator.**
+Each finding is *measured*, *read* in the source linked, *inferred*, or marked *run*; the rest is a proposal. The facade research was
+done on 22 December 2026, and its own probes used neither Azure nor the Event Hubs emulator. A run on a Standard hub on 23 December
+measured several of the mappings below ([its results][run]). One reading from that run is not reported here.
 
 ## What comes first
 
@@ -69,19 +70,19 @@ other APIs). It may not be the smallest: no run was limited to lower versions.
 
 | Kafka | From the event | Source |
 | --- | --- | --- |
-| Offset | Sequence number, not the Event Hubs offset | [azemu][azemu], which reports a comparison with a real Standard namespace. Microsoft's pages differ: [one][overview] pairs it with the Event Hubs offset, [another][lag] with sequence numbers |
-| Timestamp | Enqueued time in milliseconds | azemu |
-| Timestamp type | `LogAppendTime` for all: an approximation | azemu reports `CreateTime` for events sent over AMQP |
-| Value | The body; a `null` body is a null value | Inferred |
-| Key | The annotation `x-opt-kafka-key` if its value is bytes, otherwise null | Proposed. The annotation is in [one Capture sample from 2019][sample], as bytes |
-| Header `x-opt-partition-key` | The partition key, if there is no such `x-opt-kafka-key` | [Microsoft][key]. azemu makes it the record's key instead: the two disagree |
+| Offset | Sequence number, not the Event Hubs offset | Run. Microsoft's pages differ: [one][overview] pairs it with the Event Hubs offset, [another][lag] with sequence numbers |
+| Timestamp | Enqueued time in milliseconds | Run |
+| Timestamp type | `LogAppendTime` if the event has a binary `x-opt-kafka-key`, otherwise `CreateTime` | Run, by sending protocol: `LogAppendTime` through Kafka's endpoint, `CreateTime` over AMQP or HTTPS. The facade proposes using the binary annotation as a proxy for the sending protocol |
+| Value | The body; a `null` body is a null value | Run; the general rule is proposed |
+| Key | The annotation `x-opt-kafka-key` if the event has it as bytes, otherwise the partition key, otherwise null | Run. [Microsoft][key] says an AMQP partition key arrives as a header; it arrived as the key, with no such header |
 | Header, from a standard property | Seven of them, such as `message-id` and `creation-time`, as text | [Microsoft][protocols]. azemu reports that the others are dropped |
-| Header, from a binary application property | Its bytes as they are | azemu |
-| Header, from a null application property | A null header | azemu |
-| Header, from any other application property | The AMQP encoding of the value that Spruit delivers | [Microsoft][protocols], for the value as it was sent |
+| Header, from a binary or null application property | As it is if the event has a binary `x-opt-kafka-key`, otherwise its AMQP encoding | Run: a Kafka-sent header passes unchanged, and an AMQP binary or null property arrives AMQP-encoded. The facade uses the binary annotation as a proxy (proposed) |
+| Header, from any other application property | The AMQP encoding of the value that Spruit delivers | Run measured the value as sent (a string; the `int` 1234 as `71 00 00 04 d2`). The common view can widen a number, so the facade's bytes can differ |
 
-A Spruit event doesn't say which protocol sent it, so no rule can rest on that. A Kafka-sent event without a key looks
-like any other.
+A binary `x-opt-kafka-key` is the signal the facade uses for an event sent through Kafka's endpoint ([decision
+0045](../decisions/0045-the-event-model.md), point 2, whoever set the annotation); it is not proof of origin. An event sent through
+Kafka's endpoint without a key carries no such signal and looks like any other, so the rules above give it the wrong timestamp type and
+encode its headers, which Event Hubs would otherwise pass on as they are.
 
 - **The common view is used, not the native one** ([decision
   0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md)). The native view has the original AMQP types and
@@ -94,8 +95,10 @@ like any other.
   booleans and `float`, and has changed or replaced some values
   ([spike A](../../spikes/results/spike-a.md#what-capture-stores)). It stores an AMQP value or sequence body as an encoded
   section, so that value can differ too. Nothing is made up, and what is lost is documented.
-- **A new batch starts when the millisecond changes.** With `LogAppendTime`, a client gives every record of a batch the
-  batch's time ([read][batch]).
+- **A header sent twice reaches a Kafka consumer of Event Hubs with both values, but a Spruit replay keeps only the last**
+  (run; [decision 0045](../decisions/0045-the-event-model.md), EVENT-15). The first value can't be brought back.
+- **With `LogAppendTime`, a new batch starts when the millisecond changes,** because a client gives every record of such a
+  batch the batch's time ([read][batch]). With `CreateTime`, each record has its own.
 - **A gap item is not a hole.** A skipped sequence number doesn't by itself mean a loss, and stays a hole in the offsets.
   A gap item says that events may be lost. A record has no place for that, so by default the replay stops there with an
   error.
@@ -116,7 +119,7 @@ These are proposals to the issues named, not changes to the design.
   0037](../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)). A second file beside the first is
   another way. Either way, the event would need a place for them.
 
-**Old files may not be readable at all.** The 2019 sample has no `x-opt-enqueued-time`, and decision 0037 stops the read
+**Old files may not be readable at all.** [The 2019 sample][sample] has no `x-opt-enqueued-time`, and decision 0037 stops the read
 when an event has no time in milliseconds. The ten events that Spruit sent through Kafka's endpoint in December 2026 all have it.
 
 ## One server, in Rust
@@ -156,12 +159,12 @@ would be its own.
 
 ## What is still assumed
 
-A run on a Standard hub could check, for the events it sends:
+The published results do not establish the mapping or behaviour for:
 
-- whether the Kafka offset is the sequence number;
-- which timestamp type each sender's events have;
-- what happens to an AMQP partition key;
-- which bytes each property type gives as a header, and what a `null`, a value or a sequence body becomes.
+- standard properties as headers, or property types other than a string, a 32-bit integer, bytes and null;
+- a value or a sequence body;
+- batches, compression, idempotent producers or transactions;
+- any Kafka client other than librdkafka, or the Premium and Dedicated tiers.
 
 [emulator]: https://learn.microsoft.com/azure/event-hubs/overview-emulator
 [eula]: https://github.com/Azure/azure-event-hubs-emulator-installer/blob/main/EMULATOR_EULA.md
@@ -170,6 +173,7 @@ A run on a Standard hub could check, for the events it sends:
 [kfake]: https://github.com/twmb/franz-go/tree/3b178667b76603ee83ce81a1ea94cbdc3d64073b/pkg/kfake
 [azemu]: https://github.com/tirthpatell/azemu/blob/ce6bda3e55ed97d9b8e5dac05b11392db23698eb/docs/services/kafka.md
 [kafka]: https://kafka.apache.org/
+[run]: ../../spikes/results/kafka-run.md
 [batch]: https://github.com/apache/kafka/blob/eb827ff4edf8d616b28e5117c4fa468bd9b2d002/clients/src/main/java/org/apache/kafka/common/record/internal/DefaultRecordBatch.java
 [overview]: https://learn.microsoft.com/azure/event-hubs/azure-event-hubs-apache-kafka-overview
 [lag]: https://learn.microsoft.com/azure/event-hubs/monitor-event-hubs-reference#consumerlag
