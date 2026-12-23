@@ -9,7 +9,7 @@
 > blob coordination back end is such a package. Dependencies used only to build and test Spruit
 > itself are outside the rule.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0035](0035-an-unexpected-capture-schema-stops-the-read.md) and [0036](0036-who-owns-an-events-memory.md)
 - **Date:** 2026-12-21
 - **Deciders:** Peter Shrosbree
 - **Issue:** none
