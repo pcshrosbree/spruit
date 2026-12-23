@@ -29,10 +29,17 @@ dotnet-restore: dotnet-tool-restore
 dotnet-build: dotnet-restore
     dotnet build {{ dotnet_solution }} -c Release --no-restore
 
-# Compile tools/tasks.cs, the contributor tasks, warnings as errors, so that a change that breaks
-# it fails the .NET checks on every platform CI runs, not only when a task is run.
+# Compile the programs in tools/, warnings as errors, so that a change that breaks one fails the
+# .NET checks on every platform CI runs, not only when it is run.
 dotnet-tasks-build:
     dotnet build tools/tasks.cs -c Release
+    dotnet build tools/tool-advisories.cs -c Release
+
+# Check that the build reports a use of each entry of the two BannedSymbols.txt lists, and of each
+# rule raised to an error for all of dotnet/. The uses are in two projects that must not build.
+[doc('Check that the build reports each forbidden use')]
+dotnet-forbidden-uses:
+    dotnet run --file tools/tasks.cs -c Release -- forbidden-uses
 
 # Format C# (and the MSBuild files) with CSharpier, and F# with Fantomas.
 dotnet-format: dotnet-tool-restore
@@ -45,9 +52,9 @@ dotnet-format-check: dotnet-tool-restore
     dotnet tool run csharpier check .
     dotnet tool run fantomas check .
 
-# Run every .NET test project on every target framework. --minimum-expected-tests counts the
+# Run every test project of the .NET solution on every target framework. --minimum-expected-tests counts the
 # whole run, not each project: it fails a run in which no test ran at all.
-[doc('Run every .NET test project on every target framework')]
+[doc('Run every test project of the .NET solution on every target framework')]
 dotnet-test: dotnet-build
     dotnet test --solution {{ dotnet_solution }} -c Release --no-build --minimum-expected-tests 1 --report-trx --results-directory '{{ dotnet_results }}'
 
@@ -59,8 +66,9 @@ dotnet-test: dotnet-build
 dotnet-coverage: dotnet-build
     @dotnet run --file tools/tasks.cs -c Release -- coverage '{{ dotnet_solution }}' '{{ dotnet_results }}'
 
-# Check .NET formatting, build and test, and compile tools/tasks.cs: what CI runs for .NET.
-dotnet-check: dotnet-format-check dotnet-build dotnet-tasks-build dotnet-test
+# Check .NET formatting, build and test, compile the programs in tools/, and check that each
+# forbidden use is reported: what CI runs for .NET.
+dotnet-check: dotnet-format-check dotnet-build dotnet-tasks-build dotnet-forbidden-uses dotnet-test
 
 # Run one .NET test project's tests whose method name contains FILTER.
 # Example: just dotnet-test-method dotnet/tests/Spruit.Core.Tests Smoke

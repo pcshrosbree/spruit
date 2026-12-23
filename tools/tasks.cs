@@ -3,6 +3,7 @@
 //
 //   dotnet run --file tools/tasks.cs -- coverage SOLUTION RESULTS   .NET tests with coverlet, then ReportGenerator
 //   dotnet run --file tools/tasks.cs -- docs-build                  the documentation site, into docs/site/_site
+//   dotnet run --file tools/tasks.cs -- forbidden-uses              that the build reports each forbidden use
 //
 // --file keeps a project file in the current folder from being run instead, and `--` keeps
 // dotnet run from reading the task's arguments as its own options.
@@ -15,6 +16,7 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
@@ -22,7 +24,8 @@ return Tasks.Run(args);
 
 internal static class Tasks
 {
-    private const string Usage = "usage: dotnet run --file tools/tasks.cs -- <coverage SOLUTION RESULTS | docs-build>";
+    private const string Usage =
+        "usage: dotnet run --file tools/tasks.cs -- <coverage SOLUTION RESULTS | docs-build | forbidden-uses>";
 
     // GitHub Pages serves the site under this path.
     private const string SiteBase = "/spruit/";
@@ -49,6 +52,7 @@ internal static class Tasks
             {
                 ["coverage", string solution, string results] => Coverage(root, solution, results),
                 ["docs-build"] => DocsBuild(root),
+                ["forbidden-uses"] => ForbiddenUses(),
                 _ => UsageError(Usage),
             };
         }
@@ -65,6 +69,150 @@ internal static class Tasks
     {
         Console.Error.WriteLine(usage);
         return 2;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // forbidden-uses: that each entry of a BannedSymbols.txt, and each rule raised to an error, is reported.
+    // ---------------------------------------------------------------------------------------------
+
+    // The rules that .editorconfig raises to errors for all of dotnet/, one use each in both projects.
+    private static readonly string[] s_raisedRules = ["CA1031", "IDE0250", "IDE0251", "MA0168"];
+
+    private static int ForbiddenUses()
+    {
+        int libraries = ForbiddenUses("dotnet/ForbiddenUses", "dotnet/src/BannedSymbols.txt");
+        int tests = ForbiddenUses("dotnet/tests/ForbiddenUses.Tests", "dotnet/tests/BannedSymbols.txt");
+        return Math.Max(libraries, tests);
+    }
+
+    // The project's Uses.cs has a use of each entry, under a comment that names it. A misspelt entry
+    // reports nothing, so only a use shows that an entry works.
+    private static int ForbiddenUses(string project, string list)
+    {
+        string[] entries = File.ReadLines(list)
+            .Where(line => line.Length > 0 && !line.StartsWith("//", StringComparison.Ordinal))
+            .Select(line => line.Split(';')[0])
+            .ToArray();
+        // The project gets the list with each entry's own name as its message. Every entry has the
+        // same rule, so without that one entry's report could pass for another's.
+        string log = project + "/obj/uses.sarif";
+        Remove(log);
+        Directory.CreateDirectory(project + "/obj");
+        File.WriteAllLines(project + "/obj/BannedSymbols.txt", entries.Select(entry => $"{entry};{entry}"));
+        (int code, string output) = CaptureTool("dotnet", ["build", project, "-c", "Release", "--no-incremental"]);
+        if (code == 0 || !File.Exists(log))
+        {
+            Console.Error.WriteLine(output);
+            Console.Error.WriteLine($"error: {project} must compile up to its forbidden uses, and fail on them");
+            return 1;
+        }
+
+        List<(string Claim, int First, int Last)> claims = Claims(project + "/Uses.cs");
+        List<(string Claim, string File, int Line)> errors = Errors(log);
+        string[] expected = entries.Select(entry => "RS0030 " + entry).Concat(s_raisedRules).ToArray();
+        var faults = new List<string>();
+        foreach (string claim in expected)
+        {
+            int count = claims.Count(c => c.Claim == claim);
+            if (count != 1)
+            {
+                faults.Add($"{project}/Uses.cs: must have one use of {claim}, and has {count}");
+            }
+        }
+        foreach ((string claim, int first, int last) in claims)
+        {
+            if (!expected.Contains(claim))
+            {
+                faults.Add($"{project}/Uses.cs({first}): {claim} is not in {list}, nor a rule that is raised");
+            }
+            else if (!errors.Exists(e => Proves(e, claim, first, last)))
+            {
+                faults.Add($"{project}/Uses.cs({first}): not reported: {claim}");
+            }
+        }
+        // Every other error is a mistake in the project, or an analyzer that failed.
+        foreach ((string Claim, string File, int Line) error in errors)
+        {
+            if (!claims.Exists(c => Proves(error, c.Claim, c.First, c.Last)))
+            {
+                faults.Add($"{error.File}({error.Line}): reported, and no comment there says so: {error.Claim}");
+            }
+        }
+        foreach (string fault in faults)
+        {
+            Console.Error.WriteLine($"error: {fault}");
+        }
+        if (faults.Count == 0)
+        {
+            Console.WriteLine($"{list}: all {entries.Length} entries are reported, and {s_raisedRules.Length} rules");
+        }
+        return faults.Count == 0 ? 0 : 1;
+
+        static bool Proves((string Claim, string File, int Line) error, string claim, int first, int last) =>
+            error.Claim == claim && error.File == "Uses.cs" && error.Line >= first && error.Line <= last;
+    }
+
+    // What each "// proves: " comment claims, and the lines that it is for: from the next one, up to
+    // the next such comment. "nothing" ends the lines of the one before.
+    private static List<(string Claim, int First, int Last)> Claims(string path)
+    {
+        const string Mark = "// proves: ";
+        string[] lines = File.ReadAllLines(path);
+        int[] marks = Enumerable
+            .Range(0, lines.Length)
+            .Where(i => lines[i].TrimStart().StartsWith(Mark, StringComparison.Ordinal))
+            .ToArray();
+        // Lines are counted from 1: marks[i] + 2 is the one after the comment, and the next mark's
+        // index is the number of the line before it.
+        return marks
+            .Select(
+                (mark, i) =>
+                    (lines[mark].Trim()[Mark.Length..], mark + 2, i + 1 < marks.Length ? marks[i + 1] : lines.Length)
+            )
+            .Where(claim => claim.Item1 != "nothing")
+            .ToList();
+    }
+
+    // The errors in a compiler's log (SARIF 2.1): the rule, and for RS0030 the entry, which is the
+    // message; the file's name; the line, or 0 for an error of the whole compilation.
+    private static List<(string Claim, string File, int Line)> Errors(string log)
+    {
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(log));
+        var errors = new List<(string Claim, string File, int Line)>();
+        foreach (
+            JsonElement result in document.RootElement.GetProperty("runs")[0].GetProperty("results").EnumerateArray()
+        )
+        {
+            // The log keeps an error that a #pragma or an attribute suppresses, and says so.
+            bool suppressed = result.TryGetProperty("suppressions", out JsonElement by) && by.GetArrayLength() > 0;
+            if (suppressed || result.GetProperty("level").GetString() != "error")
+            {
+                continue;
+            }
+            string claim = result.GetProperty("ruleId").GetString() ?? "";
+            string message = result.GetProperty("message").GetProperty("text").GetString() ?? "";
+            if (claim == "RS0030")
+            {
+                claim += " " + message[(message.LastIndexOf(": ", StringComparison.Ordinal) + 2)..];
+            }
+            if (result.TryGetProperty("locations", out JsonElement places) && places.GetArrayLength() > 0)
+            {
+                JsonElement place = places[0].GetProperty("physicalLocation");
+                string file = place.GetProperty("artifactLocation").GetProperty("uri").GetString() ?? "";
+                errors.Add(
+                    (
+                        claim,
+                        file[(file.LastIndexOf('/') + 1)..],
+                        place.GetProperty("region").GetProperty("startLine").GetInt32()
+                    )
+                );
+            }
+            else
+            {
+                errors.Add(($"{claim} {message}", log, 0));
+            }
+        }
+        return errors;
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -516,6 +664,20 @@ internal static class Tasks
             start.WorkingDirectory = workingDirectory;
         }
         return start;
+    }
+
+    // Runs a tool, and returns its exit code and what it wrote.
+    private static (int Code, string Output) CaptureTool(string tool, IEnumerable<string> arguments)
+    {
+        ProcessStartInfo start = StartInfo(tool, arguments, workingDirectory: null);
+        start.RedirectStandardOutput = true;
+        start.RedirectStandardError = true;
+        using Process process = Process.Start(start) ?? throw new InvalidOperationException($"could not start {tool}");
+        // Both are read at the same time: a tool that fills one pipe waits until it is read.
+        Task<string> error = process.StandardError.ReadToEndAsync();
+        string output = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        return (process.ExitCode, output + error.GetAwaiter().GetResult());
     }
 
     // Runs a tool with this program's standard streams, and returns its exit code.

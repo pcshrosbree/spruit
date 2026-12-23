@@ -21,8 +21,7 @@
 // sign-in); some but not all of the three exits with code 2. Output goes to stdout as one JSON
 // object per line.
 
-// A console program has no SynchronizationContext, so ConfigureAwait(false) changes nothing here.
-#pragma warning disable CA2007
+#pragma warning disable CA2007 // A console program has no SynchronizationContext, so ConfigureAwait(false) changes nothing here.
 
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;

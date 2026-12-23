@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- This project must not build: it uses everything that a library must not use, and `just dotnet-forbidden-uses`
+       checks that the compiler reports each use. It is not in the solution, and nothing references it.
+       It is not under src/, because the documentation site builds every project there. -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+    <!-- The compiler refuses SkipLocalsInit without this. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ErrorLog>$(MSBuildProjectDirectory)/obj/uses.sarif,version=2.1</ErrorLog>
+    <!-- The uses also leave objects undisposed and exceptions undocumented. Any other report fails the check. -->
+    <NoWarn>$(NoWarn);CA2000;Ex0100;IDISP004</NoWarn>
+    <RightList>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '../src/BannedSymbols.txt'))</RightList>
+  </PropertyGroup>
+
+  <!-- Directory.Build.props must give this project the right list. The list is then replaced by a copy in which each entry's
+       message is its own name, so that a report shows which entry made it. -->
+  <ItemGroup>
+    <GivenList Include="@(AdditionalFiles->WithMetadataValue('Filename', 'BannedSymbols')->Exists())" />
+    <AdditionalFiles Remove="@(GivenList)" />
+    <AdditionalFiles Include="obj/BannedSymbols.txt" />
+  </ItemGroup>
+  <Target Name="CheckGivenList" BeforeTargets="CoreCompile">
+    <Error
+      Condition="'@(GivenList->'%(FullPath)')' != '$(RightList)'"
+      Text="Directory.Build.props must give this project ../src/BannedSymbols.txt and no other list, and gives '@(GivenList)'."
+    />
+  </Target>
+</Project>

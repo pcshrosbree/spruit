@@ -1,5 +1,6 @@
 // What a test must not use (RS0030). An approved exception is a suppression where it is used, with its reason.
-// A name that is misspelt here reports nothing: try each new entry on a use of it.
+// A name that is misspelt here reports nothing. So each entry has a use in dotnet/tests/ForbiddenUses.Tests/Uses.cs,
+// which `just dotnet-forbidden-uses` checks.
 
 // Never wait by sleeping. Task.Delay with a TimeProvider is allowed, for a clock that the test controls.
 M:System.Threading.Thread.Sleep(System.Int32);Wait on the condition itself.

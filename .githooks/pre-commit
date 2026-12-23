@@ -1,7 +1,7 @@
 #!/bin/sh
 # pre-commit: fast checks on the areas a commit touches. Tests run in pre-push and CI.
 #
-#   always             lib/repo-check.sh lint    (spelling, Markdown, shell scripts, workflows)
+#   always             lib/repo-check.sh lint    (spelling, Markdown, shell scripts, C# suppressions, workflows)
 #   Markdown staged    lib/repo-check.sh links   (local links and anchors, offline)
 #   Rust staged        just rust-fmt-check rust-clippy
 #   .NET staged        just dotnet-format-check
