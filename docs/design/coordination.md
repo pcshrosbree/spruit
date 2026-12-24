@@ -45,17 +45,20 @@ coded. See [Testing strategy](testing-strategy.md#models).
 
 ## Checkpoints
 
-- For each Event Hubs partition, the checkpoint stores the sequence number, offset and enqueued
-  time of the checkpointed event, and its merge time, which a resume seeds the running maximum
+- For each Event Hubs partition that has given an event, the checkpoint stores the sequence number, offset and enqueued
+  time of the last event given, and its merge time, which a resume seeds the running maximum
   from ([decision 0026](../decisions/0026-merge-time-is-a-running-maximum.md)). The sequence
   number is the position. The offset and enqueued time let a resumed reader check that the event
   it finds there is the checkpointed one ([decision 0029](../decisions/0029-positions-are-opaque-and-both-seam-checks-compare-three-fields.md)).
   The core knows the position, the time and the merge time. The offset is the connector's own data: the
   core stores it with the position and hands it back unread ([EVENT-18](../../spec/event-model.md#the-cores-event)).
 - All of a group's partition checkpoints are committed together in one conditional write. A
-  merged stream's checkpoint is a vector, one position per partition.
-- Because storage is per partition, a partition keeps its position when it moves to another
+  merged stream's checkpoint is a vector, one entry per partition.
+- Because storage is per partition, a partition keeps its entry when it moves to another
   group.
+- A partition that has given no event yet has an entry too, without a merge time ([decision 0066](../decisions/0066-a-checkpoint-can-hold-a-start.md)): the event that the read
+  began after, the first event that the reader has found, or a start to make again. A restart looks for an event that the entry names. A start that is
+  made again can find another first event.
 - A checkpoint also says what kind of read it came from. One from the read of a single Capture
   file in memory is refused when a partition's read starts, and when Spruit writes a checkpoint
   ([decision 0039](../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md)).
@@ -74,5 +77,5 @@ For an Event Hubs partition, the position is the sequence number of the last eve
 so a checkpoint taken in archive mode resumes correctly in live mode and the other way round.
 Delivery is at-least-once from the last checkpoint ([invariant 14](invariants.md)).
 
-When groups mix brokers, the vector holds positions of different kinds, each tagged with its
+When groups mix brokers, the vector holds entries of different kinds, each tagged with its
 connector. See [Other brokers](other-brokers.md#mixed-broker-groups).

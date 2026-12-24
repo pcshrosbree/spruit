@@ -30,7 +30,7 @@ against their sources. Check them before relying on them.
 - Seam checking by overlap: comparing the events where the cold and live sources overlap, to
   prove continuity where they meet ([invariant 4](invariants.md)).
 - [Partition groups](groups-and-merge.md#partition-groups), watermarks
-  ([invariant 10](invariants.md)) and vector checkpoints, one position per partition.
+  ([invariant 10](invariants.md)) and vector checkpoints, one entry per partition.
 
 ## What does not carry over
 
@@ -65,7 +65,7 @@ The connector interface must not rule mixed groups out. Each connector has to su
 - **A common envelope.** Kafka keys and headers are raw bytes; Event Hubs properties are typed. The
   shared event type is the lowest common denominator: the fields every broker can provide.
   Broker-specific extras are carried separately. Payload schema stays the consumer's concern.
-- **Tagged positions.** A group checkpoint is a vector of positions, one per partition, each
+- **Tagged positions.** A group checkpoint is a vector with one entry per partition, each
   tagged with its connector. In a mixed group the positions are of different kinds.
 - **Watermarks with the same meaning.** The promise in [invariant 10](invariants.md) holds
   whatever the broker.

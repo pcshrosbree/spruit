@@ -120,3 +120,5 @@
   href: ../../../decisions/0061-the-stream-item-is-a-closed-type.md
 - name: "0062. Another event under the same number"
   href: ../../../decisions/0062-another-event-under-the-same-number.md
+- name: "0066. A checkpoint can hold a start"
+  href: ../../../decisions/0066-a-checkpoint-can-hold-a-start.md

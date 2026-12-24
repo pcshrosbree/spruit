@@ -80,7 +80,7 @@ The merge time is a per-partition running maximum: the greatest enqueued time se
 that partition ([decision 0026](../decisions/0026-merge-time-is-a-running-maximum.md)). Where
 enqueued times never go backwards, it is the enqueued time itself; none has been seen to go
 backwards within an Event Hubs partition, but nothing rules it out, for example after a forced
-promotion. A checkpoint keeps the merge time, so a resumed run orders the events after it as an
+promotion. A checkpoint keeps the merge time of the last event released, so a resumed run orders the events after it as an
 unbroken run would, as long as it reads the same events and the group does not carry on through a
 stall. The design requires the same of any broker whose timestamps can go backwards (see
 [Other brokers](other-brokers.md#mixed-broker-groups)).
@@ -105,6 +105,6 @@ Under both policies, a partition that fails ends the merged stream.
 
 ## Checkpoints and coordination
 
-A merged stream's checkpoint is a vector, one position per partition, committed together per
-group. Assignment, fencing and checkpoint storage are in
+A merged stream's checkpoint is a vector, one entry per partition, committed together per
+group. A partition that has given no event yet has an entry too ([decision 0066](../decisions/0066-a-checkpoint-can-hold-a-start.md)). Assignment, fencing and checkpoint storage are in
 [Coordination and checkpoints](coordination.md).

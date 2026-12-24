@@ -80,6 +80,7 @@ decisions/0058-a-run-and-how-it-saves-stops-and-fails.html
 decisions/0059-a-hubs-settings-are-plain-data.html
 decisions/0061-the-stream-item-is-a-closed-type.html
 decisions/0062-another-event-under-the-same-number.html
+decisions/0066-a-checkpoint-can-hold-a-start.html
 decisions/README.html
 guide/index.html
 index.html
