@@ -23,7 +23,7 @@ groups' checkpoints.
 - With an epoch, the receiver is exclusive in its consumer group. There it disconnects the
   partition's non-exclusive receivers, and any exclusive one with a lower epoch, whoever runs them.
   One with a higher epoch can keep it out. So a program with a coordinator has to name the consumer
-  group; there is no default. All its instances use the same one, because an epoch counts only
+  group, unless it reads [files only](../decisions/0053-which-source-a-read-uses.md); there is no default. All its instances use the same one, because an epoch counts only
   within one group ([decision 0052](../decisions/0052-the-consumer-group-of-a-live-read.md)).
 - In archive mode, the reader reads Capture blobs. The broker cannot stop a stale owner reading
   blobs, so the coordinator must enforce ownership for blob reads. The two modes are described in
