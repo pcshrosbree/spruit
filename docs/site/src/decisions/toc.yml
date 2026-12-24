@@ -100,3 +100,5 @@
   href: ../../../decisions/0050-an-events-read-beside-the-combined-one.md
 - name: "0051. The F# helper looks inside an AggregateException"
   href: ../../../decisions/0051-the-fsharp-helper-looks-inside-an-aggregateexception.md
+- name: "0052. The consumer group of a live read"
+  href: ../../../decisions/0052-the-consumer-group-of-a-live-read.md
