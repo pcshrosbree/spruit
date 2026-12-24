@@ -70,6 +70,10 @@ impl Inflater {
             );
             rest = rest.get(read..).unwrap_or_default();
             written = written.saturating_add(wrote);
+            #[expect(
+                clippy::wildcard_enum_match_arm,
+                reason = "every other status is a failure, and so is one that the crate adds later"
+            )]
             match status {
                 _ if written > limit => return Err(InflateError::OverLimit),
                 TINFLStatus::HasMoreOutput => {}

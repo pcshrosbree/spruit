@@ -11,15 +11,6 @@
 //!
 //! [`DecodeError`]: error::DecodeError
 //! [`BlockError`]: error::BlockError
-#![deny(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::indexing_slicing,
-    clippy::arithmetic_side_effects,
-    clippy::cast_possible_truncation,
-    clippy::panic_in_result_fn
-)]
 
 mod batch;
 mod blocks;
@@ -45,7 +36,10 @@ pub use limits::CaptureLimitName;
 pub(crate) fn header_end(input: &[u8]) -> Option<usize> {
     let limits = limits::Limits::default();
     let header = header::Header::read(input, &limits).ok()?;
-    // Either answer is right for some input, so it is not looked at. What is tested is that nothing panics.
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "either answer is right for some input: what is tested is that nothing panics"
+    )]
     let _ = schema::identify(header.schema_json, header.schema_offset);
     Some(header.end)
 }

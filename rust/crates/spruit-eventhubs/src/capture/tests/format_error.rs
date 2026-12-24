@@ -24,6 +24,10 @@ fn marker() -> DecodeError {
 }
 
 /// Every error that is about the file. All but two are at `offset`, so that a wrong field shows.
+#[expect(
+    clippy::too_many_lines,
+    reason = "a table, with one entry for each error"
+)]
 fn faults(offset: usize) -> Vec<(DecodeError, Kind)> {
     let what = "value";
     vec![

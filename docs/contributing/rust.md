@@ -112,7 +112,8 @@ For each finding, give the location and whether it is on a hot path, and give th
 - **A new product function over 80 code lines is not allowed.**
 - **Test functions** have higher limits: one already over 100 code lines may not grow, and a new one may not exceed 150.
 - **A code line** is a body line with a Rust token on it. Blank lines and comment-only lines do not count.
-- **Nesting deeper than four levels** in a changed product function needs an explanation in the pull request.
+- **Nesting deeper than four levels** in a product function needs a reason.
+- **Clippy reports** a function of more than 80 code lines (`too_many_lines`: blank lines and comments do not count) and deep nesting (`excessive_nesting`), in tests too. Outside inline modules, Clippy reports the fifth level in methods and the sixth in free functions. Each enclosing inline module counts as another level. Reviewers check the fifth level in free functions too. A longer test, or deeper nesting that is right, gets an `#[expect]` with its reason. The other limits, 50 and 100 for a function that grows and 150 for a new test, are checked in review.
 
 Split by cohesion: a helper should do one nameable thing. A split that only shortens a function by adding parameters is mechanical, and reviewers flag it. When a helper taking disjoint borrows grows a long parameter list, a short-lived struct of borrows (`struct Parts<'a> { ... }`) is one option; a reasoned local `allow` of `clippy::too_many_arguments` is another. Extracting a helper is not a seam and needs no seam reason.
 
@@ -120,9 +121,9 @@ Split by cohesion: a helper should do one nameable thing. A split that only shor
 
 A panic is for a programming bug or a broken internal invariant. Never panic on untrusted or external input; return an error.
 
-- **No new `unwrap`** in product code (`clippy::unwrap_used` is on). Refactor so the panic is not needed, or write `.expect("<invariant>")`, where the message says why the value cannot be absent or the call cannot fail. Tests may unwrap.
+- **No new `unwrap`** in product code (`clippy::unwrap_used` is on). Refactor so the panic is not needed, or write `.expect("<invariant>")`, where the message says why the value cannot be absent or the call cannot fail. In `spruit-eventhubs`, an `expect` also needs an exemption ([Untrusted input](#untrusted-input)). Tests may unwrap.
 - **`unreachable!` and `panic!` stand-ins count as `expect`,** including `panic!` in a `let ... else`. They need the same stated invariant.
-- **Discarding a `Result` on purpose** (`let _ = ...`) needs a comment saying why.
+- **Discarding a `Result` on purpose** (`let _ = ...` or `.ok();`) needs an `#[expect]` whose reason says why. Clippy reports both.
 - **A `debug_assert!` is not a safety check.** An invariant that matters must hold in release builds.
 - **Document every panic of a public function** in its `# Panics` section.
 
@@ -136,21 +137,25 @@ Capture blobs, AMQP frames, management responses and anything read from storage 
 - **Charge allocation and decompression to a budget,** cumulative across stages, and cap what compressed data may expand to, for each block and for a whole file. Bounding recursion and iteration does not prevent memory exhaustion.
 - **Bound recursion and loops explicitly,** so corrupt input ends in an error, not a stack overflow or an endless loop.
 
-A module that decodes untrusted bytes carries a module-level lint profile:
+A crate that decodes untrusted bytes carries this lint profile at its root, so that a new module has it from its first line. `spruit-eventhubs` does:
 
 ```rust
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
+    clippy::unreachable,
     clippy::indexing_slicing,
+    clippy::string_slice,
     clippy::arithmetic_side_effects,
     clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
     clippy::panic_in_result_fn
 )]
 ```
 
-Give each exemption a narrow reason, and re-allow these lints in tests where needed. `clippy::panic_in_result_fn` belongs in this profile only, never workspace-wide, because it also flags `assert!` in ordinary functions that return `Result`. A lint profile supplements validation and tests; it does not prove the decoder free of panics.
+Give each exemption a narrow reason, and re-allow these lints in tests where needed. A module that handles neither outside bytes nor sizes taken from them may allow a lint for itself, with that as its reason. **The profile does not see** a shift by too many bits, `.pow()`, `.sum()`, `abs()` of the smallest number, `map[&key]`, an `assert!` in a function that returns no `Result`, or a size that goes straight to `with_capacity` or `vec![0; n]`: look for these in review. `clippy::panic_in_result_fn` belongs in this profile only, never workspace-wide, because it also flags `assert!` in ordinary functions that return `Result`. A lint profile supplements validation and tests; it does not prove the decoder free of panics.
 
 ## Seams
 
@@ -236,7 +241,7 @@ Kani brings its own Rust compiler (Kani 0.67 has Rust 1.93), and Cargo refuses t
 - **Macros are a last resort.** Prefer functions, generics and traits; if a macro is needed, prefer `macro_rules!` to a procedural macro.
 - **Imports.** No glob imports (`use foo::*;`) outside `#[cfg(test)]` modules or a scoped block of enum variants. Import types unqualified (`HashMap`, `AtomicU64`); qualify free functions by their module (`mem::replace`).
 - **`a.min(b)` and `a.max(b)`;** `size_of` and `align_of` unqualified, from the prelude.
-- **Matching.** Match an enum the crate owns explicitly, with no `_ =>` arm, so a new variant forces a review of every match. An external `#[non_exhaustive]` enum needs a wildcard. To pick out one variant, use `matches!` or `if let`.
+- **Matching.** Match an enum explicitly, with no `_ =>` arm, so a new variant forces a review of every match. Clippy reports such an arm, but not one inside an `Option`, a `Result` or a tuple. An external `#[non_exhaustive]` enum needs a wildcard. Clippy reports it only if known variants are left out: then add an `#[expect]` with the reason. To pick out one variant, use `matches!` or `if let`.
 - **Comments say why:** invariants and trade-offs, not what the syntax already says.
 - **Formatting** is rustfmt's defaults, unconfigured.
 
@@ -257,23 +262,31 @@ The workspace denies `unsafe_code`, and each crate forbids it. No `allow` can ov
 
 ## Lints
 
-The lint tables are in `rust/Cargo.toml`; each crate opts in with `[lints] workspace = true`. Add a lint to a table; never replace a table, and never weaken a lint crate-wide to quiet one site. Clippy runs with `-D warnings`, so every warning below fails CI.
+The lint tables are in `rust/Cargo.toml`; each crate opts in with `[lints] workspace = true`. Add a lint to a table; never replace a table, and never weaken a lint crate-wide to quiet one site. `just rust-clippy` runs Clippy with `-D warnings`, so every warning below fails CI. It also sets Cargo's `build.warnings` to `deny`, so that other warnings fail it too: a crate that leaves out `[lints]`, a lint's name misspelt in `rust/Cargo.toml`, or a dependency that its crate does not use (dev-dependencies are not checked). A plain `cargo build` only warns. The recipe does not see code under `cfg(fuzzing)` or `cfg(kani)`.
 
 | Lint | Setting | Why |
 |---|---|---|
 | `missing_docs` | warn | Every public item is documented |
 | `missing_debug_implementations` | warn | Every public type derives or implements `Debug` |
 | `unsafe_code` | deny (forbid in each crate) | The crates are safe Rust; see [Unsafe code](#unsafe-code) |
-| `unexpected_cfgs` | warn, with `cfg(docsrs)` declared | A misspelt or unknown `cfg` name is reported |
+| `unexpected_cfgs` | warn, with `docsrs`, `fuzzing` and `kani` declared | A misspelt or unknown `cfg` name is reported |
 | `rustdoc::broken_intra_doc_links` | deny | A broken doc link fails the docs build |
 | `rustdoc::private_intra_doc_links` | warn | Public docs must not link to private items |
-| `clippy::allow_attributes_without_reason` | warn | Every `allow` carries `reason = "..."` |
+| `clippy::allow_attributes_without_reason` | warn | Every `allow` and `expect` carries `reason = "..."` |
 | `clippy::unwrap_used` | warn | No `unwrap` in product code; tests are exempt (`rust/clippy.toml`) |
-| `clippy::expect_used` | off | An `expect` that states its invariant is allowed |
+| `clippy::expect_used` | off; denied in `spruit-eventhubs` | An `expect` that states its invariant is allowed |
 | `clippy::undocumented_unsafe_blocks`, `clippy::multiple_unsafe_ops_per_block` | warn | One operation and one proof per `unsafe` block |
 | `clippy::redundant_clone`, `implicit_clone`, `clone_on_ref_ptr`, `assigning_clones`, `needless_pass_by_value`, `large_types_passed_by_value`, `unnecessary_to_owned`, `inefficient_to_string` | warn | Ownership and copying ([Efficiency](#efficiency)) |
 | `clippy::redundant_allocation`, `box_collection`, `vec_box`, `rc_buffer` | warn | Needless indirection |
-| `clippy::too_many_lines` | not used | [Function length](#function-length) counts code lines instead |
+| `clippy::let_underscore_must_use`, `unused_result_ok` | warn | `let _ =` on a `Result` or another value that must be used, and `.ok();` on a `Result`, have a reason ([Panics](#panics)) |
+| `clippy::wildcard_enum_match_arm` | warn | An enum's variants are named, so a new one forces a review ([Readability](#readability)) |
+| `clippy::significant_drop_in_scrutinee` | warn | Drop temporary lock guards and similar values before the end of a `match` when they are no longer needed |
+| `clippy::iter_over_hash_type` | warn | No `for` loop in a hash collection's order ([Types](#types)) |
+| `clippy::missing_errors_doc`, `missing_panics_doc` | warn | Public functions need `# Errors` if they return `Result` and `# Panics` if Clippy detects a possible panic in the body |
+| `clippy::todo`, `unimplemented`, `dbg_macro`, `print_stdout`, `print_stderr` | warn | None of these macros in a crate |
+| `clippy::ignore_without_reason`, `should_panic_without_expect` | warn | An ignored test says why, and a `#[should_panic]` test says which panic it expects |
+| `clippy::too_many_lines` at 80, `excessive_nesting` | warn | [Function length](#function-length); the limits are in `rust/clippy.toml` |
+| `clippy::wildcard_imports`, `mod_module_files` | warn | No glob imports ([Readability](#readability)) and no `mod.rs` ([Files and naming](#files-and-naming)) |
 | `clippy::pedantic` | not enabled | Too noisy as a group; individual lints are added instead |
 
 **`#[expect]` and `#[allow]`.** Both carry `reason = "..."`. Use `#[expect(lint, reason = "...")]` where the lint fires in every configuration in which the attribute is active, so the attribute is flagged once it is no longer needed. Use `#[allow(lint, reason = "...")]` where it fires only in some configurations, or use `cfg_attr`.

@@ -38,6 +38,22 @@
     html_favicon_url = "https://raw.githubusercontent.com/pcshrosbree/spruit/main/assets/icon/spruit-icon-32-dark.png"
 )]
 #![forbid(unsafe_code)]
+// This crate reads bytes that others wrote, so nothing here may panic on them or lose part of a number
+// (docs/contributing/rust.md, "Untrusted input"). A module that handles neither them nor
+// sizes taken from them can allow a lint, with that as its reason.
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::arithmetic_side_effects,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::panic_in_result_fn
+)]
 
 #[cfg_attr(
     not(test),

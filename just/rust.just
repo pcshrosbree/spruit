@@ -16,11 +16,14 @@ rust-fmt:
 rust-fmt-check:
     cargo fmt --all -- --check
 
-# Lint every target and feature; any warning fails.
+# Lint every target and feature; any warning fails. `-D warnings` is for the lints on our code, and
+# `build.warnings` for the rest of what Cargo prints: a crate that leaves out `[lints]`, a lint's
+# name misspelt in Cargo.toml, a dependency that its crate does not use.
+[doc('Lint every target and feature; any warning fails')]
 [group('rust')]
 [working-directory('rust')]
 rust-clippy:
-    cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+    cargo clippy --workspace --all-targets --all-features --locked --config "build.warnings='deny'" -- -D warnings
 
 # Nextest skips doctests, so they run separately afterwards. Extra arguments
 # go to nextest, for example `just rust-test --profile ci`. They reach the shell unquoted, so
