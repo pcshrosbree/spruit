@@ -392,7 +392,7 @@ internal static class Tasks
     //      into it names a crate in rust/crates, not the page within the crate.
     //   2. Generate the .NET API reference from dotnet/src with DocFX's metadata step, and build the
     //      site with DocFX (pinned in docs/site/.config/dotnet-tools.json); any DocFX warning
-    //      fails.
+    //      fails. First, fail if the docs tests' Markdig is not the version inside that DocFX.
     //   3. Remove the elk layout chunk, whose licence terms the site cannot meet: decision 0021.
     //   4. Remove the template's source maps, which no page loads.
     //   5. Make the 404 page's links work at any address under the site's base, /spruit/.
@@ -429,7 +429,7 @@ internal static class Tasks
         {
             return code;
         }
-        code = RunTool("dotnet", ["tool", "restore"], site);
+        code = RestoreDocfx(site);
         if (code != 0)
         {
             return code;
@@ -455,6 +455,105 @@ internal static class Tasks
         }
         Console.WriteLine($"Built {output}");
         return 0;
+    }
+
+    // Restores DocFX, then checks that the docs tests use the version of Markdig that is inside it:
+    // with another one they could read links and heading ids differently from the site. The check is
+    // here and not in the docs tests because only the build has DocFX; the .NET checks, which run the
+    // docs tests too, do not download it.
+    private static int RestoreDocfx(string site)
+    {
+        int code = RunTool("dotnet", ["tool", "restore"], site);
+        if (code != 0)
+        {
+            return code;
+        }
+
+        using JsonDocument manifest = JsonDocument.Parse(
+            File.ReadAllText(Path.Combine(site, ".config", "dotnet-tools.json"))
+        );
+        string docfx = manifest.RootElement.GetProperty("tools").GetProperty("docfx").GetProperty("version").GetString()
+            ?? throw new InvalidDataException("dotnet-tools.json gives docfx no version");
+        string tests = XDocument
+            .Load(Path.Combine(site, "Directory.Packages.props"))
+            .Descendants("PackageVersion")
+            .Single(e => string.Equals((string?)e.Attribute("Include"), "Markdig", StringComparison.Ordinal))
+            .Attribute("Version")
+            ?.Value
+            ?? throw new InvalidDataException("Directory.Packages.props gives Markdig no version");
+
+        string? problem = MarkdigProblem(site, docfx, tests);
+        if (problem is null)
+        {
+            return 0;
+        }
+        Console.Error.WriteLine($"docs-build: {problem}");
+        return 1;
+    }
+
+    // What is wrong with the docs tests' version of Markdig, or null if it is the one inside DocFX.
+    // Finding no version is a problem too, so a change in how DocFX is packaged cannot hide a difference.
+    private static string? MarkdigProblem(string site, string docfx, string tests)
+    {
+        string unknown = $"cannot tell which Markdig is inside DocFX {docfx}";
+        string tools = Path.Combine(PackagesFolder(site), "docfx", docfx, "tools");
+
+        // The package holds DocFX once for each .NET version it supports, each with its list of parts.
+        string[] copies = Directory.Exists(tools) ? Directory.GetDirectories(tools) : [];
+        var versions = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (string copy in copies.Order(StringComparer.Ordinal))
+        {
+            string list = Path.Combine(copy, "any", "docfx.deps.json");
+            if (!File.Exists(list))
+            {
+                return $"{unknown}: there is no {list}";
+            }
+            List<string> inside = MarkdigVersions(list);
+            if (inside.Count != 1)
+            {
+                string found = inside.Count == 0 ? "no Markdig" : $"Markdig {string.Join(" and ", inside)}";
+                return $"{unknown}: {list} lists {found}, not one version";
+            }
+            versions.Add(inside[0]);
+        }
+        if (versions.Count != 1)
+        {
+            string found = versions.Count == 0 ? "no DocFX" : $"Markdig {string.Join(" and ", versions)}";
+            return $"{unknown}: found {found} under {tools}";
+        }
+        string wanted = versions.Single();
+        return string.Equals(wanted, tests, StringComparison.Ordinal)
+            ? null
+            : $"the docs tests use Markdig {tests} (docs/site/Directory.Packages.props), but DocFX {docfx} "
+                + $"(docs/site/.config/dotnet-tools.json) contains Markdig {wanted}; change the docs tests' "
+                + $"version to {wanted}";
+    }
+
+    // Every version of Markdig named in a program's list of parts, a .deps.json file.
+    private static List<string> MarkdigVersions(string path)
+    {
+        const string Prefix = "Markdig/";
+        using JsonDocument parts = JsonDocument.Parse(File.ReadAllText(path));
+        return parts
+            .RootElement.GetProperty("libraries")
+            .EnumerateObject()
+            .Where(p => p.Name.StartsWith(Prefix, StringComparison.Ordinal))
+            .Select(p => p.Name[Prefix.Length..])
+            .ToList();
+    }
+
+    // The folder NuGet restores a folder's packages into, which an environment variable or a NuGet
+    // setting can move.
+    private static string PackagesFolder(string folder)
+    {
+        const string Label = "global-packages: ";
+        (int code, string output) = CaptureTool("dotnet", ["nuget", "locals", "global-packages", "--list"], folder);
+        int start = output.IndexOf(Label, StringComparison.Ordinal);
+        if (code != 0 || start < 0)
+        {
+            throw new InvalidOperationException($"dotnet nuget locals did not name the packages folder: {output}");
+        }
+        return output[(start + Label.Length)..].Split('\n')[0].Trim();
     }
 
     // The template ships elkjs, the layout engine of mermaid's elk layout, as a chunk loaded only
@@ -706,9 +805,13 @@ internal static class Tasks
     }
 
     // Runs a tool, and returns its exit code and what it wrote.
-    private static (int Code, string Output) CaptureTool(string tool, IEnumerable<string> arguments)
+    private static (int Code, string Output) CaptureTool(
+        string tool,
+        IEnumerable<string> arguments,
+        string? workingDirectory = null
+    )
     {
-        ProcessStartInfo start = StartInfo(tool, arguments, workingDirectory: null);
+        ProcessStartInfo start = StartInfo(tool, arguments, workingDirectory);
         start.RedirectStandardOutput = true;
         start.RedirectStandardError = true;
         using Process process = Process.Start(start) ?? throw new InvalidOperationException($"could not start {tool}");
