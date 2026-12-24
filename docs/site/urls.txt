@@ -74,6 +74,7 @@ decisions/0052-the-consumer-group-of-a-live-read.html
 decisions/0053-which-source-a-read-uses.html
 decisions/0054-a-chosen-switch-needs-the-position-in-both-sources.html
 decisions/0055-where-a-read-can-start.html
+decisions/0056-a-wait-limit-and-how-far-behind-a-read-is.html
 decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.html
 decisions/README.html
 guide/index.html

@@ -215,6 +215,46 @@ while let Some(item) = items.try_next().await? {
 - **A partition group is not an Event Hubs consumer group.** The first names the partitions to merge. The second belongs to the hub, which limits how many can read one partition live in it at once
   ([The consumer group](#the-consumer-group)). Reading files takes no such place.
 
+## When nothing comes
+
+A program can take control back when no item has come for a while, for example to write out what it has gathered or to save its checkpoint, and then go on with the same read. Nothing is lost or repeated by that ([decision 0056](../decisions/0056-a-wait-limit-and-how-far-behind-a-read-is.md)).
+
+In .NET, the read takes a limit. The names here are placeholders:
+
+```csharp
+await foreach (var next in partition.ReadAsync(start, cancellationToken).WithWaitLimit(TimeSpan.FromSeconds(30)))
+{
+    if (next.IsTimeOut)
+    {
+        await FlushAsync(cancellationToken);
+    }
+    else
+    {
+        Handle(next.Item);
+    }
+}
+```
+
+In Rust, it is the usual `timeout` of tokio around the next item:
+
+```rust
+loop {
+    match tokio::time::timeout(Duration::from_secs(30), items.try_next()).await {
+        Err(_) => flush().await?,
+        Ok(item) => match item? {
+            Some(item) => handle_item(item),
+            None => break,
+        },
+    }
+}
+```
+
+- **A time-out says only that no item came.** The partition may be quiet, but the reader may also be opening a file or connecting again. It does not mean that the reader has caught up.
+- **In .NET, do not write this by hand** with `WaitAsync` around `MoveNextAsync`. Asking again while the first request is pending can lose events, repeat them, or end the process.
+- **It never takes the place of an error that is due.** Items that come before the error still come first.
+- **It works for a partition, a group and a read of the events alone.** The function for gaps does not run while the program handles a time-out.
+- **A program can also ask the read how far the partition goes,** as the reader last heard: the sequence number and the enqueued time of its newest event, and when the reader heard them. The answer comes at once, sends no request, and can be old or empty.
+
 ## Stop
 
 - **.NET.** Cancelling the token ends a read that is waiting: the loop throws `OperationCanceledException`, as .NET programs expect. A handler that is running has to watch the token itself. Leaving the loop, with
@@ -463,6 +503,18 @@ and Rust drops them where they are. In Rust the handler's error has to be the st
   which has no such duty.
 
 A sample that feeds TPL Dataflow may come later.
+
+## If you know Microsoft's clients
+
+What the options of Microsoft's own clients for reading become here, as of `Azure.Messaging.EventHubs` 5.12.2 for .NET and `azure_messaging_eventhubs` 0.17.1 for Rust:
+
+| .NET: `ReadEventOptions` and `EventPosition` | Rust: `OpenReceiverOptions` | In Spruit |
+| --- | --- | --- |
+| `MaximumWaitTime` | `receive_timeout` | [A wait limit](#when-nothing-comes) in .NET, and `timeout` in Rust. Neither ends the read |
+| `TrackLastEnqueuedEventProperties` | None | The read tells the number and time of the newest event that the reader last heard of ([above](#when-nothing-comes)) |
+| `PrefetchCount`, `PrefetchSizeInBytes`, `CacheEventCount` | `prefetch` | One option, the [read-ahead memory](#options), in bytes. It covers files too |
+| `OwnerLevel` | `owner_level` | No option. Only a live receiver has a level. With a coordinator, it is exclusive and the coordinator gives the level. Without one, it never is ([the consumer group](#the-consumer-group)) |
+| `EventPosition` | `start_position` | [Where to start](#say-where-to-start). There is no default |
 
 ## What is still open
 

@@ -244,8 +244,11 @@ The items each partition yields are in [Stream items](stream-items.md).
   - **When a source is passed over.** An active source *blocks* while the merge holds an event, and
     the source, holding none, keeps the earliest held event from being released. The merge measures,
     on a monotonic clock, how long it has held an event without releasing one. The measuring pauses
-    while the consumer is not asking for an item, and each release starts it again from zero. When the
-    time reaches the one set for the group, every source that blocks at that moment is passed over, and
+    while the consumer is not asking for an item, and each release starts it again from zero. A
+    request stands until it is answered, even if the consumer has given up the wait for it
+    ([decision 0056](../docs/decisions/0056-a-wait-limit-and-how-far-behind-a-read-is.md), point 7).
+    A merge that runs only while it is asked looks at the clock when it is next asked, and what it
+    can receive then counts as received. When the time reaches the one set for the group, every source that blocks at that moment is passed over, and
     the merge releases what the rule above now allows, which is at least one event. An item that the
     merge has received by then counts first. A source that has yielded nothing yet can block, and be
     passed over, like any other. One time is enough for the whole group, because all the sources that
