@@ -3,13 +3,16 @@
 > *First look, 17 and 18 December 2026. A hub with 1-hour retention removed events
 > in steps about an hour apart, and kept some for nearly two hours. A receiver started at a
 > position the hub no longer kept began at the oldest event it did keep, with no error. A
-> receiver took about a second from opening to its first event. The questions still open are
-> in [#12](https://github.com/pcshrosbree/spruit/issues/12).*
+> receiver took about a second from opening to its first event. In events stored between 18 and 23
+> December, enqueued times never went backwards and no sequence number was skipped. The questions
+> still open are in [#12](https://github.com/pcshrosbree/spruit/issues/12).*
 
 These are observations from one set-up over a few hours, at low load. They are not bounds.
 Set-up, producer and machine are as on [spike A's results](spike-a.md#set-up-and-machine). The
 retention and expired-start results are from one hub, `seam`: 2 partitions, 1-hour retention,
 an event every 5 seconds. The receiver timings are from `seam` and `spikes`.
+[The last section](#enqueued-times-and-sequence-numbers) is a later count over stored events, from
+several days and from a run with more load.
 
 ## Runs
 
@@ -81,3 +84,29 @@ new client starts receiving and stops at the first event, so it covers the conne
 authorisation exchange and opening the link. All runs shared one credential, which an untimed
 request for the partition's properties had already used; whether any run also fetched a new
 Entra ID token was not measured.
+
+## Enqueued times and sequence numbers
+
+*Counted on 23 December 2026, in Capture files.* Two questions of
+[#12](https://github.com/pcshrosbree/spruit/issues/12) can be asked of events that are already
+stored: can enqueued time go backwards within a partition, and do sequence numbers skip? For each
+partition, every sequence number was taken once and the numbers were put in order. Then each event was
+compared with the one before it, by its number and by the milliseconds in `x-opt-enqueued-time`. No
+number was stored with two different times.
+
+| Events from | Partitions | Events | Time went backwards | Same millisecond as the event before | Numbers skipped |
+| --- | --- | --- | --- | --- | --- |
+| `seam`, 18 to 22 December | 2 | 67,696 | 0 | 0 | 0 |
+| `spikes`, 18 to 22 December | 4 | 399,408 | 0 | 60,930 | 0 |
+| One file from each of the four hubs of the [large-bodies run](large-bodies.md), 23 December | 4 | 158,458 | 0 | 158,034 | 0 |
+
+- **Neither was seen in 625,552 comparisons.** That doesn't show that they can't happen. Skipped
+  numbers have been seen in production
+  ([Platform facts](../../docs/design/platform-facts.md#observed-behaviour-not-in-the-documentation)),
+  and Spruit's design allows for both
+  ([decision 0026](../../docs/decisions/0026-merge-time-is-a-running-maximum.md),
+  [invariant 3](../../docs/design/invariants.md)).
+- **Many events in a row can share one millisecond,** so enqueued time alone doesn't put a
+  partition's events in order. In the busiest second, one partition took 16,820 events.
+- **What this doesn't cover:** other tiers, a partition that moves to another machine, and a hub
+  after a failover. The script that counted is not in the repository.

@@ -209,7 +209,10 @@ as the service principal. A tool given only some of them refuses to start, so th
 name does not switch identity. The tools that send events (the producer, `live/probe_once.py`,
 `live/probe_header.py` and the .NET probe's `send`) need Azure Event Hubs Data Sender on the
 namespace; the ones that read events or partition properties need Data Receiver; Data Owner
-covers both. No run listed a hub's partitions with Data Receiver alone. `capture/fetch_capture.py` needs Storage Blob Data Reader on the container.
+covers both. Data Receiver alone, given
+on the resource group, was also enough to list a hub's partitions
+([roles and token run](results/roles-and-token-run.md)). A new role can take several minutes to
+work for every call. `capture/fetch_capture.py` needs Storage Blob Data Reader on the container.
 
 ```sh
 python3 -m pip install -r spikes/requirements.txt
