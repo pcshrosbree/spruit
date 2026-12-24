@@ -175,3 +175,14 @@ fn a_stream_with_its_own_codes_can_follow_one_with_the_fixed_codes() {
     assert_eq!(inflater.inflate(&own, LONG), Ok(&data[..]));
     assert_eq!(inflater.inflate(&fixed, LONG), Ok(&b"hello"[..]));
 }
+
+/// An empty block with codes of its own, of which one is for the block's end and one for a distance, each of one bit. Such
+/// a set of codes is not complete, and deflate allows it all the same.
+#[test]
+fn a_block_can_have_the_code_for_its_end_alone() {
+    let stream = [
+        0x05, 0xc0, 0x81, 0x00, 0x00, 0x00, 0x00, 0x00, 0x90, 0xff, 0x6b, 0x00,
+    ];
+    assert_eq!(first_block_type(&stream), OWN_CODES);
+    assert_eq!(Inflater::new().inflate(&stream, 100), Ok(&[][..]));
+}

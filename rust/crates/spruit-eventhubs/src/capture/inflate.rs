@@ -29,7 +29,8 @@ pub(crate) enum InflateError {
 /// It writes straight into the buffer, which holds all of a block's data. So it refuses a distance that reaches before
 /// the start of the data; a decompressor with a window of its own can read zeros there instead.
 pub(crate) struct Inflater {
-    /// Boxed, because it holds about 10 KB of tables.
+    /// Boxed, because it holds about 10 KB of tables, whatever the file holds. If there is no memory for them, the program
+    /// aborts: stable Rust has no `Box` that returns an error instead. A `buffer` that cannot grow does return one.
     state: Box<DecompressorOxide>,
     /// Its length only grows, so bytes are allocated and zeroed only for a block larger than any before it.
     buffer: Vec<u8>,
