@@ -77,5 +77,5 @@ One wrong expectation was also put in on purpose, in a second comparison, and wa
 
 - Other Kafka clients and their default settings, batches, compression, transactions and the idempotent producer.
 - Whether Kafka and AMQP senders put the same key on the same partition: the Kafka events named theirs.
-- Other tiers and regions. Each test event was sent once.
+- Other tiers and regions. Each test event was sent once. The [Premium run](premium-run.md) has since repeated most of them on Premium, and what was received and stored matched.
 - Capture files written earlier, such as those of 2019.
