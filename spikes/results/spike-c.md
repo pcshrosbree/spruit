@@ -113,3 +113,25 @@ number was stored with two different times.
   partition's events in order. In the busiest second, one partition took 16,820 events.
 - **What this doesn't cover:** other tiers, a partition that moves to another machine, and a hub
   after a failover. The script that counted is not in the repository.
+
+### From one Capture file to the next
+
+On 24 December we counted again, over all the Capture files that we had kept of `seam` and `spikes`,
+and over those of four short runs that aren't in the table above. A pair is two files of one
+partition that follow each other and hold events; empty files between them are left out.
+
+| Files from | Partitions | Files | Files with events | Events | Pairs | Steps other than 1 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `seam` and `spikes`, 17 to 24 December | 6 | 12,095 | 12,095 | 814,971 | 12,089 | 0 |
+| Four short runs, 23 and 24 December | 101 | 1,770 | 212 | 1,378 | 115 | 0 |
+
+- **In all 12,204 pairs, the later file began with the number after the earlier file's last one.**
+  No number was skipped inside a file either. Almost all of this rests on `seam` and `spikes`: of the
+  short runs' partitions, only 17 gave a pair.
+- **What this doesn't show:** that the hub never skips. The hubs were small, and only our own
+  programs sent to them. A partition whose Capture stops gives no pair after that, so this count
+  can't see what is missing there.
+- **To count again:** take each Capture file once, decode a partition's files in the order of their
+  names, leave out the empty ones, and compare each `SequenceNumber` with the one before it, across
+  the files' borders too. The count noticed when we left out one file, and when we left out one
+  event.
