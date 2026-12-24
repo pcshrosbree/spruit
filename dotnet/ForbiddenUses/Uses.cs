@@ -4,7 +4,10 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
 
-namespace ForbiddenUses;
+// proves: IDE1006 namespace
+namespace badNamespace;
+
+// proves: nothing
 
 /// <summary>
 /// One use of everything that a library must not use, so that `just dotnet-forbidden-uses` can check that each is reported. A
@@ -25,13 +28,13 @@ internal static class Uses
         // proves: RS0030 P:System.DateTimeOffset.UtcNow
         _ = DateTimeOffset.UtcNow;
         // proves: RS0030 M:System.Threading.Tasks.Task.Delay(System.Int32)
-        _ = Task.Delay(1);
+        GC.KeepAlive(Task.Delay(1));
         // proves: RS0030 M:System.Threading.Tasks.Task.Delay(System.TimeSpan)
-        _ = Task.Delay(TimeSpan.FromSeconds(1));
+        GC.KeepAlive(Task.Delay(TimeSpan.FromSeconds(1)));
         // proves: RS0030 M:System.Threading.Tasks.Task.Delay(System.Int32,System.Threading.CancellationToken)
-        _ = Task.Delay(1, CancellationToken.None);
+        GC.KeepAlive(Task.Delay(1, CancellationToken.None));
         // proves: RS0030 M:System.Threading.Tasks.Task.Delay(System.TimeSpan,System.Threading.CancellationToken)
-        _ = Task.Delay(TimeSpan.FromSeconds(1), CancellationToken.None);
+        GC.KeepAlive(Task.Delay(TimeSpan.FromSeconds(1), CancellationToken.None));
         // proves: RS0030 T:System.Diagnostics.Stopwatch
         _ = Stopwatch.GetTimestamp();
         // proves: RS0030 P:System.Environment.TickCount
@@ -49,13 +52,13 @@ internal static class Uses
         // proves: RS0030 M:System.Threading.CancellationTokenSource.#ctor(System.TimeSpan)
         _ = new CancellationTokenSource(TimeSpan.FromSeconds(1));
         // proves: RS0030 M:System.Threading.Tasks.Task.WaitAsync(System.TimeSpan)
-        _ = Task.CompletedTask.WaitAsync(TimeSpan.FromSeconds(1));
+        GC.KeepAlive(Task.CompletedTask.WaitAsync(TimeSpan.FromSeconds(1)));
         // proves: RS0030 M:System.Threading.Tasks.Task.WaitAsync(System.TimeSpan,System.Threading.CancellationToken)
-        _ = Task.CompletedTask.WaitAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
+        GC.KeepAlive(Task.CompletedTask.WaitAsync(TimeSpan.FromSeconds(1), CancellationToken.None));
         // proves: RS0030 M:System.Threading.Tasks.Task`1.WaitAsync(System.TimeSpan)
-        _ = Task.FromResult(1).WaitAsync(TimeSpan.FromSeconds(1));
+        GC.KeepAlive(Task.FromResult(1).WaitAsync(TimeSpan.FromSeconds(1)));
         // proves: RS0030 M:System.Threading.Tasks.Task`1.WaitAsync(System.TimeSpan,System.Threading.CancellationToken)
-        _ = Task.FromResult(1).WaitAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
+        GC.KeepAlive(Task.FromResult(1).WaitAsync(TimeSpan.FromSeconds(1), CancellationToken.None));
         // proves: RS0030 P:System.TimeProvider.System
         _ = TimeProvider.System;
         // proves: RS0030 M:System.Threading.Thread.Sleep(System.Int32)
@@ -98,6 +101,12 @@ internal static class Uses
         _ = new ZLibStream(Stream.Null, CompressionMode.Decompress);
         // proves: RS0030 T:System.IO.Compression.BrotliStream
         _ = new BrotliStream(Stream.Null, CompressionMode.Decompress);
+        // proves: RS0030 T:System.IO.Compression.ZstandardStream
+        _ = new ZstandardStream(Stream.Null, CompressionMode.Decompress);
+        // proves: RS0030 T:System.IO.Compression.BrotliDecoder
+        _ = typeof(BrotliDecoder);
+        // proves: RS0030 T:System.IO.Compression.ZipArchive
+        _ = new ZipArchive(Stream.Null);
         // proves: nothing
     }
 
@@ -153,4 +162,111 @@ internal static class Rules
             Console.WriteLine();
         }
     }
+}
+
+/// <summary>More rules that are errors under dotnet/, with one use or more for each.</summary>
+// proves: MA0053
+public class NotSealed
+{
+    // proves: IDE0044
+    private int _neverAssigned = 1;
+
+    // proves: nothing
+    internal int Read() => _neverAssigned;
+}
+
+internal static class MoreRules
+{
+    internal static void Drop(Func<Task> work)
+    {
+        // proves: MA0134
+        _ = work();
+        // proves: nothing
+    }
+
+    internal static int Var(string text)
+    {
+        // Allowed: the call names its type.
+        var second = TimeSpan.FromSeconds(1);
+        Console.WriteLine(second);
+        // proves: IDE0008 built-in type
+        var length = text.Length;
+        // proves: IDE0008 other type
+        var output = Console.Out;
+        // proves: nothing
+        output.WriteLine();
+        return length;
+    }
+
+    // proves: IDE0300
+    internal static int[] Initializer() => new int[] { 1, 2 };
+
+    // proves: IDE0301
+    internal static int[] Empty() => Array.Empty<int>();
+
+    // proves: IDE0303
+    internal static System.Collections.Immutable.ImmutableArray<int> Create() =>
+        System.Collections.Immutable.ImmutableArray.Create(1, 2);
+
+    // proves: IDE0305
+    internal static List<int> Fluent(int[] numbers) => numbers.ToList();
+
+    // proves: IDE1006 parameter
+    internal static void Parameter(int Size) => Console.WriteLine(Size);
+
+    // proves: IDE1006 method
+    internal static void badMethod() { }
+
+    // proves: IDE1006 property
+    internal static int badProperty => 1;
+
+    // proves: IDE1006 event
+    internal static event EventHandler? badEvent;
+
+    // proves: nothing
+    internal static void Raise() => badEvent?.Invoke(null, EventArgs.Empty);
+
+    internal static int Locals()
+    {
+        // Allowed: a constant is PascalCase, a local one too.
+        const int Two = 2;
+        // proves: IDE1006 local
+        int BadLocal = 1;
+        // proves: nothing
+        return badFunction() + BadLocal + Two;
+
+        // proves: IDE1006 local function
+        static int badFunction() => 1;
+        // proves: nothing
+    }
+}
+
+// proves: IDE1006 interface
+internal interface NoPrefix { }
+
+// proves: IDE1006 type parameter
+internal static class Generic<Item> { }
+
+// proves: IDE1006 class
+internal static class badClass { }
+
+// proves: IDE1006 delegate
+internal delegate void badDelegate();
+
+// proves: IDE1006 enum
+internal enum badEnum
+{
+    None,
+}
+
+// proves: IDE1006 struct
+internal readonly struct badStruct { }
+
+// proves: nothing
+
+internal static class LibraryRules
+{
+    // proves: MA0191
+    internal static string Null() => null!;
+    // proves: nothing
 }
