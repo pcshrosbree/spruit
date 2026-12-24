@@ -143,7 +143,7 @@ implementation, and the optional `ILogger` package leaves the field out.
 
 | Event | Level | Other fields |
 | --- | --- | --- |
-| `reader.started` | information | `start`: `earliest`, `newest`, `time`, `sequence_number` or `checkpoint` |
+| `reader.started` | information | `start`: `earliest`, `newest`, `time`, `sequence_number`, `offset` or `checkpoint`. A start at and one after a number or an offset have the same value |
 | `reader.ended` | information | `outcome`: `cancelled` or `failed`; `error_kind` |
 | `origin.switched` | information | `from`, `to`, `reason`, `reference` |
 | `live.stalled` | warning | `reference`. Logged whether or not a mode change follows |

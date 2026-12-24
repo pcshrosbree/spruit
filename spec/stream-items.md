@@ -34,7 +34,8 @@ this page uses only the fields it needs to place items in order.
 - **Reference:** the event the reader's continuity checks are anchored to. It is the last event
   the stream has yielded in this run or, until a resumed run yields its first event, the
   checkpoint's event, with its sequence number, offset and enqueued time
-  ([decision 0017](../docs/decisions/0017-checkpoints-per-partition-committed-per-group.md)). A
+  ([decision 0017](../docs/decisions/0017-checkpoints-per-partition-committed-per-group.md)). For a start after an offset, it is the event
+  with that offset until the first event is yielded (ITEM-19). Any other
   new reader that has yielded nothing has no reference. The reader keeps the reference's
   sequence number, offset and enqueued time whatever the options (decision 0019, point 3); the
   [position](../docs/design/invariants.md) of invariant 2 is its sequence number.
@@ -163,7 +164,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
     found none there when the check was made, because the origin held none or none it could
     read.
   - *reason:* one of the reasons below.
-  - *requested:* for `start-unavailable`, the sequence number N the consumer asked for;
+  - *requested:* for `start-unavailable`, the sequence number N of ITEM-19;
     otherwise `null`.
 
   Each bound gives a sequence number and an enqueued time. In the ordinary case the bounds are
@@ -192,11 +193,11 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   | `archive-unreadable` | Reading the next blob in the archive | A blob must be restored before it can be read ([Archive mode](../docs/design/reader.md#archive-mode)). The connector's detail names the storage tier |
   | `start-unavailable` | A start at sequence number N (ITEM-19) | N is earlier than the earliest event either origin holds |
   | `archive-stalled` | Waiting for the next blob, in a files-only read ([decision 0053](../docs/decisions/0053-which-source-a-read-uses.md), point 11) | For the configured time, the reader has remembered an event that the hub named, and no blob has brought an event that belongs to the read and is later than the reference, if there is one |
-  | `known-event-missing` | A check that did not pass, at a switch by choice, at a resume or at a start with live first, or a check after the reader had lost its place, had found a later event (below). Or, in a files-only read, the hub had named an event that belongs to the read and is later than the reference, if there is one. The reader remembers it in the same way. It asks the hub one question at a time, and none while it remembers an event | The stream is about to yield an event later than that one, and has not yielded that one |
+  | `known-event-missing` | A check that did not pass, at a switch by choice, at a resume or at a start with live first, or a check after the reader had lost its place, or a search for an offset in the hub (ITEM-19), had found a later event (below). Or, in a files-only read, the hub had named an event that belongs to the read and is later than the reference, if there is one. The reader remembers it in the same way. It asks the hub one question at a time, and none while it remembers an event | The stream is about to yield an event later than that one, and has not yielded that one |
 
   A check passes when the origin returns or holds the reference itself: its sequence number,
   offset and enqueued time all match (invariants 4 and 5). The reader then yields nothing for
-  it and carries on from the next event.
+  it and carries on from the next event. Only the first event of a fresh start, which has not been yielded yet, is yielded once.
 
   **A switch by choice** ([decision 0054](../docs/decisions/0054-a-chosen-switch-needs-the-position-in-both-sources.md)):
   - *The check.* The stream yields nothing from the start of the check to its outcome, so the reference
@@ -325,23 +326,30 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
 
 - **ITEM-19. What a start promises.** A start makes a continuity claim only as far as
   it names a position the reader can check:
-  - **The earliest event or the newest event.** The earliest is the event with the lowest sequence number
+  - **The earliest event.** It is the event with the lowest sequence number
     that either origin holds (decision 0054). The start itself yields no gap item, whatever
     the archive holds; failures after it still do (below). That includes a new reader whose
     archive holds no event, and one that then reads live for lag or because the archive has
     stalled (decision 0019, point 15).
-  - **A time T.** Compare T with the smallest enqueued time either origin holds, which need not
-    be the first event's, since enqueued times can go backwards. A start at T no earlier than that
-    time yields no gap item by itself, as above. A start at T earlier than every enqueued time
-    either origin holds, or when neither origin holds any event, is open: whether it yields a gap
-    item belongs to the seeking rules ([#10](https://github.com/pcshrosbree/spruit/issues/10),
-    [#28](https://github.com/pcshrosbree/spruit/issues/28)).
+  - **The newest event.** The stream begins right after the end that the hub reports for this start, or, if it reports an empty partition,
+    with the next event enqueued there ([decision 0055](../docs/decisions/0055-where-a-read-can-start.md)). The start itself yields no gap item.
+  - **A time T.** The stream begins with the first event, in order of sequence number, whose enqueued time is T or later. T is
+    rounded up to a whole millisecond. Every later event follows, even one with an enqueued time before T, since enqueued times can go
+    backwards. If T is earlier than every enqueued time that either origin holds, that is the earliest event. If no origin holds an event at T or later yet,
+    the reader waits for the first and passes over those before it. None of this yields a gap item by itself.
   - **A sequence number N.** The stream begins with the first event whose sequence number is N
     or greater. If N is earlier than the earliest event either origin holds, the stream first
     yields a gap item with the reason `start-unavailable` (ITEM-18). If N falls in a hole within
     the events the origins hold, it yields none: sequence numbers have holes
     ([invariant 3](../docs/design/invariants.md)), and the reader cannot tell such a hole from
-    a lost event.
+    a lost event. The reader compares N with the earliest event once, when it looks for the start, and leaves out an origin that holds none. If there is nothing to compare with, or neither origin
+    holds an event numbered N or greater yet, the reader waits for the first and passes over those before it, with
+    no gap item. A start *after* a sequence number M is a start at M + 1, so N is then M + 1. After the highest possible number, the consumer gets an error at once.
+  - **An offset.** The reader looks for the event with that offset, first in the hub and then in the archive as it is at that time. It compares offsets for equality
+    only. In the hub it opens a receiver at the offset, inclusive, and waits for the first event for a set time ([#28](https://github.com/pcshrosbree/spruit/issues/28)). If it finds the event, a start *at* the offset yields that as
+    the first. For a start *after* the offset, the event is the reference until the first event is yielded, and takes the place of a checkpoint's event in the next point and in ITEM-18. It is not yielded, and it does not count for the merge time. If the hub returned another event, and the archive holds the one asked for,
+    that is a check of the hub with the event asked for as the reference: a later event is remembered, and another event under the same sequence number gives a gap item (ITEM-18). If the search ends without the event, the stream ends with an error before its first item. The error says
+    whether the hub gave an answer, and which blobs could not be read. A blob that cannot be read during the search yields no gap item: if the event is found in a later blob, the unreadable one lies before the start. If the stream begins in the archive, the reader closes the receiver that it opened for the search.
   - **A checkpoint.** A resume is a continuity claim: the checkpoint's event is the reference
     until the stream yields its first event. Each origin the reader opens before then is checked
     against it as ITEM-18 says, the archive by invariant 5's confirmation and the hub by invariant
@@ -351,20 +359,20 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
     begins there without one (ITEM-18).
 
   **A files-only read** ([decision 0053](../docs/decisions/0053-which-source-a-read-uses.md), point 13) has one origin, the archive, in
-  this rule and in ITEM-18. Its earliest event is the archive's, even if the hub holds earlier ones. N is compared with
-  the archive's earliest event. A resume begins in the archive: while that trails the checkpoint, the reader waits, and
+  this rule and in ITEM-18. Its earliest event is the archive's, even if the hub holds earlier ones. A start at the newest event begins right after the archive's end as the reader finds it, or with its first event if it holds none. N is compared with
+  the archive's earliest event, and an offset is looked for in the archive alone. A resume begins in the archive: while that trails the checkpoint, the reader waits, and
   if it has passed the checkpoint without holding it, the gap item has the reason `archive-position-missing`.
 
+  **The first event stays the first.** Once the reader has found the event that a fresh start selects, it keeps that event until the stream has yielded it, or the reader has the same one from the origin that it reads
+  from: the sequence number, offset and enqueued time agree. It does not look for the start again from a later place.
+
   Failures while reading or checking continuity yield gap items under ITEM-18, before the first
-  event too.
+  event too. An unreadable blob encountered while looking for an offset does not itself give a gap item.
 
   Open:
-  - **Which event a start selects** when the origins differ: whether a start at a time includes
-    an event enqueued at exactly that time, as the archive's seek does
-    ([Seeking](../docs/design/reader.md#seeking)), and which event "the newest" means. Also how
-    the reader compares N with the earliest event when an origin holds none yet. These belong to
-    the seeking rules ([#10](https://github.com/pcshrosbree/spruit/issues/10),
-    [#28](https://github.com/pcshrosbree/spruit/issues/28)).
+  - **How long the reader waits for the hub** before it knows which event a start selects or gives up on an offset, for every read but files only
+    ([#28](https://github.com/pcshrosbree/spruit/issues/28)), and how it finds a time in the archive
+    ([Seeking](../docs/design/reader.md#seeking), [#10](https://github.com/pcshrosbree/spruit/issues/10)).
   - **A checkpoint with no enqueued time,** such as one imported from the Event Hubs SDK's
     processor. Invariant 4's check compares the sequence number, offset and enqueued time, so
     such a reference cannot be confirmed on the first resume; what the reader does then is
