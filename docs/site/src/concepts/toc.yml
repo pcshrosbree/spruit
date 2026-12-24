@@ -2,6 +2,10 @@
   href: ../../../design/README.md
 - name: "Overview"
   href: ../../../design/overview.md
+- name: "Why Spruit"
+  href: ../../../design/why-spruit.md
+- name: "The same tasks with both libraries"
+  href: ../../../design/side-by-side.md
 - name: "Core model and invariants"
   href: ../../../design/invariants.md
 - name: "Architecture and packages"
