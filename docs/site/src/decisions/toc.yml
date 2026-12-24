@@ -90,6 +90,8 @@
   href: ../../../decisions/0044-copyleft-build-tools-for-dotnet.md
 - name: "0045. The event model"
   href: ../../../decisions/0045-the-event-model.md
+- name: "0046. Our own copy of a decompressor for Rust"
+  href: ../../../decisions/0046-our-own-copy-of-a-decompressor-for-rust.md
 - name: "0047. Static analysis: what the build enforces, and what stays out"
   href: ../../../decisions/0047-static-analysis.md
 - name: "0049. Errors in the F# package"

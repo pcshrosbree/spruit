@@ -112,8 +112,8 @@ just --list         # every recipe
   against `assets/MANIFEST.tsv`.
 - Check a dependency's licence against [decision 0003](docs/decisions/0003-licensing.md) before
   adding it. Spruit's own licence is MIT for `dotnet/` and MIT OR Apache-2.0 for everything
-  else, except third-party material that keeps its own licence (the IBM Plex fonts and the code
-  of conduct; see the README).
+  else, except third-party material that keeps its own licence (the IBM Plex fonts, the code
+  of conduct and the decompressor adapted from miniz_oxide; see the README).
 - Contributions to `dotnet/` are MIT only. Do not copy code from `dotnet/` into `rust/` or another
   area licensed under MIT OR Apache-2.0 unless every part of it, later changes included, is also
   licensed under Apache-2.0 by whoever holds its rights.

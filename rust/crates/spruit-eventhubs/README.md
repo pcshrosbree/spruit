@@ -37,3 +37,7 @@ Unless you explicitly state otherwise, any contribution intentionally submitted
 for inclusion in the work by you, as defined in the Apache-2.0 licence, shall
 be dual licensed as above, without any additional terms or conditions.
 A change to third-party material keeps that material's licence.
+
+The deflate decompressor is adapted from [miniz_oxide](https://github.com/Frommi/miniz_oxide), under
+MIT OR Apache-2.0. Its notices are in
+[THIRD-PARTY-NOTICES.md](https://github.com/pcshrosbree/spruit/blob/main/rust/crates/spruit-eventhubs/THIRD-PARTY-NOTICES.md).

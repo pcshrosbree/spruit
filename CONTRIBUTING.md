@@ -175,7 +175,9 @@ Spruit's licence depends on the area of the repository, as set out in
 - **Third-party material** keeps its own licence: the IBM Plex fonts in
   [`docs/site/template/public/fonts/`](docs/site/template/public/fonts/) are under the SIL Open
   Font License 1.1, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), adapted from the Contributor
-  Covenant 2.1, is under CC BY 4.0. A change to third-party material keeps that material's
+  Covenant 2.1, is under CC BY 4.0. The deflate decompressor adapted from miniz_oxide is under
+  MIT OR Apache-2.0, with
+  [its notices](rust/crates/spruit-eventhubs/THIRD-PARTY-NOTICES.md). A change to third-party material keeps that material's
   licence and is not covered by the grants above.
 - **Code adapted from elsewhere.** Before you bring in code from another project, check that its
   licence allows it in the area it goes into ([decision 0003](docs/decisions/0003-licensing.md)).

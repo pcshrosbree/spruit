@@ -24,11 +24,13 @@ publish = false
 # with `name.workspace = true`. Check a dependency's licence against
 # rust/deny.toml before adding it.
 [workspace.dependencies]
-# Raw deflate for the `deflate` codec. It is Rust alone, without unsafe code. Used directly, not through flate2, whose
-# streaming accepts a distance that reaches before the start of the data. MIT OR Zlib OR Apache-2.0.
-miniz_oxide = { version = "0.9.1", default-features = false }
+# The checksum in our copy of miniz_oxide's decompressor. 0BSD OR MIT OR Apache-2.0.
+adler2 = { version = "2.0.1", default-features = false }
 # MIT OR Apache-2.0.
 thiserror = "2.0.21"
+# Tests only: compresses. With it, `just rust-deny` still checks this release for advisories, which could concern our copy
+# of its decompressor too. MIT OR Zlib OR Apache-2.0.
+miniz_oxide = "0.9.1"
 # Tests only. MIT OR Apache-2.0.
 proptest = "1.12.0"
 # Tests only: reads the expected results of the shared cases. MIT OR Apache-2.0.

@@ -1,8 +1,8 @@
 //! Raw deflate decompression into a buffer that is used again, under a size limit.
 
-use miniz_oxide::inflate::TINFLStatus;
-use miniz_oxide::inflate::core::inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
-use miniz_oxide::inflate::core::{self as raw, DecompressorOxide};
+use super::miniz::TINFLStatus;
+use super::miniz::core::inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
+use super::miniz::core::{self as raw, DecompressorOxide};
 
 /// The buffer's first size. It doubles from there, up to the limit.
 const FIRST_BUFFER_BYTES: usize = 64 * 1024;
@@ -70,10 +70,6 @@ impl Inflater {
             );
             rest = rest.get(read..).unwrap_or_default();
             written = written.saturating_add(wrote);
-            #[expect(
-                clippy::wildcard_enum_match_arm,
-                reason = "every other status is a failure, and so is one that the crate adds later"
-            )]
             match status {
                 _ if written > limit => return Err(InflateError::OverLimit),
                 TINFLStatus::HasMoreOutput => {}
@@ -82,7 +78,11 @@ impl Inflater {
                 }
                 TINFLStatus::Done => return Err(InflateError::TrailingData),
                 // Not valid, or no more bytes to read.
-                _ => return Err(InflateError::Corrupt),
+                TINFLStatus::Failed
+                | TINFLStatus::FailedCannotMakeProgress
+                | TINFLStatus::NeedsMoreInput
+                | TINFLStatus::BadParam
+                | TINFLStatus::Adler32Mismatch => return Err(InflateError::Corrupt),
             }
         }
     }

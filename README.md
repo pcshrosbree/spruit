@@ -140,7 +140,10 @@ at your option.
 - the IBM Plex fonts in [`docs/site/template/public/fonts/`](docs/site/template/public/fonts/),
   under the SIL Open Font License 1.1 ([OFL.txt](docs/site/template/public/fonts/OFL.txt));
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), adapted from the Contributor Covenant 2.1, under the
-  Creative Commons Attribution 4.0 International licence (CC BY 4.0).
+  Creative Commons Attribution 4.0 International licence (CC BY 4.0);
+- the deflate decompressor, `miniz.rs` and the folder `miniz/` in `rust/crates/spruit-eventhubs/src/capture/`,
+  adapted from miniz_oxide, under MIT OR Apache-2.0
+  ([THIRD-PARTY-NOTICES.md](rust/crates/spruit-eventhubs/THIRD-PARTY-NOTICES.md)).
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in
 `dotnet/` by you shall be licensed under the MIT licence, and any other contribution
