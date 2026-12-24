@@ -359,7 +359,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
     yields a gap item with the reason `start-unavailable` (ITEM-18). If N falls in a hole within
     the events the origins hold, it yields none: sequence numbers have holes
     ([invariant 3](../docs/design/invariants.md)), and the reader cannot tell such a hole from
-    a lost event. The reader compares N with the earliest event once, when it looks for the start, and leaves out an origin that holds none. If there is nothing to compare with, or neither origin
+    a lost event. The reader compares N with the earliest event once, when it looks for the start, and leaves out an origin that holds none. A flag by which the hub calls a partition empty does not show that it holds none ([What the hub does at a start](../docs/design/reader.md#what-the-hub-does-at-a-start)). If there is nothing to compare with, or neither origin
     holds an event numbered N or greater yet, the reader waits for the first and passes over those before it, with
     no gap item. A start *after* a sequence number M is a start at M + 1, so N is then M + 1. After the highest possible number, the consumer gets an error at once.
   - **An offset.** The reader looks for the event with that offset, first in the hub and then in the archive as it is at that time. It compares offsets for equality
