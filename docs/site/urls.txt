@@ -73,6 +73,7 @@ decisions/0051-the-fsharp-helper-looks-inside-an-aggregateexception.html
 decisions/0052-the-consumer-group-of-a-live-read.html
 decisions/0053-which-source-a-read-uses.html
 decisions/0054-a-chosen-switch-needs-the-position-in-both-sources.html
+decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.html
 decisions/README.html
 guide/index.html
 index.html
