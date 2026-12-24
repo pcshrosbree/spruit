@@ -10,7 +10,10 @@
 **Since then:** decision 0018 was accepted on 23 December 2026 with these checks open. They are now a
 condition for releasing the .NET live reader. Where this page says that the decision cannot be
 accepted, it gives the state before that. On 24 December, separate receive loops for both libraries were published
-with native AOT on Linux, Windows and macOS, and none of the three clean publishes gave a trim or AOT warning.
+with native AOT on Linux, Windows and macOS, and none of the three clean publishes gave a trim or AOT warning. On the same
+day another run gave the verdict on token renewal that this page couldn't: with both libraries, and with SAS and Entra ID,
+a link stayed open when its token was renewed ([renewal run](renewal-run.md#token-renewal)). So did one of the Rust library
+`fe2o3-amqp`.
 
 The tool that made these runs, `spike-amqp`, is not in the repository yet, and neither are its evidence format's
 description, its tests and the template of this deployment. The command lines, source names and record names below refer to
