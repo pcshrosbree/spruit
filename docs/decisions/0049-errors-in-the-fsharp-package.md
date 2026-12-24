@@ -25,7 +25,7 @@
 **What a trial showed.** Small F# programs read a simulated stream that fails after three events:
 
 - **With the error as a last item,** a program that picked out the events and counted them reported "3 events" and ended normally. A second one, whose `match` had `_ -> ()` for the other cases, ended normally and said nothing. Neither drew a compiler warning.
-- **With the exception,** the program that counted events stopped with the reader's exception.
+- **With the exception,** the program that counted events stopped with an exception. If the failure came after a wait, that was not the reader's own but an `AggregateException` around it, for the reason given under [Consequences](#consequences).
 
 ## Decision
 
@@ -49,7 +49,12 @@ This adds to decision 0015 and changes nothing in it. The specification does not
 - **`Ok` does not prove that nothing was wrong.** A gap can come just before an error, even one that a group has already received. A program that stops at that gap never sees the error. Its own loop would not see it either.
 - **The helper keeps the handler's exceptions apart from the reader's, and no more.** If a program puts its own code into the stream, such as a function that maps the items, an exception from that code can reach the helper while it waits for the
   next item. An `IOException` alone cannot tell the helper whether the reader or that code failed.
-- **A program that wants to end quietly at shutdown** catches the cancellation itself, and should do so only when its own token was cancelled. A handler that is running has to watch the token itself.
+- **Functions of the TaskSeq library can change an exception's type.** In a trial in December 2026 with `FSharp.Control.TaskSeq` 1.1.1, a stream went through `TaskSeq.map`, `TaskSeq.choose`, `TaskSeq.filter` or a `taskSeq { for … }`. A failure or a cancellation that came after a
+  wait then arrived as an `AggregateException`, with the original inside. No failure was silent. But a catch of `IOException`, `CaptureFormatException` or `OperationCanceledException` did not match. The trial's helper, which did not look inside, raised the `AggregateException` too: a
+  failure gave no `Error`, and a cancellation did not come out as itself. `TaskSeq.takeWhile` and .NET's own `Select` passed the original on.
+
+  **Points 1 and 4 hold for what the package itself raises.** So its own streams are not built with a `taskSeq { for … }` over another stream, which would break both. A program can still read a stream inside `taskSeq`, as decision 0015 plans, and has to expect the `AggregateException` there.
+- **A program that wants to end quietly at shutdown** catches the cancellation itself, and should do so only when its own token was cancelled. With one of those functions in between, that catch can miss it. A handler that is running has to watch the token itself.
 - **The `Error` holds an exception.** [Microsoft's F# guide](https://learn.microsoft.com/dotnet/fsharp/style-guide/conventions#error-management) warns against returning the exception itself as the error, which leaves the caller to find out what it means. Here the union's case says
   what failed, and the exception inside keeps the details without a copy. A new kind of damage in a Capture file then fits the case that is there.
 - **More to keep than with exceptions alone:** the union, what a handler answers, and how the helper treats cancellation and clean-up.
@@ -59,6 +64,8 @@ This adds to decision 0015 and changes nothing in it. The specification does not
 - **All new names in F#,** those of the helper, the union, its cases and the handler's two answers included.
 - **The list of cases.** It depends on which failures end a read, some of which are open in [#27](https://github.com/pcshrosbree/spruit/issues/27), and on the public exceptions, of which only the one for a refused Capture file is settled.
 - **How the package recognises a lost connection.** An `IOException` alone does not show one.
+- **Whether the helper looks inside an `AggregateException`.** A second helper in the trial did, as long as each held one exception. It returned the `Error`, and raised a cancellation as itself. It had to look through three layers after `choose`, `filter` and `map` in a row. It also took a program's
+  own wrapped `IOException` for the reader's.
 - **What a program sees when opening or closing the stream fails,** also when something else has failed already.
 - **What the plain read of a file in memory looks like in F#,** and whether there is a call that collects a whole file.
 - **When a case may be added to the union.** Adding a case can give callers an incomplete-match warning when they recompile, if they matched the old cases one by one without a wildcard.
