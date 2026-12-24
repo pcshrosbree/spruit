@@ -39,6 +39,12 @@ has the exact rules, and what is still open. A live reader that has lost its pla
 sources before it reports a gap. If neither holds the place, it goes on with the earliest later event that
 either one holds ([decision 0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md)).
 
+**One case comes before all these rules:** a source holds another event under the number that the reader looks for. The two
+sources then tell different histories. The reader reports a gap once, and delivers nothing from that source until it finds its place
+there. If it cannot go on in the other one, the read ends with an error
+([decision 0062](../decisions/0062-another-event-under-the-same-number.md)). The rules below under [Switching policy](#switching-policy) are for all other cases. Files that disagree are
+no sign of a stalled link either, and a new receiver that returns the last delivered event is then enough.
+
 ## Attaching
 
 - The program gives the container's address and, if it is not the default, the name format, as plain data
@@ -207,7 +213,9 @@ exception ([invariant 8](invariants.md)).
   The seam check compares offset and enqueued time as well as sequence number, to catch a
   number that now names a different event. That these three fields tell two events apart after
   a promotion is an assumption still to be tested, in its own investigation, since it needs a
-  geo-replicated namespace (see the [roadmap](../../ROADMAP.md)); if they cannot, the reader reports a gap.
+  geo-replicated namespace (see the [roadmap](../../ROADMAP.md)). If two events agree in all three, the check cannot tell them apart.
+  Whether a promotion needs another safeguard is open ([#15](https://github.com/pcshrosbree/spruit/issues/15)).
+- Another event under the same number, after a promotion or with a wrong container or checkpoint in the settings ([decision 0062](../decisions/0062-another-event-under-the-same-number.md)).
 
 The platform behaviour behind each of these is in [Platform facts](platform-facts.md). Several
 details are open questions for the spikes to settle, such as what the hub returns when the
