@@ -72,6 +72,9 @@ Whichever way an expired position was named, the receiver began at the oldest ev
 kept, and reported nothing. The last two rows are controls at a kept position. This is what one client returned in one run; the AMQP filter it sent and the
 hub's exact answer were not inspected.
 
+On 24 December, two .NET AMQP libraries gave the same answer for a removed sequence number,
+inclusive ([renewal run](renewal-run.md#a-start-at-a-removed-event)).
+
 Event 598 as delivered live had the same offset and the same millisecond enqueued time as its
 Capture record.
 
