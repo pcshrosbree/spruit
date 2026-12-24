@@ -1,6 +1,6 @@
 # Platform facts
 
-> *This page lists the Event Hubs and Capture facts the design relies on, each with its Microsoft Learn source, as checked on 16 and 17 December 2026. It also gives the Avro record schema that Capture writes, and lists the assumptions that early experiments against the real service (spikes) must confirm.*
+> *This page lists the Event Hubs and Capture facts the design relies on, each with its Microsoft Learn source, as checked on 16 and 17 December 2026, or later where the page says so. It also gives the Avro record schema that Capture writes, and lists the assumptions that early experiments against the real service (spikes) must confirm.*
 
 > **Status:** checked against Microsoft Learn on 16 and 17 December 2026. Re-check a fact before a
 > design or code change depends on it; the service changes.
@@ -25,7 +25,7 @@ This includes the behaviour observed in production.
 | Storage outage | When storage is reachable again, Capture backfills only the events the hub still retains. | [Capture overview][capture] |
 | Destination | Blob Storage or Data Lake Storage Gen2, in a non-premium account, which may be in a different region from the hub. | [Capture overview][capture] |
 | Hub retention | Default 1 hour. Maximum 7 days on Standard, 90 days on Premium and Dedicated. Compacted hubs instead eventually keep only the latest event per key. | [Features and terminology][features], [Quotas and limits][quotas] |
-| Readers | Consumer groups per hub: 1 on Basic, 20 on Standard, 100 on Premium, 1,000 on Dedicated. In each consumer group, a partition has one exclusive (epoch) reader, or up to 5 non-epoch readers; an epoch reader disconnects the non-epoch ones. | [Quotas and limits][quotas], [Event Hubs FAQ][faq] |
+| Readers | Consumer groups per hub: 1 on Basic, 20 on Standard, 100 on Premium, 1,000 on Dedicated. In each consumer group, a partition has one exclusive (epoch) reader, or up to 5 non-epoch readers; an epoch reader disconnects the non-epoch ones, and while it is connected, new ones are refused. Every hub has the group `$Default`. | [Quotas and limits][quotas], [Event Hubs FAQ][faq], [Features][features], [`OwnerLevel`][ownerlevel] |
 | Egress | 2 MB/s or 4,096 events/s per throughput unit on Basic and Standard, shared by every reader of the namespace. Premium and Dedicated set no fixed figure per unit. | [Quotas and limits][quotas] |
 | Partition count | Can be increased after creation on Premium and Dedicated only. | [Features and terminology][features] |
 | Maximum event size | 1 MB on Standard and Premium, 20 MB on Dedicated. | [Quotas and limits][quotas] |
@@ -147,13 +147,15 @@ the spikes, and the open questions about the platform will be tracked as issues.
 ### Microsoft Learn
 
 Microsoft Learn pages were read on 16 December 2026, except the emulator overview, read on
-17 December 2026.
+17 December 2026. The rules on readers in one consumer group were checked again on 23 December 2026.
 
 - [Event Hubs Capture overview][capture]
 - [Exploring captured Avro files][avro]
 - [Enable Capture through the portal][enable]
 - [Event Hubs quotas and limits][quotas]
 - [Event Hubs features and terminology][features]
+- [Event Hubs FAQ][faq]
+- [`ReadEventOptions.OwnerLevel`][ownerlevel], .NET reference
 - [Geo-replication in Event Hubs][geo]
 - [Partition load balancing for event processing][balance]
 - [Capture data from Event Hubs in Parquet format][parquet]
@@ -183,6 +185,7 @@ listings on 16 December 2026. Check each against its page before relying on it:
 [quotas]: https://learn.microsoft.com/azure/event-hubs/event-hubs-quotas
 [features]: https://learn.microsoft.com/azure/event-hubs/event-hubs-features
 [faq]: https://learn.microsoft.com/azure/event-hubs/event-hubs-faq
+[ownerlevel]: https://learn.microsoft.com/dotnet/api/azure.messaging.eventhubs.consumer.readeventoptions.ownerlevel
 [geo]: https://learn.microsoft.com/azure/event-hubs/geo-replication
 [balance]: https://learn.microsoft.com/azure/event-hubs/event-processor-balance-partition-load
 [parquet]: https://learn.microsoft.com/azure/stream-analytics/capture-event-hub-data-parquet

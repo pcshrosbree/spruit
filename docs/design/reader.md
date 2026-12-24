@@ -131,6 +131,10 @@ little after the next blob's name were found in the earlier blob
 - Emit a mode-change item on every switch, telling the consumer that the reader has switched
   source ([invariant 9](invariants.md)). Choosing where to begin, before the first event, is not a
   switch.
+- A live receiver joins the consumer group that the program named, or `$Default` if it named none and has no
+  coordinator. Without a coordinator, the reader never asks for exclusive access
+  ([decision 0052](../decisions/0052-the-consumer-group-of-a-live-read.md)). Reading blobs uses no consumer group. Since a stalled
+  archive opens a receiver, every read that names a hub can come to need one.
 
 ## Fidelity
 

@@ -205,7 +205,7 @@ while let Some(item) = items.try_next().await? {
 - **A `PartitionSource` can be read, or passed to a group, and no more.** What it does inside is the connector interface, which stays internal
   ([decision 0007](../decisions/0007-connector-interface-stays-internal.md)).
 - **A partition group is not an Event Hubs consumer group.** The first names the partitions to merge. The second belongs to the hub, which limits how many can read one partition live in it at once
-  ([Switching policy](reader.md#switching-policy)). Reading files takes no such place.
+  ([The consumer group](#the-consumer-group)). Reading files takes no such place.
 
 ## Stop
 
@@ -276,6 +276,7 @@ A program names only what it changes. Several of the default values are still to
 ```csharp
 var settings = new EventHubSettings("example.servicebus.windows.net", "orders", captureContainer)
 {
+    ConsumerGroup = "order-reports",
     AcceptedLag = TimeSpan.FromMinutes(10),
     IncludeOffset = true,
 };
@@ -283,13 +284,14 @@ var settings = new EventHubSettings("example.servicebus.windows.net", "orders", 
 
 ```rust
 let settings = EventHubSettings::new("example.servicebus.windows.net", "orders", capture_container)
+    .consumer_group("order-reports")
     .accepted_lag(Duration::from_secs(600))
     .include_offset(true);
 ```
 
 | Option | What it sets | From |
 | --- | --- | --- |
-| Consumer group | Which of the hub's consumer groups a live read joins | [Switching policy](reader.md#switching-policy) |
+| Consumer group: `ConsumerGroup`, `consumer_group` | Which of the hub's consumer groups a live read joins. Without a coordinator the default is `$Default`; with one, the program has to name the group ([below](#the-consumer-group)) | [Decision 0052](../decisions/0052-the-consumer-group-of-a-live-read.md) |
 | Accepted lag | How far behind the hub the program accepts to be: a target, not a bound. When the reader has read all files, it waits for the next one if that meets the target, and goes live if not, or if the archive has stalled. A read can also start live | [Switching policy](reader.md#switching-policy) |
 | Return to the archive | By how much time a live read may fall behind the partition's newest event before the reader checks whether it can go back to files | [Switching policy](reader.md#switching-policy) |
 | Time before a silent live link is checked | When the reader looks in the archive for events that the link did not bring | [Switching policy](reader.md#switching-policy) |
@@ -301,6 +303,20 @@ let settings = EventHubSettings::new("example.servicebus.windows.net", "orders",
 | Pooled batches, .NET only | Batches in memory that is used again. Rust needs no such option: its batches already own their memory, and events are views of it | [Decision 0036](../decisions/0036-who-owns-an-events-memory.md) |
 
 The two languages differ in form: properties in .NET, methods in Rust. Both let Spruit add an option later without breaking a program.
+
+### The consumer group
+
+A consumer group belongs to the hub. A receiver on the hub is always in one, and in each group the hub limits how many can read a partition at once ([Platform facts](platform-facts.md#verified-facts)). [Decision 0052](../decisions/0052-the-consumer-group-of-a-live-read.md) has the rules:
+
+- **Only a live read uses it.** Reading files does not.
+- **A program without a coordinator can leave it out,** as every example on this page could, the one that merges partitions too. It then reads in `$Default`, which every hub has. Its reader is never exclusive, so it disconnects nobody.
+- **`$Default` is shared.** In one group, a partition has room for five such readers. An exclusive reader there, such as Microsoft's Event Processor, keeps them all out. That may show only when the read goes live, long after the program started. So give a program that keeps running a group of its own.
+- **Two copies of such a program do not share the work.** Each reads the events for itself. To divide partitions among instances, use a [coordinator](coordination.md).
+- **A program with a coordinator has to name the group,** for each hub, or Spruit refuses to start. Its reader is exclusive: it can disconnect other readers of its partitions in that group. The program may name `$Default`, if that is what it wants. All its instances use the same group.
+- **Spruit creates no consumer group.** The one that a program names has to exist.
+
+**Which reads never need one?** Today only the read of [a file in memory](#read-a-file-that-is-in-memory), which names no hub. A program that names a hub and accepts a long lag normally reads files alone, but if Capture stalls, the reader goes live. A read of a
+partition that is sure to use only files does not exist yet ([#112](https://github.com/pcshrosbree/spruit/issues/112)).
 
 ## Read a file that is in memory
 
@@ -440,7 +456,6 @@ A sample that feeds TPL Dataflow may come later.
 - **How a start at a sequence number is kept away from a group,** where it would mean something else in each partition.
 - **Which source id the events of a file in memory carry.**
 - **What a program gives for the Capture settings:** they can be read from Azure or given by hand ([Attaching](reader.md#attaching)).
-- **The consumer group's default,** and whether a reader without a coordinator asks for exclusive access.
 - **Credentials in .NET.** Rust uses `azure_identity` ([decision 0011](../decisions/0011-rust-runtime-and-credentials.md)); no record says what .NET takes. [#34](https://github.com/pcshrosbree/spruit/issues/34) proposes `TokenCredential` from `Azure.Core`, and lets the credential for storage differ from the hub's.
 - **The call that gives a pooled batch back** (decision 0036).
 - **Reading a partition from its files alone,** with a hub named or without one, and what ends such a read ([#112](https://github.com/pcshrosbree/spruit/issues/112)), and reading them from a folder
