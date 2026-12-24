@@ -142,8 +142,10 @@ Rules for golden data:
 - Keep files small: just enough events to show the behaviour under test.
 - Never commit secrets or private data. Remove connection strings, keys, SAS tokens, account
   and namespace names, and any real payloads before a file is added.
-- Change an expected output only in the same pull request as the spec change or bug fix that
-  explains it. Update both implementations in that pull request.
+- Change an expected output only together with the spec change or bug fix that explains it, or to
+  correct it against a rule that has not changed; then name the rule. In the same pull request, make the
+  changes needed in every implementation that already has the behaviour
+  ([decision 0068](../decisions/0068-the-reader-is-built-part-by-part.md)).
 - Binary files (`.avro`, `.bin`) are stored byte for byte; [`.gitattributes`](../../.gitattributes)
   stops git from converting them.
 

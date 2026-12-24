@@ -3,7 +3,8 @@
 > *Spruit has a design and no reader yet. The work comes in five stages: spikes
 > against real Capture files and a real hub, a written specification with golden test data, the
 > per-partition reader in .NET and Rust, then groups, merging and coordination, then the
-> adapters. The spikes come first, because the specification depends on what they find.*
+> adapters. The first three overlap: a part of the reader can be built once the rules that it
+> rests on are accepted and have golden data. Reading Capture files comes before the live hub.*
 
 [Spruit](README.md) is a client library for .NET and Rust that will present each Azure Event
 Hubs partition as one continuous stream, reading old events from Event Hubs Capture blobs and
@@ -61,10 +62,23 @@ rules for switching between archive and live. Fill [`testdata/`](testdata/README
 Capture blobs, recorded AMQP messages and the item streams both implementations must produce.
 
 **Done when** the specification covers one partition end to end and every rule in it has golden
-data. This first specification comes before any implementation, with one exception: the Avro
-decoder of stage 3 may start once [its own page](spec/capture-file.md) and that page's shared
-test files are in the repository. From stage 3 on, a change to `spec/` or `testdata/` lands with
-both implementations in the same pull request.
+data.
+
+Stage 3 need not wait for that. A part of the reader can be built once the rules that it rests on
+are accepted and have golden data ([decision 0068](docs/decisions/0068-the-reader-is-built-part-by-part.md)).
+The first parts, in this order:
+
+1. **The Avro decoder,** by [its own page](spec/capture-file.md) and that page's shared test
+   files. Both libraries have its parts.
+2. **Reading one Capture file that a program holds in memory**
+   ([decision 0039](docs/decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md)).
+3. **Reading a partition from its Capture files alone.**
+
+The live reader and the switches between the two sources wait for their own rules.
+
+Rules and golden data for behaviour that neither language has yet may land before the code. When
+a rule or a golden case changes, every implementation that already has the behaviour gets the
+changes that it needs, in the same pull request.
 
 ## 3. The per-partition reader
 
@@ -99,8 +113,11 @@ Arrow adapter ([decision 0036](docs/decisions/0036-who-owns-an-events-memory.md)
 
 ## Where to start
 
-The spikes: everything after them depends on what real Capture files contain. Work that needs
-no Azure can start alongside them: a prototype Avro decoder, tested against Capture-shaped
-files made with a general Avro library, to inform the specification, and the outline of the
-specification itself.
+The next part is reading one Capture file that a program holds in memory. It needs no Azure. Before
+it is built, it needs golden data for the values of an event and for what such a read gives; that
+work is tracked in [#19](https://github.com/pcshrosbree/spruit/issues/19).
+
+The spikes go on beside it. What they have still to find out decides the rules for the live
+reader, and for finding a time in the Capture files.
+
 [CONTRIBUTING.md](CONTRIBUTING.md) says how to set up and how changes are made.

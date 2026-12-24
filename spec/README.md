@@ -39,6 +39,6 @@ parts:
 - *Open* marks a question, with the issue that settles it.
 - A rule that rests on a decision not yet accepted says so, and changes if that decision does.
 
-A change to the specification lands in the same commit as the matching changes to both
-implementations. The one exception is this first specification, written before any
-implementation exists ([roadmap](../ROADMAP.md), stage 2).
+A change to a rule or a golden case lands in the same commit as the changes needed in every
+implementation that already has the behaviour. Rules and golden data for behaviour that neither
+language has yet may land before the code ([decision 0068](../docs/decisions/0068-the-reader-is-built-part-by-part.md)).

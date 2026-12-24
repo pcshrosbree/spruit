@@ -1,6 +1,6 @@
 # 0020. Coding conventions, tooling and workflow, with optional signing for contributors
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0068](0068-the-reader-is-built-part-by-part.md)
 - **Date:** 2026-12-18
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#9](https://github.com/pcshrosbree/spruit/issues/9)

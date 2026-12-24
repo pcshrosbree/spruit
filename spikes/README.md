@@ -1,7 +1,7 @@
 # Spikes
 
 > *Spikes are short experiments against the real Event Hubs service that answer the
-> questions in the [roadmap](../ROADMAP.md#1-spikes) before the library is built. Their code
+> questions in the [roadmap](../ROADMAP.md#1-spikes), before the code that depends on the answers is built. Their code
 > lives here, held to lighter checks than the library, and each spike's results page gives the
 > command, the machine and the date of every result.*
 
