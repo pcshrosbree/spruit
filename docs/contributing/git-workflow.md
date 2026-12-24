@@ -149,15 +149,16 @@ The shared files, which run both suites, are `spec/`, `testdata/`, `justfile`,
    summarises the jobs of one workflow that gate merging. A new CodeQL error, or a new security
    alert of high severity or above, blocks the merge too. Do not put `[skip ci]` or a similar
    instruction in a commit message: the checks then never report, and the pull request cannot merge
-   until you push a commit without it. Until a contributor has had a commit merged into this
-   repository, the workflow runs on a pull request from their fork wait until a maintainer approves
-   them. The contributor need do nothing, and the wait is not a failure.
+   until you push a commit without it. The workflow runs on a pull request from an outside
+   contributor's fork wait until a maintainer approves them, even if the contributor has had commits
+   merged here before. Otherwise someone could get a trivial fix merged first, and then have
+   unreviewed code run in CI. The contributor need do nothing, and the wait is not a failure.
 7. A maintainer reviews every pull request ([`CODEOWNERS`](../../.github/CODEOWNERS)). A
    review applies to the commit it was given on. After a new push, a maintainer reviews the
    change again. That review is the project's practice, not a GitHub rule. The ruleset on
    `main` requires a pull request for every change, the required checks above, and squash
    merges, and blocks force pushes and deleting the branch. It does not require an approving
-   review.
+   review: Spruit has one maintainer, and GitHub does not let authors approve their own pull requests.
 8. If `main` moves and your branch conflicts, rebase onto `main` or merge `main` in. Either
    is fine, because the pull request is squash-merged.
 
@@ -195,8 +196,18 @@ both of the hook's checks passed.
   pushed.
 - **Caching.** Pull requests restore the Rust and NuGet caches; only `main` writes them. A copyleft build
   tool is left out of the NuGet cache ([decision 0044](../decisions/0044-copyleft-build-tools-for-dotnet.md)).
+- **Code scanning.** CodeQL's security alerts of medium severity and below do not block a merge,
+  because false alarms would then stop more merges. Nobody can bypass the merge rules, the
+  maintainer included. If an outage of CodeQL blocks every merge, the maintainer takes the
+  **CodeQL result** check and the code scanning rule out of the ruleset, and puts them back when it
+  is over.
 - **Advisories.** A new security advisory can fail the supply-chain job on an unchanged
   lockfile. It is a separate job so that such a failure is not mistaken for a code failure.
+  An ordinary restore of the .NET solution audits its packages too. By the SDK's defaults it
+  reports advisories of every severity, for direct and transitive packages, and because Spruit
+  makes warnings errors, one fails the restore. Low severity counts too: Spruit has few
+  dependencies, so looking at each advisory costs little. The daily job forces a fresh check,
+  and checks the tools separately.
 - **External links** are checked daily, not on pull requests, so an outside site going down
   never blocks an unrelated change.
 - **Security.** Workflows need no secrets. Their permissions are read-only by default. Only two jobs take
@@ -205,7 +216,11 @@ both of the hook's checks passed.
   pinned to a full commit SHA. Dependabot keeps the action pins, the Cargo packages, the NuGet
   packages of the .NET solution and of the documentation site's tests, both .NET tool manifests
   (the repository's and DocFX's), the .NET SDK in `global.json` and `markdownlint-cli` in
-  [`tools/markdownlint/`](../../tools/markdownlint/package.json) current. The Lint job installs
+  [`tools/markdownlint/`](../../tools/markdownlint/package.json) current.
+  It proposes a new version only once that version is three days old, which is also GitHub's
+  default, to give time for a faulty or harmful release to be found and withdrawn. It looks
+  weekly, so a proposal can come later. Security updates do not wait.
+  The Lint job installs
   `markdownlint-cli` from that folder's `package-lock.json` with `npm ci --ignore-scripts`, so its
   whole dependency tree is pinned and checked against the lockfile's checksums. The rest of that
   tree can change when `markdownlint-cli` is updated, or through a Dependabot security update.

@@ -117,12 +117,16 @@ The .NET and Rust implementations share one specification, in
   the expected output in `testdata/`, so both are held to the same result. CI runs both
   languages' tests on every change to `spec/` or `testdata/`.
 - **Differential fidelity.** Reading the same range from Capture blobs and from the live hub
-  must give identical events, field by field. Recorded inputs make this repeatable without
-  Azure.
+  must give events with the same common view, for the values that decisions
+  [0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) and
+  [0045](../decisions/0045-the-event-model.md) cover, apart from the exception in
+  [EVENT-13](../../spec/event-model.md#what-cannot-be-kept). Recorded inputs make this repeatable
+  without Azure.
 - **Deterministic merge.** Property tests vary arrival timing and source mode (archive or live)
-  and check that the merged events and their order are identical every time, under the Wait
-  stall policy. Mode-change items, runs that carry on through a stall and runs that end with an
-  error are checked separately.
+  and check that, under the Wait stall policy, the merged events come in the same order every
+  time, with common views that match as in the rule above. Each event's origin flag and native
+  view, mode-change items, runs that carry on through a stall and runs that end with an error are
+  checked separately.
 - **Fault injection.** Tests cover sequence holes, missing and late blobs, retention expiry at
   the seam (the switch between archive and live), throttling, disconnects, storage errors,
   archive-tier blobs, schema mismatches, a source that switches repeatedly between modes, and a
@@ -147,6 +151,24 @@ Tests that need a real Event Hubs namespace or storage account are opt-in. They 
 unless their configuration is supplied through environment variables, and CI does not run
 them on pull requests, because CI holds no Azure credentials. A live test says in its doc
 comment which variables it needs.
+
+## Runs against Azure
+
+A run is an experiment that asks what the service does, such as those in
+[the spikes' results](../../spikes/results/). It is planned and judged by these rules:
+
+- **Write down the expected results, and the rules for judging them, before the first event is
+  sent.** A rule chosen after the results are known bends towards them.
+- **When the run is about Capture, send ordinary events as well as the unusual ones,** on the same
+  partitions, and send some of them last. If Capture stores a later one, it has written past the
+  unusual event. If it does not, record how long the run watched: Capture may only be slow.
+- **When the question is what an event looks like, read it with two AMQP libraries, and any Capture
+  files with two separately written decoders.** With only one, its own fault could be taken for
+  the service's behaviour.
+- **Put one wrong expectation in on purpose,** in a comparison of its own, and check that it is
+  reported. A comparison that cannot fail shows nothing.
+- **Send each event once,** and turn off a client's automatic retries, unless sending again is what
+  the run is about. A second copy could be taken for something that the service did.
 
 ## Flaky tests
 

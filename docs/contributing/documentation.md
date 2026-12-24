@@ -40,6 +40,8 @@ The [Rust](rust.md) and [.NET](dotnet.md) guides give each language's convention
 
 ## Writing conventions
 
+- **English** is British: *colour*, *behaviour*, and *licence* as a noun. Names in code, and
+  quotations, keep their own spelling. `typos` accepts both spellings, so look for this in review.
 - **Headings** in sentence case, one `#` heading per page, and no skipped levels (for example,
   `##` straight to `####`).
 - **Voice:** imperative in instructions ("Run `just check`", not "You can run `just check`").
@@ -183,8 +185,18 @@ just docs-test    # the site: navigation, urls.txt, links, anchors and code incl
 just docs-check   # docs-test, then build the site and check it in headless Chrome
 ```
 
-- [`.markdownlint.json`](../../.markdownlint.json) holds the Markdown rules. Line length is not
-  limited; long lines are fine.
+- [`.markdownlint.json`](../../.markdownlint.json) holds the Markdown rules. Some rules are off or relaxed, for these reasons:
+  - **Line length** (MD013): long lines are fine, and a table row cannot be broken.
+  - **Repeated headings** (MD024) are allowed under different parents, such as "Naming" for C# and
+    for F#.
+  - **A blank line between two quote blocks** (MD028) keeps a page's summary apart from its status.
+  - **List numbers** (MD029): a numbered list that goes on after a heading keeps counting, so that
+    a decision's points have one number each.
+  - **HTML** (MD033) is needed for an image with a light and a dark version, and to centre a logo or
+    a row of images.
+  - **The first line** (MD041) is not always a title: the issue and pull request templates start
+    with a section, and two pages with a logo.
+  - **Anchors** (MD051) are checked by `just links`, across files too.
 - [`.typos.toml`](../../.typos.toml) holds the spelling exceptions. Add a word there only if it
   is correct.
 - [`lychee.toml`](../../lychee.toml) configures the link checker. External URLs are checked

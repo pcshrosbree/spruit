@@ -153,7 +153,9 @@ implementation, and the optional `ILogger` package leaves the field out.
 
 `reference`, `requested`, `last_known`, `next_found`, `after` and `before` are sequence numbers. The first two have the meanings that [Stream items](../../spec/stream-items.md) gives them.
 `last_known` and `next_found` are those of the bounds in ITEM-16. For a jump between blobs, `after` and `before` are the last in the earlier blob and
-the first in the later one.
+the first in the later one. The names differ on purpose. A jump is a hint, since sequence numbers have holes: the reader warns if it is
+above the configured threshold, and yields no gap item for the jump alone. It lies between two events that the reader has read, so both sides are always known. A gap item marks a possible
+break in the stream, and either of its bounds can be unknown.
 
 These come from decision 0019:
 

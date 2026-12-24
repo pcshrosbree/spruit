@@ -8,7 +8,7 @@
 > **Status:** specified in part, with open points ([#16](https://github.com/pcshrosbree/spruit/issues/16)). Its golden data comes with
 > [#19](https://github.com/pcshrosbree/spruit/issues/19). No implementation exists yet.
 >
-> **Evidence:** the rules for events sent over AMQP rest on the runs of [decision 0019](../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md). For the other two there is one run, in December 2026 on one Standard namespace: ten events sent through
+> **Evidence:** the rules for events sent over AMQP rest on the runs of [decision 0019](../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md). For the other two there is [one run](../spikes/results/kafka-run.md), in December 2026 on one Standard namespace: ten events sent through
 > Kafka's endpoint and one over HTTPS, each read live and from Capture.
 
 The items that carry events are in [Stream items](stream-items.md), and the order of events across partitions is in
@@ -70,7 +70,8 @@ hands over a record.
   - **[settled]** If the two origins give different times for one event, the seam check fails and the stream yields a gap item
     ([ITEM-18](stream-items.md#gap-items), [decision 0029](../docs/decisions/0029-positions-are-opaque-and-both-seam-checks-compare-three-fields.md)).
 - **EVENT-5 [settled]. Offset.** It is off by default in the output. The reader always keeps the last delivered event's offset for its own checks. **[decided]** It is
-  compared as the string it is, leading zeros included, and never as a number, also when the output leaves it out. An offset that is not empty and has a form not seen before, such as one that is not decimal
+  compared as the string it is, leading zeros included, and never as a number, also when the output leaves it out. Event Hubs gives the offset as a string, and nothing says that it is always a number: Microsoft's Java client marks `getOffset()`, which gives a `Long`, as obsolete, and that method returns `null` if the offset [could not be represented as a `long`](https://learn.microsoft.com/java/api/com.azure.messaging.eventhubs.eventdata). The seam checks only ask whether two offsets are the same, and comparing the strings answers that without assuming a form.
+  An offset that is not empty and has a form not seen before, such as one that is not decimal
   digits, is reported, and does not stop the read.
   - **[decided]** An event without a usable offset stops the read with an error, as one without a time does (EVENT-4). That means an empty `Offset` in a record, and in a message an `x-opt-offset` that is missing, empty or not a string. The checks need it.
   - **[decided]** The same holds for a message whose `x-opt-sequence-number` is missing or not a `long`. The reader looks at this field first. Its error names the partition, and the last event before it if there is one.
@@ -213,6 +214,7 @@ hands over a record.
   ([decision 0030](../docs/decisions/0030-telemetry-interfaces-and-names.md), point 7).
   - **[decided]** The indicator tells which keys were dropped, and the place that each had: the application properties, the annotations, or a field. An annotation that would have filled a field is given
     as that field, since a record cannot tell the two apart. It does not give the original type, which a record does not show.
+    The indicator names each dropped key, rather than say only that something was dropped, so that a program can tell a value that the reader dropped from one that was not in the event as it was read. The price is a list that grows with the number of dropped keys; its cost has not been measured.
   - **[decided]** Each dropped value is counted as [decision 0019](../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md), point 7, says. A value dropped under EVENT-15 has the kind `repeated-key`, from both origins, and a stored partition key of the wrong type has `field-type-mismatch`.
   - A value that was replaced (EVENT-9) and delivered does not set the indicator. The reader warns and counts it, where it can tell. Warnings and counts are not part of the event, and can differ between the origins.
 - **EVENT-15 [decided]. A key that a map holds twice is dropped.** Where the reader sees that the application properties or the annotations of an event, in a message or in a record, hold a key more than once, it drops **every** value of that key,

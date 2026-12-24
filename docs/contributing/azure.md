@@ -13,6 +13,8 @@ You need your own Azure set-up to run the [spikes](../../spikes/README.md), the
 [live tests](testing.md#live-tests) or the geo-replication experiment
 ([#15](https://github.com/pcshrosbree/spruit/issues/15)). The Event Hubs emulator cannot stand in
 for it, because it does not support Capture ([Platform facts](../design/platform-facts.md)).
+The project's own checks and runs do not use it either, because using it means accepting
+Microsoft's terms for it. You may use it locally, for tests that need no Capture.
 Geo-replication needs the Premium or Dedicated tier, which the spikes' set-up does not use
 ([Geo-replication in Azure Event Hubs](https://learn.microsoft.com/azure/event-hubs/geo-replication),
 read 18 December 2026).
