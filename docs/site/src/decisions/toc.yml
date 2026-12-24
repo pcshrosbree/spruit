@@ -116,6 +116,8 @@
   href: ../../../decisions/0058-a-run-and-how-it-saves-stops-and-fails.md
 - name: "0059. A hub's settings are plain data, with the credentials beside them"
   href: ../../../decisions/0059-a-hubs-settings-are-plain-data.md
+- name: "0060. The testing packages, and how they reach into the libraries"
+  href: ../../../decisions/0060-the-testing-packages-and-their-reach.md
 - name: "0061. The stream item is a closed type"
   href: ../../../decisions/0061-the-stream-item-is-a-closed-type.md
 - name: "0062. Another event under the same number"
