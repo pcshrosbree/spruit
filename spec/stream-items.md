@@ -105,12 +105,13 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   consumer may ignore it.
 - **ITEM-10. When it is yielded.** The reader yields a mode change when the check at
   the switch has an outcome. The check passed: the origin returned or holds the reference, with
-  or without a later event (ITEM-18). Or it failed and a gap item follows, which includes a hub
-  shown to hold neither the reference nor any later event (decision 0019, point 15, for a
+  or without a later event (ITEM-18). Or it failed: a gap item follows, unless ITEM-14 omits it. A hub
+  shown to hold neither the reference nor any later event counts as a failed check (decision 0019, point 15, for a
   stalled archive). An archive that holds no event, or whose newest event is earlier than the
   reference, only trails, which is no failed check (ITEM-18). A receiver that has returned nothing is still pending, unless the
   hub has been shown to hold neither the reference nor any later event. A switch that ends before the check has an outcome, such as a receiver that cannot be opened and
-  an error that ends the stream, yields no mode change. Two mode changes may
+  an error that ends the stream, yields no mode change. Nor does a switch by choice whose check does not pass: it
+  does not take place (ITEM-18). Two mode changes may
   follow each other with no event between them, for example `caught-up` on a quiet partition,
   then `live-stalled`.
 - **ITEM-11. Fields.**
@@ -124,10 +125,14 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   | Reason | From | To | Trigger |
   | --- | --- | --- | --- |
   | `caught-up` | archive | live | The archive is exhausted and the consumer accepts less lag than waiting for the next blob would give ([Switching policy](../docs/design/reader.md#switching-policy)) |
-  | `archive-stalled` | archive | live | For the configured time, the hub has held a later event than the archive and no blob has brought one; an archive that holds no event counts. It applies whatever lag the consumer accepts. This is decision 0019, point 15, and its detection is [#40](https://github.com/pcshrosbree/spruit/issues/40)'s |
+  | `archive-stalled` | archive | live | The archive is exhausted: it holds no event after the reference. And for the configured time, the hub has held a later event than the archive and no blob has brought one; an archive that holds no event counts. It applies whatever lag the consumer accepts. This is decision 0019, point 15, and its detection is [#40](https://github.com/pcshrosbree/spruit/issues/40)'s |
   | `fell-behind` | live | archive | Lag behind the partition's newest event exceeds the return threshold |
   | `live-position-expired` | live | archive | The hub no longer holds the reference |
   | `live-stalled` | live | archive | The live link delivered nothing for the set time, and the archive holds a later event |
+
+  `caught-up` and `fell-behind` are switches *by choice*: the reader could go on in the origin that it
+  is using. The other three are *forced*. A switch by choice takes place only after the check in the other
+  origin has passed (ITEM-18).
 
   After `archive-stalled`, the reader returns to the archive only when a blob holds the
   reference (decision 0019, point 15, "Back to the archive"). Which reason a mode change carries
@@ -139,8 +144,10 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   yields a mode change. The first event's origin says where the stream began (decision 0019,
   point 4).
 - **ITEM-14. A mode change comes before the gap item of the same switch.** When the
-  check at a switch fails, the stream yields the mode change, then the gap item, then the first
-  event from the new origin, if there is one.
+  check at a forced switch fails, the stream yields the mode change, then the gap item, then the first
+  event from the new origin, if there is one. If a gap item with no *next found* already covers this break and
+  the stream has yielded no event since, omit the gap item alone. Yield the mode change, then the first event from
+  the new origin, if there is one, before considering another switch. The earlier gap item stands.
 
 ### Gap items
 
@@ -183,10 +190,43 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   | `archive-position-missing` | The confirmation of [invariant 5](../docs/design/invariants.md): at a switch to the archive, or when a resumed run opens the archive before its first event | The archive holds an event later than the reference, and no blob holds the reference |
   | `archive-unreadable` | Reading the next blob in the archive | A blob must be restored before it can be read ([Archive mode](../docs/design/reader.md#archive-mode)). The connector's detail names the storage tier |
   | `start-unavailable` | A start at sequence number N (ITEM-19) | N is earlier than the earliest event either origin holds |
+  | `known-event-missing` | A check that did not pass, at a switch by choice or at a resume, had found a later event (below) | The stream is about to yield an event later than that one, and has not yielded that one |
 
   A check passes when the origin returns or holds the reference itself: its sequence number,
   offset and enqueued time all match (invariants 4 and 5). The reader then yields nothing for
   it and carries on from the next event.
+
+  **A switch by choice** ([decision 0054](../docs/decisions/0054-a-chosen-switch-needs-the-position-in-both-sources.md)):
+  - *The check.* The stream yields nothing from the start of the check to its outcome, so the reference
+    is the last event yielded throughout. The outcomes are: *passed*, *failed*, *trails* (an archive that only trails, below)
+    and *abandoned*, when there has been no other outcome for the set time
+    ([#28](https://github.com/pcshrosbree/spruit/issues/28)). A forced switch ends the check.
+  - *Passed:* the other origin holds the reference and, for `fell-behind`, also an event later than it. The
+    switch takes place before the stream yields another event. For `fell-behind`, an archive that ends
+    with the reference counts as *trails*, so the reader does not wait for a later event.
+  - *Any other outcome:* the switch does not take place. The reader goes on where it is, and yields no mode
+    change and no gap item.
+  - *The remembered event.* If a check fails or is abandoned, the reader remembers, for that origin, the event
+    with the lowest sequence number among the events later than the reference that the check found. Other events that it may have seen in the check do not
+    count. Before the stream yields an event later than the remembered one, without having yielded that one, it yields a gap
+    item with the reason `known-event-missing`, unless another gap item covers that break. The reader
+    forgets the event when the stream has yielded it, or a later one.
+  - *What a gap item covers:* the events between its bounds. One with no *next found* covers everything up to
+    the next event that the stream yields.
+  - *Evidence of a stall.* A remembered event of the hub counts as a later event in the hub for
+    `archive-stalled` (ITEM-12), even if the hub no longer holds it. A gap item with no *next found*
+    suspends that until the stream yields its next event. A remembered event that is still ahead then counts again.
+  - *The next check* by choice in the same origin is due when all of this holds: the trigger holds; the reader
+    remembers no event of that origin; and, if the last check there was abandoned or found no later event, a set
+    time ([#28](https://github.com/pcshrosbree/spruit/issues/28)) has passed since it ended, whether or not the stream has
+    yielded anything since. A check that is due is made before the stream yields another event. Until one is due, the
+    stream goes on.
+  - An event with the reference's sequence number and another offset or enqueued time is not a failed check
+    of this kind. It always gives a gap item (below, "Open").
+
+  **A resume** follows the same decision. While one origin holds the checkpoint's event, the reader begins there, and
+  a failed check in the other yields no gap item. What that check found is remembered as above. A forced switch
+  after that follows the rules above.
 
   The *next found* bound for each reason:
   - `live-position-missing`: the first event the hub returns.
@@ -194,6 +234,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   - `archive-unreadable`: the first event of the next listed blob that can be read and holds an
     event, or `null` if none is listed when the reader finds the blob it cannot read. Blobs that
     cannot be read before that event are one break. Empty blobs are passed over.
+  - `known-event-missing`: the event that is about to be yielded. *last known* is the reference.
   - `start-unavailable`: the first event at or after N that the reader has found, or `null` if it
     has found none. *last known* is `null`.
 
@@ -227,9 +268,9 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   - **Several failed checks for one break,** such as a reconnect that finds the hub has lost the
     reference while the archive has passed it without holding it: which reason and which bounds
     the one gap item carries ([#27](https://github.com/pcshrosbree/spruit/issues/27)).
-  - **A failed check while the other origin can still prove continuity,** such as a reconnect
-    that finds the hub has lost the reference while a blob holds it, or a trailing archive that
-    passes the reference without holding it while the live link still overlaps: whether the
+  - **A failed check at a forced switch or a reconnect, while the other origin can still prove
+    continuity,** such as a reconnect that finds the hub has lost the reference while a blob holds it,
+    or a stalled live link whose reference no blob holds while the hub still does: whether the
     failed attempt is a break at all, or the reader turns to the other origin first. A gap item is
     required when neither origin can establish continuity (decision 0019, point 15). The timing
     and order of such attempts, when the reader stops trying, and errors met in the other origin
@@ -251,7 +292,9 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
     ([invariant 6](../docs/design/invariants.md)), and the `skipEmptyArchives` case
     ([#21](https://github.com/pcshrosbree/spruit/issues/21));
   - which failures the reader carries on after, and from where, and which end the stream
-    ([#27](https://github.com/pcshrosbree/spruit/issues/27));
+    ([#27](https://github.com/pcshrosbree/spruit/issues/27)). One case: the reader is live at 2000, the hub now holds
+    only events from 3000 on, and the archive begins at 5000. Neither holds the reference, so there is a gap item. Whether
+    the reader goes on at 3000 or at 5000 is not decided. Going on in the archive would skip events that the hub still holds;
   - what the reader yields when an unusable field prevents a continuity check, or prevents the reader from
     giving a required bound of a gap item ([EVENT-5](event-model.md#fields),
     [#27](https://github.com/pcshrosbree/spruit/issues/27)).
@@ -267,7 +310,8 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
 
 - **ITEM-19. What a start promises.** A start makes a continuity claim only as far as
   it names a position the reader can check:
-  - **The earliest event or the newest event.** The start itself yields no gap item, whatever
+  - **The earliest event or the newest event.** The earliest is the event with the lowest sequence number
+    that either origin holds (decision 0054). The start itself yields no gap item, whatever
     the archive holds; failures after it still do (below). That includes a new reader whose
     archive holds no event, and one that then reads live for lag or because the archive has
     stalled (decision 0019, point 15).
@@ -287,7 +331,9 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
     until the stream yields its first event. Each origin the reader opens before then is checked
     against it as ITEM-18 says, the archive by invariant 5's confirmation and the hub by invariant
     4's overlap, opening at the reference, inclusive. Moving from one origin to the other before
-    the first event yields no mode change (ITEM-13), but every check it makes can yield a gap item.
+    the first event yields no mode change (ITEM-13). If neither origin holds the checkpoint's event, the
+    stream yields one gap item. If one does, the reader
+    begins there without one (ITEM-18).
 
   Failures while reading or checking continuity yield gap items under ITEM-18, before the first
   event too.
@@ -380,9 +426,9 @@ this form, not on either language's types.
   answers and the passing of configured times, so that where a mode change or a gap item falls
   is fixed by the input.
 
-### Example
+### Examples
 
-The archive stalls after event 41, and the reader switches to live. The hub no longer holds the
+**Capture that has stalled.** The archive stalls after event 41, and the reader switches to live. The hub no longer holds the
 reference. The events are shown without the keys that the event model adds:
 
 ```jsonl
@@ -391,3 +437,20 @@ reference. The events are shown without the keys that the event model adds:
 {"gap": {"last_known": {"seq": 41, "enqueued": "2026-12-17T22:21:14.123Z"}, "next_found": {"seq": 598, "enqueued": "2026-12-18T00:14:44.334Z"}, "reason": "live-position-missing", "requested": null}}
 {"event": {"seq": 598, "enqueued": "2026-12-18T00:14:44.334Z", "merge_time": "2026-12-18T00:14:44.334Z", "origin": "live"}}
 ```
+
+**Capture that was switched on late** ([decision 0054](../docs/decisions/0054-a-chosen-switch-needs-the-position-in-both-sources.md)). The hub
+holds the partition's events from 100, and the archive's first blob holds 103 and 104. The program starts
+at the earliest event and is slow, so the reader is far behind when it has yielded 100. It checks
+the archive, which does not hold 100. So it stays live, and the stream shows nothing. It checks again
+when it has yielded 103, the first event that the check found. It is still far behind, and the archive also holds 104, so the check passes:
+
+```jsonl
+{"event": {"seq": 100, "enqueued": "2026-12-17T09:00:00.000Z", "merge_time": "2026-12-17T09:00:00.000Z", "origin": "live"}}
+{"event": {"seq": 101, "enqueued": "2026-12-17T09:10:00.000Z", "merge_time": "2026-12-17T09:10:00.000Z", "origin": "live"}}
+{"event": {"seq": 102, "enqueued": "2026-12-17T09:20:00.000Z", "merge_time": "2026-12-17T09:20:00.000Z", "origin": "live"}}
+{"event": {"seq": 103, "enqueued": "2026-12-17T09:30:00.000Z", "merge_time": "2026-12-17T09:30:00.000Z", "origin": "live"}}
+{"mode_change": {"from": "live", "to": "archive", "reason": "fell-behind", "reference": 103}}
+{"event": {"seq": 104, "enqueued": "2026-12-17T09:40:00.000Z", "merge_time": "2026-12-17T09:40:00.000Z", "origin": "archive"}}
+```
+
+Both examples are cases that the golden data (#19) has to hold.
