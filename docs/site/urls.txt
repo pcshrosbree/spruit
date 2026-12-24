@@ -66,6 +66,7 @@ decisions/0043-the-public-error-for-a-refused-capture-file.html
 decisions/0044-copyleft-build-tools-for-dotnet.html
 decisions/0045-the-event-model.html
 decisions/0047-static-analysis.html
+decisions/0049-errors-in-the-fsharp-package.html
 decisions/README.html
 guide/index.html
 index.html
