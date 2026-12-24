@@ -1,6 +1,6 @@
 # 0010. AMQP transport: AMQP Lite and fe2o3-amqp behind narrow interfaces
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0018](0018-dotnet-amqp-transport-microsoft-azure-amqp.md)
 - **Date:** 2026-12-16
 - **Deciders:** Peter Shrosbree
 

@@ -7,6 +7,10 @@
 > [decision 0018](../../docs/decisions/0018-dotnet-amqp-transport-microsoft-azure-amqp.md) cannot be accepted on these
 > results. Check 1 (native AOT) was read locally, and is recorded below.*
 
+**Since then:** decision 0018 was accepted on 23 December 2026 with these checks open. They are now a
+condition for releasing the .NET live reader. Where this page says that the decision cannot be
+accepted, it gives the state before that.
+
 The tool that made these runs, `spike-amqp`, is not in the repository yet, and neither are its evidence format's
 description, its tests and the template of this deployment. The command lines, source names and record names below refer to
 it. The evidence logs are not published either.
@@ -235,7 +239,8 @@ and gave no `IL2xxx` or `IL3xxx` warning; the smoke test does not run the sender
 The recorders for checks 2 (allocation and pooling) and 3 (flow control and takeover) are not
 built in this deployment, and their draft rules have been withdrawn. They will be written again
 with the recorders, before those checks run. Until both checks are measured, decision 0018's
-blockers 2 and 3 stay open, and the decision cannot be accepted.
+blockers 2 and 3 stay open, and the decision cannot be accepted. (That was the state then: see the
+note at the top.)
 
 ### Check 4: CBS renewal (blocker 4)
 

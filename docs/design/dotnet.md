@@ -1,6 +1,6 @@
 # .NET and F# design
 
-> *The .NET API is pull-based: `IAsyncEnumerable` of stream items, with event batches whose events have memory of their own; batches in pooled memory are an option. AMQP goes through an AMQP library behind a narrow interface: AMQP Lite by decision 0010, or `Microsoft.Azure.Amqp` if a spike confirms proposed decision 0018. Capture files go through a hand-written Avro decoder. F#, Rx and Trill adapters sit on top, and none of them may break backpressure: a slow consumer must still slow the reader.*
+> *The .NET API is pull-based: `IAsyncEnumerable` of stream items, with event batches whose events have memory of their own; batches in pooled memory are an option. AMQP goes through `Microsoft.Azure.Amqp`, behind a narrow interface. Capture files go through a hand-written Avro decoder. F#, Rx and Trill adapters sit on top, and none of them may break backpressure: a slow consumer must still slow the reader.*
 
 > **Status:** design; not implemented yet. Coding conventions are in the
 > [contributor guide for .NET](../contributing/dotnet.md); this page covers design.
@@ -22,14 +22,11 @@
 
 ## AMQP
 
-- The AMQP library sits behind a narrow internal transport interface.
-  [Decision 0010](../decisions/0010-amqp-transport.md) chose AMQP Lite.
-  [Decision 0018](../decisions/0018-dotnet-amqp-transport-microsoft-azure-amqp.md), still
-  proposed, would use `Microsoft.Azure.Amqp` 2.7.x instead. A spike against a real hub decides:
-  if all its checks are cleared for `Microsoft.Azure.Amqp`, 0018 can be accepted, and then
-  supersedes 0010. If it finds a blocker there, Spruit reports it upstream and looks for a workaround,
-  and AMQP Lite is the fallback only if its own checks are cleared. Unless and until
-  0018 is accepted, 0010 stands.
+- The AMQP library is `Microsoft.Azure.Amqp` 2.7.x, behind a narrow internal transport interface
+  ([decision 0018](../decisions/0018-dotnet-amqp-transport-microsoft-azure-amqp.md)). Four checks
+  against a real hub must be cleared before a release contains the live reader. If one of them finds a
+  blocker, Spruit reports it upstream and looks for a workaround. AMQP Lite is the fallback. A change
+  to it needs all four checks cleared for AMQP Lite, and a new decision record.
 - The transport must support:
   - token authentication through CBS, AMQP's claims-based security exchange, with Entra ID
     or SAS tokens;
