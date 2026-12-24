@@ -35,7 +35,7 @@ are relative to the site's root.
 | `src/` | The pages that exist only on the site, and the navigation. `src/toc.yml` is the top bar; each section's `toc.yml` (`src/concepts/toc.yml` and so on) is its sidebar. |
 | `template/` | Extends DocFX's modern template with Spruit's palette, the IBM Plex typefaces, the light and dark lockups (the logo mark set with the Spruit wordmark), an icon link to the repository, and the link rewriting described below. The fonts are self-hosted in `template/public/fonts/`, with their licence, the SIL Open Font License. `template/public/main.js` adds the dark lockup, and the stylesheet shows the lockup that matches the theme. |
 | `docfx.json` | The DocFX build: which folders become which section, the .NET API metadata, and the resources. |
-| `.config/dotnet-tools.json` | The DocFX version the build uses, restored with `dotnet tool restore`. It is separate from the repository's own `.config/dotnet-tools.json`, so that the .NET checks do not download DocFX, and a DocFX update does not touch their cache. It is in a `.config/` folder because Dependabot looks for a tool manifest at `.config/dotnet-tools.json`, in the directories it is given and their parents. |
+| `.config/dotnet-tools.json` | The DocFX version the build uses, restored with `dotnet tool restore`. It is separate from the repository's own `.config/dotnet-tools.json`, so that the .NET checks do not download DocFX, and an update to DocFX alone does not touch their cache. It is in a `.config/` folder because Dependabot looks for a tool manifest at `.config/dotnet-tools.json`, in the directories it is given and their parents. |
 | `Spruit.Docs.Tests/` | The docs tests (xUnit v3 on Microsoft.Testing.Platform): the navigation, `urls.txt`, and every relative link, anchor and code include. The `Directory.Build.props` and `Directory.Packages.props` in `docs/site/` give the test project the build settings and package versions of `dotnet/`. It is not part of `dotnet/Spruit.slnx`. |
 | `urls.txt` | The page URLs the site must keep serving: add to it, never remove from it. `UrlInventoryTests` keeps its own list of the site's first URLs. It requires `urls.txt` to hold every URL on that list and the URL of every page now in the build. It cannot notice when a later page and its line are deleted together. |
 | `check-site.mjs` | Serves `_site/` under `/spruit/`, as GitHub Pages does, and checks it in headless Chrome. See below. |
@@ -104,7 +104,12 @@ node docs/site/check-site.mjs docs/site/_site google-chrome
    they do not check the page within the crate.
 2. **DocFX.** The metadata step generates the .NET API reference from the projects in
    `dotnet/src`, for `net10.0`, into `obj/api/dotnet/`. The build step then builds the site with
-   `--warningsAsErrors`.
+   `--warningsAsErrors`. Before both, the build restores DocFX and compares two versions of
+   Markdig, the Markdown parser: the one inside DocFX and the one the docs tests use
+   (`Directory.Packages.props`). It fails if they differ, because the tests could then read links
+   and heading ids differently from the site, or if it cannot tell which version DocFX contains.
+   Dependabot leaves Markdig alone, so when a DocFX update brings another version, move Markdig
+   by hand in the same pull request.
 3. **Elk layout chunk.** Every file in `public/` whose name starts with `elk-` is removed: the
    template ships elkjs for mermaid's elk layout, and its licence terms are ones the site cannot
    meet ([decision 0021](../decisions/0021-third-party-code-on-the-documentation-site.md)).

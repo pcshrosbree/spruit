@@ -217,6 +217,8 @@ both of the hook's checks passed.
   packages of the .NET solution and of the documentation site's tests, both .NET tool manifests
   (the repository's and DocFX's), the .NET SDK in `global.json` and `markdownlint-cli` in
   [`tools/markdownlint/`](../../tools/markdownlint/package.json) current.
+  One package is left out, Markdig in the documentation site's tests: it stays at the version inside DocFX and is moved by hand with it
+  ([docs/site/README.md](../site/README.md)).
   It proposes a new version only once that version is three days old, which is also GitHub's
   default, to give time for a faulty or harmful release to be found and withdrawn. It looks
   weekly, so a proposal can come later. Security updates do not wait.

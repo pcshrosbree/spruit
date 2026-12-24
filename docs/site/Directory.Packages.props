@@ -3,7 +3,9 @@
   <Import Project="$(MSBuildThisFileDirectory)../../dotnet/Directory.Packages.props" />
 
   <ItemGroup Label="Docs tests">
-    <!-- The Markdown parser DocFX itself uses, so links and heading ids are read as DocFX reads them. -->
+    <!-- The Markdown parser DocFX itself uses, so links and heading ids are read as DocFX reads them.
+         Keep it at the version inside the DocFX that .config/dotnet-tools.json pins: `just docs-build`
+         fails if they differ, and Dependabot leaves this one alone. -->
     <PackageVersion Include="Markdig" Version="1.6.0" />
   </ItemGroup>
 </Project>

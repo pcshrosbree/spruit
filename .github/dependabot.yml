@@ -31,6 +31,13 @@ updates:
       interval: weekly
     cooldown:
       default-days: 3
+    # Markdig stays at the version inside our DocFX, so that the docs tests read pages as DocFX
+    # does. When a DocFX update (docs/site/.config/dotnet-tools.json) brings another Markdig, move
+    # ours by hand; `just docs-build` fails until the two agree. Dependabot opens no security pull
+    # request for a NuGet package ignored by name; the daily audit in scheduled.yml still reports an
+    # advisory.
+    ignore:
+      - dependency-name: Markdig
     commit-message:
       prefix: chore
       include: scope
