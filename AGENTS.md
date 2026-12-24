@@ -63,8 +63,8 @@ just --list         # every recipe
 ```
 
 - `just check` does not run everything CI runs. CI also runs `just links`, the documentation
-  site's checks, coverage, CodeQL, and the Rust and .NET jobs on Windows and macOS; see
-  [CONTRIBUTING.md](CONTRIBUTING.md#everyday-commands).
+  site's checks, coverage, CodeQL, the optimised Rust tests (`just rust-test-release`), and the Rust
+  and .NET jobs on Windows and macOS; see [CONTRIBUTING.md](CONTRIBUTING.md#everyday-commands).
 - `cargo nextest` does not run doctests. `just rust-test` runs nextest, then the doctests.
 - The .NET tests run on Microsoft.Testing.Platform, not VSTest. Pass test-framework options
   after `--`. See [the .NET guide](docs/contributing/dotnet.md).

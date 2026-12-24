@@ -14,7 +14,7 @@ import 'just/spikes.just'
 default:
     @just --list
 
-# CI runs more than this recipe: links, the docs site, the spikes' C# checks, coverage and
-# CodeQL (CONTRIBUTING.md).
-# Run the repository lints, then every Rust and .NET format check, lint, build and test.
+# CI runs more than this recipe: links, the docs site, the spikes' C# checks, the optimised Rust
+# tests, coverage and CodeQL (CONTRIBUTING.md).
+# Run repo-check, rust-check and dotnet-check: the lints, format checks, builds and tests.
 check: repo-check rust-check dotnet-check

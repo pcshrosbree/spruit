@@ -5,7 +5,7 @@ description: "Use before you write, change or review Rust in Spruit (anything un
 
 # Spruit Rust coding
 
-> *Check the twelve rules below before you write, change or review Rust, and again before you hand over. When the only fix is one that rule 2 lists, such as a change to a public signature, stop and report instead of fixing; rule 2 names the one exception. Finish with the checks under "Before you finish" (`just rust-check` runs them all). In your summary, report the hot-path additions listed under "Before you finish" and say how you saw each new test fail.*
+> *Check the twelve rules below before you write, change or review Rust, and again before you hand over. When the only fix is one that rule 2 lists, such as a change to a public signature, stop and report instead of fixing; rule 2 names the one exception. Finish with the checks under "Before you finish" (`just rust-check` runs all but `just rust-test-release`). In your summary, report the hot-path additions listed under "Before you finish" and say how you saw each new test fail.*
 
 The full rules are in `docs/contributing/rust.md`. This skill lists the ones most often broken; check them before you write and before you hand over. Behaviour is set by `spec/` and `docs/decisions/`, which win over any coding rule.
 
@@ -39,8 +39,9 @@ Run the recipes from the repository root, not bare Cargo commands:
 - `just rust-fmt-check` and `just rust-clippy` (`-D warnings`, all targets and features, and Cargo's own warnings fail too);
 - `just rust-forbidden-uses` after any change to a `clippy.toml` or to `rust/forbidden-uses/`: each forbidden call needs a use in `rust/forbidden-uses/src/lib.rs`;
 - `just rust-test` (nextest, then the doctests, which nextest skips; report a total failure count only from a run with `--no-fail-fast`);
+- `just rust-test-release` after a change to arithmetic or to a hot path: the unit and integration tests, optimised and with overflow checks;
 - `just rust-doc` (rustdoc warnings denied);
 - `just rust-deny` after any dependency change; dependencies go in `[workspace.dependencies]`, crates.io only, permissive licences only;
-- or `just rust-check` for all of these.
+- or `just rust-check` for all of these but `just rust-test-release`.
 
 In your summary, list every clone, allocation, wrapper, `unwrap`, `expect` and `unsafe` you added on a hot path, with its reason, and say how you saw each new test fail.

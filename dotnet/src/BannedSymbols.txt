@@ -24,6 +24,14 @@ M:System.Threading.Tasks.Task.WaitAsync(System.TimeSpan);Use WaitAsync(TimeSpan,
 M:System.Threading.Tasks.Task.WaitAsync(System.TimeSpan,System.Threading.CancellationToken);Use WaitAsync(TimeSpan, TimeProvider, CancellationToken).
 M:System.Threading.Tasks.Task`1.WaitAsync(System.TimeSpan);Use WaitAsync(TimeSpan, TimeProvider, CancellationToken).
 M:System.Threading.Tasks.Task`1.WaitAsync(System.TimeSpan,System.Threading.CancellationToken);Use WaitAsync(TimeSpan, TimeProvider, CancellationToken).
+M:System.Threading.SemaphoreSlim.Wait(System.Int32);Limit the wait with a TimeProvider, as docs/contributing/dotnet.md shows under Async. A timeout of 0 never waits: that use needs a suppression that says so.
+M:System.Threading.SemaphoreSlim.Wait(System.TimeSpan);Limit the wait with a TimeProvider, as docs/contributing/dotnet.md shows under Async. A timeout of 0 never waits: that use needs a suppression that says so.
+M:System.Threading.SemaphoreSlim.Wait(System.Int32,System.Threading.CancellationToken);Limit the wait with a TimeProvider, as docs/contributing/dotnet.md shows under Async. A timeout of 0 never waits: that use needs a suppression that says so.
+M:System.Threading.SemaphoreSlim.Wait(System.TimeSpan,System.Threading.CancellationToken);Limit the wait with a TimeProvider, as docs/contributing/dotnet.md shows under Async. A timeout of 0 never waits: that use needs a suppression that says so.
+M:System.Threading.SemaphoreSlim.WaitAsync(System.Int32);Limit the wait with a TimeProvider, as docs/contributing/dotnet.md shows under Async. A timeout of 0 never waits: that use needs a suppression that says so.
+M:System.Threading.SemaphoreSlim.WaitAsync(System.TimeSpan);Limit the wait with a TimeProvider, as docs/contributing/dotnet.md shows under Async. A timeout of 0 never waits: that use needs a suppression that says so.
+M:System.Threading.SemaphoreSlim.WaitAsync(System.Int32,System.Threading.CancellationToken);Limit the wait with a TimeProvider, as docs/contributing/dotnet.md shows under Async. A timeout of 0 never waits: that use needs a suppression that says so.
+M:System.Threading.SemaphoreSlim.WaitAsync(System.TimeSpan,System.Threading.CancellationToken);Limit the wait with a TimeProvider, as docs/contributing/dotnet.md shows under Async. A timeout of 0 never waits: that use needs a suppression that says so.
 P:System.TimeProvider.System;Take the clock from the caller. Only the place that sets the default clock may use this, with a suppression.
 
 // Never wait by sleeping.

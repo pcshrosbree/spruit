@@ -347,11 +347,12 @@ The toolchain is pinned in `rust-toolchain.toml` at the repository root, and `ru
 
 ## Before you finish
 
-Run the recipes, not bare Cargo commands; each chooses the flags the bare command would get wrong. `just rust-check` runs all the recipes below in one command; you can also run them one by one.
+Run the recipes, not bare Cargo commands; each chooses the flags the bare command would get wrong. `just rust-check` runs all the recipes below but `rust-test-release` in one command; you can also run them one by one.
 
 - [ ] **Format and lint:** `just rust-fmt-check` and `just rust-clippy`.
 - [ ] **Forbidden calls:** `just rust-forbidden-uses` after any change to a `clippy.toml` or to `rust/forbidden-uses/`.
 - [ ] **Tests:** `just rust-test`. It runs nextest and then the doctests.
+- [ ] **Arithmetic or a hot path touched:** also `just rust-test-release`, which `rust-check` leaves out. It runs the unit and integration tests, optimised and with overflow checks, as CI does on Linux.
 - [ ] **Docs:** `just rust-doc`, with rustdoc warnings denied.
 - [ ] **Dependencies:** `just rust-deny` after any dependency change.
 - [ ] **Hot path touched:** list in the pull request every clone, allocation, wrapper, `unwrap`, `expect` and `unsafe` you added on a hot path, with its reason.
