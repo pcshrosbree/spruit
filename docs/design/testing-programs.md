@@ -178,22 +178,66 @@ let ``An order that crosses from the files to the hub is refunded once`` () =
 
 A test states three things, and the simulation works out the rest:
 
-- **A history for each partition:** its events, with sequence numbers and enqueued times, in the program's own type and written by its own serializer.
+- **A history for each partition:** its events, with sequence numbers and enqueued times, in the program's own type and written by its own serializer. An event can also have [properties, or be an AMQP message](#events-as-amqp-messages).
 - **The schedule of Capture,** or none for a hub without Capture.
 - **The time at which the program starts.**
 
-A history cannot contradict itself by accident. The other side of that is that the files and the hub always agree. So **every way in which the service is to behave differently has a name,** and is planned on a partition:
+A history cannot contradict itself by accident. The files and the hub both come from it, so an event that is in both has the same number, offset and enqueued time in each. Which of them has it at a given moment follows from the schedule, and from what is planned. They [do not hold the same of each event](#the-same-event-in-the-files-and-in-the-hub), since in Azure they don't either. Apart from that, **every way in which the service is to behave differently has a name,** and is planned on a partition:
 
 | Planned in the test | What changes in the service | What can follow |
 | --- | --- | --- |
 | `RemovedBelow(69, atTime: …)` | The hub no longer holds the events below 69 | The reader stays in the files, or goes back to them. If no source holds its place: a gap |
-| `CaptureStalls(from: …)`, with an end if wanted | No more files appear | The reader goes live. A read of files only gives a gap if it knows of a later event, and otherwise only a warning |
+| `CaptureStalls(from: …)`, with an end if wanted, or `CaptureStalls(onEvent: 47)` | No more files appear | The reader goes live. A read of files only gives a gap if it knows of a later event, and otherwise only a warning |
 | `DeliveryHeld(onEvent: 47, until: …)` | The hub names 47 as its newest event, and delivers it later | A wait |
-| `LiveDiffers(onEvent: 41, …)` | The hub has another event under 41 | If the reader compares the two: a gap with the reason `position-mismatch`, and an error if it cannot go on ([decision 0062](../decisions/0062-another-event-under-the-same-number.md)) |
+| `LiveDiffers(onEvent: 41, …)` | The hub has another event under 41, with another offset or enqueued time | If the reader compares the two: a gap with the reason `position-mismatch`, and an error if it cannot go on ([decision 0062](../decisions/0062-another-event-under-the-same-number.md)) |
 | `LinkDrops(atTime: …)`, `LinkSilent(…)`, `ReceiverRefused(…)` | A link closes or falls silent, or a receiver is refused | A new connection, a wait, a change to the files, a gap, or an error. With a coordinator, a refusal can also mean that the partition has a new owner |
 | `FileMissing(…)`, `FileDamaged(…)`, `FileInArchiveTier(…)` | One file is not there, or cannot be read | A gap, an error, or both. A missing file is noticed only if the reader can tell |
 
 Removal is planned as steps, and not as an age. The hub [does not remove events at an exact age](known-limitations.md#retention-is-not-an-exact-age).
+
+### The same event in the files and in the hub
+
+The hub delivers a whole AMQP message. Capture keeps less of it: some values change their type, and in place of others it writes an error text. [Decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) has what was measured. The simulation makes both forms from one message: **the hub gives what AMQP carries, and the file holds what Capture stored for that kind of value in those measurements.** A test does not plan this. For example:
+
+| Property in the message | The hub gives | The file holds | The program gets, in the common view |
+| --- | --- | --- | --- |
+| The boolean `true` | `true` | The integer 1 | The signed 64-bit integer 1, from both |
+| 0.1 as a `float` | That `float` | The `double` 0.10000000149011612 | That `double`, from both |
+| A `decimal128` | The decimal | An error text | No such property, from both. The event says that something was dropped |
+| An unsigned 64-bit number above the largest signed one | The number | A negative number | No such property from the hub, and the event says so. The negative number from the file, with no sign that it is wrong |
+
+So a test shows what the program will really get. A property that was sent as `true` arrives as the number 1. A handler that looks for `true` then takes its other branch, and a test can show it. `ToBatch` follows the same rules, for the origin that it is given.
+
+- **What was not measured is not guessed.** Every ordinary number, string or boolean is covered by its type. Where no measurement says what Capture stores for a kind of value in its place in the message, the simulation makes no file from it, and no batch as if from a file: the test fails, and names the event and the value. The same event can still be read live.
+- **Three types stopped Capture** in our measurements, each tried with one value, as an application property and as the message's body: a `decimal32`, a `decimal64`, and an AMQP character above U+FFFF. A string may hold such a character. If Capture is to write such an event, the test has to plan what follows, with `CaptureStalls(onEvent: …)`, or it fails when the program opens the hub. A batch as if from a file can't be made of such an event at all. The whole Capture window that holds the event is then missing from the files, with the ordinary events in it, and so is everything after it until the stall ends. Live, the reader drops such a property and says so, and gives such a body as its encoded bytes.
+- **What this cannot show:** Spruit's own rules for both forms come from the same measurements. A mistake there would be in the reader and in the simulation, and the test would pass. Only a comparison with real files and a real hub finds it.
+
+### Events as AMQP messages
+
+There are three ways to give an event:
+
+| The test gives | What the event can have |
+| --- | --- |
+| **A value of the program's own type,** as in the samples above | A body, and properties if the test adds them |
+| **An authored message** | What the test writes: the body, the message's own fields such as its id, the application properties and the annotations, each value with its AMQP type. So a test can also have what only another sender would send |
+| **A recorded message** | What a real hub delivered. A [tool](https://github.com/pcshrosbree/spruit/issues/155) is to record a range of a partition: each message as it arrived, before Spruit decodes it |
+
+```csharp
+private static PartitionHistory<OrderEvent> PaidWithProperties() =>
+    PartitionHistory.Of<OrderEvent>(OrderJson.Write, firstSequenceNumber: 40)
+        .Event(new OrderEvent("O-7", "Paid"), enqueued: At("09:59:59"),
+            properties: new() { ["retry"] = true, ["total"] = 12.5m });
+```
+
+In .NET, the type of the value decides the AMQP type: a `bool` is a boolean, and a `decimal` is a `decimal128`. The program gets `retry` as the number 1. It does not get `total`, and the event says that this property was dropped.
+
+- **A recorded message is what the hub gives,** with its own sequence number, offset and enqueued time. The simulation makes the files from it as from every other message, where it can. It can't always: two times [arrived with the same bytes](../../spikes/results/fidelity-run.md), and Capture stored them in different forms. Where a message leaves that open, the test needs the real file, or it fails.
+- **A recording holds what arrived,** which can differ from what was sent. It keeps more than Capture's files do, so those cannot take its place.
+- **Real Capture files can be used too,** alone or with a recording. The test gives each file with its name and the time at which it appeared, since its bytes hold neither, and no schedule. An event that is both in a file and in the recording must have the same number, offset and time in each, and the same values as [the event model](../../spec/event-model.md) compares them. If it doesn't, the history is refused, unless the test names the difference. That Capture stores a value in another form is no such difference. If only the values differ, and the test allows it, a reader that compares the two warns and counts it, and gives no gap.
+- **Real data ends somewhere.** A history made from it says which range it covers, for the files and for the hub apart: files alone say nothing about the hub. If the test gives no range, only the events themselves are known. A read that needs more than is known fails the test, and gets no gap, because nobody knows what was there.
+- **A recording holds real data.** Whoever records a hub decides who may see the file.
+- **The messages go to the program under test,** and not to a hub. The simulation gives them to the reader, so the AMQP connection is not exercised. The tool is to play recordings back as well. How it gives them to a reader is open ([#155](https://github.com/pcshrosbree/spruit/issues/155)).
+- **The recordings that keep the simulated service true** hold more: also [what a client asked](#can-the-simulated-service-be-wrong), and every answer of the service. Whether both kinds have one form is open.
 
 ### What is planned must be met
 
@@ -221,7 +265,7 @@ public async Task A_checkpoint_whose_event_is_gone_from_both_sources_stops_the_r
     partition.CaptureStalls(from: At("09:55:00"));        // no file ever appears
     partition.RemovedBelow(69, atTime: At("10:50:00"));   // and the hub no longer has them
     var store = sim.CreateStore();
-    store.Seed(partition.CheckpointAt(41));
+    store.Seed(partition.CheckpointAfter(41));
     var service = new RefundService(sim.Open(RefundService.Settings), Progress.In(store), new Ledger(), sim.Clock);
 
     var stopped = await Should.ThrowAsync<ReadStoppedAtGapException>(
@@ -259,7 +303,7 @@ The test does not say that the reader never goes live. Once it has event 47 from
 
 ### What the simulation refuses, and what it doesn't
 
-When a program opens a hub or reads from it, the simulation refuses only what the service would refuse. **A program whose settings name a container can be opened on a simulated hub without Capture:** Capture that was never switched on is a case that a program may meet. The reader then finds an archive without files.
+When a program opens a hub or reads from it, the simulation refuses only what the service would refuse. **A program whose settings name a container can be opened on a simulated hub without Capture:** Capture that was never switched on is a case that a program may meet. The reader then finds an archive without files. A program whose settings say that there is no archive reads the hub alone. Live first is then the default, and the only choice allowed. With files first or files only, opening the hub fails, as it does without a simulation ([decision 0063](../decisions/0063-a-hub-without-capture.md)).
 
 ## Time
 
@@ -383,12 +427,16 @@ The first recordings are still to be made. What is known so far is what clients 
 
 | First release | With the coordinator | Later |
 | --- | --- | --- |
-| Histories, and batches made from them | The coordinator, its owners, and moving a partition | Histories from real Capture files and recordings |
+| Histories, and batches made from them | The coordinator, its owners, and moving a partition | Histories from real Capture files, alone or with a recording |
+| The message's own fields, properties and annotations with their AMQP types, and what the files and the hub hold of them | | Recorded messages. They need the [tool](https://github.com/pcshrosbree/spruit/issues/155), and a form for a recording |
+| | | Bodies other than ordinary bytes, and the native view of a live event, once the reader has it |
 | Hubs, partitions, and Capture with a schedule or without | Saves that are held | The other planned faults, each with its first test |
 | `Open`, the clock, and the calls that run or step a program | | Two hubs in one group |
 | The store, with saves and loads that fail, and a saved position to start from | | |
 | `RemovedBelow`, `CaptureStalls` and `DeliveryHeld` | | Requests for a file that fail or are throttled. How a test asks for them is open |
 | The log as typed values, for each run and partition | | |
+
+Properties are in the first release because many programs use them. Without them, no test could show that a handler gets the number 1 where `true` was sent.
 
 Two of the planned faults are in the first release because every program has to say what happens at a gap, and must be able to test it. The third is there for a hub that has a newer event than it has delivered. Nothing else can state that.
 
@@ -399,8 +447,9 @@ Two of the planned faults are in the first release because every program has to 
 - **How a run call gives both the log and what the program returned,** in each language, and the log of a run that failed.
 - **The reader's set times,** such as the one after which a silent link is checked. They are to be settings of the hub, which a test can read, so that it can move the clock past them ([#28](https://github.com/pcshrosbree/spruit/issues/28)).
 - **A receiver that opens and gives nothing.** How the reader tells that the hub holds neither the reference nor a later event, rather than that the receiver has yet to answer, is open ([#40](https://github.com/pcshrosbree/spruit/issues/40)), and so is what ends a simulated run in that case.
-- **What the reader does with a hub without Capture.** A record is to come.
-- **Whether the simulated files are real Avro files** that go through the decoder.
+- **Whether the simulated files are real Avro files** that go through the decoder. Either way, they hold each value in the form that Capture stores.
+- **How a test writes an AMQP value** for which its language has no type of its own.
+- **What form a recording has** ([#155](https://github.com/pcshrosbree/spruit/issues/155)).
 - **How two Rust programs are stepped together.**
 - **A test that finds a reader which opens the live link too early.**
 
@@ -410,6 +459,7 @@ Two of the planned faults are in the first release because every program has to 
 
 - The rule that time stands while a program has *an item* in hand was too narrow. A time-out is no item, and in 198 of 200 runs of a test like the one above, the report was missing after the advance. So rule 1 names everything that a program is handed.
 - A save that is held in a Rust program which nobody polls did not get its answer.
+- What Capture stores for a value was measured on a real hub, with one or a few values of each type ([decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md)).
 - The samples of this page were compiled against stubs that have only signatures.
 
 Nobody has tried a group, two hubs or a silent link.
