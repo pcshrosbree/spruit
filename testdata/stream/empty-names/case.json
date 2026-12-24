@@ -1,0 +1,11 @@
+{
+  "about": "Annotations and application properties whose name is the empty string. It is a name like any other.",
+  "rules": ["EVENT-2", "EVENT-12", "EVENT-14", "EVENT-15"],
+  "wrong_reader": [
+    "Leaves out an entry whose name is empty"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

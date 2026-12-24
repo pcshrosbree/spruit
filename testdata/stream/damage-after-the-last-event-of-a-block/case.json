@@ -1,0 +1,13 @@
+{
+  "about": "The fault of the second block shows only after its last event. Nothing of that block comes out all the same.",
+  "rules": ["CAP-3", "CAP-20", "ITEM-22"],
+  "wrong_reader": [
+    "Gives each event as soon as it has decoded it"
+  ],
+  "open": "Whether a decoder refuses bytes after the last record of a block (#20).",
+  "damage": {"kind": "extra-byte", "block": 1},
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

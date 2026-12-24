@@ -1,0 +1,12 @@
+{
+  "about": "The file does not begin as an Avro file. The read ends with the error, and nothing comes before it.",
+  "rules": ["CAP-6", "ITEM-22"],
+  "wrong_reader": [
+    "Takes a file that it cannot open for one without events"
+  ],
+  "damage": {"kind": "bad-magic"},
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

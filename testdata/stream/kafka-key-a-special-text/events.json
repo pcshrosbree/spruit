@@ -1,0 +1,50 @@
+{
+  "blobs/events.avro": [
+    [
+      {
+        "note": "the start of the year 1, and a partition key",
+        "seq": 1,
+        "offset": "100",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["x-opt-kafka-key", {"string": "0001-01-01T00:00:00.0000000"}],
+          ["x-opt-partition-key", {"string": "a"}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the end of the year 9999, and a partition key",
+        "seq": 2,
+        "offset": "200",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["x-opt-kafka-key", {"string": "9999-12-31T23:59:59.9999999"}],
+          ["x-opt-partition-key", {"string": "a"}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "not an Avro type, and no partition key",
+        "seq": 3,
+        "offset": "300",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["x-opt-kafka-key", {"string": "This value cannot be converted to an Avro type"}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      }
+    ]
+  ]
+}

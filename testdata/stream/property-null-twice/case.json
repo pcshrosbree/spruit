@@ -1,0 +1,12 @@
+{
+  "about": "An application property is there twice, and both values are null.",
+  "rules": ["EVENT-14", "EVENT-15"],
+  "wrong_reader": [
+    "Keeps the null, since both values are the same",
+    "Leaves out nulls before it looks for repeats"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

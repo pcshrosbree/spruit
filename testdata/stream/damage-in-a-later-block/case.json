@@ -1,0 +1,13 @@
+{
+  "about": "The second of three blocks is damaged. The events of the first come out, and then the read ends with the error.",
+  "rules": ["CAP-3", "ITEM-22"],
+  "wrong_reader": [
+    "Gives the events of the damaged block",
+    "Leaves out the damaged block, and goes on with the next"
+  ],
+  "damage": {"kind": "other-sync-marker", "block": 1},
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

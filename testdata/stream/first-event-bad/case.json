@@ -1,0 +1,13 @@
+{
+  "about": "The very first event of the file has an empty offset. Nothing comes out before the error, which names no last delivered event.",
+  "rules": ["CAP-3", "EVENT-5"],
+  "wrong_reader": [
+    "Leaves out the event at fault, and goes on",
+    "Takes a read that gives no event for the read of a file without events, and ends normally"
+  ],
+  "stopped_at": 1,
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

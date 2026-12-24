@@ -1,0 +1,12 @@
+{
+  "about": "x-opt-kafka-key is a string with one of the special texts. The string follows the rules of any other annotation, and does not give the partition key. Events 1 and 2 have one from x-opt-partition-key, event 3 has none.",
+  "rules": ["EVENT-9", "EVENT-12", "EVENT-14", "EVENT-17"],
+  "wrong_reader": [
+    "Takes a Kafka key that is a string for the partition key",
+    "Gives the text as it is stored"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

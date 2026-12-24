@@ -1,0 +1,12 @@
+{
+  "about": "The sequence numbers are the least signed 64-bit integer, -1, 0 and 1. They rise, and a number can be any signed 64-bit integer.",
+  "rules": ["CAP-3", "EVENT-2"],
+  "wrong_reader": [
+    "Uses 0 or -1 for no event yet, and stops at the first event",
+    "Takes a number below 0 for a fault"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

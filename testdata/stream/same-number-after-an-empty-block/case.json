@@ -1,0 +1,12 @@
+{
+  "about": "An event after an empty block has the same sequence number as the event before that block.",
+  "rules": ["CAP-3", "CAP-21"],
+  "wrong_reader": [
+    "Begins anew after an empty block, and forgets the last number"
+  ],
+  "stopped_at": 1,
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

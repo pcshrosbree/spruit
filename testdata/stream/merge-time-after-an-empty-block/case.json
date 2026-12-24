@@ -1,0 +1,11 @@
+{
+  "about": "An event before an empty block has a later enqueued time than the event after it. The merge time does not fall.",
+  "rules": ["CAP-21", "MERGE-2"],
+  "wrong_reader": [
+    "Begins anew after an empty block, and forgets the greatest time"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}
