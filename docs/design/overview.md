@@ -59,8 +59,8 @@ Spruit does not depend on being faster ([decision 0034](../decisions/0034-spike-
 The design draws on two kinds of earlier experience:
 
 - Reading Event Hubs directly over AMQP, with AMQP Lite in C#, rather than through the Azure
-  SDK. This shapes the live reader and the transport choice
-  ([decision 0010](../decisions/0010-amqp-transport.md)).
+  SDK. This shapes the live reader, which is now to use another library
+  ([decision 0018](../decisions/0018-dotnet-amqp-transport-microsoft-azure-amqp.md)).
 - Running systems that spread load over many event hubs across several Azure subscriptions.
   They treated all the partitions as one flat set and merged events across them. This shapes
   partition groups, the deterministic merge and the coordinator. The coordinator assigns groups to

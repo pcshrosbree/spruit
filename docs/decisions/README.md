@@ -16,7 +16,7 @@ the last record is 0026, name the new one `0027-short-title.md`.
 | [0007](0007-connector-interface-stays-internal.md) | Keep the connector interface internal until a second connector exists | Accepted |
 | [0008](0008-pull-based-primary-api.md) | Pull-based primary API: `IAsyncEnumerable` and `Stream` of stream items | Superseded in part by 0036 |
 | [0009](0009-rust-output-is-columnar.md) | Rust output is columnar on Arrow, with no row structs | Superseded in part by 0036 |
-| [0010](0010-amqp-transport.md) | AMQP transport: AMQP Lite and fe2o3-amqp behind narrow interfaces | Accepted |
+| [0010](0010-amqp-transport.md) | AMQP transport: AMQP Lite and fe2o3-amqp behind narrow interfaces | Superseded in part by 0018 |
 | [0011](0011-rust-runtime-and-credentials.md) | Rust runtime and credentials: tokio and azure_identity | Accepted |
 | [0012](0012-hand-written-avro-decoder.md) | Hand-written Avro decoder with a generic fallback | Superseded in part by 0035 |
 | [0013](0013-mixed-broker-groups-through-connectors.md) | Mixed-broker groups through per-broker connectors, never a multiplexing source | Accepted |
@@ -24,7 +24,7 @@ the last record is 0026, name the new one `0027-short-title.md`.
 | [0015](0015-fsharp-package-priorities.md) | F# package priorities | Accepted |
 | [0016](0016-groups-are-the-unit-of-assignment.md) | Groups are the unit of assignment; the fencing token is also the AMQP epoch | Accepted |
 | [0017](0017-checkpoints-per-partition-committed-per-group.md) | Checkpoints are stored per partition and committed per group | Superseded in part by 0026 |
-| [0018](0018-dotnet-amqp-transport-microsoft-azure-amqp.md) | .NET AMQP transport: Microsoft.Azure.Amqp behind a narrow interface; supersedes 0010 once accepted | Proposed |
+| [0018](0018-dotnet-amqp-transport-microsoft-azure-amqp.md) | .NET AMQP transport: Microsoft.Azure.Amqp behind a narrow interface; four checks must be cleared before a release contains the live reader; supersedes the .NET library choice of 0010 | Accepted |
 | [0019](0019-event-fidelity-across-capture-and-the-hub.md) | Event fidelity across Capture and the hub: one common view, an optional native view | Accepted |
 | [0020](0020-conventions-signing-and-one-language-changes.md) | Coding conventions, tooling and workflow, with optional signing for contributors; supersedes 0004 | Accepted |
 | [0021](0021-third-party-code-on-the-documentation-site.md) | Third-party code on the documentation site: notices, and no elk layout chunk; corrects one sentence of 0003 | Accepted |
