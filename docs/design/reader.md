@@ -224,6 +224,24 @@ exception ([invariant 8](invariants.md)).
   Whether a promotion needs another safeguard is open ([#15](https://github.com/pcshrosbree/spruit/issues/15)).
 - Another event under the same number, after a promotion, with a wrong container in the settings, or with a checkpoint from another hub ([decision 0062](../decisions/0062-another-event-under-the-same-number.md)).
 
-The platform behaviour behind each of these is in [Platform facts](platform-facts.md). Several
-details are open questions for the spikes to settle, such as what the hub returns when the
-reader asks for an inclusive start at a sequence number the hub no longer retains.
+The platform behaviour behind each of these is in [Platform facts](platform-facts.md).
+
+## What the hub does at a start
+
+One [run](../../spikes/results/renewal-run.md#when-events-are-removed) on a Standard namespace showed how the hub answers at both ends of a partition. These are observations, not promises of the service.
+
+| The receiver asks for | What the hub did | What the reader does |
+| --- | --- | --- |
+| Events from a number that has been removed | It gave the oldest event left, without an error | Compares that event with the one that it asked for ([ITEM-18](../../spec/stream-items.md#gap-items)) |
+| Events after the newest number | One receiver got nothing for 60 seconds, and no error. Another with the same start got the next event when it was sent | Uses this form to wait for new events |
+| Events from a number that the hub had not given out yet | It refused the receiver | Avoids this at a start, as described below |
+
+- **To check its place in the hub, the reader asks *from* the reference,** which is the event that it has to find again ([Terms](../../spec/stream-items.md#terms)). It compares the first event's sequence number, offset and enqueued time with the reference's. If it
+  asked only for later events, nothing would show whether the reference was still there.
+- **For a start at a sequence number N, the reader asks *after* a number:** after N - 1, or after the newest number that the hub has reported, if that is lower. It passes over what comes before N. If it has to open the receiver again
+  before it has found the first event, it uses the same number again, so that the start does not move forward. The run does not show what the hub does if that number has been removed, was never given to an event, or is -1.
+- **One loss is not caught yet.** The hub can remove events between its answer about the oldest number and the first event that the receiver gets. A start at a number has no reference to compare with, so the reader could take the missing events for
+  a hole in the numbers. How it notices that is open ([#40](https://github.com/pcshrosbree/spruit/issues/40)).
+- **The reader does not use the hub's flag for an empty partition** (`IsEmpty` in Microsoft's .NET client). The flag was seen set while the partition still held events that could be read. A reader that believed it could leave out the hub's
+  events at a start and report nothing. In the same answer, the oldest and the newest number were right. For a partition that had never held an event, both were -1.
+- **The newest number does not show that its event is still there.** What the hub answers when it has removed every event of a partition has not been seen ([#40](https://github.com/pcshrosbree/spruit/issues/40)).
