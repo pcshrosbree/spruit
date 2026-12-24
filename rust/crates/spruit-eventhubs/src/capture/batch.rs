@@ -213,16 +213,29 @@ impl Batch {
         span: Span,
     ) -> impl ExactSizeIterator<Item = (&'b str, PropertyValue<'b>)> + use<'b> {
         let rows = rows.get(span.start..span.end).unwrap_or_default();
-        rows.iter().map(|row| {
-            let value = match row.value {
-                StoredValue::Long(value) => PropertyValue::Long(value),
-                StoredValue::Double(value) => PropertyValue::Double(value),
-                StoredValue::String(span) => PropertyValue::String(self.text(span)),
-                StoredValue::Bytes(span) => PropertyValue::Bytes(self.bytes(span)),
-                StoredValue::Null => PropertyValue::Null,
-            };
-            (self.text(row.key), value)
-        })
+        rows.iter().map(|row| self.entry(row))
+    }
+
+    fn entry(&self, row: &PropertyRow) -> (&str, PropertyValue<'_>) {
+        let value = match row.value {
+            StoredValue::Long(value) => PropertyValue::Long(value),
+            StoredValue::Double(value) => PropertyValue::Double(value),
+            StoredValue::String(span) => PropertyValue::String(self.text(span)),
+            StoredValue::Bytes(span) => PropertyValue::Bytes(self.bytes(span)),
+            StoredValue::Null => PropertyValue::Null,
+        };
+        (self.text(row.key), value)
+    }
+
+    /// The entry at `index` of the rows that `span` names.
+    fn entry_at<'b>(
+        &'b self,
+        rows: &'b [PropertyRow],
+        span: Span,
+        index: usize,
+    ) -> Option<(&'b str, PropertyValue<'b>)> {
+        let row = rows.get(span.start..span.end)?.get(index)?;
+        Some(self.entry(row))
     }
 }
 
@@ -233,7 +246,7 @@ impl Span {
 }
 
 /// Adds one row, with memory asked for in a way that can fail.
-fn push_row<Row>(rows: &mut Vec<Row>, row: Row) -> Result<(), BatchError> {
+pub(crate) fn push_row<Row>(rows: &mut Vec<Row>, row: Row) -> Result<(), BatchError> {
     rows.try_reserve(1)
         .map_err(|_| BatchError::Allocation(size_of::<Row>()))?;
     rows.push(row);
@@ -316,6 +329,21 @@ impl<'b> Event<'b> {
     ) -> impl ExactSizeIterator<Item = (&'b str, PropertyValue<'b>)> + use<'b> {
         self.batch
             .entries(&self.batch.properties, self.row.properties)
+    }
+
+    /// The entry at `index` of `SystemProperties`, in the order stored.
+    pub(crate) fn system_property(&self, index: usize) -> Option<(&'b str, PropertyValue<'b>)> {
+        self.batch.entry_at(
+            &self.batch.system_properties,
+            self.row.system_properties,
+            index,
+        )
+    }
+
+    /// The entry at `index` of `Properties`, in the order stored.
+    pub(crate) fn property(&self, index: usize) -> Option<(&'b str, PropertyValue<'b>)> {
+        self.batch
+            .entry_at(&self.batch.properties, self.row.properties, index)
     }
 
     /// `Body`. `None` is a null body, which is not the same as an empty one.
