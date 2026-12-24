@@ -81,6 +81,7 @@ decisions/0059-a-hubs-settings-are-plain-data.html
 decisions/0060-the-testing-packages-and-their-reach.html
 decisions/0061-the-stream-item-is-a-closed-type.html
 decisions/0062-another-event-under-the-same-number.html
+decisions/0063-a-hub-without-capture.html
 decisions/0064-a-read-can-end-when-it-has-caught-up.html
 decisions/0066-a-checkpoint-can-hold-a-start.html
 decisions/README.html
