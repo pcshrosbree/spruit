@@ -1,9 +1,10 @@
-"""Makes the Capture files of the shared stream cases in testdata/stream/, or checks that they are
-up to date. Both also check the form of each case's other files.
+"""Makes the Capture files of the shared cases in testdata/stream/ and testdata/partition/, or checks
+that they are up to date. Both also check the form of each case's other files.
 
 The files are built from each case's events.json. What a case expects is written by hand from the
-specification: this script checks its form and that its sequence numbers are those of the files. It
-says nothing about whether the values are right. The format of a case is described in testdata/stream/README.md.
+specification. This script checks its form, the numbers and enqueued times of its events, the error of
+an event that stops the read, the gap items, and the number for a new start. It says nothing about
+whether the other values are right. Each of the two folders describes its cases in its README.md.
 
 Usage: python3 make_stream_cases.py [--check]
 """
@@ -15,11 +16,18 @@ import pathlib
 import re
 import sys
 
-from make_cases import FIVE, FOUR, INT64_MAX, INT64_MIN, OTHER_SYNC, SYNC, block, entry, header, long, raw, text
+from make_cases import DOCUMENTED, FIVE, FOUR, INT64_MAX, INT64_MIN, OTHER_SYNC, SYNC
+from make_cases import block, entry, header, long, raw, stored, text
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-OUT = ROOT / "testdata" / "stream"
+# Each folder of cases, with what a case there asks: the read of one file, or of a partition's files.
+OUT = {ROOT / "testdata" / "stream": "file", ROOT / "testdata" / "partition": "files-only"}
 CASE_KEYS = {"about", "rules", "wrong_reader", "read", "include_offset", "asks_hub", "files"}
+# What a read of a partition's files is asked besides. More values come with the cases that need them.
+PARTITION_KEYS = {"start": "earliest", "until": "caught-up"}
+GAP_REASON = "archive-continuity-unproven"
+# The years 1 to 9999, in milliseconds from 1970.
+FIRST_TIME, LAST_TIME = -62_135_596_800_000, 253_402_300_799_999
 STORED_KEYS = ["note", "seq", "offset", "enqueued_time_utc", "system_properties", "properties", "body"]
 EVENT_KEYS = {
     "seq",
@@ -92,6 +100,12 @@ def parse(data):
     return value
 
 
+def parse_file(path):
+    data = path.read_bytes()
+    need(b"\r" not in data, f"{path.name} has no carriage return")
+    return parse(data.decode())
+
+
 def is_long(value):
     return type(value) is int and INT64_MIN <= value <= INT64_MAX
 
@@ -133,7 +147,7 @@ def stored_map(pairs, union):
     return long(len(pairs)) + b"".join(stored_entry(pair, union) for pair in pairs) + long(0)
 
 
-def stored_event(event):
+def stored_event(event, union=FIVE):
     need(isinstance(event, dict) and list(event) == STORED_KEYS, f"an event has the keys {STORED_KEYS}, in this order")
     need(is_long(event["seq"]), "seq is a signed 64-bit integer")
     for key in ("note", "offset", "enqueued_time_utc"):
@@ -145,10 +159,25 @@ def stored_event(event):
             text(event["offset"]),
             text(event["enqueued_time_utc"]),
             stored_map(event["system_properties"], FOUR),
-            stored_map(event["properties"], FIVE),
+            stored_map(event["properties"], union),
             long(0) if body is None else long(1) + raw(unhex(body)),
         ]
     )
+
+
+def stored_time(event):
+    """The enqueued time in milliseconds, or None if the entry is not there once, as a long."""
+    times = [value for key, value in event["system_properties"] if key == "x-opt-enqueued-time"]
+    return times[0].get("long") if len(times) == 1 else None
+
+
+def file_with_other_header(blocks):
+    """A sound file with the documented schema, the deflate codec and a sync marker of its own."""
+    made = [header(DOCUMENTED, b"deflate")[: -len(SYNC)] + OTHER_SYNC]
+    for events in blocks:
+        data = b"".join(stored_event(event, FOUR) for event in events)
+        made.append(block(len(events), stored(data), sync=OTHER_SYNC))
+    return b"".join(made)
 
 
 def capture_file(blocks, damage):
@@ -245,17 +274,75 @@ def check_event(event, include_offset):
             item["place"] != "annotation" or item["key"] not in {*FIELDS, *HUB_NAMES},
             "this key is dropped as a field, or left out",
         )
+        kept = event[{"property": "properties", "annotation": "annotations", "field": "fields"}[item["place"]]]
+        need(item["key"] not in kept, "a dropped key has no value in its place")
+        key_dropped = item == {"place": "field", "key": "partition-key"}
+        need(not key_dropped or event["partition_key"] is None, "a dropped partition key is null")
     order = [(item["place"].encode(), item["key"].encode()) for item in dropped]
     need(order == sorted(set(order)), "dropped is sorted by UTF-8 bytes, with each pair once")
 
 
-def check_expected(data, include_offset, blocks, stopped_at, damage):
-    stored = [seq for block in blocks for seq in block]
+def fault_of(event, before):
+    """The error that an event stops the read with, after one with the number `before`, or None (CAP-3)."""
+    seq, time, has_offset, _ = event
+    if before is not None and seq <= before:
+        return "sequence-number-not-rising"
+    if time is None or not FIRST_TIME <= time <= LAST_TIME:
+        return "enqueued-time-unusable"
+    return None if has_offset else "offset-unusable"
+
+
+def gaps_due(events, placed, error):
+    """The gap items that a partition's files call for, each with the number of events that come before it.
+
+    `events` are the ones that the expected stream gives, `placed` all that could come: number, time, whether there is an offset, and file."""
+    due = []
+    for n in range(1, min(len(events), len(placed) - 1) + 1):
+        (seq, _, _, file), (next_seq, time, _, next_file) = placed[n - 1], placed[n]
+        if next_file == file or next_seq <= seq + 1:
+            continue
+        found = None if error == "enqueued-time-unusable" else {"seq": next_seq, "enqueued": written_time(time)}
+        if n < len(events):
+            found = {key: events[n][key] for key in ("seq", "enqueued")}
+        last = {key: events[n - 1][key] for key in ("seq", "enqueued")}
+        due.append((n, {"last_known": last, "next_found": found, "reason": GAP_REASON, "requested": None}))
+    return due
+
+
+def new_start_due(files, failed, given, damage):
+    """The number at which a new read can start behind the file that failed, or None (ITEM-22)."""
+    for n, file in enumerate(files[failed + 1 :], failed + 1):
+        for place, events in enumerate(file):
+            if damage and damage["file"] == n and place >= damage.get("block", 0):
+                return None
+            if events:
+                usable = fault_of((*events[0], n), given[-1] if given else None) is None
+                return events[0][0] if usable else None
+    return None
+
+
+def written_time(milliseconds):
+    moment = datetime.datetime(1970, 1, 1) + datetime.timedelta(milliseconds=milliseconds)
+    return moment.isoformat(timespec="milliseconds") + "Z"
+
+
+def same(one, other):
+    """As JSON: in Python, True is equal to 1."""
+    return json.dumps(one, sort_keys=True) == json.dumps(other, sort_keys=True)
+
+
+def check_expected(data, case, files):
+    """`files` has the number and time of each event, and whether it has an offset, in the blocks of each file."""
+    stopped_at, damage = case.get("stopped_at"), case.get("damage")
+    blocks = [[(*event, n) for event in block] for n, file in enumerate(files) for block in file]
+    stored = [event[0] for block in blocks for event in block]
     need(data.endswith(b"\n") and b"\r" not in data, "each line ends in a line feed")
     lines = [parse(line) for line in data.decode().split("\n")[:-1]]
     need(all(isinstance(line, dict) and len(line) == 1 for line in lines), "a line is an object with one key")
     kinds = [next(iter(line)) for line in lines]
-    need(kinds == ["event"] * (len(kinds) - 1) + ["end"], "the lines are events and then one end")
+    need(
+        kinds[-1:] == ["end"] and set(kinds[:-1]) <= {"event", "gap"}, "the lines are events and gaps, and then one end"
+    )
     end = lines[-1]["end"]
     need(isinstance(end, dict) and set(end) == {"error"}, "end has the key error")
     error = end["error"]
@@ -263,9 +350,10 @@ def check_expected(data, include_offset, blocks, stopped_at, damage):
     known = error is None or isinstance(error, str) and (error in EVENT_ERRORS or error == of_damage)
     need(known, "error is null, the name of a fault in an event, or that of the case's damage")
     need(error is not None or damage is None, "a read of a damaged file does not end normally")
-    for line in lines[:-1]:
-        check_event(line["event"], include_offset)
-    given = [line["event"]["seq"] for line in lines[:-1]]
+    events = [line["event"] for line in lines if "event" in line]
+    for event in events:
+        check_event(event, case["include_offset"])
+    given = [event["seq"] for event in events]
     need(
         all(a < b for a, b in zip(given, given[1:], strict=False)),
         "the sequence numbers of the events that are given rise",
@@ -274,8 +362,11 @@ def check_expected(data, include_offset, blocks, stopped_at, damage):
     need(error is not None or len(given) == len(stored), "a read that ends normally gives every event of the files")
     need((error in EVENT_ERRORS) == (stopped_at is not None), "stopped_at is there exactly if an event stops the read")
     # Only these events can come out or stop the read: the blocks before the damage, or all if there is none.
-    sound = blocks[: damage.get("block", 0)] if damage else blocks
-    due = [seq for block in sound for seq in block]
+    sound = blocks
+    if damage:
+        sound = blocks[: sum(map(len, files[: damage["file"]])) + damage.get("block", 0)]
+    placed = [event for block in sound for event in block]
+    due = [event[0] for event in placed]
     need(given == due[: len(given)], "no event of a damaged block or after it is given")
     if error is not None and error == of_damage:
         need(given == due, "the events of the blocks before the damage are all given")
@@ -284,13 +375,31 @@ def check_expected(data, include_offset, blocks, stopped_at, damage):
             due[len(given) :][:1] == [stopped_at],
             "stopped_at is the event stored after the ones that are given, in a block before any damage",
         )
+    before = [None, *given]
+    faults = [fault_of(event, last) for event, last in zip(placed, before, strict=False)]
+    need(not any(faults[: len(given)]), "an event that stops the read is not given")
+    times = [written_time(event[1]) for event in placed[: len(given)]]
+    need([event["enqueued"] for event in events] == times, "enqueued is the time that is stored")
+    if stopped_at is not None:
+        need(error == faults[len(given)], f"the error of the event at stopped_at is {faults[len(given)]}")
+    gaps = [(kinds[:n].count("event"), line["gap"]) for n, line in enumerate(lines) if "gap" in line]
+    wanted = gaps_due(events, placed, error)
+    need(same(gaps, wanted), f"the gap items, each with the number of events before it, are {json.dumps(wanted)}")
+    need(("new_start" in case) == (case["read"] != "file" and error is not None), "new_start is there with an error")
+    if "new_start" in case:
+        failed = damage["file"] if error == of_damage else placed[len(given)][-1]
+        wanted = new_start_due(files, failed, given, damage)
+        need(same(case["new_start"], wanted), f"new_start is {json.dumps(wanted)}")
 
 
 # ---- A case ----
 
 
-def check_damage(damage):
+def check_damage(damage, read, files):
     need(isinstance(damage, dict) and isinstance(damage.get("kind"), str), "damage is an object with a kind")
+    if read != "file":
+        need(damage.get("file") in files, "damage names one of the case's files")
+        damage = {key: value for key, value in damage.items() if key != "file"}
     if damage["kind"] in HEADER_DAMAGE:
         need(set(damage) == {"kind"}, "damage of the header has a kind alone")
     else:
@@ -302,39 +411,57 @@ def check_damage(damage):
         )
 
 
-def check_case(case, rules):
+def check_case(case, rules, read):
+    keys = CASE_KEYS if read == "file" else CASE_KEYS | set(PARTITION_KEYS)
     need(
-        isinstance(case, dict) and set(case) - {"open", "stopped_at", "damage"} == CASE_KEYS,
-        f"case.json has the keys {sorted(CASE_KEYS)}",
+        isinstance(case, dict) and set(case) - {"open", "stopped_at", "damage", "new_start", "other_header"} == keys,
+        f"case.json has the keys {sorted(keys)}",
     )
-    for key in ("rules", "wrong_reader", "files"):
+    for key in ("rules", "wrong_reader"):
         need(isinstance(case[key], list) and case[key], f"{key} is a list, and not empty")
+    need(isinstance(case["files"], list), "files is a list")
     texts = [case["about"], case.get("open", "-"), *case["wrong_reader"]]
     need(all(isinstance(t, str) and t for t in texts), "about, open and wrong_reader have text")
     need(all(isinstance(r, str) and r in rules for r in case["rules"]), "rules holds ids that spec/ has")
     need("stopped_at" not in case or is_long(case["stopped_at"]), "stopped_at is a sequence number")
     if "damage" in case:
-        check_damage(case["damage"])
-    need(case["read"] == "file" and len(case["files"]) == 1, "a read of one file has one file")
+        check_damage(case["damage"], read, case["files"])
+    need(case["read"] == read, f"a case in this folder has the read {read}")
+    need(read != "file" or len(case["files"]) == 1, "a read of one file has one file")
+    need(
+        all(case.get(key) == value for key, value in PARTITION_KEYS.items() if key in keys), "start and until are known"
+    )
     need(
         type(case["include_offset"]) is bool and case["asks_hub"] is False,
         "include_offset is a boolean, asks_hub false",
     )
 
 
-def make(folder, rules):
+def make(folder, rules, read):
     """The bytes of a case's files, by path, after a check of the form of everything else in it."""
-    case = parse((folder / "case.json").read_text(encoding="utf-8"))
-    check_case(case, rules)
-    files = parse((folder / "events.json").read_text(encoding="utf-8"))
+    case = parse_file(folder / "case.json")
+    check_case(case, rules, read)
+    files = parse_file(folder / "events.json")
     need(isinstance(files, dict), "events.json is an object")
     need(list(files) == case["files"], "events.json and case.json name the same files, in the same order")
     need(all(re.fullmatch(r"blobs/[a-z0-9-]+\.avro", name) for name in files), "a file is blobs/<name>.avro")
     damage = case.get("damage")
-    made = {folder / name: capture_file(blocks, damage) for name, blocks in files.items()}
-    stored = [[event["seq"] for event in events] for blocks in files.values() for events in blocks]
+    if damage:
+        damage["file"] = case["files"].index(damage.get("file", case["files"][0]))
+    made = {
+        folder / name: capture_file(blocks, damage if damage and damage["file"] == n else None)
+        for n, (name, blocks) in enumerate(files.items())
+    }
+    if "other_header" in case:
+        other = case["other_header"]
+        need(read != "file" and other in case["files"] and not damage, "other_header names one of several sound files")
+        made[folder / other] = file_with_other_header(files[other])
+    stored = [
+        [[(event["seq"], stored_time(event), event["offset"] != "") for event in events] for events in blocks]
+        for blocks in files.values()
+    ]
     expected = (folder / "expected.jsonl").read_bytes()
-    check_expected(expected, case["include_offset"], stored, case.get("stopped_at"), damage)
+    check_expected(expected, case, stored)
     return made
 
 
@@ -342,24 +469,25 @@ def main():
     if sys.argv[1:] not in ([], ["--check"]):
         print(__doc__)
         return 2
-    folders = sorted(p for p in OUT.iterdir() if p.is_dir())
+    folders = {p: read for out, read in OUT.items() for p in sorted(out.iterdir()) if p.is_dir()}
     rules = {rule for page in (ROOT / "spec").glob("*.md") for rule in RULE.findall(page.read_text(encoding="utf-8"))}
-    problems = [] if folders else ["no cases found"]
+    problems = [f"no cases found for the read {read}" for read in OUT.values() if read not in folders.values()]
     wanted, failed = {}, set()
-    for folder in folders:
+    for folder, read in folders.items():
         try:
-            wanted |= make(folder, rules)
+            wanted |= make(folder, rules, read)
         except (Wrong, OSError, UnicodeError) as error:
-            problems.append(f"{folder.name}: {error}")
+            problems.append(f"{folder.relative_to(ROOT).as_posix()}: {error}")
             failed.add(folder)
-    known = {f / name for f in folders for name in ("case.json", "events.json", "expected.jsonl")} | {OUT / "README.md"}
+    known = {f / name for f in folders for name in ("case.json", "events.json", "expected.jsonl")}
+    known |= {out / "README.md" for out in OUT}
     # A case that failed has not said which files it has.
-    present = {p for p in OUT.rglob("*") if p.is_file() and not failed & set(p.parents)}
+    present = {p for out in OUT for p in out.rglob("*") if p.is_file() and not failed & set(p.parents)}
     strays = present - known - set(wanted)
-    problems += [f"not part of a case: {p.relative_to(OUT).as_posix()}" for p in sorted(strays)]
+    problems += [f"not part of a case: {p.relative_to(ROOT).as_posix()}" for p in sorted(strays)]
     stale = [p for p, data in wanted.items() if not p.is_file() or p.read_bytes() != data]
     if sys.argv[1:]:
-        problems += [f"out of date: {p.relative_to(OUT).as_posix()}" for p in stale]
+        problems += [f"out of date: {p.relative_to(ROOT).as_posix()}" for p in stale]
     else:
         for path in stale:
             path.parent.mkdir(exist_ok=True)

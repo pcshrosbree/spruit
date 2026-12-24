@@ -1,0 +1,15 @@
+{
+  "about": "The first file is damaged, so the read has given nothing. The next file has no events. The error names the first number of the file after that.",
+  "rules": ["ITEM-22"],
+  "wrong_reader": [
+    "Looks at the very next file alone, and names no number"
+  ],
+  "damage": {"file": "blobs/1.avro", "kind": "bad-magic"},
+  "new_start": 7,
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

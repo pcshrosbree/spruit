@@ -1,0 +1,15 @@
+{
+  "about": "The first block of the second file is damaged. What its events say does not count, so nothing shows a break, and there is no gap item before the error.",
+  "rules": ["CAP-3", "ITEM-22"],
+  "wrong_reader": [
+    "Reads the number in the damaged block, and gives a gap item"
+  ],
+  "damage": {"file": "blobs/2.avro", "kind": "other-sync-marker", "block": 0},
+  "new_start": null,
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

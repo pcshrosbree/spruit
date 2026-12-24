@@ -1,0 +1,13 @@
+{
+  "about": "The first file has no events, and the first event of the read has the number 100. Nothing before it is compared.",
+  "rules": ["ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Gives a gap item before the first event"
+  ],
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

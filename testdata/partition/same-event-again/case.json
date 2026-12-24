@@ -1,0 +1,15 @@
+{
+  "about": "The second file begins with the last event of the first, the same in its number, offset and time, as when a file is there twice.",
+  "rules": ["ITEM-18", "ITEM-22"],
+  "wrong_reader": [
+    "Takes it for the overlap of a confirmed position, leaves it out and goes on"
+  ],
+  "stopped_at": 2,
+  "new_start": null,
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

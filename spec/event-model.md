@@ -241,7 +241,7 @@ hands over a record.
 
 - **EVENT-16 [decided].** Two readings of an event are the same when every field of the common view is present in both or in neither, and equal: strings and bytes byte for byte, a `long`
   by value, and a `double` by its 64 bits. No body is not the same as an empty one. The order of a map's entries does not count, and nor does the order of the dropped keys. The offset is the exception: the output can leave it out, and it is
-  compared here only if both readings have it. The reader's own checks of continuity always compare it (EVENT-5).
+  compared here only if both readings have it. The reader's own checks of continuity always compare it (EVENT-5), except for the step from one blob to the next, which looks at the numbers alone ([ITEM-18](stream-items.md#gap-items)).
   - **[decided]** The 64 bits count for a NaN too, payload included: Capture kept the payload in the four cases measured, as a `float` and as a `double`, in a property and in an annotation.
   - The lists of dropped keys count too. EVENT-13 is the only difference allowed: a value dropped live as a `ulong` from 2^63 on, which the archive gives as the `long` with the same 64 bits. Only that one entry, in its place, and its entry in the list are then left out of the comparison
     ([decision 0019](../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md), point 14).

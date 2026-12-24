@@ -21,7 +21,7 @@ spikes-build:
 spikes-setup-check:
     {{ spikes_python }} spikes/setup/checks/check_template.py
 
-# Check that the shared cases' Capture files, in testdata/capture/ and testdata/stream/, are what
+# Check that the shared cases' Capture files, in testdata/capture/, testdata/stream/ and testdata/partition/, are what
 # their scripts make, and that the stream cases have the right form.
 [group('spikes')]
 spikes-cases-check:

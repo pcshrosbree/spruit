@@ -1,0 +1,16 @@
+{
+  "about": "The first event after a larger step has an empty offset. Its number and time can be used, so the gap item comes first, with both bounds, and then the error.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-22"],
+  "wrong_reader": [
+    "Gives the error without the gap item",
+    "Leaves next_found empty, because the event cannot be used"
+  ],
+  "stopped_at": 3,
+  "new_start": null,
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

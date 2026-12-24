@@ -1,0 +1,13 @@
+{
+  "about": "No file has an event. The read ends normally and gives nothing.",
+  "rules": ["ITEM-21"],
+  "wrong_reader": [
+    "Ends with an error, since it found no event to start at"
+  ],
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

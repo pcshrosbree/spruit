@@ -1,0 +1,15 @@
+{
+  "about": "The first file ends with 2 and the second begins with 4. The gap item stands between the two events, and the read goes on.",
+  "rules": ["ITEM-16", "ITEM-17", "ITEM-18"],
+  "wrong_reader": [
+    "Goes on without a gap item",
+    "Ends the read with an error",
+    "Gives the gap item after the event that follows the gap"
+  ],
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

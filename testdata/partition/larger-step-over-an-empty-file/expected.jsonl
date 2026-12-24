@@ -1,0 +1,5 @@
+{"event": {"seq": 1, "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z", "origin": "archive", "partition_key": null, "offset": null, "body": "aGVsbG8=", "properties": {"kind": {"string": "sample"}}, "annotations": {}, "fields": {}, "dropped": []}}
+{"event": {"seq": 2, "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z", "origin": "archive", "partition_key": null, "offset": null, "body": "aGVsbG8=", "properties": {"kind": {"string": "sample"}}, "annotations": {}, "fields": {}, "dropped": []}}
+{"gap": {"last_known": {"seq": 2, "enqueued": "2026-12-17T22:21:14.123Z"}, "next_found": {"seq": 4, "enqueued": "2026-12-17T22:21:14.123Z"}, "reason": "archive-continuity-unproven", "requested": null}}
+{"event": {"seq": 4, "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z", "origin": "archive", "partition_key": null, "offset": null, "body": "aGVsbG8=", "properties": {"kind": {"string": "sample"}}, "annotations": {}, "fields": {}, "dropped": []}}
+{"end": {"error": null}}

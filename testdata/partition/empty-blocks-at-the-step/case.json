@@ -1,0 +1,13 @@
+{
+  "about": "The first file ends with an empty block and the second begins with one. The step between their events counts.",
+  "rules": ["CAP-21", "ITEM-18"],
+  "wrong_reader": [
+    "Compares only the last block of a file with the first of the next, and finds no event there"
+  ],
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

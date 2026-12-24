@@ -1,0 +1,14 @@
+{
+  "about": "The second file begins with the last number of the first plus one. No event is missing between them, and nothing says so.",
+  "rules": ["ITEM-18", "ITEM-21"],
+  "wrong_reader": [
+    "Gives a gap item at each new file",
+    "Ends after the first file"
+  ],
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}
