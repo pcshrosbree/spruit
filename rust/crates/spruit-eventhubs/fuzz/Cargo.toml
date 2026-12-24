@@ -16,6 +16,11 @@ cargo-fuzz = true
 # (MIT OR Apache-2.0) AND NCSA. It is part of the fuzz targets only.
 libfuzzer-sys = "0.4"
 spruit-eventhubs = { path = ".." }
+# What our decompressor was copied from, at that commit. The newest release, 0.9.1, lacks two of its corrections, so it
+# would differ on some streams that are not valid. MIT OR Zlib OR Apache-2.0.
+upstream = { package = "miniz_oxide", git = "https://github.com/Frommi/miniz_oxide", rev = "760072554b0e80efc832a681e3affba1e652a030" }
+# Another decompressor, written apart from both. Zlib.
+zlib-rs = "0.6.10"
 
 [[bin]]
 name = "fuzz_capture_header"
@@ -27,6 +32,13 @@ bench = false
 [[bin]]
 name = "fuzz_capture_file"
 path = "fuzz_targets/fuzz_capture_file.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_deflate_decompress"
+path = "fuzz_targets/fuzz_deflate_decompress.rs"
 test = false
 doc = false
 bench = false

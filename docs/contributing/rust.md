@@ -236,7 +236,7 @@ The crates forbid `unsafe` code. If the maintainers approve an `unsafe` module, 
 
 ### Kani
 
-The decoder's integer and bounds arithmetic on untrusted bytes (variable-length integers, block lengths, index bounds) may be proved with [Kani](https://model-checking.github.io/kani/), a model checker. It is optional and run by hand, not in CI. The proofs are in `rust/crates/spruit-eventhubs/src/capture/proofs.rs`. A proof shows its property only within its bounds and only for the inputs its harness allows; report both. Proofs can use a great deal of memory, so bound every one (an unwind bound on each loop), set the number of parallel jobs explicitly, and run it under a memory limit. Harnesses go under `#[cfg(kani)]`. Kani's [installation guide](https://model-checking.github.io/kani/install-guide.html) lists the systems it runs on.
+The decoder's integer and bounds arithmetic on untrusted bytes (variable-length integers, block lengths, index bounds) may be proved with [Kani](https://model-checking.github.io/kani/), a model checker. It is optional and run by hand, not in CI. The proofs are in `rust/crates/spruit-eventhubs/src/capture/proofs.rs`, and those of the decompressor in `miniz/core.rs` beside it. A proof shows its property only within its bounds and only for the inputs its harness allows; report both. Proofs can use a great deal of memory, so bound every one (an unwind bound on each loop), set the number of parallel jobs explicitly, and run it under a memory limit. Harnesses go under `#[cfg(kani)]`. Kani's [installation guide](https://model-checking.github.io/kani/install-guide.html) lists the systems it runs on.
 
 Kani brings its own Rust compiler (Kani 0.67 has Rust 1.93), and Cargo refuses the crates while that is older than their `rust-version`. In that case, copy `rust/`, lower `rust-version` in the copy's `Cargo.toml` to Kani's, and run the proofs there. Never lower the line in the repository.
 
@@ -337,7 +337,7 @@ These mistakes can get past the compiler, Clippy and the lists. Look for them in
 - **A core crate takes a dependency that reaches its users only when its function needs it,** or when it is a small convenience under decision 0027's conditions, such as `thiserror` or `tracing`. `spruit-core` and `spruit-eventhubs` are core crates; support for anything else goes in a separate optional crate. Dev-dependencies are outside this rule ([decision 0027](../decisions/0027-core-packages-take-only-needed-dependencies.md)).
 - **Declare a shared dependency once** under `[workspace.dependencies]` in `rust/Cargo.toml`, and take it in a crate with `name.workspace = true`.
 - **Use the latest stable release** of a crate when adding it, and check its licence first: `rust/deny.toml` allows only permissive licences compatible with `MIT OR Apache-2.0`.
-- **crates.io for external dependencies.** No git dependencies; path dependencies only within the workspace.
+- **crates.io for external dependencies.** No git dependencies, except the original of our decompressor in the fuzz package ([decision 0046](../decisions/0046-our-own-copy-of-a-decompressor-for-rust.md)); path dependencies only within the workspace.
 - **Run `just rust-deny`** after any dependency change. An advisory may be ignored only with a reason and an `expiry` date in `rust/deny.toml`.
 - **`Cargo.lock` is committed,** and the recipes pass `--locked`.
 

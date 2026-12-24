@@ -20,8 +20,8 @@ pub(crate) struct Limits {
     pub(crate) max_block_bytes: usize,
     /// Largest `deflate` block, in bytes once decompressed.
     pub(crate) max_decompressed_block_bytes: DecompressedBlockBytes,
-    /// Most bytes that all blocks of a `deflate` file may take together once decompressed. It bounds the work that a
-    /// small file can cause, not the memory: one block is in memory at a time.
+    /// Most bytes that all blocks of a `deflate` file may take together once decompressed. It bounds what a small
+    /// file can grow to, not the memory: one block is in memory at a time.
     pub(crate) max_decompressed_file_bytes: u64,
     /// Most entries in one of an event's two property maps.
     pub(crate) max_map_entries: u64,

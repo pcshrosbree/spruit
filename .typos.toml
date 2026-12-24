@@ -31,4 +31,6 @@ extend-exclude = [
     "assets/**/*.png",
     # Third-party package names and licence texts, quoted exactly as published.
     "docs/site/template/public/THIRD-PARTY-NOTICES.txt",
+    # Copied from miniz_oxide, with its comments as they are.
+    "rust/crates/spruit-eventhubs/src/capture/miniz/",
 ]

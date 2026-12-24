@@ -142,3 +142,36 @@ fn a_distance_before_the_start_of_the_data_is_corrupt() {
     let near_enough = [0x4b, 0x04, 0x02, 0x00];
     assert_eq!(inflater.inflate(&near_enough, 100), Ok(&b"aaaa"[..]));
 }
+
+/// How a stream's first block gives its codes: bits 1 and 2 of the first byte.
+fn first_block_type(stream: &[u8]) -> u8 {
+    stream[0] >> 1 & 3
+}
+
+const FIXED_CODES: u8 = 1;
+const OWN_CODES: u8 = 2;
+
+#[test]
+fn a_block_with_its_own_codes_can_follow_one_with_the_fixed_codes() {
+    let data = long_data();
+    let own = deflate(&data);
+    assert_eq!(first_block_type(&own), OWN_CODES);
+    // An empty block with the fixed codes, not the last, is ten bits: 0, then 01 from the lowest bit on, then 0000000 for its
+    // end. Four of them are five whole bytes.
+    let four_empty_blocks = [0b0000_0010, 0b0000_1000, 0b0010_0000, 0b1000_0000, 0];
+    let stream = [&four_empty_blocks[..], &own].concat();
+    assert_eq!(first_block_type(&stream), FIXED_CODES);
+    assert_eq!(Inflater::new().inflate(&stream, LONG), Ok(&data[..]));
+}
+
+#[test]
+fn a_stream_with_its_own_codes_can_follow_one_with_the_fixed_codes() {
+    let data = long_data();
+    let (fixed, own) = (deflate(b"hello"), deflate(&data));
+    assert_eq!(first_block_type(&fixed), FIXED_CODES);
+    assert_eq!(first_block_type(&own), OWN_CODES);
+    let mut inflater = Inflater::new();
+    assert_eq!(inflater.inflate(&fixed, LONG), Ok(&b"hello"[..]));
+    assert_eq!(inflater.inflate(&own, LONG), Ok(&data[..]));
+    assert_eq!(inflater.inflate(&fixed, LONG), Ok(&b"hello"[..]));
+}

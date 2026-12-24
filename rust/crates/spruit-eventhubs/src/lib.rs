@@ -66,6 +66,10 @@ mod capture;
 
 pub use capture::{CaptureErrorKind, CaptureFormatError, CaptureLimitName};
 
+#[cfg(fuzzing)]
+#[doc(hidden)]
+pub use capture::FuzzDecompressor;
+
 /// Reads a Capture file's header for the fuzz target, and returns where the header ends. cargo-fuzz sets
 /// `cfg(fuzzing)`; no other build has this function.
 #[cfg(fuzzing)]

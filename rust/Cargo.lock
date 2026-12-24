@@ -377,6 +377,7 @@ version = "0.1.0"
 name = "spruit-eventhubs"
 version = "0.1.0"
 dependencies = [
+ "adler2",
  "miniz_oxide",
  "proptest",
  "serde_json",

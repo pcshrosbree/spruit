@@ -23,6 +23,30 @@ mod inflate;
 mod json;
 mod limits;
 mod map_blocks;
+#[expect(
+    clippy::allow_attributes_without_reason,
+    clippy::arithmetic_side_effects,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::disallowed_methods,
+    clippy::excessive_nesting,
+    clippy::indexing_slicing,
+    clippy::manual_is_multiple_of,
+    clippy::too_many_lines,
+    clippy::unreachable,
+    clippy::unwrap_used,
+    clippy::wildcard_enum_match_arm,
+    reason = "a copy of another project's code, which stays as it was compared with the original on millions of streams (docs/decisions/0046)"
+)]
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::wildcard_imports,
+        reason = "as above; Clippy doesn't report it in a test build"
+    )
+)]
+mod miniz;
 mod reader;
 mod records;
 mod schema;
@@ -49,7 +73,7 @@ pub(crate) fn header_end(input: &[u8]) -> Option<usize> {
 #[cfg(fuzzing)]
 pub(crate) fn count_events(input: &[u8]) -> [usize; 2] {
     let limits = limits::Limits {
-        // For the whole file, and small enough that a compressed input cannot make a run slow.
+        // For the whole file, and small enough that an input that expands a lot doesn't make a run slow.
         max_decompressed_file_bytes: 1024 * 1024,
         ..limits::Limits::default()
     };
@@ -79,6 +103,34 @@ pub(crate) fn count_events(input: &[u8]) -> [usize; 2] {
             }
         }
     })
+}
+
+/// The decompressor alone, one call at a time. For the fuzz target.
+#[cfg(fuzzing)]
+#[expect(missing_debug_implementations, reason = "no other build has it")]
+#[derive(Default)]
+pub struct FuzzDecompressor(Box<miniz::core::DecompressorOxide>);
+
+#[cfg(fuzzing)]
+impl FuzzDecompressor {
+    /// Starts another stream.
+    pub fn init(&mut self) {
+        self.0.init();
+    }
+
+    /// The status, and how many bytes it read and wrote.
+    pub fn step(
+        &mut self,
+        input: &[u8],
+        output: &mut [u8],
+        position: usize,
+        limit: usize,
+        flags: u32,
+    ) -> (i8, usize, usize) {
+        let (status, read, wrote) =
+            miniz::core::decompress_with_limit(&mut self.0, input, output, position, limit, flags);
+        (status as i8, read, wrote)
+    }
 }
 
 #[cfg(kani)]
