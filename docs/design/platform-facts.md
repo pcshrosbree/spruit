@@ -76,7 +76,8 @@ design tolerates skips everywhere, whatever the spikes find ([invariant 3](invar
 events for 10 to 15 minutes, every few weeks, while the partition went on receiving them. Whether this still happens, and whether Capture keeps
 writing during such a stall, is not known. A stall cannot be produced on demand, so no spike
 can settle it; the reader is designed to detect one
-([Switching policy](reader.md#switching-policy)).
+with the help of the archive ([Switching policy](reader.md#switching-policy)). How it does so without an archive is open
+([decision 0063](../decisions/0063-a-hub-without-capture.md)).
 
 ## Observed in the spikes
 

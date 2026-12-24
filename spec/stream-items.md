@@ -382,6 +382,9 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   the archive's earliest event, and an offset is looked for in the archive alone. A resume from a checkpoint that names an event begins in the archive: while that trails the event, the reader waits (a stream with an end does not, ITEM-21), and
   if it has passed the event without holding it, the gap item has the reason `archive-position-missing`. If it holds another event under the event's sequence number, the stream ends ("A mismatch").
 
+  **If the program says that there is no archive** ([decision 0063](../docs/decisions/0063-a-hub-without-capture.md)), the hub is the only origin, in this rule and in ITEM-18. The reader looks there alone, for the start,
+  the reference and later events. The stream has no mode change and no gap item with a reason that names the archive.
+
   **The first event stays the first.** Once the reader has found the event that a fresh start selects, it keeps that event until the stream has yielded it, or the reader has the same one from the origin that it reads
   from: the sequence number, offset and enqueued time agree. It does not look for the start again from a later place.
 

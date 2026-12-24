@@ -5,7 +5,7 @@
 > **Status:** design; not implemented yet.
 
 Spruit is a client library, in .NET and in Rust, that presents each Azure Event Hubs partition
-as one continuous stream of events reaching back as far as its Capture archive goes. Old events
+as one continuous stream of events. If the program names a Capture archive, the stream reaches back as far as that goes: old events
 are read from Capture blobs in Azure Storage, recent ones from the hub over AMQP, and the switch
 between the two is automatic. Every switch yields a mode-change item, which the consumer may
 watch for or ignore.
@@ -34,6 +34,8 @@ Spruit does not depend on being faster ([decision 0034](../decisions/0034-spike-
 
 - A per-partition hybrid reader that moves between Capture blobs and AMQP in either direction,
   any number of times. See [The per-partition reader](reader.md).
+- Hubs without Capture, if the program says that there is no archive: read live only, and as far back as the hub keeps its events
+  ([decision 0063](../decisions/0063-a-hub-without-capture.md)).
 - A choice of starting position: earliest, newest, a time, a sequence number or an offset. A separate
   query says how far back the available history goes.
 - Partition groups: sets of partitions that may span hubs, namespaces and subscriptions. Each

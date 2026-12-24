@@ -10,6 +10,9 @@ The reader presents one partition ([invariant 1](invariants.md)) as one continuo
 reads old events from Capture blobs and recent ones from the hub over AMQP. The point where it
 moves between the two is the *seam*, and at each seam the reader checks continuity.
 
+If the program says that a hub has no archive ([decision 0063](../decisions/0063-a-hub-without-capture.md)), the reader has only the hub to look in.
+What this page says about searching or listing blobs, and about moving between the sources, is then void.
+
 ## States
 
 1. **Seeking.** Resolve the requested start to a blob and record, or to a live position. The
@@ -48,12 +51,13 @@ no sign of a stalled link either, and a new receiver that returns the last deliv
 ## Attaching
 
 - The program gives the container's address and, if it is not the default, the name format, as plain data
-  ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md)). The format is customisable,
+  ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md)), or says that the hub has no archive
+  ([decision 0063](../decisions/0063-a-hub-without-capture.md)). The format is customisable,
   so never hard-code the default path. Whether Spruit can also read these from Azure Resource Manager,
   and where it learns of Capture's window settings, is open.
 - Report how far back history goes: the first event of the earliest blob that holds events,
   and the hub's own earliest retained sequence number. A files-only read reports the first alone if
-  it does not learn the second.
+  it does not learn the second, and a read of a hub without an archive reports the second alone.
 
 ## Seeking
 
@@ -101,7 +105,7 @@ little after the next blob's name were found in the earlier blob
 
 ## Switching policy
 
-A program chooses which source a read uses ([decision 0053](../decisions/0053-which-source-a-read-uses.md)):
+If the program names an archive, it also chooses which source a read uses ([decision 0053](../decisions/0053-which-source-a-read-uses.md)):
 
 - **Files first,** the default: the archive as far as it goes, and then the rules below.
 - **Live first,** with or without a limit in time: the reader tries to go live as soon as it is
@@ -109,6 +113,9 @@ A program chooses which source a read uses ([decision 0053](../decisions/0053-wh
   switch takes it there, or when it is too far beyond the limit.
 - **Files only:** the reader never opens a receiver. Such a read can be given an end: it then lists the files once and ends after them. Without an end, it waits for the next file. If it learns that the archive has stalled, it
   yields a gap item and goes on waiting.
+
+If it says that there is no archive, live first is the only choice and the default. The other two are refused, and a limit has no effect.
+Of the rules below, only those on the consumer group then hold.
 
 The rules on lag below are those of files first. The ones on a switch by choice, a stalled archive, a
 stalled live link, mode changes and the consumer group hold for live first too.
@@ -147,7 +154,7 @@ stalled live link, mode changes and the consumer group hold for live first too.
   conditions in decision 0054, point 5, hold, and goes on delivering until then. After it has gone back
   to the blobs, it first delivers an event from them. If it would pass
   the remembered event by, it reports a gap, unless one already covers the break.
-- **A stalled live link.** AMQP receivers have been seen to get no events for 10 to 15 minutes
+- **A stalled live link,** if the program names an archive. How the reader notices one without is open ([decision 0063](../decisions/0063-a-hub-without-capture.md)). AMQP receivers have been seen to get no events for 10 to 15 minutes
   while the partition went on receiving them
   ([Platform facts](platform-facts.md#observed-behaviour-not-in-the-documentation)). A quiet
   receiver alone cannot tell this from a partition with no new events. So when the live link

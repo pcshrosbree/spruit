@@ -52,7 +52,7 @@ so that a partition group can hold partitions from different brokers.
 | .NET | Rust | Purpose |
 | --- | --- | --- |
 | `Spruit.Core` | `spruit-core` | Event type, stream items, groups, merge, interfaces |
-| `Spruit.EventHubs` | `spruit-eventhubs` | Hybrid reader for Event Hubs with Capture |
+| `Spruit.EventHubs` | `spruit-eventhubs` | Hybrid reader for Event Hubs, with or without Capture |
 | `Spruit.Coordination.Blobs` | `spruit-coord-blobs` | Ownership and checkpoints on blob storage |
 | `Spruit.EventHubs.Testing` | `spruit-eventhubs-testing` | For the tests of programs: the real reader over a simulated service ([decision 0060](../decisions/0060-the-testing-packages-and-their-reach.md)) |
 | `Spruit.FSharp` | none | F# API over the C# core |
