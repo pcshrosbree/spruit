@@ -187,7 +187,7 @@ A history cannot contradict itself by accident. The files and the hub both come 
 | Planned in the test | What changes in the service | What can follow |
 | --- | --- | --- |
 | `RemovedBelow(69, atTime: …)` | The hub no longer holds the events below 69 | The reader stays in the files, or goes back to them. If no source holds its place: a gap |
-| `CaptureStalls(from: …)`, with an end if wanted, or `CaptureStalls(onEvent: 47)` | No more files appear | The reader goes live. A read of files only gives a gap if it knows of a later event, and otherwise only a warning |
+| `CaptureStalls(from: …)`, with an end if wanted, or `CaptureStalls(onEvent: 47)` | No more files appear | The reader goes live. A read of files only gives a gap if it knows of a later event, and otherwise only a warning. If it [ends when caught up](api.md#end-when-caught-up), it gives neither for the stall |
 | `DeliveryHeld(onEvent: 47, until: …)` | The hub names 47 as its newest event, and delivers it later | A wait |
 | `LiveDiffers(onEvent: 41, …)` | The hub has another event under 41, with another offset or enqueued time | If the reader compares the two: a gap with the reason `position-mismatch`, and an error if it cannot go on ([decision 0062](../decisions/0062-another-event-under-the-same-number.md)) |
 | `LinkDrops(atTime: …)`, `LinkSilent(…)`, `ReceiverRefused(…)` | A link closes or falls silent, or a receiver is refused | A new connection, a wait, a change to the files, a gap, or an error. With a coordinator, a refusal can also mean that the partition has a new owner |
@@ -445,7 +445,7 @@ Two of the planned faults are in the first release because every program has to 
 - **All names.**
 - **How the simulation learns that everything is idle,** above all in Rust, and the rule for the end of a history (rule 2).
 - **How a run call gives both the log and what the program returned,** in each language, and the log of a run that failed.
-- **The reader's set times,** such as the one after which a silent link is checked. They are to be settings of the hub, which a test can read, so that it can move the clock past them ([#28](https://github.com/pcshrosbree/spruit/issues/28)).
+- **The default values, range and precision of [the reader's set times](api.md#the-readers-set-times).** They are settings of the hub, which a test can read, so that it can move the clock past them ([decision 0067](../decisions/0067-the-readers-set-times.md)).
 - **A receiver that opens and gives nothing.** How the reader tells that the hub holds neither the reference nor a later event, rather than that the receiver has yet to answer, is open ([#40](https://github.com/pcshrosbree/spruit/issues/40)), and so is what ends a simulated run in that case.
 - **Whether the simulated files are real Avro files** that go through the decoder. Either way, they hold each value in the form that Capture stores.
 - **How a test writes an AMQP value** for which its language has no type of its own.
