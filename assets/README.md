@@ -94,7 +94,7 @@ From the Brand usage board ([`boards/07-brand-usage.png`](boards/07-brand-usage.
 
 | Topic | Guidance |
 | --- | --- |
-| Message | **Multiple sources. One continuous stream.** Event Hubs Capture and the live feed are examples, not a limit. |
+| Message | **Multiple sources. One continuous stream.** Event Hubs Capture and the live feed are the sources today. |
 | Logo choice | Use the horizontal lockup by default. Use the stacked lockup in narrow spaces. Use the mark alone when the name is already clear or space is tight. |
 | Clear space and small sizes | A channel is one of the mark's two bands, shown on its construction grid on [board 01](boards/01-identity.png). Leave at least one channel thickness of clear space around the mark or lockup. At 16 px, use the dedicated favicon rather than shrinking a lockup. |
 | Colour | Use the approved light and dark pairings above. Keep the mark flat and single-colour; use Sandstone as an accent. |

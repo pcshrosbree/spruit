@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/spruit-readme-banner-1280x640-dark.svg">
-    <img alt="Spruit: an open source event stream library for .NET and Rust. Multiple sources. One continuous stream. For example, Event Hubs Capture and a live feed join into one stream." src="assets/readme/spruit-readme-banner-1280x640.svg" width="100%">
+    <img alt="Spruit: an open source event stream library for .NET and Rust. Multiple sources. One continuous stream. Event Hubs Capture and a live feed join into one stream." src="assets/readme/spruit-readme-banner-1280x640.svg" width="100%">
   </picture>
 </p>
 

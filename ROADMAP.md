@@ -100,7 +100,8 @@ and from the hub gives the same events, as [invariant 8](docs/design/invariants.
 
 **At the first release,** the pages [Why Spruit](docs/design/why-spruit.md) and
 [The same tasks with both libraries](docs/design/side-by-side.md) are brought up to date: what is in
-place, what changed, and what is still planned.
+place, what changed, and what is still planned. The README then also shows one job done with the
+Azure SDK and with Spruit, side by side. The documentation site's home page may show it too.
 
 ## 4. Groups, merging and coordination
 
