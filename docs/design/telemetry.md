@@ -86,7 +86,6 @@ Every metric about a partition carries `spruit.namespace`, `spruit.hub` and `spr
 | `spruit.hub.operations` | counter, `{operation}` | operation, attempt, outcome | AMQP receivers opened and reopened, and requests for partition properties, each counted when it finishes |
 | `spruit.token.renewals` | counter, `{renewal}` | outcome | Tokens sent to renew the authorisation of an AMQP connection |
 | `spruit.live.stalls` | counter, `{stall}` | none | Stalled live links noticed |
-| `spruit.archive.jumps` | counter, `{jump}` | none | Warnings of [invariant 6](invariants.md) for a jump between blobs |
 | `spruit.archive.quiet` | counter, `{period}` | none | Times that a files-only read got no blob for the configured time and had learned of no later event from the hub ([decision 0053](../decisions/0053-which-source-a-read-uses.md), point 12) |
 
 ### What the numbers cannot say
@@ -148,16 +147,14 @@ implementation, and the optional `ILogger` package leaves the field out.
 | `origin.switched` | information | `from`, `to`, `reason`, `reference` |
 | `live.stalled` | warning | `reference`. Logged whether or not a mode change follows |
 | `gap` | warning | `reason`, `last_known`, `next_found`, `requested` |
-| `archive.jump` | warning | `after`, `before` |
 | `archive.quiet` | warning | `reference`. A files-only read got no blob for the configured time, and knows of no later event in the hub. A quiet partition looks the same |
 | `request.retried` | debug | `operation`, `error_kind` |
 | `metric.unsupported` | warning | `metric`. Rust only: the implementation does not know this metric's kind. Logged once for each metric, by the implementation or by the interface's own default |
 
-`reference`, `requested`, `last_known`, `next_found`, `after` and `before` are sequence numbers. The first two have the meanings that [Stream items](../../spec/stream-items.md) gives them.
-`last_known` and `next_found` are those of the bounds in ITEM-16. For a jump between blobs, `after` and `before` are the last in the earlier blob and
-the first in the later one. The names differ on purpose. A jump is a hint, since sequence numbers have holes: the reader warns if it is
-above the configured threshold, and yields no gap item for the jump alone. It lies between two events that the reader has read, so both sides are always known. A gap item marks a possible
-break in the stream, and either of its bounds can be unknown.
+`reference`, `requested`, `last_known` and `next_found` are sequence numbers. The first two have the meanings that [Stream items](../../spec/stream-items.md) gives them.
+`last_known` and `next_found` are those of the bounds in ITEM-16. A gap item marks a possible
+break in the stream, and either of its bounds can be unknown. A step in the numbers between two blobs has no event or counter of its own: the reader
+logs and counts the gap item that it yields, with the reason of that item ([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)).
 
 These come from decision 0019:
 

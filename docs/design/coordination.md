@@ -75,8 +75,9 @@ The record behind these rules is
 For an Event Hubs partition, the position is the sequence number of the last event delivered
 ([invariant 2](invariants.md)). The position does not record which source the event came from,
 so a checkpoint taken in archive mode can be used in live mode and the other way round, and also after the program has named
-an archive or taken it away ([decision 0063](../decisions/0063-a-hub-without-capture.md)). The checks of a resume are the same. They can miss a hole in the files
-after the checkpoint, if Capture was switched off and on again ([#21](https://github.com/pcshrosbree/spruit/issues/21)).
+an archive or taken it away ([decision 0063](../decisions/0063-a-hub-without-capture.md)). The checks of a resume are the same. If Capture was switched off and on again
+after the checkpoint, the files can have a hole there. A read that goes on in the files and reaches the next one with events yields a gap item there
+([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)).
 Delivery is at-least-once from the last checkpoint ([invariant 14](invariants.md)).
 
 When groups mix brokers, the vector holds entries of different kinds, each tagged with its

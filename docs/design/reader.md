@@ -94,12 +94,9 @@ little after the next blob's name were found in the earlier blob
   appear as Capture writes each window. When Capture skips empty windows (its
   `skipEmptyArchives` setting), a window with no events adds no blob.
 - When Capture is set to write empty files, an empty window produces a file with a header and
-  no records. Skip it, but count it as evidence that Capture ran for that window
-  ([invariant 6](invariants.md)). When `skipEmptyArchives` is on, the reader cannot tell a
-  window with no events from a blob that is missing. The only check left between blobs is
-  invariant 6's sequence-number threshold, a heuristic that raises a warning: sequence numbers
-  have holes ([invariant 3](invariants.md)), so it cannot prove continuity. How this case meets
-  [invariant 7](invariants.md), which forbids silent gaps, is an open question.
+  no records. Skip it. When `skipEmptyArchives` is on, a window without a blob can mean that it had no events, or that the blob
+  is missing. The reader does not know the setting. So with either setting it goes by the numbers, and not by the windows ([invariant 6](invariants.md)): if the
+  next blob with events begins with a higher number than the last one plus one, events are possibly missing, and it yields a gap item ([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)).
 - A blob that the reader needs and cannot read ends the read with an error, and gives no gap item for the failure itself
   ([decision 0070](../decisions/0070-a-file-that-cannot-be-read-ends-the-read.md)). That includes a blob in Azure Storage's archive access tier, which cannot be read
   without rehydration. An option to go past such a blob, with a gap item, can come later.

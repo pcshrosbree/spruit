@@ -22,7 +22,8 @@ The numbers are stable. Cite an invariant by its number, for example "invariant 
    Never use the size of a jump to count events, to decide continuity or to change what
    the reader does. It may only inform a warning or telemetry, where an invariant or an
    accepted decision record allows that
-   ([decision 0028](../decisions/0028-what-sequence-numbers-may-be-used-for.md)).
+   ([decision 0028](../decisions/0028-what-sequence-numbers-may-be-used-for.md)). There is one exception, between two Capture
+   blobs that follow each other: whether the step is exactly one, or larger (invariant 6).
 4. **Continuity is proven by overlap.** When moving from blob to AMQP, open the receiver at the
    last delivered sequence number, inclusive. If the first event returned is that same event
    (sequence number, offset and enqueued time all match), the stream is continuous. Drop the
@@ -32,10 +33,11 @@ The numbers are stable. Cite an invariant by its number, for example "invariant 
    the last delivered event in that partition's blobs: a record whose sequence number, offset
    and enqueued time all match it. Then continue from the next record
    ([decision 0029](../decisions/0029-positions-are-opaque-and-both-seam-checks-compare-three-fields.md)).
-6. **Blob to blob relies on Capture.** There is nothing to overlap between consecutive blobs. When
-   Capture is set to write empty files, the reader can check that a blob appears for every Capture
-   window. Between consecutive blobs, a jump in sequence number above a configurable threshold
-   raises a warning.
+6. **Blob to blob is checked by the step in the numbers.** There is nothing to overlap between consecutive blobs. If the first
+   event of the next blob that holds events has exactly the last number plus one, no event is missing between them, since numbers
+   rise. If it has a higher number, the reader cannot rule out that events are missing, and the stream has a gap item for it (invariant 7). It does not matter
+   how much higher. What is missing before the event with which the comparison begins, or after the last blob, does not show
+   ([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)).
 7. **Gaps are never silent.** If the reader cannot rule out a break in continuity, the
    consumer receives a gap item. The item carries the known bounds of the break and the reason.
    In a merged stream it keeps its place among its partition's items: the consumer receives it

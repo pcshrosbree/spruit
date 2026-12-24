@@ -61,7 +61,8 @@ stored as a string, as a property and as an annotation.
     held the stalled event until Capture resumed. On one hub that was 45 events. They included
     an ordinary event sent about 15 seconds before the event that stopped Capture.
   - On the hub's other partitions with traffic, it lacks the events sent while Capture was off.
-- In the files, a hole shows only as windows with no file and a jump in sequence numbers.
+- In the files, a hole shows only as windows with no file and a jump in sequence numbers. Spruit's reader will yield a gap item
+  there, if it reads events on both sides ([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)).
 - While a stall lasts, a replay from the blobs ends before the event that stopped Capture. On
   one hub, the stalled partition's missing events were still in the hub when Capture resumed.
   Once they expire from the hub, neither source can supply them.
@@ -91,7 +92,7 @@ stored as a string, as a property and as an annotation.
 - A new reader that starts at the earliest event, with an archive that holds no event, starts at
   the hub's earliest event and emits no gap item.
 - It returns to the archive only once a blob holds the last delivered event
-  ([invariant 5](invariants.md)). Continuity across a hole that begins after that event is open.
+  ([invariant 5](invariants.md)). A hole that begins after that event gives a gap item when the reader comes to the next blob with events ([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)).
 - Until a stall is noticed, the partition delivers nothing.
 - Point 5 of the same decision makes the three types unsupported. The live reader drops such a
   value, with a "dropped" indicator, from application properties and from the message

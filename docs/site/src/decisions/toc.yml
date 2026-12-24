@@ -136,5 +136,7 @@
   href: ../../../decisions/0069-the-good-events-before-a-bad-one-are-delivered.md
 - name: "0070. A file that cannot be read ends the read"
   href: ../../../decisions/0070-a-file-that-cannot-be-read-ends-the-read.md
+- name: "0071. A step in the numbers between two files is a possible gap"
+  href: ../../../decisions/0071-a-step-between-two-files-is-a-possible-gap.md
 - name: "0072. Capture's files are read with Microsoft's storage libraries"
   href: ../../../decisions/0072-the-storage-library.md
