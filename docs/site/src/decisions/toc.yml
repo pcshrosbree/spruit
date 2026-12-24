@@ -108,5 +108,7 @@
   href: ../../../decisions/0054-a-chosen-switch-needs-the-position-in-both-sources.md
 - name: "0055. Where a read can start"
   href: ../../../decisions/0055-where-a-read-can-start.md
+- name: "0056. A wait limit, and how far behind a read is"
+  href: ../../../decisions/0056-a-wait-limit-and-how-far-behind-a-read-is.md
 - name: "0057. Where a live read goes on after it has lost its place"
   href: ../../../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md

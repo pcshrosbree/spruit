@@ -205,7 +205,7 @@ None of this covers preparing the arguments or setting up the metrics, so the co
 
 ## Hooks
 
-Spruit adds no other monitoring interface. No need was found that the interfaces above and the stream's own items cannot meet.
+Spruit adds no monitoring callbacks beyond those used by the interfaces above. A program that wants to act on how far behind it is can ask the read for the sequence number and the enqueued time of the newest event, as the reader last heard of them, and for when it heard them ([decision 0056](../decisions/0056-a-wait-limit-and-how-far-behind-a-read-is.md)).
 
 ## What other issues settle
 
