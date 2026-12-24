@@ -40,5 +40,5 @@
 
 - [ ] The title follows [Conventional Commits](https://www.conventionalcommits.org/), for example `fix(rust): ...`
 - [ ] New or changed behaviour has tests, and a new test was seen to fail without the change
-- [ ] If this changes `spec/` or `testdata/`, it updates both implementations in this pull request, which lands as one commit (the first specification, before any implementation exists, is exempt)
+- [ ] If this changes a rule in `spec/` or a golden case in `testdata/`, this pull request, which lands as one commit, also makes the changes needed in every implementation that already has the behaviour (rules and golden data for behaviour that neither language has yet may land before the code)
 - [ ] Any design decision in this change has a record in `docs/decisions/`

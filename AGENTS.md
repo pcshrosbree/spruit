@@ -47,7 +47,9 @@ The ones most easily broken by accident:
 - The .NET and Rust implementations must produce identical item streams from the same inputs,
   except where the specification states a freedom, such as the order across sources of some
   mode changes and gap items in a merged stream ([the merge rules](spec/merge.md#golden-merge-cases)).
-  A behaviour change lands in `spec/`, `testdata/` and both implementations in one commit.
+  A behaviour change includes its change to `spec/` and `testdata/`. A change to a rule or a golden case
+  lands in the same commit as the changes needed in every implementation that already has the behaviour. Rules and golden data for behaviour that neither has yet may land before the code
+  ([decision 0068](docs/decisions/0068-the-reader-is-built-part-by-part.md)).
 
 ## Build and test
 

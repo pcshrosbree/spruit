@@ -54,17 +54,17 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/):
   `BREAKING CHANGE:` footer that says what users must do.
 - **Issues:** reference them in the footer, `Fixes #123` or `Refs #123`.
 
-Keep each commit to one logical change. When you change `spec/` or `testdata/`, put the
-matching changes to both implementations in the same pull request; it is squash-merged, so
-`main` never holds a spec that one implementation does not follow. The one exception is the first specification, written
-before any implementation exists ([roadmap](../../ROADMAP.md), stage 2). If you change `spec/` or
-`testdata/` and work in only one language, open the pull request as a draft with your
+Keep each commit to one logical change. When you change a rule in `spec/` or a golden case in
+`testdata/`, put the changes needed in every implementation that already has the behaviour in the same pull request; it is
+squash-merged, so `main` never holds a rule that an implementation of it breaks. Rules and golden data for
+behaviour that neither language has yet may land before the code
+([decision 0068](../decisions/0068-the-reader-is-built-part-by-part.md)). If both implementations need
+the change and you work in only one language, open the pull request as a draft with your
 implementation and say so in its description. A maintainer or another contributor adds the other
 implementation to the same pull request before it leaves draft ([decision 0020](../decisions/0020-conventions-signing-and-one-language-changes.md));
 from a fork, keep GitHub's "Allow edits by maintainers" on, so that a maintainer can add it.
-Without the other language's tools, the pre-push hook fails on such a change; push with
-`--no-verify` and let CI run those checks ([Git hooks](#git-hooks)). This rule may be revised
-before stage 3 starts.
+Without the other language's tools, the pre-push hook fails on any change to `spec/` or `testdata/`; push with
+`--no-verify` and let CI run those checks ([Git hooks](#git-hooks)).
 
 ## Commit identity and signing
 

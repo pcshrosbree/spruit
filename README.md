@@ -25,8 +25,8 @@ the switch between the two is automatic. Every switch yields a mode-change item,
 consumer may watch for or ignore.
 
 > **Status: design and set-up.** Nothing is usable yet. The first milestones are spikes (short
-> experiments) against real Capture files, then a written specification, then the per-partition
-> reader in both languages. See [the roadmap](ROADMAP.md), [the design](docs/design/README.md)
+> experiments) against real Capture files, a written specification, and the per-partition
+> reader in both languages, which is built part by part. See [the roadmap](ROADMAP.md), [the design](docs/design/README.md)
 > and [the decision log](docs/decisions/README.md); the design and the decisions are also on
 > [the documentation site](https://pcshrosbree.github.io/spruit/).
 

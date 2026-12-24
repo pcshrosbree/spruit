@@ -110,17 +110,18 @@ Chrome.
 ## Making a change
 
 1. Create a branch from `main`.
-2. Make the change, with tests. If you change `spec/` or `testdata/`, update both
-   implementations in the same pull request; it is squash-merged, so all of it lands in one
-   commit. The first specification, written before any implementation exists, is the one
-   exception ([roadmap](ROADMAP.md), stage 2). If you change `spec/` or `testdata/` and work in
+2. Make the change, with tests. If you change a rule in `spec/` or a golden case in `testdata/`, make
+   the changes needed in every implementation that already has the behaviour, in the same pull
+   request; it is squash-merged, so all of it lands in one commit. Rules and golden data for behaviour that neither language
+   has yet may land before the code
+   ([decision 0068](docs/decisions/0068-the-reader-is-built-part-by-part.md)). If both
+   implementations need the change and you work in
    only one language, open the pull request as a draft with your implementation and say so in
    its description; a maintainer or another contributor adds the other implementation to the
    same pull request before it leaves draft ([decision 0020](docs/decisions/0020-conventions-signing-and-one-language-changes.md));
    from a fork, keep GitHub's "Allow edits by maintainers" on, so that a maintainer can add it.
-   Without the other language's tools, the pre-push hook fails on such a change; push with
+   Without the other language's tools, the pre-push hook fails on any change to `spec/` or `testdata/`; push with
    `--no-verify` and let CI run those checks ([git hooks](docs/contributing/git-workflow.md#git-hooks)).
-   This rule may be revised before stage 3 starts.
 3. Commit with a [Conventional Commits](https://www.conventionalcommits.org/) message.
 4. Run `just check`, or with one language's tools `just rust-check` or `just dotnet-check`
    (CI runs the rest), then push and open a pull request. Fill in the template and link the issue, if there is one.

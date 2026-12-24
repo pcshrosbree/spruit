@@ -126,3 +126,5 @@
   href: ../../../decisions/0064-a-read-can-end-when-it-has-caught-up.md
 - name: "0066. A checkpoint can hold a start"
   href: ../../../decisions/0066-a-checkpoint-can-hold-a-start.md
+- name: "0068. The reader is built part by part"
+  href: ../../../decisions/0068-the-reader-is-built-part-by-part.md
