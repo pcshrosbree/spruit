@@ -37,7 +37,7 @@ The reader starts in the source that holds the first event asked for, moves from
 If the check at a switch fails, and the reader cannot stay with a source that holds its place, the program gets [a gap item](invariants.md) in the stream. It also gets one if an event's sequence number matches, but its offset or enqueued time differs. It has the reason, and what is known on both sides. The program can stop at any gap. If the reader can go on, the program decides whether it should.
 
 - **When:** stage 3.
-- **The limit:** the item says that events may be missing. It does not bring them back, and cannot count them. And the reader reports only what it can notice: a file that Capture never wrote can pass without a gap item.
+- **The limit:** the item says that events may be missing. It does not bring them back, and cannot count them. And the reader reports only what it can notice. Between two files, it reports a possible gap if the numbers rise by more than one ([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)). That can be a false alarm, because a hub can skip a number. What is missing before the first file or after the last one can pass without a gap item.
 
 ### The files alone now, the hub later
 

@@ -69,8 +69,10 @@ differs from this one in one place: the union of `Properties` map values has a f
 
 **Sequence numbers within a partition always increase, but not always by one.** Very
 occasionally one or two numbers are skipped. Such skips have been seen in production use of
-Event Hubs. The documentation does not mention them, so the spikes are to confirm them. The
-design tolerates skips everywhere, whatever the spikes find ([invariant 3](invariants.md)).
+Event Hubs. The documentation does not mention them, so the spikes are to confirm them. A
+skip alone never ends a read, whatever the spikes find ([invariant 3](invariants.md)). If it lies just
+between two Capture files, it gives a gap item, because the reader cannot tell it from a missing file
+([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)).
 
 **AMQP receivers can stall.** In production use some years ago, receivers stopped getting
 events for 10 to 15 minutes, every few weeks, while the partition went on receiving them. Whether this still happens, and whether Capture keeps

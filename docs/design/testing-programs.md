@@ -167,7 +167,7 @@ let ``An order that crosses from the files to the hub is refunded once`` () =
 ```
 
 - **Nothing in the test says "switch here".** At 10:01:00 the file for 09:55 to 10:00 exists. The reader finds the end of the files, checks the hub at event 41 and goes live. **The program's settings are part of the case.** It accepts no lag, so it does not
-  wait for the next file. If it accepted more lag than a Capture window and its delay give, event 47 could come from the file.
+  wait for the next file. If it accepted more lag than a Capture window and its delay give, it could find event 47 in the next file. Then the skipped numbers before it would matter. A reader that goes from one file to the next can't tell a skipped number from a missing file, so it gives a gap item ([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)), and this program would stop before 47.
 - **`sim.Open` takes the settings that the program has in production,** and no credential. It gives a real hub object, and reaches no network. It fails for a hub that the simulation does not have. A partition or a consumer group that it does not have gives the service's error, when a read first needs it.
 - **The simulation owns everything that tells time or keeps state:** the hubs, the stores, the clock and the log. So a fault that is planned on a store which the program never uses is noticed: it is [not met](#what-is-planned-must-be-met). The simulation also disposes the hubs that it opened; to dispose one twice does no harm.
 - **The test compares typed values, and not the log as text.** How often the reader checks something is its own business. The log can also be written as text, for a person who reads a failure. That text may change in any release.
@@ -191,7 +191,7 @@ A history cannot contradict itself by accident. The files and the hub both come 
 | `DeliveryHeld(onEvent: 47, until: …)` | The hub names 47 as its newest event, and delivers it later | A wait |
 | `LiveDiffers(onEvent: 41, …)` | The hub has another event under 41, with another offset or enqueued time | If the reader compares the two: a gap with the reason `position-mismatch`, and an error if it cannot go on ([decision 0062](../decisions/0062-another-event-under-the-same-number.md)) |
 | `LinkDrops(atTime: …)`, `LinkSilent(…)`, `ReceiverRefused(…)` | A link closes or falls silent, or a receiver is refused | A new connection, a wait, a change to the files, a gap, or an error. With a coordinator, a refusal can also mean that the partition has a new owner |
-| `FileMissing(…)`, `FileDamaged(…)`, `FileInArchiveTier(…)` | One file is not there, or cannot be read | An error, if the reader needs a file that it has listed and cannot read ([decision 0070](../decisions/0070-a-file-that-cannot-be-read-ends-the-read.md)). A file that never appeared is noticed only if the reader can tell. What it then says is partly open ([#21](https://github.com/pcshrosbree/spruit/issues/21)) |
+| `FileMissing(…)`, `FileDamaged(…)`, `FileInArchiveTier(…)` | One file is not there, or cannot be read | An error, if the reader needs a file that it has listed and cannot read ([decision 0070](../decisions/0070-a-file-that-cannot-be-read-ends-the-read.md)). A file that never appeared can show as a possible gap: if the read goes on from the last event of one file to the first event of a later one, and that is more than one higher, there is a gap item ([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)) |
 
 Removal is planned as steps, and not as an age. The hub [does not remove events at an exact age](known-limitations.md#retention-is-not-an-exact-age).
 
@@ -286,20 +286,23 @@ public async Task A_reader_stays_in_the_files_when_the_hub_has_lost_its_place()
 {
     await using var sim = new Simulation(startAt: At("10:01:40"));
     var partition = sim.AddHub("orders", FiveMinutes, consumerGroups: ["refunds"])
-        .AddPartition("0", OneOrder());
-    partition.RemovedBelow(47, atTime: At("10:01:35"));   // the hub has 47, and no longer 41
+        .AddPartition("0", PartitionHistory.Of<OrderEvent>(OrderJson.Write, firstSequenceNumber: 40)
+            .Event(new OrderEvent("O-7", "Placed"), enqueued: At("09:59:57"))       // 40
+            .Event(new OrderEvent("O-7", "Paid"), enqueued: At("09:59:59"))         // 41
+            .Event(new OrderEvent("O-7", "Cancelled"), enqueued: At("10:01:31")));  // 42, with no number skipped
+    partition.RemovedBelow(42, atTime: At("10:01:35"));   // the hub has 42, and no longer 41
     var service = new RefundService(sim.Open(RefundService.Settings), Progress.In(sim.CreateStore()), new Ledger(), sim.Clock);
 
     var run = await sim.RunToEndOfHistoryAsync(service.RunAsync);
 
     run.Of(partition).Delivered.Select(e => (e.SequenceNumber, e.Origin))
-        .ShouldBe([(40L, Origin.Archive), (41L, Origin.Archive), (47L, Origin.Archive)]);
+        .ShouldBe([(40L, Origin.Archive), (41L, Origin.Archive), (42L, Origin.Archive)]);
 }
 ```
 
-If the reader reported a gap, the program's rule would stop the read, and the test would fail. The test assumes that the reader does not count Capture as stalled before the file appears at 10:05:30. With a setting that lets it do so, it would go live without its place and report a gap, and that would be right. The setting's name and default are open ([#28](https://github.com/pcshrosbree/spruit/issues/28)).
+If the reader reported a gap, the program's rule would stop the read, and the test would fail. So this history skips no number: with `OneOrder()`, the step from 41 to 47 would lie between two files, and would be a possible gap ([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)). The test also assumes that the reader does not count Capture as stalled before the file appears at 10:05:30. With a setting that lets it do so, it would go live without its place and report a gap, and that would be right. The setting's name and default are open ([#28](https://github.com/pcshrosbree/spruit/issues/28)).
 
-The test does not say that the reader never goes live. Once it has event 47 from the file, it can check the hub at that event, and may then switch.
+The test does not say that the reader never goes live. Once it has event 42 from the file, it can check the hub at that event, and may then switch.
 
 ### What the simulation refuses, and what it doesn't
 
