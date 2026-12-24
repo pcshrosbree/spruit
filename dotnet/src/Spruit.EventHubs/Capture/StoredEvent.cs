@@ -42,6 +42,16 @@ internal readonly struct StoredProperty
         };
     }
 
+    private StoredProperty(string key, string text)
+    {
+        Key = key;
+        Kind = PropertyKind.String;
+        _value = text;
+    }
+
+    /// <summary>An entry with the same key and this text, which is not copied.</summary>
+    public StoredProperty WithText(string text) => new(Key, text);
+
     /// <summary>The key, as stored.</summary>
     public string Key { get; }
 

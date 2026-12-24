@@ -28,8 +28,11 @@ internal sealed class CaptureBatch
     private string _offset = "";
     private string _enqueuedTimeUtc = "";
 
-    /// <summary>The events, in the order stored.</summary>
-    public IReadOnlyList<StoredEvent> Events => _events;
+    /// <summary>
+    /// The events, in the order stored. Only the batch changes the list. Its type is the class and not an interface, so that
+    /// a loop over it makes no call through an interface for each event.
+    /// </summary>
+    public List<StoredEvent> Events => _events;
 
     /// <summary>
     /// Empties the batch, which then refuses to grow over <paramref name="maxBytes"/>. The events that were in it stay valid.
