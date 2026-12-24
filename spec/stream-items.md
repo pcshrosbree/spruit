@@ -121,16 +121,18 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   - *reference:* the sequence number of the reference at the switch.
 - **ITEM-12. Reasons.** Each names what triggered the switch, from a rule in
   [the reader design](../docs/design/reader.md) or decision 0019. The
-  triggers' settings are [#28](https://github.com/pcshrosbree/spruit/issues/28)'s.
+  settings on lag are [#28](https://github.com/pcshrosbree/spruit/issues/28)'s. The four *set times* of the reader, which this page calls the answer time, the silence time of the live link, the silence time of the
+  archive, and the check interval, are settings of a hub ([decision 0067](../docs/decisions/0067-the-readers-set-times.md)). Points 2, 5 and 6 there say how they are measured: on a clock that only runs forward,
+  and a silence only while the source could deliver. The silence time of the live link does not count while the reader looks for its place (ITEM-18). Their default values are open.
 
   | Reason | From | To | Trigger |
   | --- | --- | --- | --- |
   | `caught-up` | archive | live | The archive is exhausted and the consumer accepts less lag than waiting for the next blob would give ([Switching policy](../docs/design/reader.md#switching-policy)) |
   | `live-available` | archive | live | The consumer reads live first, and one of these holds: it set no limit, the reader is within the limit, or the archive is exhausted ([decision 0053](../docs/decisions/0053-which-source-a-read-uses.md), points 3 and 8) |
-  | `archive-stalled` | archive | live | The archive is exhausted: it holds no event after the reference. And for the configured time, the hub has held a later event than the archive and no blob has brought one; an archive that holds no event counts. It applies whatever lag the consumer accepts, but never to a files-only read. This is decision 0019, point 15, and its detection is [#40](https://github.com/pcshrosbree/spruit/issues/40)'s |
+  | `archive-stalled` | archive | live | The archive is exhausted: it holds no event after the reference. And for the silence time of the archive, the hub has held a later event than the archive and no blob has brought one; an archive that holds no event counts. It applies whatever lag the consumer accepts, but never to a files-only read. This is decision 0019, point 15, and its detection is [#40](https://github.com/pcshrosbree/spruit/issues/40)'s |
   | `fell-behind` | live | archive | Lag behind the partition's newest event exceeds the return threshold. For a read that is live first, that is the limit and a margin (#28); without a limit it has none |
   | `live-position-expired` | live | archive | The hub no longer holds the reference, no gap item has reported that yet, and the reader goes on in the archive (ITEM-18, "A lost place") |
-  | `live-stalled` | live | archive | The live link delivered nothing for the set time, the archive holds a later event, and the reader goes on in the archive (ITEM-18, "A lost place") |
+  | `live-stalled` | live | archive | The live link delivered nothing for its silence time, the archive holds a later event, and the reader goes on in the archive (ITEM-18, "A lost place") |
 
   `caught-up`, `live-available` and `fell-behind` are switches *by choice*: the reader could go on in the origin that it
   is using. The other three are *forced*. A switch by choice takes place only after the check in the other
@@ -194,7 +196,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   | `archive-position-missing` | The confirmation of [invariant 5](../docs/design/invariants.md): at a switch to the archive, or when a resumed run opens the archive before its first event | The archive holds an event later than the reference, and no blob holds the reference |
   | `archive-unreadable` | Reading the next blob in the archive | A blob must be restored before it can be read ([Archive mode](../docs/design/reader.md#archive-mode)). The connector's detail names the storage tier |
   | `start-unavailable` | A start at sequence number N (ITEM-19) | N is earlier than the earliest event either origin holds |
-  | `archive-stalled` | Waiting for the next blob, in a files-only read ([decision 0053](../docs/decisions/0053-which-source-a-read-uses.md), point 11) | For the configured time, the reader has remembered an event that the hub named, and no blob has brought an event that belongs to the read and is later than the reference, if there is one |
+  | `archive-stalled` | Waiting for the next blob, in a files-only read ([decision 0053](../docs/decisions/0053-which-source-a-read-uses.md), point 11) | For the silence time of the archive, the reader has remembered an event that the hub named, and no blob has brought an event that belongs to the read and is later than the reference, if there is one |
   | `position-mismatch` | Every comparison with the reference, in either origin | The origin holds an event with the reference's sequence number and another offset or enqueued time ("A mismatch" below) |
   | `known-event-missing` | A check that did not pass, at a switch by choice, at a resume or at a start with live first, or a check after the reader had lost its place, or a search for an offset in the hub (ITEM-19), had found a later event (below). Or, in a files-only read, the hub had named an event that belongs to the read and is later than the reference, if there is one. The reader remembers it in the same way. It asks the hub one question at a time, and none while it remembers an event | The stream is about to yield an event later than that one, and has not yielded that one |
 
@@ -205,8 +207,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   **A switch by choice** ([decision 0054](../docs/decisions/0054-a-chosen-switch-needs-the-position-in-both-sources.md)):
   - *The check.* The stream yields nothing from the start of the check to its outcome, so the reference
     is the last event yielded throughout. The outcomes are: *passed*, *failed*, *trails* (an archive that only trails, below)
-    and *abandoned*, when there has been no other outcome for the set time
-    ([#28](https://github.com/pcshrosbree/spruit/issues/28)). A forced switch ends the check.
+    and *abandoned*, when there has been no other outcome within the answer time. A forced switch ends the check.
   - *Passed:* the other origin holds the reference and, for `fell-behind`, also an event later than it. The
     switch takes place before the stream yields another event. For `fell-behind`, an archive that ends
     with the reference counts as *trails*, so the reader does not wait for a later event.
@@ -223,8 +224,8 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
     `archive-stalled` (ITEM-12), even if the hub no longer holds it. A gap item with no *next found*
     suspends that until the stream yields its next event. A remembered event that is still ahead then counts again.
   - *The next check* by choice in the same origin is due when all of this holds: the trigger holds; the reader
-    remembers no event of that origin; and, if the last check there was abandoned or found no later event, a set
-    time ([#28](https://github.com/pcshrosbree/spruit/issues/28)) has passed since it ended, whether or not the stream has
+    remembers no event of that origin; and, if the last check there was abandoned or found no later event, the check
+    interval has passed since it ended, whether or not the stream has
     yielded anything since. When the reader has gone from live to the archive, by a switch or before its first event, no check is due before the stream has yielded an event from there
     (decision 0053, point 6). A check that is due is made before the stream yields another event. Until one is due, the
     stream goes on.
@@ -232,7 +233,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
     of this kind ("A mismatch" below).
 
   **A start with live first** ([decision 0053](../docs/decisions/0053-which-source-a-read-uses.md), point 7). ITEM-19 says which event the start selects. If that cannot be told without the hub's
-  answer, how long the reader waits is open for every read but files only ([#28](https://github.com/pcshrosbree/spruit/issues/28)). If the archive holds the selected event, the reader tries the hub first when there is no limit, when the event is within it, or when this is a resume and the archive holds no later event, whether or not it knows that the hub holds the event. That is a check by choice, with its time limit. On a fresh start, the selected event stands in for the reference, in the comparison and for the remembered event. If the check passes, the stream
+  answer, the reader waits for the answer time (ITEM-19, "Open"). If the archive holds the selected event, the reader tries the hub first when there is no limit, when the event is within it, or when this is a resume and the archive holds no later event, whether or not it knows that the hub holds the event. That is a check by choice, with its time limit. On a fresh start, the selected event stands in for the reference, in the comparison and for the remembered event. If the check passes, the stream
   begins live. If it fails or is abandoned, the stream begins in the archive, and the rules above for the remembered event and the next check hold. On a fresh start, the selected event is the first that the stream yields in each of these cases. An event with the same sequence number and another
   offset or enqueued time is a mismatch (below). If only the hub holds the selected event, the stream begins live, whatever the limit. A resume *after* an event has that event as its reference, which is not yielded again. The event of a resume *at* an event is yielded first.
 
@@ -241,10 +242,10 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   after that follows the rules above.
 
   **A lost place** ([decision 0057](../docs/decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md)). A live reader has lost its place when the hub no longer holds the
-  reference, or when the link has stalled: it brought nothing for the set time, and the archive holds a later event. The first cause no longer counts once a
+  reference, or when the link has stalled: it brought nothing for its silence time, and the archive holds a later event. The first cause no longer counts once a
   gap item has reported it. The reader then looks in both origins, and the stream yields nothing until it knows where it goes on:
   - *The archive holds the reference,* with or without a later event: it goes on there, with the mode change and no gap item.
-  - *The archive does not hold it, and the link has stalled:* it opens a new receiver at the reference. If that returns the reference and an event that the stream can yield in time, the reader stays live, and the stream yields no item for that.
+  - *The archive does not hold it, and the link has stalled:* it opens a new receiver at the reference. If that returns the reference and an event that the stream can yield within the answer time, the reader stays live, and the stream yields no item for that.
   - *Neither holds it:* it goes on with the earliest event later than the reference that either origin holds, and stays live if both hold that event.
     The stream yields one gap item, unless an earlier one with no *next found* still covers the break (ITEM-14), and that event right after it.
     Its *next found* is that event. Its reason is that of the origin in which the reader goes on, `live-position-missing` with no mode change or `archive-position-missing` after the mode change.
@@ -253,12 +254,16 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   Whichever origin it goes on in, the reader remembers the earliest later event that it found in the other one, as after a switch by choice whose check failed. If it still
   remembers one of that origin, it keeps the lower of the two.
 
-  The reader waits for the hub for a set time ([#28](https://github.com/pcshrosbree/spruit/issues/28)). It runs from the opening of the new receiver until that brings an event that the stream can yield; a reference that
-  it has yielded does not end it. If the time ends and the archive holds a later event, the reader goes on there as if the hub held neither the reference nor a later event. It does not wait for an archive that only trails.
+  The reader waits for the hub for the answer time. It runs from the opening of the new receiver until that brings an event that the stream can yield; a reference that
+  it has yielded does not end it. If the time ends and the archive holds a later event, the reader goes on there as if the hub held neither the reference nor a later event. It does not wait for an archive that only trails. If the archive
+  only trails, the end of the answer time alone establishes no loss, and what the reader does then is open ([#40](https://github.com/pcshrosbree/spruit/issues/40)).
+
+  A fresh start that has no reference and has yielded nothing has no place to lose. If the live link brings nothing for its silence time, the reader looks in the archive for the first event that
+  satisfies the start as ITEM-19 has settled it. If it finds that event, the usual rules on where to begin apply, "A start with live first" above included. The silence itself calls for no overlap check, no gap item and no mode change.
 
   A resume follows this only if neither origin holds the checkpoint's event, and yields no mode change. If the archive lacks that event and holds a later one, the reader waits
-  for the hub's answer for the same set time, and then goes on as if the hub held neither. If both origins then hold the earliest later event, the stream begins
-  in the hub for a read that is live first, whatever its limit, and in the archive for any other. The switch to live after `archive-stalled` follows decision 0019, point 15, instead; a place lost after that switch follows this rule. If the archive
+  for the hub's answer for the answer time too: a hub that returns that event has answered. Without an answer, the reader goes on as if the hub held neither. If both origins then hold the earliest later event, the stream begins
+  in the hub for a read that is live first, whatever its limit, and in the archive for any other. The switch to live after `archive-stalled` follows decision 0019, point 15, instead, and the answer time does not end it ([#40](https://github.com/pcshrosbree/spruit/issues/40)); a place lost after that switch follows this rule. If the archive
   brings an event later than the reference before that switch has an outcome, the reader gives the switch up and goes on in the archive, with no mode change and no gap item.
 
   **A mismatch** ([decision 0062](../docs/decisions/0062-another-event-under-the-same-number.md)). An origin *disagrees* from the moment when a
@@ -266,7 +271,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   reference has moved on, until a check finds the current reference there, with all three fields the same. Its sequence numbers then do not order its events among those of the stream.
   These rules come before the others:
   - *When it is found,* the other origin has to hold the reference. If it does, the stream goes on there. For a stalled link, a new receiver that returns the reference is enough. If the
-    other origin does not hold it, or gives no answer in the set time, the stream ends with an error.
+    other origin does not hold it, or gives no answer within the answer time, the stream ends with an error.
   - *While it lasts,* every check that the other rules ask for is made there as usual, at a forced switch and for "A lost place" too. A check that finds the reference ends the disagreement, and the
     other rules go on from there. Until then the reader yields and remembers no event of that origin, and forgets one that it remembered. For choosing where to go on, the origin counts as
     holding no later event, and a later event in the archive is no sign of a stalled link. Another mismatch found there changes nothing. The next check by choice is due as after one that found no later event.
@@ -358,7 +363,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
     holds an event numbered N or greater yet, the reader waits for the first and passes over those before it, with
     no gap item. A start *after* a sequence number M is a start at M + 1, so N is then M + 1. After the highest possible number, the consumer gets an error at once.
   - **An offset.** The reader looks for the event with that offset, first in the hub and then in the archive as it is at that time. It compares offsets for equality
-    only. In the hub it opens a receiver at the offset, inclusive, and waits for the first event for a set time ([#28](https://github.com/pcshrosbree/spruit/issues/28)). If it finds the event, a start *at* the offset yields that as
+    only. In the hub it opens a receiver at the offset, inclusive, and waits for the first event for the answer time. If it finds the event, a start *at* the offset yields that as
     the first. For a start *after* the offset, the event is the reference until the first event is yielded, and takes the place of a checkpoint's event in the next point and in ITEM-18. It is not yielded, and it does not count for the merge time. If the hub returned another event, and the archive holds the one asked for,
     that is a check of the hub with the event asked for as the reference: a later event is remembered, and another event under the same sequence number gives a gap item (ITEM-18). If the search ends without the event, the stream ends with an error before its first item. The error says
     whether the hub gave an answer, and which blobs could not be read. A blob that cannot be read during the search yields no gap item: if the event is found in a later blob, the unreadable one lies before the start. If the stream begins in the archive, the reader closes the receiver that it opened for the search.
@@ -392,7 +397,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   event too. An unreadable blob encountered while looking for an offset does not itself give a gap item.
 
   Open:
-  - **How long the reader waits for the hub** before it knows which event a start selects or gives up on an offset, for every read but files only
+  - **What a fresh start does without the hub's answer,** where the points above do not say it, as they do for an offset. If the reader needs that answer to know which event the start selects, it waits for the answer time ([decision 0067](../docs/decisions/0067-the-readers-set-times.md)). What follows if none comes is open
     ([#28](https://github.com/pcshrosbree/spruit/issues/28)), and how it finds a time in the archive
     ([Seeking](../docs/design/reader.md#seeking), [#10](https://github.com/pcshrosbree/spruit/issues/10)).
   - **A checkpoint that names an event without its enqueued time,** such as one imported from the Event Hubs SDK's
