@@ -2,7 +2,7 @@
 
 > *A run reads for a program and keeps its checkpoints. It is a helper over the ordinary read, and Spruit's reader does not change for it. A failure ends the whole run, and so does a save if the store gives up without knowing that it worked. An assignment that has gone to another owner ends alone. At a stop, a loop that asks for the next item gets a normal end, and the program has a set time to finish its work.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0066](0066-a-checkpoint-can-hold-a-start.md)
 - **Date:** 2026-12-24
 - **Deciders:** Peter Shrosbree
 - **Issue:** none; it relates to [#31](https://github.com/pcshrosbree/spruit/issues/31) and [#27](https://github.com/pcshrosbree/spruit/issues/27)

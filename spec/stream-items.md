@@ -33,19 +33,19 @@ this page uses only the fields it needs to place items in order.
 - **Run:** one reading of a partition, from a start or a resume until the stream ends.
 - **Reference:** the event the reader's continuity checks are anchored to. It is the last event
   the stream has yielded in this run or, until a resumed run yields its first event, the
-  checkpoint's event, with its sequence number, offset and enqueued time
+  event that the checkpoint names, if any, with its sequence number, offset and enqueued time
   ([decision 0017](../docs/decisions/0017-checkpoints-per-partition-committed-per-group.md)). For a start after an offset, it is the event
   with that offset until the first event is yielded (ITEM-19). Any other
-  new reader that has yielded nothing has no reference. The reader keeps the reference's
+  run that has yielded nothing has no reference. The reader keeps the reference's
   sequence number, offset and enqueued time whatever the options (decision 0019, point 3); the
   [position](../docs/design/invariants.md) of invariant 2 is its sequence number.
 - **Merge time:** the greatest enqueued time among the event and the events before it that the
   stream has admitted in this run, starting on a resume from the checkpoint's merge time, or as
   [decision 0026](../docs/decisions/0026-merge-time-is-a-running-maximum.md), point 4, says for a
-  checkpoint without one (points 1, 3 and 4). An event the reader only examined, such as one read while seeking or an overlap candidate
+  checkpoint without one (points 1, 3 and 4). A checkpoint from before the first event gives none (ITEM-19). An event the reader only examined, such as one read while seeking or an overlap candidate
   it discarded, does not count. The merge time never goes backwards within a run, and it is the
   event's own enqueued time unless an earlier admitted event was enqueued later. A run resumed
-  at the second of three events enqueued at 7, 5 and 6 gives the third the merge time 7, as an
+  after the second of three events enqueued at 7, 5 and 6 gives the third the merge time 7, as an
   unbroken run does.
 
 ## The four kinds
@@ -159,7 +159,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   ([invariant 7](../docs/design/invariants.md)). A gap item does not say that events were lost,
   only that the reader cannot prove they were not. One break gives one gap item.
 - **ITEM-16. Fields.**
-  - *last known:* the reference when the break was found, or `null` if there is none.
+  - *last known:* the reference when the break was found, or `null` if there is none, or if the stream has not yielded it and still has to (a resume *at* an event, ITEM-19).
   - *next found:* the first event later than the break that the reader has found in the origin it
     reads after the check, whether or not the stream goes on to yield it; or `null` if it had
     found none there when the check was made, because the origin held none or none it could
@@ -190,7 +190,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
 
   | Reason | Check | Fails when |
   | --- | --- | --- |
-  | `live-position-missing` | The overlap of [invariant 4](../docs/design/invariants.md), whenever a receiver opens at the reference: at a switch to live, when a resumed run opens live before its first event, or when a live receiver reconnects | The first event the hub returns has a later sequence number than the reference |
+  | `live-position-missing` | The overlap of [invariant 4](../docs/design/invariants.md), whenever a receiver opens at the reference: at a switch to live, when a resumed run opens live before its first event, or when a live receiver reconnects | The first event the hub returns has a sequence number greater than the reference's |
   | `archive-position-missing` | The confirmation of [invariant 5](../docs/design/invariants.md): at a switch to the archive, or when a resumed run opens the archive before its first event | The archive holds an event later than the reference, and no blob holds the reference |
   | `archive-unreadable` | Reading the next blob in the archive | A blob must be restored before it can be read ([Archive mode](../docs/design/reader.md#archive-mode)). The connector's detail names the storage tier |
   | `start-unavailable` | A start at sequence number N (ITEM-19) | N is earlier than the earliest event either origin holds |
@@ -200,7 +200,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
 
   A check passes when the origin returns or holds the reference itself: its sequence number,
   offset and enqueued time all match (invariants 4 and 5). The reader then yields nothing for
-  it and carries on from the next event. Only the first event of a fresh start, which has not been yielded yet, is yielded once.
+  it and carries on from the next event. Only an event that has not been yielded yet is yielded, once: the first event of a fresh start, and the event of a resume *at* an event (ITEM-19).
 
   **A switch by choice** ([decision 0054](../docs/decisions/0054-a-chosen-switch-needs-the-position-in-both-sources.md)):
   - *The check.* The stream yields nothing from the start of the check to its outcome, so the reference
@@ -234,7 +234,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   **A start with live first** ([decision 0053](../docs/decisions/0053-which-source-a-read-uses.md), point 7). ITEM-19 says which event the start selects. If that cannot be told without the hub's
   answer, how long the reader waits is open for every read but files only ([#28](https://github.com/pcshrosbree/spruit/issues/28)). If the archive holds the selected event, the reader tries the hub first when there is no limit, when the event is within it, or when this is a resume and the archive holds no later event, whether or not it knows that the hub holds the event. That is a check by choice, with its time limit. On a fresh start, the selected event stands in for the reference, in the comparison and for the remembered event. If the check passes, the stream
   begins live. If it fails or is abandoned, the stream begins in the archive, and the rules above for the remembered event and the next check hold. On a fresh start, the selected event is the first that the stream yields in each of these cases. An event with the same sequence number and another
-  offset or enqueued time is a mismatch (below). If only the hub holds the selected event, the stream begins live, whatever the limit. A resume has the checkpoint's event as its reference, which is not yielded again.
+  offset or enqueued time is a mismatch (below). If only the hub holds the selected event, the stream begins live, whatever the limit. A resume *after* an event has that event as its reference, which is not yielded again. The event of a resume *at* an event is yielded first.
 
   **A resume** follows the same decision. While one origin holds the checkpoint's event, the reader begins there, and
   a failed check in the other yields no gap item. What that check found is remembered as above. A forced switch
@@ -244,7 +244,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   reference, or when the link has stalled: it brought nothing for the set time, and the archive holds a later event. The first cause no longer counts once a
   gap item has reported it. The reader then looks in both origins, and the stream yields nothing until it knows where it goes on:
   - *The archive holds the reference,* with or without a later event: it goes on there, with the mode change and no gap item.
-  - *The archive does not hold it, and the link has stalled:* it opens a new receiver at the reference. If that returns the reference and a later event in time, the reader stays live, and the stream yields no item for that.
+  - *The archive does not hold it, and the link has stalled:* it opens a new receiver at the reference. If that returns the reference and an event that the stream can yield in time, the reader stays live, and the stream yields no item for that.
   - *Neither holds it:* it goes on with the earliest event later than the reference that either origin holds, and stays live if both hold that event.
     The stream yields one gap item, unless an earlier one with no *next found* still covers the break (ITEM-14), and that event right after it.
     Its *next found* is that event. Its reason is that of the origin in which the reader goes on, `live-position-missing` with no mode change or `archive-position-missing` after the mode change.
@@ -253,8 +253,8 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   Whichever origin it goes on in, the reader remembers the earliest later event that it found in the other one, as after a switch by choice whose check failed. If it still
   remembers one of that origin, it keeps the lower of the two.
 
-  The reader waits for the hub for a set time ([#28](https://github.com/pcshrosbree/spruit/issues/28)). It runs from the opening of the new receiver until that brings an event later than the reference; the reference
-  alone does not end it. If the time ends and the archive holds a later event, the reader goes on there as if the hub held neither the reference nor a later event. It does not wait for an archive that only trails.
+  The reader waits for the hub for a set time ([#28](https://github.com/pcshrosbree/spruit/issues/28)). It runs from the opening of the new receiver until that brings an event that the stream can yield; a reference that
+  it has yielded does not end it. If the time ends and the archive holds a later event, the reader goes on there as if the hub held neither the reference nor a later event. It does not wait for an archive that only trails.
 
   A resume follows this only if neither origin holds the checkpoint's event, and yields no mode change. If the archive lacks that event and holds a later one, the reader waits
   for the hub's answer for the same set time, and then goes on as if the hub held neither. If both origins then hold the earliest later event, the stream begins
@@ -286,8 +286,8 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   - `archive-unreadable`: the first event of the next listed blob that can be read and holds an
     event, or `null` if none is listed when the reader finds the blob it cannot read. Blobs that
     cannot be read before that event are one break. Empty blobs are passed over.
-  - `archive-stalled`: `null`. The reader yields the item when it notices the stall. The stall ends when the stream yields an event, and until then no other gap item is yielded for that break. *last known* is the reference, or `null` if there is none.
-  - `known-event-missing`: the event that is about to be yielded. *last known* is the reference.
+  - `archive-stalled`: `null`. The reader yields the item when it notices the stall. The stall ends when the stream yields an event, and until then no other gap item is yielded for that break.
+  - `known-event-missing`: the event that is about to be yielded.
   - `start-unavailable`: the first event at or after N that the reader has found, or `null` if it
     has found none or the origins disagree about it. *last known* is `null`.
 
@@ -362,7 +362,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
     the first. For a start *after* the offset, the event is the reference until the first event is yielded, and takes the place of a checkpoint's event in the next point and in ITEM-18. It is not yielded, and it does not count for the merge time. If the hub returned another event, and the archive holds the one asked for,
     that is a check of the hub with the event asked for as the reference: a later event is remembered, and another event under the same sequence number gives a gap item (ITEM-18). If the search ends without the event, the stream ends with an error before its first item. The error says
     whether the hub gave an answer, and which blobs could not be read. A blob that cannot be read during the search yields no gap item: if the event is found in a later blob, the unreadable one lies before the start. If the stream begins in the archive, the reader closes the receiver that it opened for the search.
-  - **A checkpoint.** A resume is a continuity claim: the checkpoint's event is the reference
+  - **A checkpoint *after* an event.** A resume is a continuity claim: the checkpoint's event is the reference
     until the stream yields its first event. Each origin the reader opens before then is checked
     against it as ITEM-18 says, the archive by invariant 5's confirmation and the hub by invariant
     4's overlap, opening at the reference, inclusive. Moving from one origin to the other before
@@ -370,11 +370,17 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
     sequence number, "A mismatch" in ITEM-18 decides. Otherwise, if neither origin holds the checkpoint's event, the
     stream yields one gap item, and begins as ITEM-18 says ("A lost place"). If one does, the reader
     begins there without one (ITEM-18).
+  - **A checkpoint from before the first event** ([decision 0066](../docs/decisions/0066-a-checkpoint-can-hold-a-start.md)). Until the stream has yielded an event, its checkpoint is one of these:
+    - *After* an event that the stream has not yielded: the event at the end for a start at the newest event, or the event with the offset for a start after an offset. A resume is the one of the point above. For the newest event, the end is the hub's, or in a files-only read the archive's. If the partition has never held an event, or in a files-only read the archive holds none, the checkpoint is a start at the earliest event. In every other case where the reader cannot name the event at the end, the stream has no checkpoint before its first event.
+    - *At* the first event, for any other start, once the reader has found that event. A resume is one from a checkpoint, as in the point above, with that event as the reference in every rule and one difference: the stream has not yielded it. So the stream yields it first, once, when an origin holds it. Until the first event is yielded, a gap item has the *last known* `null`, and where a rule of ITEM-18 asks whether an origin holds a later event, or has named one, the reference itself counts too. Whether an origin holds the reference, and which sequence number is the greater, is decided as for every reference. For another event under the reference's sequence number, "A mismatch" decides, as in the point above.
+    - *A start to make again:* for a start at the newest event, the earliest event in the two cases above, and nothing else. For any other start, the start as it was given, as long as the reader has not found the event for one of the other two, or if a gap item of this stream stands before the first event. A resume makes that start.
+
+    None of the three gives a merge time. A checkpoint that names an event stays until the stream yields an event, also over several runs. A start to make again can turn into one of the other two in any run, with the exception for a gap item above.
 
   **A files-only read** ([decision 0053](../docs/decisions/0053-which-source-a-read-uses.md), point 13) has one origin, the archive, in
   this rule and in ITEM-18. Its earliest event is the archive's, even if the hub holds earlier ones. A start at the newest event begins right after the archive's end as the reader finds it, or with its first event if it holds none. N is compared with
-  the archive's earliest event, and an offset is looked for in the archive alone. A resume begins in the archive: while that trails the checkpoint, the reader waits, and
-  if it has passed the checkpoint without holding it, the gap item has the reason `archive-position-missing`. If it holds another event under the checkpoint's sequence number, the stream ends ("A mismatch").
+  the archive's earliest event, and an offset is looked for in the archive alone. A resume from a checkpoint that names an event begins in the archive: while that trails the event, the reader waits, and
+  if it has passed the event without holding it, the gap item has the reason `archive-position-missing`. If it holds another event under the event's sequence number, the stream ends ("A mismatch").
 
   **The first event stays the first.** Once the reader has found the event that a fresh start selects, it keeps that event until the stream has yielded it, or the reader has the same one from the origin that it reads
   from: the sequence number, offset and enqueued time agree. It does not look for the start again from a later place.
@@ -386,7 +392,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   - **How long the reader waits for the hub** before it knows which event a start selects or gives up on an offset, for every read but files only
     ([#28](https://github.com/pcshrosbree/spruit/issues/28)), and how it finds a time in the archive
     ([Seeking](../docs/design/reader.md#seeking), [#10](https://github.com/pcshrosbree/spruit/issues/10)).
-  - **A checkpoint with no enqueued time,** such as one imported from the Event Hubs SDK's
+  - **A checkpoint that names an event without its enqueued time,** such as one imported from the Event Hubs SDK's
     processor. Invariant 4's check compares the sequence number, offset and enqueued time, so
     such a reference cannot be confirmed on the first resume; what the reader does then is
     [#31](https://github.com/pcshrosbree/spruit/issues/31)'s.
@@ -435,8 +441,8 @@ this form, not on either language's types.
   stream (#27). A stream that the consumer cancels has no `end` line.
 - **Merge time.** `enqueued` is the event's own enqueued time and `merge_time` its merge time
   (decision 0026, point 7). A golden case that starts mid-partition states the seed of the
-  running maximum in its input: for a fresh start, none, so the maximum starts at the first
-  admitted event's enqueued time; for a resume, the checkpoint with its merge time; for a
+  running maximum in its input: for a fresh start, or a resume from before the first event, none, so the maximum starts at the first
+  admitted event's enqueued time; for any other resume, the checkpoint with its merge time; for a
   checkpoint written before decision 0026, its enqueued time; for one imported without either
   time, none, so the maximum starts at the first event admitted after the resume (point 4; that
   resume's continuity check is #31's).

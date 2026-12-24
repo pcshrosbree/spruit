@@ -20,8 +20,8 @@ moves between the two is the *seam*, and at each seam the reader checks continui
 3. **Seam check.** When the archive is exhausted (see [Archive mode](#archive-mode)), wait for the next
    blob, unless the consumer needs events sooner or the archive has stalled (see
    [Switching policy](#switching-policy)). Then open AMQP at the last delivered event, inclusive, and verify the overlap:
-   the first event returned must be that same event ([invariant 4](invariants.md)). On a resume, the
-   checkpoint's event takes its place until the first event is delivered, and on a start after an offset, the event with that offset. Any other new start has no such event;
+   the first event returned must be that same event ([invariant 4](invariants.md)). Until the first
+   delivery, the event that a checkpoint names takes its place, and on a start after an offset, the event with that offset. Any other start has no such event;
    [ITEM-19](../../spec/stream-items.md#starts-and-resumes) says what each start promises.
 4. **Live.** Receive over AMQP.
 5. **Back to Archive.** The reader looks for the last delivered event in the blobs, the reverse seam check
@@ -215,7 +215,7 @@ exception ([invariant 8](invariants.md)).
   a promotion is an assumption still to be tested, in its own investigation, since it needs a
   geo-replicated namespace (see the [roadmap](../../ROADMAP.md)). If two events agree in all three, the check cannot tell them apart.
   Whether a promotion needs another safeguard is open ([#15](https://github.com/pcshrosbree/spruit/issues/15)).
-- Another event under the same number, after a promotion or with a wrong container or checkpoint in the settings ([decision 0062](../decisions/0062-another-event-under-the-same-number.md)).
+- Another event under the same number, after a promotion, with a wrong container in the settings, or with a checkpoint from another hub ([decision 0062](../decisions/0062-another-event-under-the-same-number.md)).
 
 The platform behaviour behind each of these is in [Platform facts](platform-facts.md). Several
 details are open questions for the spikes to settle, such as what the hub returns when the

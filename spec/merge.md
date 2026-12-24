@@ -27,14 +27,17 @@ The items each partition yields are in [Stream items](stream-items.md).
   releases, within a bounded budget ([invariant 13](../docs/design/invariants.md)); the budget
   is [#31](https://github.com/pcshrosbree/spruit/issues/31)'s.
 - **Released:** an event the merged stream has yielded to the consumer.
-- **Checkpoint:** for each source, an event the merged stream has released: its sequence
+- **Checkpoint:** one entry for each source. An entry after a released event has its sequence
   number, offset and enqueued time
   ([decision 0017](../docs/decisions/0017-checkpoints-per-partition-committed-per-group.md)) and
   its merge time ([decision 0026](../docs/decisions/0026-merge-time-is-a-running-maximum.md),
   point 3), committed for the whole group at once. It may lag the last released event, never
-  lead it: an event still held is never checkpointed, since a restart would then lose it
+  lead it: it never passes an event still held, since a restart would then lose that. An entry *at* a held event does not pass it
   ([invariant 14](../docs/design/invariants.md)). The merge uses its merge time as the seed
-  of MERGE-3, or, for a checkpoint without one, what MERGE-4 says.
+  of MERGE-3, or, for a checkpoint without one, what MERGE-4 says. A source of which no run has
+  released an event yet has an entry from before its first event ([ITEM-19](stream-items.md#starts-and-resumes),
+  [decision 0066](../docs/decisions/0066-a-checkpoint-can-hold-a-start.md)). An entry that names an event stays until a run releases
+  an event of that source.
 
 ## Merge time
 
@@ -60,11 +63,13 @@ The items each partition yields are in [Stream items](stream-items.md).
   The same events read from the same checkpoints, with their merge times, therefore always get
   the same merge times. A run from another start position, or one in which a gap item stands
   for events another run read, can reach a different maximum.
-- **MERGE-4. A checkpoint without a merge time** seeds the maximum as decision 0026, point 4,
+- **MERGE-4. A checkpoint without a merge time,** for a released event, seeds the maximum as decision 0026, point 4,
   says: from its enqueued time if it has one, otherwise from the first event admitted after the
-  resume. How a resume from a checkpoint with no enqueued time meets invariant 4's check, and
-  where a source with no committed position starts, are open
-  ([#31](https://github.com/pcshrosbree/spruit/issues/31), as decision 0026 says).
+  resume. How a resume from an event whose checkpoint has no enqueued time meets invariant 4's check is open
+  ([#31](https://github.com/pcshrosbree/spruit/issues/31), as decision 0026 says). A source with an
+  entry from before its first event has no seed, even if the entry names an event: as on a fresh run, its first event's merge time is its own
+  enqueued time. A source for which no entry is stored begins at the start that the program gives
+  ([decision 0066](../docs/decisions/0066-a-checkpoint-can-hold-a-start.md)).
 - **MERGE-5. The enqueued time must be the same from both origins,** to the millisecond, or the
   merge time depends on the origin (decision 0026, point 2). Decision 0019,
   point 2, takes it from `x-opt-enqueued-time`. Some published records of 2019 lack that field. What the
@@ -217,8 +222,8 @@ The items each partition yields are in [Stream items](stream-items.md).
     finds, and does not report the others.
   - **What the consumer sees.** A gap item of step 3 can have a *last known* bound, and a mode change
     a *reference*, that names an event given up in step 2. No checkpoint passes such an event,
-    since it was never released, so a resume from the source's checkpoint starts before it. (Where
-    a source with no committed position starts is open, MERGE-4.) The consumer may then receive
+    since it was never released. A resume looks for the event that the checkpoint names, which can be an earlier one. If the
+    checkpoint holds a start to make again, that start can have moved past the event given up ([ITEM-19](stream-items.md#starts-and-resumes)). The consumer may then receive
     the gap item again, with the same or other bounds, or not at all.
   - **What depends on timing.** How many events come before the error, and which items step 3
     yields, depend on what the merge had received. As long as every source keeps its
@@ -261,7 +266,7 @@ The items each partition yields are in [Stream items](stream-items.md).
     [#31](https://github.com/pcshrosbree/spruit/issues/31)'s.
   - **The gap item.** For each source that it passes over, the merge yields one gap item, right before
     the event that it releases next, in the order of the sources' ids: *last known* is the last event
-    released from the source in this run, or the checkpoint's event if there is none, or `null`;
+    released from the source in this run, or if there is none, the event of an entry after a released event, or `null`;
     *next found* and *requested* are `null`; the reason is `source-stalled`. It says that the source was
     passed over, not that events are missing. These gap items and the event are one step. Whatever the
     merge receives meanwhile, a source's event or error included, it acts on after the event has been
@@ -284,7 +289,7 @@ The items each partition yields are in [Stream items](stream-items.md).
     stay in merge times, come before an event is moved, and go on while the source is passed over. Which advances the merge yields can affect
     a floor, so MERGE-15's freedom to skip some has to be narrowed when merged watermarks are specified
     (ITEM-8).
-  - **Checkpoints and restarts.** A checkpoint holds the merge time, never the release time. A new run
+  - **Checkpoints and restarts.** An entry after a released event holds its merge time, never the release time. A new run
     starts with every source active and no floor. So the order holds within a run only, and an event
     delivered again can have another release time.
   - **Settings.** The length of the time, whether it has a default, and its name are open, for stage 4

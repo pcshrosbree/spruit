@@ -107,7 +107,7 @@ hands over a record.
 
   - **What travels with the event** (EVENT-3) is the core's as well: its origin, its merge time and, in a merged stream, the id of its source ([MERGE-14](merge.md#items-of-the-merged-stream)) and its release time
     ([decision 0033](../docs/decisions/0033-a-group-that-carries-on.md)).
-  - **A checkpoint has two parts.** The core knows the position, the time and the merge time. Whatever else a connector needs for its own checks is the connector's data: the core stores it with the position and hands it back unread. For Event
+  - **A checkpoint has two parts,** for an event that it names. The core knows the position, the time and, if the event was delivered, the merge time. Whatever else a connector needs for its own checks is the connector's data: the core stores it with the position and hands it back unread. For Event
     Hubs that is the offset. These are the values that a checkpoint keeps of an event, and this page adds none. A stored checkpoint also says what kind of read it came from
     ([decision 0039](../docs/decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md)) and which connector its position belongs to ([decision 0013](../docs/decisions/0013-mixed-broker-groups-through-connectors.md)).
   - **Why so few.** If the types are made so that they can grow, a field can be added to the core later without breaking a consumer. Taking one out breaks every consumer that uses it.
