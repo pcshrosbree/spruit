@@ -959,7 +959,7 @@ def departure_cases():
         codec=None,
     )
 
-    as_stored = " A decoder returns the text as stored. Whether the reader can use it is not settled (#16)."
+    as_stored = " A decoder returns the text as stored. The reader never uses it (EVENT-4)."
     for name, about, stored_text in [
         (
             "time-day-first",
@@ -976,25 +976,26 @@ def departure_cases():
         e = event(1, enqueued_time_utc=stored_text)
         departs(name, about + as_stored, H + events_block(e), events=[e])
     e = event(1, offset="1:100")
-    departs("offset-not-digits", "The offset is not only decimal digits." + as_stored, H + events_block(e), events=[e])
+    about = "The offset is not only decimal digits. A decoder returns the text as stored. The reader keeps it as it is, and reports a form it has not seen before (EVENT-5)."
+    departs("offset-not-digits", about, H + events_block(e), events=[e])
     e = event(1, system_properties=[])
     departs(
         "no-enqueued-milliseconds",
-        "The event has no x-opt-enqueued-time. Whether the reader can take its time from elsewhere is not settled (#16).",
+        "The event has no x-opt-enqueued-time. The reader takes the time from nowhere else, and stops with an error (EVENT-4).",
         H + events_block(e),
         events=[e],
     )
     e = event(1, properties=[("k", "long", 1), ("k", "long", 2)])
     departs(
         "property-key-repeated",
-        "A key appears twice. A decoder returns both entries, in the order stored. What that means is not settled (#16).",
+        "A key appears twice. A decoder returns both entries, in the order stored. The reader drops every value of that key (EVENT-15).",
         H + events_block(e),
         events=[e],
     )
     e = event(1, system_properties=[*ONE["system_properties"], ("k", "long", 1), ("k", "long", 2)])
     departs(
         "system-property-key-repeated",
-        "A system property's key appears twice. A decoder returns both entries, in the order stored.",
+        "A system property's key appears twice. A decoder returns both entries, in the order stored. The reader drops every value of that key (EVENT-15).",
         H + events_block(e),
         events=[e],
     )

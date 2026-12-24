@@ -1,5 +1,5 @@
 {
-  "about": "The enqueued time is in ISO 8601. A decoder returns the text as stored. Whether the reader can use it is not settled (#16).",
+  "about": "The enqueued time is in ISO 8601. A decoder returns the text as stored. The reader never uses it (EVENT-4).",
   "schema": "observed",
   "codec": "null",
   "events": [

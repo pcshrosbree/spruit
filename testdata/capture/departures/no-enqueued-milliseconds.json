@@ -1,5 +1,5 @@
 {
-  "about": "The event has no x-opt-enqueued-time. Whether the reader can take its time from elsewhere is not settled (#16).",
+  "about": "The event has no x-opt-enqueued-time. The reader takes the time from nowhere else, and stops with an error (EVENT-4).",
   "schema": "observed",
   "codec": "null",
   "events": [

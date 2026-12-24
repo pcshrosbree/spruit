@@ -1,5 +1,5 @@
 {
-  "about": "The offset is not only decimal digits. A decoder returns the text as stored. Whether the reader can use it is not settled (#16).",
+  "about": "The offset is not only decimal digits. A decoder returns the text as stored. The reader keeps it as it is, and reports a form it has not seen before (EVENT-5).",
   "schema": "observed",
   "codec": "null",
   "events": [
