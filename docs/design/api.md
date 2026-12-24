@@ -77,7 +77,7 @@ while let Some(batch) = batches.next_batch().await? {
 ```
 
 - **The batches are those of the full stream,** in the same order, each with its checkpoint. The reader's errors are the same too, and so is a cancellation.
-- **The rule for gaps has to be given.** How it stops a read is new here (*record to come*): `Gaps.Stop` ends the read at the first gap, with an error that carries it ([When a read fails](#when-a-read-fails)). A program that wants to go on gives a function, which receives the gap and answers `GapAction.Continue` or `GapAction.Stop`:
+- **The rule for gaps has to be given.** `Gaps.Stop` ends the read at the first gap, with an error that carries it ([When a read fails](#when-a-read-fails), [decision 0058](../decisions/0058-a-run-and-how-it-saves-stops-and-fails.md)). A program that wants to go on gives a function, which receives the gap and answers `GapAction.Continue` or `GapAction.Stop`:
 
   ```csharp
   GapAction ReportAndGoOn(Gap<EventHubsEvent> gap)
@@ -96,7 +96,7 @@ while let Some(batch) = batches.next_batch().await? {
   });
   ```
 
-  The function answers at once, in every language (*record to come*): it cannot wait for anything. A program that has to wait at a gap, for example to ask another service, [reads every item](#read-every-item) instead.
+  The function answers at once, in every language: it cannot wait for anything ([decision 0058](../decisions/0058-a-run-and-how-it-saves-stops-and-fails.md)). A program that has to wait at a gap, for example to ask another service, [reads every item](#read-every-item) instead.
 - **The function runs where the gap stands,** while the program asks for the next batch, and the read waits for it. That can be before the first batch, just before an error, or when no further batch comes. Deal with a gap before you save a later checkpoint: after a restart from there, it may not be reported again. A program that needs a lasting record of each gap reads every item, and writes it when the gap comes.
 - **In .NET, an exception of the function ends the read too.** It comes out where the program asks for the next batch, and an error of the reader that would have come next is not seen.
 - **Mode changes and watermarks are left out.** A program that needs them reads every item.
@@ -141,7 +141,8 @@ while let Some(item) = items.try_next().await? {
 }
 ```
 
-- **The four kinds are to be a closed set** (*record to come*). Rust then refuses a `match` that forgets one, and a fifth kind would break every such `match`. Which form the item gets in C# waits for that record. Do not count on the compiler there: it never checks a `switch` statement like the one above for a forgotten kind.
+- **The four kinds are a closed set** ([decision 0061](../decisions/0061-the-stream-item-is-a-closed-type.md)). Rust refuses a `match` that forgets one.
+- **In C#, the compiler can help only in a `switch` *expression*, and only with C# 15, the default for .NET 11.** The four kinds derive from `StreamItem<TEvent>`, and on .NET 11 that class is a union too. A `switch` expression with an arm for each kind and no other then builds without a warning, and gives one if a kind is forgotten. An arm for anything else turns that off. On .NET 10 it gives a warning in both cases, so add a last arm that throws. For both targets, put that arm between `#if !NET11_0_OR_GREATER` and `#endif`. A `switch` statement like the one above is never checked for a forgotten kind.
 - **In C#, every kind names the event's type,** also the three that hold no event. In Rust, only the item and the batch do ([decision 0045](../decisions/0045-the-event-model.md)).
 - **Mode changes and watermarks can be ignored.** A mode change also says which origin it leaves. A watermark promises that no event with an earlier merge time will come, or in a group no event with an earlier release time ([invariant 10](invariants.md)). No stream yields one yet:
   which signals allow it is open ([ITEM-8](../../spec/stream-items.md#watermarks)).
@@ -153,8 +154,9 @@ while let Some(item) = items.try_next().await? {
 - **Every program should look at gaps, and at their reason.** Every reason but one says that events may be missing. In a group, `source-stalled` says that a partition was passed over; its events can still come, and such a gap never has a `NextFound`. `gap.MayHaveMissingEvents` is false for that reason alone, and true for any that is added later, so
   a program can cope with one that it does not know ([ITEM-16 and ITEM-18](../../spec/stream-items.md#gap-items)).
 - **A gap has two sides:** `LastKnown`, the last event known before it, and `NextFound`, the first one found after it. Each gives a sequence number and, if known, an enqueued time. **Either side can be missing,** and the type says so. Without `LastKnown`, nothing earlier is
-  known. Without `NextFound`, the reader had found nothing later in the origin that it checked, and no second gap follows when it does. (A `source-stalled` gap never has one: it reports a delay.) The specification calls the two
+  known. Without `NextFound`, the reader had found nothing later in the origin that it checked, or could not tell which event comes next. When one comes after all, no second gap reports the same break. (A `source-stalled` gap never has one: it reports a delay.) The specification calls the two
   *last known* and *next found*. If the program asked for a sequence number before the oldest event still held, the gap names that number too. For `AfterSequenceNumber(n)` that is n + 1.
+- **The reason `position-mismatch` means that two events share one number,** with another offset or enqueued time ([decision 0062](../decisions/0062-another-event-under-the-same-number.md)). When the reader finds this and knows which event is right, it goes on only in a source that confirms that event. It delivers nothing from a source that disagrees until a check finds its place there. If neither source confirms the event in time, or nothing tells which event is right, the read ends with an error. The events that may be missing can have any number, so do not work out a range from the two sides. `NextFound` is missing if the reader has no event in hand to deliver, or if the read ends.
 - **If events may be missing, nothing later in the stream clears the gap.** New events do not show that none was lost. The two times are clues only: enqueued times can go backwards, so a missing event can belong to a day outside them. So keep
   every daily report that the gap could affect marked as uncertain.
 
@@ -194,7 +196,7 @@ The program always says it. There is no default, because a wrong guess either re
 | `Start.EarliestAvailable` | The oldest event that the archive or the hub holds. That can be years back | `Earliest` |
 | `Start.FromNow` | The first event after the end that the hub reports for this start. With files only, the first after the end of the files | `Newest` |
 | `Start.AtEnqueuedTime(t)` | The first event, in the partition's order, enqueued at that time or later. A finer time is rounded up to a whole millisecond. For later than T, ask for the first whole millisecond after T. A time before everything still held starts at the oldest event; a time that lies ahead waits | `At` |
-| `Start.Resume(checkpoint)` | The event after the saved one, which the reader first looks for again. If neither the archive nor the hub can show that nothing was lost since, a gap item comes first | From a checkpoint |
+| `Start.Resume(checkpoint)` | The event after the saved one, which the reader first looks for again. If neither the archive nor the hub can show that nothing was lost since, a gap item comes first. A checkpoint from before the first event can also say *at* an event: if the reader finds that one, it gives it first. Or it holds a start, which is made again | From a checkpoint |
 | `PartitionStart.AtSequenceNumber(n)` | The first event numbered N or greater. If N is older than anything still held, a gap item comes first | `AtSequenceNumber` |
 | `PartitionStart.AfterSequenceNumber(n)` | The same as at N + 1, with the same gap if that is older than anything still held. A start after the highest possible number is refused | `AfterSequenceNumber` |
 | `PartitionStart.AtOffset(text)`, `AfterOffset(text)` | The event with that offset, or the one after it. If the reader does not find it, the read ends with an error. The reader looks in the hub first, so it opens a receiver for the search, unless it reads files only. On files it can be slow, since the reader has to look through them | `AtOffset`, `AfterOffset` |
@@ -203,7 +205,7 @@ The program always says it. There is no default, because a wrong guess either re
 - **A start is no filter.** From the first event on, every later one follows, even one with an earlier enqueued time.
 - **A sequence number or an offset is for one partition,** since it means something else in each. Those starts have a type of their own, which only a partition's reads take. A group or a plan that is given one does not compile. Both are Event Hubs' own terms, so the type is in the Event Hubs package.
 - **A program that may have no checkpoint yet** says what to do then: `Start.Resume(saved, ifNone: Start.EarliestAvailable)`.
-- **For a read of [files only](#which-source-a-read-uses),** every row looks at the archive alone, whatever the hub holds. On a resume it waits while the archive has not reached the checkpoint. If the archive has passed it without holding it, a gap item comes first, unless one already covers that break.
+- **For a read of [files only](#which-source-a-read-uses),** every row looks at the archive alone, whatever the hub holds. On a resume from a checkpoint that names an event, it waits while the archive has not reached that event. If the archive has passed it without holding it, a gap item comes first, unless one already covers that break.
 - **A start at the oldest event that the hub itself still holds,** `HubStart.EarliestInHub`, is planned for people who leave Microsoft's Event Processor (*record to come*).
 
 ## Read a group
@@ -299,7 +301,7 @@ loop {
 
 ## Run a plan
 
-> **Status of this section:** *record to come,* for all of it.
+> **Status of this section:** [Decision 0058](../decisions/0058-a-run-and-how-it-saves-stops-and-fails.md) has the rules of a run, and lists what it leaves open. Nothing of it is built.
 
 A plan says what a job reads, where a first run starts, what happens at a gap, and where progress is kept. Spruit then runs it:
 
@@ -334,11 +336,11 @@ The handler is written once. To run it elsewhere, change the plan:
 | From one partition in one process to | What changes |
 | --- | --- |
 | A test or a tool that saves nothing | `Progress = Progress.NotSaved` |
-| Two hubs in one order | `Source = PartitionGroup.Merge(...)`. For now only with `Progress.NotSaved` ([below](#what-a-run-promises)) |
+| Two hubs in one order | `Source = PartitionGroup.Merge(...)` |
 | Every partition of a hub, in one process | `Source = hub.EachPartition()`. How Spruit learns which partitions there are is open ([#145](https://github.com/pcshrosbree/spruit/issues/145)) |
-| Several groups | `Source = Sources.Each(groupA, groupB)`. For now only with `Progress.NotSaved` if one of them has several partitions |
+| Several groups | `Source = Sources.Each(groupA, groupB)` |
 | Several copies of the service | `Progress = Progress.Shared(coordinator)`, and a named [consumer group](#the-consumer-group) for each hub that is not read as files only. It comes with the [coordinator](coordination.md) of stage 4 of the [roadmap](../../ROADMAP.md) |
-| A backfill that finishes | `Until = End.CaughtUp`, first for a read of files only |
+| A backfill that finishes | `Until = End.CaughtUp` (*record to come*), first for a read of files only |
 
 Each partition or group that a run reads is an *assignment*. One assignment is handled in order; different ones are handled at the same time.
 
@@ -380,12 +382,11 @@ plan.run_each(stop, |mut assignment| async move {
 ### What a run promises
 
 - **With a handler, Spruit saves after the handler has finished,** and before it hands over the next batch. It saves nothing for a batch whose handler failed. With a loop, the program saves. Either way an event can come again after a restart ([invariant 14](invariants.md)).
-- **The first start is for an assignment without a saved place.** If the store does not answer, the run fails. It never takes that for a first run.
-- **A plan that keeps progress refuses two things for now,** because a checkpoint cannot yet say what they need. Both work with `Progress.NotSaved`:
-  - *`Start.FromNow`.* After a crash before the first save, the next run would start at a later end and pass over the events in between. A checkpoint cannot name a place that no event has reached.
-  - *A group of several partitions.* A checkpoint cannot name a partition that has given nothing yet ([#31](https://github.com/pcshrosbree/spruit/issues/31)).
+- **The first start is for a partition without a saved place,** also inside a group. For a partition that the store knows, a changed first start does nothing: to begin elsewhere, remove its checkpoint. If the store does not answer, the run fails. It never takes that for a first run.
+- **If the store has nothing for a partition, the run saves a first checkpoint for its assignment** before it hands over anything from it or calls the function for gaps. For a partition that has given no event yet, a checkpoint holds where its read begins ([decision 0066](../decisions/0066-a-checkpoint-can-hold-a-start.md)): after an event, at an event, or as a start to make again. So once that checkpoint is stored, a restart does not forget a quiet partition of a group. Nor does it move a start at the newest event, as long as the checkpoint names that event.
+- **With `Start.FromNow`, a run that keeps progress needs the last event.** If the reader cannot learn it, the run cannot begin. If the partition has never held one, or for files only, if the files hold none, the checkpoint holds a start at the earliest event instead. That start can still move, until a checkpoint that names an event is stored.
 - **A failure ends the whole run,** with every assignment: an error that leaves the handler or the loop, an error of the read, a gap at which the rule says stop, a store that does not answer at the start, or a save that is not known to be stored. The others stop in order, and the first failure comes out of the run call. Two errors that leave the program's code are no failure: the cancellation that Spruit causes when a set time runs out, and the refused save of a lost assignment.
-- **A lost assignment ends alone,** when a coordinator has given it to another copy of the service. It stops in the same two steps as a run, with a set time of its own. A busy handler finishes, but its batch is not saved. A save already under way gets its outcome. If it is not known to be stored, the whole run fails and every later attempt to save gets the same error. Otherwise, later saves are refused at once and the run goes on, even without any assignment.
+- **A lost assignment ends alone,** when a coordinator has given it to another copy of the service. It stops in the same two steps as a run, with a set time of its own. A busy handler finishes, but its batch is not saved. A save already under way gets its outcome. If it is not known to be stored, the whole run fails, and every later attempt to save for this assignment gets the same error. Otherwise, later saves are refused at once and the run goes on, even without any assignment.
 - **A loop that returns without an error while its assignment is still active** asks the whole run to stop.
 
 ### What a save can do
@@ -401,7 +402,7 @@ plan.run_each(stop, |mut assignment| async move {
 - **A program can give up waiting for a save,** for example with a time limit of its own. The save goes on, and its outcome still counts. In Rust, a program can also drop the save itself: its outcome is then not known, as in the third row.
 - **A write that arrives late never replaces a newer checkpoint.** Every store has to see to that.
 - **An assignment can also end while a save is on its way.** The save can still return as stored; the next read says that the assignment has ended, and why.
-- **A run never tries a save again.** Another try is the store's work, where each one is counted and reported, and where a program can change how it is done. So one lasting fault of the store stops all partitions of that process, and whatever runs the service has to start it again. Events that were handled and not saved come again.
+- **A run never tries a save again.** Another try is the store's work, where each one is counted and reported, and where a program can change how it is done. So one lasting fault of the store stops all assignments of that run, and the host has to start that run again. Events that were handled and not saved can come again.
 
 ## Stop
 
@@ -410,7 +411,7 @@ plan.run_each(stop, |mut assignment| async move {
   `Parallel.ForEachAsync` do.
 - **Rust.** Dropping the reader stops the read. Leaving the loop does not, as long as the reader lives on outside it: put both in a block that ends where reading should stop, or call `drop`. A drop cannot wait: the
   clean-up goes on in the background, and needs a runtime that is still running. Whether a `close` that waits is needed is open.
-- **A plan stops in order** (*record to come*). Its token in .NET, or its stop signal in Rust, ends each assignment's loop **normally**: `await foreach` finishes, and `next_batch` returns `None`. So the code after the loop can write out what it holds and save a last time. A handler that is busy finishes its batch, and Spruit saves it. When a set time has run out, Spruit cancels what is left: in .NET through the token that the handler or the loop was given, and it waits for them to return; in Rust by dropping them. A read outside a plan goes on as the first two points say ([ITEM-21](../../spec/stream-items.md#what-is-not-an-item)).
+- **A plan stops in order** ([decision 0058](../decisions/0058-a-run-and-how-it-saves-stops-and-fails.md)). Its token in .NET, or its stop signal in Rust, ends each assignment's loop **normally**: `await foreach` finishes, and `next_batch` returns `None`. So the code after the loop can write out what it holds and save a last time. A handler that is busy finishes its batch, and Spruit saves it. When a set time has run out, Spruit cancels what is left: in .NET through the token that the handler or the loop was given, and it waits for them to return; in Rust by dropping them. A read outside a plan goes on as the first two points say ([ITEM-21](../../spec/stream-items.md#what-is-not-an-item)).
 - **The run call gives the first failure,** if there was one, also one during the stop. Otherwise it gives a cancellation if the set time for stopping the run ran out, and returns normally if not. The set time of a lost assignment does not count here.
 - **An assignment says why it ended,** so that a program does not take a stop for the end of the data.
 - **The code after a loop is not a place for what must happen.** An exception that leaves the loop passes it by.
@@ -422,7 +423,9 @@ plan.run_each(stop, |mut assignment| async move {
 **An error is not a gap.** After an error nothing more comes; after a gap the stream can go on. Which failures end a stream, and what the other kinds of error are, is open
 ([#27](https://github.com/pcshrosbree/spruit/issues/27)).
 
-**A read that stops at a gap by the program's own rule ends with an error of its own type** (*record to come*), which carries the gap: `ReadStoppedAtGapException` in .NET. It comes in the place of the next batch.
+**A read that stops at a gap by the program's own rule ends with an error of its own type** ([decision 0058](../decisions/0058-a-run-and-how-it-saves-stops-and-fails.md)), which carries the gap: `ReadStoppedAtGapException` in .NET. It comes in the place of the next batch.
+
+**A read also ends with an error of its own type if two events share one number and the reader cannot tell where to go on** ([decision 0062](../decisions/0062-another-event-under-the-same-number.md)). For each such disagreement that still stands, the error names the source and gives the event that the reader knew and the other one, by sequence number, offset and enqueued time, without their contents. If the reader knew neither, it gives both and their sources. The gap item with the reason `position-mismatch` comes when the disagreement is found. That can be long before the error, and no second one comes with it.
 
 If the program keeps reading and does not cancel, it gets one error, last. Before a group reports a source's error, it releases the events that it still may, each with the mode changes and gaps that follow it. It gives up the other events that it
 holds, and yields the mode changes and gaps that are left. So a gap's `LastKnown` can be an event that the program never received. Cancelling ends the group at once, even if an error is waiting ([MERGE-17](../../spec/merge.md#items-of-the-merged-stream)).
@@ -443,7 +446,7 @@ standard .NET type says what went wrong, such as `IOException`, Spruit uses it. 
 
 **Open:**
 
-- **Which other types there are, and exactly what they carry.** One is settled: the error for a refused Capture file says what is wrong, which file if known, and where the fault is if it has a position
+- **Which other types there are, and exactly what they carry.** Settled are the two above, but for their names, and the error for a refused Capture file. That one says what is wrong, which file if known, and where the fault is if it has a position
   ([decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md)). No error holds an event's contents or a secret, even in an error it wraps
   ([CAP-33](../../spec/capture-file.md#errors) says so for this one).
 - **How a program tells a failure of the reader from one of its own.** A type that both can throw, such as `IOException`, does not say which failed.
@@ -452,7 +455,7 @@ To settle before the reader first throws one to a program.
 
 ## Remember the place
 
-Each batch gives the checkpoint that stands after its last event. The program saves it when it has *handled* that batch and everything before it, not when it has received them. After a restart
+Each batch gives the checkpoint that stands after its last event. (If the reader cannot learn a partition's end for `Start.FromNow`, an ordinary group read gives no checkpoint until it has delivered an event from every such partition.) The program saves it when it has *handled* that batch and everything before it, not when it has received them. After a restart
 it can get events again that it handled after its last checkpoint ([invariant 14](invariants.md)). [A plan](#run-a-plan) with a handler does this for the program. In a loop of your own:
 
 ```csharp
@@ -467,10 +470,10 @@ save(batch.checkpoint()).await?;
 
 And at the next start, `Start.Resume(saved, ifNone: ...)`.
 
-- **A checkpoint is more than a number:** it holds what the reader needs to find the event again and to keep the merge's order ([Coordination and checkpoints](coordination.md#checkpoints)). A program stores it whole. The samples here save a partition's; a file's
+- **A checkpoint is more than a number:** it holds what the reader needs to find the event again, or to make the start again, and to keep the merge's order ([Coordination and checkpoints](coordination.md#checkpoints)). A program stores it whole. The samples here save a partition's; a file's
   [cannot resume one](#read-a-file-that-is-in-memory).
-- **A group's checkpoint** has a part for each partition, saved together. A partition that has given nothing since the last checkpoint keeps the part it had. One for which no position was ever saved has none, and
-  where it starts after a restart is open ([#31](https://github.com/pcshrosbree/spruit/issues/31)).
+- **A group's checkpoint** has a part for each partition, saved together. A partition that has given nothing since the last checkpoint keeps the part it had, if that names an event. One that has never given an event has a part too:
+  the event after which or at which its read began, or a start to make again ([decision 0066](../decisions/0066-a-checkpoint-can-hold-a-start.md)).
 - **How a checkpoint becomes text or bytes, and is read back,** is open. It is to have one form for both languages. So is what a store has to offer for `Progress.In(store)`. Where several instances share the work, the
   [coordinator](coordination.md) keeps the checkpoints. Its API comes with stage 4 of the [roadmap](../../ROADMAP.md) and is not sketched here.
 
@@ -530,9 +533,10 @@ The two languages differ in form: properties in .NET, methods in Rust. Both let 
 
 [Decision 0053](../decisions/0053-which-source-a-read-uses.md) has the rules:
 
-- **Files first** is the default. The reader takes files wherever they hold what the program asked for. When they run out, it waits for the next one if that keeps it within the accepted lag, and otherwise tries to go live. It also goes live if Capture has stalled, whatever the lag. The lag is a target and not a bound.
-- **Live first** is for a program that wants the hub's own history rather than the files. The reader tries to go live at once. With `within`, it reads files until it is within that time of the partition's newest event, or until they run out. If only the hub holds the event or the checkpoint to start at, it begins live in any case. If a check by choice finds that the hub does not hold its position, it goes on with the files and tries again later. If it loses its place while it is live, [decision 0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md) says where it goes on. While it is live, it holds a receiver and takes its share of the hub's egress. If Capture has stalled, it goes live in any case.
+- **Files first** is the default. The reader takes files wherever they hold what the program asked for. When they run out, it waits for the next one if that keeps it within the accepted lag, and otherwise tries to go live. It also goes live if Capture has stalled, whatever the lag, with one exception below. The lag is a target and not a bound.
+- **Live first** is for a program that wants the hub's own history rather than the files. The reader tries to go live at once. With `within`, it reads files until it is within that time of the partition's newest event, or until they run out. If only the hub holds the event or the checkpoint to start at, it begins live in any case. If a check by choice finds that the hub does not hold its position, it goes on with the files and tries again later. If it loses its place while it is live, [decision 0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md) says where it goes on. While it is live, it holds a receiver and takes its share of the hub's egress. If Capture has stalled, it goes live whatever the limit, with the same exception.
 - **Files only** never opens a receiver, so it needs no [consumer group](#the-consumer-group). It waits for new files for as long as the program lets it, and misses what never reaches a file. *Earliest* is the first event in the files, even if the hub holds older ones. With `askHub` on, a later event in the hub can show that Capture has stalled, and a gap item says so. Without that, missing events can go unnoticed.
+- **The exception is a hub that disagrees.** Once a check has found another event there under the reader's number, the reader delivers no events of the hub until a check finds its place there. If Capture stalls, it checks the hub again. If the hub disagrees then, the read ends with an error ([When a read fails](#when-a-read-fails)).
 - **Both times are measured against the partition's newest event,** not against the clock.
 - **To change the choice,** stop, and start again from the last checkpoint. It cannot be changed during a read.
 
@@ -547,7 +551,7 @@ A consumer group belongs to the hub. A receiver on the hub is always in one, and
 - **A program with a coordinator has to name the group,** for each hub that it does not read as files only, or Spruit refuses to start. Its reader is exclusive: it can disconnect other readers of its partitions in that group. The program may name `$Default`, if that is what it wants. All its instances use the same group.
 - **Spruit creates no consumer group.** The one that a program names has to exist.
 
-**Which reads never need one?** A read of [files only](#which-source-a-read-uses), also with a coordinator, and the read of [a file in memory](#read-a-file-that-is-in-memory). A program that reads files first and accepts a long lag normally reads files alone, but if Capture stalls, the reader goes live.
+**Which reads never need one?** A read of [files only](#which-source-a-read-uses), also with a coordinator, and the read of [a file in memory](#read-a-file-that-is-in-memory). A program that reads files first and accepts a long lag normally reads files alone, but if Capture stalls, the reader tries to go live.
 
 ## Read a file that is in memory
 
@@ -706,13 +710,13 @@ let runOrders (hub: EventHub) store cancellationToken =
 ```
 
 - **`Read.run` calls the handler for each batch,** and the handler says whether to go on or to stop. An `Error` holds a failure of the read that the package recognises. A cancellation, an exception of the handler and any other failure come out as exceptions.
-- **`ReadPlan.run` is to keep the handler's own `Result`** and give it back beside the failures of the read and of a save. Which of these are an `Error` is open (*record to come*).
+- **`ReadPlan.run` is to keep the handler's own `Result`** (*record to come*) and give it back beside the failures of the read and of a save. Which of these are an `Error` is open.
 - **`Read.withWaitLimit`** puts a wait limit on a read. The handler then matches on `Ready batch` or `TimedOut`.
 - **The items are a union of the package's own,** which the compiler checks today ([decision 0015](../decisions/0015-fsharp-package-priorities.md)). The computation expression that decision 0015 gives to settings and groups is not sketched here.
 
 ## Test a program
 
-Spruit is to ship a testing package for each language (*record to come*). A test states which events a partition holds, how Capture writes its files, and when the program starts. The real reader then runs over that, in memory and on simulated time, and the program uses the settings that it has in production, without a credential. None of it is built. A page of its own is to describe it.
+Spruit is to ship a testing package for each language, `Spruit.EventHubs.Testing` and `spruit-eventhubs-testing`, and F# functions for the first in `Spruit.FSharp.Testing` ([decision 0060](../decisions/0060-the-testing-packages-and-their-reach.md)). A test states which events a partition holds, how Capture writes its files, and when the program starts. The real reader then runs over that, in memory and on simulated time, and the program uses the settings that it has in production, without a credential. None of it is built. A page of its own is to describe it.
 
 ## If you know Microsoft's clients
 
@@ -734,9 +738,7 @@ The shape of these parts is agreed. Until the record is accepted, today's record
 
 | Part of this page | What the record has to settle |
 | --- | --- |
-| [Plans and runs](#run-a-plan), and [their stop](#stop) | What a save can do; what ends a run, and what only an assignment; how a stop ends a loop, in both languages; how the function for gaps stops a read, and that it answers at once; what the F# package gives as a value |
-| [The items](#read-every-item) as a closed set | Which form the item gets in C#, for .NET 10 and for .NET 11 |
-| [The testing packages](#test-a-program) | How they reach the reader, while the connector interface stays internal |
+| [`ReadPlan.run`](#the-f-package) in F# | How it gives back the handler's `Result`, and which failures are a value |
 | A hub without Capture | Which choices of source it refuses, and how a silent link is noticed |
 | An end, "caught up" | Where it lies, first for files only ([#144](https://github.com/pcshrosbree/spruit/issues/144)) |
 | `HubStart.EarliestInHub` | What it means for files only, and for a group |
