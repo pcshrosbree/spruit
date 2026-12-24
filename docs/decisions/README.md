@@ -16,15 +16,15 @@ the last record is 0026, name the new one `0027-short-title.md`.
 | [0007](0007-connector-interface-stays-internal.md) | Keep the connector interface internal until a second connector exists | Accepted |
 | [0008](0008-pull-based-primary-api.md) | Pull-based primary API: `IAsyncEnumerable` and `Stream` of stream items | Superseded in part by 0036 |
 | [0009](0009-rust-output-is-columnar.md) | Rust output is columnar on Arrow, with no row structs | Superseded in part by 0036 |
-| [0010](0010-amqp-transport.md) | AMQP transport: AMQP Lite and fe2o3-amqp behind narrow interfaces | Superseded in part by 0018 |
-| [0011](0011-rust-runtime-and-credentials.md) | Rust runtime and credentials: tokio and azure_identity | Accepted |
+| [0010](0010-amqp-transport.md) | AMQP transport: AMQP Lite and fe2o3-amqp behind narrow interfaces | Superseded in part by 0018 and 0059 |
+| [0011](0011-rust-runtime-and-credentials.md) | Rust runtime and credentials: tokio and azure_identity | Superseded in part by 0059 |
 | [0012](0012-hand-written-avro-decoder.md) | Hand-written Avro decoder with a generic fallback | Superseded in part by 0035 |
 | [0013](0013-mixed-broker-groups-through-connectors.md) | Mixed-broker groups through per-broker connectors, never a multiplexing source | Accepted |
 | [0014](0014-chained-sources-not-precluded.md) | Chained sources: neither built nor precluded | Accepted |
 | [0015](0015-fsharp-package-priorities.md) | F# package priorities | Accepted |
 | [0016](0016-groups-are-the-unit-of-assignment.md) | Groups are the unit of assignment; the fencing token is also the AMQP epoch | Accepted |
 | [0017](0017-checkpoints-per-partition-committed-per-group.md) | Checkpoints are stored per partition and committed per group | Superseded in part by 0026 |
-| [0018](0018-dotnet-amqp-transport-microsoft-azure-amqp.md) | .NET AMQP transport: Microsoft.Azure.Amqp behind a narrow interface; four checks must be cleared before a release contains the live reader; supersedes the .NET library choice of 0010 | Accepted |
+| [0018](0018-dotnet-amqp-transport-microsoft-azure-amqp.md) | .NET AMQP transport: Microsoft.Azure.Amqp behind a narrow interface; four checks must be cleared before a release contains the live reader; supersedes the .NET library choice of 0010 | Superseded in part by 0059 |
 | [0019](0019-event-fidelity-across-capture-and-the-hub.md) | Event fidelity across Capture and the hub: one common view, an optional native view | Superseded in part by 0053 and 0057 |
 | [0020](0020-conventions-signing-and-one-language-changes.md) | Coding conventions, tooling and workflow, with optional signing for contributors; supersedes 0004 | Accepted |
 | [0021](0021-third-party-code-on-the-documentation-site.md) | Third-party code on the documentation site: notices, and no elk layout chunk; corrects one sentence of 0003 | Accepted |
@@ -64,3 +64,4 @@ the last record is 0026, name the new one `0027-short-title.md`.
 | [0056](0056-a-wait-limit-and-how-far-behind-a-read-is.md) | A wait limit, and how far behind a read is: in .NET a program can get a time-out in place of an item, with nothing lost; in Rust a dropped wait loses nothing; a read tells the newest event that the reader last heard of | Accepted |
 | [0057](0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md) | Where a live read goes on after it has lost its place: it looks in both sources first; if neither holds the place, there is one gap item, and it goes on with the earliest later event that either source holds | Accepted |
 | [0058](0058-a-run-and-how-it-saves-stops-and-fails.md) | A run, a helper over the pull interface that saves checkpoints: the four outcomes of a save; a failure ends the whole run, and an assignment with a new owner ends alone; at a stop, a loop that asks for the next item gets a normal end; the function for gaps is synchronous and can stop a read; adds to 0008 and 0050 | Accepted |
+| [0059](0059-a-hubs-settings-are-plain-data.md) | A hub's settings are plain data: the address of the Capture container, no client or credential, and no place for a secret; the credential is given where the hub is made, with an optional second one for storage; both are the platforms' own `TokenCredential`; hubs with different credentials share no connection; supersedes parts of 0010, 0011 and 0018 | Accepted |

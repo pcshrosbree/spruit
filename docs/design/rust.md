@@ -17,7 +17,8 @@
   author) and the official [`azure_messaging_eventhubs`](https://docs.rs/azure_messaging_eventhubs).
   The official crate first shipped in February 2025 and was at 0.10.0 in January 2026. Revisit
   the official crate when it reaches 1.0.
-- Tokens: `azure_identity` ([decision 0011](../decisions/0011-rust-runtime-and-credentials.md)).
+- Tokens: from the `TokenCredential` of `azure_core` that the program gives, usually one of
+  `azure_identity`, and from a second one if storage needs its own ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md)).
 - Blob access: one of three options, `object_store`, the official Azure Storage crate, or plain
   `reqwest`. The choice is made in the spike, an early experiment against the real service. The hard
   requirements are support for ranged GETs and running on tokio
