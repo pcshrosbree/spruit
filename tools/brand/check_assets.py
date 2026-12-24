@@ -117,7 +117,8 @@ DOCS_INTEGRATION_SIZES = [16, 24, 32, 64, 128, 192, 256, 512]
 
 # icon/: the NuGet packages with an icon of their own, 128 px, SVG and PNG. A package holds one
 # icon, and Spruit's use the dark tile, so these have no light twin.
-PACKAGE_ICONS = ["core", "eventhubs", "coordination-blobs", "fsharp", "reactive", "tool", "trill"]
+PACKAGE_ICONS = ["core", "eventhubs", "eventhubs-testing", "coordination-blobs", "fsharp", "fsharp-testing", "reactive", "tool",
+                 "trill"]
 
 
 def package_icon_paths(name):
