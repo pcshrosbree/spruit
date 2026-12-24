@@ -178,8 +178,10 @@ one icon. A project names its icon in one line of its project file, in a `Proper
 | --- | --- | --- | --- |
 | `Spruit.Core` | `spruit-icon-core-128-dark` | a disc | the one centre that the other packages build on |
 | `Spruit.EventHubs` | `spruit-icon-eventhubs-128-dark` | two offset bars | archive and live events, joined into one stream |
+| `Spruit.EventHubs.Testing` (planned) | `spruit-icon-eventhubs-testing-128-dark` | three staggered bars | the offset bars of `Spruit.EventHubs`, with a third bar for an extra event in a simulated stream |
 | `Spruit.Coordination.Blobs` (planned) | `spruit-icon-coordination-blobs-128-dark` | a hollow square | one owner for a partition group, and its checkpoints |
 | `Spruit.FSharp` (planned) | `spruit-icon-fsharp-128-dark` | two squares on a diagonal | one value in, the next value out: a function |
+| `Spruit.FSharp.Testing` (planned) | `spruit-icon-fsharp-testing-128-dark` | three staggered squares | the squares of `Spruit.FSharp`, now three and staggered, for sample events that F# tests run through the real reader in a simulated Event Hubs |
 | `Spruit.Reactive` (planned) | `spruit-icon-reactive-128-dark` | an upright on a base line | an event arriving on a timeline |
 | `Spruit.Tool` (planned) | `spruit-icon-tool-128-dark` | a stepped funnel | a whole stream goes in, and the part you asked for comes out |
 | `Spruit.Trill` (planned) | `spruit-icon-trill-128-dark` | three steps | a result that builds up as time passes |
