@@ -61,9 +61,8 @@ that no batch is empty, [is checked apart](../../spec/stream-items.md#comparison
 
 ## Errors
 
-The `end` line names the error that stopped the read. These names are provisional until
-[#27](https://github.com/pcshrosbree/spruit/issues/27) settles them. That issue also has to settle whether a gap item comes before such an error; for now none does. Each case with an error says so in `open`. A
-test maps a name to its language's own error in one place, so that a new name changes one line.
+The `end` line names the error that stopped the read ([ITEM-22](../../spec/stream-items.md#what-is-not-an-item)). A test maps a name to its language's own error in one place.
+The error itself gives no gap item, and none of these cases has a gap.
 
 | Name | The read stops because |
 | --- | --- |

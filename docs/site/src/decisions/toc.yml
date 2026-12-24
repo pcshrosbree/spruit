@@ -134,3 +134,5 @@
   href: ../../../decisions/0068-the-reader-is-built-part-by-part.md
 - name: "0069. The good events before one that stops the read are delivered"
   href: ../../../decisions/0069-the-good-events-before-a-bad-one-are-delivered.md
+- name: "0070. A file that cannot be read ends the read"
+  href: ../../../decisions/0070-a-file-that-cannot-be-read-ends-the-read.md

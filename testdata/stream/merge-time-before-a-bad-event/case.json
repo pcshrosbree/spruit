@@ -4,7 +4,6 @@
   "wrong_reader": [
     "Gives the good events of such a block their own enqueued times as merge times"
   ],
-  "open": "The name of the error is provisional, and whether a gap item comes before the error is not decided (#27).",
   "stopped_at": 4,
   "read": "file",
   "include_offset": false,

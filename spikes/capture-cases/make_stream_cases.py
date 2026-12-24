@@ -37,7 +37,7 @@ EVENT_KEYS = {
 PLACES = {"annotation", "field", "property"}
 TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z")
 RULE = re.compile(r"\*\*((?:EVENT|ITEM|MERGE|CAP)-[1-9][0-9]*)")
-# The names that testdata/stream/README.md lists. All are provisional, so a case with one has `open`.
+# The names that testdata/stream/README.md lists.
 ERRORS = {"enqueued-time-unusable", "offset-unusable", "sequence-number-not-rising"}
 # The fields of the properties section (EVENT-10), each with the type of its value.
 FIELDS = {
@@ -260,7 +260,6 @@ def check_case(case, rules):
     texts = [case["about"], case.get("open", "-"), *case["wrong_reader"]]
     need(all(isinstance(t, str) and t for t in texts), "about, open and wrong_reader have text")
     need(all(isinstance(r, str) and r in rules for r in case["rules"]), "rules holds ids that spec/ has")
-    need("open" in case or "stopped_at" not in case, "a case with a provisional error has open")
     need("stopped_at" not in case or is_long(case["stopped_at"]), "stopped_at is a sequence number")
     need(case["read"] == "file" and len(case["files"]) == 1, "a read of one file has one file")
     need(

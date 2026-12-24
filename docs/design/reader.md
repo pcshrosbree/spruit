@@ -56,7 +56,8 @@ no sign of a stalled link either, and a new receiver that returns the last deliv
   so never hard-code the default path. Whether Spruit can also read these from Azure Resource Manager,
   and where it learns of Capture's window settings, is open.
 - Report how far back history goes: the first event of the earliest blob that holds events,
-  and the hub's own earliest retained sequence number. A files-only read reports the first alone if
+  and the hub's own earliest retained sequence number. For a start at sequence number N, the reader need not report the archive's earliest event if a later blob holds
+  an event numbered N or lower ([decision 0070](../decisions/0070-a-file-that-cannot-be-read-ends-the-read.md)). Subject to that exception, a files-only read reports the first alone if
   it does not learn the second, and a read of a hub without an archive reports the second alone.
 
 ## Seeking
@@ -99,9 +100,9 @@ little after the next blob's name were found in the earlier blob
   invariant 6's sequence-number threshold, a heuristic that raises a warning: sequence numbers
   have holes ([invariant 3](invariants.md)), so it cannot prove continuity. How this case meets
   [invariant 7](invariants.md), which forbids silent gaps, is an open question.
-- A blob in Azure Storage's archive access tier cannot be read without rehydration. Report it as a
-  gap item ([invariant 7](invariants.md)). Configuration decides whether the reader then carries
-  on or ends the stream with an error.
+- A blob that the reader needs and cannot read ends the read with an error, and gives no gap item for the failure itself
+  ([decision 0070](../decisions/0070-a-file-that-cannot-be-read-ends-the-read.md)). That includes a blob in Azure Storage's archive access tier, which cannot be read
+  without rehydration. An option to go past such a blob, with a gap item, can come later.
 
 ## Switching policy
 
