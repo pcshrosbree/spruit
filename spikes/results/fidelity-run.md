@@ -130,4 +130,6 @@ did not show why. This time the tool also recorded which words of a fixed list a
 - Other values of the types tried. Each test event was sent once.
 - Other AMQP value bodies than an ordinary string, and sequence bodies, from both origins.
 - The three values of 38 to 40 from Capture: they went only to the hub without it.
-- Clients in other languages, and other tiers of Event Hubs.
+- Clients in other languages, and other tiers of Event Hubs. The [Premium run](premium-run.md)
+  has since repeated most of the test events on Premium. What was received and stored matched; the
+  verdicts above were not judged again.
