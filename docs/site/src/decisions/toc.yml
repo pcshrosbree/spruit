@@ -94,3 +94,5 @@
   href: ../../../decisions/0047-static-analysis.md
 - name: "0049. Errors in the F# package"
   href: ../../../decisions/0049-errors-in-the-fsharp-package.md
+- name: "0050. A read of the events alone, beside the combined one"
+  href: ../../../decisions/0050-an-events-read-beside-the-combined-one.md
