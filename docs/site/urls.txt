@@ -71,6 +71,7 @@ decisions/0049-errors-in-the-fsharp-package.html
 decisions/0050-an-events-read-beside-the-combined-one.html
 decisions/0051-the-fsharp-helper-looks-inside-an-aggregateexception.html
 decisions/0052-the-consumer-group-of-a-live-read.html
+decisions/0054-a-chosen-switch-needs-the-position-in-both-sources.html
 decisions/README.html
 guide/index.html
 index.html
