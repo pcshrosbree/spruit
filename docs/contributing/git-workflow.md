@@ -172,7 +172,7 @@ both of the hook's checks passed.
 | Workflow | Job | What it runs | Gates merge |
 | --- | --- | --- | --- |
 | [`ci.yml`](../../.github/workflows/ci.yml) | Lint | `just repo-check`, `just links`, on every change, on Linux, Windows and macOS, with the same pinned lint tools (Python is each runner's own). Windows: the recipes start from PowerShell, then git runs the `pre-commit` hook | Yes |
-| | Rust | Linux: format, clippy, docs, tests. Windows and macOS: clippy, tests | Yes |
+| | Rust | Linux: format, clippy, forbidden calls, docs, tests. Windows and macOS: clippy, tests | Yes |
 | | .NET | Both target frameworks on every platform. Linux: `just dotnet-check` and the documentation site's tests (`just docs-test`). Windows and macOS: build, the programs in `tools/`, and the tests through `just dotnet-coverage` | Yes |
 | | Spikes | Linux only: `just spikes-check`: the C# probe's format check and build, and the offline checks of the Azure set-up's template, which `just spikes-setup-check` runs alone, the check that the shared Capture file cases are up to date, and the Rust prototype's checks ([`spikes/`](../../spikes/README.md)) | Yes |
 | | Supply chain | `just rust-deny`: advisories, licences, bans, sources | Yes |

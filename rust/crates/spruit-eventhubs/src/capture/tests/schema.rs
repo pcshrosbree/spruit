@@ -100,6 +100,10 @@ fn no_member_and_no_item_can_be_missing() {
         let (parent, last) = pointer.rsplit_once('/').unwrap();
         let mut schema = observed();
         match schema.pointer_mut(parent).unwrap() {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "`pointers` counted the items of the same schema, so the place is below the length"
+            )]
             Value::Array(items) => drop(items.remove(last.parse().unwrap())),
             Value::Object(members) => assert!(members.remove(last).is_some()),
             other @ (Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_)) => {
@@ -129,9 +133,7 @@ fn a_refused_schema_of_a_file_is_placed_where_its_text_starts() {
             entry(CODEC_KEY, b"deflate"),
             entry(SCHEMA_KEY, text.as_bytes()),
         ]);
-        let start = file
-            .windows(text.len())
-            .position(|part| part == text.as_bytes());
+        let start = (0..file.len()).find(|&place| file[place..].starts_with(text.as_bytes()));
         let offset = start.unwrap();
         let expected = if text.ends_with('}') {
             DecodeError::UnexpectedSchema { offset }

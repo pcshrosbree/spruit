@@ -1,0 +1,71 @@
+# Clippy configuration for this crate. Clippy reads only the nearest clippy.toml, so this one repeats all of
+# rust/clippy.toml and adds to its forbidden calls. `just rust-forbidden-uses` fails if anything of it is missing here.
+
+# `clippy::unwrap_used` is on for product code. Tests may unwrap: a panic is
+# how a test reports failure.
+allow-unwrap-in-tests = true
+
+# docs/contributing/rust.md, "Function length": no new product function over 80 code lines, and
+# nesting past four levels needs a reason. Clippy also counts the blocks round the code: the function's
+# own, an `impl` and an inline module. So 6 reports a fifth level in a method, and a sixth in a function
+# that stands alone.
+too-many-lines-threshold = 80
+excessive-nesting-threshold = 6
+
+# Forbidden calls: see rust/clippy.toml.
+disallowed-methods = [
+  # Time comes from a clock that a test can replace.
+  { path = "std::time::Instant::now", reason = "take the time from the caller, or from a clock that a test can replace" },
+  { path = "std::time::Instant::elapsed", reason = "take the time from the caller, or from a clock that a test can replace" },
+  { path = "std::time::SystemTime::now", reason = "take the time from the caller, or from a clock that a test can replace" },
+  { path = "std::time::SystemTime::elapsed", reason = "take the time from the caller, or from a clock that a test can replace" },
+  # Never wait by sleeping.
+  { path = "std::thread::sleep", reason = "wait on the condition itself" },
+  # Every buffer is bounded.
+  { path = "std::sync::mpsc::channel", reason = "use sync_channel, which has a bound" },
+  # No output in a hash collection's order. Clippy's iter_over_hash_type sees `for` loops only.
+  { path = "std::collections::HashMap::iter", reason = "its order is not specified and can change from run to run: use a BTreeMap" },
+  { path = "std::collections::HashMap::iter_mut", reason = "its order is not specified and can change from run to run: use a BTreeMap" },
+  { path = "std::collections::HashMap::keys", reason = "its order is not specified and can change from run to run: use a BTreeMap" },
+  { path = "std::collections::HashMap::into_keys", reason = "its order is not specified and can change from run to run: use a BTreeMap" },
+  { path = "std::collections::HashMap::values", reason = "its order is not specified and can change from run to run: use a BTreeMap" },
+  { path = "std::collections::HashMap::values_mut", reason = "its order is not specified and can change from run to run: use a BTreeMap" },
+  { path = "std::collections::HashMap::into_values", reason = "its order is not specified and can change from run to run: use a BTreeMap" },
+  { path = "std::collections::HashMap::drain", reason = "its order is not specified and can change from run to run: use a BTreeMap, and std::mem::take to empty it" },
+  { path = "std::collections::HashMap::extract_if", reason = "its order is not specified and can change from run to run: use a BTreeMap" },
+  { path = "std::collections::HashSet::iter", reason = "its order is not specified and can change from run to run: use a BTreeSet" },
+  { path = "std::collections::HashSet::drain", reason = "its order is not specified and can change from run to run: use a BTreeSet, and std::mem::take to empty it" },
+  { path = "std::collections::HashSet::extract_if", reason = "its order is not specified and can change from run to run: use a BTreeSet" },
+  { path = "std::collections::HashSet::difference", reason = "its order is not specified and can change from run to run: use a BTreeSet" },
+  { path = "std::collections::HashSet::symmetric_difference", reason = "its order is not specified and can change from run to run: use a BTreeSet" },
+  { path = "std::collections::HashSet::intersection", reason = "its order is not specified and can change from run to run: use a BTreeSet" },
+  { path = "std::collections::HashSet::union", reason = "its order is not specified and can change from run to run: use a BTreeSet" },
+  # These panic on a wrong place, range, length or size, and here those come from outside. Not every such call is listed.
+  { path = "slice::split_at", reason = "panics past the end: use split_at_checked" },
+  { path = "slice::split_at_mut", reason = "panics past the end: use split_at_mut_checked" },
+  { path = "str::split_at", reason = "panics past the end or inside a character: use split_at_checked" },
+  { path = "str::split_at_mut", reason = "panics past the end or inside a character: use split_at_mut_checked" },
+  { path = "slice::copy_from_slice", reason = "panics if the lengths differ: compare them first" },
+  { path = "slice::clone_from_slice", reason = "panics if the lengths differ: compare them first" },
+  { path = "slice::swap_with_slice", reason = "panics if the lengths differ: compare them first" },
+  { path = "slice::chunks", reason = "panics on a size of 0: use as_chunks if the size is a constant, and take the remainder, which it gives apart" },
+  { path = "slice::chunks_mut", reason = "panics on a size of 0: use as_chunks_mut if the size is a constant, and take the remainder, which it gives apart" },
+  { path = "slice::chunks_exact", reason = "panics on a size of 0: use as_chunks if the size is a constant, and take the remainder, which it gives apart" },
+  { path = "slice::chunks_exact_mut", reason = "panics on a size of 0: use as_chunks_mut if the size is a constant, and take the remainder, which it gives apart" },
+  { path = "slice::rchunks", reason = "panics on a size of 0. For a nonzero constant size, use as_rchunks and iterate over the returned chunks from last to first. It returns the remainder separately." },
+  { path = "slice::rchunks_mut", reason = "panics on a size of 0. For a nonzero constant size, use as_rchunks_mut and iterate over the returned chunks from last to first. It returns the remainder separately." },
+  { path = "slice::rchunks_exact", reason = "panics on a size of 0. For a nonzero constant size, use as_rchunks and iterate over the returned chunks from last to first. It returns the remainder separately." },
+  { path = "slice::rchunks_exact_mut", reason = "panics on a size of 0. For a nonzero constant size, use as_rchunks_mut and iterate over the returned chunks from last to first. It returns the remainder separately." },
+  { path = "slice::windows", reason = "panics on a size of 0: use array_windows if the size is a constant" },
+  { path = "slice::swap", reason = "panics unless both places are below the length: compare them first" },
+  { path = "slice::rotate_left", reason = "panics if the place is past the end: compare it first" },
+  { path = "slice::rotate_right", reason = "panics if the place is past the end: compare it first" },
+  { path = "slice::copy_within", reason = "panics if the range is reversed, or it or what it fills is not inside: compare them first" },
+  { path = "std::vec::Vec::drain", reason = "panics if the range is reversed or not inside: compare it first" },
+  { path = "std::vec::Vec::splice", reason = "panics if the range is reversed or not inside: compare it first" },
+  { path = "std::vec::Vec::extend_from_within", reason = "panics if the range is reversed or not inside: compare it first" },
+  { path = "std::vec::Vec::split_off", reason = "panics if the place is past the end: compare it first" },
+  { path = "std::vec::Vec::insert", reason = "panics if the place is past the end: compare it first" },
+  { path = "std::vec::Vec::remove", reason = "panics unless the place is below the length: compare it first" },
+  { path = "std::vec::Vec::swap_remove", reason = "panics unless the place is below the length: compare it first" },
+]

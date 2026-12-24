@@ -5,7 +5,7 @@ description: "Use before you write, change or review Rust in Spruit (anything un
 
 # Spruit Rust coding
 
-> *Check the twelve rules below before you write, change or review Rust, and again before you hand over. When the only fix is one that rule 2 lists, such as a change to a public signature, stop and report instead of fixing; rule 2 names the one exception. Finish with the checks under "Before you finish" (`just rust-check` runs all five). In your summary, report the hot-path additions listed under "Before you finish" and say how you saw each new test fail.*
+> *Check the twelve rules below before you write, change or review Rust, and again before you hand over. When the only fix is one that rule 2 lists, such as a change to a public signature, stop and report instead of fixing; rule 2 names the one exception. Finish with the checks under "Before you finish" (`just rust-check` runs them all). In your summary, report the hot-path additions listed under "Before you finish" and say how you saw each new test fail.*
 
 The full rules are in `docs/contributing/rust.md`. This skill lists the ones most often broken; check them before you write and before you hand over. Behaviour is set by `spec/` and `docs/decisions/`, which win over any coding rule.
 
@@ -25,7 +25,7 @@ The full rules are in `docs/contributing/rust.md`. This skill lists the ones mos
 6. **No new `unwrap` in product code.** Refactor the panic away or write `.expect("<the invariant>")`; in `spruit-eventhubs` that needs an exemption with its reason. Never panic on external input; return an error. `let _ =` or `.ok();` on a `Result` needs an `#[expect]` with its reason.
 7. **Every `allow` or `expect` attribute carries `reason = "..."`.** Use `#[expect]` only where the lint fires in every configuration. Never weaken a lint crate-wide.
 8. **Untrusted bytes** (Capture blobs, AMQP frames, HTTP and storage responses): decode from borrowed slices. Use checked arithmetic on every size before allocating or slicing. Set a budget for allocation and decompression. Bound loops and recursion. `spruit-eventhubs` denies the lints for this at its root (`docs/contributing/rust.md`, "Untrusted input", which also lists what they do not see); any other crate that decodes untrusted bytes does the same.
-9. **No `HashMap` or `HashSet` iteration order may reach output, ordering or a checkpoint.** Merge order must be deterministic.
+9. **No `HashMap` or `HashSet` iteration order may reach output, ordering or a checkpoint.** Merge order must be deterministic. Time comes from a clock that a test can replace, and every buffer is bounded. `rust/clippy.toml` forbids the common calls that break these rules, and `spruit-eventhubs` adds calls that panic on a wrong place, range or length; review looks for the rest. An exception is an `#[expect]` with its reason.
 10. **Never hold a lock across `.await`** or a blocking call.
 11. **Add a seam only for a named, present need** (a named test, a verification tool, a build-enforced boundary, a second implementation), in the cheapest form: pass the value, then a closure, an enum, a `cfg` swap, a narrow generic trait, and `dyn` last. Write the reason in its doc comment and land the test that uses it in the same change. Do not design the connector interface in advance.
 12. **A test counts once you have seen it fail.** One guard per test case. Never skip, filter or `#[ignore]` a failing test.
@@ -37,9 +37,10 @@ House style: file-per-module (`foo.rs` plus `foo/`, never `mod.rs`), one major t
 Run the recipes from the repository root, not bare Cargo commands:
 
 - `just rust-fmt-check` and `just rust-clippy` (`-D warnings`, all targets and features, and Cargo's own warnings fail too);
+- `just rust-forbidden-uses` after any change to a `clippy.toml` or to `rust/forbidden-uses/`: each forbidden call needs a use in `rust/forbidden-uses/src/lib.rs`;
 - `just rust-test` (nextest, then the doctests, which nextest skips; report a total failure count only from a run with `--no-fail-fast`);
 - `just rust-doc` (rustdoc warnings denied);
 - `just rust-deny` after any dependency change; dependencies go in `[workspace.dependencies]`, crates.io only, permissive licences only;
-- or `just rust-check` for all five.
+- or `just rust-check` for all of these.
 
 In your summary, list every clone, allocation, wrapper, `unwrap`, `expect` and `unsafe` you added on a hot path, with its reason, and say how you saw each new test fail.

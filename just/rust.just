@@ -1,5 +1,5 @@
-# Rust recipes. The root justfile imports this file. Every recipe runs in
-# rust/, the Cargo workspace root.
+# Rust recipes. The root justfile imports this file. The recipes run in
+# rust/, the Cargo workspace root, but for rust-forbidden-uses.
 #
 # Tools: rustup (reads rust-toolchain.toml), cargo-nextest, cargo-deny and
 # cargo-llvm-cov.
@@ -9,12 +9,14 @@
 [working-directory('rust')]
 rust-fmt:
     cargo fmt --all
+    cargo fmt --manifest-path forbidden-uses/Cargo.toml
 
 # Check formatting without changing files.
 [group('rust')]
 [working-directory('rust')]
 rust-fmt-check:
     cargo fmt --all -- --check
+    cargo fmt --manifest-path forbidden-uses/Cargo.toml -- --check
 
 # Lint every target and feature; any warning fails. `-D warnings` is for the lints on our code, and
 # `build.warnings` for the rest of what Cargo prints: a crate that leaves out `[lints]`, a lint's
@@ -24,6 +26,14 @@ rust-fmt-check:
 [working-directory('rust')]
 rust-clippy:
     cargo clippy --workspace --all-targets --all-features --locked --config "build.warnings='deny'" -- -D warnings
+
+# Check that Clippy reports a use of each call that a clippy.toml forbids. The uses are in a crate
+# outside the workspace, which has no dependencies.
+[doc('Check that Clippy reports each forbidden call')]
+[group('rust')]
+[working-directory('rust/forbidden-uses')]
+rust-forbidden-uses:
+    cargo test --locked --test proof
 
 # Nextest skips doctests, so they run separately afterwards. Extra arguments
 # go to nextest, for example `just rust-test --profile ci`. They reach the shell unquoted, so
@@ -61,6 +71,6 @@ rust-coverage:
     cargo llvm-cov report --html
     cargo llvm-cov report --lcov --output-path target/llvm-cov/lcov.info
 
-# Everything CI checks for Rust: format, lint, tests, docs and dependencies.
+# What CI checks for Rust, but for coverage: format, lint, forbidden calls, tests, docs and dependencies.
 [group('rust')]
-rust-check: rust-fmt-check rust-clippy rust-test rust-doc rust-deny
+rust-check: rust-fmt-check rust-clippy rust-forbidden-uses rust-test rust-doc rust-deny

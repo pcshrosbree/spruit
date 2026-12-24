@@ -14,6 +14,7 @@ Behaviour (the event model, the archive-live seam and merge rules, gaps and wate
 - **Function length.** A product function over 50 code lines may not grow; no new product function over 80. See [Function length](#function-length).
 - **Panics.** Never panic on external input. No new `unwrap` in product code; an `expect` states its invariant. See [Panics](#panics).
 - **Untrusted input.** Capture blobs, AMQP frames and HTTP responses are untrusted bytes. See [Untrusted input](#untrusted-input).
+- **Time and buffers.** Time comes from a clock that a test can replace, and every buffer is bounded. See [Time and buffers](#time-and-buffers).
 - **Seams.** Add a trait or other seam only for a need that exists now, in the cheapest form. See [Seams](#seams).
 - **Tests.** A test counts once you have seen it fail. See [Tests](#tests).
 - **Lints.** Set in `rust/Cargo.toml`; every `allow` carries a reason. See [Lints](#lints).
@@ -85,7 +86,7 @@ Name the conflict (which borrow, which lifetime, which mutation), then try fixes
 
 1. Reorder statements or shrink scopes so borrows end earlier.
 2. Borrow instead of own; pass references down instead of values.
-3. Split borrows: destructure the struct, borrow disjoint fields, or use `split_at_mut` or `iter_mut` instead of indexing.
+3. Split borrows: destructure the struct, borrow disjoint fields, or use `split_at_mut_checked` or `iter_mut` instead of indexing.
 4. Move out with `mem::take`, `mem::replace` or `Option::take`.
 5. Transfer ownership deliberately (consume the value, return it back).
 6. `Cow`, indices or an arena.
@@ -155,7 +156,12 @@ A crate that decodes untrusted bytes carries this lint profile at its root, so t
 )]
 ```
 
-Give each exemption a narrow reason, and re-allow these lints in tests where needed. A module that handles neither outside bytes nor sizes taken from them may allow a lint for itself, with that as its reason. **The profile does not see** a shift by too many bits, `.pow()`, `.sum()`, `abs()` of the smallest number, `map[&key]`, an `assert!` in a function that returns no `Result`, or a size that goes straight to `with_capacity` or `vec![0; n]`: look for these in review. `clippy::panic_in_result_fn` belongs in this profile only, never workspace-wide, because it also flags `assert!` in ordinary functions that return `Result`. A lint profile supplements validation and tests; it does not prove the decoder free of panics.
+Give each exemption a narrow reason, and re-allow these lints in tests where needed. A module that handles neither outside bytes nor sizes taken from them may allow a lint for itself, with that as its reason. **The profile does not see** a shift by too many bits, `.pow()`, `.sum()`, `abs()` of the smallest number, `map[&key]`, an `assert!` in a function that returns no `Result`, or a size that goes straight to `with_capacity` or `vec![0; n]`: look for these in review. The common calls that panic on a wrong place, range, length or size, such as `split_at` and `copy_from_slice`, are [forbidden](#forbidden-calls) in `spruit-eventhubs`. `clippy::panic_in_result_fn` belongs in this profile only, never workspace-wide, because it also flags `assert!` in ordinary functions that return `Result`. A lint profile supplements validation and tests; it does not prove the decoder free of panics.
+
+## Time and buffers
+
+- **Time comes from a clock that a test can replace.** A function takes the time as a value, or takes the clock. Only the outermost code reads the real one, with an [exception](#forbidden-calls) that says so. Never wait by sleeping: wait on the condition itself.
+- **Every buffer is bounded** ([the invariants](../design/invariants.md)). A channel or a queue has a limit, and the code says what happens when it is full: the sender waits, and nothing is dropped.
 
 ## Seams
 
@@ -202,7 +208,7 @@ Signs of a missing seam, in tests: `std::env::set_var`, a sleep aimed at a timin
 - **`TryFrom` for fallible conversions.** Implement `From` only for conversions that cannot fail; never panic inside `From`.
 - **Replace `bool` flag parameters and stringly typed states** with small enums.
 - **No magic numbers or magic strings,** in tests too. Use named constants, enum variants or domain types.
-- **Deterministic output.** Never let `HashMap` or `HashSet` iteration order reach output, ordering or a checkpoint. Use `BTreeMap`, a sorted `Vec` or an index-preserving table. Lookup maps are fine.
+- **Deterministic output.** Never let `HashMap` or `HashSet` iteration order reach output, ordering or a checkpoint. Use `BTreeMap`, `BTreeSet`, a sorted `Vec` or an index-preserving table. Lookup maps are fine. Clippy reports a `for` loop over one, and the methods that go through one are [forbidden](#forbidden-calls). `into_iter()` outside a loop, `retain`, and printing one are for review.
 
 ## Tests
 
@@ -291,6 +297,34 @@ The lint tables are in `rust/Cargo.toml`; each crate opts in with `[lints] works
 
 **`#[expect]` and `#[allow]`.** Both carry `reason = "..."`. Use `#[expect(lint, reason = "...")]` where the lint fires in every configuration in which the attribute is active, so the attribute is flagged once it is no longer needed. Use `#[allow(lint, reason = "...")]` where it fires only in some configurations, or use `cfg_attr`.
 
+### Forbidden calls
+
+`rust/clippy.toml` lists calls that no crate in the workspace may use, each with its reason (`clippy::disallowed_methods`). `spruit-eventhubs` has a list of its own.
+
+- **A crate's clippy.toml replaces the shared one:** Clippy reads only the nearest. So the crate's file repeats all of `rust/clippy.toml`, and a new shared entry goes into both.
+- **An approved exception** is an `#[expect(clippy::disallowed_methods, reason = "...")]` on the statement or the arm with the call.
+- **A misspelt entry only warns, and then forbids nothing.** So each entry has one use in `rust/forbidden-uses/src/lib.rs`, under a comment that names it. `just rust-forbidden-uses` fails if Clippy does not report it there, if an entry or a use is missing, if the crate's file lacks something of the shared one, or if there is another settings file.
+
+### What gets past the checks
+
+These mistakes can get past the compiler, Clippy and the lists. Look for them in review, and write the test where one is named.
+
+| What can go wrong | What to ask, or test |
+|---|---|
+| A size from outside goes to `with_capacity` or `vec![0; n]` | Which limit does it meet first? A test for each limit |
+| A shift, `.pow()` or `abs()` with a number from outside overflows, or a `.sum()` of such numbers | Is it the `checked_` form? For a sum: `checked_add` in a `try_fold`. `checked_shl` does not notice bits that are lost: use `checked_mul`, or compare first |
+| A call that is not on the lists panics on a wrong place, such as `String::remove` or `select_nth_unstable` | What if the place is wrong? |
+| A buffer or a queue grows without a limit, such as a `Vec` that is only pushed to | What is its limit, and who waits when it is full? |
+| Time is read, or waited for, in a way that is not on the lists, such as `Condvar::wait_timeout` | Can a test replace the clock here? |
+| `map[&key]`, or an `assert!`, on something from outside | What if it is missing, or false? |
+| A loop or a recursion on outside bytes does not end | What gets smaller each time? Fuzzing |
+| A hash collection's order gets out through `into_iter()` outside a `for` loop, `retain` or `{:?}` | What order is this in? |
+| A wildcard hides a new variant inside an `Option`, a `Result` or a tuple | Which variants does it stand for? |
+| A future is dropped halfway and leaves work undone | A test that drops it at each `.await` |
+| `Rc<RefCell<T>>`, `Arc<Mutex<T>>` or `RwLock` | Who shares it, and who changes it? |
+| An error holds a secret or an event's contents | A test for each public error |
+| The reason in an `expect` message or an `#[expect]` is not true | Would it hold after the next change here? |
+
 ## Documentation
 
 - **Every public item has a `///` doc comment.** Use the standard sections where they apply: `# Errors` for every error a function returns, `# Panics`, `# Safety`, and `# Examples`.
@@ -313,9 +347,10 @@ The toolchain is pinned in `rust-toolchain.toml` at the repository root, and `ru
 
 ## Before you finish
 
-Run the recipes, not bare Cargo commands; each chooses the flags the bare command would get wrong. `just rust-check` runs all five recipes below in one command; you can also run them one by one.
+Run the recipes, not bare Cargo commands; each chooses the flags the bare command would get wrong. `just rust-check` runs all the recipes below in one command; you can also run them one by one.
 
 - [ ] **Format and lint:** `just rust-fmt-check` and `just rust-clippy`.
+- [ ] **Forbidden calls:** `just rust-forbidden-uses` after any change to a `clippy.toml` or to `rust/forbidden-uses/`.
 - [ ] **Tests:** `just rust-test`. It runs nextest and then the doctests.
 - [ ] **Docs:** `just rust-doc`, with rustdoc warnings denied.
 - [ ] **Dependencies:** `just rust-deny` after any dependency change.

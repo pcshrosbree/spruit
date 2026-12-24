@@ -5,7 +5,8 @@ members = [
     "crates/spruit-eventhubs",
 ]
 # Built with cargo-fuzz, by hand (docs/contributing/rust.md, "Fuzzing").
-exclude = ["crates/spruit-eventhubs/fuzz"]
+# forbidden-uses breaks the rules of clippy.toml on purpose (`just rust-forbidden-uses`).
+exclude = ["crates/spruit-eventhubs/fuzz", "forbidden-uses"]
 
 [workspace.package]
 version = "0.1.0"

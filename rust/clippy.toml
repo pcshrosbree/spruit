@@ -12,3 +12,35 @@ allow-unwrap-in-tests = true
 # that stands alone.
 too-many-lines-threshold = 80
 excessive-nesting-threshold = 6
+
+# Forbidden calls, one on each line in this form. An approved exception is an
+# `#[expect(clippy::disallowed_methods, reason = "...")]` where it is used. An entry that is misspelt only warns, and then
+# forbids nothing. So each has a use in rust/forbidden-uses/src/lib.rs, which `just rust-forbidden-uses` checks.
+disallowed-methods = [
+  # Time comes from a clock that a test can replace.
+  { path = "std::time::Instant::now", reason = "take the time from the caller, or from a clock that a test can replace" },
+  { path = "std::time::Instant::elapsed", reason = "take the time from the caller, or from a clock that a test can replace" },
+  { path = "std::time::SystemTime::now", reason = "take the time from the caller, or from a clock that a test can replace" },
+  { path = "std::time::SystemTime::elapsed", reason = "take the time from the caller, or from a clock that a test can replace" },
+  # Never wait by sleeping.
+  { path = "std::thread::sleep", reason = "wait on the condition itself" },
+  # Every buffer is bounded.
+  { path = "std::sync::mpsc::channel", reason = "use sync_channel, which has a bound" },
+  # No output in a hash collection's order. Clippy's iter_over_hash_type sees `for` loops only.
+  { path = "std::collections::HashMap::iter", reason = "its order is not specified and can change from run to run: use a BTreeMap" },
+  { path = "std::collections::HashMap::iter_mut", reason = "its order is not specified and can change from run to run: use a BTreeMap" },
+  { path = "std::collections::HashMap::keys", reason = "its order is not specified and can change from run to run: use a BTreeMap" },
+  { path = "std::collections::HashMap::into_keys", reason = "its order is not specified and can change from run to run: use a BTreeMap" },
+  { path = "std::collections::HashMap::values", reason = "its order is not specified and can change from run to run: use a BTreeMap" },
+  { path = "std::collections::HashMap::values_mut", reason = "its order is not specified and can change from run to run: use a BTreeMap" },
+  { path = "std::collections::HashMap::into_values", reason = "its order is not specified and can change from run to run: use a BTreeMap" },
+  { path = "std::collections::HashMap::drain", reason = "its order is not specified and can change from run to run: use a BTreeMap, and std::mem::take to empty it" },
+  { path = "std::collections::HashMap::extract_if", reason = "its order is not specified and can change from run to run: use a BTreeMap" },
+  { path = "std::collections::HashSet::iter", reason = "its order is not specified and can change from run to run: use a BTreeSet" },
+  { path = "std::collections::HashSet::drain", reason = "its order is not specified and can change from run to run: use a BTreeSet, and std::mem::take to empty it" },
+  { path = "std::collections::HashSet::extract_if", reason = "its order is not specified and can change from run to run: use a BTreeSet" },
+  { path = "std::collections::HashSet::difference", reason = "its order is not specified and can change from run to run: use a BTreeSet" },
+  { path = "std::collections::HashSet::symmetric_difference", reason = "its order is not specified and can change from run to run: use a BTreeSet" },
+  { path = "std::collections::HashSet::intersection", reason = "its order is not specified and can change from run to run: use a BTreeSet" },
+  { path = "std::collections::HashSet::union", reason = "its order is not specified and can change from run to run: use a BTreeSet" },
+]
