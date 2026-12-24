@@ -13,6 +13,7 @@ pub(crate) struct BlockReader<'f> {
     schema: CaptureSchema,
     max_map_entries: u64,
     max_batch_bytes: usize,
+    block_offset: usize,
 }
 
 impl<'f> BlockReader<'f> {
@@ -27,7 +28,13 @@ impl<'f> BlockReader<'f> {
             schema,
             max_map_entries: limits.max_map_entries,
             max_batch_bytes: limits.max_batch_bytes,
+            block_offset: 0,
         }
+    }
+
+    /// Where the block starts that was read last.
+    pub(crate) fn block_offset(&self) -> usize {
+        self.block_offset
     }
 
     /// Empties `batch`, gives it this reader's limit and reads the next block's events into it. `false` means the end of the file. A block of no
@@ -68,6 +75,7 @@ impl<'f> BlockReader<'f> {
                 extra,
             }));
         }
+        self.block_offset = block.offset;
         let after = block.after;
         self.blocks.pass(after);
         Ok(true)

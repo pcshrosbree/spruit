@@ -5,17 +5,16 @@ use std::error::Error;
 use proptest::prelude::*;
 
 use crate::capture::error::{BlockError, DecodeError};
-use crate::capture::format_error::{CaptureFormatError, Failure};
-use crate::{CaptureErrorKind as Kind, CaptureLimitName};
+use crate::{CaptureErrorKind as Kind, CaptureFormatError, CaptureLimitName, ReadError};
 
 /// Made up, and in every part of a URL that can hold one.
 const SECRET: &str = "MadeUpSecret";
 const OFFSET: usize = 7;
 
-pub(super) fn refused(fault: impl Into<Failure>) -> CaptureFormatError {
+pub(super) fn refused(fault: impl Into<ReadError>) -> CaptureFormatError {
     match fault.into() {
-        Failure::Refused(error) => error,
-        Failure::OutOfMemory { bytes } => panic!("no memory for {bytes} bytes"),
+        ReadError::Capture(error) => error,
+        error @ ReadError::OutOfMemory => panic!("{error}"),
     }
 }
 
@@ -202,11 +201,8 @@ fn a_lack_of_memory_is_no_refusal() {
         record: 3,
         fault: lack(),
     };
-    for failure in [Failure::from(lack()), in_record.into()] {
-        assert!(
-            matches!(failure, Failure::OutOfMemory { bytes: 64 }),
-            "{failure:?}"
-        );
+    for failure in [ReadError::from(lack()), in_record.into()] {
+        assert!(matches!(failure, ReadError::OutOfMemory), "{failure:?}");
     }
 }
 

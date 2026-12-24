@@ -95,6 +95,16 @@ internal static class StoredEvents
                 }
         );
 
+    /// <summary>The types in the order of the schema's union (CAP-10), which is not that of the enum.</summary>
+    private static readonly PropertyKind[] s_union =
+    [
+        PropertyKind.Long,
+        PropertyKind.Double,
+        PropertyKind.String,
+        PropertyKind.Bytes,
+        PropertyKind.Null,
+    ];
+
     private static Gen<string> AnyText(int longest) =>
         Gen.Int[0, s_pieces.Length - 1].Select(index => s_pieces[index]).Array[0, longest].Select(string.Concat);
 
@@ -108,7 +118,7 @@ internal static class StoredEvents
             (key, kind, bits, text, bytes) =>
                 new StoredProperty(
                     key,
-                    (PropertyKind)kind switch
+                    s_union[kind] switch
                     {
                         PropertyKind.Long => BorrowedValue.OfLong(bits),
                         PropertyKind.Double => BorrowedValue.OfDouble(BitConverter.Int64BitsToDouble(bits)),
@@ -151,7 +161,7 @@ internal static class StoredEvents
             PropertyKind.Bytes => Sized(property.Bytes.ToArray()),
             _ => [],
         };
-        return [.. Text(property.Key), .. AvroBytes.Long((long)property.Kind), .. value];
+        return [.. Text(property.Key), .. AvroBytes.Long(Array.IndexOf(s_union, property.Kind)), .. value];
     }
 
     private static JsonNode Written(StoredEvent stored) =>

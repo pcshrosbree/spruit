@@ -49,4 +49,11 @@ pub enum CaptureErrorKind {
     /// The file goes over one of the decoder's limits. It need not be damaged.
     /// [`CaptureFormatError::limit`](crate::CaptureFormatError::limit) says which one, and its value.
     LimitExceeded,
+    /// The block could be decoded, but the sequence number of an event is not greater than that of the event before it in the
+    /// file.
+    SequenceNumberNotRising,
+    /// The block could be decoded, but an event has no enqueued time, or none that can be used.
+    EnqueuedTimeUnusable,
+    /// The block could be decoded, but an event has an empty offset.
+    OffsetUnusable,
 }

@@ -248,7 +248,7 @@ let mut batches = hub.partition("0").read_batches(Start::EarliestAvailable, gaps
 
 while let Some(batch) = batches.next_batch().await? {
     for event in batch.events() {
-        handle(event.sequence_number(), event.body()).await?;
+        handle(event.sequence_number(), event.body().unwrap_or_default()).await?;
     }
 }
 ```
@@ -472,7 +472,7 @@ let plan = ReadPlan {
 
 plan.run(stop, |batch| async move {
     for event in batch.events() {
-        handle(event.sequence_number(), event.body()).await?;
+        handle(event.sequence_number(), event.body().unwrap_or_default()).await?;
     }
     Ok(())
 })

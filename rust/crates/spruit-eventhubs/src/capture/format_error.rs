@@ -1,23 +1,30 @@
-//! The error that a program sees when a Capture file is refused, and how the decoder's own errors become one.
+//! The error that a program sees when a Capture file cannot be read, and how the decoder's own errors become one.
 
 use std::fmt::Display;
 
 use super::error::{BlockError, DecodeError};
 use super::error_kind::CaptureErrorKind;
 use super::limits::{self, CaptureLimitName};
+use crate::read_error::ReadError;
 
-/// A Capture file is refused. [`kind`](Self::kind) says why: the file is damaged, or it is sound but goes over a limit, or
-/// has a schema or a codec that Spruit does not read.
+/// A Capture file cannot be read, or not to its end. [`kind`](Self::kind) says why: the file is damaged, or it is sound but
+/// goes over a limit, has a schema or a codec that Spruit does not read, or has an event that cannot be used.
 ///
 /// It never holds an event's contents, or a secret such as a signed URL. Only Spruit makes it.
 #[derive(Debug, thiserror::Error)]
-#[error("{}{message}", prefix(.file_name.as_deref()))]
-pub struct CaptureFormatError {
+#[error("{}{}{}", prefix(.0.file_name.as_deref()), .0.message, last_event(.0.last_sequence_number))]
+pub struct CaptureFormatError(Box<Contents>);
+
+/// In a box, since a `Result` is as large as its error.
+#[derive(Debug)]
+struct Contents {
     kind: CaptureErrorKind,
     file_name: Option<String>,
     offset: Option<u64>,
     in_record: Option<InRecord>,
     limit: Option<(CaptureLimitName, u64)>,
+    sequence_number: Option<i64>,
+    last_sequence_number: Option<i64>,
     message: String,
 }
 
@@ -31,7 +38,7 @@ impl CaptureFormatError {
     /// What is wrong.
     #[must_use]
     pub fn kind(&self) -> CaptureErrorKind {
-        self.kind
+        self.0.kind
     }
 
     /// The file: a blob's name, a path, or a URL without the user part, the query and the fragment. `None` if it is not
@@ -39,7 +46,7 @@ impl CaptureFormatError {
     /// remains, or if what remains contains a sign of a password or a control character.
     #[must_use]
     pub fn file_name(&self) -> Option<&str> {
-        self.file_name.as_deref()
+        self.0.file_name.as_deref()
     }
 
     /// Where the fault is, as a position in the file, counted from 0: where the faulty value starts or, for a fault in a
@@ -47,38 +54,94 @@ impl CaptureFormatError {
     /// ended. `None` for a fault that has no place, such as a missing schema.
     #[must_use]
     pub fn offset(&self) -> Option<u64> {
-        self.offset
+        self.0.offset
     }
 
     /// For a fault in a record, which one of its block it is, counted from 0.
     #[must_use]
     pub fn record(&self) -> Option<u64> {
-        self.in_record.map(|at| at.record)
+        self.0.in_record.map(|at| at.record)
     }
 
     /// For a fault in a record, where the faulty value starts in the block's decompressed data, counted from 0.
-    /// For a map block of the record that ends before its size, it is where its entries ended.
+    /// For a map block of the record that ends before its size, it is where its entries ended. `None` for an event that cannot
+    /// be used.
     #[must_use]
     pub fn data_offset(&self) -> Option<u64> {
-        self.in_record.and_then(|at| at.data_offset)
+        self.0.in_record.and_then(|at| at.data_offset)
     }
 
     /// For [`CaptureErrorKind::LimitExceeded`], which limit, and its value.
     #[must_use]
     pub fn limit(&self) -> Option<(CaptureLimitName, u64)> {
-        self.limit
+        self.0.limit
+    }
+
+    /// For an event that cannot be used, its sequence number.
+    #[must_use]
+    pub fn sequence_number(&self) -> Option<i64> {
+        self.0.sequence_number
+    }
+
+    /// The sequence number of the last event that came out before the fault, or `None` if none did. It is the last one of the
+    /// last block that the program has had.
+    #[must_use]
+    pub fn last_sequence_number(&self) -> Option<i64> {
+        self.0.last_sequence_number
+    }
+
+    /// The error for an event that cannot be used. Its block starts at `block_offset`, and it is record `place` there.
+    pub(crate) fn of_event(
+        kind: CaptureErrorKind,
+        block_offset: usize,
+        place: usize,
+        sequence_number: i64,
+        message: String,
+    ) -> Self {
+        Self(Box::new(Contents {
+            kind,
+            file_name: None,
+            offset: Some(limits::to_u64(block_offset)),
+            in_record: Some(InRecord {
+                record: limits::to_u64(place),
+                data_offset: None,
+            }),
+            limit: None,
+            sequence_number: Some(sequence_number),
+            last_sequence_number: None,
+            message,
+        }))
+    }
+
+    /// Says which event came out last.
+    pub(crate) fn after(mut self, sequence_number: Option<i64>) -> Self {
+        self.0.last_sequence_number = sequence_number;
+        self
     }
 
     /// Says which file it is. `name` is a blob's name, a path or a URL that the caller has cleared of secrets. As a second
     /// safeguard, what could hold one is left out here too, or the whole name is.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "for the reader of a partition's files, which is not written yet"
+        )
+    )]
     pub(crate) fn in_file(mut self, name: &str) -> Self {
-        self.file_name = without_secrets(name);
+        self.0.file_name = without_secrets(name);
         self
     }
 }
 
 fn prefix(file_name: Option<&str>) -> String {
     file_name.map_or_else(String::new, |name| format!("{name}: "))
+}
+
+fn last_event(sequence_number: Option<i64>) -> String {
+    sequence_number.map_or_else(String::new, |number| {
+        format!("; the last event before it has the sequence number {number}")
+    })
 }
 
 /// Leaves out everything from the first `?` or `#`. `None` if nothing is left, or if what is left has a sign of a password,
@@ -104,25 +167,13 @@ fn has_text_after_colon(mut text: &str) -> bool {
     false
 }
 
-/// Why the decoder gave no result.
-#[derive(Debug)]
-pub(crate) enum Failure {
-    /// The file is refused.
-    Refused(CaptureFormatError),
-    /// There was no memory for this many bytes. That is no fault of the file, so it is no [`CaptureFormatError`].
-    OutOfMemory {
-        /// The bytes asked for.
-        bytes: usize,
-    },
-}
-
-impl From<DecodeError> for Failure {
+impl From<DecodeError> for ReadError {
     fn from(fault: DecodeError) -> Self {
         judge(&fault, None, &fault)
     }
 }
 
-impl From<BlockError> for Failure {
+impl From<BlockError> for ReadError {
     fn from(error: BlockError) -> Self {
         match &error {
             BlockError::File(fault) => judge(fault, None, &error),
@@ -137,11 +188,12 @@ impl From<BlockError> for Failure {
 
 /// What a fault becomes. `in_record` is where the block of a fault in a record starts, and which of its records it is. `words`
 /// say what is wrong. The match has no catch-all, so a new error cannot become public, or be lost, without a decision here.
-fn judge(fault: &DecodeError, in_record: Option<(usize, u64)>, words: &impl Display) -> Failure {
+fn judge(fault: &DecodeError, in_record: Option<(usize, u64)>, words: &impl Display) -> ReadError {
     use CaptureErrorKind as Kind;
     let mut exceeded = None;
     let (kind, offset) = match *fault {
-        DecodeError::AllocationFailed { bytes, .. } => return Failure::OutOfMemory { bytes },
+        // That is no fault of the file.
+        DecodeError::AllocationFailed { .. } => return ReadError::OutOfMemory,
         DecodeError::BadMagic => (Kind::BadMagic, Some(0)),
         DecodeError::Truncated { offset, .. } => (Kind::Truncated, Some(offset)),
         DecodeError::VarintOverflow { offset } => (Kind::VarintOverflow, Some(offset)),
@@ -183,7 +235,7 @@ fn judge(fault: &DecodeError, in_record: Option<(usize, u64)>, words: &impl Disp
         }
     };
     let offset = offset.map(limits::to_u64);
-    Failure::Refused(CaptureFormatError {
+    ReadError::Capture(CaptureFormatError(Box::new(Contents {
         kind,
         file_name: None,
         offset: in_record.map_or(offset, |(block, _)| Some(limits::to_u64(block))),
@@ -192,6 +244,8 @@ fn judge(fault: &DecodeError, in_record: Option<(usize, u64)>, words: &impl Disp
             data_offset: offset,
         }),
         limit: exceeded,
+        sequence_number: None,
+        last_sequence_number: None,
         message: words.to_string(),
-    })
+    })))
 }

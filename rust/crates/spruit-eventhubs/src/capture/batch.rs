@@ -3,6 +3,8 @@
 //! All text goes into one [`String`], and all byte strings and bodies into one [`Vec`]. A row for each event and
 //! one for each property say where its values are. Text is checked to be UTF-8 once, before it is added.
 
+use super::property_value::PropertyValue;
+
 /// What an event counts towards a batch's limit, besides its values.
 pub(crate) const EVENT_CHARGE: usize = 96;
 /// What a property counts towards a batch's limit, besides its key and value.
@@ -31,16 +33,6 @@ pub(crate) enum BatchError {
     /// There is no memory for this many more bytes.
     #[error("no memory for {0} bytes")]
     Allocation(usize),
-}
-
-/// A property's value, by its type in the file's schema.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum PropertyValue<'b> {
-    Long(i64),
-    Double(f64),
-    String(&'b str),
-    Bytes(&'b [u8]),
-    Null,
 }
 
 /// A range of the batch's text, bytes or rows.
@@ -90,6 +82,10 @@ impl Batch {
         }
     }
 
+    #[cfg_attr(
+        not(any(test, fuzzing)),
+        expect(dead_code, reason = "for the tests and the fuzz target")
+    )]
     pub(crate) fn len(&self) -> usize {
         self.events.len()
     }
@@ -311,6 +307,13 @@ impl<'b> Event<'b> {
     }
 
     /// `EnqueuedTimeUtc`, as stored.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "no event has it (EVENT-4); the tests show that it is read past correctly"
+        )
+    )]
     pub(crate) fn enqueued_time_utc(&self) -> &'b str {
         self.batch.text(self.row.enqueued_time_utc)
     }

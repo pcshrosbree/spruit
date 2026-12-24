@@ -37,9 +37,23 @@ pub(crate) struct DecompressedBlockBytes(usize);
 impl DecompressedBlockBytes {
     /// One byte less than the longest array in .NET, which has the same limit. Decompression needs that byte to see whether
     /// a stream goes on after the limit.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "for the public options, which are not written yet"
+        )
+    )]
     pub(crate) const HIGHEST: usize = 2_147_483_590;
 
     /// `None` if `bytes` is more than [`HIGHEST`](Self::HIGHEST).
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "for the public options, which are not written yet"
+        )
+    )]
     pub(crate) fn new(bytes: usize) -> Option<Self> {
         (bytes <= Self::HIGHEST).then_some(Self(bytes))
     }

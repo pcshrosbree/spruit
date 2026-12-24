@@ -7,7 +7,7 @@
 
 > **Status:** specified in part, with open points ([#16](https://github.com/pcshrosbree/spruit/issues/16)). Its golden data for events
 > from a Capture file is in [`testdata/stream/`](../testdata/stream/README.md); for live events it is to follow
-> ([#19](https://github.com/pcshrosbree/spruit/issues/19)). No implementation exists yet.
+> ([#19](https://github.com/pcshrosbree/spruit/issues/19)). Both libraries make events from a Capture file by these rules; none reads live events yet.
 >
 > **Evidence:** the rules for events sent over AMQP rest on the runs of [decision 0019](../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md). For the other two there is [one run](../spikes/results/kafka-run.md), in December 2026 on one Standard namespace: ten events sent through
 > Kafka's endpoint and one over HTTPS, each read live and from Capture.

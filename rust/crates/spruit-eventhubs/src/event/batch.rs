@@ -3,8 +3,9 @@
 use super::error::{EventError, EventFault, ResolveError};
 use super::field::Field;
 use super::rows::{DroppedKey, DroppedRow, EventRow, Meaning, PartitionKey, Range, SystemRow};
-use super::{Event, Place, text, time};
-use crate::capture::batch::{Batch, BatchError, Event as StoredEvent, PropertyValue, push_row};
+use super::{DroppedPlace, EventHubsEvent, text, time};
+use crate::capture::PropertyValue;
+use crate::capture::batch::{Batch, BatchError, Event as StoredEvent, push_row};
 
 const ENQUEUED_TIME: &str = "x-opt-enqueued-time";
 const PARTITION_KEY: &str = "x-opt-partition-key";
@@ -28,6 +29,11 @@ pub(crate) struct ReadState {
 }
 
 impl ReadState {
+    /// The number of the last event that came out.
+    pub(crate) fn last_sequence_number(&self) -> Option<i64> {
+        self.last_sequence_number
+    }
+
     /// The merge time that an event with this enqueued time gets.
     fn merge_time_of(&self, enqueued_time: i64) -> i64 {
         self.merge_time
@@ -95,6 +101,10 @@ impl EventBatch {
         Ok(())
     }
 
+    pub(crate) fn is_empty(&self) -> bool {
+        self.rows.events.is_empty()
+    }
+
     /// How many rows of each kind it has.
     #[cfg(test)]
     pub(super) fn row_counts(&self) -> [usize; 4] {
@@ -120,12 +130,12 @@ impl EventBatch {
     }
 
     /// The events, in the order stored.
-    pub(crate) fn events(&self) -> impl Iterator<Item = Event<'_>> {
+    pub(crate) fn events(&self) -> impl Iterator<Item = EventHubsEvent<'_>> {
         let rows = &self.rows;
         self.stored
             .events()
             .zip(&rows.events)
-            .map(|(stored, row)| Event {
+            .map(|(stored, row)| EventHubsEvent {
                 stored,
                 row,
                 system: row.system.of(&rows.system),
@@ -143,7 +153,8 @@ impl Rows {
         self.dropped.clear();
     }
 
-    /// Adds one event. If that fails, what it had added is not part of any event. The faults are looked for in the order that CAP-3 gives: the number, the time, the offset.
+    /// Adds one event. If that fails, what it had added is not part of any event. The faults are looked for in the
+    /// order that CAP-3 gives: the number, the time, the offset.
     fn add(
         &mut self,
         place: usize,
@@ -246,7 +257,8 @@ impl Rows {
                 None => push_row(
                     &mut self.dropped,
                     DroppedRow {
-                        place: Field::named(key).map_or(Place::Annotation, |_| Place::Field),
+                        place: Field::named(key)
+                            .map_or(DroppedPlace::Annotation, |_| DroppedPlace::Field),
                         key: DroppedKey::System(index),
                     },
                 )?,
@@ -274,7 +286,7 @@ impl Rows {
             push_row(
                 &mut self.dropped,
                 DroppedRow {
-                    place: Place::Field,
+                    place: DroppedPlace::Field,
                     key: DroppedKey::PartitionKey,
                 },
             )?;
@@ -303,7 +315,7 @@ impl Rows {
                 push_row(
                     &mut self.dropped,
                     DroppedRow {
-                        place: Place::Property,
+                        place: DroppedPlace::Property,
                         key: DroppedKey::Property(index),
                     },
                 )?;
@@ -330,7 +342,7 @@ fn key_of<'b>(entry: Option<(&'b str, PropertyValue<'b>)>) -> Option<&'b str> {
 
 /// Puts the indexes of a map's entries in the order of their keys, so that repeated keys are side by side. The work grows
 /// little faster than the map does: comparing each key with each other one would let a large map stall the reader.
-fn sort_by_key<'b>(
+pub(super) fn sort_by_key<'b>(
     order: &mut Vec<usize>,
     count: usize,
     key: impl Fn(usize) -> Option<&'b str>,

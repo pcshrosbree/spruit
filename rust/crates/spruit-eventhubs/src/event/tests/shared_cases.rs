@@ -6,19 +6,16 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
-use crate::capture::batch::PropertyValue;
-use crate::capture::format_error::Failure;
-use crate::capture::header::Header;
-use crate::capture::limits::Limits;
-use crate::capture::reader::BlockReader;
-use crate::capture::schema;
-use crate::event::batch::{EventBatch, ReadState};
-use crate::event::error::{EventFault, ResolveError};
-use crate::event::field::{Field, FieldValue};
-use crate::event::{Event, Place};
+use crate::{
+    CaptureErrorKind, CaptureFile, CaptureFormatError, DroppedPlace, EventHubsEvent,
+    EventProperties, MessageFields, PropertyValue, ReadError, Timestamp,
+};
 
-/// So that a case cannot get lost: a change in the number of cases has to be made here too.
-const CASES: usize = 59;
+/// So that cases cannot get lost. There can be more, and each folder there is read.
+const AT_LEAST: usize = 59;
+
+/// The marker of the files, which ends the header and each block.
+const SYNC: &[u8] = b"spruit-test-sync";
 
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const MILLISECONDS_IN_A_DAY: i64 = 86_400_000;
@@ -63,7 +60,8 @@ fn base64_digits([a, b, c]: [u8; 3]) -> [char; 4] {
 }
 
 /// A time in the canonical form. Counts the days up to it, so that it shares nothing with the code under test.
-fn written_time(milliseconds: i64) -> String {
+fn written_time(time: Timestamp) -> String {
+    let milliseconds = time.unix_milliseconds();
     let (mut days, rest) = (
         milliseconds.div_euclid(MILLISECONDS_IN_A_DAY),
         milliseconds.rem_euclid(MILLISECONDS_IN_A_DAY),
@@ -113,45 +111,57 @@ fn written_map<'b>(entries: impl Iterator<Item = (&'b str, Value)>) -> Value {
     Value::Object(map)
 }
 
-fn field_name(field: Field) -> &'static str {
-    match field {
-        Field::MessageId => "message-id",
-        Field::UserId => "user-id",
-        Field::To => "to",
-        Field::Subject => "subject",
-        Field::ReplyTo => "reply-to",
-        Field::CorrelationId => "correlation-id",
-        Field::ContentType => "content-type",
-        Field::ContentEncoding => "content-encoding",
-        Field::AbsoluteExpiryTime => "absolute-expiry-time",
-        Field::CreationTime => "creation-time",
-        Field::GroupId => "group-id",
-        Field::GroupSequence => "group-sequence",
-        Field::ReplyToGroupId => "reply-to-group-id",
-    }
+fn written_properties(properties: EventProperties<'_>) -> Value {
+    written_map(
+        properties
+            .iter()
+            .map(|(key, value)| (key, written_value(value))),
+    )
 }
 
-fn written_field(value: FieldValue<'_>) -> Value {
-    match value {
-        FieldValue::Text(value) => json!({ "string": value }),
-        FieldValue::Bytes(value) => json!({ "bytes": base64(value) }),
-        FieldValue::Number(value) => json!({ "long": value }),
-        FieldValue::Time(value) => json!({ "time": written_time(value) }),
-    }
+fn written_fields(fields: MessageFields<'_>) -> Value {
+    let texts = [
+        ("message-id", fields.message_id()),
+        ("to", fields.to()),
+        ("subject", fields.subject()),
+        ("reply-to", fields.reply_to()),
+        ("correlation-id", fields.correlation_id()),
+        ("content-type", fields.content_type()),
+        ("content-encoding", fields.content_encoding()),
+        ("group-id", fields.group_id()),
+        ("reply-to-group-id", fields.reply_to_group_id()),
+    ];
+    let times = [
+        ("absolute-expiry-time", fields.absolute_expiry_time()),
+        ("creation-time", fields.creation_time()),
+    ];
+    let texts = texts
+        .into_iter()
+        .filter_map(|(name, value)| Some((name, json!({ "string": value? }))));
+    let times = times
+        .into_iter()
+        .filter_map(|(name, value)| Some((name, json!({ "time": written_time(value?) }))));
+    let user_id = fields
+        .user_id()
+        .map(|value| ("user-id", json!({ "bytes": base64(value) })));
+    let group_sequence = fields
+        .group_sequence()
+        .map(|value| ("group-sequence", json!({ "long": value })));
+    written_map(texts.chain(times).chain(user_id).chain(group_sequence))
 }
 
-fn place_name(place: Place) -> &'static str {
+fn place_name(place: DroppedPlace) -> &'static str {
     match place {
-        Place::Annotation => "annotation",
-        Place::Field => "field",
-        Place::Property => "property",
+        DroppedPlace::Annotation => "annotation",
+        DroppedPlace::Field => "field",
+        DroppedPlace::Property => "property",
     }
 }
 
-fn written(event: Event<'_>, include_offset: bool) -> Value {
+fn written(event: EventHubsEvent<'_>, include_offset: bool) -> Value {
     let mut dropped: Vec<_> = event
         .dropped()
-        .map(|(place, key)| (place_name(place), key))
+        .map(|dropped| (place_name(dropped.place), dropped.key))
         .collect();
     dropped.sort_unstable();
     let dropped = dropped
@@ -165,29 +175,17 @@ fn written(event: Event<'_>, include_offset: bool) -> Value {
         "partition_key": event.partition_key(),
         "offset": include_offset.then(|| event.offset()),
         "body": event.body().map(base64),
-        "properties": written_map(event.properties().map(|(key, value)| (key, written_value(value)))),
-        "annotations": written_map(event.annotations().map(|(key, value)| (key, written_value(value)))),
-        "fields": written_map(event.fields().map(|(field, value)| (field_name(field), written_field(value)))),
+        "properties": written_properties(event.properties()),
+        "annotations": written_properties(event.annotations()),
+        "fields": written_fields(event.fields()),
         "dropped": dropped.collect::<Vec<_>>(),
     }})
 }
 
-/// The names of the errors in ITEM-22.
-fn error_name(fault: EventFault) -> &'static str {
-    match fault {
-        EventFault::SequenceNumberNotRising => "sequence-number-not-rising",
-        EventFault::EnqueuedTimeUnusable => "enqueued-time-unusable",
-        EventFault::OffsetUnusable => "offset-unusable",
-    }
-}
-
-/// The name that the specification gives a decoder's error: `BadMagic` is `bad-magic`.
-fn refusal_name(failure: impl Into<Failure>) -> String {
-    let Failure::Refused(error) = failure.into() else {
-        panic!("no memory");
-    };
+/// The name that the specification gives an error: `BadMagic` is `bad-magic`.
+fn error_name(kind: CaptureErrorKind) -> String {
     let mut name = String::new();
-    for sign in format!("{:?}", error.kind()).chars() {
+    for sign in format!("{kind:?}").chars() {
         if sign.is_ascii_uppercase() && !name.is_empty() {
             name.push('-');
         }
@@ -196,50 +194,107 @@ fn refusal_name(failure: impl Into<Failure>) -> String {
     name
 }
 
-/// The stream of one file, and the event at which it stopped.
-fn read(file: &[u8], include_offset: bool) -> (Vec<Value>, Option<i64>) {
-    let mut lines = Vec::new();
-    match read_into(&mut lines, file, include_offset) {
-        Ok(stopped_at) => (lines, stopped_at),
-        Err(failure) => {
-            lines.push(json!({ "end": { "error": refusal_name(failure) } }));
-            (lines, None)
+/// What a read of one file gave.
+struct Seen {
+    lines: Vec<Value>,
+    /// How many events each block had.
+    blocks: Vec<usize>,
+    /// The offset of each event.
+    offsets: Vec<String>,
+    error: Option<CaptureFormatError>,
+}
+
+fn read(file: &[u8], include_offset: bool) -> Seen {
+    let (mut lines, mut blocks, mut offsets) = (Vec::new(), Vec::new(), Vec::new());
+    let mut last = None;
+    let end = match CaptureFile::open(file) {
+        Err(error) => Err(error),
+        Ok(opened) => {
+            let mut given = opened.blocks();
+            let end = given.try_for_each(|block| {
+                let block = block?;
+                blocks.push(block.events().count());
+                for event in block.events() {
+                    lines.push(written(event, include_offset));
+                    offsets.push(event.offset().to_owned());
+                    last = Some(event.sequence_number());
+                }
+                Ok(())
+            });
+            let after = given.next();
+            assert!(after.is_none(), "nothing comes after the end: {after:?}");
+            end
+        }
+    };
+    let error = match end {
+        Ok(()) => None,
+        Err(ReadError::Capture(error)) => Some(error),
+        Err(error @ ReadError::OutOfMemory) => panic!("{error}"),
+    };
+    let name = error.as_ref().map(|error| error_name(error.kind()));
+    lines.push(json!({ "end": { "error": name } }));
+    if let Some(error) = &error {
+        assert_eq!(error.last_sequence_number(), last);
+    }
+    Seen {
+        lines,
+        blocks,
+        offsets,
+        error,
+    }
+}
+
+/// The offsets of the first `given` stored events, and how many of them each block has. A block with none is left out.
+fn stored(given: usize, blocks: &Value) -> (Vec<&str>, Vec<usize>) {
+    let (mut offsets, mut counts) = (Vec::new(), Vec::new());
+    for block in blocks.as_array().unwrap() {
+        let before = offsets.len();
+        let rest = block.as_array().unwrap().iter().take(given - before);
+        offsets.extend(rest.map(|event| event["offset"].as_str().unwrap()));
+        if offsets.len() > before {
+            counts.push(offsets.len() - before);
+        }
+    }
+    (offsets, counts)
+}
+
+/// Where the event is that is stored right after the first `given` ones: the start of its block in the file, and its place
+/// in the block.
+fn place_after(given: usize, file: &[u8], blocks: &Value) -> (u64, u64) {
+    let header = (0..file.len()).find(|at| file[*at..].starts_with(SYNC));
+    let mut at = header.unwrap() + SYNC.len();
+    let mut before = 0;
+    for block in blocks.as_array().unwrap() {
+        let start = at;
+        let count = block.as_array().unwrap().len();
+        assert_eq!(read_long(file, &mut at), count);
+        at += read_long(file, &mut at) + SYNC.len();
+        if given < before + count {
+            let numbers = [start, given - before].map(|number| u64::try_from(number).unwrap());
+            return numbers.into();
+        }
+        before += count;
+    }
+    panic!("no event is stored after the first {given}");
+}
+
+/// Reads a number as Avro writes it, and goes past it. It has to be at least 0.
+fn read_long(file: &[u8], at: &mut usize) -> usize {
+    let (mut bits, mut shift) = (0, 0);
+    loop {
+        let next = usize::from(file[*at]);
+        *at += 1;
+        bits |= (next & 0x7f) << shift;
+        shift += 7;
+        if next < 0x80 {
+            assert_eq!(bits % 2, 0, "less than 0");
+            return bits / 2;
         }
     }
 }
 
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "a test reports failure by panicking; the error here is one that a case can expect"
-)]
-fn read_into(
-    lines: &mut Vec<Value>,
-    file: &[u8],
-    include_offset: bool,
-) -> Result<Option<i64>, Failure> {
-    let limits = Limits::default();
-    let header = Header::read(file, &limits)?;
-    let schema = schema::identify(header.schema_json, header.schema_offset)?;
-    let mut reader = BlockReader::new(file, &header, schema, limits);
-    let (mut batch, mut state) = (EventBatch::new(), ReadState::default());
-    while reader.read_block(batch.stored_mut())? {
-        let result = batch.resolve(&mut state);
-        let good = batch.events().count();
-        lines.extend(batch.events().map(|event| written(event, include_offset)));
-        match result {
-            Ok(()) => {}
-            Err(ResolveError::Event(error)) => {
-                assert_eq!(error.place, good, "the good events are those before it");
-                let at_fault = batch.stored_mut().events().nth(error.place).unwrap();
-                assert_eq!(at_fault.sequence_number(), error.sequence_number);
-                lines.push(json!({ "end": { "error": error_name(error.fault) } }));
-                return Ok(Some(error.sequence_number));
-            }
-            Err(error @ ResolveError::Memory(_)) => panic!("{error}"),
-        }
-    }
-    lines.push(json!({ "end": { "error": null } }));
-    Ok(None)
+fn json_of(path: &Path) -> Value {
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
 }
 
 #[test]
@@ -247,25 +302,42 @@ fn every_stream_case_gives_its_expected_stream() {
     let cases = cases();
     for case in &cases {
         let name = case.display();
-        let asked: Value =
-            serde_json::from_slice(&fs::read(case.join("case.json")).unwrap()).unwrap();
+        let asked = json_of(&case.join("case.json"));
         assert_eq!(asked["read"], "file", "{name}");
         assert_eq!(asked["asks_hub"], false, "{name}");
         let files = asked["files"].as_array().unwrap();
         assert_eq!(files.len(), 1, "{name}");
-        let file = fs::read(case.join(files[0].as_str().unwrap())).unwrap();
-        let (given, stopped_at) = read(&file, asked["include_offset"].as_bool().unwrap());
+        let path = files[0].as_str().unwrap();
+        let file = fs::read(case.join(path)).unwrap();
+        let seen = read(&file, asked["include_offset"].as_bool().unwrap());
+        let events = json_of(&case.join("events.json"));
+        // The reader has every event's offset, also if the case does not ask for it.
+        let (offsets, blocks) = stored(seen.offsets.len(), &events[path]);
+        assert_eq!(seen.offsets, offsets, "{name}");
+        assert_eq!(seen.blocks, blocks, "{name}");
+        let stopped_at = seen
+            .error
+            .as_ref()
+            .and_then(CaptureFormatError::sequence_number);
         let expected_stop = asked.get("stopped_at").map(|at| at.as_i64().unwrap());
         assert_eq!(stopped_at, expected_stop, "{name}");
+        if let (Some(error), Some(_)) = (seen.error, stopped_at) {
+            let (block, place) = place_after(offsets.len(), &file, &events[path]);
+            assert_eq!(
+                (error.offset(), error.record()),
+                (Some(block), Some(place)),
+                "{name}"
+            );
+        }
         let expected = fs::read_to_string(case.join("expected.jsonl")).unwrap();
         let expected: Vec<Value> = expected
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
             .collect();
-        assert_eq!(given.len(), expected.len(), "{name}");
-        for (given, expected) in given.iter().zip(&expected) {
+        assert_eq!(seen.lines.len(), expected.len(), "{name}");
+        for (given, expected) in seen.lines.iter().zip(&expected) {
             assert_eq!(given, expected, "{name}");
         }
     }
-    assert_eq!(cases.len(), CASES);
+    assert!(cases.len() >= AT_LEAST, "{} cases", cases.len());
 }

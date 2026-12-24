@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -9,13 +10,26 @@ using Xunit;
 namespace Spruit.EventHubs.Tests.Events;
 
 /// <summary>
-/// What the stream cases cannot show: that a resolver keeps nothing between events, what it allocates and what it keeps in
-/// memory, very many keys, and values that no Capture file can hold.
+/// What the stream cases cannot show: that a resolver keeps nothing between events, its state after a fault, what it allocates
+/// and what it keeps in memory, very many keys, and values that no Capture file can hold.
 /// </summary>
 public sealed class EventResolverTests
 {
     private const long Time = 1_797_546_074_123;
     private const int Rounds = 10;
+
+    private static readonly string[] s_textFields =
+    [
+        "message-id",
+        "to",
+        "subject",
+        "reply-to",
+        "correlation-id",
+        "content-type",
+        "content-encoding",
+        "group-id",
+        "reply-to-group-id",
+    ];
 
     private static StoredProperty Long(string key, long value) => new(key, BorrowedValue.OfLong(value));
 
@@ -47,13 +61,13 @@ public sealed class EventResolverTests
     {
         EventResolver resolver = new();
         StoredProperty[] twice = [Long("lost", 1), Long("lost", 2)];
-        Resolve(resolver, Stored(1, [Long("x-opt-enqueued-time", Time), .. twice], twice)).Dropped.Length.ShouldBe(2);
+        Resolve(resolver, Stored(1, [Long("x-opt-enqueued-time", Time), .. twice], twice)).Dropped.Count.ShouldBe(2);
 
         EventHubsEvent next = Resolve(resolver, Stored(2, [Long("x-opt-enqueued-time", Time)], []));
 
         next.Dropped.ShouldBeEmpty();
-        next.Annotations.ShouldBeEmpty();
-        next.Properties.ShouldBeEmpty();
+        next.Annotations.Entries.ShouldBeEmpty();
+        next.Properties.Entries.ShouldBeEmpty();
     }
 
     [Fact]
@@ -103,9 +117,21 @@ public sealed class EventResolverTests
             Stored(2, [Long("x-opt-enqueued-time", Time), Long("second", 2)], [Long("c", 3), Long("c", 4)])
         );
 
-        first.Annotations.ShouldBe([Long("first", 1)]);
-        first.Properties.ShouldBe([Long("a", 1)]);
+        first.Annotations.Entries.ShouldBe([Long("first", 1)]);
+        first.Properties.Entries.ShouldBe([Long("a", 1)]);
         first.Dropped.ShouldBe([new DroppedKey(DroppedPlace.Property, "b")]);
+    }
+
+    [Fact]
+    public void Resolve_DroppedKeys_CannotBeChangedByAProgram()
+    {
+        StoredProperty[] own = [Long("twice", 1), Long("twice", 2)];
+
+        EventHubsEvent found = Resolve(new EventResolver(), Stored(1, [Long("x-opt-enqueued-time", Time)], own));
+
+        IList<DroppedKey> dropped = found.Dropped.ShouldBeAssignableTo<IList<DroppedKey>>().ShouldNotBeNull();
+        Should.Throw<NotSupportedException>(() => dropped[0] = default);
+        found.Dropped.ShouldNotBeAssignableTo<DroppedKey[]>();
     }
 
     /// <summary>No Capture file can hold one, since the union has no null there. The stored event can.</summary>
@@ -119,8 +145,8 @@ public sealed class EventResolverTests
 
         EventHubsEvent found = Resolve(new EventResolver(), Stored(1, system, []));
 
-        found.Annotations.ShouldBeEmpty();
-        found.Fields.ShouldBeNull();
+        found.Annotations.Entries.ShouldBeEmpty();
+        found.Fields.ShouldBeSameAs(MessageFields.None);
         found.PartitionKey.ShouldBeNull();
         found.Dropped.ShouldBeEmpty();
     }
@@ -136,7 +162,7 @@ public sealed class EventResolverTests
             Stored(1, [Long("x-opt-enqueued-time", Time), subject, subject], [])
         );
 
-        found.Fields.ShouldBeNull();
+        found.Fields.ShouldBeSameAs(MessageFields.None);
         found.Dropped.ShouldBe([new DroppedKey(DroppedPlace.Field, "subject")]);
     }
 
@@ -161,6 +187,38 @@ public sealed class EventResolverTests
         events.Select(found => found.SequenceNumber).ShouldBe([long.MinValue, 0]);
     }
 
+    /// <summary>All events without a field share one object, so a field set on it would show in every one of them.</summary>
+    [Fact]
+    public void Resolve_EveryFieldSet_LeavesTheSharedEmptyFieldsEmpty()
+    {
+        EventResolver resolver = new();
+        StoredProperty time = Long("x-opt-enqueued-time", Time);
+        PropertyInfo[] members = typeof(MessageFields).GetProperties();
+        members.Length.ShouldBe(13);
+        MessageFields before = Resolve(resolver, Stored(1, [time], [])).Fields;
+
+        MessageFields set = Resolve(
+            resolver,
+            Stored(
+                2,
+                [
+                    time,
+                    .. s_textFields.Select(key => Text(key, "text")),
+                    Text("absolute-expiry-time", "2026-12-20T10:00:00.1230000Z"),
+                    Text("creation-time", "2026-12-20T10:00:00.1230000Z"),
+                    Bytes("user-id", 1),
+                    Long("group-sequence", 1),
+                ],
+                []
+            )
+        ).Fields;
+        MessageFields after = Resolve(resolver, Stored(3, [time], [])).Fields;
+
+        members.Where(member => member.GetValue(set) is null).ShouldBeEmpty();
+        members.Where(member => member.GetValue(before) is not null).ShouldBeEmpty();
+        after.ShouldBeSameAs(before);
+    }
+
     [Fact]
     public void Resolve_BothTimeFields_KeepsBoth()
     {
@@ -171,7 +229,7 @@ public sealed class EventResolverTests
             Text("creation-time", "1970-01-01T00:00:00.0010000Z"),
         ];
 
-        MessageFields fields = Resolve(new EventResolver(), Stored(1, system, [])).Fields.ShouldNotBeNull();
+        MessageFields fields = Resolve(new EventResolver(), Stored(1, system, [])).Fields;
 
         fields.AbsoluteExpiryTime.ShouldBe(DateTimeOffset.FromUnixTimeMilliseconds(2));
         fields.CreationTime.ShouldBe(DateTimeOffset.FromUnixTimeMilliseconds(1));
@@ -203,6 +261,31 @@ public sealed class EventResolverTests
         events.ShouldHaveSingleItem().MergeTime.ShouldBe(DateTimeOffset.FromUnixTimeMilliseconds(100));
     }
 
+    /// <summary>A fault does not make the resolver forget the last event that came out.</summary>
+    [Fact]
+    public void ResolveBlock_NumberFromBeforeAFault_IsStillRefusedAfterIt()
+    {
+        StoredProperty[] time = [Long("x-opt-enqueued-time", Time)];
+        EventResolver resolver = new();
+        resolver
+            .ResolveBlock([Stored(5, time, []), Stored(6, [], [])], [])
+            .ShouldBe(new EventError(EventFault.EnqueuedTimeUnusable, 1, 6));
+
+        EventError? error = resolver.ResolveBlock([Stored(5, time, [])], []);
+
+        error.ShouldBe(new EventError(EventFault.SequenceNumberNotRising, 0, 5));
+    }
+
+    [Fact]
+    public void Resolve_TimeFieldOfAnotherForm_MakesNoFields()
+    {
+        StoredProperty[] system = [Long("x-opt-enqueued-time", Time), Text("creation-time", "2026-12-20")];
+
+        Resolve(new EventResolver(), Stored(1, system, [])).Fields.ShouldBeSameAs(MessageFields.None);
+        AllocatedFor(system, [])
+            .ShouldBe(AllocatedByAnEvent(properties: 0, annotations: 0, dropped: 1, fields: false, key: null));
+    }
+
     /// <summary>The shared cases have a number in their place, which no check of the type would have to refuse.</summary>
     [Theory]
     [InlineData("creation-time")]
@@ -213,7 +296,7 @@ public sealed class EventResolverTests
 
         EventHubsEvent found = Resolve(new EventResolver(), Stored(1, system, []));
 
-        found.Fields.ShouldBeNull();
+        found.Fields.ShouldBeSameAs(MessageFields.None);
         found.Dropped.ShouldBe([new DroppedKey(DroppedPlace.Field, key)]);
     }
 
@@ -226,7 +309,7 @@ public sealed class EventResolverTests
         EventHubsEvent found = Resolve(new EventResolver(), Stored(1, [Long("x-opt-enqueued-time", Time)], own));
 
         found.Dropped.ShouldBe([new DroppedKey(DroppedPlace.Property, "key-0")]);
-        found.Properties.OrderBy(entry => entry.Long).ShouldBe(own[1..^1]);
+        found.Properties.Entries.OrderBy(entry => entry.Long).ShouldBe(own[1..^1]);
     }
 
     [Fact]
@@ -236,7 +319,7 @@ public sealed class EventResolverTests
 
         EventHubsEvent found = Resolve(new EventResolver(), Stored(1, [Long("x-opt-enqueued-time", Time)], own));
 
-        found.Properties.ShouldBeSameAs(own);
+        found.Properties.Entries.ShouldBeSameAs(own);
     }
 
     /// <summary>What it allocates for this event once it is warm, in <see cref="Rounds"/> calls.</summary>
@@ -266,14 +349,14 @@ public sealed class EventResolverTests
             {
                 SequenceNumber = 1,
                 Offset = "100",
-                Body = null,
+                StoredBody = null,
                 EnqueuedTime = default,
                 MergeTime = default,
                 PartitionKey = key is null ? null : Encoding.UTF8.GetString(key),
-                Properties = properties == 0 ? [] : new StoredProperty[properties],
-                Annotations = annotations == 0 ? [] : new StoredProperty[annotations],
-                Fields = fields ? new MessageFields() : null,
-                Dropped = dropped == 0 ? [] : new DroppedKey[dropped],
+                Properties = new EventProperties(properties == 0 ? [] : new StoredProperty[properties]),
+                Annotations = new EventProperties(annotations == 0 ? [] : new StoredProperty[annotations]),
+                Fields = fields ? new MessageFields() : MessageFields.None,
+                Dropped = dropped == 0 ? [] : Array.AsReadOnly(new DroppedKey[dropped]),
             }
         );
         GC.KeepAlive(kept);

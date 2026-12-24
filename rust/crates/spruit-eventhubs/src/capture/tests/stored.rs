@@ -3,7 +3,8 @@
 use proptest::prelude::*;
 
 use super::{END, count, long, sized};
-use crate::capture::batch::{Batch, Event, PropertyValue};
+use crate::capture::PropertyValue;
+use crate::capture::batch::{Batch, Event};
 
 /// How a property map is cut into blocks.
 #[derive(Debug, Clone, Copy)]

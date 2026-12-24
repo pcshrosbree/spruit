@@ -1,38 +1,60 @@
 using Spruit.EventHubs.Capture;
+using Spruit.EventHubs.Events;
 
-namespace Spruit.EventHubs.Events;
+namespace Spruit.EventHubs;
 
-/// <summary>The fields of a message's properties section (EVENT-10). Null is a field that is not set.</summary>
-internal sealed class MessageFields
+/// <summary>The fields that the message had beside its application properties. Null is a field that is not set.</summary>
+public sealed class MessageFields
 {
+    /// <summary>
+    /// The one that all events without a field share, so that they allocate nothing for it. <see cref="TrySet"/> makes an
+    /// instance for the first field of an event, so no field is ever set on this one.
+    /// </summary>
+    internal static MessageFields None { get; } = new();
+
+    internal MessageFields() { }
+
+    /// <summary>An id that the sender gave the message.</summary>
     public string? MessageId { get; private set; }
 
+    /// <summary>Who sent the message, as the sender says.</summary>
     public ReadOnlyMemory<byte>? UserId { get; private set; }
 
+    /// <summary>Where the sender wants the message to go.</summary>
     public string? To { get; private set; }
 
+    /// <summary>What the message is about. Some clients call it the label.</summary>
     public string? Subject { get; private set; }
 
+    /// <summary>Where an answer is to go.</summary>
     public string? ReplyTo { get; private set; }
 
+    /// <summary>An id that connects the message with others.</summary>
     public string? CorrelationId { get; private set; }
 
+    /// <summary>The type of the body, such as <c>application/json</c>.</summary>
     public string? ContentType { get; private set; }
 
+    /// <summary>How the body is encoded beside its type, such as <c>gzip</c>.</summary>
     public string? ContentEncoding { get; private set; }
 
+    /// <summary>When the message is no longer of use, as the sender says.</summary>
     public DateTimeOffset? AbsoluteExpiryTime { get; private set; }
 
+    /// <summary>When the message was made, as the sender says.</summary>
     public DateTimeOffset? CreationTime { get; private set; }
 
+    /// <summary>The group that the message belongs to.</summary>
     public string? GroupId { get; private set; }
 
+    /// <summary>The message's place in its group.</summary>
     public uint? GroupSequence { get; private set; }
 
+    /// <summary>The group that an answer is to belong to.</summary>
     public string? ReplyToGroupId { get; private set; }
 
     /// <summary>Whether an entry of <c>SystemProperties</c> with this key is a field.</summary>
-    public static bool Has(string key) =>
+    internal static bool Has(string key) =>
         key
             is "message-id"
                 or "user-id"
@@ -52,7 +74,7 @@ internal sealed class MessageFields
     /// Sets the field that this entry is, and makes <paramref name="fields"/> for the first one. False if the value does not
     /// fit the field, which then stays unset.
     /// </summary>
-    public static bool TrySet(ref MessageFields? fields, in StoredProperty stored)
+    internal static bool TrySet(ref MessageFields? fields, in StoredProperty stored)
     {
         StoredProperty property = LostValue.Replaced(stored);
         return property.Key switch

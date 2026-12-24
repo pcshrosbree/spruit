@@ -1,0 +1,56 @@
+using Spruit.EventHubs.Capture;
+
+namespace Spruit.EventHubs;
+
+/// <summary>Reads a Capture file that a program holds in memory.</summary>
+public static class CaptureFile
+{
+    /// <summary>
+    /// Gives the events of a whole Capture file, one after the other, in the order in which they are stored.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Nothing is read before the loop begins. The file is decoded block by block, on the caller's thread, and a second loop
+    /// decodes it again. The bytes must not change while a loop runs.
+    /// </para>
+    /// <para>
+    /// If the file is damaged, or an event in it cannot be used, the loop gives the good events before the fault and then throws
+    /// a <see cref="CaptureFormatException"/>. Nothing after the fault comes out. Of a damaged block, no event comes out.
+    /// <see cref="CaptureFormatException.LastSequenceNumber"/> names the last event that the program has had.
+    /// </para>
+    /// <para>
+    /// A call that collects the events, such as <c>ToList()</c>, throws too, and then gives no list: the good events are lost
+    /// with it. To keep them, add each one to a list in the loop.
+    /// </para>
+    /// <para>
+    /// While the next block is decoded, only the event that came out last is still held here.
+    /// </para>
+    /// <para>
+    /// One file cannot show whether there are events before its first one or after its last one. A file that was cut off exactly
+    /// between two blocks looks whole.
+    /// </para>
+    /// </remarks>
+    /// <param name="file">The file's bytes, all of them.</param>
+    /// <returns>The events.</returns>
+    /// <exception cref="CaptureFormatException">
+    /// The file is damaged, goes over a limit, has a schema or a codec that Spruit does not read, or has an event that cannot be
+    /// used. It comes from the loop, and not from this call.
+    /// </exception>
+    public static IEnumerable<EventHubsEvent> ReadEvents(ReadOnlyMemory<byte> file) =>
+        ReadEvents(file, CaptureLimits.Default);
+
+    /// <summary>The same with other limits.</summary>
+    /// <exception cref="CaptureFormatException">As above, from the loop.</exception>
+    internal static IEnumerable<EventHubsEvent> ReadEvents(ReadOnlyMemory<byte> file, CaptureLimits limits)
+    {
+        CaptureFileReader reader = new(file, limits);
+        while (reader.ReadBlock())
+        {
+            foreach (EventHubsEvent found in reader.Events)
+            {
+                yield return found;
+            }
+            reader.ThrowIfAtFault();
+        }
+    }
+}

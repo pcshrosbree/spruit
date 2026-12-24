@@ -3,10 +3,11 @@
 
 mod shared_cases;
 
-use super::batch::{EventBatch, ReadState};
+use super::batch::{EventBatch, ReadState, sort_by_key};
 use super::error::{EventError, EventFault, ResolveError};
-use super::{Place, time};
-use crate::capture::batch::{Batch, PropertyValue};
+use super::{DroppedKey, DroppedPlace, time};
+use crate::capture::PropertyValue;
+use crate::capture::batch::{Batch, BatchError};
 
 const NO_LIMIT: usize = usize::MAX;
 const TIME: PropertyValue<'_> = PropertyValue::Long(1_797_546_074_123);
@@ -58,8 +59,8 @@ fn events_before_the_one_at_fault_have_their_own_values_only() {
     let events: Vec<_> = batch.events().collect();
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].sequence_number(), 5);
-    assert_eq!(events[0].annotations().collect::<Vec<_>>(), one);
-    assert_eq!(events[0].properties().collect::<Vec<_>>(), one);
+    assert_eq!(events[0].annotations().iter().collect::<Vec<_>>(), one);
+    assert_eq!(events[0].properties().iter().collect::<Vec<_>>(), one);
     assert_eq!(events[0].dropped().count(), 0);
 }
 
@@ -190,7 +191,44 @@ fn an_event_at_fault_leaves_the_state_as_it_was() {
     add(batch.stored_mut(), 6, false, &time, &[]);
     batch.resolve(&mut read).unwrap();
 
-    assert_eq!(batch.events().next().unwrap().merge_time(), 100);
+    assert_eq!(
+        batch
+            .events()
+            .next()
+            .unwrap()
+            .merge_time()
+            .unix_milliseconds(),
+        100
+    );
+}
+
+/// A fault does not make the state forget the last event that came out.
+#[test]
+fn a_number_from_before_a_fault_is_still_refused_after_it() {
+    let mut read = ReadState::default();
+    let mut batch = EventBatch::new();
+    batch.stored_mut().clear(NO_LIMIT);
+    add(batch.stored_mut(), 5, true, &[], &[]);
+    add(batch.stored_mut(), 6, false, &[], &[]);
+    assert!(batch.resolve(&mut read).is_err());
+
+    batch.stored_mut().clear(NO_LIMIT);
+    add(batch.stored_mut(), 5, true, &[], &[]);
+    let error = batch.resolve(&mut read);
+
+    let expected = EventError {
+        fault: EventFault::SequenceNumberNotRising,
+        place: 0,
+        sequence_number: 5,
+    };
+    assert_eq!(error, Err(ResolveError::Event(expected)));
+}
+
+/// More entries than any memory holds, so the request fails at once.
+#[test]
+fn a_lack_of_memory_for_the_order_of_a_map_is_an_error() {
+    let sorted = sort_by_key(&mut Vec::new(), usize::MAX, |_| None);
+    assert_eq!(sorted, Err(BatchError::Allocation(usize::MAX)));
 }
 
 #[test]
@@ -235,9 +273,9 @@ fn a_repeated_key_is_found_wherever_it_stands_among_many() {
     batch.resolve(&mut ReadState::default()).unwrap();
 
     let event = batch.events().next().unwrap();
-    let dropped: Vec<_> = event.dropped().map(|(_, key)| key).collect();
+    let dropped: Vec<_> = event.dropped().map(|dropped| dropped.key).collect();
     assert_eq!(dropped, ["key-0"]);
-    assert_eq!(event.properties().count(), MANY - 1);
+    assert_eq!(event.properties().len(), MANY - 1);
 }
 
 #[test]
@@ -303,8 +341,8 @@ fn a_system_property_that_is_null_is_left_out_and_not_reported() {
         batch.resolve(&mut ReadState::default()).unwrap();
 
         let event = batch.events().next().unwrap();
-        assert_eq!(event.annotations().count(), 0, "{key}");
-        assert_eq!(event.fields().count(), 0, "{key}");
+        assert!(event.annotations().is_empty(), "{key}");
+        assert_eq!(event.fields().message_id(), None, "{key}");
         assert_eq!(event.partition_key(), None, "{key}");
         assert_eq!(event.dropped().count(), 0, "{key}");
     }
@@ -325,6 +363,10 @@ fn a_system_property_that_is_null_twice_is_reported() {
 
     let event = batch.events().next().unwrap();
     let dropped: Vec<_> = event.dropped().collect();
-    assert_eq!(dropped, [(Place::Field, "subject")]);
-    assert_eq!(event.fields().count(), 0);
+    let subject = DroppedKey {
+        place: DroppedPlace::Field,
+        key: "subject",
+    };
+    assert_eq!(dropped, [subject]);
+    assert_eq!(event.fields().subject(), None);
 }

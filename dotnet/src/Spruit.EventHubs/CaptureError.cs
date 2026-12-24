@@ -74,4 +74,16 @@ public enum CaptureError
     /// which one, and <see cref="CaptureFormatException.LimitValue"/> gives its value.
     /// </summary>
     LimitExceeded,
+
+    /// <summary>
+    /// The block could be decoded, but the sequence number of an event is not greater than that of the event before it in the
+    /// file.
+    /// </summary>
+    SequenceNumberNotRising,
+
+    /// <summary>The block could be decoded, but an event has no enqueued time, or none that can be used.</summary>
+    EnqueuedTimeUnusable,
+
+    /// <summary>The block could be decoded, but an event has an empty offset.</summary>
+    OffsetUnusable,
 }

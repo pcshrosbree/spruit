@@ -140,3 +140,5 @@
   href: ../../../decisions/0071-a-step-between-two-files-is-a-possible-gap.md
 - name: "0072. Capture's files are read with Microsoft's storage libraries"
   href: ../../../decisions/0072-the-storage-library.md
+- name: "0074. The plain read of a file in memory is a loop that ends with the error"
+  href: ../../../decisions/0074-the-plain-read-of-a-file-in-memory.md

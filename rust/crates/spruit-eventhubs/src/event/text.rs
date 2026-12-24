@@ -1,6 +1,6 @@
 //! The three texts that Capture stores in place of a value (EVENT-9). They are compared exactly.
 
-use crate::capture::batch::PropertyValue;
+use crate::capture::PropertyValue;
 
 /// How the text ends that stands for a value without an Avro type. The space belongs to it.
 const NOT_CONVERTED: &str = " cannot be converted to an Avro type";

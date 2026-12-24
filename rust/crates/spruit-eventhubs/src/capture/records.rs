@@ -1,10 +1,11 @@
 //! The records of one block, read into a [`Batch`].
 
-use super::batch::{Batch, BatchError, PropertyValue};
+use super::batch::{Batch, BatchError};
 use super::cursor::Cursor;
 use super::error::DecodeError;
 use super::limits::{self, CaptureLimitName};
 use super::map_blocks::MapBlocks;
+use super::property_value::PropertyValue;
 
 /// A type that has a value of its own, such as a member of a property map's union.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

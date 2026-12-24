@@ -24,9 +24,10 @@ Old events come from the Capture blobs in Azure Storage, recent ones from the hu
 the switch between the two is automatic. Every switch yields a mode-change item, which the
 consumer may watch for or ignore.
 
-> **Status: design and set-up.** Nothing is usable yet. The first milestones are spikes (short
-> experiments) against real Capture files, a written specification, and the per-partition
-> reader in both languages, which is built part by part. See [the roadmap](ROADMAP.md), [the design](docs/design/README.md)
+> **Status: early development.** Nothing is released yet, and nothing reads from Azure. The first
+> piece can read one Capture file that a program holds in memory, in both languages. The per-partition
+> reader is being built part by part, from a written specification and spikes (short experiments)
+> against real Capture files. See [the roadmap](ROADMAP.md), [the design](docs/design/README.md)
 > and [the decision log](docs/decisions/README.md); the design and the decisions are also on
 > [the documentation site](https://pcshrosbree.github.io/spruit/).
 
@@ -82,10 +83,10 @@ same range from Capture and from the hub gives the same events, as
 | --- | --- |
 | [`docs/design/`](docs/design/README.md) | The design: how Spruit is meant to work, and why |
 | [`docs/decisions/`](docs/decisions/README.md) | Decision records |
-| [`spec/`](spec/README.md) | Planned: event model, stream items, seam and merge rules, the source of truth for both languages |
-| [`testdata/`](testdata/README.md) | Planned: golden Capture blobs, recorded AMQP messages and expected outputs |
-| `dotnet/` | .NET packages and their tests; for now, skeletons of `Spruit.Core` and `Spruit.EventHubs`. F# packages are planned |
-| `rust/` | Rust crates and their tests; for now, skeletons of `spruit-core` and `spruit-eventhubs` |
+| [`spec/`](spec/README.md) | The specification: Capture files, event model, stream items, seam and merge rules, the source of truth for both languages |
+| [`testdata/`](testdata/README.md) | Golden Capture files and expected outputs, shared by both languages. Planned: recorded AMQP messages |
+| `dotnet/` | .NET packages and their tests; for now, a skeleton of `Spruit.Core`, and in `Spruit.EventHubs` the read of one Capture file in memory. F# packages are planned |
+| `rust/` | Rust crates and their tests; for now, a skeleton of `spruit-core`, and in `spruit-eventhubs` the read of one Capture file in memory |
 | [`tools/`](tools/README.md) | `tasks.cs`, the contributor tasks for .NET coverage and the docs build, and the brand-asset check. Planned: a Capture inspector, an event generator and a benchmark harness |
 | [`docs/contributing/`](docs/contributing/) | Coding, testing and workflow conventions; start with [CONTRIBUTING.md](CONTRIBUTING.md) |
 | [`docs/site/`](docs/site/README.md) | Source of the documentation site |

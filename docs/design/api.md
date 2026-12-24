@@ -2,7 +2,7 @@
 
 > *How a program would use Spruit, in .NET and in Rust side by side. There are two layers. In the first, the program loops over a partition or a group itself, as batches of events or as every kind of item. In the second, it describes the job in a plan, and Spruit runs it and stops it in order. **No name on this page is final, except where a decision record settles it.***
 
-> **Status:** a sketch for discussion, and no specification. Only the types of the error for a refused Capture file exist, and no public call gives it yet. The [decision records](../decisions/README.md) and the
+> **Status:** a sketch for discussion, and no specification. Only [the plain read of a file in memory](#read-a-file-that-is-in-memory) exists so far, with its event and its error. The [decision records](../decisions/README.md) and the
 > [specification](../../spec/README.md) win over it. The names follow the rules of [decision 0023](../decisions/0023-naming-rules-for-the-public-interface.md).
 > Where the page says ***record to come***, the shape is agreed and its decision record is still missing. [A list](#what-waits-for-a-record) is near the end.
 
@@ -178,7 +178,7 @@ price is that a live event, too, is shown with the types that Capture keeps:
   them in both places when Capture is on ([Known limitations](known-limitations.md)).
 - **The native view keeps what the hub delivered,** which can still differ from what was sent. It is an option, for live events only.
 - **A Kafka key that is not text gives a partition key only by chance.** If an event has the binary annotation `x-opt-kafka-key`, whoever set it, its partition key is that key read as UTF-8. If the bytes are not valid UTF-8, it has no partition key. If your keys are numbers or other bytes, read the annotation itself.
-- **The body can be missing,** which is not the same as an empty one.
+- **The body can be missing,** which is not the same as an empty one. In .NET, `Body` is then empty and `HasBody` is false. In Rust, `body()` is `None`.
 - **Within a partition, sequence numbers rise, with holes.** Never expect `last + 1`, never count events by subtracting, and never compare numbers of two partitions ([invariant 3](invariants.md)).
 
 It also has more than one time:
@@ -677,7 +677,7 @@ What the file's stream promises is less than a partition's:
 - **Its merge times** count from the file's first event, so they can be earlier than a partition's for the same events.
 - **It takes one whole file.** Several files, other starts and groups wait for [#112](https://github.com/pcshrosbree/spruit/issues/112).
 
-**With a plain call,** for code that only wants the events. It is a loop. If the file has a fault, the good events before it come out first, and then the loop ends with the error:
+**With a plain call,** for code that only wants the events ([decision 0074](../decisions/0074-the-plain-read-of-a-file-in-memory.md)). It is a loop. If the file has a fault, the good events before it come out first, and then the loop ends with the error:
 
 ```csharp
 foreach (EventHubsEvent e in CaptureFile.ReadEvents(bytes))
@@ -696,14 +696,14 @@ for block in CaptureFile::open(&bytes)?.blocks() {
 ```
 
 - **In these examples, Rust gives the file's blocks and .NET its events,** for the reason that holds for batches: a .NET event owns its memory, and a Rust event is a view into the block that does.
-- **The error is the public one for a refused Capture file** ([decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md)): `CaptureFormatException` in .NET, `CaptureFormatError` in Rust. For an event that cannot be used it gets three more kinds: `SequenceNumberNotRising`, `EnqueuedTimeUnusable` and `OffsetUnusable`. It also gives the sequence number of the last event that came out, if there was one.
+- **The error is the public one for a refused Capture file** ([decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md)): `CaptureFormatException` in .NET, `CaptureFormatError` in Rust, where it is a case of `ReadError`. The other case there is a lack of memory. For an event that cannot be used it gets three more kinds: `SequenceNumberNotRising`, `EnqueuedTimeUnusable` and `OffsetUnusable`. It also gives the sequence number of the last event that came out, if there was one.
 - **Collecting the whole file at once loses the good events of a bad one.** In .NET, `ToList()` throws at the fault, and the events that it had are lost with the list. So are those that a Rust program collects into one `Result`. A program that wants them uses the loop.
 - **A damaged header shows itself** at the first step of the loop in .NET, and at `open` in Rust. A second loop over the same result in .NET decodes the file again.
 - **A block in Rust can be the good first part of a stored one,** if an event in it cannot be used. The error is then the next item.
 
 **For both ways:**
 
-- **They take options too,** not shown here: the decoder's limits, and whether an event has its offset.
+- **They are to take options too,** not shown here: the decoder's limits, and whether an event has its offset.
 - **They give the reader's events,** with the same values and the same checks. A fault ends the read with an error, after the good events before it. A block that cannot be decoded gives nothing ([decision 0041](../decisions/0041-nothing-of-a-faulty-block-is-delivered.md)). If a block was decoded and one of its events cannot be used, the good events before that one still come ([decision 0069](../decisions/0069-the-good-events-before-a-bad-one-are-delivered.md)). The fault gives no gap item
   ([decision 0070](../decisions/0070-a-file-that-cannot-be-read-ends-the-read.md)). One fault they cannot see: a file that was cut off exactly between two
   blocks looks whole, unless the program knows how long it should be.
@@ -820,7 +820,7 @@ The shape of these parts is agreed. Until the record is accepted, today's record
 
 ## What is still open
 
-- **All names,** the two sides of a gap among them, but for those of the error for a refused Capture file ([decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md)).
+- **All names,** the two sides of a gap among them, but for those of the error for a refused Capture file ([decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md)). Those of the plain read exist, and can change until the first release.
 - **What the event's type is in a group with several brokers.** Its events share only a position, a time and a body ([EVENT-18](../../spec/event-model.md#the-cores-event)). It waits for the connector interface.
 - **What a Rust reader promises about its types:** whether it is `Send` and needs no `pin!`, as this page assumes, and the same for batches and checkpoints. `tokio::spawn` requires a `Send + 'static` future. To settle when the Rust reader's public types are written.
 - **How a checkpoint is stored,** by a program and by a store. To settle when the reader can first resume.

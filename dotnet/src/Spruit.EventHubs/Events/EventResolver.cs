@@ -96,14 +96,14 @@ internal sealed class EventResolver
         {
             SequenceNumber = stored.SequenceNumber,
             Offset = stored.Offset,
-            Body = stored.Body,
+            StoredBody = stored.Body,
             EnqueuedTime = enqueuedTime,
             MergeTime = mergeTime,
             PartitionKey = partitionKey,
-            Properties = properties,
-            Annotations = system.Annotations,
-            Fields = system.Fields,
-            Dropped = _dropped.Count == 0 ? [] : [.. _dropped],
+            Properties = new EventProperties(properties),
+            Annotations = new EventProperties(system.Annotations),
+            Fields = system.Fields ?? MessageFields.None,
+            Dropped = _dropped.Count == 0 ? [] : Array.AsReadOnly(_dropped.ToArray()),
         };
         return null;
     }
@@ -120,6 +120,8 @@ internal sealed class EventResolver
         /// <summary>An entry that is there once and is not null.</summary>
         public StoredProperty? PartitionKey;
         public bool PartitionKeyRepeated;
+
+        /// <summary>Null until the first field is set.</summary>
         public MessageFields? Fields;
         public StoredProperty[] Annotations;
     }

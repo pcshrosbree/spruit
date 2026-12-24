@@ -64,6 +64,9 @@ fn shared_name(kind: CaptureErrorKind) -> &'static str {
         CaptureErrorKind::BlockCountExceedsData => "block-count-exceeds-data",
         CaptureErrorKind::BlockTrailingBytes => "block-trailing-bytes",
         CaptureErrorKind::LimitExceeded => "limit-exceeded",
+        CaptureErrorKind::SequenceNumberNotRising
+        | CaptureErrorKind::EnqueuedTimeUnusable
+        | CaptureErrorKind::OffsetUnusable => panic!("the decoder does not judge an event"),
     }
 }
 

@@ -6,19 +6,19 @@ use crate::capture::batch::BatchError;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum EventFault {
     /// It is not greater than that of the event before it in the file.
-    #[error("its sequence number does not rise")]
+    #[error("does not come after the one before it")]
     SequenceNumberNotRising,
     /// `x-opt-enqueued-time` is missing, repeated, not a `long`, or outside the years 1 to 9999 (EVENT-4).
-    #[error("it has no usable enqueued time")]
+    #[error("has no usable enqueued time")]
     EnqueuedTimeUnusable,
     /// `Offset` is empty (EVENT-5).
-    #[error("it has no usable offset")]
+    #[error("has no usable offset")]
     OffsetUnusable,
 }
 
 /// An event that stops the read. It says where the event is, and nothing of its contents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("event {place} of the block, with sequence number {sequence_number}: {fault}")]
+#[error("the event with the sequence number {sequence_number} {fault}")]
 pub(crate) struct EventError {
     pub(crate) fault: EventFault,
     /// The event's place in its block, from 0.

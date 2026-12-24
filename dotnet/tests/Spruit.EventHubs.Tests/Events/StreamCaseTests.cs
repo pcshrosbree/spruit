@@ -1,8 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Shouldly;
-using Spruit.EventHubs.Capture;
-using Spruit.EventHubs.Events;
+using Spruit.EventHubs.Tests.Capture;
 using Xunit;
 
 namespace Spruit.EventHubs.Tests.Events;
@@ -13,8 +12,8 @@ namespace Spruit.EventHubs.Tests.Events;
 /// </summary>
 public sealed class StreamCaseTests
 {
-    /// <summary>So that a case cannot get lost: a change in the number of cases has to be made here too.</summary>
-    private const int CaseCount = 59;
+    /// <summary>So that cases cannot get lost. There can be more, and each folder there is read.</summary>
+    private const int AtLeast = 59;
 
     private static readonly string s_root = Path.Combine(AppContext.BaseDirectory, "testdata", "stream");
 
@@ -27,9 +26,9 @@ public sealed class StreamCaseTests
         ];
 
     [Fact]
-    public void Cases_InTheTestFolder_AreAsManyAsExpected()
+    public void Cases_InTheTestFolder_AreNotFewerThanExpected()
     {
-        Cases().Count.ShouldBe(CaseCount);
+        Cases().Count.ShouldBeGreaterThanOrEqualTo(AtLeast);
     }
 
     [Theory]
@@ -44,14 +43,26 @@ public sealed class StreamCaseTests
         JsonElement files = question.GetProperty("files");
         files.GetArrayLength().ShouldBe(1);
         string file = files[0].GetString().ShouldNotBeNull();
-        long? expectedStop = question.TryGetProperty("stopped_at", out JsonElement at) ? at.GetInt64() : null;
+        byte[] bytes = File.ReadAllBytes(Path.Combine(folder, file));
 
-        (List<JsonNode> given, long? stoppedAt) = Read(
-            File.ReadAllBytes(Path.Combine(folder, file)),
+        (List<JsonNode> given, List<string> offsets, CaptureFormatException? error) = Read(
+            bytes,
             question.GetProperty("include_offset").GetBoolean()
         );
 
-        stoppedAt.ShouldBe(expectedStop);
+        using JsonDocument stored = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, "events.json")));
+        JsonElement blocks = stored.RootElement.GetProperty(file);
+        // The reader has every event's offset, also if the case does not ask for it.
+        offsets.ShouldBe(OffsetsOf(blocks).Take(offsets.Count));
+        if (question.TryGetProperty("stopped_at", out JsonElement at))
+        {
+            error.ShouldNotBeNull().SequenceNumber.ShouldBe(at.GetInt64());
+            (error.Offset, error.Record).ShouldBe(PlaceAfter(offsets.Count, bytes, blocks));
+        }
+        else
+        {
+            error?.SequenceNumber.ShouldBeNull();
+        }
         string[] expected = File.ReadAllLines(Path.Combine(folder, "expected.jsonl"));
         given.Count.ShouldBe(expected.Length);
         foreach ((JsonNode line, string wanted) in given.Zip(expected))
@@ -60,60 +71,93 @@ public sealed class StreamCaseTests
         }
     }
 
-    /// <summary>The stream of one file, and the event at which it stopped.</summary>
-    private static (List<JsonNode> Lines, long? StoppedAt) Read(byte[] file, bool includeOffset)
+    private static IEnumerable<string?> OffsetsOf(JsonElement blocks)
+    {
+        for (int block = 0; block < blocks.GetArrayLength(); block++)
+        {
+            for (int place = 0; place < blocks[block].GetArrayLength(); place++)
+            {
+                yield return blocks[block][place].GetProperty("offset").GetString();
+            }
+        }
+    }
+
+    /// <summary>The stream of one file, the offset of each event, and the error that ended it.</summary>
+    private static (List<JsonNode> Lines, List<string> Offsets, CaptureFormatException? Error) Read(
+        byte[] file,
+        bool includeOffset
+    )
     {
         List<JsonNode> lines = [];
+        List<string> offsets = [];
+        long? last = null;
+        using IEnumerator<EventHubsEvent> events = CaptureFile.ReadEvents(file).GetEnumerator();
+        CaptureFormatException? error = null;
         try
         {
-            return (lines, ReadInto(lines, file, includeOffset));
+            while (events.MoveNext())
+            {
+                lines.Add(Written(events.Current, includeOffset));
+                offsets.Add(events.Current.Offset);
+                last = events.Current.SequenceNumber;
+            }
         }
         catch (CaptureFormatException refusal)
         {
-            // BadMagic is bad-magic.
-            string name = string.Concat(
-                refusal
-                    .Error.ToString()
-                    .Select(c => char.IsAsciiLetterUpper(c) ? $"-{char.ToLowerInvariant(c)}" : $"{c}")
-            )[1..];
-            lines.Add(End(name));
-            return (lines, null);
+            refusal.LastSequenceNumber.ShouldBe(last);
+            error = refusal;
         }
+        events.MoveNext().ShouldBeFalse("nothing comes after the end");
+        lines.Add(End(error is null ? null : ErrorName(error.Error)));
+        return (lines, offsets, error);
     }
 
-    private static long? ReadInto(List<JsonNode> lines, byte[] file, bool includeOffset)
+    /// <summary>The name that the specification gives an error: <c>BadMagic</c> is <c>bad-magic</c>.</summary>
+    private static string ErrorName(CaptureError error) =>
+        string.Concat(
+            error.ToString().Select(c => char.IsAsciiLetterUpper(c) ? $"-{char.ToLowerInvariant(c)}" : $"{c}")
+        )[1..];
+
+    /// <summary>
+    /// Where the event is that is stored right after the first <paramref name="given"/> ones: the start of its block in the
+    /// file, and its place in the block.
+    /// </summary>
+    private static (long? Block, long? Place) PlaceAfter(int given, ReadOnlySpan<byte> file, JsonElement blocks)
     {
-        CaptureLimits limits = CaptureLimits.Default;
-        CaptureHeader header = CaptureHeader.Read(file, limits);
-        CaptureBlockReader reader = new(file, header, CaptureSchemaText.Identify(header), limits);
-        CaptureBatch batch = new();
-        EventResolver resolver = new();
-        List<EventHubsEvent> events = [];
-        while (reader.ReadBlock(batch))
+        // The marker of the files, which ends the header and each block.
+        ReadOnlySpan<byte> marker = "spruit-test-sync"u8;
+        int at = file.IndexOf(marker) + marker.Length;
+        int before = 0;
+        for (int index = 0; index < blocks.GetArrayLength(); index++)
         {
-            EventError? stop = resolver.ResolveBlock(batch.Events, events);
-            lines.AddRange(events.Select(found => Written(found, includeOffset)));
-            if (stop is EventError error)
+            int start = at;
+            int count = blocks[index].GetArrayLength();
+            ReadLong(file, ref at).ShouldBe(count);
+            int size = (int)ReadLong(file, ref at);
+            at += size + marker.Length;
+            if (given < before + count)
             {
-                error.Place.ShouldBe(events.Count, "the good events are those before it");
-                batch.Events[error.Place].SequenceNumber.ShouldBe(error.SequenceNumber);
-                lines.Add(End(FaultName(error.Fault)));
-                return error.SequenceNumber;
+                return (start, given - before);
+            }
+            before += count;
+        }
+        throw new InvalidOperationException($"No event is stored after the first {given}.");
+    }
+
+    /// <summary>Reads a <c>long</c> as Avro writes it, and goes past it.</summary>
+    private static long ReadLong(ReadOnlySpan<byte> file, ref int at)
+    {
+        ulong bits = 0;
+        for (int shift = 0; ; shift += 7)
+        {
+            byte next = file[at++];
+            bits |= (ulong)(next & 0x7F) << shift;
+            if (next < AvroBytes.More)
+            {
+                return (long)(bits >> 1) ^ -(long)(bits & 1);
             }
         }
-        lines.Add(End(null));
-        return null;
     }
-
-    /// <summary>The names of the errors in ITEM-22.</summary>
-    private static string FaultName(EventFault fault) =>
-        fault switch
-        {
-            EventFault.SequenceNumberNotRising => "sequence-number-not-rising",
-            EventFault.EnqueuedTimeUnusable => "enqueued-time-unusable",
-            EventFault.OffsetUnusable => "offset-unusable",
-            _ => throw new InvalidOperationException($"No name for {fault}."),
-        };
 
     private static JsonObject End(string? error) => new() { ["end"] = new JsonObject { ["error"] = error } };
 
@@ -128,13 +172,23 @@ public sealed class StreamCaseTests
                 ["origin"] = "archive",
                 ["partition_key"] = found.PartitionKey,
                 ["offset"] = includeOffset ? found.Offset : null,
-                ["body"] = found.Body is ReadOnlyMemory<byte> body ? Convert.ToBase64String(body.Span) : null,
+                ["body"] = WrittenBody(found),
                 ["properties"] = WrittenMap(found.Properties),
                 ["annotations"] = WrittenMap(found.Annotations),
                 ["fields"] = WrittenFields(found.Fields),
                 ["dropped"] = WrittenDropped(found.Dropped),
             },
         };
+
+    private static string? WrittenBody(EventHubsEvent found)
+    {
+        if (found.HasBody)
+        {
+            return Convert.ToBase64String(found.Body.Span);
+        }
+        found.Body.IsEmpty.ShouldBeTrue("an event without a body gives no bytes");
+        return null;
+    }
 
     private static string WrittenTime(DateTimeOffset time)
     {
@@ -148,38 +202,44 @@ public sealed class StreamCaseTests
     }
 
     /// <summary>A map in the canonical form. <c>Add</c> fails for a key that comes twice.</summary>
-    private static JsonObject WrittenMap(StoredProperty[] entries)
+    private static JsonObject WrittenMap(EventProperties entries)
     {
         JsonObject map = [];
-        foreach (StoredProperty entry in entries)
+        foreach ((string key, PropertyValue value) in entries)
         {
-            map.Add(
-                entry.Key,
-                entry.Kind switch
-                {
-                    PropertyKind.Long => new JsonObject { ["long"] = entry.Long },
-                    PropertyKind.Double => new JsonObject
-                    {
-                        ["double"] = $"{BitConverter.DoubleToInt64Bits(entry.Double):x16}",
-                    },
-                    PropertyKind.String => Text(entry.Text),
-                    PropertyKind.Bytes => new JsonObject { ["bytes"] = Convert.ToBase64String(entry.Bytes.Span) },
-                    _ => new JsonObject { ["null"] = null },
-                }
-            );
+            map.Add(key, WrittenValue(value));
         }
+        map.Count.ShouldBe(entries.Count);
         return map;
+    }
+
+    private static JsonObject WrittenValue(PropertyValue value)
+    {
+        if (value.TryGetLong(out long number))
+        {
+            return new JsonObject { ["long"] = number };
+        }
+        if (value.TryGetDouble(out double real))
+        {
+            return new JsonObject { ["double"] = $"{BitConverter.DoubleToInt64Bits(real):x16}" };
+        }
+        if (value.TryGetString(out string? text))
+        {
+            return Text(text);
+        }
+        if (value.TryGetBytes(out ReadOnlyMemory<byte> bytes))
+        {
+            return new JsonObject { ["bytes"] = Convert.ToBase64String(bytes.Span) };
+        }
+        value.Kind.ShouldBe(PropertyKind.Null);
+        return new JsonObject { ["null"] = null };
     }
 
     private static JsonObject Text(string text) => new() { ["string"] = text };
 
-    private static JsonObject WrittenFields(MessageFields? fields)
+    private static JsonObject WrittenFields(MessageFields fields)
     {
         JsonObject map = [];
-        if (fields is null)
-        {
-            return map;
-        }
         AddText("message-id", fields.MessageId);
         AddText("to", fields.To);
         AddText("subject", fields.Subject);
@@ -219,7 +279,7 @@ public sealed class StreamCaseTests
     }
 
     /// <summary>The dropped keys, sorted by the UTF-8 bytes of the place and then of the key, as the canonical form has them.</summary>
-    private static JsonArray WrittenDropped(DroppedKey[] dropped)
+    private static JsonArray WrittenDropped(IReadOnlyList<DroppedKey> dropped)
     {
         IEnumerable<JsonNode> written = dropped
             .Select(key => (Place: key.Place.ToString().ToLowerInvariant(), key.Key))
