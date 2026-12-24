@@ -98,6 +98,33 @@ while let Some(item) = items.try_next().await? {
 - **Memory** follows [decision 0036](../decisions/0036-who-owns-an-events-memory.md). By default a .NET event can be kept or passed on. With pooled batches, its body is valid only until the batch is
   given back. A Rust event borrows from its batch; `event.to_owned()` gives a copy to keep.
 
+## Read only the events
+
+A program that wants only the events can leave the other kinds of item out. It must then supply a function, and that function receives each gap ([decision 0050](../decisions/0050-an-events-read-beside-the-combined-one.md)):
+
+```csharp
+await foreach (EventBatch<EventHubsEvent> batch in partition.ReadAsync(StartPosition.Earliest, cancellationToken).EventsAsync(ReportAsync))
+{
+    await HandleAllAsync(batch, cancellationToken);
+}
+```
+
+```rust
+let mut batches = pin!(partition.read(StartPosition::Earliest).events(|gap| report(&gap)));
+
+while let Some(batch) = batches.try_next().await? {
+    handle_all(&batch).await?;
+}
+```
+
+- **The batches are those of the full stream,** in the same order, each with its checkpoint. The reader's errors are the same too, and so is a cancellation.
+- **The function runs where the gap stands,** while the program asks for the next batch, and the read waits for it. That can be before the first batch, just before an error, or when no further batch comes. Deal with a gap before you save a later checkpoint: after a restart from there, it may not be reported again.
+- **Mode changes and watermarks are left out.** A program that needs them reads the full stream.
+- **A group is read in the same way.** Its gaps name the partition's source. One reason, `source-stalled`, says that a partition was passed over and that its events can still come.
+- **Filtering the full stream for batches is not the same:** that drops the gaps without a word.
+- **How the function stops the read is open.** In .NET it can throw: the exception comes out of the loop, and an error of the reader that would have come next is not seen. A program that has to stop at a gap can always read the full stream.
+- **The function's form is a sketch.** In C#, `ReportAsync` returns a `ValueTask`, which the read awaits. In Rust, `report` is an ordinary function, and the read goes on when it returns.
+
 ## What an event holds
 
 An event has its sequence number, enqueued time, partition key, properties and body, and its *origin*, archive or live. [The event model](../../spec/event-model.md) has all its fields. A program sees them in a *common view*. The common view is the same from the archive and live, as far as decisions [0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) and
@@ -400,6 +427,7 @@ A sample that feeds TPL Dataflow may come later.
 
 ## What is still open
 
+- **How the function for gaps stops [a read of the events alone](#read-only-the-events),** above all in Rust.
 - **All names,** the two sides of a gap among them, but for those of the error for a refused Capture file ([decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md)).
 - **What the event's type is in a group with several brokers.** Its events share only a position, a time and a body ([EVENT-18](../../spec/event-model.md#the-cores-event)). It waits for the connector interface.
 - **Whether the four kinds of item are a closed set.** The Rust sample assumes it: a fifth kind would break every such `match`. If the enum is marked as one that can grow, Rust asks for a catch-all

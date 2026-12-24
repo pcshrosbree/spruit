@@ -73,6 +73,25 @@ A stream that fails raises the C# exception. One helper runs a handler over a st
 `Result`, and so does a call that gives a single answer
 ([decision 0049](../decisions/0049-errors-in-the-fsharp-package.md)).
 
+As in C# and Rust, a program can read [only the events](api.md#read-only-the-events), and supplies a
+function for gaps ([decision 0050](../decisions/0050-an-events-read-beside-the-combined-one.md)).
+
+**TaskSeq can change the type of an exception.** In a trial in December 2026 with
+`FSharp.Control.TaskSeq` 1.1.1, `taskSeq { for … }` over another stream, `TaskSeq.map`,
+`TaskSeq.choose` and `TaskSeq.filter` turned an exception that came after a wait into an
+`AggregateException` with the original inside. That was so for a failed read and for a
+cancellation. `TaskSeq.takeWhile`, a `for` loop in `task { … }` and .NET's own `Select` passed it on
+unchanged.
+
+- **The package does not build its own streams that way,** the read of the events included. Tests
+  need a failure and a cancellation that both come after a wait. In the trial, an `IOException`
+  raised at once was not wrapped, so that case alone would not show the fault.
+- **A program that puts one of the first four in between** gets the `AggregateException` for a
+  failure or a cancellation after a wait, so its catch of an `IOException` or of a cancellation does
+  not match. No failure is lost.
+- **Reading a stream inside `taskSeq`** (decision 0015, item 4) works, with this limit. The package's
+  documentation says so.
+
 ## Rx and Trill
 
 - Rx has no backpressure, and archive catch-up would flood it. `Spruit.Reactive` pushes
