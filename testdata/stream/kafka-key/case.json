@@ -1,0 +1,16 @@
+{
+  "about": "The partition key of an event with x-opt-kafka-key.",
+  "rules": ["EVENT-12", "EVENT-17"],
+  "wrong_reader": [
+    "Puts U+FFFD in place of bytes that are not UTF-8",
+    "Falls back to x-opt-partition-key when the Kafka key is not UTF-8",
+    "Checks x-opt-partition-key although the Kafka key gives the partition key, and drops it",
+    "Leaves the Kafka key out of the annotations",
+    "Takes a Kafka key that is a string for the partition key",
+    "Lets the later of the two entries win"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

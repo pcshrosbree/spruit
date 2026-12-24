@@ -1,0 +1,12 @@
+{
+  "about": "A creation time in the one form that fits, and in others that a date parser may accept. The last event has an expiry time instead.",
+  "rules": ["EVENT-9", "EVENT-10"],
+  "wrong_reader": [
+    "Parses the text with a general date parser, and gives a time for a form that does not fit",
+    "Checks the form of a creation time only"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

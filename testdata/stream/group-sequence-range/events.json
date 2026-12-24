@@ -1,0 +1,62 @@
+{
+  "blobs/events.avro": [
+    [
+      {
+        "note": "0",
+        "seq": 1,
+        "offset": "100",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["group-sequence", {"long": 0}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "2 to the power 32, less 1",
+        "seq": 2,
+        "offset": "200",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["group-sequence", {"long": 4294967295}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "-1",
+        "seq": 3,
+        "offset": "300",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["group-sequence", {"long": -1}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "2 to the power 32",
+        "seq": 4,
+        "offset": "400",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["group-sequence", {"long": 4294967296}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      }
+    ]
+  ]
+}

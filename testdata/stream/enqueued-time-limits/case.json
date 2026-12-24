@@ -1,0 +1,12 @@
+{
+  "about": "The first and the last millisecond that an enqueued time can have, and the last one before 1970.",
+  "rules": ["EVENT-4"],
+  "wrong_reader": [
+    "Refuses the first or the last",
+    "Rounds a time before 1970 towards 1970, and gives 1970-01-01T00:00:00.000Z"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

@@ -1,0 +1,13 @@
+{
+  "about": "An event's offset is an empty string. The offset is not asked for in the output, and the read stops all the same.",
+  "rules": ["EVENT-5"],
+  "wrong_reader": [
+    "Looks at the offset only if the output has it, and goes on"
+  ],
+  "open": "The name of the error is provisional, and whether a gap item comes before the error is not decided (#27).",
+  "stopped_at": 2,
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

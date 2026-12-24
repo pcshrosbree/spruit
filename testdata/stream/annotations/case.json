@@ -1,0 +1,16 @@
+{
+  "about": "Annotations of the four kinds that a Capture file can hold, the hub's own names, and names that are close to a field's.",
+  "rules": ["EVENT-2", "EVENT-9", "EVENT-12"],
+  "wrong_reader": [
+    "Gives x-opt-sequence-number, x-opt-offset or x-opt-sequence-number-epoch as an annotation",
+    "Checks the first two against the record's own fields, and stops",
+    "Leaves out every annotation whose name starts with x-opt-",
+    "Puts annotations and application properties in one map",
+    "Takes an application property for a field, or compares a field's name without regard to case",
+    "Expects x-opt-enqueued-time to be the first entry"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

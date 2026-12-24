@@ -1,0 +1,12 @@
+{
+  "about": "Offsets in several forms, and one beside an x-opt-offset that differs. Each is given as the string it is.",
+  "rules": ["EVENT-2", "EVENT-5"],
+  "wrong_reader": [
+    "Reads the offset as a number: loses leading zeros, or stops at one that is not digits",
+    "Gives the offset of x-opt-offset"
+  ],
+  "read": "file",
+  "include_offset": true,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

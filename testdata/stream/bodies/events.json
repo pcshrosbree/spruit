@@ -1,0 +1,58 @@
+{
+  "blobs/events.avro": [
+    [
+      {
+        "note": "no body",
+        "seq": 1,
+        "offset": "100",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": null
+      },
+      {
+        "note": "an empty body",
+        "seq": 2,
+        "offset": "200",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": ""
+      },
+      {
+        "note": "bytes that are not UTF-8",
+        "seq": 3,
+        "offset": "300",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "00ff"
+      },
+      {
+        "note": "the bytes of an AMQP value that holds the string hi",
+        "seq": 4,
+        "offset": "400",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "005377a1026869"
+      }
+    ]
+  ]
+}

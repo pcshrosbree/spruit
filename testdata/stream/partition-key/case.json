@@ -1,0 +1,14 @@
+{
+  "about": "The partition key of an event without a Kafka key.",
+  "rules": ["EVENT-14", "EVENT-17"],
+  "wrong_reader": [
+    "Gives x-opt-partition-key as an annotation too",
+    "Looks for the special texts in a partition key, and drops or replaces it",
+    "Turns a number into its digits",
+    "Gives no partition key where there is an empty one"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

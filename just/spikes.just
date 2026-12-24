@@ -21,10 +21,12 @@ spikes-build:
 spikes-setup-check:
     {{ spikes_python }} spikes/setup/checks/check_template.py
 
-# Check that the shared Capture file cases in testdata/capture/ are what their script makes.
+# Check that the shared cases' Capture files, in testdata/capture/ and testdata/stream/, are what
+# their scripts make, and that the stream cases have the right form.
 [group('spikes')]
 spikes-cases-check:
     {{ spikes_python }} spikes/capture-cases/make_cases.py --check
+    {{ spikes_python }} spikes/capture-cases/make_stream_cases.py --check
 
 # Check the Rust Avro decoder prototype, its own Cargo package outside the workspace in rust/:
 # format, lint with any warning failing, then the tests.

@@ -1,0 +1,12 @@
+{
+  "about": "Texts that are almost one of the three special ones, and an exact one in bytes and as a property's key. Each is given as it is.",
+  "rules": ["EVENT-9"],
+  "wrong_reader": [
+    "Compares loosely: without the space, without regard to case, anywhere in the text, or by the time that it names",
+    "Looks for the texts in bytes, or in a key"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

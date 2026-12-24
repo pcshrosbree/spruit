@@ -1,0 +1,11 @@
+{
+  "about": "The smallest and the largest group sequence, and the number next to each.",
+  "rules": ["EVENT-10"],
+  "wrong_reader": [
+    "Gives a number outside the range, or keeps only its lowest 32 bits"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

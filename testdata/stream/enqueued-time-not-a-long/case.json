@@ -1,0 +1,13 @@
+{
+  "about": "An event's x-opt-enqueued-time is a string that holds the right digits.",
+  "rules": ["EVENT-4"],
+  "wrong_reader": [
+    "Reads the digits as a number and goes on"
+  ],
+  "open": "The name of the error is provisional, and whether a gap item comes before the error is not decided (#27).",
+  "stopped_at": 2,
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

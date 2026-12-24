@@ -1,0 +1,12 @@
+{
+  "about": "Each field of the properties section, one event each, with a value that fits.",
+  "rules": ["EVENT-2", "EVENT-10"],
+  "wrong_reader": [
+    "Leaves a field among the annotations, or gives it another name",
+    "Gives a time as the string that is stored"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}
