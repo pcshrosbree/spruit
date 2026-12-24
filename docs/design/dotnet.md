@@ -88,12 +88,33 @@ unchanged.
   raised at once was not wrapped, so that case alone would not show the fault.
 - **The helper undoes it** before it looks whether it knows the failure
   ([decision 0051](../decisions/0051-the-fsharp-helper-looks-inside-an-aggregateexception.md)).
-- **A program that puts one of the first four in between and has its own loop** gets the
-  `AggregateException` for a failure or a cancellation after a wait, so its catch of an `IOException`
-  or of a cancellation does not match. No failure is lost. Decision 0051 shows what such a program
-  can do.
-- **Reading a stream inside `taskSeq`** (decision 0015, item 4) works, with this limit. The package's
-  documentation says so.
+- **A program that puts one of the first four in between and has its own loop** can get a failure or
+  a cancellation inside an `AggregateException`. Its catch of an `IOException` or of a cancellation
+  then does not match. Decision 0051 shows what such a program can do.
+- **Reading a stream inside `taskSeq`** (decision 0015, item 4) has three risks with TaskSeq 1.1.1:
+  wrapped exceptions, repeated items, and lost items or a read that does not finish. The package's
+  documentation is to name them.
+
+**TaskSeq does not report that it repeats or loses an item.** A second trial that month read a simulated
+stream of three items, in Debug and Release builds with six .NET SDKs. In Spruit, one item can be a
+whole batch of events.
+
+- **An item comes twice.** `TaskSeq.map`, `filter`, `choose` and `takeWhile` repeated the last item
+  when the stream's last answer (its end, an error or a cancellation) came at once and its
+  `DisposeAsync` had to wait. `taskSeq { for … }` can do it too. `TaskSeq.take` repeated the last item
+  it took whenever `DisposeAsync` had to wait. It leaves the read early, and leaving a read
+  [includes its clean-up](api.md#stop), which can take time.
+- **Items are lost, or the read does not finish.** In Debug builds with the SDKs 10.0.401 to 10.0.403,
+  a program's own `taskSeq { for … }` gave no items if the stream or the loop's body waited before the
+  `yield`. If the last answer had to wait, the read did not finish while the trial ran. A `for` loop
+  over a stream in `task { … }` ended the process. TaskSeq's
+  [#505](https://github.com/fsprojects/FSharp.Control.TaskSeq/issues/505) explains both faults.
+- **What needs no TaskSeq:** a loop by hand in `task { … }`, with `while!` over the stream's
+  enumerator, also after .NET's own `Select`, `Where` or `Take`. It gave the right items in every
+  build. A `for` loop over a stream in `task { … }` is not part of F#: the TaskSeq package adds it.
+- **The package's tests** are to check, for each of its functions, the exact items and how the read
+  finishes, in Debug and Release: items and last answers at once and after a wait, all three endings,
+  a `DisposeAsync` that waits, and an early stop.
 
 ## Rx and Trill
 
