@@ -1,5 +1,5 @@
 {
-  "about": "A system property's key appears twice. A decoder returns both entries, in the order stored.",
+  "about": "A system property's key appears twice. A decoder returns both entries, in the order stored. The reader drops every value of that key (EVENT-15).",
   "schema": "observed",
   "codec": "null",
   "events": [

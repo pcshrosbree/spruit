@@ -25,7 +25,7 @@ files with the same name. The `.avro` file is the input. The `.json` file holds:
 | Key | Meaning |
 | --- | --- |
 | `about` | What the case shows. It does not affect the result |
-| `open` | Present when the expected result rests on a question that is not settled yet, which it names. The result may change with the answer. A question about what the reader does afterwards is in `about` instead |
+| `open` | Present when the expected result rests on a question that is not settled yet, which it names. The result may change with the answer. What the reader does afterwards is in `about` instead, with the rule of the [event model](../../spec/event-model.md) |
 | `schema` | `observed` or `documented`: which of the two [Capture schemas](../../docs/design/platform-facts.md#avro-record-schema) the file has. `observed` is the one in real files, with `null` in the `Properties` union. `null` if the decoder refuses the file while opening it |
 | `codec` | `null` or `deflate`, as a string; JSON's `null` if the decoder refuses the file while opening it |
 | `events` | The events delivered, in order. None if opening the file fails. For a block error, only those from earlier blocks (see [Errors](#errors)) |
