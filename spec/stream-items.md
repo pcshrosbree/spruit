@@ -391,6 +391,11 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   [decision 0008](../docs/decisions/0008-pull-based-primary-api.md) are the stream's `Ok`
   values. A cancellation is not an error, in either language.
 
+  The helper of [decision 0058](../docs/decisions/0058-a-run-and-how-it-saves-stops-and-fails.md) reads for a program. When it
+  stops, or a partition or group has a new owner, it cancels the stream and gives the program a normal end in
+  place of that cancellation. That record calls the helper a run. On this page a run is still one reading of a
+  partition, and the helper can make several, one after the other or at the same time.
+
 ## Canonical form
 
 Golden data needs one form of an item stream that both implementations can be compared

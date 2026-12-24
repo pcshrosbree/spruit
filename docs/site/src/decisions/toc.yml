@@ -112,3 +112,5 @@
   href: ../../../decisions/0056-a-wait-limit-and-how-far-behind-a-read-is.md
 - name: "0057. Where a live read goes on after it has lost its place"
   href: ../../../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md
+- name: "0058. A run, and how it saves, stops and fails"
+  href: ../../../decisions/0058-a-run-and-how-it-saves-stops-and-fails.md

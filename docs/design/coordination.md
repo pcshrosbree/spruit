@@ -63,6 +63,9 @@ coded. See [Testing strategy](testing-strategy.md#models).
   no enqueued time. Importing them as a migration path needs that time from somewhere, such as
   the event itself, read again from Capture or the hub; how is not yet specified.
 
+What a program learns from a save, and what a save that is refused or not known to be stored does to
+the rest of its work, is in [decision 0058](../decisions/0058-a-run-and-how-it-saves-stops-and-fails.md).
+
 The record behind these rules is
 [decision 0017](../decisions/0017-checkpoints-per-partition-committed-per-group.md).
 

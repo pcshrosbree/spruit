@@ -76,6 +76,7 @@ decisions/0054-a-chosen-switch-needs-the-position-in-both-sources.html
 decisions/0055-where-a-read-can-start.html
 decisions/0056-a-wait-limit-and-how-far-behind-a-read-is.html
 decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.html
+decisions/0058-a-run-and-how-it-saves-stops-and-fails.html
 decisions/README.html
 guide/index.html
 index.html
