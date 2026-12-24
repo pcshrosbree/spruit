@@ -716,7 +716,7 @@ let runOrders (hub: EventHub) store cancellationToken =
 
 ## Test a program
 
-Spruit is to ship a testing package for each language, `Spruit.EventHubs.Testing` and `spruit-eventhubs-testing`, and F# functions for the first in `Spruit.FSharp.Testing` ([decision 0060](../decisions/0060-the-testing-packages-and-their-reach.md)). A test states which events a partition holds, how Capture writes its files, and when the program starts. The real reader then runs over that, in memory and on simulated time, and the program uses the settings that it has in production, without a credential. None of it is built. A page of its own is to describe it.
+Spruit is to ship a testing package for each language, `Spruit.EventHubs.Testing` and `spruit-eventhubs-testing`, and F# functions for the first in `Spruit.FSharp.Testing` ([decision 0060](../decisions/0060-the-testing-packages-and-their-reach.md)). A test states which events a partition holds, how Capture writes its files, and when the program starts. The real reader then runs over that, in memory and on simulated time, and the program uses the settings that it has in production, without a credential. None of it is built. [Testing a program that uses Spruit](testing-programs.md) describes it.
 
 ## If you know Microsoft's clients
 

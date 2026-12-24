@@ -2,7 +2,7 @@
 
 > **Status:** design; not implemented yet. This page explains what the design needs tested,
 > and why. How to write and run tests (layout, commands, golden-data rules, coverage) is in the
-> contributor guide, [Testing](../contributing/testing.md).
+> contributor guide, [Testing](../contributing/testing.md). How the author of a program tests it is in [Testing a program that uses Spruit](testing-programs.md).
 
 Spruit has two implementations of one specification, in .NET and in Rust. Their outputs for the
 same input must agree as the specification requires, or the second implementation is not worth

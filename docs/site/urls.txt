@@ -19,6 +19,7 @@ concepts/platform-facts.html
 concepts/reader.html
 concepts/rust.html
 concepts/telemetry.html
+concepts/testing-programs.html
 concepts/testing-strategy.html
 decisions/0001-record-decisions.html
 decisions/0002-single-repository.html

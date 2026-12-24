@@ -34,6 +34,7 @@ implementation detail. Cite an invariant by its number, which never changes.
 | [Rust](rust.md) | Design notes for the Rust crates: runtime, transport, events and their memory, optional Arrow output, and API |
 | [Performance](performance.md) | What has been measured so far, and the techniques planned to make reads faster |
 | [Telemetry](telemetry.md) | What the reader reports to operators as metrics, log events and spans, under which names, and how the cost is measured |
+| [Testing a program that uses Spruit](testing-programs.md) | How a program's author will test it without Azure: a history, a schedule for Capture and a start time, read by the real reader over a simulated service |
 | [Testing strategy](testing-strategy.md) | Which parts of the design need testing, and why |
 
 ## Related
