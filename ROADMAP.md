@@ -99,6 +99,10 @@ cross-implementation tests, in which the .NET and Rust readers produce identical
 from the same inputs, and differential fidelity tests, in which the same range read from blobs
 and from the hub gives the same events, as [invariant 8](docs/design/invariants.md) defines it.
 
+**At the first release,** the pages [Why Spruit](docs/design/why-spruit.md) and
+[The same tasks with both libraries](docs/design/side-by-side.md) are brought up to date: what is in
+place, what changed, and what is still planned.
+
 ## 4. Groups, merging and coordination
 
 Add the merge rules to the specification, with their golden data. Then build partition groups,

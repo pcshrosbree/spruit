@@ -43,7 +43,12 @@ The name is Afrikaans and South African English for a small stream. Most English
   allowance. A consumer that can accept
   running about one Capture window behind the hub can read from the blobs alone; that lag is a
   target while Capture and storage are healthy, not a bound.
-- With existing clients, you read each source separately and stitch the two together by hand.
+- Microsoft's client library reads the hub, so a program that also needs the older events in the
+  Capture files has to read those separately and stitch the two together by hand. Spruit will do
+  that for it, with one checkpoint for both sources, a check where they join, and a gap item in the
+  stream if that check fails and the reader cannot stay where it is;
+  [Why Spruit](docs/design/why-spruit.md) compares the two libraries, and says when Microsoft's is
+  the better choice.
 
 Spruit does not depend on being faster. An early experiment, spike B, compared a simple blob reader
 with a tuned SDK receiver, on one partition of one Premium hub and one Standard hub. The blob

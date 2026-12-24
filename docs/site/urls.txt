@@ -18,9 +18,11 @@ concepts/performance.html
 concepts/platform-facts.html
 concepts/reader.html
 concepts/rust.html
+concepts/side-by-side.html
 concepts/telemetry.html
 concepts/testing-programs.html
 concepts/testing-strategy.html
+concepts/why-spruit.html
 decisions/0001-record-decisions.html
 decisions/0002-single-repository.html
 decisions/0003-licensing.html

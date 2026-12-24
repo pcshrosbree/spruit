@@ -19,6 +19,8 @@ implementation detail. Cite an invariant by its number, which never changes.
 | Page | What it is for |
 | --- | --- |
 | [Overview](overview.md) | The goal, why the library is worth building, and what is in and out of scope |
+| [Why Spruit](why-spruit.md) | What Spruit will add beside Microsoft's client library, what only one of the two offers, and when Microsoft's is the better choice |
+| [The same tasks with both libraries](side-by-side.md) | Two tasks in C#, F# and Rust, with the Azure SDK and with Spruit |
 | [Core model and invariants](invariants.md) | The 14 numbered rules the rest of the design follows from |
 | [Architecture and packages](architecture.md) | The three layers, the planned packages and crates, and the rule on the connector interface |
 | [A sketch of the public API](api.md) | How a program would use Spruit in .NET and in Rust, side by side, for discussion: no name is final. What a program sees when a read fails, how it reads a Capture file that it holds in memory, and how several workers share a stream |
