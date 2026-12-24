@@ -433,7 +433,7 @@ plan.run_each(stop, |mut assignment| async move {
 
 ## When a read fails
 
-**An error is not a gap.** After an error nothing more comes; after a gap the stream can go on. Which failures end a stream, and what the other kinds of error are, is open
+**An error is not a gap.** After an error nothing more comes; after a gap the stream can go on. A Capture file that the reader needs and cannot read [ends the read](#a-file-that-cannot-be-read). So does a live message whose sequence number, enqueued time or offset cannot be used ([decision 0069](../decisions/0069-the-good-events-before-a-bad-one-are-delivered.md)). Which other failures end a stream is open
 ([#27](https://github.com/pcshrosbree/spruit/issues/27)).
 
 **A read that stops at a gap by the program's own rule ends with an error of its own type** ([decision 0058](../decisions/0058-a-run-and-how-it-saves-stops-and-fails.md)), which carries the gap: `ReadStoppedAtGapException` in .NET. It comes in the place of the next batch.
@@ -459,12 +459,33 @@ standard .NET type says what went wrong, such as `IOException`, Spruit uses it. 
 
 **Open:**
 
-- **Which other types there are, and exactly what they carry.** Settled are the two above, but for their names, and the error for a refused Capture file. That one says what is wrong, which file if known, and where the fault is if it has a position
+- **Which other types there are, and exactly what they carry,** among them those for [a file that cannot be read](#a-file-that-cannot-be-read). What those have to say is settled there. An event that cannot be used gives [the error for a refused Capture file](#read-a-file-that-is-in-memory), with kinds of its own. The other types, and their fields, are not settled. Settled are the two above, but for their names, and the error for a refused Capture file. That one says what is wrong, which file if known, and where the fault is if it has a position
   ([decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md)). No error holds an event's contents or a secret, even in an error it wraps
   ([CAP-33](../../spec/capture-file.md#errors) says so for this one).
 - **How a program tells a failure of the reader from one of its own.** A type that both can throw, such as `IOException`, does not say which failed.
 
 To settle before the reader first throws one to a program.
+
+### A file that cannot be read
+
+If the reader needs a Capture file and cannot read it, the read ends with an error ([decision 0070](../decisions/0070-a-file-that-cannot-be-read-ends-the-read.md)). The good events before the fault come first. If a block was decoded and one of its events cannot be used, that includes the good events before it in the same block ([decision 0069](../decisions/0069-the-good-events-before-a-bad-one-are-delivered.md)). A block that cannot be decoded gives nothing. An event that passes the checks can still be damaged, since a block has no checksum. There is no setting to go on behind such a file. An option for that can come later.
+
+Not every such file is needed. A search for an offset goes on in the next file, and a start at a sequence number can rule out earlier files ([ITEM-22](../../spec/stream-items.md#what-is-not-an-item)). What a file's failure means in a check that the reader makes by choice is open.
+
+The error is of one of three kinds, so that a program can tell what helps:
+
+| Kind | For example | What helps |
+| --- | --- | --- |
+| A request failed | The network, throttling, storage that does not answer | Another try. The reader has already made some itself |
+| Somebody has to act | Storage refuses the right, the file is in the archive tier, or it goes over a limit that the program set | Another try, but only after that |
+| The file cannot be used | It is damaged, its schema is refused, an event in it cannot be used, or it has changed or gone since it was listed | A new read, if it has changed or gone. Otherwise the file has to be mended or replaced |
+
+- **The failure gives no gap item.** If a check had already found a break, the gap item for that comes first.
+- **The error says where the fault is:** the file, if its name is known and may be given, and the position in it, if the fault has one. For an event that cannot be used, it gives the block, the event's place in it and its sequence number. It holds nothing of an event's contents.
+- **It names the last event that the read delivered,** by its sequence number, if there is one. In a group that is the partition's own read, and the group may have given that event up.
+- **For a file that cannot be used, it also gives a number at which a new read can start behind the file,** if the reader finds one. A read of one partition gets on with `PartitionStart.AtSequenceNumber(n)`. It gives up every event before that number that the program has not had, and does not report that.
+- **A group and a plan cannot get past the file that way,** since they take no start at a number. Started again, they stop again if they need the same file, until it is mended or a sound copy is in its place. Whether a read that may go live takes the remaining events from the hub is open ([#114](https://github.com/pcshrosbree/spruit/issues/114)).
+- **If the list of files is complete and no name in it matches the format, that is no error.** It counts as an empty archive, and the reader warns once.
 
 ## Remember the place
 
@@ -527,7 +548,6 @@ let settings = EventHubSettings::new(
 | Source: `ReadFrom`, `read_from` | Files first with an accepted lag, live first with or without a limit, or files only ([below](#which-source-a-read-uses)) | [Decision 0053](../decisions/0053-which-source-a-read-uses.md) |
 | Return to the archive | For files first only. By how much time a live read may fall behind the partition's newest event before the reader checks whether it can go back to files | [Switching policy](reader.md#switching-policy) |
 | Set times | How long the reader waits for an answer, and how long a source may be silent ([below](#the-readers-set-times)) | [Decision 0067](../decisions/0067-the-readers-set-times.md) |
-| A file in storage's archive tier | It cannot be read before it is restored. A gap item says so, and this option says whether the reader then goes on or ends with an error. This is no option for a damaged file or an unexpected schema, which have rules of their own ([decision 0037](../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)) | [Archive mode](reader.md#archive-mode) |
 | Include the offset | Off by default. The reader keeps it for its own checks in any case | [Decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) |
 | Native view | A live event as AMQP delivered it, beside the common view. Off by default, and built later | [Decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) |
 | Decoder limits | How large a file's parts may be, also for [a file in memory](#read-a-file-that-is-in-memory) | [Decision 0037](../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md) |
@@ -652,7 +672,7 @@ What the file's stream promises is less than a partition's:
 - **Its merge times** count from the file's first event, so they can be earlier than a partition's for the same events.
 - **It takes one whole file.** Several files, other starts and groups wait for [#112](https://github.com/pcshrosbree/spruit/issues/112).
 
-**With a plain call,** for code that only wants the events:
+**With a plain call,** for code that only wants the events. It is a loop. If the file has a fault, the good events before it come out first, and then the loop ends with the error:
 
 ```csharp
 foreach (EventHubsEvent e in CaptureFile.ReadEvents(bytes))
@@ -670,15 +690,19 @@ for block in CaptureFile::open(&bytes)?.blocks() {
 }
 ```
 
-- **Rust gives the file's blocks and .NET its events,** for the reason that holds for batches: a .NET event owns its memory, and a Rust event is a view into the block that does.
+- **In these examples, Rust gives the file's blocks and .NET its events,** for the reason that holds for batches: a .NET event owns its memory, and a Rust event is a view into the block that does.
+- **The error is the public one for a refused Capture file** ([decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md)): `CaptureFormatException` in .NET, `CaptureFormatError` in Rust. For an event that cannot be used it gets three more kinds: `SequenceNumberNotRising`, `EnqueuedTimeUnusable` and `OffsetUnusable`. It also gives the sequence number of the last event that came out, if there was one.
+- **Collecting the whole file at once loses the good events of a bad one.** In .NET, `ToList()` throws at the fault, and the events that it had are lost with the list. So are those that a Rust program collects into one `Result`. A program that wants them uses the loop.
+- **A damaged header shows itself** at the first step of the loop in .NET, and at `open` in Rust. A second loop over the same result in .NET decodes the file again.
+- **A block in Rust can be the good first part of a stored one,** if an event in it cannot be used. The error is then the next item.
 
 **For both ways:**
 
 - **They take options too,** not shown here: the decoder's limits, and whether an event has its offset.
-- **They give the reader's events,** with the same values and the same checks. A fault ends the read with an error, after the events of every block before it, and nothing of the faulty block comes ([decision 0041](../decisions/0041-nothing-of-a-faulty-block-is-delivered.md)). Whether the asynchronous read gives a gap item before that error is open
-  ([#27](https://github.com/pcshrosbree/spruit/issues/27)), so a handler should not assume that a file never gives one. One fault they cannot see: a file that was cut off exactly between two
+- **They give the reader's events,** with the same values and the same checks. A fault ends the read with an error, after the good events before it. A block that cannot be decoded gives nothing ([decision 0041](../decisions/0041-nothing-of-a-faulty-block-is-delivered.md)). If a block was decoded and one of its events cannot be used, the good events before that one still come ([decision 0069](../decisions/0069-the-good-events-before-a-bad-one-are-delivered.md)). The fault gives no gap item
+  ([decision 0070](../decisions/0070-a-file-that-cannot-be-read-ends-the-read.md)). One fault they cannot see: a file that was cut off exactly between two
   blocks looks whole, unless the program knows how long it should be.
-- **Decoding keeps the thread busy,** in the asynchronous read too: nothing in it waits. Neither way stops in the middle of a block. The asynchronous read in .NET looks at a cancellation before each batch, and in Rust the program can drop the stream.
+- **Decoding keeps the thread busy,** in the asynchronous read too: nothing in it waits. A block is decoded in one go, without a stop. The asynchronous read in .NET looks at a cancellation before each batch, and in Rust the program can drop the stream.
   In Rust the stream need not give way to other tasks between batches. For a large file, open it and go through its blocks inside tokio's `spawn_blocking`.
 - **The boundary for another decoder stays internal** ([decision 0037](../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)).
 
@@ -802,6 +826,7 @@ The shape of these parts is agreed. Until the record is accepted, today's record
 - **Whether and how the reader notices a silent live link on [a hub without Capture](#a-hub-without-capture)** ([#40](https://github.com/pcshrosbree/spruit/issues/40)).
 - **How a group's checkpoint is looked at,** partition by partition. It has one place for each.
 - **Which source id the events of a file in memory carry.**
+- **An option to go past a [file that cannot be read](#a-file-that-cannot-be-read),** with a gap item.
 - **Whether Spruit can look up where the Capture files are,** so that the program need not say it ([Attaching](reader.md#attaching)).
 - **Whether a hub can be opened with a key or a connection string** ([#34](https://github.com/pcshrosbree/spruit/issues/34)).
 - **The call that gives a pooled batch back** (decision 0036).

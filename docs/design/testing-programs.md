@@ -191,7 +191,7 @@ A history cannot contradict itself by accident. The files and the hub both come 
 | `DeliveryHeld(onEvent: 47, until: …)` | The hub names 47 as its newest event, and delivers it later | A wait |
 | `LiveDiffers(onEvent: 41, …)` | The hub has another event under 41, with another offset or enqueued time | If the reader compares the two: a gap with the reason `position-mismatch`, and an error if it cannot go on ([decision 0062](../decisions/0062-another-event-under-the-same-number.md)) |
 | `LinkDrops(atTime: …)`, `LinkSilent(…)`, `ReceiverRefused(…)` | A link closes or falls silent, or a receiver is refused | A new connection, a wait, a change to the files, a gap, or an error. With a coordinator, a refusal can also mean that the partition has a new owner |
-| `FileMissing(…)`, `FileDamaged(…)`, `FileInArchiveTier(…)` | One file is not there, or cannot be read | A gap, an error, or both. A missing file is noticed only if the reader can tell |
+| `FileMissing(…)`, `FileDamaged(…)`, `FileInArchiveTier(…)` | One file is not there, or cannot be read | An error, if the reader needs a file that it has listed and cannot read ([decision 0070](../decisions/0070-a-file-that-cannot-be-read-ends-the-read.md)). A file that never appeared is noticed only if the reader can tell. What it then says is partly open ([#21](https://github.com/pcshrosbree/spruit/issues/21)) |
 
 Removal is planned as steps, and not as an age. The hub [does not remove events at an exact age](known-limitations.md#retention-is-not-an-exact-age).
 
