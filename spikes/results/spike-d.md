@@ -9,7 +9,8 @@
 
 **Since then:** decision 0018 was accepted on 23 December 2026 with these checks open. They are now a
 condition for releasing the .NET live reader. Where this page says that the decision cannot be
-accepted, it gives the state before that.
+accepted, it gives the state before that. On 24 December, separate receive loops for both libraries were published
+with native AOT on Linux, Windows and macOS, and none of the three clean publishes gave a trim or AOT warning.
 
 The tool that made these runs, `spike-amqp`, is not in the repository yet, and neither are its evidence format's
 description, its tests and the template of this deployment. The command lines, source names and record names below refer to
@@ -217,7 +218,7 @@ classified by the first of these that applies:
    passes. A suppression on a type, an assembly or a library is not narrow.
 4. **Otherwise a blocker** for the library on whose receive path the warning lies.
 
-**Limits.** The rule reads one runtime and one SDK. The native compiler analyses only code that
+**Limits.** The original local check covered one runtime and one SDK. The native compiler analyses only code that
 the tool can reach, so library code the tool never calls gives no warning at all. The smoke test
 runs the harness's build, which differs from the live build only in its transport (plain TCP to
 the fake peer): a warning in the TLS path would be listed and classified, but class 3's test
@@ -233,6 +234,29 @@ blocker for either library on `linux-x64`. Separately, the AOT smoke test passed
 libraries against the harness's build of the same code. The same publish of the tool once its
 sender was added, from a working tree with those changes, also exited 0, ran the native compiler
 and gave no `IL2xxx` or `IL3xxx` warning; the smoke test does not run the sender.
+
+**On three systems.** On 24 December 2026 (UTC) the [receive loops for this check](../aot-receive/README.md),
+one for each library, were published with native AOT for `net10.0` on GitHub's runners, in
+[the first run of the workflow](https://github.com/pcshrosbree/spruit/actions/runs/51531873330). The versions were
+Microsoft.Azure.Amqp 2.7.5 and AMQPNetLite.Core 2.5.5. Each system published the loops twice. The planted publish
+holds calls that are meant to give warnings, to show that the check sees them; the clean publish leaves them out.
+
+| System | Clean publish: trim and AOT warnings | Planted publish: expected warning patterns seen | Clean publish: receive-path methods compiled | Clean publish: sample message decoded |
+| --- | --- | --- | --- | --- |
+| `linux-x64` (Ubuntu 26.04) | 0 | 3 of 3 | 14 of 14 | With both libraries |
+| `win-x64` (Windows Server 2025) | 0 | 3 of 3 | 14 of 14 | With both libraries |
+| `osx-arm64` (macOS 26) | 0 | 3 of 3 | 14 of 14 | With both libraries |
+
+Each planted publish gave 12 distinct warnings. The clean ones gave none to classify, so these builds show no check 1 blocker for either library.
+
+**What that run doesn't show.** The loops didn't connect to a hub, and macOS on Intel wasn't run.
+
+**A long read with Microsoft.Azure.Amqp.** Against the fake peer, with the receiver granting 300 credits at a time,
+disposing of each message alone let the session's window of 5,000 transfers run out. The peer then stopped sending, without
+an error until the idle time-out. With `link.DisposeDelivery(message, true, AmqpConstants.AcceptedOutcome)` for each message
+the window stayed open, and all 10,000 events arrived. Whether Event Hubs keeps to that window isn't measured. The published
+loop lacks the call. On `linux-x64`, adding it gave the same result for check 1: no trim or AOT warning, and the same
+`DisposeDelivery` methods compiled.
 
 ### Checks 2 and 3: not in this deployment
 
