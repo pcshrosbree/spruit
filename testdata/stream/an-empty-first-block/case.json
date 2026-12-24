@@ -1,0 +1,11 @@
+{
+  "about": "The first block has no events, and the second has one. The empty block is passed over.",
+  "rules": ["CAP-17", "CAP-21", "ITEM-2"],
+  "wrong_reader": [
+    "Decides that the file has no events because its first block has none"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

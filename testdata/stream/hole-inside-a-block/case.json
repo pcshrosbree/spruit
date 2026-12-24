@@ -1,0 +1,12 @@
+{
+  "about": "Inside a block, the sequence number goes from 2 to 4. That is no fault, and every event comes out.",
+  "rules": ["ITEM-1"],
+  "wrong_reader": [
+    "Expects the last number plus one, and stops",
+    "Gives a gap item at the hole"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

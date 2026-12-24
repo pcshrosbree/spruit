@@ -1,0 +1,11 @@
+{
+  "about": "A block without events stands between two others. It is passed over.",
+  "rules": ["CAP-17", "CAP-21", "ITEM-2"],
+  "wrong_reader": [
+    "Takes an empty block for the end of the file"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

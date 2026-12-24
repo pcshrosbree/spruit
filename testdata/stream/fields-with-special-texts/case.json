@@ -1,0 +1,12 @@
+{
+  "about": "The three special texts in fields that hold no text, and the earliest one in an expiry time.",
+  "rules": ["EVENT-9", "EVENT-10", "EVENT-14"],
+  "wrong_reader": [
+    "Gives the text, or the text with a Z, in a field that cannot hold one",
+    "Drops the special text for the start of the year 1 when it stands in an expiry time"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

@@ -8,13 +8,13 @@ using Xunit;
 namespace Spruit.EventHubs.Tests.Events;
 
 /// <summary>
-/// The stream cases in <c>testdata/stream/</c>, which the Rust implementation reads too. So far each reads one file, for the
-/// values of its events. The events are written in the canonical form of the specification and compared as JSON.
+/// The stream cases in <c>testdata/stream/</c>, which the Rust implementation reads too. So far each reads one
+/// file, which can be damaged. The events are written in the canonical form of the specification and compared as JSON.
 /// </summary>
 public sealed class StreamCaseTests
 {
     /// <summary>So that a case cannot get lost: a change in the number of cases has to be made here too.</summary>
-    private const int CaseCount = 37;
+    private const int CaseCount = 59;
 
     private static readonly string s_root = Path.Combine(AppContext.BaseDirectory, "testdata", "stream");
 
@@ -63,13 +63,32 @@ public sealed class StreamCaseTests
     /// <summary>The stream of one file, and the event at which it stopped.</summary>
     private static (List<JsonNode> Lines, long? StoppedAt) Read(byte[] file, bool includeOffset)
     {
+        List<JsonNode> lines = [];
+        try
+        {
+            return (lines, ReadInto(lines, file, includeOffset));
+        }
+        catch (CaptureFormatException refusal)
+        {
+            // BadMagic is bad-magic.
+            string name = string.Concat(
+                refusal
+                    .Error.ToString()
+                    .Select(c => char.IsAsciiLetterUpper(c) ? $"-{char.ToLowerInvariant(c)}" : $"{c}")
+            )[1..];
+            lines.Add(End(name));
+            return (lines, null);
+        }
+    }
+
+    private static long? ReadInto(List<JsonNode> lines, byte[] file, bool includeOffset)
+    {
         CaptureLimits limits = CaptureLimits.Default;
         CaptureHeader header = CaptureHeader.Read(file, limits);
         CaptureBlockReader reader = new(file, header, CaptureSchemaText.Identify(header), limits);
         CaptureBatch batch = new();
         EventResolver resolver = new();
         List<EventHubsEvent> events = [];
-        List<JsonNode> lines = [];
         while (reader.ReadBlock(batch))
         {
             EventError? stop = resolver.ResolveBlock(batch.Events, events);
@@ -79,14 +98,14 @@ public sealed class StreamCaseTests
                 error.Place.ShouldBe(events.Count, "the good events are those before it");
                 batch.Events[error.Place].SequenceNumber.ShouldBe(error.SequenceNumber);
                 lines.Add(End(FaultName(error.Fault)));
-                return (lines, error.SequenceNumber);
+                return error.SequenceNumber;
             }
         }
         lines.Add(End(null));
-        return (lines, null);
+        return null;
     }
 
-    /// <summary>The cases' names for the errors, which are provisional.</summary>
+    /// <summary>The names of the errors in ITEM-22.</summary>
     private static string FaultName(EventFault fault) =>
         fault switch
         {

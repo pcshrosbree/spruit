@@ -1,0 +1,13 @@
+{
+  "about": "One block has an event with an empty offset, and is damaged as well. The error is about the damage, and nothing of the block comes out, the good event before the bad one included.",
+  "rules": ["CAP-3", "CAP-20", "EVENT-5", "ITEM-22"],
+  "wrong_reader": [
+    "Reports the event's fault, after the good event before it"
+  ],
+  "open": "Whether a decoder refuses bytes after the last record of a block (#20).",
+  "damage": {"kind": "extra-byte", "block": 1},
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

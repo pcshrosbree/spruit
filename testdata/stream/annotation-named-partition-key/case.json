@@ -1,0 +1,12 @@
+{
+  "about": "An annotation has the name partition-key, under which a dropped partition key is reported. It is an annotation like any other.",
+  "rules": ["EVENT-12", "EVENT-14", "EVENT-17"],
+  "wrong_reader": [
+    "Takes it for the partition key",
+    "Names the key once, although it was dropped in two places"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

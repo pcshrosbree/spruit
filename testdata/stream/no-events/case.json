@@ -1,0 +1,11 @@
+{
+  "about": "A sound file with one block and no events. The read ends normally and gives nothing.",
+  "rules": ["CAP-17", "ITEM-2", "ITEM-21"],
+  "wrong_reader": [
+    "Takes a file without events for a damaged one"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

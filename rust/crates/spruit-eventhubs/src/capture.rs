@@ -17,7 +17,7 @@ mod blocks;
 mod cursor;
 mod error;
 mod error_kind;
-mod format_error;
+pub(crate) mod format_error;
 pub(crate) mod header;
 mod inflate;
 mod json;

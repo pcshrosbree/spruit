@@ -1,0 +1,13 @@
+{
+  "about": "One block has an event with an empty offset, and the next block is damaged. The error is about the event.",
+  "rules": ["CAP-3", "EVENT-5"],
+  "wrong_reader": [
+    "Decodes ahead, and reports the damage"
+  ],
+  "damage": {"kind": "other-sync-marker", "block": 1},
+  "stopped_at": 2,
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

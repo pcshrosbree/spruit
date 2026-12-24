@@ -1,0 +1,13 @@
+{
+  "about": "The file ends before the sync marker of its last block.",
+  "rules": ["CAP-3", "CAP-18", "ITEM-22"],
+  "wrong_reader": [
+    "Ends normally, although the last block has no sync marker",
+    "Gives the events of the block that was cut"
+  ],
+  "damage": {"kind": "cut-before-sync-marker", "block": 1},
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

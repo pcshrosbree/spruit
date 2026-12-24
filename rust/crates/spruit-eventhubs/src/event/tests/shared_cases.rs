@@ -1,5 +1,5 @@
-//! The stream cases in `testdata/stream/`, which the .NET implementation reads too. So far each reads one file, for the
-//! values of its events. The events are written in the canonical form of the specification and compared as JSON.
+//! The stream cases in `testdata/stream/`, which the .NET implementation reads too. So far each reads one
+//! file, which can be damaged. The events are written in the canonical form of the specification and compared as JSON.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value, json};
 
 use crate::capture::batch::PropertyValue;
+use crate::capture::format_error::Failure;
 use crate::capture::header::Header;
 use crate::capture::limits::Limits;
 use crate::capture::reader::BlockReader;
@@ -17,7 +18,7 @@ use crate::event::field::{Field, FieldValue};
 use crate::event::{Event, Place};
 
 /// So that a case cannot get lost: a change in the number of cases has to be made here too.
-const CASES: usize = 37;
+const CASES: usize = 59;
 
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const MILLISECONDS_IN_A_DAY: i64 = 86_400_000;
@@ -171,7 +172,7 @@ fn written(event: Event<'_>, include_offset: bool) -> Value {
     }})
 }
 
-/// The cases' names for the errors, which are provisional.
+/// The names of the errors in ITEM-22.
 fn error_name(fault: EventFault) -> &'static str {
     match fault {
         EventFault::SequenceNumberNotRising => "sequence-number-not-rising",
@@ -180,15 +181,48 @@ fn error_name(fault: EventFault) -> &'static str {
     }
 }
 
+/// The name that the specification gives a decoder's error: `BadMagic` is `bad-magic`.
+fn refusal_name(failure: impl Into<Failure>) -> String {
+    let Failure::Refused(error) = failure.into() else {
+        panic!("no memory");
+    };
+    let mut name = String::new();
+    for sign in format!("{:?}", error.kind()).chars() {
+        if sign.is_ascii_uppercase() && !name.is_empty() {
+            name.push('-');
+        }
+        name.push(sign.to_ascii_lowercase());
+    }
+    name
+}
+
 /// The stream of one file, and the event at which it stopped.
 fn read(file: &[u8], include_offset: bool) -> (Vec<Value>, Option<i64>) {
+    let mut lines = Vec::new();
+    match read_into(&mut lines, file, include_offset) {
+        Ok(stopped_at) => (lines, stopped_at),
+        Err(failure) => {
+            lines.push(json!({ "end": { "error": refusal_name(failure) } }));
+            (lines, None)
+        }
+    }
+}
+
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "a test reports failure by panicking; the error here is one that a case can expect"
+)]
+fn read_into(
+    lines: &mut Vec<Value>,
+    file: &[u8],
+    include_offset: bool,
+) -> Result<Option<i64>, Failure> {
     let limits = Limits::default();
-    let header = Header::read(file, &limits).unwrap();
-    let schema = schema::identify(header.schema_json, header.schema_offset).unwrap();
+    let header = Header::read(file, &limits)?;
+    let schema = schema::identify(header.schema_json, header.schema_offset)?;
     let mut reader = BlockReader::new(file, &header, schema, limits);
     let (mut batch, mut state) = (EventBatch::new(), ReadState::default());
-    let mut lines = Vec::new();
-    while reader.read_block(batch.stored_mut()).unwrap() {
+    while reader.read_block(batch.stored_mut())? {
         let result = batch.resolve(&mut state);
         let good = batch.events().count();
         lines.extend(batch.events().map(|event| written(event, include_offset)));
@@ -196,14 +230,16 @@ fn read(file: &[u8], include_offset: bool) -> (Vec<Value>, Option<i64>) {
             Ok(()) => {}
             Err(ResolveError::Event(error)) => {
                 assert_eq!(error.place, good, "the good events are those before it");
+                let at_fault = batch.stored_mut().events().nth(error.place).unwrap();
+                assert_eq!(at_fault.sequence_number(), error.sequence_number);
                 lines.push(json!({ "end": { "error": error_name(error.fault) } }));
-                return (lines, Some(error.sequence_number));
+                return Ok(Some(error.sequence_number));
             }
             Err(error @ ResolveError::Memory(_)) => panic!("{error}"),
         }
     }
     lines.push(json!({ "end": { "error": null } }));
-    (lines, None)
+    Ok(None)
 }
 
 #[test]

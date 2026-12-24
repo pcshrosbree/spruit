@@ -1,0 +1,13 @@
+{
+  "about": "The file ends after its header, so it has no block. That is a damaged file, and not one without events.",
+  "rules": ["CAP-17", "ITEM-22"],
+  "wrong_reader": [
+    "Takes a file without a block for one without events"
+  ],
+  "open": "Whether a decoder refuses a header with no block after it (#20).",
+  "damage": {"kind": "cut-after-header"},
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}
