@@ -78,6 +78,7 @@ decisions/0056-a-wait-limit-and-how-far-behind-a-read-is.html
 decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.html
 decisions/0058-a-run-and-how-it-saves-stops-and-fails.html
 decisions/0059-a-hubs-settings-are-plain-data.html
+decisions/0060-the-testing-packages-and-their-reach.html
 decisions/0061-the-stream-item-is-a-closed-type.html
 decisions/0062-another-event-under-the-same-number.html
 decisions/README.html
