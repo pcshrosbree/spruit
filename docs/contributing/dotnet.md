@@ -285,6 +285,24 @@ Use `var` only when the right-hand side makes the type plain: a `new` expression
 - **Never block on a task** (`.Result`, `.Wait()`, `.GetAwaiter().GetResult()`) in code that can be async. No `async void`. The build also refuses a call whose task is dropped on the spot, with `_ =` too, except `_ =` inside an async method (`MA0134`). It cannot follow a task that is stored or passed on.
 - **Cancellation:** a public async method takes a `CancellationToken` as its last parameter and passes it on. In xUnit v3 tests, pass `TestContext.Current.CancellationToken`.
 - **No synchronous I/O inside an async method** (CA1849, VSTHRD103).
+- **A wait for a `SemaphoreSlim` with a time limit takes the time from the `TimeProvider`.** The build refuses the forms of `Wait` and `WaitAsync` with a timeout. Like them, this gives `false` when the time runs out, and an exception with the caller's token when the caller cancels.
+
+  ```csharp
+  using var limit = new CancellationTokenSource(timeout, timeProvider);
+  using var either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
+  try
+  {
+      await semaphore.WaitAsync(either.Token).ConfigureAwait(false);
+      return true;
+  }
+  catch (OperationCanceledException)
+  {
+      cancellationToken.ThrowIfCancellationRequested();
+      return false;
+  }
+  ```
+
+  If the timeout has already cancelled the linked token when `WaitAsync` starts, the example gives up even if the semaphore is free. This always happens with a timeout of 0. `WaitAsync(0)` never waits, so it may stay, with a suppression that says so.
 
 ### Disposal
 
@@ -323,6 +341,7 @@ Where a tool can check a rule exactly, we aim to let the build enforce it ([deci
 | Two tasks change one field | Who reads and writes this field, and what orders them? |
 | A value task is awaited twice | Can any path use it twice? The build sees some cases (`CA2012`), but not a parameter that is awaited twice |
 | A `TaskCompletionSource` is made with `TaskCreationOptions.None` | Do its options include `RunContinuationsAsynchronously`? The ban list sees the constructor, not the value |
+| A wait with a timeout that is not on the list runs on the real clock, such as `Monitor.Wait` or `Task.Wait` | Can a test replace the clock here? |
 | `CancellationTokenSource.CancelAfter` runs on the real clock | Did its source get the clock that a test controls? |
 | A task is dropped with `_ =` inside an async method, or stored or passed on | Who waits for it, and who sees its failure? |
 | A background loop still runs after `Dispose` | A test for each such type |

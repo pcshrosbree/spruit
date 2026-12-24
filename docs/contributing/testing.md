@@ -10,6 +10,7 @@
 
 ```sh
 just rust-test       # Rust: nextest, then the doctests
+just rust-test-release # Rust: the unit and integration tests, optimised and with overflow checks
 just dotnet-test     # .NET: the test projects in dotnet/Spruit.slnx, on net10.0 and net11.0
 just docs-test       # the documentation site's tests (docs/site/Spruit.Docs.Tests)
 just rust-coverage   # Rust coverage report (cargo-llvm-cov)
@@ -18,7 +19,7 @@ just check           # repo-check, rust-check and dotnet-check
 ```
 
 `just check` does not run everything CI runs: CI also checks links, the documentation site and
-coverage, runs CodeQL, and runs the tests on Windows and macOS. See
+coverage, runs CodeQL, runs the optimised Rust tests, and runs the tests on Windows and macOS. See
 [CONTRIBUTING.md](../../CONTRIBUTING.md#everyday-commands).
 
 Extra arguments to `just rust-test` go to nextest. For example, `just rust-test --profile ci`

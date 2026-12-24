@@ -46,6 +46,16 @@ rust-test *args:
     cargo nextest run --workspace --all-features --locked {{ args }}
     cargo test --workspace --all-features --locked --doc
 
+# Optimised code can behave differently from a debug build, and it is what a program ships with. The
+# profile, in rust/Cargo.toml, also has overflow checks. It runs every test, even after a failure,
+# but no doctest. The variable is for the test that checks that this is no debug build. CI runs this
+# on Linux.
+[doc('Run the unit and integration tests, optimised and with overflow checks')]
+[group('rust')]
+[working-directory('rust')]
+rust-test-release:
+    cargo nextest run --workspace --all-features --locked --cargo-profile release-checked --no-fail-fast --config "env.SPRUIT_RELEASE_TESTS='1'"
+
 # Build the API documentation; any rustdoc warning fails.
 [group('rust')]
 [working-directory('rust')]
@@ -71,6 +81,6 @@ rust-coverage:
     cargo llvm-cov report --html
     cargo llvm-cov report --lcov --output-path target/llvm-cov/lcov.info
 
-# What CI checks for Rust, but for coverage: format, lint, forbidden calls, tests, docs and dependencies.
+# What CI checks for Rust, but for coverage and the optimised tests: format, lint, forbidden calls, tests, docs and dependencies.
 [group('rust')]
 rust-check: rust-fmt-check rust-clippy rust-forbidden-uses rust-test rust-doc rust-deny

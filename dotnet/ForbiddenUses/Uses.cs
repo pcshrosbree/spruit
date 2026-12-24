@@ -59,6 +59,27 @@ internal static class Uses
         GC.KeepAlive(Task.FromResult(1).WaitAsync(TimeSpan.FromSeconds(1)));
         // proves: RS0030 M:System.Threading.Tasks.Task`1.WaitAsync(System.TimeSpan,System.Threading.CancellationToken)
         GC.KeepAlive(Task.FromResult(1).WaitAsync(TimeSpan.FromSeconds(1), CancellationToken.None));
+        // proves: nothing
+        using var semaphore = new SemaphoreSlim(1);
+        // Allowed: these take a token and no timeout.
+        semaphore.Wait(CancellationToken.None);
+        GC.KeepAlive(semaphore.WaitAsync(CancellationToken.None));
+        // proves: RS0030 M:System.Threading.SemaphoreSlim.Wait(System.Int32)
+        _ = semaphore.Wait(1);
+        // proves: RS0030 M:System.Threading.SemaphoreSlim.Wait(System.TimeSpan)
+        _ = semaphore.Wait(TimeSpan.FromSeconds(1));
+        // proves: RS0030 M:System.Threading.SemaphoreSlim.Wait(System.Int32,System.Threading.CancellationToken)
+        _ = semaphore.Wait(1, CancellationToken.None);
+        // proves: RS0030 M:System.Threading.SemaphoreSlim.Wait(System.TimeSpan,System.Threading.CancellationToken)
+        _ = semaphore.Wait(TimeSpan.FromSeconds(1), CancellationToken.None);
+        // proves: RS0030 M:System.Threading.SemaphoreSlim.WaitAsync(System.Int32)
+        GC.KeepAlive(semaphore.WaitAsync(1));
+        // proves: RS0030 M:System.Threading.SemaphoreSlim.WaitAsync(System.TimeSpan)
+        GC.KeepAlive(semaphore.WaitAsync(TimeSpan.FromSeconds(1)));
+        // proves: RS0030 M:System.Threading.SemaphoreSlim.WaitAsync(System.Int32,System.Threading.CancellationToken)
+        GC.KeepAlive(semaphore.WaitAsync(1, CancellationToken.None));
+        // proves: RS0030 M:System.Threading.SemaphoreSlim.WaitAsync(System.TimeSpan,System.Threading.CancellationToken)
+        GC.KeepAlive(semaphore.WaitAsync(TimeSpan.FromSeconds(1), CancellationToken.None));
         // proves: RS0030 P:System.TimeProvider.System
         _ = TimeProvider.System;
         // proves: RS0030 M:System.Threading.Thread.Sleep(System.Int32)

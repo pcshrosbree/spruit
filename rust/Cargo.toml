@@ -109,6 +109,11 @@ rc_buffer = "warn"
 lto = true
 codegen-units = 1
 
+# For `just rust-test-release`: optimised in the same way, but a sum that does not fit panics instead of wrapping around.
+[profile.release-checked]
+inherits = "release"
+overflow-checks = true
+
 [profile.bench]
 # Keep line tables so a profiler can attribute time in a benchmark.
 debug = "line-tables-only"
