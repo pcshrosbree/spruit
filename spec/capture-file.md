@@ -53,7 +53,7 @@ boundary](../docs/design/decoder-boundary.md)).
   A block has no checksum, so once one thing in it is wrong, nothing shows which of its events are sound. It follows
   that no event is delivered before its whole block has been read. It is different if the block is decoded without an error, but an event
   in it stops the read: one without a usable enqueued time or offset ([EVENT-4 and EVENT-5](event-model.md#fields)), or one whose sequence number does not rise in the file. Then the events stored before
-  that one, those of its own block included, are delivered if they are due in this read. That event and those after it are not ([decision 0069](../docs/decisions/0069-the-good-events-before-a-bad-one-are-delivered.md)). If a file has several faults, the first block that has one decides. If that block cannot be decoded, that error counts. Otherwise its first event at fault does, in the order stored, and in it the sequence number first, then the time, then the offset. *Open* (#20): whether a decoder may decode a block's
+  that one, those of its own block included, are delivered if they are due in this read. That event and those after it are not ([decision 0069](../docs/decisions/0069-the-good-events-before-a-bad-one-are-delivered.md)). If a file has several faults, the first block that has one decides. If that block cannot be decoded, that error counts. Otherwise its first event at fault does, in the order stored, and in it the sequence number first, then the time, then the offset. While the reader looks for a start, [ITEM-19](stream-items.md#starts-and-resumes) says which of these faults count. *Open* (#20): whether a decoder may decode a block's
   records before it has checked the sync marker after them, which would change CAP-2's order. The cases check the
   marker first.
 - **CAP-4. Part of a file.** The end of a range of bytes that the reader asked for is not the end of the file, and says
@@ -315,6 +315,8 @@ error texts, is [the event model](event-model.md)'s.
     | `deflate-corrupt`, `deflate-trailing-data` | Where the stream starts |
     | `limit-exceeded` | Where the thing that is counted starts, and not where the count went over: the block for `block-records`, the length or size itself for `metadata-entry-bytes` and `block-bytes`, the map block that goes over for `metadata-entries` and `map-entries`, the stream for the two limits on decompressed bytes, and the record for `batch-bytes` |
 
+  - **For the three faults in an event that CAP-3 names,** the reader's error gives instead: where the block starts, the event's place in it, counted from 0, and the event's sequence number. What else the reader's error says is in
+    [ITEM-22](stream-items.md#what-is-not-an-item) ([decision 0070](../docs/decisions/0070-a-file-that-cannot-be-read-ends-the-read.md)).
   - **It never holds an event's contents:** no body, property key or property value.
   - **It quotes no text from the file,** except for `unsupported-codec`: at most the first 32 bytes of the codec's name,
     with every byte escaped that is not printable ASCII.
@@ -357,11 +359,11 @@ This table lists every error in the shared cases.
     stops with an error, unless another decoder accepts the schema.
   - **An expected schema with other text** is reported, and the reader goes on.
   - **Any other departure** in a sound file with an expected schema that the reader can notice is reported, and the reader
-    goes on. The three faults in an event that CAP-3 names are the exception: there it stops with an error.
+    goes on. For the three faults in an event that CAP-3 names, that rule and [ITEM-19](stream-items.md#starts-and-resumes) say when it stops with an error instead.
 
   *Open* (#114): what a decoder tells the reader about the container; what a report holds and how often it comes; what the
   reader does with an unexpected schema in a file with no events; and whether the live hub can supply the events that
-  remain after an error. *Open* ([#27](https://github.com/pcshrosbree/spruit/issues/27)): when a gap item comes before the error. When
+  remain after an error. The error itself needs no gap item before it (ITEM-22). When
   an offset or a time counts as missing or not understood is the event model's
   ([EVENT-4 and EVENT-5](event-model.md#fields)).
 
@@ -372,8 +374,8 @@ This table lists every error in the shared cases.
   | `deflate`, which is supported but not yet seen | Only the decoder |
   | Another header key | Only the decoder. The prototypes pass over it |
   | Another layout of a file with no events | Only the decoder, by CAP-17 and CAP-21 |
-  | An offset that is not decimal digits | The reader, from the stored event. An empty one stops the read with an error (EVENT-5) |
-  | An `x-opt-enqueued-time` that cannot be used ([EVENT-4](event-model.md#fields)) | The reader, from the stored event. It stops with an error (EVENT-4) |
+  | An offset that is not decimal digits | The reader, from the stored event. An empty one cannot be used (EVENT-5) |
+  | An `x-opt-enqueued-time` that cannot be used ([EVENT-4](event-model.md#fields)) | The reader, from the stored event |
   | An `EnqueuedTimeUtc` not in the form `12/17/2026 10:21:14 PM`, or that does not agree with `x-opt-enqueued-time` | Only a reader that interprets that text. Spruit's does not (EVENT-4) |
 
 Some changes leave no sign in a file. An ordinary-looking value may be stored in a new way, and an optional system

@@ -238,7 +238,7 @@ The items each partition yields are in [Stream items](stream-items.md).
     yields, depend on what the merge had received. As long as every source keeps its
     watermarks, the events released before a source's error are, under *wait*, the first part of the
     order that MERGE-11 gives.
-  - Which failures end a partition's stream is
+  - Which failures end a partition's stream: ITEM-21 and [ITEM-22](stream-items.md#what-is-not-an-item) say it for the archive, and [EVENT-4 and EVENT-5](event-model.md#fields) for an event that cannot be used. Others are
     [#27](https://github.com/pcshrosbree/spruit/issues/27)'s.
 
 ## Stall policy

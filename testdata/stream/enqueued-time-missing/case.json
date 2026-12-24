@@ -5,7 +5,6 @@
     "Takes the time from EnqueuedTimeUtc and goes on",
     "Leaves the event out and goes on with the next"
   ],
-  "open": "The name of the error is provisional, and whether a gap item comes before the error is not decided (#27).",
   "stopped_at": 2,
   "read": "file",
   "include_offset": false,

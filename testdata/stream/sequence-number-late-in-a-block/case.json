@@ -6,7 +6,6 @@
     "Leaves out the event at fault, and goes on",
     "Compares the number only with the last one of the block before"
   ],
-  "open": "The name of the error is provisional, and whether a gap item comes before the error is not decided (#27).",
   "stopped_at": 2,
   "read": "file",
   "include_offset": false,

@@ -4,7 +4,6 @@
   "wrong_reader": [
     "Reports the empty offset"
   ],
-  "open": "The name of the error is provisional, and whether a gap item comes before the error is not decided (#27).",
   "stopped_at": 2,
   "read": "file",
   "include_offset": false,
