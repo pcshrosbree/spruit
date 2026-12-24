@@ -2,7 +2,7 @@
 
 > *The reader has two sources: Capture's files and the live hub. Before it changes from one to the other by choice, it looks there for the last event that it delivered. If that event is not there, the reader stays where it is, and the program notices nothing. This matters most on a hub whose Capture was switched on late: its files never get the older events, but the hub may still have them.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0053](0053-which-source-a-read-uses.md)
 - **Date:** 2026-12-24
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#27](https://github.com/pcshrosbree/spruit/issues/27), one part of it

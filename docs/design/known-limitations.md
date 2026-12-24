@@ -71,11 +71,13 @@ stored as a string, as a property and as an annotation.
 [decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md), the reader is designed to notice a stall and read live:
 
 - While it waits for the next blob, the reader asks the hub for the partition's newest sequence
-  number. The archive counts as stalled when, for a configured time, the hub has held a later
+  number. (A files-only read does so only if the program allows it, and does without an answer. For it, only an event within the requested read counts here, and one later than its reference if it has one.) The archive counts as stalled when, for a configured time, the hub has held a later
   event than the archive and no blob has brought one. An archive that holds no event counts:
   any event in the hub is later.
 - The reader then reads live, whatever lag the consumer accepts, and emits a warning and a
-  telemetry count.
+  telemetry count. A files-only read ([decision 0053](../decisions/0053-which-source-a-read-uses.md))
+  does not go live: it yields a gap item, and goes on waiting for files. The next four points are not
+  about such a read.
 - When it has a reference, its last delivered event or, after a resume, the checkpoint, it opens
   the receiver at the reference, inclusive, and checks the overlap
   ([invariant 4](invariants.md)). If the stream has already yielded an event, it also emits a

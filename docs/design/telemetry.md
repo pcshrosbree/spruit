@@ -87,6 +87,7 @@ Every metric about a partition carries `spruit.namespace`, `spruit.hub` and `spr
 | `spruit.token.renewals` | counter, `{renewal}` | outcome | Tokens sent to renew the authorisation of an AMQP connection |
 | `spruit.live.stalls` | counter, `{stall}` | none | Stalled live links noticed |
 | `spruit.archive.jumps` | counter, `{jump}` | none | Warnings of [invariant 6](invariants.md) for a jump between blobs |
+| `spruit.archive.quiet` | counter, `{period}` | none | Times that a files-only read got no blob for the configured time and had learned of no later event from the hub ([decision 0053](../decisions/0053-which-source-a-read-uses.md), point 12) |
 
 ### What the numbers cannot say
 
@@ -148,6 +149,7 @@ implementation, and the optional `ILogger` package leaves the field out.
 | `live.stalled` | warning | `reference`. Logged whether or not a mode change follows |
 | `gap` | warning | `reason`, `last_known`, `next_found`, `requested` |
 | `archive.jump` | warning | `after`, `before` |
+| `archive.quiet` | warning | `reference`. A files-only read got no blob for the configured time, and knows of no later event in the hub. A quiet partition looks the same |
 | `request.retried` | debug | `operation`, `error_kind` |
 | `metric.unsupported` | warning | `metric`. Rust only: the implementation does not know this metric's kind. Logged once for each metric, by the implementation or by the interface's own default |
 

@@ -43,7 +43,8 @@ other source can still prove continuity, and when the reader can carry on after 
   settings) from Azure Resource Manager, or accept it as explicit configuration. The name
   format is customisable, so never hard-code the default path.
 - Report how far back history goes: the first event of the earliest blob that holds events,
-  and the hub's own earliest retained sequence number.
+  and the hub's own earliest retained sequence number. A files-only read reports the first alone if
+  it does not learn the second.
 
 ## Seeking
 
@@ -89,6 +90,18 @@ little after the next blob's name were found in the earlier blob
 
 ## Switching policy
 
+A program chooses which source a read uses ([decision 0053](../decisions/0053-which-source-a-read-uses.md)):
+
+- **Files first,** the default: the archive as far as it goes, and then the rules below.
+- **Live first,** with or without a limit in time: the reader tries to go live as soon as it is
+  within the limit, or the archive has run out. If only the hub holds the event or the checkpoint to start at, it begins live whatever the limit. It returns to the archive when a forced
+  switch takes it there, or when it is too far beyond the limit.
+- **Files only:** the reader never opens a receiver. If it learns that the archive has stalled, it
+  yields a gap item and goes on waiting.
+
+The rules on lag below are those of files first. The ones on a switch by choice, a stalled archive, a
+stalled live link, mode changes and the consumer group hold for live first too.
+
 - Switch from archive to live only when the archive is exhausted and the consumer needs events
   sooner than Capture will write them, or when the archive has stalled. The consumer sets how far behind the hub it accepts
   being, as a time: lag that makes the reader switch, in either direction, is never a
@@ -101,14 +114,15 @@ little after the next blob's name were found in the earlier blob
   is up to its time limit (60 to 900 seconds, set per hub), or less when its size limit closes
   it first, plus the time to list and read the new blob. That figure holds while Capture and
   storage are healthy: a Capture delay or a storage outage lengthens the lag, so the setting is
-  a target, not a bound. Such a consumer is free of the hub's
-  limits on readers: a fixed number of consumer groups per hub, one exclusive reader or five
+  a target, not a bound. Such a consumer, and every files-only one, opens no event receiver.
+  The hub's limits are a fixed number of consumer groups per hub, one exclusive reader or five
   non-exclusive ones per partition in each consumer group, and an egress allowance shared by all
-  readers ([Platform facts](platform-facts.md)). Blob reads count against none of these, so any
-  number of such consumers, such as analysis jobs, backfills and replays, can read a partition,
+  readers ([Platform facts](platform-facts.md)). Blob reads count against none of these, so
+  any number of such consumers, such as analysis jobs, backfills and replays, can read a partition,
   bounded only by the storage account's own limits. The reader can still learn the partition's
   newest sequence number from the hub's management requests, to tell a quiet partition from a
-  stalled Capture; that these take no receiver slot is an assumption for the spikes to confirm.
+  stalled Capture. Whether these take a receiver slot is for the spikes to find out. If one is
+  refused, the reader goes on with the blobs, and may not notice a stall.
 - Return to the archive only when lag behind the partition's newest event exceeds a few Capture
   windows, when the hub no longer retains the position (see [States](#states)), or when the live
   link has stalled (next point). The lag threshold stops the reader switching back and forth
@@ -119,7 +133,8 @@ little after the next blob's name were found in the earlier blob
   makes the seam check before it leaves. To go back to the blobs, it must find a later event there
   too. If the check does not pass, it stays where it is, with no mode change and no gap item. It
   remembers the earliest later event that such a check found. It checks again when all the
-  conditions in decision 0054, point 5, hold, and goes on delivering until then. If it would pass
+  conditions in decision 0054, point 5, hold, and goes on delivering until then. After it has gone back
+  to the blobs, it first delivers an event from them. If it would pass
   the remembered event by, it reports a gap, unless one already covers the break.
 - **A stalled live link.** AMQP receivers have been seen to get no events for 10 to 15 minutes
   while the partition went on receiving them
@@ -143,7 +158,7 @@ little after the next blob's name were found in the earlier blob
 - A live receiver joins the consumer group that the program named, or `$Default` if it named none and has no
   coordinator. Without a coordinator, the reader never asks for exclusive access
   ([decision 0052](../decisions/0052-the-consumer-group-of-a-live-read.md)). Reading blobs uses no consumer group. Since a stalled
-  archive opens a receiver, every read that names a hub can come to need one.
+  archive opens a receiver, every read that names a hub can come to need one, unless it is files-only.
 
 ## Fidelity
 

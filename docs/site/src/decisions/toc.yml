@@ -102,5 +102,7 @@
   href: ../../../decisions/0051-the-fsharp-helper-looks-inside-an-aggregateexception.md
 - name: "0052. The consumer group of a live read"
   href: ../../../decisions/0052-the-consumer-group-of-a-live-read.md
+- name: "0053. Which source a read uses"
+  href: ../../../decisions/0053-which-source-a-read-uses.md
 - name: "0054. A chosen switch needs the position in both sources"
   href: ../../../decisions/0054-a-chosen-switch-needs-the-position-in-both-sources.md
