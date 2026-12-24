@@ -69,6 +69,10 @@
    generate payload types from Schema Registry or a sample Capture blob, in an optional package
    later.
 
+A stream that fails raises the C# exception. One helper runs a handler over a stream and returns a
+`Result`, and so does a call that gives a single answer
+([decision 0049](../decisions/0049-errors-in-the-fsharp-package.md)).
+
 ## Rx and Trill
 
 - Rx has no backpressure, and archive catch-up would flood it. `Spruit.Reactive` pushes

@@ -372,7 +372,7 @@ Acronyms are written as words (`Amqp`, `Sas`); two-letter acronyms follow the .N
 
 ### Errors and nulls
 
-- **Expected failures are values:** a union or `Result<'T, 'Error>`, never `Result` nested in `Result`. A `string` error only for messages a person reads.
+- **Expected failures are values:** a union or `Result<'T, 'Error>`, never `Result` nested in `Result`. A `string` error only for messages a person reads. A stream is the exception: it raises ([decision 0049](../decisions/0049-errors-in-the-fsharp-package.md)).
 - **Specific failures** that must be exceptions are F# `exception` declarations with named fields, or `nullArg`, `invalidArg` and `invalidOp`. An `exception` declaration derives directly from `Exception` and never sets `InnerException`, not even from a field of type `exn`. If [a new type](#exceptions-that-consumers-see) needs another base type or an inner exception, write a class. **No `failwith` or `failwithf` in product code**; in tests it is fine for a test's own setup.
 - **Catch specific exceptions.** A `with _ ->` that drops the cause needs a comment saying why.
 - **No `null` in F# domain code**, and no `[<AllowNullLiteral>]` on F# types. The first line that receives a .NET value that may be null checks it (`Option.ofObj`, `ValueOption.ofObj`), and nothing past that line sees a null. F#'s `| null` types appear only at that boundary.

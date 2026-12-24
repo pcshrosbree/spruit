@@ -92,3 +92,5 @@
   href: ../../../decisions/0045-the-event-model.md
 - name: "0047. Static analysis: what the build enforces, and what stays out"
   href: ../../../decisions/0047-static-analysis.md
+- name: "0049. Errors in the F# package"
+  href: ../../../decisions/0049-errors-in-the-fsharp-package.md
