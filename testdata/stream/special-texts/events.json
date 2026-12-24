@@ -1,0 +1,160 @@
+{
+  "blobs/events.avro": [
+    [
+      {
+        "note": "not an Avro type, in a property",
+        "seq": 1,
+        "offset": "100",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}],
+          ["v", {"string": "This value cannot be converted to an Avro type"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the same in an annotation",
+        "seq": 2,
+        "offset": "200",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["x-opt-v", {"string": "This value cannot be converted to an Avro type"}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the same in the subject",
+        "seq": 3,
+        "offset": "300",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["subject", {"string": "This value cannot be converted to an Avro type"}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the end of the year 9999, in a property",
+        "seq": 4,
+        "offset": "400",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}],
+          ["v", {"string": "9999-12-31T23:59:59.9999999"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the same in an annotation",
+        "seq": 5,
+        "offset": "500",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["x-opt-v", {"string": "9999-12-31T23:59:59.9999999"}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the same in the subject",
+        "seq": 6,
+        "offset": "600",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["subject", {"string": "9999-12-31T23:59:59.9999999"}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the start of the year 1, in a property",
+        "seq": 7,
+        "offset": "700",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}],
+          ["v", {"string": "0001-01-01T00:00:00.0000000"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the same in an annotation",
+        "seq": 8,
+        "offset": "800",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["x-opt-v", {"string": "0001-01-01T00:00:00.0000000"}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the same in the subject",
+        "seq": 9,
+        "offset": "900",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["subject", {"string": "0001-01-01T00:00:00.0000000"}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "not an Avro type, with other words before it",
+        "seq": 10,
+        "offset": "1000",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}],
+          ["v", {"string": "Other cannot be converted to an Avro type"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "not an Avro type, with only the space before it",
+        "seq": 11,
+        "offset": "1100",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}],
+          ["v", {"string": " cannot be converted to an Avro type"}]
+        ],
+        "body": "68656c6c6f"
+      }
+    ]
+  ]
+}

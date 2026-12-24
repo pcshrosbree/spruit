@@ -1,0 +1,72 @@
+{
+  "blobs/events.avro": [
+    [
+      {
+        "note": "decimal digits",
+        "seq": 1,
+        "offset": "4294967296",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "leading zeros",
+        "seq": 2,
+        "offset": "0000000000004294967296",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "not digits",
+        "seq": 3,
+        "offset": "3:512:7",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "more digits than a signed 64-bit integer has",
+        "seq": 4,
+        "offset": "92233720368547758080",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "an x-opt-offset that differs",
+        "seq": 5,
+        "offset": "500",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["x-opt-offset", {"string": "999"}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      }
+    ]
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "about": "Every kind of value in an application property, with the numbers that are easiest to get wrong.",
+  "rules": ["EVENT-8", "EVENT-9", "EVENT-13"],
+  "wrong_reader": [
+    "Changes a NaN's bits, or gives every NaN the same ones",
+    "Loses the sign of a zero",
+    "Reads a long through a double",
+    "Leaves out a property whose value is null",
+    "Drops a negative long, because a large ulong is stored as one"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

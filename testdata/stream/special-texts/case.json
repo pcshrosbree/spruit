@@ -1,0 +1,14 @@
+{
+  "about": "The three special texts, each in an application property, an annotation and a string field.",
+  "rules": ["EVENT-9", "EVENT-10", "EVENT-14"],
+  "wrong_reader": [
+    "Treats the three places alike: drops the last text everywhere, or replaces it everywhere",
+    "Gives a text as it is stored",
+    "Drops a value and does not say so",
+    "Compares the whole text that Capture stored in one run, and not its ending"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

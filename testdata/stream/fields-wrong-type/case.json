@@ -1,0 +1,13 @@
+{
+  "about": "Each field of the properties section, one event each, with a value of a type that does not fit.",
+  "rules": ["EVENT-10", "EVENT-11", "EVENT-14"],
+  "wrong_reader": [
+    "Converts the value, such as a message id's number to its digits, which is only for live values",
+    "Gives the value as an annotation",
+    "Stops the read"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

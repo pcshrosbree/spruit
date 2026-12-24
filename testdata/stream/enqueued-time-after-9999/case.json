@@ -1,0 +1,13 @@
+{
+  "about": "An event's enqueued time is one millisecond after the last one of the year 9999.",
+  "rules": ["EVENT-4"],
+  "wrong_reader": [
+    "Gives a time in the year 10000, or the nearest one that it can hold, and goes on"
+  ],
+  "open": "The name of the error is provisional, and whether a gap item comes before the error is not decided (#27).",
+  "stopped_at": 2,
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

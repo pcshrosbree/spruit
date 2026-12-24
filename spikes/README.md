@@ -19,7 +19,7 @@ the .NET solution and is in none of its packages.
 | [`dotnet-probe/`](dotnet-probe/) | The same probes in .NET, for a second client's view of the exact AMQP types |
 | [`aot-receive/`](aot-receive/) | Spike D, check 1: a receive loop for each .NET AMQP library, and [`check_aot.py`](aot-receive/check_aot.py), which publishes them with native AOT and reads the warnings ([issue #13](https://github.com/pcshrosbree/spruit/issues/13)) |
 | [`avro-decoder-rust/`](avro-decoder-rust/) | A prototype Avro container decoder in Rust, specialised to the Capture schema, tested against files that `apache-avro` writes ([issue #20](https://github.com/pcshrosbree/spruit/issues/20)) |
-| [`capture-cases/`](capture-cases/) | The script that makes the shared Capture file cases in [`testdata/capture/`](../testdata/capture/README.md), and checks that they are up to date |
+| [`capture-cases/`](capture-cases/) | The scripts that make the shared Capture file cases in [`testdata/capture/`](../testdata/capture/README.md) and the Capture files of the stream cases in [`testdata/stream/`](../testdata/stream/README.md), and check that they are up to date |
 | [`results/`](results/) | One page per spike: the command, machine, date and result of each run |
 | [`requirements.txt`](requirements.txt) | The Python packages, each pinned to one exact version |
 

@@ -1,0 +1,11 @@
+{
+  "about": "Two sequence numbers that a double cannot tell apart.",
+  "rules": ["EVENT-2"],
+  "wrong_reader": [
+    "Reads them through a double, finds that the second does not rise, and stops"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

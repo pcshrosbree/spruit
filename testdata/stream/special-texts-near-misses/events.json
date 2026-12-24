@@ -1,0 +1,160 @@
+{
+  "blobs/events.avro": [
+    [
+      {
+        "note": "no space before the phrase",
+        "seq": 1,
+        "offset": "100",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}],
+          ["v", {"string": "cannot be converted to an Avro type"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "a full stop after the phrase",
+        "seq": 2,
+        "offset": "200",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}],
+          ["v", {"string": "This value cannot be converted to an Avro type."}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "avro in lower case",
+        "seq": 3,
+        "offset": "300",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}],
+          ["v", {"string": "This value cannot be converted to an avro type"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the end of the year 9999, with a Z",
+        "seq": 4,
+        "offset": "400",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}],
+          ["v", {"string": "9999-12-31T23:59:59.9999999Z"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the end of the year 9999, one digit fewer",
+        "seq": 5,
+        "offset": "500",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}],
+          ["v", {"string": "9999-12-31T23:59:59.999999"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the end of the year 9999, and a space",
+        "seq": 6,
+        "offset": "600",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}],
+          ["v", {"string": "9999-12-31T23:59:59.9999999 "}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the start of the year 1, with a Z",
+        "seq": 7,
+        "offset": "700",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}],
+          ["v", {"string": "0001-01-01T00:00:00.0000000Z"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the start of the year 1, no fraction",
+        "seq": 8,
+        "offset": "800",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}],
+          ["v", {"string": "0001-01-01T00:00:00"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the start of the year 1 with a Z, in an annotation",
+        "seq": 9,
+        "offset": "900",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["x-opt-v", {"string": "0001-01-01T00:00:00.0000000Z"}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "a special text in bytes",
+        "seq": 10,
+        "offset": "1000",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}],
+          ["v", {"bytes": "393939392d31322d33315432333a35393a35392e39393939393939"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "a special text as a property's key",
+        "seq": 11,
+        "offset": "1100",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}],
+          ["9999-12-31T23:59:59.9999999", {"long": 1}]
+        ],
+        "body": "68656c6c6f"
+      }
+    ]
+  ]
+}

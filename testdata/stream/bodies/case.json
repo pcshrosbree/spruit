@@ -1,0 +1,12 @@
+{
+  "about": "No body, an empty one, bytes that are not text, and bytes that look like an encoded AMQP value.",
+  "rules": ["EVENT-6", "EVENT-7"],
+  "wrong_reader": [
+    "Gives an empty body where there is none",
+    "Decodes the last body and gives the text hi"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

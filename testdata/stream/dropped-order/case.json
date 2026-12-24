@@ -1,0 +1,13 @@
+{
+  "about": "Several values of one event are dropped. A reader may list them in any order (EVENT-16). The canonical form sorts them by the UTF-8 bytes of the place, then of the key.",
+  "rules": ["EVENT-14"],
+  "wrong_reader": [
+    "The test's own writer of the canonical form keeps the order in which the keys are stored",
+    "That writer sorts the keys as UTF-16, which puts U+1F600 before U+FFFD, or by the rules of a language",
+    "The reader names a key once although it was dropped in two places"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

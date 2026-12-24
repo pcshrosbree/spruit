@@ -1,0 +1,12 @@
+{
+  "about": "EnqueuedTimeUtc is another time, or no time at all. The reader does not look at it.",
+  "rules": ["EVENT-4"],
+  "wrong_reader": [
+    "Parses EnqueuedTimeUtc, and stops when it cannot",
+    "Takes the time from it, or compares the two"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

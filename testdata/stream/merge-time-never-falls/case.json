@@ -1,0 +1,12 @@
+{
+  "about": "The enqueued time goes back inside a block, and again from that block to the next. The merge time does not.",
+  "rules": ["EVENT-3", "MERGE-2", "MERGE-3"],
+  "wrong_reader": [
+    "Gives each event its own enqueued time as its merge time",
+    "Starts the maximum again in each block"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

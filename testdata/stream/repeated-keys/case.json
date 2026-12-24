@@ -1,0 +1,16 @@
+{
+  "about": "A key that a map holds more than once: ordinary keys, and each name that has a rule of its own and does not stop the read.",
+  "rules": ["EVENT-14", "EVENT-15", "EVENT-17"],
+  "wrong_reader": [
+    "Keeps the first or the last value",
+    "Keeps the value if both are the same",
+    "Names the key once for each value that it dropped",
+    "Finds a repeat only where the two entries are neighbours",
+    "Drops x-opt-sequence-number or x-opt-offset, where the rule leaves them out without the indicator",
+    "Takes the partition key from a repeated x-opt-kafka-key"
+  ],
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

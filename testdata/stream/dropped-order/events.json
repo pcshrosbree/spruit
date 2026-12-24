@@ -1,0 +1,55 @@
+{
+  "blobs/events.avro": [
+    [
+      {
+        "note": "one in each place",
+        "seq": 1,
+        "offset": "100",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["subject", {"long": 1}],
+          ["x-opt-v", {"string": "9999-12-31T23:59:59.9999999"}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}],
+          ["a", {"string": "9999-12-31T23:59:59.9999999"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "five properties",
+        "seq": 2,
+        "offset": "200",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}],
+          ["\ud83d\ude00", {"string": "9999-12-31T23:59:59.9999999"}],
+          ["\ufffd", {"string": "9999-12-31T23:59:59.9999999"}],
+          ["\u00e9", {"string": "9999-12-31T23:59:59.9999999"}],
+          ["a", {"string": "9999-12-31T23:59:59.9999999"}],
+          ["Z", {"string": "9999-12-31T23:59:59.9999999"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "one key in two places",
+        "seq": 3,
+        "offset": "300",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["v", {"string": "9999-12-31T23:59:59.9999999"}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}],
+          ["v", {"string": "9999-12-31T23:59:59.9999999"}]
+        ],
+        "body": "68656c6c6f"
+      }
+    ]
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "about": "An event has x-opt-enqueued-time twice, with the same value.",
+  "rules": ["EVENT-4", "EVENT-15"],
+  "wrong_reader": [
+    "Keeps one of the two and goes on"
+  ],
+  "open": "The name of the error is provisional, and whether a gap item comes before the error is not decided (#27).",
+  "stopped_at": 2,
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}
