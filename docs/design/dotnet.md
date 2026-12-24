@@ -45,8 +45,8 @@
 
 ## Blob access and Avro
 
-- Ranged downloads, through either `Azure.Storage.Blobs` or plain HTTP. The choice between them
-  is still open; the spike (an early experiment against the real service) is to settle it.
+- Capture's files are listed and read in parts with `Azure.Storage.Blobs`, behind an internal interface.
+  The library's retries are off, and one rule of Spruit's decides about every retry ([decision 0072](../decisions/0072-the-storage-library.md)).
 - A hand-written Avro container decoder specialised to the six-field Capture schema. It
   supports the null and deflate codecs ([decision 0012](../decisions/0012-hand-written-avro-decoder.md)).
   A file whose writer schema is not one that Spruit expects stops the read with an error

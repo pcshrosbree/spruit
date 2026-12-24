@@ -26,9 +26,8 @@ a Premium namespace for a few hours.
   `Offset`, how non-binary AMQP bodies are serialised, how a blob's name relates to the times of
   its events, whether consecutive blobs can overlap, how a custom name format that does not
   sort by time can be searched, and whether one ranged read of a blob's start yields its first
-  record. It also chooses the blob access library for each language
-  ([decision 0012](docs/decisions/0012-hand-written-avro-decoder.md),
-  [decision 0011](docs/decisions/0011-rust-runtime-and-credentials.md)).
+  record. The libraries that read the files are chosen
+  ([decision 0072](docs/decisions/0072-the-storage-library.md)).
 - **B. Throughput.** Compare reading a range of events from blobs with reading it from the hub,
   on the Standard and Premium tiers ([Performance](docs/design/performance.md)). On one partition,
   with decoding included, blob reads gave about 1.9 times the events per second of a tuned

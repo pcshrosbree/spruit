@@ -105,7 +105,7 @@ Every metric about a partition carries `spruit.namespace`, `spruit.hub` and `spr
   ended, or nothing while that reader has no value. The documentation says so; a reader name is added only if someone needs it.
 - **Shared work,** such as one AMQP connection or token for a whole namespace, is counted once, and its metrics and log events name
   only what it belongs to.
-- **The libraries under Spruit may hide their own retries.** Those libraries are not all chosen; this page will list what they hide.
+- **The libraries under Spruit may hide their own retries.** The storage libraries' own retries are off. The .NET library can still send a request a second time to sign in. Spruit counts that one too, with the `spruit.attempt` of the try that it belongs to ([decision 0072](../decisions/0072-the-storage-library.md)). For the AMQP libraries, this page will list what they hide.
 
 ### A gap that a merge holds back
 

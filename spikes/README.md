@@ -3,7 +3,8 @@
 > *Spikes are short experiments against the real Event Hubs service that answer the
 > questions in the [roadmap](../ROADMAP.md#1-spikes), before the code that depends on the answers is built. Their code
 > lives here, held to lighter checks than the library, and each spike's results page gives the
-> command, the machine and the date of every result.*
+> command, the machine and the date of every result. One more page has a trial of storage libraries against a server
+> of our own, whose programs are not here.*
 
 Spike code answers questions; it is not part of Spruit. It sits outside the Rust workspace and
 the .NET solution and is in none of its packages.
@@ -20,7 +21,7 @@ the .NET solution and is in none of its packages.
 | [`aot-receive/`](aot-receive/) | Spike D, check 1: a receive loop for each .NET AMQP library, and [`check_aot.py`](aot-receive/check_aot.py), which publishes them with native AOT and reads the warnings ([issue #13](https://github.com/pcshrosbree/spruit/issues/13)) |
 | [`avro-decoder-rust/`](avro-decoder-rust/) | A prototype Avro container decoder in Rust, specialised to the Capture schema, tested against files that `apache-avro` writes ([issue #20](https://github.com/pcshrosbree/spruit/issues/20)) |
 | [`capture-cases/`](capture-cases/) | The scripts that make the shared Capture file cases in [`testdata/capture/`](../testdata/capture/README.md) and the Capture files of the stream cases in [`testdata/stream/`](../testdata/stream/README.md), and check that they are up to date |
-| [`results/`](results/) | One page per spike: the command, machine, date and result of each run |
+| [`results/`](results/) | One page per spike: the command, machine, date and result of each run. The page on [the storage libraries](results/storage-libraries.md) is the exception that the summary above names |
 | [`requirements.txt`](requirements.txt) | The Python packages, each pinned to one exact version |
 
 ## The lighter checks
@@ -73,8 +74,8 @@ Azure refused it with `InvalidTemplateDeployment`, with inner errors "Authorizat
 not have permission to perform action 'Microsoft.Authorization/roleAssignments/write'". A read of
 the storage role's definition confirmed both write permissions that Capture needs. Still
 untested: the rerun after "Linked access check failed", which that set-up did not need, and a
-preview run while signed in as a user. The spikes on the
-results pages ran on the set-up recorded in
+preview run while signed in as a user. The spikes against
+Azure ran on the set-up recorded in
 [`phase1.json` at that time](https://github.com/pcshrosbree/spruit/blob/3b51ee2f8062d888e7c6a3a1f353f9b9eb1a4465/spikes/setup/phase1.json),
 whose identity and roles a set-up script created beforehand.
 

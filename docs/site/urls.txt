@@ -91,6 +91,7 @@ decisions/0067-the-readers-set-times.html
 decisions/0068-the-reader-is-built-part-by-part.html
 decisions/0069-the-good-events-before-a-bad-one-are-delivered.html
 decisions/0070-a-file-that-cannot-be-read-ends-the-read.html
+decisions/0072-the-storage-library.html
 decisions/README.html
 guide/index.html
 index.html
