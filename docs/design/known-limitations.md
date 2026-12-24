@@ -74,19 +74,20 @@ stored as a string, as a property and as an annotation.
   number. (A files-only read does so only if the program allows it, and does without an answer. For it, only an event within the requested read counts here, and one later than its reference if it has one.) The archive counts as stalled when, for a configured time, the hub has held a later
   event than the archive and no blob has brought one. An archive that holds no event counts:
   any event in the hub is later.
-- The reader then reads live, whatever lag the consumer accepts, and emits a warning and a
+- The reader then tries to read live, whatever lag the consumer accepts, and emits a warning and a
   telemetry count. A files-only read ([decision 0053](../decisions/0053-which-source-a-read-uses.md))
-  does not go live: it yields a gap item, and goes on waiting for files. The next four points are not
+  does not go live: it yields a gap item, and goes on waiting for files. The following points on switching are not
   about such a read.
 - When it has a reference, its last delivered event or, after a resume, the checkpoint, it opens
   the receiver at the reference, inclusive, and checks the overlap
   ([invariant 4](invariants.md)). If the stream has already yielded an event, it also emits a
-  mode-change item once the check has an outcome. If the overlap holds, there is no gap item.
-- If the overlap cannot be made, the reader emits a gap item, after the mode-change item if there
+  mode-change item once the check has an outcome, unless the hub disagrees (below). If the overlap holds, there is no gap item.
+- If the overlap cannot be made for another reason than the next point's, the reader emits a gap item, after the mode-change item if there
   is one, with the bounds it knows ([invariant 7](invariants.md)). If every later event has
   expired, it emits the gap item then, with the reference as its lower bound and an unknown upper
   bound; it does not wait for an event to bound it. Which reason that gap carries, and how the
   reader tells that case from a check still pending, are open.
+- If the check finds another event under the reference's number in the hub, or did so earlier and still does not find the reference there, the read ends with an error, and there is no mode change. A gap item comes before the error only if this was not reported yet ([decision 0062](../decisions/0062-another-event-under-the-same-number.md)).
 - A new reader that starts at the earliest event, with an archive that holds no event, starts at
   the hub's earliest event and emits no gap item.
 - It returns to the archive only once a blob holds the last delivered event

@@ -150,6 +150,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   event from the new origin, if there is one. If a gap item with no *next found* already covers this break and
   the stream has yielded no event since, omit the gap item alone. Yield the mode change, then the first event from
   the new origin, if there is one, before considering another switch. The earlier gap item stands.
+  If the stream ends because of a mismatch (ITEM-18), there is no mode change: the reader goes on in no origin.
 
 ### Gap items
 
@@ -170,14 +171,15 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   Each bound gives a sequence number and an enqueued time. In the ordinary case the bounds are
   exclusive: an event that may be missing has a sequence number greater than that of *last known*
   and less than that of *next found*. A `null` *last known* means that nothing earlier is known; a
-  `null` *next found* means that nothing later was found. The enqueued times let a consumer of a merged stream place the
+  `null` *next found* means that nothing later was found, or that the reader could not tell which event comes next ("A mismatch" in ITEM-18). For `position-mismatch` the bounds limit nothing: an
+  event that may be missing can have any sequence number, and a `null` *next found* means only that no event is ready to be yielded, or that the stream ends. The enqueued times let a consumer of a merged stream place the
   gap in time. Decisions
   [0032](../docs/decisions/0032-how-a-merged-stream-ends.md) and
   [0033](../docs/decisions/0033-a-group-that-carries-on.md) use older names: *after* in both is
   *last known*, and *before* in 0033 is *next found*.
 - **ITEM-17. Placement.** If the stream carries on after the break, the gap item falls
   immediately before the event that is its *next found*. If the failure ends the stream, the gap item
-  is the last item before the error. When *next found* is `null` and the stream carries on, the
+  is the last item before the error, unless it was yielded earlier for a disagreement that ends the stream only now (ITEM-18). When *next found* is `null` and the stream carries on, the
   reader yields the gap item as soon as the check is made and does not wait for an event to bound
   it (decision 0019, point 15); the event that later arrives gets no second gap item. Which
   failures end the stream is open
@@ -193,6 +195,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   | `archive-unreadable` | Reading the next blob in the archive | A blob must be restored before it can be read ([Archive mode](../docs/design/reader.md#archive-mode)). The connector's detail names the storage tier |
   | `start-unavailable` | A start at sequence number N (ITEM-19) | N is earlier than the earliest event either origin holds |
   | `archive-stalled` | Waiting for the next blob, in a files-only read ([decision 0053](../docs/decisions/0053-which-source-a-read-uses.md), point 11) | For the configured time, the reader has remembered an event that the hub named, and no blob has brought an event that belongs to the read and is later than the reference, if there is one |
+  | `position-mismatch` | Every comparison with the reference, in either origin | The origin holds an event with the reference's sequence number and another offset or enqueued time ("A mismatch" below) |
   | `known-event-missing` | A check that did not pass, at a switch by choice, at a resume or at a start with live first, or a check after the reader had lost its place, or a search for an offset in the hub (ITEM-19), had found a later event (below). Or, in a files-only read, the hub had named an event that belongs to the read and is later than the reference, if there is one. The reader remembers it in the same way. It asks the hub one question at a time, and none while it remembers an event | The stream is about to yield an event later than that one, and has not yielded that one |
 
   A check passes when the origin returns or holds the reference itself: its sequence number,
@@ -226,12 +229,12 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
     (decision 0053, point 6). A check that is due is made before the stream yields another event. Until one is due, the
     stream goes on.
   - An event with the reference's sequence number and another offset or enqueued time is not a failed check
-    of this kind. It always gives a gap item (below, "Open").
+    of this kind ("A mismatch" below).
 
   **A start with live first** ([decision 0053](../docs/decisions/0053-which-source-a-read-uses.md), point 7). ITEM-19 says which event the start selects. If that cannot be told without the hub's
   answer, how long the reader waits is open for every read but files only ([#28](https://github.com/pcshrosbree/spruit/issues/28)). If the archive holds the selected event, the reader tries the hub first when there is no limit, when the event is within it, or when this is a resume and the archive holds no later event, whether or not it knows that the hub holds the event. That is a check by choice, with its time limit. On a fresh start, the selected event stands in for the reference, in the comparison and for the remembered event. If the check passes, the stream
   begins live. If it fails or is abandoned, the stream begins in the archive, and the rules above for the remembered event and the next check hold. On a fresh start, the selected event is the first that the stream yields in each of these cases. An event with the same sequence number and another
-  offset or enqueued time gives a gap item; what follows then is open (below). If only the hub holds the selected event, the stream begins live, whatever the limit. A resume has the checkpoint's event as its reference, which is not yielded again.
+  offset or enqueued time is a mismatch (below). If only the hub holds the selected event, the stream begins live, whatever the limit. A resume has the checkpoint's event as its reference, which is not yielded again.
 
   **A resume** follows the same decision. While one origin holds the checkpoint's event, the reader begins there, and
   a failed check in the other yields no gap item. What that check found is remembered as above. A forced switch
@@ -258,7 +261,26 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   in the hub for a read that is live first, whatever its limit, and in the archive for any other. The switch to live after `archive-stalled` follows decision 0019, point 15, instead; a place lost after that switch follows this rule. If the archive
   brings an event later than the reference before that switch has an outcome, the reader gives the switch up and goes on in the archive, with no mode change and no gap item.
 
+  **A mismatch** ([decision 0062](../docs/decisions/0062-another-event-under-the-same-number.md)). An origin *disagrees* from the moment when a
+  check finds an event there with the reference's sequence number and another offset or enqueued time. It goes on disagreeing, also when the
+  reference has moved on, until a check finds the current reference there, with all three fields the same. Its sequence numbers then do not order its events among those of the stream.
+  These rules come before the others:
+  - *When it is found,* the other origin has to hold the reference. If it does, the stream goes on there. For a stalled link, a new receiver that returns the reference is enough. If the
+    other origin does not hold it, or gives no answer in the set time, the stream ends with an error.
+  - *While it lasts,* every check that the other rules ask for is made there as usual, at a forced switch and for "A lost place" too. A check that finds the reference ends the disagreement, and the
+    other rules go on from there. Until then the reader yields and remembers no event of that origin, and forgets one that it remembered. For choosing where to go on, the origin counts as
+    holding no later event, and a later event in the archive is no sign of a stalled link. Another mismatch found there changes nothing. The next check by choice is due as after one that found no later event.
+  - *If `archive-stalled` triggers,* the check of the hub is made as usual. If the hub disagrees after it, newly or still, the stream ends with an error and no mode change. The hub's newest
+    sequence number counts for that trigger even while the hub disagrees.
+  - *One gap item* is yielded for a disagreement, when it is found, and one alone if both origins disagree in the same check. A mode change comes before it only if the reader changes its origin. It covers no
+    other break, and no other gap item covers it. If the stream ends later because of a disagreement that was reported, no second one is yielded.
+  - *No reference to tell:* the reader takes the earliest event of both origins, at a fresh start or because neither origin holds the reference, and the two have the same sequence number and another offset or enqueued
+    time. Then no event is selected. The stream ends with an error, after a `position-mismatch` item with no *next found*. If `start-unavailable` applies as well, that item comes first, with no *next found* either.
+  - *For a start at or after an offset,* the event with that offset takes the reference's place in these rules (ITEM-19). At the offset, *last known* is `null`, and that event is yielded first. After it, that event is *last known*, and is not yielded.
+  - *The error* has a kind of its own. For each disagreement that still stands, it gives the origin, and the reference and the other event as they were when it was found. Without a reference to tell, it gives the two events and their origins. Of each event it gives the sequence number, offset and enqueued time, and nothing of the contents.
+
   The *next found* bound for each reason:
+  - `position-mismatch`: the next event that the reader has in hand to yield, or `null` if it has none or the stream ends.
   - `live-position-missing`: the first event the hub returns.
   - `archive-position-missing`: the first event in the archive later than the reference.
   - `archive-unreadable`: the first event of the next listed blob that can be read and holds an
@@ -267,7 +289,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   - `archive-stalled`: `null`. The reader yields the item when it notices the stall. The stall ends when the stream yields an event, and until then no other gap item is yielded for that break. *last known* is the reference, or `null` if there is none.
   - `known-event-missing`: the event that is about to be yielded. *last known* is the reference.
   - `start-unavailable`: the first event at or after N that the reader has found, or `null` if it
-    has found none. *last known* is `null`.
+    has found none or the origins disagree about it. *last known* is `null`.
 
   Silence alone establishes no outcome: a receiver that has returned nothing leaves the check
   pending. A quiet receiver is not enough to tell the three cases at the hub apart: it holds the
@@ -287,22 +309,12 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   the check above applies.
 
   Open:
-  - **A different event at the reference's sequence number.** The sequence number matches but
-    the offset or enqueued time does not, at either seam, as a forced promotion may cause.
-    Invariant 7 still requires a gap item. Its reason, its bounds and what the reader does next
-    are open ([#15](https://github.com/pcshrosbree/spruit/issues/15),
-    [#22](https://github.com/pcshrosbree/spruit/issues/22),
-    [#27](https://github.com/pcshrosbree/spruit/issues/27)). Sequence numbers then no longer
-    order one space of events, so ITEM-16's exclusive bounds cannot describe the break, and
-    yielding the second event would break ITEM-1. A proposed name: `position-mismatch`.
   - **Several failed checks for one break,** where neither "A lost place" nor decision 0019, point 15, settles it, such as a hub that has lost the
     reference and a blob that cannot be read: which reason and which bounds the one gap item carries ([#27](https://github.com/pcshrosbree/spruit/issues/27)).
   - **Errors, and the order of the attempts,** when a live reader has lost its place or a resumed one looks for its place: in which order it asks the origins, how often
     it tries again, and what an error in one of them means ([#22](https://github.com/pcshrosbree/spruit/issues/22),
     [#27](https://github.com/pcshrosbree/spruit/issues/27),
-    [#40](https://github.com/pcshrosbree/spruit/issues/40)). A
-    different event at the reference's sequence number (the first point above) always yields a
-    gap item, whatever the other origin holds; only its reason, bounds and what follows are open.
+    [#40](https://github.com/pcshrosbree/spruit/issues/40)).
   - **Two gap items that would share a *next found* event,** and the bounds when the reader carries on
     from a position other than the one it checked: ITEM-17's placement covers neither
     ([#27](https://github.com/pcshrosbree/spruit/issues/27)).
@@ -354,14 +366,15 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
     until the stream yields its first event. Each origin the reader opens before then is checked
     against it as ITEM-18 says, the archive by invariant 5's confirmation and the hub by invariant
     4's overlap, opening at the reference, inclusive. Moving from one origin to the other before
-    the first event yields no mode change (ITEM-13). If neither origin holds the checkpoint's event, the
+    the first event yields no mode change (ITEM-13). If a check finds another event under the checkpoint's
+    sequence number, "A mismatch" in ITEM-18 decides. Otherwise, if neither origin holds the checkpoint's event, the
     stream yields one gap item, and begins as ITEM-18 says ("A lost place"). If one does, the reader
     begins there without one (ITEM-18).
 
   **A files-only read** ([decision 0053](../docs/decisions/0053-which-source-a-read-uses.md), point 13) has one origin, the archive, in
   this rule and in ITEM-18. Its earliest event is the archive's, even if the hub holds earlier ones. A start at the newest event begins right after the archive's end as the reader finds it, or with its first event if it holds none. N is compared with
   the archive's earliest event, and an offset is looked for in the archive alone. A resume begins in the archive: while that trails the checkpoint, the reader waits, and
-  if it has passed the checkpoint without holding it, the gap item has the reason `archive-position-missing`.
+  if it has passed the checkpoint without holding it, the gap item has the reason `archive-position-missing`. If it holds another event under the checkpoint's sequence number, the stream ends ("A mismatch").
 
   **The first event stays the first.** Once the reader has found the event that a fresh start selects, it keeps that event until the stream has yielded it, or the reader has the same one from the origin that it reads
   from: the sequence number, offset and enqueued time agree. It does not look for the start again from a later place.
@@ -509,6 +522,23 @@ If the link stalls after 200 while the hub still holds 200 and 201, and the firs
 ```jsonl
 {"event": {"seq": 200, "enqueued": "2026-12-17T09:00:00.000Z", "merge_time": "2026-12-17T09:00:00.000Z", "origin": "live"}}
 {"event": {"seq": 201, "enqueued": "2026-12-17T09:00:05.000Z", "merge_time": "2026-12-17T09:00:05.000Z", "origin": "live"}}
+```
+
+**A mismatch** ([decision 0062](../docs/decisions/0062-another-event-under-the-same-number.md)). The reader is live and far behind when it has yielded 200. It checks
+the archive, which holds another event under 200. The hub still holds the reader's own, so it stays live. It already has 201 in hand. No second `position-mismatch` item follows for this disagreement:
+
+```jsonl
+{"event": {"seq": 200, "enqueued": "2026-12-17T09:00:00.000Z", "merge_time": "2026-12-17T09:00:00.000Z", "origin": "live"}}
+{"gap": {"last_known": {"seq": 200, "enqueued": "2026-12-17T09:00:00.000Z"}, "next_found": {"seq": 201, "enqueued": "2026-12-17T09:00:05.000Z"}, "reason": "position-mismatch", "requested": null}}
+{"event": {"seq": 201, "enqueued": "2026-12-17T09:00:05.000Z", "merge_time": "2026-12-17T09:00:05.000Z", "origin": "live"}}
+```
+
+If a reader resumes after 200, the hub holds another event under 200, and the archive's first blob begins with 500, no origin holds the reference. The stream ends. The
+name of the error kind is a placeholder, as those of all error kinds are:
+
+```jsonl
+{"gap": {"last_known": {"seq": 200, "enqueued": "2026-12-17T09:00:00.000Z"}, "next_found": null, "reason": "position-mismatch", "requested": null}}
+{"end": {"error": "position-mismatch"}}
 ```
 
 All these examples are cases that the golden data (#19) has to hold.
