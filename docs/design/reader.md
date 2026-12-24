@@ -1,6 +1,6 @@
 # The per-partition hybrid reader
 
-> *The reader reads one partition from Capture blobs until they run out. Then, if Capture has stalled, or if the consumer needs events sooner than Capture writes them and the hub still holds its position, it reads from the live hub; otherwise it waits for the next blob. It can also start on the hub. It returns to the blobs when it falls far behind and they hold its position and a later event, when the hub no longer retains its position, or when the live link stalls while Capture keeps writing. At each switch it checks that no event was lost or repeated. If it cannot confirm this, it reports a gap.*
+> *The reader reads one partition from Capture blobs until they run out. Then, if Capture has stalled, or if the consumer needs events sooner than Capture writes them and the hub still holds its position, it reads from the live hub; otherwise it waits for the next blob. It can also start on the hub. It returns to the blobs when it falls far behind and they hold its position and a later event. It can also return when the hub no longer retains its position, or when the live link stalls while Capture keeps writing. At each switch it checks that no event was lost or repeated. If it cannot confirm this, it reports a gap, and goes on where the fewest events are skipped.*
 
 > **Status:** design; not implemented yet. The exact rules go into [`spec/`](../../spec/README.md)
 > once the spikes have been run. Spikes are early experiments against real Capture files and a
@@ -24,18 +24,20 @@ moves between the two is the *seam*, and at each seam the reader checks continui
    checkpoint's event takes its place until the first event is delivered. A new start has no such event;
    [ITEM-19](../../spec/stream-items.md#starts-and-resumes) says what each start promises.
 4. **Live.** Receive over AMQP.
-5. **Back to Archive.** When lag behind the partition's newest event exceeds a threshold, when the hub reports
+5. **Back to Archive.** The reader looks for the last delivered event in the blobs, the reverse seam check
+   ([invariant 5](invariants.md)), when lag behind the partition's newest event exceeds a threshold, when the hub reports
    the position is no longer retained, or when the live link has stalled while Capture holds a later
-   event (see [Switching policy](#switching-policy)), run the reverse seam check: find the last
-   delivered event in the blobs ([invariant 5](invariants.md)). Then return to step 2. If the reader is
-   only far behind, it does so only if the blobs hold a later event too; otherwise it stays live ([decision 0054](../decisions/0054-a-chosen-switch-needs-the-position-in-both-sources.md)). After an archive
+   event (see [Switching policy](#switching-policy)). If the reader is only far behind, it returns to step 2 only if the blobs hold that event and a later
+   one; otherwise it stays live ([decision 0054](../decisions/0054-a-chosen-switch-needs-the-position-in-both-sources.md)). In the other two cases it has lost its place, and
+   [decision 0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md) says where it goes on: in the blobs, at step 2, or live. After an archive
    stall the archive can still trail the last delivered event. While it does, and the hub holds the
    position, the reader stays live, and that is no failed check.
 
 If neither source can establish continuity, the reader emits a *gap item*, the stream item that
 reports a possible break to the consumer ([invariant 7](invariants.md)). [ITEM-18](../../spec/stream-items.md#gap-items)
-has the exact rules, and what is still open: a check that fails at a forced switch while the
-other source can still prove continuity, and when the reader can carry on after a gap, and from where.
+has the exact rules, and what is still open. A live reader that has lost its place looks in both
+sources before it reports a gap. If neither holds the place, it goes on with the earliest later event that
+either one holds ([decision 0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md)).
 
 ## Attaching
 
@@ -143,8 +145,9 @@ stalled live link, mode changes and the consumer group hold for live first too.
   has delivered nothing for a set time, the reader lists the archive. If Capture holds an event
   later than the last one delivered, the link has stalled, and the reader makes the check of
   [invariant 5](invariants.md). If a blob holds the last delivered event, the reader closes the
-  receiver, switches to the archive and reads on from the blobs. Otherwise
-  [ITEM-18](../../spec/stream-items.md#gap-items) applies. From the archive, the reader goes live
+  receiver, switches to the archive and reads on from the blobs. Otherwise it opens a new receiver at that
+  event. If this returns the event and a later one in time, the reader stays live, with no gap. If not, there is a gap
+  ([decision 0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md)). From the archive, the reader goes live
   again under the rule above, with the usual overlap check ([invariant 4](invariants.md)). If Capture holds nothing newer, but the hub's
   management requests, where they work, show a sequence number above the last one delivered, the reader reopens the
   receiver at the last delivered event and checks the overlap (ITEM-18). If neither source shows a later event, it keeps the

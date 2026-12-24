@@ -34,7 +34,7 @@
 >   a named exception, or is covered by a stated limit ([the table](#outcome-of-the-acceptance-gate)).*
 > - ***Left out:** the epoch gap (issue #15), and eager or lazy decoding.*
 
-- **Status:** Superseded in part by [0053](0053-which-source-a-read-uses.md)
+- **Status:** Superseded in part by [0053](0053-which-source-a-read-uses.md) and [0057](0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md)
 - **Date:** 2026-12-22
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#33](https://github.com/pcshrosbree/spruit/issues/33)
