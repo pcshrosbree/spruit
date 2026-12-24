@@ -85,7 +85,7 @@ little after the next blob's name were found in the earlier blob
 
 ## Archive mode
 
-- After the last listed blob, list again before deciding the archive is exhausted. New blobs
+- After the last listed blob, list again before deciding the archive is exhausted. A read with an end does not: it lists once ([decision 0064](../decisions/0064-a-read-can-end-when-it-has-caught-up.md)). New blobs
   appear as Capture writes each window. When Capture skips empty windows (its
   `skipEmptyArchives` setting), a window with no events adds no blob.
 - When Capture is set to write empty files, an empty window produces a file with a header and
@@ -107,7 +107,7 @@ A program chooses which source a read uses ([decision 0053](../decisions/0053-wh
 - **Live first,** with or without a limit in time: the reader tries to go live as soon as it is
   within the limit, or the archive has run out. If only the hub holds the event or the checkpoint to start at, it begins live whatever the limit. It returns to the archive when a forced
   switch takes it there, or when it is too far beyond the limit.
-- **Files only:** the reader never opens a receiver. If it learns that the archive has stalled, it
+- **Files only:** the reader never opens a receiver. Such a read can be given an end: it then lists the files once and ends after them. Without an end, it waits for the next file. If it learns that the archive has stalled, it
   yields a gap item and goes on waiting.
 
 The rules on lag below are those of files first. The ones on a switch by choice, a stalled archive, a

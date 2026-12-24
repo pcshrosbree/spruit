@@ -379,7 +379,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
 
   **A files-only read** ([decision 0053](../docs/decisions/0053-which-source-a-read-uses.md), point 13) has one origin, the archive, in
   this rule and in ITEM-18. Its earliest event is the archive's, even if the hub holds earlier ones. A start at the newest event begins right after the archive's end as the reader finds it, or with its first event if it holds none. N is compared with
-  the archive's earliest event, and an offset is looked for in the archive alone. A resume from a checkpoint that names an event begins in the archive: while that trails the event, the reader waits, and
+  the archive's earliest event, and an offset is looked for in the archive alone. A resume from a checkpoint that names an event begins in the archive: while that trails the event, the reader waits (a stream with an end does not, ITEM-21), and
   if it has passed the event without holding it, the gap item has the reason `archive-position-missing`. If it holds another event under the event's sequence number, the stream ends ("A mismatch").
 
   **The first event stays the first.** Once the reader has found the event that a fresh start selects, it keeps that event until the stream has yielded it, or the reader has the same one from the origin that it reads
@@ -403,8 +403,14 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   ([#35](https://github.com/pcshrosbree/spruit/issues/35)). That covers invariant 6's warning
   for a jump in sequence numbers between blobs, and decision 0019's warnings for dropped
   and replaced values.
-- **ITEM-21. The end of the stream.** A partition stream has no bounded read: it ends
-  only with an error or when the consumer cancels it. The error is not an item, and the stream
+- **ITEM-21. The end of the stream.** A partition stream ends with an error, or when the consumer cancels it.
+  A files-only read can also be given an end ([decision 0064](../docs/decisions/0064-a-read-can-end-when-it-has-caught-up.md)). Its reader then lists the
+  partition's blobs once, when the stream starts, and for this stream that list is the archive. ITEM-14 to ITEM-19 hold as for every files-only read, with one
+  difference: where the reader would wait for a later blob or list again, the stream ends normally instead, without an error and with no item that says so.
+  So it yields no `archive-stalled`, and it can end normally without an event. An event that the start selects is yielded,
+  even if it is the last in the list. A gap item with no *next found* can be the last item before a normal end. A
+  list that cannot be read in full, or not within a set limit ([#28](https://github.com/pcshrosbree/spruit/issues/28)), is an error. A blob of the list that is gone or changed when the reader needs it counts as one that cannot be read
+  ([#27](https://github.com/pcshrosbree/spruit/issues/27)). No other partition stream ends normally. An error is not an item, and the stream
   yields nothing after it. In .NET the enumerator throws and is finished. In Rust the `Stream`
   yields one `Err` and then ends; the four cases of
   [decision 0008](../docs/decisions/0008-pull-based-primary-api.md) are the stream's `Ok`
@@ -434,7 +440,7 @@ this form, not on either language's types.
   | `watermark` | `time` (time) |
   | `mode_change` | `from`, `to` (origins), `reason` (string), `reference` (integer) |
   | `gap` | `last_known`, `next_found` (each a bound or `null`), `reason` (string), `requested` (integer or `null`) |
-  | `end` | `error` (string): the last line of a stream that ended with an error; not an item |
+  | `end` | `error` (string or `null`): the last line of a stream that ended with an error, or normally (`null`); not an item |
 
   A bound is `{"seq": <integer>, "enqueued": <time or null>}`. Its enqueued time is `null` only
   for a reference with none (ITEM-19, open). The error kinds are open, with the rules that end a
