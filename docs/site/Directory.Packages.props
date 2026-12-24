@@ -4,6 +4,6 @@
 
   <ItemGroup Label="Docs tests">
     <!-- The Markdown parser DocFX itself uses, so links and heading ids are read as DocFX reads them. -->
-    <PackageVersion Include="Markdig" Version="1.6.0" />
+    <PackageVersion Include="Markdig" Version="1.8.0" />
   </ItemGroup>
 </Project>
