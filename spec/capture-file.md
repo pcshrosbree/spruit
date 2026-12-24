@@ -52,7 +52,7 @@ boundary](../docs/design/decoder-boundary.md)).
   block that it cannot decode, because of a fault or a limit. The events of earlier blocks that are due in this read are delivered.
   A block has no checksum, so once one thing in it is wrong, nothing shows which of its events are sound. It follows
   that no event is delivered before its whole block has been read. It is different if the block is decoded without an error, but an event
-  in it stops the read: one without a usable enqueued time or offset ([EVENT-4 and EVENT-5](event-model.md#fields)), or one whose sequence number does not rise in the file. Then the events stored before
+  in it stops the read: one without a usable enqueued time or offset ([EVENT-4 and EVENT-5](event-model.md#fields)), or one whose sequence number does not rise, in the file or from one file to the next with events ([ITEM-18](stream-items.md#gap-items), "From blob to blob"). Then the events stored before
   that one, those of its own block included, are delivered if they are due in this read. That event and those after it are not ([decision 0069](../docs/decisions/0069-the-good-events-before-a-bad-one-are-delivered.md)). If a file has several faults, the first block that has one decides. If that block cannot be decoded, that error counts. Otherwise its first event at fault does, in the order stored, and in it the sequence number first, then the time, then the offset. While the reader looks for a start, [ITEM-19](stream-items.md#starts-and-resumes) says which of these faults count. *Open* (#20): whether a decoder may decode a block's
   records before it has checked the sync marker after them, which would change CAP-2's order. The cases check the
   marker first.

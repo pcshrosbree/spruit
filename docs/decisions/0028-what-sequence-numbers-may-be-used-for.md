@@ -6,7 +6,7 @@
 > record says so. Invariant 3 is reworded to match. Its old last sentence, "for ordering and de-duplication only", contradicted
 > other invariants.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0071](0071-a-step-between-two-files-is-a-possible-gap.md)
 - **Date:** 2026-12-21
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#25](https://github.com/pcshrosbree/spruit/issues/25)
