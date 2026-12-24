@@ -212,4 +212,4 @@ Spruit adds no monitoring callbacks beyond those used by the interfaces above. A
 - **When a stalled archive is noticed,** and what happens when the hub does not answer:
   [#40](https://github.com/pcshrosbree/spruit/issues/40). For a stalled live link: [#30](https://github.com/pcshrosbree/spruit/issues/30).
 - **Which failures end the stream, and the bounds of unresolved gaps:** [#27](https://github.com/pcshrosbree/spruit/issues/27).
-- **Thresholds, defaults and the names of settings:** [#28](https://github.com/pcshrosbree/spruit/issues/28).
+- **Thresholds, the default values of the reader's set times ([decision 0067](../decisions/0067-the-readers-set-times.md)), and the names of settings:** [#28](https://github.com/pcshrosbree/spruit/issues/28).

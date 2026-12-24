@@ -111,7 +111,7 @@ If the program names an archive, it also chooses which source a read uses ([deci
 - **Live first,** with or without a limit in time: the reader tries to go live as soon as it is
   within the limit, or the archive has run out. If only the hub holds the event or the checkpoint to start at, it begins live whatever the limit. It returns to the archive when a forced
   switch takes it there, or when it is too far beyond the limit.
-- **Files only:** the reader never opens a receiver. Such a read can be given an end: it then lists the files once and ends after them. Without an end, it waits for the next file. If it learns that the archive has stalled, it
+- **Files only:** the reader never opens a receiver. Such a read can be given an end: it then lists the files once and ends after them. Without an end, it waits for the next file. If it learns that the archive has stalled, because for the silence time of the files it knows of a later event in the hub and no file has brought one that the read can use, it
   yields a gap item and goes on waiting.
 
 If it says that there is no archive, live first is the only choice and the default. The other two are refused, and a limit has no effect.
@@ -132,7 +132,8 @@ stalled live link, mode changes and the consumer group hold for live first too.
   is up to its time limit (60 to 900 seconds, set per hub), or less when its size limit closes
   it first, plus the time to list and read the new blob. That figure holds while Capture and
   storage are healthy: a Capture delay or a storage outage lengthens the lag, so the setting is
-  a target, not a bound. Such a consumer, and every files-only one, opens no event receiver.
+  a target, not a bound. Such a consumer, and every files-only one, opens no event receiver, unless the silence time of the files is so short that healthy Capture looks
+  stalled; a files-only one never does.
   The hub's limits are a fixed number of consumer groups per hub, one exclusive reader or five
   non-exclusive ones per partition in each consumer group, and an egress allowance shared by all
   readers ([Platform facts](platform-facts.md)). Blob reads count against none of these, so
@@ -147,7 +148,7 @@ stalled live link, mode changes and the consumer group hold for live first too.
   between sources when it is only slightly behind.
 - **By choice, the reader leaves a source only for one in which it can go on**
   ([decision 0054](../decisions/0054-a-chosen-switch-needs-the-position-in-both-sources.md)). Being far behind is such a choice, and
-  so is wanting events sooner than Capture writes them. The reader pauses, for a limited time, and
+  so is wanting events sooner than Capture writes them. The reader pauses, for up to the answer time ([decision 0067](../decisions/0067-the-readers-set-times.md)), and
   makes the seam check before it leaves. To go back to the blobs, it must find a later event there
   too. If the check does not pass, it stays where it is, with no mode change and no gap item. It
   remembers the earliest later event that such a check found. It checks again when all the
@@ -158,18 +159,17 @@ stalled live link, mode changes and the consumer group hold for live first too.
   while the partition went on receiving them
   ([Platform facts](platform-facts.md#observed-behaviour-not-in-the-documentation)). A quiet
   receiver alone cannot tell this from a partition with no new events. So when the live link
-  has delivered nothing for a set time, the reader lists the archive. If Capture holds an event
-  later than the last one delivered, the link has stalled, and the reader makes the check of
-  [invariant 5](invariants.md). If a blob holds the last delivered event, the reader closes the
-  receiver, switches to the archive and reads on from the blobs. Otherwise it opens a new receiver at that
-  event. If this returns the event and a later one in time, the reader stays live, with no gap. If not, there is a gap
+  has delivered nothing for its silence time, the reader lists the archive. If the reader has no reference yet, ITEM-18 says how a fresh start goes on. Otherwise the reference is the last event delivered, or the one
+  that a resume or a start after an offset names. On a resume *at* an event, that event itself counts as later until it has been delivered ([ITEM-19](../../spec/stream-items.md#starts-and-resumes)). If Capture holds a later event, the link has stalled, and the reader makes the check of
+  [invariant 5](invariants.md). If a blob holds the reference, the reader closes the
+  receiver, switches to the archive and reads on from the blobs. Otherwise it opens a new receiver at the
+  reference. On a resume, it is enough if this returns the checkpoint's event within the answer time. If the reader has already delivered the
+  reference, the new receiver must return both the reference and a later event within that time ([ITEM-18](../../spec/stream-items.md#gap-items)). Then the reader stays live, with no gap. If not, there is a gap
   ([decision 0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md)). From the archive, the reader goes live
-  again under the rule above, with the usual overlap check ([invariant 4](invariants.md)). If Capture holds nothing newer, but the hub's
-  management requests, where they work, show a sequence number above the last one delivered, the reader reopens the
-  receiver at the last delivered event and checks the overlap (ITEM-18). If neither source shows a later event, it keeps the
-  receiver and checks again after the next Capture window. If Capture stops writing during the stall too, and the
-  management requests do not answer or show nothing newer, the reader cannot tell a stall
-  from a quiet partition; it can only wait, and the group's
+  again under the rule above, with the usual overlap check ([invariant 4](invariants.md)). If Capture holds nothing newer, the reader keeps the
+  receiver, and the silence time begins anew. The hub's management requests, where they work, may show a later sequence number; whether that
+  alone is a reason to open a new receiver is open ([#40](https://github.com/pcshrosbree/spruit/issues/40)). If Capture stops writing during the stall too, the reader cannot tell a stall
+  from a quiet partition by the files; it can only wait, and the group's
   [stall policy](groups-and-merge.md#stall-policy) decides what the merged stream does.
 - Emit a mode-change item on every switch, telling the consumer that the reader has switched
   source ([invariant 9](invariants.md)). Choosing where to begin, before the first event, is not a

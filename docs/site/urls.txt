@@ -85,6 +85,7 @@ decisions/0062-another-event-under-the-same-number.html
 decisions/0063-a-hub-without-capture.html
 decisions/0064-a-read-can-end-when-it-has-caught-up.html
 decisions/0066-a-checkpoint-can-hold-a-start.html
+decisions/0067-the-readers-set-times.html
 decisions/0068-the-reader-is-built-part-by-part.html
 decisions/README.html
 guide/index.html
