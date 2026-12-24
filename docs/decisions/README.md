@@ -17,8 +17,8 @@ the last record is 0026, name the new one `0027-short-title.md`.
 | [0008](0008-pull-based-primary-api.md) | Pull-based primary API: `IAsyncEnumerable` and `Stream` of stream items | Superseded in part by 0036 |
 | [0009](0009-rust-output-is-columnar.md) | Rust output is columnar on Arrow, with no row structs | Superseded in part by 0036 |
 | [0010](0010-amqp-transport.md) | AMQP transport: AMQP Lite and fe2o3-amqp behind narrow interfaces | Superseded in part by 0018 and 0059 |
-| [0011](0011-rust-runtime-and-credentials.md) | Rust runtime and credentials: tokio and azure_identity | Superseded in part by 0059 |
-| [0012](0012-hand-written-avro-decoder.md) | Hand-written Avro decoder with a generic fallback | Superseded in part by 0035 |
+| [0011](0011-rust-runtime-and-credentials.md) | Rust runtime and credentials: tokio and azure_identity | Superseded in part by 0059 and 0072 |
+| [0012](0012-hand-written-avro-decoder.md) | Hand-written Avro decoder with a generic fallback | Superseded in part by 0035 and 0072 |
 | [0013](0013-mixed-broker-groups-through-connectors.md) | Mixed-broker groups through per-broker connectors, never a multiplexing source | Accepted |
 | [0014](0014-chained-sources-not-precluded.md) | Chained sources: neither built nor precluded | Accepted |
 | [0015](0015-fsharp-package-priorities.md) | F# package priorities | Accepted |
@@ -33,7 +33,7 @@ the last record is 0026, name the new one `0027-short-title.md`.
 | [0024](0024-brand-assets-ownership-licence-and-use.md) | Brand assets: who owns them, their licence (0003's MIT OR Apache-2.0), and using the name and logo; supersedes 0022 | Accepted |
 | [0025](0025-brand-assets-in-assets-following-codicil.md) | Brand assets: the `assets/` folder, laid out and checked as in codicil | Accepted |
 | [0026](0026-merge-time-is-a-running-maximum.md) | The merge orders by a running maximum of the enqueued time, and a checkpoint keeps it; supersedes part of 0017 | Superseded in part by 0033 |
-| [0027](0027-core-packages-take-only-needed-dependencies.md) | The core packages take only the dependencies their function needs, and small conveniences under its conditions; support for anything else goes in optional packages | Superseded in part by 0035 and 0036 |
+| [0027](0027-core-packages-take-only-needed-dependencies.md) | The core packages take only the dependencies their function needs, and small conveniences under its conditions; support for anything else goes in optional packages | Superseded in part by 0035, 0036 and 0072 |
 | [0028](0028-what-sequence-numbers-may-be-used-for.md) | What sequence numbers may be used for: positions and order, never the size of a jump, except in a warning or telemetry that an invariant or accepted record allows; rewords invariant 3 | Accepted |
 | [0029](0029-positions-are-opaque-and-both-seam-checks-compare-three-fields.md) | Positions are opaque but ordered, and both seam checks compare the sequence number, offset and enqueued time; rewords invariants 2 and 5 | Accepted |
 | [0030](0030-telemetry-interfaces-and-names.md) | Telemetry: the runtime's own interfaces in .NET; `tracing` and a small metrics interface of Spruit's in Rust; Spruit's own names; never a property key | Accepted |
@@ -75,3 +75,4 @@ the last record is 0026, name the new one `0027-short-title.md`.
 | [0068](0068-the-reader-is-built-part-by-part.md) | The reader is built part by part: a part can be built once the rules that it rests on are accepted and have golden data; those may land before the code; after that, a change to them lands with every implementation that has the behaviour; supersedes parts of 0020 and 0039 | Accepted |
 | [0069](0069-the-good-events-before-a-bad-one-are-delivered.md) | The good events before one that stops the read, because its time, offset or sequence number cannot be used, are delivered, also those in its own block of the Capture file; a block that cannot be decoded still gives nothing; adds to 0037, 0039 and 0041 | Accepted |
 | [0070](0070-a-file-that-cannot-be-read-ends-the-read.md) | A file that the reader needs and cannot read ends the read with an error, and no gap item for the failure itself; the error says which kind of failure it is, where the read stopped, and where a new one can start behind the fault; adds to 0035, 0037, 0041, 0055, 0064 and 0069 | Accepted |
+| [0072](0072-the-storage-library.md) | Capture's files are read with Microsoft's storage libraries, behind an internal interface; the library's own retries are off, and one rule of Spruit's decides about every retry, also after an interrupted download; all parts of a file come from the version that was listed; no text of the library or the service gets into Spruit's errors; `Spruit.EventHubs` may pass on `Apache.Arrow`, which the .NET library needs; supersedes parts of 0011, 0012 and 0027 | Accepted |

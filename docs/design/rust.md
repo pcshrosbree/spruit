@@ -19,10 +19,9 @@
   the official crate when it reaches 1.0.
 - Tokens: from the `TokenCredential` of `azure_core` that the program gives, usually one of
   `azure_identity`, and from a second one if storage needs its own ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md)).
-- Blob access: one of three options, `object_store`, the official Azure Storage crate, or plain
-  `reqwest`. The choice is made in the spike, an early experiment against the real service. The hard
-  requirements are support for ranged GETs and running on tokio
-  ([decision 0011](../decisions/0011-rust-runtime-and-credentials.md)).
+- Blob access: `azure_storage_blob`, Microsoft's crate, behind an internal interface. Each call fetches
+  one part of a file with one request. The crate's retries are off, and one rule of Spruit's decides about every retry
+  ([decision 0072](../decisions/0072-the-storage-library.md)).
 
 The crate facts above (descriptions, labels, release dates and versions) come from search listings
 dated 16 December 2026. Check them against each crate's documentation before relying on them.
