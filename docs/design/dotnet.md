@@ -86,9 +86,12 @@ unchanged.
 - **The package does not build its own streams that way,** the read of the events included. Tests
   need a failure and a cancellation that both come after a wait. In the trial, an `IOException`
   raised at once was not wrapped, so that case alone would not show the fault.
-- **A program that puts one of the first four in between** gets the `AggregateException` for a
-  failure or a cancellation after a wait, so its catch of an `IOException` or of a cancellation does
-  not match. No failure is lost.
+- **The helper undoes it** before it looks whether it knows the failure
+  ([decision 0051](../decisions/0051-the-fsharp-helper-looks-inside-an-aggregateexception.md)).
+- **A program that puts one of the first four in between and has its own loop** gets the
+  `AggregateException` for a failure or a cancellation after a wait, so its catch of an `IOException`
+  or of a cancellation does not match. No failure is lost. Decision 0051 shows what such a program
+  can do.
 - **Reading a stream inside `taskSeq`** (decision 0015, item 4) works, with this limit. The package's
   documentation says so.
 
