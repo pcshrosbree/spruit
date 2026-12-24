@@ -12,16 +12,16 @@
 //! [`DecodeError`]: error::DecodeError
 //! [`BlockError`]: error::BlockError
 
-mod batch;
+pub(crate) mod batch;
 mod blocks;
 mod cursor;
 mod error;
 mod error_kind;
 mod format_error;
-mod header;
+pub(crate) mod header;
 mod inflate;
 mod json;
-mod limits;
+pub(crate) mod limits;
 mod map_blocks;
 #[expect(
     clippy::allow_attributes_without_reason,
@@ -47,9 +47,9 @@ mod map_blocks;
     )
 )]
 mod miniz;
-mod reader;
+pub(crate) mod reader;
 mod records;
-mod schema;
+pub(crate) mod schema;
 
 pub use error_kind::CaptureErrorKind;
 pub use format_error::CaptureFormatError;

@@ -1,0 +1,345 @@
+//! A block's events: the stored values, and what each of them is to the program.
+
+use super::error::{EventError, EventFault, ResolveError};
+use super::field::Field;
+use super::rows::{DroppedKey, DroppedRow, EventRow, Meaning, PartitionKey, Range, SystemRow};
+use super::{Event, Place, text, time};
+use crate::capture::batch::{Batch, BatchError, Event as StoredEvent, PropertyValue, push_row};
+
+const ENQUEUED_TIME: &str = "x-opt-enqueued-time";
+const PARTITION_KEY: &str = "x-opt-partition-key";
+const KAFKA_KEY: &str = "x-opt-kafka-key";
+/// Names of the hub's own that a record has elsewhere, or that only live has. They are left out unchecked (EVENT-12).
+const LEFT_OUT: [&str; 3] = [
+    "x-opt-sequence-number",
+    "x-opt-offset",
+    "x-opt-sequence-number-epoch",
+];
+
+/// What a read of one file keeps from block to block. Empty at a fresh start.
+#[derive(Debug, Default)]
+pub(crate) struct ReadState {
+    /// The greatest enqueued time so far (MERGE-2).
+    merge_time: Option<i64>,
+    last_sequence_number: Option<i64>,
+    /// The entries of one map, in the order of their keys. Used again for each map. It is here and not in the batch, so that
+    /// a program that keeps a batch does not keep it too.
+    order: Vec<usize>,
+}
+
+impl ReadState {
+    /// The merge time that an event with this enqueued time gets.
+    fn merge_time_of(&self, enqueued_time: i64) -> i64 {
+        self.merge_time
+            .map_or(enqueued_time, |before| before.max(enqueued_time))
+    }
+
+    /// Takes in an event that the batch has.
+    fn admit(&mut self, sequence_number: i64, merge_time: i64) {
+        self.merge_time = Some(merge_time);
+        self.last_sequence_number = Some(sequence_number);
+    }
+}
+
+/// Events with their values. A batch can be filled again, and then keeps the memory it has.
+#[derive(Debug)]
+pub(crate) struct EventBatch {
+    stored: Batch,
+    rows: Rows,
+}
+
+/// The rows of all events, each kind in one list.
+#[derive(Debug, Default)]
+struct Rows {
+    events: Vec<EventRow>,
+    system: Vec<SystemRow>,
+    properties: Vec<usize>,
+    dropped: Vec<DroppedRow>,
+}
+
+/// What the pass over `SystemProperties` finds for later.
+#[derive(Debug, Default)]
+struct Found {
+    /// Set only if the entry is there once and is a `long`.
+    enqueued_time: Option<i64>,
+    /// An entry that is there once, with bytes.
+    kafka_key: Option<usize>,
+    /// An entry that is there once and is not null.
+    partition_key: Option<usize>,
+    partition_key_repeated: bool,
+}
+
+impl EventBatch {
+    pub(crate) fn new() -> Self {
+        Self {
+            stored: Batch::new(),
+            rows: Rows::default(),
+        }
+    }
+
+    /// The stored events, for the decoder to fill. The batch has no events until [`EventBatch::resolve`] has made them.
+    pub(crate) fn stored_mut(&mut self) -> &mut Batch {
+        self.rows.clear();
+        &mut self.stored
+    }
+
+    /// Works out what the stored values mean, event by event. It ends with an error at an event that stops the read. The
+    /// batch then has the good events before that one, which the program still gets (CAP-3).
+    ///
+    /// The read is over after an error. The caller must not go on with the same `read`: nothing here refuses it.
+    pub(crate) fn resolve(&mut self, read: &mut ReadState) -> Result<(), ResolveError> {
+        self.rows.clear();
+        for (place, stored) in self.stored.events().enumerate() {
+            self.rows.add(place, stored, read)?;
+        }
+        Ok(())
+    }
+
+    /// How many rows of each kind it has.
+    #[cfg(test)]
+    pub(super) fn row_counts(&self) -> [usize; 4] {
+        let rows = &self.rows;
+        [
+            rows.events.len(),
+            rows.system.len(),
+            rows.properties.len(),
+            rows.dropped.len(),
+        ]
+    }
+
+    /// For how many rows of each kind it has memory.
+    #[cfg(test)]
+    pub(super) fn capacities(&self) -> [usize; 4] {
+        let rows = &self.rows;
+        [
+            rows.events.capacity(),
+            rows.system.capacity(),
+            rows.properties.capacity(),
+            rows.dropped.capacity(),
+        ]
+    }
+
+    /// The events, in the order stored.
+    pub(crate) fn events(&self) -> impl Iterator<Item = Event<'_>> {
+        let rows = &self.rows;
+        self.stored
+            .events()
+            .zip(&rows.events)
+            .map(|(stored, row)| Event {
+                stored,
+                row,
+                system: row.system.of(&rows.system),
+                properties: row.properties.of(&rows.properties),
+                dropped: row.dropped.of(&rows.dropped),
+            })
+    }
+}
+
+impl Rows {
+    fn clear(&mut self) {
+        self.events.clear();
+        self.system.clear();
+        self.properties.clear();
+        self.dropped.clear();
+    }
+
+    /// Adds one event. If that fails, what it had added is not part of any event. The faults are looked for in the order that CAP-3 gives: the number, the time, the offset.
+    fn add(
+        &mut self,
+        place: usize,
+        stored: StoredEvent<'_>,
+        read: &mut ReadState,
+    ) -> Result<(), ResolveError> {
+        let sequence_number = stored.sequence_number();
+        let at_fault = |fault| EventError {
+            fault,
+            place,
+            sequence_number,
+        };
+        if read
+            .last_sequence_number
+            .is_some_and(|last| sequence_number <= last)
+        {
+            return Err(at_fault(EventFault::SequenceNumberNotRising).into());
+        }
+        let (system, properties, dropped) =
+            (self.system.len(), self.properties.len(), self.dropped.len());
+        let found = self.system_properties(stored, &mut read.order)?;
+        let enqueued_time = found
+            .enqueued_time
+            .filter(|time| time::in_range(*time))
+            .ok_or(at_fault(EventFault::EnqueuedTimeUnusable))?;
+        if stored.offset().is_empty() {
+            return Err(at_fault(EventFault::OffsetUnusable).into());
+        }
+        let partition_key = self.partition_key(stored, &found)?;
+        self.own_properties(stored, &mut read.order)?;
+        let merge_time = read.merge_time_of(enqueued_time);
+        let row = EventRow {
+            enqueued_time,
+            merge_time,
+            partition_key,
+            system: Range {
+                start: system,
+                end: self.system.len(),
+            },
+            properties: Range {
+                start: properties,
+                end: self.properties.len(),
+            },
+            dropped: Range {
+                start: dropped,
+                end: self.dropped.len(),
+            },
+        };
+        push_row(&mut self.events, row)?;
+        // Last, so that the state never names an event that the batch does not have.
+        read.admit(sequence_number, merge_time);
+        Ok(())
+    }
+
+    /// Goes through `SystemProperties` (EVENT-10, EVENT-12, EVENT-15).
+    fn system_properties(
+        &mut self,
+        stored: StoredEvent<'_>,
+        order: &mut Vec<usize>,
+    ) -> Result<Found, BatchError> {
+        let mut found = Found::default();
+        let entry = |index| stored.system_property(index);
+        sort_by_key(order, stored.system_properties().len(), |index| {
+            entry(index).map(|(key, _)| key)
+        })?;
+        for same in order.chunk_by(|a, b| key_of(entry(*a)) == key_of(entry(*b))) {
+            let Some((index, (key, value))) = same
+                .first()
+                .and_then(|index| Some((*index, entry(*index)?)))
+            else {
+                continue;
+            };
+            let repeated = same.len() > 1;
+            match key {
+                ENQUEUED_TIME => {
+                    if let (false, PropertyValue::Long(time)) = (repeated, value) {
+                        found.enqueued_time = Some(time);
+                    }
+                    continue;
+                }
+                PARTITION_KEY => {
+                    found.partition_key_repeated = repeated;
+                    let is_set = !repeated && value != PropertyValue::Null;
+                    found.partition_key = is_set.then_some(index);
+                    continue;
+                }
+                _ if LEFT_OUT.contains(&key) => continue,
+                _ => {}
+            }
+            if !repeated && value == PropertyValue::Null {
+                continue;
+            }
+            if key == KAFKA_KEY && !repeated && matches!(value, PropertyValue::Bytes(_)) {
+                found.kafka_key = Some(index);
+            }
+            // Repeats are looked for before a value is converted (EVENT-15).
+            let meaning = if repeated { None } else { meaning(key, value) };
+            match meaning {
+                Some(meaning) => push_row(&mut self.system, SystemRow { index, meaning })?,
+                None => push_row(
+                    &mut self.dropped,
+                    DroppedRow {
+                        place: Field::named(key).map_or(Place::Annotation, |_| Place::Field),
+                        key: DroppedKey::System(index),
+                    },
+                )?,
+            }
+        }
+        Ok(found)
+    }
+
+    /// Chooses the partition key (EVENT-17). A Kafka key decides alone, also if it is no text.
+    fn partition_key(
+        &mut self,
+        stored: StoredEvent<'_>,
+        found: &Found,
+    ) -> Result<PartitionKey, BatchError> {
+        let value = |index| stored.system_property(index).map(|(_, value)| value);
+        if let Some(index) = found.kafka_key {
+            return Ok(PartitionKey::Kafka(index));
+        }
+        if let Some(index) = found.partition_key
+            && matches!(value(index), Some(PropertyValue::String(_)))
+        {
+            return Ok(PartitionKey::Text(index));
+        }
+        if found.partition_key_repeated || found.partition_key.is_some() {
+            push_row(
+                &mut self.dropped,
+                DroppedRow {
+                    place: Place::Field,
+                    key: DroppedKey::PartitionKey,
+                },
+            )?;
+        }
+        Ok(PartitionKey::None)
+    }
+
+    /// Goes through `Properties` (EVENT-9, EVENT-15).
+    fn own_properties(
+        &mut self,
+        stored: StoredEvent<'_>,
+        order: &mut Vec<usize>,
+    ) -> Result<(), BatchError> {
+        let entry = |index| stored.property(index);
+        sort_by_key(order, stored.properties().len(), |index| {
+            entry(index).map(|(key, _)| key)
+        })?;
+        for same in order.chunk_by(|a, b| key_of(entry(*a)) == key_of(entry(*b))) {
+            let Some((index, (_, value))) = same
+                .first()
+                .and_then(|index| Some((*index, entry(*index)?)))
+            else {
+                continue;
+            };
+            if same.len() > 1 || text::drops_property(value) {
+                push_row(
+                    &mut self.dropped,
+                    DroppedRow {
+                        place: Place::Property,
+                        key: DroppedKey::Property(index),
+                    },
+                )?;
+            } else {
+                push_row(&mut self.properties, index)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What an entry that is there once, and is neither null nor the hub's own, is to the program. `None` if it is dropped.
+fn meaning(key: &str, value: PropertyValue<'_>) -> Option<Meaning> {
+    if let Some(field) = Field::named(key) {
+        return field.meaning(value);
+    }
+    let lost = matches!(value, PropertyValue::String(text) if text::says_lost(text));
+    (!lost).then_some(Meaning::Annotation)
+}
+
+fn key_of<'b>(entry: Option<(&'b str, PropertyValue<'b>)>) -> Option<&'b str> {
+    entry.map(|(key, _)| key)
+}
+
+/// Puts the indexes of a map's entries in the order of their keys, so that repeated keys are side by side. The work grows
+/// little faster than the map does: comparing each key with each other one would let a large map stall the reader.
+fn sort_by_key<'b>(
+    order: &mut Vec<usize>,
+    count: usize,
+    key: impl Fn(usize) -> Option<&'b str>,
+) -> Result<(), BatchError> {
+    order.clear();
+    order
+        .try_reserve(count)
+        .map_err(|_| BatchError::Allocation(count.saturating_mul(size_of::<usize>())))?;
+    order.extend(0..count);
+    order.sort_unstable_by(|a, b| key(*a).cmp(&key(*b)));
+    Ok(())
+}

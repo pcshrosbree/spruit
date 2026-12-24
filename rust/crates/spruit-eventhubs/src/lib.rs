@@ -63,6 +63,14 @@
     )
 )]
 mod capture;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the reader of a file, its only user, is not written yet"
+    )
+)]
+mod event;
 
 pub use capture::{CaptureErrorKind, CaptureFormatError, CaptureLimitName};
 
