@@ -1,0 +1,13 @@
+{
+  "about": "One event of a block has an empty offset, and a later one has no x-opt-enqueued-time. The error is about the first.",
+  "rules": ["CAP-3", "EVENT-4", "EVENT-5"],
+  "wrong_reader": [
+    "Reports the later missing time, since it checks the times of the whole block first"
+  ],
+  "open": "The name of the error is provisional, and whether a gap item comes before the error is not decided (#27).",
+  "stopped_at": 2,
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

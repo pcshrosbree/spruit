@@ -1,0 +1,13 @@
+{
+  "about": "One event has a lower sequence number than the event before it, and an empty offset. The error is about the sequence number.",
+  "rules": ["CAP-3", "EVENT-5", "ITEM-1"],
+  "wrong_reader": [
+    "Reports the empty offset"
+  ],
+  "open": "The name of the error is provisional, and whether a gap item comes before the error is not decided (#27).",
+  "stopped_at": 2,
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

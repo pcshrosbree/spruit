@@ -1,0 +1,15 @@
+{
+  "about": "The second event of a block has a lower sequence number than the first. The good event before it comes out, and nothing after it.",
+  "rules": ["CAP-3", "ITEM-1"],
+  "wrong_reader": [
+    "Holds back the good event of the block",
+    "Leaves out the event at fault, and goes on",
+    "Compares the number only with the last one of the block before"
+  ],
+  "open": "The name of the error is provisional, and whether a gap item comes before the error is not decided (#27).",
+  "stopped_at": 2,
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

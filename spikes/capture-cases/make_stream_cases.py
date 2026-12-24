@@ -38,7 +38,7 @@ PLACES = {"annotation", "field", "property"}
 TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z")
 RULE = re.compile(r"\*\*((?:EVENT|ITEM|MERGE|CAP)-[1-9][0-9]*)")
 # The names that testdata/stream/README.md lists. All are provisional, so a case with one has `open`.
-ERRORS = {"enqueued-time-unusable", "offset-unusable"}
+ERRORS = {"enqueued-time-unusable", "offset-unusable", "sequence-number-not-rising"}
 # The fields of the properties section (EVENT-10), each with the type of its value.
 FIELDS = {
     **dict.fromkeys(["message-id", "to", "subject", "reply-to", "correlation-id"], "string"),
@@ -73,6 +73,7 @@ def refuse(literal):
 
 def parse(data):
     try:
+        # Text, and not bytes, so that only UTF-8 is read.
         value = json.loads(data, object_pairs_hook=one_of_each, parse_float=refuse, parse_constant=refuse)
         # Half of a surrogate pair, written as an escape, is no text that every language can hold.
         json.dumps(value, ensure_ascii=False).encode()
@@ -235,12 +236,15 @@ def check_expected(data, include_offset, blocks, stopped_at):
     for line in lines[:-1]:
         check_event(line["event"], include_offset)
     given = [line["event"]["seq"] for line in lines[:-1]]
+    need(
+        all(a < b for a, b in zip(given, given[1:], strict=False)),
+        "the sequence numbers of the events that are given rise",
+    )
     need(given == stored[: len(given)], "the events are the first ones of the files, in order")
     need(error is not None or len(given) == len(stored), "a read that ends normally gives every event of the files")
     need((error is None) == (stopped_at is None), "stopped_at is there exactly if the read ends with an error")
     if stopped_at is not None:
-        before = [n for n in range(len(blocks)) if [seq for block in blocks[:n] for seq in block] == given]
-        need(any(stopped_at in blocks[n] for n in before), "stopped_at is in the block after the events that are given")
+        need(stored[len(given) :][:1] == [stopped_at], "stopped_at is the event stored after the ones that are given")
 
 
 # ---- A case ----
@@ -267,9 +271,9 @@ def check_case(case, rules):
 
 def make(folder, rules):
     """The bytes of a case's files, by path, after a check of the form of everything else in it."""
-    case = parse((folder / "case.json").read_bytes())
+    case = parse((folder / "case.json").read_text(encoding="utf-8"))
     check_case(case, rules)
-    files = parse((folder / "events.json").read_bytes())
+    files = parse((folder / "events.json").read_text(encoding="utf-8"))
     need(isinstance(files, dict), "events.json is an object")
     need(list(files) == case["files"], "events.json and case.json name the same files, in the same order")
     need(all(re.fullmatch(r"blobs/[a-z0-9-]+\.avro", name) for name in files), "a file is blobs/<name>.avro")

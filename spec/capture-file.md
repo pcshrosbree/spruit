@@ -18,7 +18,7 @@ Another decoder can take the place of Spruit's own ([decision
 0037](../docs/decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)).
 The rules on this page are for a file that Spruit's own decoder reads. With a replacement, Spruit still reads the
 container and checks it by these rules, compares the schema with the ones that it knows (CAP-12), and reports what it
-finds (CAP-34). The replacement answers for the schemas that it accepts, and for the records ([The decoder
+finds (CAP-34). What CAP-3 says about delivery and about the three faults in an event holds as well. The replacement answers for the schemas that it accepts, and for the records ([The decoder
 boundary](../docs/design/decoder-boundary.md)).
 
 ## Terms
@@ -49,9 +49,11 @@ boundary](../docs/design/decoder-boundary.md)).
      checked as it is read. In a map, that is each block's count and size, and then for each entry the key and the
      value.
 - **CAP-3. What comes before a fault.** A normal read, which is any read that this page describes, delivers no event of a
-  block in which it finds a fault or that goes over a limit. The stored events of every block before it are delivered.
+  block that it cannot decode, because of a fault or a limit. The events of earlier blocks that are due in this read are delivered.
   A block has no checksum, so once one thing in it is wrong, nothing shows which of its events are sound. It follows
-  that no event is delivered before its whole block has been read. *Open* (#20): whether a decoder may decode a block's
+  that no event is delivered before its whole block has been read. It is different if the block is decoded without an error, but an event
+  in it stops the read: one without a usable enqueued time or offset ([EVENT-4 and EVENT-5](event-model.md#fields)), or one whose sequence number does not rise in the file. Then the events stored before
+  that one, those of its own block included, are delivered if they are due in this read. That event and those after it are not ([decision 0069](../docs/decisions/0069-the-good-events-before-a-bad-one-are-delivered.md)). If a file has several faults, the first block that has one decides. If that block cannot be decoded, that error counts. Otherwise its first event at fault does, in the order stored, and in it the sequence number first, then the time, then the offset. *Open* (#20): whether a decoder may decode a block's
   records before it has checked the sync marker after them, which would change CAP-2's order. The cases check the
   marker first.
 - **CAP-4. Part of a file.** The end of a range of bytes that the reader asked for is not the end of the file, and says
@@ -355,8 +357,7 @@ This table lists every error in the shared cases.
     stops with an error, unless another decoder accepts the schema.
   - **An expected schema with other text** is reported, and the reader goes on.
   - **Any other departure** in a sound file with an expected schema that the reader can notice is reported, and the reader
-    goes on. If a value that it needs is missing or cannot be understood, it stops with an error instead. It needs each
-    event's offset, and its time in milliseconds.
+    goes on. The three faults in an event that CAP-3 names are the exception: there it stops with an error.
 
   *Open* (#114): what a decoder tells the reader about the container; what a report holds and how often it comes; what the
   reader does with an unexpected schema in a file with no events; and whether the live hub can supply the events that
@@ -372,7 +373,7 @@ This table lists every error in the shared cases.
   | Another header key | Only the decoder. The prototypes pass over it |
   | Another layout of a file with no events | Only the decoder, by CAP-17 and CAP-21 |
   | An offset that is not decimal digits | The reader, from the stored event. An empty one stops the read with an error (EVENT-5) |
-  | An `x-opt-enqueued-time` that is missing or is not a `long` | The reader, from the stored event. It stops with an error (EVENT-4) |
+  | An `x-opt-enqueued-time` that cannot be used ([EVENT-4](event-model.md#fields)) | The reader, from the stored event. It stops with an error (EVENT-4) |
   | An `EnqueuedTimeUtc` not in the form `12/17/2026 10:21:14 PM`, or that does not agree with `x-opt-enqueued-time` | Only a reader that interprets that text. Spruit's does not (EVENT-4) |
 
 Some changes leave no sign in a file. An ordinary-looking value may be stored in a new way, and an optional system

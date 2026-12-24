@@ -54,7 +54,7 @@ order `seq`, `offset`, `enqueued_time_utc`, `system_properties`, `properties`, `
 3. Write every item that the read gives as lines of the canonical form, and its end as the `end` line. A gap item or a mode change is written too, and then fails the comparison, since no case expects one. For now a watermark also
    fails the test ([Comparison](../../spec/stream-items.md#comparison)).
 4. Compare the lines with `expected.jsonl`, in order, as [the canonical form](../../spec/stream-items.md#comparison) says: parsed, so that key order and white space do not matter.
-5. If the case has `stopped_at`, check that the error names that sequence number. The `end` line has no place for it.
+5. If the case has `stopped_at`, check that the error names the event that is stored right after the ones that came out: its block, its place in that block, and its sequence number, which is `stopped_at`. If there is an `event` line, check that the error also names the last one's sequence number as the last delivered. Otherwise it must name none. The `end` line has no place for them.
 
 A reader may list an event's dropped keys in any order ([EVENT-16](../../spec/event-model.md#when-two-events-are-the-same)). The canonical form sorts them, so sort them before the comparison. What the lines leave out, such as
 that no batch is empty, [is checked apart](../../spec/stream-items.md#comparison).
@@ -69,9 +69,9 @@ test maps a name to its language's own error in one place, so that a new name ch
 | --- | --- |
 | `enqueued-time-unusable` | An event has no usable enqueued time ([EVENT-4](../../spec/event-model.md#fields)) |
 | `offset-unusable` | An event has no usable offset ([EVENT-5](../../spec/event-model.md#fields)) |
+| `sequence-number-not-rising` | An event's sequence number is not greater than that of the event before it in the file ([decision 0039](../../docs/decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md), point 4) |
 
-In these cases the event at fault is the first of its block, after a block with a good event. Whether good events
-before it in its own block come out is not decided, and no case says.
+The good events stored before the one at fault come out first, also those of its own block. The event at fault and those after it never do ([decision 0069](../../docs/decisions/0069-the-good-events-before-a-bad-one-are-delivered.md)).
 
 ## What the cases do not cover
 
