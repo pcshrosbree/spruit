@@ -94,6 +94,7 @@ dotnet-audit:
     dotnet restore {{ dotnet_solution }} {{ dotnet_audit_restore }}
     dotnet restore docs/site/Spruit.Docs.Tests {{ dotnet_audit_restore }}
     dotnet restore spikes/dotnet-probe/probe.cs {{ dotnet_audit_restore }}
+    dotnet restore spikes/aot-receive -p:PlantWarnings=true {{ dotnet_audit_restore }}
     dotnet run --file tools/tool-advisories.cs -c Release -- .config/dotnet-tools.json docs/site/.config/dotnet-tools.json
 
 # Pack every packable .NET project into dotnet/artifacts/packages.

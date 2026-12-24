@@ -6,7 +6,7 @@
 # supply-chain job); running it daily catches a new advisory while no such pull request is
 # open. Yanked crates fail only here: in a pull request they are a warning, so that a yank never
 # blocks unrelated work. The .NET advisory check, which also covers the documentation site's
-# tests, the spike probe and the local tools, runs only here.
+# tests, the .NET spikes and the local tools, runs only here.
 
 name: Scheduled
 
