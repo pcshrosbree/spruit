@@ -52,11 +52,14 @@ rust-test *args:
 rust-doc:
     cargo doc --workspace --all-features --no-deps --locked --config "build.rustdocflags=['-D', 'warnings']"
 
-# Check dependencies: advisories, licences, bans and sources (rust/deny.toml).
+# Extra arguments go to `cargo deny check`: the daily run in scheduled.yml adds
+# `-D yanked -D index-failure`, so that a crate withdrawn from crates.io fails there and only there.
+# They reach the shell unquoted, as in rust-test above.
+[doc('Check dependencies: advisories, licences, bans and sources (rust/deny.toml).')]
 [group('rust')]
 [working-directory('rust')]
-rust-deny:
-    cargo deny --locked check
+rust-deny *args:
+    cargo deny --locked check {{ args }}
 
 # Writes an HTML report to rust/target/llvm-cov/html/ and an LCOV file to
 # rust/target/llvm-cov/lcov.info. The first step removes old profiles, which

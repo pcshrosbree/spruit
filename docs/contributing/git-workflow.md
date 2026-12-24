@@ -181,7 +181,7 @@ both of the hook's checks passed.
 | [`pages.yml`](../../.github/workflows/pages.yml) | Docs | `just docs-test`, `just docs-build` and the check in Chrome, when a change touches `docs/`, `spec/`, the code the API reference is built from, the recipes, or the shared build files (the README, the roadmap and the other root documents do not). On `main`, it then deploys the site to GitHub Pages | Yes |
 | | Docs tests and build | `just docs-test`, `just docs-build` on Windows and macOS, when the Docs job runs; no check in Chrome and no deployment | Yes |
 | [`codeql.yml`](../../.github/workflows/codeql.yml) | CodeQL | Code scanning of C#, Rust, JavaScript, Python and the workflows; findings appear in the Security tab | Yes |
-| [`scheduled.yml`](../../.github/workflows/scheduled.yml) | Supply chain | Daily: `just rust-deny`, so a new advisory is seen without a code change | No |
+| [`scheduled.yml`](../../.github/workflows/scheduled.yml) | Supply chain | Daily: `just rust-deny -D yanked -D index-failure`, so a new advisory or a yanked crate is seen without a code change | No |
 | | .NET advisories | Daily: `just dotnet-audit`, a forced restore of the .NET solution, the documentation site's tests and the spike probe with NuGet audit on for every package at every severity, then the local tools in both tool manifests against [OSV](https://osv.dev); any advisory fails it | No |
 | | External links | Daily: `just links online`, every link including external URLs | No |
 
@@ -208,6 +208,14 @@ both of the hook's checks passed.
   makes warnings errors, one fails the restore. Low severity counts too: Spruit has few
   dependencies, so looking at each advisory costs little. The daily job forces a fresh check,
   and checks the tools separately.
+- **Yanked crates.** The daily job fails when a crate version that Spruit uses is yanked
+  (withdrawn from crates.io). It checks the crates used on the platforms listed in
+  `rust/deny.toml`, those used only by tests included. On a pull request, a yank is only a warning,
+  so it never blocks an unrelated change. To fix it, move the lockfile to another version, for
+  example with `cargo update -p <crate>` in `rust/`. If there is none to move to, add the version
+  to `ignore` in `rust/deny.toml`, with the reason:
+  `{ crate = "<crate>@<version>", reason = "..." }`. The daily job also fails when it cannot look a
+  crate up on crates.io (`index-failure`); then run it again.
 - **External links** are checked daily, not on pull requests, so an outside site going down
   never blocks an unrelated change.
 - **Security.** Workflows need no secrets. Their permissions are read-only by default. Only two jobs take
