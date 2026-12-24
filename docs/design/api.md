@@ -157,13 +157,19 @@ For a read of [files only](#which-source-a-read-uses), every row looks at the ar
 | Start | Meaning |
 | --- | --- |
 | Earliest | The oldest event that the archive or the hub holds |
-| Newest | The newest end of the partition. Which event comes first is open |
-| At a time | Found by enqueued time. Whether an event at exactly that time is included is open |
-| At a sequence number N | The first event numbered N or greater. If N is older than anything still held, a gap item comes first. For one partition only, and offered by the Event Hubs package, since a sequence number is Event Hubs' own term |
+| Newest | The first event after the end that the hub reports for this start. With files only, the first after the end of the files |
+| At a time | The first event enqueued at that time or later, in whole milliseconds. For later than T, ask for the first whole millisecond after T. A time before everything still held starts at the oldest event; a time that lies ahead waits |
+| At a sequence number N | The first event numbered N or greater. If N is older than anything still held, a gap item comes first |
+| After a sequence number N | The first event numbered greater than N. A start after the highest possible number is refused |
+| At an offset, or after one | The event with that offset, or the one after it. If the reader does not find it, the read ends with an error. The reader looks in the hub first, so it opens a receiver for the search, unless it reads files only. On files it can be slow, since the reader has to look through them |
 | From a checkpoint | The event after the saved one, which the reader first looks for again. If neither the archive nor the hub can show that nothing was lost since, a gap item comes first |
 
+In code: `StartPosition.Earliest`, `Newest`, `At(time)`, `AtSequenceNumber(n)`, `AfterSequenceNumber(n)`, `AtOffset(text)` and `AfterOffset(text)`. The name says whether the given event is included, so there is no flag.
+
+Sequence numbers and offsets are Event Hubs' own terms, so the Event Hubs package offers those starts. They are for one partition only, since they mean something else in each.
+
 The program always says it. There is no default, because a wrong guess either reads years of events or silently leaves them out.
-[ITEM-19](../../spec/stream-items.md#starts-and-resumes) has the rules, and says which starts are still open, such as a time before everything that is held.
+[Decision 0055](../decisions/0055-where-a-read-can-start.md) and [ITEM-19](../../spec/stream-items.md#starts-and-resumes) have the rules.
 
 ## Read a group
 
@@ -202,7 +208,7 @@ while let Some(item) = items.try_next().await? {
 - **A gap keeps its place among its own partition's events,** and that says nothing about time: another partition's event can come before it, although its enqueued time lies between the gap's two. Under *wait*, a gap behind an event that is held back waits with it
   ([MERGE-16](../../spec/merge.md#items-of-the-merged-stream)).
 - **A partition that fails ends the group's stream,** under both policies ([When a read fails](#when-a-read-fails)).
-- **The start applies to each partition.** Each event, gap and mode change carries the id of its partition's source, which is different for partition 0 of two hubs. What the id looks like is open
+- **The start applies to each partition:** the earliest event, the newest, a time, or each partition's own checkpoint. A start at a sequence number or an offset is for a single partition. Each event, gap and mode change carries the id of its partition's source, which is different for partition 0 of two hubs. What the id looks like is open
   ([#34](https://github.com/pcshrosbree/spruit/issues/34)). One batch can hold events of several partitions.
 - **A `PartitionSource` can be read, or passed to a group, and no more.** What it does inside is the connector interface, which stays internal
   ([decision 0007](../decisions/0007-connector-interface-stays-internal.md)).
@@ -326,7 +332,7 @@ The two languages differ in form: properties in .NET, methods in Rust. Both let 
 
 A consumer group belongs to the hub. A receiver on the hub is always in one, and in each group the hub limits how many can read a partition at once ([Platform facts](platform-facts.md#verified-facts)). [Decision 0052](../decisions/0052-the-consumer-group-of-a-live-read.md) has the rules:
 
-- **Only a live read uses it.** Reading files does not.
+- **Only a live read uses it,** and a start at an offset, which the reader first looks for in the hub. Reading files does not.
 - **A program without a coordinator can leave it out,** as every example on this page could, the one that merges partitions too. It then reads in `$Default`, which every hub has. Its reader is never exclusive, so it disconnects nobody.
 - **`$Default` is shared.** In one group, a partition has room for five such readers. An exclusive reader there, such as Microsoft's Event Processor, keeps them all out. That may show only when the read goes live, long after the program started. So give a program that keeps running a group of its own.
 - **Two copies of such a program do not share the work.** Each reads the events for itself. To divide partitions among instances, use a [coordinator](coordination.md).
@@ -470,7 +476,7 @@ A sample that feeds TPL Dataflow may come later.
 - **The other public exception types** ([When a read fails](#when-a-read-fails)), and how a program sees whether another try is worth it.
 - **How a program finds out which partitions a hub has,** and learns of a new one.
 - **An end for a read,** such as "yesterday, and then stop". A quiet partition may never show that the end has passed.
-- **How a start at a sequence number is kept away from a group,** where it would mean something else in each partition.
+- **How a start at a sequence number or an offset is kept away from a group,** where it would mean something else in each partition.
 - **Which source id the events of a file in memory carry.**
 - **What a program gives for the Capture settings:** they can be read from Azure or given by hand ([Attaching](reader.md#attaching)).
 - **Credentials in .NET.** Rust uses `azure_identity` ([decision 0011](../decisions/0011-rust-runtime-and-credentials.md)); no record says what .NET takes. [#34](https://github.com/pcshrosbree/spruit/issues/34) proposes `TokenCredential` from `Azure.Core`, and lets the credential for storage differ from the hub's.

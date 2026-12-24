@@ -34,7 +34,7 @@ Spruit does not depend on being faster ([decision 0034](../decisions/0034-spike-
 
 - A per-partition hybrid reader that moves between Capture blobs and AMQP in either direction,
   any number of times. See [The per-partition reader](reader.md).
-- A choice of starting position: earliest, latest, a sequence number or a time. A separate
+- A choice of starting position: earliest, newest, a time, a sequence number or an offset. A separate
   query says how far back the available history goes.
 - Partition groups: sets of partitions that may span hubs, namespaces and subscriptions. Each
   group is merged into one stream, in a deterministic order unless it carries on through a

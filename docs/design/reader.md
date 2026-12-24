@@ -13,7 +13,7 @@ moves between the two is the *seam*, and at each seam the reader checks continui
 ## States
 
 1. **Seeking.** Resolve the requested start to a blob and record, or to a live position. The
-   start can be the earliest or latest event, a sequence number or a time. For a live position,
+   start can be the earliest or newest event, a time, a sequence number or an offset. For a live position,
    go straight to step 4.
 2. **Archive.** Read blobs in time order, which is name order for the default name format (see
    [Seeking](#seeking)). Decode and emit their events.
@@ -21,7 +21,7 @@ moves between the two is the *seam*, and at each seam the reader checks continui
    blob, unless the consumer needs events sooner or the archive has stalled (see
    [Switching policy](#switching-policy)). Then open AMQP at the last delivered event, inclusive, and verify the overlap:
    the first event returned must be that same event ([invariant 4](invariants.md)). On a resume, the
-   checkpoint's event takes its place until the first event is delivered. A new start has no such event;
+   checkpoint's event takes its place until the first event is delivered, and on a start after an offset, the event with that offset. Any other new start has no such event;
    [ITEM-19](../../spec/stream-items.md#starts-and-resumes) says what each start promises.
 4. **Live.** Receive over AMQP.
 5. **Back to Archive.** The reader looks for the last delivered event in the blobs, the reverse seam check
@@ -59,7 +59,7 @@ little after the next blob's name were found in the earlier blob
 
 - **By time.** With the default name format, and any format whose time fields run from year
   down to second, blob names sort in time order, so the reader can list blobs by name prefix
-  and skip events enqueued before the target time. Which earlier blobs the listing must take
+  and skip events until the first one enqueued at the target time or later. From there on it yields every event. Which earlier blobs the listing must take
   in, and which blob to start reading from, are open: a blob named before the target can hold
   events at or after it, so the answer needs either a bound on how far a window runs past the
   next blob's name, or a rule that is safe without one. Spike A settles which. A name format that does not sort by time cannot use a prefix listing; how the
@@ -68,6 +68,8 @@ little after the next blob's name were found in the earlier blob
   by each blob's first sequence number, leaving out blobs with no records. For each blob the
   search examines, read only as far as its first record, with ranged GETs. That is usually in the
   first Avro block, but a block with no records does not show that the blob has none.
+- **By offset.** Offsets are compared for equality only, and the index holds none. The reader asks the hub first, unless it reads files only, then
+  reads the blobs in order until it finds the event ([decision 0055](../decisions/0055-where-a-read-can-start.md)).
 - **Index.** Cache one entry per blob: name, first sequence number, first enqueued time, size
   and ETag. A blob with no records has no first sequence number or time, and its entry says so.
   Avro has no footer, so the index does not hold a blob's last sequence number; it is lower than
@@ -112,7 +114,7 @@ stalled live link, mode changes and the consumer group hold for live first too.
   reader open a receiver. A stalled archive does, whatever lag the consumer accepts
   ([decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md), point 15).
 - While Capture keeps writing, a consumer that accepts a lag of about one Capture window needs no
-  event receiver, if the archive holds every event from its start on. That window
+  event receiver, if the archive holds every event from its start on and the start is not an offset. That window
   is up to its time limit (60 to 900 seconds, set per hub), or less when its size limit closes
   it first, plus the time to list and read the new blob. That figure holds while Capture and
   storage are healthy: a Capture delay or a storage outage lengthens the lag, so the setting is
