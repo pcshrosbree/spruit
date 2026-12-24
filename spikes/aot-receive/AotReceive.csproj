@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Check 1 of decision 0018: a receive loop for each .NET AMQP library, published with native
+       AOT on net10.0. check_aot.py publishes it and reads the warnings. Spike code, outside the
+       .NET solution. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>aot-receive</AssemblyName>
+    <RootNamespace>Spruit.Spikes.AotReceive</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <IsPackable>false</IsPackable>
+    <PublishAot>true</PublishAot>
+    <!-- Each warning inside a library is listed with its member, not folded into one warning for
+         the whole assembly. -->
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <!-- check_aot.py builds copies of this project there. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <!-- PlantWarnings=true adds calls that native AOT must warn about (Plant.cs), to show that the
+       check would see a real one. -->
+  <PropertyGroup Condition="'$(PlantWarnings)' == 'true'">
+    <DefineConstants>$(DefineConstants);PLANT_WARNINGS</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Azure.Amqp" Version="2.7.5" />
+    <PackageReference Include="AMQPNetLite.Core" Version="2.5.5" />
+    <PackageReference Include="AMQPNetLite.Serialization" Version="2.5.5" Condition="'$(PlantWarnings)' == 'true'" />
+  </ItemGroup>
+</Project>

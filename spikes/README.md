@@ -6,7 +6,7 @@
 > command, the machine and the date of every result.*
 
 Spike code answers questions; it is not part of Spruit. It sits outside the Rust workspace and
-the .NET solution and cannot be packed or published.
+the .NET solution and is in none of its packages.
 
 ## What is here
 
@@ -17,6 +17,7 @@ the .NET solution and cannot be packed or published.
 | [`capture/`](capture/) | Spike A: fetch Capture blobs, decode them, check the decoding against a standard Avro library, and report what the files contain |
 | [`live/`](live/) | Spikes A and C: read the hubs live and compare with what was sent and what Capture stored |
 | [`dotnet-probe/`](dotnet-probe/) | The same probes in .NET, for a second client's view of the exact AMQP types |
+| [`aot-receive/`](aot-receive/) | Spike D, check 1: a receive loop for each .NET AMQP library, and [`check_aot.py`](aot-receive/check_aot.py), which publishes them with native AOT and reads the warnings ([issue #13](https://github.com/pcshrosbree/spruit/issues/13)) |
 | [`avro-decoder-rust/`](avro-decoder-rust/) | A prototype Avro container decoder in Rust, specialised to the Capture schema, tested against files that `apache-avro` writes ([issue #20](https://github.com/pcshrosbree/spruit/issues/20)) |
 | [`capture-cases/`](capture-cases/) | The script that makes the shared Capture file cases in [`testdata/capture/`](../testdata/capture/README.md), and checks that they are up to date |
 | [`results/`](results/) | One page per spike: the command, machine, date and result of each run |
@@ -31,9 +32,17 @@ shared Capture file cases are up to date, and the set-up template's offline chec
 `just spikes-setup-check`; for the Rust prototype alone, `just spikes-rust-check`; for the
 shared Capture file cases alone, `just spikes-cases-check`.
 
-It is exempt from the library's rules: doc comments on public items, the rule that a change
+`just spikes-aot-check` publishes the receive loops in [`aot-receive/`](aot-receive/) with native AOT
+on the system it runs on. It needs that system's C++ build tools
+([prerequisites](https://learn.microsoft.com/dotnet/core/deploying/native-aot/#prerequisites)), so it is not
+part of `just spikes-check`; [a workflow of its own](../.github/workflows/native-aot.yml) runs it on
+Linux, Windows and macOS. The check contacts no Azure service: it reads the compiler's
+warnings, and has the published program decode one message. The program can also receive from a hub,
+with a shared access key, but nothing here does that.
+
+Spike code is exempt from the library's rules: doc comments on public items, the rule that a change
 lands in both implementations, coverage, the hot-path rules, public-API tracking, and the
-Windows and macOS CI legs.
+Windows and macOS CI legs, apart from the native AOT check.
 
 ## Languages
 
@@ -47,7 +56,7 @@ The Python packages are pinned to exact versions in [`requirements.txt`](require
 the producer's image pins its base image by digest. The producer and the probes import the
 Event Hubs SDK's private `_pyamqp` module to send typed values, and any release may move it.
 The Rust prototype's crates are locked in its own `Cargo.lock`. Like the Python packages and
-the C# probe's, they are updated by hand: Dependabot does not watch them, and `cargo deny`
+the .NET spikes', they are updated by hand: Dependabot does not watch them, and `cargo deny`
 checks only the `rust/` workspace.
 
 ## The test set-up

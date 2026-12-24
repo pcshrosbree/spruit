@@ -182,8 +182,9 @@ both of the hook's checks passed.
 | | Docs tests and build | `just docs-test`, `just docs-build` on Windows and macOS, when the Docs job runs; no check in Chrome and no deployment | Yes |
 | [`codeql.yml`](../../.github/workflows/codeql.yml) | CodeQL | Code scanning of C#, Rust, JavaScript, Python and the workflows; findings appear in the Security tab | Yes |
 | [`scheduled.yml`](../../.github/workflows/scheduled.yml) | Supply chain | Daily: `just rust-deny -D yanked -D index-failure`, so a new advisory or a yanked crate is seen without a code change | No |
-| | .NET advisories | Daily: `just dotnet-audit`, a forced restore of the .NET solution, the documentation site's tests and the spike probe with NuGet audit on for every package at every severity, then the local tools in both tool manifests against [OSV](https://osv.dev); any advisory fails it | No |
+| | .NET advisories | Daily: `just dotnet-audit`, a forced restore of the .NET solution, the documentation site's tests and the .NET spikes with NuGet audit on for every package at every severity, then the local tools in both tool manifests against [OSV](https://osv.dev); any advisory fails it | No |
 | | External links | Daily: `just links online`, every link including external URLs | No |
+| [`native-aot.yml`](../../.github/workflows/native-aot.yml) | Native AOT | `just spikes-aot-check` on Linux, Windows and macOS, when a change touches `spikes/aot-receive/` or what builds it, and by hand: publishes a receive loop on each of the two .NET AMQP libraries with native AOT, once clean and once with planted warnings. It fails if the clean publish gives a trim or AOT warning, which a maintainer then sorts, or if a planted one isn't reported | No |
 
 - **Path scoping.** On a pull request, the Rust jobs run only when the change touches Rust,
   `spec/`, `testdata/` or the build files, and likewise for .NET. The Spikes job runs when the
@@ -234,7 +235,7 @@ both of the hook's checks passed.
   `markdownlint-cli` from that folder's `package-lock.json` with `npm ci --ignore-scripts`, so its
   whole dependency tree is pinned and checked against the lockfile's checksums. The rest of that
   tree can change when `markdownlint-cli` is updated, or through a Dependabot security update.
-  The Rust toolchain in `rust-toolchain.toml`, the spike probe's packages and the tool versions
+  The Rust toolchain in `rust-toolchain.toml`, the .NET spikes' packages and the tool versions
   written into the workflows (such as `just`, `cargo-nextest`, `lychee`, `actionlint` and `ruff`)
   are updated by hand. The maintainer owns those versions.
 

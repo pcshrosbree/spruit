@@ -35,6 +35,13 @@ spikes-rust-check:
     cargo clippy --all-targets --locked -- -D warnings
     cargo test --locked
 
+# Publish the .NET receive loops with native AOT on this system and check its warnings (decision
+# 0018, check 1). The .github/workflows/native-aot.yml workflow runs it on Linux, Windows and macOS;
+# it needs the system's C++ build tools, so spikes-check leaves it out.
+[group('spikes')]
+spikes-aot-check:
+    {{ spikes_python }} spikes/aot-receive/check_aot.py
+
 # Every spike check that is not in repo-check: what CI's spikes job runs.
 [group('spikes')]
 spikes-check: spikes-format-check spikes-build spikes-setup-check spikes-cases-check spikes-rust-check
