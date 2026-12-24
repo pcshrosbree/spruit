@@ -212,9 +212,163 @@
         "body": "68656c6c6f"
       },
       {
-        "note": "three digits after the second, in an expiry time",
+        "note": "the hour 24",
         "seq": 16,
         "offset": "1600",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["creation-time", {"string": "2026-12-20T24:00:00.0000000Z"}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the second 60",
+        "seq": 17,
+        "offset": "1700",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["creation-time", {"string": "2016-12-31T23:59:60.0000000Z"}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the year 0",
+        "seq": 18,
+        "offset": "1800",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["creation-time", {"string": "0000-01-01T00:00:00.0000000Z"}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "a digit that is not ASCII",
+        "seq": 19,
+        "offset": "1900",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["creation-time", {"string": "202\u0666-12-20T10:00:00.1230000Z"}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the minute 60",
+        "seq": 20,
+        "offset": "2000",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["creation-time", {"string": "2026-12-20T10:60:00.0000000Z"}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the day 0",
+        "seq": 21,
+        "offset": "2100",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["creation-time", {"string": "2026-12-00T10:00:00.0000000Z"}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the month 0",
+        "seq": 22,
+        "offset": "2200",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["creation-time", {"string": "2026-00-20T10:00:00.0000000Z"}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the month 13",
+        "seq": 23,
+        "offset": "2300",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["creation-time", {"string": "2026-13-20T10:00:00.0000000Z"}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "29 February 1900",
+        "seq": 24,
+        "offset": "2400",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["creation-time", {"string": "1900-02-29T00:00:00.0000000Z"}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "29 February 2000",
+        "seq": 25,
+        "offset": "2500",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["creation-time", {"string": "2000-02-29T00:00:00.0000000Z"}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "a letter among the milliseconds",
+        "seq": 26,
+        "offset": "2600",
+        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546074123}],
+          ["creation-time", {"string": "2026-12-20T10:00:00.12a0000Z"}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "three digits after the second, in an expiry time",
+        "seq": 27,
+        "offset": "2700",
         "enqueued_time_utc": "12/17/2026 10:21:14 PM",
         "system_properties": [
           ["x-opt-enqueued-time", {"long": 1797546074123}],

@@ -1,5 +1,5 @@
 {
-  "about": "A key that a map holds more than once: ordinary keys, and each name that has a rule of its own and does not stop the read.",
+  "about": "Repeated ordinary keys, a repeated field name, and the special annotation names whose repetition does not stop the read.",
   "rules": ["EVENT-14", "EVENT-15", "EVENT-17"],
   "wrong_reader": [
     "Keeps the first or the last value",

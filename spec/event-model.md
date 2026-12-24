@@ -63,7 +63,7 @@ hands over a record.
   - **[settled]** It comes from `x-opt-enqueued-time` in both origins, which counts milliseconds from 1970-01-01T00:00:00Z.
   - **[decided]** The reader never uses a record's `EnqueuedTimeUtc`, which had whole seconds only in the files seen. A decoder still checks that it is UTF-8 and hands it on (CAP-24, CAP-28). So it does not matter whether the format of that string can vary.
   - **[settled]** An event without a time in milliseconds stops the read with an error ([decision 0037](../docs/decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md), point 3).
-    **[decided]** That means an `x-opt-enqueued-time` that is missing, is not a `long` in a record or a `timestamp` in a message, or lies outside the years 1 to 9999. The error names the event's sequence number. The merge time comes from this time and the seam checks compare it, so without
+    **[decided]** That means an `x-opt-enqueued-time` that is missing, is not a `long` in a record or a `timestamp` in a message, or lies outside the years 1 to 9999. The error names the event's sequence number. The good events that are due before it are delivered first, from a Capture file also those of its own block ([decision 0069](../docs/decisions/0069-the-good-events-before-a-bad-one-are-delivered.md)). The merge time comes from this time and the seam checks compare it, so without
     it the event can be neither ordered nor checked. In a group the error ends the merged stream too
     ([decision 0032](../docs/decisions/0032-how-a-merged-stream-ends.md)), also in one that carries on past a quiet partition ([decision 0033](../docs/decisions/0033-a-group-that-carries-on.md)), and a restart that reads the same event fails again.
   - **Which records lack the field.** Every record looked at in Spruit's own runs has it, however the event was sent. In [one published sample of 2019](https://markobigdata.com/2019/08/08/capturing-messages-in-event-hubs-to-blob-storage/),
@@ -74,8 +74,8 @@ hands over a record.
   compared as the string it is, leading zeros included, and never as a number, also when the output leaves it out. Event Hubs gives the offset as a string, and nothing says that it is always a number: Microsoft's Java client marks `getOffset()`, which gives a `Long`, as obsolete, and that method returns `null` if the offset [could not be represented as a `long`](https://learn.microsoft.com/java/api/com.azure.messaging.eventhubs.eventdata). The seam checks only ask whether two offsets are the same, and comparing the strings answers that without assuming a form.
   An offset that is not empty and has a form not seen before, such as one that is not decimal
   digits, is reported, and does not stop the read.
-  - **[decided]** An event without a usable offset stops the read with an error, as one without a time does (EVENT-4). That means an empty `Offset` in a record, and in a message an `x-opt-offset` that is missing, empty or not a string. The checks need it.
-  - **[decided]** The same holds for a message whose `x-opt-sequence-number` is missing or not a `long`. The reader looks at this field first. Its error names the partition, and the last event before it if there is one.
+  - **[decided]** An event without a usable offset stops the read with an error, as one without a time does (EVENT-4). That means an empty `Offset` in a record, and in a message an `x-opt-offset` that is missing, empty or not a string. The checks need it. The good events that are due before it are delivered first (decision 0069).
+  - **[decided]** The same holds for a message whose `x-opt-sequence-number` is missing or not a `long`. The reader looks at this field first, then at the enqueued time, then at the offset, and the first fault gives the error. Its error names the partition, and the last event that this read delivered, if there is one.
   - **A gap item before such an error.** If a check has already found a gap, and both sides of its gap item can be given, the gap item comes first. **[open]** ([#27](https://github.com/pcshrosbree/spruit/issues/27)): what the reader yields when the field that cannot be used is one that the check itself, or a side of the gap item, needs.
 - **EVENT-17 [decided]. The partition key is a string.** The first of these that applies gives it, from both origins:
   1. **The event has an annotation `x-opt-kafka-key` whose value is bytes.** The hub sets it on an event that was sent through Kafka's endpoint with a key. The rule looks only at the annotation, since nothing else shows how an event was sent. The partition key is then those bytes read as UTF-8, and an empty key gives an empty string. If they are not valid
@@ -186,7 +186,7 @@ hands over a record.
      | --- | --- |
      | User id | `bytes` |
      | Group sequence | a `long` from 0 to 2^32 − 1 |
-     | Creation time, absolute expiry time | a `string` that is a real UTC date and time, written exactly like `2026-12-20T10:00:00.1230000Z`: four digits for the year, seven after the second of which the last four are zeros, then `Z` |
+     | Creation time, absolute expiry time | a `string` that is a real date of the Gregorian calendar, applied to all years, and a UTC time, written exactly like `2026-12-20T10:00:00.1230000Z`: four digits for the year, seven after the second of which the last four are zeros, then `Z`. The year is 0001 to 9999, the hour 00 to 23, the minute and the second 00 to 59, and every digit is one of `0` to `9` |
      | Every other field | a `string` |
 
   5. **Drop** the other two texts of EVENT-9. The field is then unset, with the indicator. The text that Capture stores for a creation or expiry time after the year 9999 already fails step 4, since it has no `Z`.

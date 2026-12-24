@@ -132,3 +132,5 @@
   href: ../../../decisions/0067-the-readers-set-times.md
 - name: "0068. The reader is built part by part"
   href: ../../../decisions/0068-the-reader-is-built-part-by-part.md
+- name: "0069. The good events before one that stops the read are delivered"
+  href: ../../../decisions/0069-the-good-events-before-a-bad-one-are-delivered.md

@@ -1,0 +1,13 @@
+{
+  "about": "The first event of a block has the same sequence number as the event before it.",
+  "rules": ["CAP-3", "ITEM-1"],
+  "wrong_reader": [
+    "Stops only at a lower number, and goes on"
+  ],
+  "open": "The name of the error is provisional, and whether a gap item comes before the error is not decided (#27).",
+  "stopped_at": 2,
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

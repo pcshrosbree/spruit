@@ -3,7 +3,7 @@
   "rules": ["EVENT-4"],
   "wrong_reader": [
     "Parses EnqueuedTimeUtc, and stops when it cannot",
-    "Takes the time from it, or compares the two"
+    "Takes the time from it, or stops if the two differ"
   ],
   "read": "file",
   "include_offset": false,

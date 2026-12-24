@@ -1,0 +1,14 @@
+{
+  "about": "The second event of a block has no x-opt-enqueued-time. The good event before it comes out, and nothing after it.",
+  "rules": ["CAP-3", "EVENT-4"],
+  "wrong_reader": [
+    "Holds back the good event of the block",
+    "Leaves out the event at fault, and goes on"
+  ],
+  "open": "The name of the error is provisional, and whether a gap item comes before the error is not decided (#27).",
+  "stopped_at": 3,
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}
