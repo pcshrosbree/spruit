@@ -79,7 +79,8 @@ fn map(entries: &Entries, form: MapForm) -> Vec<u8> {
         MapForm::Plain => [long(count(entries.len())), entries.concat()].concat(),
         MapForm::WithSize => with_size(&entries),
         MapForm::Split => entries
-            .chunks(1)
+            .iter()
+            .map(std::slice::from_ref)
             .enumerate()
             .flat_map(|(index, entry)| match index % 2 {
                 0 => with_size(entry),

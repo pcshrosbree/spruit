@@ -1,0 +1,10 @@
+# Proves that each forbidden call in a clippy.toml is reported: `just rust-forbidden-uses`. Outside the Rust workspace, whose
+# Clippy run would fail on it, and never published.
+[package]
+name = "spruit-forbidden-uses"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace]

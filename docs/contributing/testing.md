@@ -37,7 +37,8 @@ For .NET, `just dotnet-test-method` and `just dotnet-test-class` run a subset; s
 | Shared golden data | `testdata/` | `testdata/` |
 
 Rust tests run under [cargo-nextest](https://nexte.st/); doctests run separately because
-nextest does not run them. .NET tests use xUnit v3 on Microsoft.Testing.Platform, with
+nextest does not run them. The check of the [forbidden calls](rust.md#forbidden-calls) is a crate of
+its own, outside the workspace, with its own recipe. .NET tests use xUnit v3 on Microsoft.Testing.Platform, with
 Shouldly assertions in C# and Unquote in F#. The [Rust](rust.md) and [.NET](dotnet.md) guides
 hold each language's details.
 
