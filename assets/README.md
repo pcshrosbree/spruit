@@ -181,6 +181,7 @@ one icon. A project names its icon in one line of its project file, in a `Proper
 | `Spruit.Coordination.Blobs` (planned) | `spruit-icon-coordination-blobs-128-dark` | a hollow square | one owner for a partition group, and its checkpoints |
 | `Spruit.FSharp` (planned) | `spruit-icon-fsharp-128-dark` | two squares on a diagonal | one value in, the next value out: a function |
 | `Spruit.Reactive` (planned) | `spruit-icon-reactive-128-dark` | an upright on a base line | an event arriving on a timeline |
+| `Spruit.Tool` (planned) | `spruit-icon-tool-128-dark` | a stepped funnel | a whole stream goes in, and the part you asked for comes out |
 | `Spruit.Trill` (planned) | `spruit-icon-trill-128-dark` | three steps | a result that builds up as time passes |
 
 ## Social images (`social/`), README banner (`readme/`) and slides (`slides/`)
