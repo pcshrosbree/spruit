@@ -114,3 +114,5 @@
   href: ../../../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md
 - name: "0058. A run, and how it saves, stops and fails"
   href: ../../../decisions/0058-a-run-and-how-it-saves-stops-and-fails.md
+- name: "0059. A hub's settings are plain data, with the credentials beside them"
+  href: ../../../decisions/0059-a-hubs-settings-are-plain-data.md

@@ -35,7 +35,13 @@
   - explicit link credit;
   - last-enqueued-event tracking;
   - the management link for partition properties.
-- One connection per namespace, with links multiplexed over it.
+- One connection per namespace, with links multiplexed over it. Hubs that sign in with different credentials
+  do not share one ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md)).
+
+## Tokens
+
+- The program gives a `TokenCredential` of `Azure.Core`, and a second one if storage needs its own
+  ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md)).
 
 ## Blob access and Avro
 

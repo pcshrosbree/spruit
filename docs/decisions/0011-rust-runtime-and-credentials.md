@@ -1,6 +1,6 @@
 # 0011. Rust runtime and credentials: tokio and azure_identity
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0059](0059-a-hubs-settings-are-plain-data.md)
 - **Date:** 2026-12-16
 - **Deciders:** Peter Shrosbree
 

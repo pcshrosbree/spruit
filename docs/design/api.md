@@ -29,7 +29,7 @@ The program asks for each item, and the reader works ahead only as far as its bo
 
 ## Read one partition
 
-The `settings` say which hub to read and where its Capture files are ([Options](#options)), and the `credential` gives access to both. (Whether the two may differ is part of [#34](https://github.com/pcshrosbree/spruit/issues/34).) In .NET:
+The `settings` say which hub to read and where its Capture files are ([Options](#options)), and the `credential`, a `TokenCredential` of `Azure.Core` or `azure_core`, signs in to both. If storage needs another identity, the program gives a second one ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md)). In .NET:
 
 ```csharp
 await using var hub = new EventHub(settings, credential);
@@ -262,7 +262,7 @@ loop {
   `Parallel.ForEachAsync` do.
 - **Rust.** Dropping the stream stops the read. `pin!` keeps the stream alive to the end of the enclosing block, so put the loop in a block that ends where reading should stop. A drop cannot wait: the
   clean-up goes on in the background, and needs a runtime that is still running. Whether a `close` that waits is needed is open.
-- **Live reads share an AMQP connection per namespace** ([decision 0010](../decisions/0010-amqp-transport.md)). Ending one read leaves the connection available to the others. How hub objects share it and when it closes
+- **Live reads share an AMQP connection per namespace** ([decision 0010](../decisions/0010-amqp-transport.md)), if their hubs were given the same credential for the hub ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md)). Ending one read leaves the connection available to the others. How hub objects share it and when it closes
   are open.
 
 ## When a read fails
@@ -319,10 +319,13 @@ save(batch.checkpoint()).await?;
 
 ## Options
 
-A program names only what it changes. Several of the default values are still to be chosen.
+The namespace, the hub and the archive have to be given. Beyond those, a program names only what it changes. Several of the default values are still to be chosen.
 
 ```csharp
-var settings = new EventHubSettings("example.servicebus.windows.net", "orders", captureContainer)
+var settings = new EventHubSettings(
+    "example.servicebus.windows.net",
+    "orders",
+    Archive.Capture(new Uri("https://example.blob.core.windows.net/orders-capture")))
 {
     ConsumerGroup = "order-reports",
     ReadFrom = ReadFrom.FilesFirst(acceptedLag: TimeSpan.FromMinutes(10)),
@@ -331,8 +334,12 @@ var settings = new EventHubSettings("example.servicebus.windows.net", "orders", 
 ```
 
 ```rust
-let settings = EventHubSettings::new("example.servicebus.windows.net", "orders", capture_container)
-    .consumer_group("order-reports")
+let settings = EventHubSettings::new(
+    "example.servicebus.windows.net",
+    "orders",
+    Archive::capture("https://example.blob.core.windows.net/orders-capture")?,
+)?
+    .consumer_group("order-reports")?
     .read_from(ReadFrom::FilesFirst { accepted_lag: Duration::from_secs(600) })
     .include_offset(true);
 ```
@@ -349,6 +356,8 @@ let settings = EventHubSettings::new("example.servicebus.windows.net", "orders",
 | Decoder limits | How large a file's parts may be, also for [a file in memory](#read-a-file-that-is-in-memory) | [Decision 0037](../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md) |
 | Read-ahead memory | How much may be held for a program that is slow, or for a merge | [Invariant 13](invariants.md) |
 | Pooled batches, .NET only | Batches in memory that is used again. Rust needs no such option: its batches already own their memory, and events are views of it | [Decision 0036](../decisions/0036-who-owns-an-events-memory.md) |
+
+The settings are plain data, with no place for a secret, and each value is checked when it is set. The archive is the address of its container, and the format of the blob names if that is not Capture's default ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md)).
 
 The two languages differ in form: properties in .NET, methods in Rust. Both let Spruit add an option later without breaking a program.
 
@@ -530,8 +539,8 @@ What the options of Microsoft's own clients for reading become here, as of `Azur
 - **An end for a read,** such as "yesterday, and then stop". A quiet partition may never show that the end has passed.
 - **How a start at a sequence number or an offset is kept away from a group,** where it would mean something else in each partition.
 - **Which source id the events of a file in memory carry.**
-- **What a program gives for the Capture settings:** they can be read from Azure or given by hand ([Attaching](reader.md#attaching)).
-- **Credentials in .NET.** Rust uses `azure_identity` ([decision 0011](../decisions/0011-rust-runtime-and-credentials.md)); no record says what .NET takes. [#34](https://github.com/pcshrosbree/spruit/issues/34) proposes `TokenCredential` from `Azure.Core`, and lets the credential for storage differ from the hub's.
+- **Whether Spruit can look up where the Capture files are,** so that the program need not say it ([Attaching](reader.md#attaching)).
+- **Whether a hub can be opened with a key or a connection string** ([#34](https://github.com/pcshrosbree/spruit/issues/34)).
 - **The call that gives a pooled batch back** (decision 0036).
 - **Reading a partition from its files with no hub to name,** and what ends such a read ([#112](https://github.com/pcshrosbree/spruit/issues/112)), and reading them from a folder
   ([#119](https://github.com/pcshrosbree/spruit/issues/119)).

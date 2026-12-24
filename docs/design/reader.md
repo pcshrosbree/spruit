@@ -41,9 +41,10 @@ either one holds ([decision 0057](../decisions/0057-where-a-live-read-goes-on-af
 
 ## Attaching
 
-- Read the capture configuration (destination account, container, name format, window
-  settings) from Azure Resource Manager, or accept it as explicit configuration. The name
-  format is customisable, so never hard-code the default path.
+- The program gives the container's address and, if it is not the default, the name format, as plain data
+  ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md)). The format is customisable,
+  so never hard-code the default path. Whether Spruit can also read these from Azure Resource Manager,
+  and where it learns of Capture's window settings, is open.
 - Report how far back history goes: the first event of the earliest blob that holds events,
   and the hub's own earliest retained sequence number. A files-only read reports the first alone if
   it does not learn the second.
