@@ -2,8 +2,9 @@
 
 > *The .NET API is pull-based: `IAsyncEnumerable` of stream items, with event batches whose events have memory of their own; batches in pooled memory are an option. AMQP goes through `Microsoft.Azure.Amqp`, behind a narrow interface. Capture files go through a hand-written Avro decoder. F#, Rx and Trill adapters sit on top, and none of them may break backpressure: a slow consumer must still slow the reader.*
 
-> **Status:** design; not implemented yet. Coding conventions are in the
-> [contributor guide for .NET](../contributing/dotnet.md); this page covers design.
+> **Status:** design; so far, only the read of one Capture file in memory is implemented.
+> Coding conventions are in the [contributor guide for .NET](../contributing/dotnet.md); this page
+> covers design.
 
 ## C# core
 

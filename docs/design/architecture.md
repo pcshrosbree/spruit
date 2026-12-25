@@ -1,6 +1,6 @@
 # Architecture and packages
 
-> **Status:** design; not implemented yet.
+> **Status:** design; so far, only the read of one Capture file in memory is implemented.
 
 Spruit presents each Event Hubs partition as one continuous stream. A *hybrid reader* reads
 older events from Capture blobs and recent events from the hub; the point where the two sources

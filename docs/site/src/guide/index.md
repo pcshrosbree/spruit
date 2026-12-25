@@ -1,6 +1,7 @@
 # Guide
 
-> **Status:** Spruit has no usable API yet. The guide will be published with the first API.
+> **Status:** the guide is not written yet. It will be published with the reader of a partition.
+> What exists so far is in the [API reference](../api/index.md).
 
 The guide will show how to read a partition's history from the Capture archive and then continue
 with live events from the hub. It will also cover starting at a sequence number or a time,

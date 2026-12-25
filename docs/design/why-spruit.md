@@ -2,7 +2,7 @@
 
 > *Microsoft's client library sends events to an event hub and reads them from it. Spruit will only read, and it will join the hub with the older events that Event Hubs Capture has written to storage. Choose Spruit when you need that history, a check of the join between the two, or several partitions in one order. Choose Microsoft's library when you send, when you need something today, or when the events in the hub are enough and nothing else that Spruit plans matters to you.*
 
-> **Status:** design and set-up. Nothing of Spruit is usable yet. What this page says about it is planned. Each part says when, by the stages of the [roadmap](../../ROADMAP.md). What the page says about Microsoft's library was read in its documentation in December 2026.
+> **Status:** early development. Only the read of one Capture file in memory exists so far. The rest of what this page says about Spruit is planned. Each part says when, by the stages of the [roadmap](../../ROADMAP.md). What the page says about Microsoft's library was read in its documentation in December 2026.
 
 ## What each one is for
 
@@ -51,9 +51,9 @@ Such a read can also list the files once when it starts, and [end by itself](../
 
 ### One Capture file, without Azure
 
-A program that holds a Capture file in memory can [read its events](../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md) with a plain call, or as a stream like a partition's. That serves a tool, a test, or a function that starts for each new file, like the one in [Microsoft's tutorial](https://learn.microsoft.com/azure/event-grid/event-hubs-integration).
+A program that holds a Capture file in memory can [read its events](../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md) with a plain call. Reading them as a stream like a partition's is planned. Both serve a tool, a test, or a function that starts for each new file, like the one in [Microsoft's tutorial](https://learn.microsoft.com/azure/event-grid/event-hubs-integration).
 
-- **When:** stage 3. It is [the next part to be built](../../ROADMAP.md#where-to-start).
+- **When:** the plain call exists in both languages, in no release yet. The stream is planned for stage 3.
 - **The limit:** one file cannot show whether events are missing before or after it. And a partition's read cannot go on from a file's checkpoint.
 
 ### Tests that can stage a gap, a switch or a restart
@@ -105,7 +105,7 @@ Both languages follow [one specification](../../spec/README.md) and are to be te
 | What | Stage | Source |
 | --- | --- | --- |
 | Read Capture's files, by themselves or in one stream with the hub | 3 | [Reader](reader.md) |
-| Read the events of one Capture file that the program holds in memory | 3, the next part | [Decision 0039](../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md) |
+| Read the events of one Capture file that the program holds in memory | 3; the plain call exists | [Decision 0039](../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md) |
 | Resume a partition from one checkpoint, whether the last event came from a file or from the hub | 3 | [Decision 0029](../decisions/0029-positions-are-opaque-and-both-seam-checks-compare-three-fields.md) |
 | Get an item in the stream, with the reason, when the check at a switch fails and the reader cannot stay where it is, or when no source still holds the event named by a partition's checkpoint | 3 | [Invariant 7](invariants.md), [decision 0063](../decisions/0063-a-hub-without-capture.md) |
 | Ask how far back the history goes in the files, and not only in the hub. For the hub, Microsoft's library gives [the first and the last sequence number](https://learn.microsoft.com/dotnet/api/azure.messaging.eventhubs.partitionproperties) | 3 | [Reader](reader.md#attaching) |

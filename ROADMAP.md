@@ -1,6 +1,7 @@
 # Roadmap
 
-> *Spruit has a design and no reader yet. The work comes in five stages: spikes
+> *Spruit has a design, and can read one Capture file that a program holds in memory. It has no
+> reader of a partition yet. The work comes in five stages: spikes
 > against real Capture files and a real hub, a written specification with golden test data, the
 > per-partition reader in .NET and Rust, then groups, merging and coordination, then the
 > adapters. The first three overlap: a part of the reader can be built once the rules that it
@@ -71,6 +72,7 @@ The first parts, in this order:
    files. Both libraries have its parts.
 2. **Reading one Capture file that a program holds in memory**
    ([decision 0039](docs/decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md)).
+   Both libraries have the plain call for it, and not yet the stream of items.
 3. **Reading a partition from its Capture files alone.**
 
 The live reader and the switches between the two sources wait for their own rules.
@@ -117,9 +119,9 @@ Arrow adapter ([decision 0036](docs/decisions/0036-who-owns-an-events-memory.md)
 
 ## Where to start
 
-The next part is reading one Capture file that a program holds in memory. It needs no Azure. Before
-it is built, it needs golden data for the values of an event and for what such a read gives; that
-work is tracked in [#19](https://github.com/pcshrosbree/spruit/issues/19).
+The next part is reading a partition from its Capture files alone. Before it is built, the
+rules that it rests on need golden data, those for starts and resumes included; that work is tracked in
+[#19](https://github.com/pcshrosbree/spruit/issues/19).
 
 The spikes go on beside it. What they have still to find out decides the rules for the live
 reader, and for finding a time in the Capture files.
