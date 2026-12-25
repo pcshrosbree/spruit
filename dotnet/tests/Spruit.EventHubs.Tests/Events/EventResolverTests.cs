@@ -13,6 +13,7 @@ namespace Spruit.EventHubs.Tests.Events;
 /// What the stream cases cannot show: that a resolver keeps nothing between events, its state after a fault, what it allocates
 /// and what it keeps in memory, very many keys, and values that no Capture file can hold.
 /// </summary>
+[Collection(MeasuringTests.Name)]
 public sealed class EventResolverTests
 {
     private const long Time = 1_797_546_074_123;
@@ -549,16 +550,20 @@ public sealed class EventResolverTests
     [Fact]
     public void Release_AfterLargeEvents_LeavesNoMoreRoomThanANewOneHas()
     {
-        long[] ofNew = new long[Allocations.Groups];
-        long[] ofReleased = new long[Allocations.Groups];
-        for (int group = 0; group < Allocations.Groups; group++)
+        (long ofNew, long ofReleased) = Allocations.WithoutCollections(() =>
         {
-            EventResolver resolver = new();
-            ofNew[group] = CostOfLargeEvents(resolver, 1);
-            resolver.Release();
-            ofReleased[group] = CostOfLargeEvents(resolver, 3);
-        }
+            long[] first = new long[Allocations.Groups];
+            long[] then = new long[Allocations.Groups];
+            for (int group = 0; group < Allocations.Groups; group++)
+            {
+                EventResolver resolver = new();
+                first[group] = CostOfLargeEvents(resolver, 1);
+                resolver.Release();
+                then[group] = CostOfLargeEvents(resolver, 3);
+            }
+            return (Allocations.Middle(first), Allocations.Middle(then));
+        });
 
-        Allocations.Middle(ofReleased).ShouldBe(Allocations.Middle(ofNew));
+        ofReleased.ShouldBe(ofNew);
     }
 }

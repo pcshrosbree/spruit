@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text.Json.Nodes;
 using CsCheck;
 using Shouldly;
@@ -9,6 +10,7 @@ using static Spruit.EventHubs.Tests.Capture.StoredEvents;
 namespace Spruit.EventHubs.Tests.Capture;
 
 /// <summary>Whole files: blocks of records, what comes before a fault, and random and damaged files.</summary>
+[Collection(MeasuringTests.Name)]
 public sealed class CaptureBlockReaderTests
 {
     /// <summary>The blocks that are measured together.</summary>
@@ -241,16 +243,22 @@ public sealed class CaptureBlockReaderTests
     }
 
     /// <summary>
-    /// With <c>deflate</c>, blocks also cost their decompressors: within a bound, and as much for blocks of one event as of a
-    /// hundred.
+    /// With <c>deflate</c>, each block also costs one decompressor, as much as it takes to make one by hand, and nothing else,
+    /// whether it has one event or a hundred.
     /// </summary>
     [Fact]
     public void ReadBlock_DeflateOnceWarm_AllocatesADecompressorBesidesTheEvents()
     {
         long small = AllocatedByBlocks("deflate", 1) - AllocatedByBlocks("null", 1);
         long large = AllocatedByBlocks("deflate", 100) - AllocatedByBlocks("null", 100);
-        small.ShouldBeInRange(1, Blocks * MostForADecompressor);
-        large.ShouldBe(small);
+#pragma warning disable RS0030 // Nothing is decompressed here.
+        long byHand = Allocations.InRounds(Blocks, () =>
+            new DeflateStream(Stream.Null, CompressionMode.Decompress, leaveOpen: true).Dispose()
+        );
+#pragma warning restore RS0030
+        byHand.ShouldBeInRange(1, Blocks * MostForADecompressor);
+        small.ShouldBe(byHand);
+        large.ShouldBe(byHand);
     }
 
     /// <summary>What <see cref="Blocks"/> equal blocks allocate, when everything has grown.</summary>

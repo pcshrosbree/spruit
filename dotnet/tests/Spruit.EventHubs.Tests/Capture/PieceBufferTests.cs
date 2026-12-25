@@ -7,6 +7,7 @@ using Xunit;
 namespace Spruit.EventHubs.Tests.Capture;
 
 /// <summary>The array that a batch cuts into pieces.</summary>
+[Collection(MeasuringTests.Name)]
 public sealed class PieceBufferTests
 {
     [Fact]

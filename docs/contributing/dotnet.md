@@ -100,7 +100,7 @@ On a hot path:
 - **No lock** unless the design says so.
 - **No interface or virtual dispatch** unless the design says so. A seam on a hot path (a place where an implementation can be substituted) is a `struct` implementing the interface, passed as a constrained generic argument (`TSink : struct, ISink`), so the JIT specialises the call away. A call through an interface-typed field is dispatch, whatever type implements it.
 - **No exception thrown in steady state.**
-- **Every new hot method has a steady-state allocation test.** Measure with the tests' `Allocations.InRounds`: the runtime can allocate for itself on the test's thread, and a single measurement counts that too. The helper can miss an allocation that comes only once.
+- **Every new hot method has a steady-state allocation test.** Measure with the tests' `Allocations.InRounds`, in a class with `[Collection(MeasuringTests.Name)]`: the runtime can allocate for itself on the test's thread, above all after a garbage collection, and a single measurement counts that too. The helper has the runtime not collect meanwhile, and fails if it did. It can miss an allocation that comes only once.
 - **Cap every `stackalloc`** with a named constant, never `stackalloc` in a loop (CA2014), and use `Span<T>` for synchronous buffers and `Memory<T>` only where a buffer must be stored or survive an `await`. Pooled buffers (`ArrayPool<T>`) have one owner who returns them.
 
 Off hot paths, clarity wins. Measure before optimising, with BenchmarkDotNet in Release, no debugger attached, consuming every result; `[MethodImpl(MethodImplOptions.AggressiveInlining)]` goes only where a benchmark shows the gain.

@@ -9,6 +9,7 @@ using static Spruit.EventHubs.Tests.Capture.StoredEvents;
 namespace Spruit.EventHubs.Tests.Capture;
 
 /// <summary>A batch and its limit.</summary>
+[Collection(MeasuringTests.Name)]
 public sealed class CaptureBatchTests
 {
     /// <summary>
