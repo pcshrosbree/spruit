@@ -257,9 +257,10 @@
   },
   {
     "name": "the-partition-last-in-the-name",
-    "description": "Partitions 1, 10 and 11 in one folder. The format does not end with the second, so 1_1 does not count as a file. The reader warns about it, and about the copy of its own file. All names of partitions 10 and 11 are no reason for a warning.",
+    "description": "Partitions 1, 10 and 11 in one folder. The number before .avro counts in this format too, so 1_1 is the second file of partition 1. The reader warns about the copy of its own file. All names of partitions 10 and 11 are no reason for a warning.",
     "wrong_reader": [
-      "Compares only the beginning of the name, and takes files of partitions 10 and 11 for its own or warns about them"
+      "Compares only the beginning of the name, and takes files of partitions 10 and 11 for its own or warns about them",
+      "Lets the number count only in a format that ends with the second, and leaves 1_1 out"
     ],
     "format": "{Namespace}/{EventHub}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/{PartitionId}",
     "namespace": "contoso",
@@ -276,11 +277,11 @@
       "contoso/orders/2026/12/17/22/21/14/1_1.avro"
     ],
     "files": [
-      "contoso/orders/2026/12/17/22/21/14/1.avro"
+      "contoso/orders/2026/12/17/22/21/14/1.avro",
+      "contoso/orders/2026/12/17/22/21/14/1_1.avro"
     ],
     "almost": [
-      "contoso/orders/2026/12/17/22/21/14/1 (1).avro",
-      "contoso/orders/2026/12/17/22/21/14/1_1.avro"
+      "contoso/orders/2026/12/17/22/21/14/1 (1).avro"
     ]
   },
   {
@@ -305,10 +306,11 @@
   },
   {
     "name": "an-ending-behind-the-second",
-    "description": "Where Capture puts the ending in a format that does not end with the second is not known. If it stands behind the second, the reader warns too, also if a second number follows before .avro.",
+    "description": "Capture puts the number right before .avro in both formats in which it has been seen. If a number stands behind the second all the same, the reader warns, also if a second number follows before .avro.",
     "wrong_reader": [
       "Passes over the file without a word",
-      "Takes it for a file, although its place in the order is not known"
+      "Takes it for a file, although nobody has seen such a name",
+      "Looks for a single digit there, or for a number without a leading zero"
     ],
     "format": "{Namespace}/{EventHub}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/{PartitionId}",
     "namespace": "contoso",
@@ -318,21 +320,29 @@
       "contoso/orders/2026/12/17/22/21/14/0.avro",
       "contoso/orders/2026/12/17/22/21/14_1/0.avro",
       "contoso/orders/2026/12/17/22/21/14_1/0_2.avro",
-      "contoso/orders/2026/12/17/22/21/14_1/1.avro"
+      "contoso/orders/2026/12/17/22/21/14_1/1.avro",
+      "contoso/orders/2026/12/17/22/21/14_10/0.avro",
+      "contoso/orders/2026/12/17/22/21/14_0/0.avro",
+      "contoso/orders/2026/12/17/22/21/14_01/0.avro"
     ],
     "files": [
       "contoso/orders/2026/12/17/22/21/14/0.avro"
     ],
     "almost": [
       "contoso/orders/2026/12/17/22/21/14_1/0.avro",
-      "contoso/orders/2026/12/17/22/21/14_1/0_2.avro"
+      "contoso/orders/2026/12/17/22/21/14_1/0_2.avro",
+      "contoso/orders/2026/12/17/22/21/14_10/0.avro",
+      "contoso/orders/2026/12/17/22/21/14_0/0.avro",
+      "contoso/orders/2026/12/17/22/21/14_01/0.avro"
     ]
   },
   {
-    "name": "an-ending-that-could-be-two-partitions",
-    "description": "14_1_2 is a further file of partition 1 or of partition 2: that depends on where Capture puts the ending. The reader of each takes it for none of its own, and warns.",
+    "name": "numbered-files-behind-the-partition",
+    "description": "The number stands right before .avro, so 14_1_2 is the third file of partition 1. The reader of partition 2 passes it over without a word, although it looks like a file of partition 2 with a number behind the second.",
     "wrong_reader": [
-      "Takes 14_1_2 for the third file of partition 1, or for the second of partition 2"
+      "Takes the last number of a name for the partition, and 14_1_2 for a file of partition 2",
+      "Warns about 14_1_2, a sound file of partition 1",
+      "Lets the number count only in a format that ends with the second, and leaves 14_2_1 out"
     ],
     "format": "{Namespace}/{EventHub}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}_{PartitionId}",
     "namespace": "contoso",
@@ -346,12 +356,35 @@
       "contoso/orders/2026/12/17/22/21/14_2_1.avro"
     ],
     "files": [
-      "contoso/orders/2026/12/17/22/21/14_2.avro"
-    ],
-    "almost": [
-      "contoso/orders/2026/12/17/22/21/14_1_2.avro",
+      "contoso/orders/2026/12/17/22/21/14_2.avro",
       "contoso/orders/2026/12/17/22/21/14_2_1.avro"
-    ]
+    ],
+    "almost": []
+  },
+  {
+    "name": "numbered-files-of-the-other-partition",
+    "description": "The same names, read for partition 1.",
+    "wrong_reader": [
+      "Takes 14_1_2 for a file of partition 2, and leaves it out",
+      "Takes 14_2_1 for a file of partition 1, since the last number is a 1"
+    ],
+    "format": "{Namespace}/{EventHub}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}_{PartitionId}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "1",
+    "listed": [
+      "contoso/orders/2026/12/17/22/21/14_1.avro",
+      "contoso/orders/2026/12/17/22/21/14_1_1.avro",
+      "contoso/orders/2026/12/17/22/21/14_1_2.avro",
+      "contoso/orders/2026/12/17/22/21/14_2.avro",
+      "contoso/orders/2026/12/17/22/21/14_2_1.avro"
+    ],
+    "files": [
+      "contoso/orders/2026/12/17/22/21/14_1.avro",
+      "contoso/orders/2026/12/17/22/21/14_1_1.avro",
+      "contoso/orders/2026/12/17/22/21/14_1_2.avro"
+    ],
+    "almost": []
   },
   {
     "name": "a-format-that-does-not-sort-by-time",
@@ -424,7 +457,7 @@
   },
   {
     "name": "a-format-that-ends-in-_1",
-    "description": "Here _1 is fixed text of the format, so 14_1 is a plain name. 14_1_1 has an ending, which does not count in a format that does not end with the second. 14 lacks the fixed text.",
+    "description": "Here _1 is fixed text of the format, so 14_1 is a plain name, and 14_1_1 is the second file. 14 lacks the fixed text.",
     "wrong_reader": [
       "Takes the _1 of the format for an ending"
     ],
@@ -438,11 +471,10 @@
       "contoso/orders/0/2026/12/17/22/21/14_1_1.avro"
     ],
     "files": [
-      "contoso/orders/0/2026/12/17/22/21/14_1.avro"
-    ],
-    "almost": [
+      "contoso/orders/0/2026/12/17/22/21/14_1.avro",
       "contoso/orders/0/2026/12/17/22/21/14_1_1.avro"
-    ]
+    ],
+    "almost": []
   },
   {
     "name": "another-partitions-file-that-begins-alike",
@@ -554,6 +586,32 @@
     ],
     "almost": [
       "contoso/orders/2026/12/17/22/21/14/1-x2.avro"
+    ]
+  },
+  {
+    "name": "another-hubs-file-that-begins-alike",
+    "description": "The format ends in a fixed -x. orders-xy-x is the file of a hub orders-xy, although it begins with orders-x. orders-xy is no file of anybody, and the reader warns.",
+    "wrong_reader": [
+      "Warns about each name that begins with that of its own file",
+      "Lets the number count only in a format that ends with the second, and leaves orders-x_1 out"
+    ],
+    "format": "{Namespace}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/{EventHub}-x",
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": [
+      "contoso/0/2026/12/17/22/21/14/orders-x.avro",
+      "contoso/0/2026/12/17/22/21/14/orders-x_1.avro",
+      "contoso/0/2026/12/17/22/21/14/orders-xy.avro",
+      "contoso/0/2026/12/17/22/21/14/orders-xy-x.avro",
+      "contoso/0/2026/12/17/22/21/14/orders-xy-x_1.avro"
+    ],
+    "files": [
+      "contoso/0/2026/12/17/22/21/14/orders-x.avro",
+      "contoso/0/2026/12/17/22/21/14/orders-x_1.avro"
+    ],
+    "almost": [
+      "contoso/0/2026/12/17/22/21/14/orders-xy.avro"
     ]
   },
   {

@@ -351,14 +351,13 @@ A [later run](../../spikes/results/capture-files-run.md), on a Premium namespace
 - **Within each partition, no sequence numbers overlapped and none was missing,** across 1,001 blobs
   in all.
 
-**What Spruit does.** If the name format ends with the second, as the default does, blobs with such an ending are the partition's like all others.
+**What Spruit does.** Blobs with such an ending right before `.avro` are the partition's like all others, in every name format ([decision 0089](../decisions/0089-further-files-of-one-second-count-in-every-name-format.md)).
 They are read in the order of the time in their names, and then of that number, also from `_10` on ([decision 0081](../decisions/0081-several-capture-files-of-one-second.md)).
 A name that almost fits is passed over with a warning. A name format is refused if, by it, one name can belong to a partition of the hub and to another partition or hub of the namespace.
 That looks at one format and one namespace. Spruit does not notice two more cases in which files can have the same names. For several namespaces
 in one container, put `{Namespace}` alone in the first part of the path. For files written by different formats, also by an old and a new one of the same
 hub, use containers or folders of their own.
-In a format that does not end with the second, a name with an ending is one that almost fits, so Spruit passes over such files with a warning. In the one such format that we tried, which ends with the partition,
-the ending also stood right before `.avro` ([Data Lake run](../../spikes/results/data-lake-run.md#several-files-with-the-same-second-in-another-format)). Spruit's rule does not use that yet.
+In one format that does not end with the second, but with the partition, the ending also stood right before `.avro` ([Data Lake run](../../spikes/results/data-lake-run.md#several-files-with-the-same-second-in-another-format)). For all other such formats, that is an assumption. If the ending stands behind the second in one of them, Spruit passes over such a file, in many formats with a warning. If another number comes right behind the second and a `_`, it could take the file for one of another partition or of another time, or pass it over without a word. It does not take it for one of another hub of the namespace, since it refuses the formats by which that could happen.
 
 The reader design does not rely on the documented statement
 ([Seeking](reader.md#seeking)). When blob names sort by time, as the default format's do, the
