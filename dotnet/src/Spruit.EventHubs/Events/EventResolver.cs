@@ -5,8 +5,8 @@ using Spruit.EventHubs.Capture;
 namespace Spruit.EventHubs.Events;
 
 /// <summary>
-/// Works out what the values of a file's stored events mean, block after block, in one read of that file. For one caller at
-/// a time.
+/// Works out what the values of the stored events mean, block after block and file after file, in one read. For one
+/// caller at a time.
 /// </summary>
 /// <remarks>
 /// Its input comes from bytes that others wrote. A value that cannot be kept is dropped and named (EVENT-14), and an event
@@ -30,15 +30,25 @@ internal sealed class EventResolver
     /// <summary>The greatest enqueued time so far in this read (MERGE-2).</summary>
     private DateTimeOffset? _mergeTime;
 
-    /// <summary>The number of the event before, which that of the next one has to exceed (CAP-3).</summary>
-    private long? _lastSequenceNumber;
+    /// <summary>
+    /// The time of the event that has no usable offset. It is kept here and not returned, so that a good event costs nothing for
+    /// it.
+    /// </summary>
+    private DateTimeOffset _timeWithoutOffset;
+
+    /// <summary>
+    /// Where the last event is that was found good. The program may not have had it yet. The number of the next one has to exceed
+    /// its number (CAP-3).
+    /// </summary>
+    public EventPosition? Last { get; private set; }
 
     /// <summary>
     /// Puts the events of a block into <paramref name="events"/>, in place of what was there. It ends at an event that stops the
     /// read. The list then has the good events before that one, which the program still gets (CAP-3).
     /// </summary>
     /// <remarks>
-    /// The read is over after a fault. The caller must not go on with the same resolver: nothing here refuses it.
+    /// The read is over after a fault, and no more events may come out. The caller can still use the resolver to judge the event
+    /// at which a new read could start. Nothing here refuses more.
     /// </remarks>
     /// <returns>What is wrong and with which event, or null.</returns>
     public EventError? ResolveBlock(List<StoredEvent> block, List<EventHubsEvent> events)
@@ -59,7 +69,8 @@ internal sealed class EventResolver
             EventFault? fault = Resolve(stored, out EventHubsEvent? result);
             if (result is null)
             {
-                return new EventError(fault.GetValueOrDefault(), place, stored.SequenceNumber);
+                DateTimeOffset? time = fault is EventFault.OffsetUnusable ? _timeWithoutOffset : null;
+                return new EventError(fault.GetValueOrDefault(), place, stored.SequenceNumber, time);
             }
             events.Add(result);
         }
@@ -73,7 +84,7 @@ internal sealed class EventResolver
     private EventFault? Resolve(StoredEvent stored, out EventHubsEvent? result)
     {
         result = null;
-        if (stored.SequenceNumber <= _lastSequenceNumber)
+        if (stored.SequenceNumber <= Last?.SequenceNumber)
         {
             return EventFault.SequenceNumberNotRising;
         }
@@ -85,13 +96,14 @@ internal sealed class EventResolver
         }
         if (stored.Offset.Length == 0)
         {
+            _timeWithoutOffset = enqueuedTime;
             return EventFault.OffsetUnusable;
         }
         string? partitionKey = ChoosePartitionKey(ref system);
         StoredProperty[] properties = ResolveProperties(stored.Properties);
         DateTimeOffset mergeTime = _mergeTime is DateTimeOffset before && before > enqueuedTime ? before : enqueuedTime;
         _mergeTime = mergeTime;
-        _lastSequenceNumber = stored.SequenceNumber;
+        Last = new EventPosition(stored.SequenceNumber, enqueuedTime);
         result = new EventHubsEvent
         {
             SequenceNumber = stored.SequenceNumber,

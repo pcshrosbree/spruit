@@ -61,6 +61,12 @@ public sealed class CaptureFormatException : Exception
     /// </summary>
     public long? LastSequenceNumber { get; private set; }
 
+    /// <summary>
+    /// The sequence number at which a new read can start behind the file that cannot be used, or null if the reader found none
+    /// (ITEM-22).
+    /// </summary>
+    internal long? NewStart { get; set; }
+
     /// <summary>What is wrong and where, in English, for a person to read.</summary>
     public override string Message
     {

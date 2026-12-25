@@ -1,4 +1,5 @@
 using Spruit.EventHubs.Events;
+using Spruit.EventHubs.Reading;
 
 namespace Spruit.EventHubs.Capture;
 
@@ -6,23 +7,41 @@ namespace Spruit.EventHubs.Capture;
 internal sealed class CaptureFileReader
 {
     private readonly CaptureBlockReader _reader;
-    private readonly CaptureBatch _batch = new();
-    private readonly EventResolver _resolver = new();
+    private readonly ReadState _state;
     private EventError? _fault;
-    private long? _last;
 
-    /// <summary>Reads the header.</summary>
+    /// <summary>Reads the header. The read goes on with <paramref name="state"/>, which it may have from an earlier file.</summary>
     /// <exception cref="CaptureFormatException">
     /// The header is damaged or goes over a limit, or has a schema or a codec that Spruit does not read.
     /// </exception>
-    public CaptureFileReader(ReadOnlyMemory<byte> file, CaptureLimits limits)
+    public CaptureFileReader(ReadOnlyMemory<byte> file, CaptureLimits limits, ReadState state)
     {
+        _state = state;
         CaptureHeader header = CaptureHeader.Read(file.Span, limits);
         _reader = new CaptureBlockReader(file, header, CaptureSchemaText.Identify(header), limits);
     }
 
     /// <summary>The events of the block that was read last, up to one that cannot be used.</summary>
-    public List<EventHubsEvent> Events { get; } = [];
+    public List<EventHubsEvent> Events => _state.Events;
+
+    /// <summary>
+    /// The number of the first event of the block that was read last, whether it can be used or not, and where it is, or null
+    /// if its time cannot be used. Null for a block without events.
+    /// </summary>
+    public (long Number, EventPosition? Position)? First
+    {
+        get
+        {
+            if (Events.Count > 0)
+            {
+                EventHubsEvent first = Events[0];
+                return (first.SequenceNumber, new EventPosition(first.SequenceNumber, first.EnqueuedTime));
+            }
+            return _fault is EventError fault ? (fault.SequenceNumber, fault.Position) : null;
+        }
+    }
+
+    private long? Last => _state.Resolver.Last?.SequenceNumber;
 
     /// <summary>
     /// Reads the next block into <see cref="Events"/>, in place of what was there. False means the end of the file. After the
@@ -35,21 +54,17 @@ internal sealed class CaptureFileReader
         Events.Clear();
         try
         {
-            if (!_reader.ReadBlock(_batch))
+            if (!_reader.ReadBlock(_state.Stored))
             {
                 return false;
             }
         }
         catch (CaptureFormatException fault)
         {
-            fault.SetLast(_last);
+            fault.SetLast(Last);
             throw;
         }
-        _fault = _resolver.ResolveBlock(_batch.Events, Events);
-        if (Events.Count > 0)
-        {
-            _last = Events[^1].SequenceNumber;
-        }
+        _fault = _state.Resolver.ResolveBlock(_state.Stored.Events, Events);
         return true;
     }
 
@@ -67,6 +82,6 @@ internal sealed class CaptureFileReader
             EventFault.EnqueuedTimeUnusable => CaptureError.EnqueuedTimeUnusable,
             _ => CaptureError.OffsetUnusable,
         };
-        CaptureFormatException.ThrowEvent(error, _reader.BlockOffset, fault.Place, fault.SequenceNumber, _last);
+        CaptureFormatException.ThrowEvent(error, _reader.BlockOffset, fault.Place, fault.SequenceNumber, Last);
     }
 }

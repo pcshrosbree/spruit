@@ -252,7 +252,7 @@ public sealed class EventResolverTests
         };
         resolver
             .ResolveBlock([Stored(5, [Long("x-opt-enqueued-time", 100)], []), noOffset], events)
-            .ShouldBe(new EventError(EventFault.OffsetUnusable, 1, 6));
+            .ShouldBe(new EventError(EventFault.OffsetUnusable, 1, 6, DateTimeOffset.FromUnixTimeMilliseconds(200)));
 
         resolver.ResolveBlock([Stored(6, [Long("x-opt-enqueued-time", 50)], [])], events).ShouldBeNull();
 

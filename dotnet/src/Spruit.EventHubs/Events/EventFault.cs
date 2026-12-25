@@ -3,7 +3,7 @@ namespace Spruit.EventHubs.Events;
 /// <summary>What is wrong with an event that stops the read.</summary>
 internal enum EventFault
 {
-    /// <summary>Its sequence number is not greater than that of the event before it in the file.</summary>
+    /// <summary>Its sequence number is not greater than that of the event before it, in the same file or in an earlier one.</summary>
     SequenceNumberNotRising,
 
     /// <summary>

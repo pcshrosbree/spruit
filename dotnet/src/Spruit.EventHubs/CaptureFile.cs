@@ -1,4 +1,5 @@
 using Spruit.EventHubs.Capture;
+using Spruit.EventHubs.Reading;
 
 namespace Spruit.EventHubs;
 
@@ -48,7 +49,7 @@ public static class CaptureFile
     /// <exception cref="CaptureFormatException">As above, from the loop.</exception>
     internal static IEnumerable<EventHubsEvent> ReadEvents(ReadOnlyMemory<byte> file, CaptureLimits limits)
     {
-        CaptureFileReader reader = new(file, limits);
+        CaptureFileReader reader = new(file, limits, new ReadState());
         while (reader.ReadBlock())
         {
             foreach (EventHubsEvent found in reader.Events)
