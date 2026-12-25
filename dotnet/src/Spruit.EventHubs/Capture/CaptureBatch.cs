@@ -64,6 +64,37 @@ internal sealed class CaptureBatch
     }
 
     /// <summary>
+    /// To be called once for each block, when all of its events are there. System properties and time texts have a buffer each,
+    /// and <see cref="Clear"/> gives one back if the last blocks needed far less of it. For the event objects, whoever counts the
+    /// events calls <see cref="ReleaseEvents"/>. The memory for one event's application properties always stays: the limit on
+    /// them bounds it.
+    /// </summary>
+    public void CountBlock()
+    {
+        _systemProperties.CountBlock();
+        _enqueuedTimesUtc.CountBlock();
+    }
+
+    /// <summary>Forgets the events and gives back the memory of their objects. Allocates nothing.</summary>
+    public void ReleaseEvents()
+    {
+        _events.Clear();
+        _events.TrimExcess();
+        _made.Clear();
+        _made.TrimExcess();
+    }
+
+    /// <summary>Empties the batch and gives back all memory that it would use again. Allocates nothing.</summary>
+    public void Release()
+    {
+        Clear(0);
+        ReleaseEvents();
+        _properties.TrimExcess();
+        _systemProperties.Release();
+        _enqueuedTimesUtc.Release();
+    }
+
+    /// <summary>
     /// Starts a new event. The two texts are UTF-8, already checked. <paramref name="place"/> is where its record starts,
     /// for the error if it goes over the limit.
     /// </summary>

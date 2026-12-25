@@ -481,4 +481,84 @@ public sealed class EventResolverTests
         key.IsAlive.ShouldBeFalse();
         GC.KeepAlive(resolver);
     }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference ResolveUpTo(StoredEvent lack, EventResolver resolver)
+    {
+        StoredProperty property = Bytes("property", 2);
+        List<StoredEvent> block = [Stored(1, [Long("x-opt-enqueued-time", Time)], [property]), lack];
+        Should.Throw<OutOfMemoryException>(() => resolver.ResolveBlock(block, []));
+        return ToTheArrayOf(property);
+    }
+
+    [Fact]
+    public void ResolveBlock_AfterALackOfMemory_KeepsNoneOfItsValues()
+    {
+        EventResolver resolver = new();
+        using CaptureFileTests.WatchedMemory<StoredProperty> memory = new([Long("x-opt-enqueued-time", Time)], () =>
+            GC.KeepAlive(new byte[int.MaxValue])
+        );
+        StoredEvent lack = Stored(2, [], []);
+        lack.SystemProperties = memory.Memory;
+
+        WeakReference own = ResolveUpTo(lack, resolver);
+        Collect();
+
+        own.IsAlive.ShouldBeFalse();
+        GC.KeepAlive(resolver);
+    }
+
+    /// <summary>MERGE-2: the merge time goes on over the whole read.</summary>
+    [Fact]
+    public void Release_BetweenTwoEvents_KeepsTheMergeTime()
+    {
+        EventResolver resolver = new();
+        DateTimeOffset later = Resolve(resolver, Stored(1, [Long("x-opt-enqueued-time", Time)], [])).EnqueuedTime;
+
+        resolver.Release();
+
+        EventHubsEvent next = Resolve(resolver, Stored(2, [Long("x-opt-enqueued-time", Time - 1)], []));
+        next.EnqueuedTime.ShouldBeLessThan(later);
+        next.MergeTime.ShouldBe(later);
+    }
+
+    internal const int ManyProperties = 1000;
+
+    /// <summary>
+    /// What two events of <see cref="ManyProperties"/> cost, numbered from <paramref name="first"/>. The first one keeps all of
+    /// them and the second one none, so that each list of the resolver is needed.
+    /// </summary>
+    internal static long CostOfLargeEvents(EventResolver resolver, long first)
+    {
+        StoredProperty[] time = [Long("x-opt-enqueued-time", Time)];
+        StoredProperty[] all = [.. Enumerable.Range(0, ManyProperties).Select(number => Long($"{number}", number))];
+        StoredProperty[] none =
+        [
+            .. Enumerable.Range(0, ManyProperties).Select(number => Long($"{number / 2}", number)),
+        ];
+        List<StoredEvent> block = [Stored(first, time, all), Stored(first + 1, time, none)];
+        List<EventHubsEvent> events = new(block.Count);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        EventError? error = resolver.ResolveBlock(block, events);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        error.ShouldBeNull();
+        return allocated;
+    }
+
+    /// <summary>Whatever it still had would make the next events cheaper than they are for a new one.</summary>
+    [Fact]
+    public void Release_AfterLargeEvents_LeavesNoMoreRoomThanANewOneHas()
+    {
+        long[] ofNew = new long[Allocations.Groups];
+        long[] ofReleased = new long[Allocations.Groups];
+        for (int group = 0; group < Allocations.Groups; group++)
+        {
+            EventResolver resolver = new();
+            ofNew[group] = CostOfLargeEvents(resolver, 1);
+            resolver.Release();
+            ofReleased[group] = CostOfLargeEvents(resolver, 3);
+        }
+
+        Allocations.Middle(ofReleased).ShouldBe(Allocations.Middle(ofNew));
+    }
 }

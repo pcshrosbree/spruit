@@ -2,12 +2,24 @@ namespace Spruit.EventHubs.Capture;
 
 /// <summary>
 /// Memory for the pieces of all events of a block, such as their system properties. The next block uses the last array again,
-/// so that a piece costs no allocation once that one has room for all of them. For one caller at a time.
+/// so that a piece costs no allocation once that one has room for all of them. If the blocks need far less of it than it has, it
+/// is given back. For one caller at a time.
 /// </summary>
 internal sealed class PieceBuffer<T>
     where T : struct
 {
+    /// <summary>
+    /// The array always stays if no block has added more items than this. It can have room for up to twice as many. So many of
+    /// the largest kind of item take half a megabyte.
+    /// </summary>
+    public const int AlwaysKept = 16 * 1024;
+
     private T[] _items = [];
+    private SpareRoom _spare = new(AlwaysKept);
+    private bool _isTooMuch;
+
+    /// <summary>How many items the block has added, those in earlier arrays included.</summary>
+    private long _used;
 
     /// <summary>Where the piece starts that is not ended yet.</summary>
     private int _start;
@@ -22,6 +34,7 @@ internal sealed class PieceBuffer<T>
         }
         items.CopyTo(_items.AsSpan(_end));
         _end += items.Length;
+        _used += items.Length;
     }
 
     /// <summary>Ends the piece and starts the next one. What it gives is valid until <see cref="Clear"/>.</summary>
@@ -36,8 +49,29 @@ internal sealed class PieceBuffer<T>
     /// <summary>Forgets the piece that is not ended yet.</summary>
     public void Drop() => ForgetFrom(_start);
 
-    /// <summary>Forgets all pieces.</summary>
-    public void Clear() => ForgetFrom(0);
+    /// <summary>To be called once for each block, when all of its pieces are there.</summary>
+    public void CountBlock() => _isTooMuch = _spare.IsTooMuchAfter(_used);
+
+    /// <summary>Forgets all pieces. If the last blocks needed far less than there is, the memory is given back.</summary>
+    public void Clear()
+    {
+        if (_isTooMuch)
+        {
+            Release();
+            return;
+        }
+        ForgetFrom(0);
+        _used = 0;
+    }
+
+    /// <summary>Forgets all pieces and gives the memory back. Allocates nothing.</summary>
+    public void Release()
+    {
+        ForgetFrom(0);
+        _items = [];
+        _used = 0;
+        _spare.StartAgain();
+    }
 
     /// <summary>
     /// Takes a new array with room for <paramref name="more"/> items. Only the piece that is not ended yet moves to it. The ended

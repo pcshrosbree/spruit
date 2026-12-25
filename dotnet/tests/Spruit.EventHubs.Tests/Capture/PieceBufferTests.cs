@@ -179,5 +179,101 @@ public sealed class PieceBufferTests
         ArrayOf(second).ShouldNotBeSameAs(ArrayOf(first));
         first.ToArray().ShouldBe([1, 2]);
         second.ToArray().ShouldBe([.. open, .. more]);
+        ArrayOf(second).Length.ShouldBe(open.Length + more.Length, "no more than needed, where doubling is not enough");
+    }
+
+    /// <summary>What counts is how much room the array has, and not how much of it was used when a piece did not fit.</summary>
+    [Fact]
+    public void Clear_BlocksOfTheSameUnevenPieces_AllocateNothing()
+    {
+        PieceBuffer<long> buffer = new();
+        long[] items = new long[8];
+        long allocated = Allocations.InRounds(10, () =>
+        {
+            buffer.Add(items.AsSpan(0, 1));
+            buffer.End();
+            buffer.Add(items);
+            buffer.End();
+            buffer.CountBlock();
+            buffer.Clear();
+        });
+        allocated.ShouldBe(0);
+    }
+
+    /// <summary>A block of so many pieces with one item each. Gives the array of the last one.</summary>
+    private static long[] Block(PieceBuffer<long> buffer, int pieces)
+    {
+        buffer.Clear();
+        ReadOnlyMemory<long> last = default;
+        for (int piece = 0; piece < pieces; piece++)
+        {
+            buffer.Add([piece]);
+            last = buffer.End();
+        }
+        buffer.CountBlock();
+        return ArrayOf(last);
+    }
+
+    /// <summary>
+    /// The block that made the array grow counts whole, also what went into earlier arrays. The memory goes when the next block
+    /// starts, since the last one is still in use.
+    /// </summary>
+    [Fact]
+    public void Clear_SixteenSmallBlocksBehindALargeOne_GivesTheArrayBack()
+    {
+        // The last array begins at a power of two and holds the last piece alone.
+        const int Large = (4 * PieceBuffer<long>.AlwaysKept) + 1;
+        PieceBuffer<long> buffer = new();
+        long[] large = Block(buffer, Large);
+        for (int block = 0; block < SpareRoom.Blocks; block++)
+        {
+            Block(buffer, PieceBuffer<long>.AlwaysKept).ShouldBeSameAs(large, $"block {block}");
+        }
+
+        long[] next = Block(buffer, 1);
+
+        next.Length.ShouldBeLessThan(100);
+        Block(buffer, 1).ShouldBeSameAs(next, "the count starts again");
+    }
+
+    [Fact]
+    public void Clear_SmallBlocksBehindOneThatIsAlwaysKept_KeepTheArray()
+    {
+        PieceBuffer<long> buffer = new();
+        long[] kept = Block(buffer, PieceBuffer<long>.AlwaysKept);
+        for (int block = 0; block < 3 * SpareRoom.Blocks; block++)
+        {
+            Block(buffer, 1).ShouldBeSameAs(kept, $"block {block}");
+        }
+    }
+
+    [Fact]
+    public void Release_BehindFifteenSmallBlocks_StartsTheCountAgain()
+    {
+        PieceBuffer<long> buffer = new();
+        Block(buffer, 4 * PieceBuffer<long>.AlwaysKept);
+        for (int block = 1; block < SpareRoom.Blocks; block++)
+        {
+            Block(buffer, 1);
+        }
+
+        buffer.Release();
+
+        long[] next = Block(buffer, 1);
+        Block(buffer, 1).ShouldBeSameAs(next);
+    }
+
+    [Fact]
+    public void Release_AfterALargeBlock_StartsWithASmallArray()
+    {
+        PieceBuffer<long> buffer = new();
+        buffer.Add(new long[100_000]);
+        buffer.Release();
+
+        buffer.Add([1]);
+
+        ReadOnlyMemory<long> piece = buffer.End();
+        piece.ToArray().ShouldBe([1]);
+        ArrayOf(piece).Length.ShouldBeLessThan(100);
     }
 }

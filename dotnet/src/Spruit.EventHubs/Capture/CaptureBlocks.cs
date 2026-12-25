@@ -21,7 +21,7 @@ internal readonly ref struct CaptureBlock
 
     /// <summary>
     /// Its records, decompressed: in the file's own bytes, which belong to whoever opened the file, or in the buffer of the
-    /// <see cref="CaptureBlocks"/> that read it. Valid until the next block is read.
+    /// decompressor. Valid until the next block is read.
     /// </summary>
     public required ReadOnlySpan<byte> Data { get; init; }
 
@@ -41,14 +41,21 @@ internal sealed class CaptureBlocks
     private readonly ReadOnlyMemory<byte> _file;
     private readonly CaptureHeader _header;
     private readonly CaptureLimits _limits;
+    private readonly CaptureInflater _inflater;
     private CapturePosition _at;
 
-    /// <summary>Made for the first <c>deflate</c> block, since most files have none.</summary>
-    private CaptureInflater? _inflater;
-
-    /// <summary>The blocks of <paramref name="file"/>, whose header has been read.</summary>
-    public CaptureBlocks(ReadOnlyMemory<byte> file, CaptureHeader header, CaptureLimits limits)
+    /// <summary>
+    /// The blocks of <paramref name="file"/>, whose header has been read. The decompressor can be one that was used for another
+    /// file before, and nothing else may use it meanwhile.
+    /// </summary>
+    public CaptureBlocks(
+        ReadOnlyMemory<byte> file,
+        CaptureHeader header,
+        CaptureLimits limits,
+        CaptureInflater inflater
+    )
     {
+        _inflater = inflater;
         _file = file;
         _header = header;
         _limits = limits;
@@ -164,7 +171,6 @@ internal sealed class CaptureBlocks
             over = CaptureLimitName.DecompressedFileBytes;
             value = _limits.MaxDecompressedFileBytes;
         }
-        _inflater ??= new CaptureInflater();
         ReadOnlyMemory<byte> stored = _file.Slice(offset, size);
         // The limit is at most the block's own, which is an int.
         InflateResult result = _inflater.Inflate(stored, (int)limit, out ReadOnlySpan<byte> data);

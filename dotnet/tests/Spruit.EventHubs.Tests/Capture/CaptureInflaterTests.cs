@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Shouldly;
 using Spruit.EventHubs.Capture;
 using Xunit;
@@ -168,5 +169,124 @@ public sealed class CaptureInflaterTests
         (InflateResult result, byte[] data) = Inflate(new CaptureInflater(), Deflate(s_hello), 2_147_483_590);
         result.ShouldBe(InflateResult.Done);
         data.ShouldBe(s_hello);
+    }
+
+    /// <summary>
+    /// Decompresses a short stream and checks what comes out. It is at the start of the decompressor's buffer: if it overlaps
+    /// what came before, the buffer is the same one.
+    /// </summary>
+    internal static ReadOnlySpan<byte> InflateAShortStream(CaptureInflater inflater)
+    {
+        inflater.Inflate(Deflate(s_hello), LongLength, out ReadOnlySpan<byte> data).ShouldBe(InflateResult.Done);
+        data.ToArray().ShouldBe(s_hello);
+        return data;
+    }
+
+    [Fact]
+    public void Release_AfterALongStream_GivesTheBufferBack()
+    {
+        CaptureInflater inflater = new();
+        ShouldGive(inflater, Deflate(s_long), LongLength, s_long);
+        ReadOnlySpan<byte> before = InflateAShortStream(inflater);
+        InflateAShortStream(inflater).Overlaps(before).ShouldBeTrue();
+
+        inflater.Release();
+
+        InflateAShortStream(inflater).Overlaps(before).ShouldBeFalse();
+    }
+
+    /// <summary>The buffer goes by the sizes of the streams alone, whatever events they hold. The last call may still use it.</summary>
+    [Fact]
+    public void Inflate_SixteenShortStreamsBehindAVeryLongOne_GiveTheBufferBack()
+    {
+        const int VeryLong = 5 * 1024 * 1024;
+        CaptureInflater inflater = new();
+        inflater
+            .Inflate(Deflate(new byte[VeryLong]), VeryLong, out ReadOnlySpan<byte> large)
+            .ShouldBe(InflateResult.Done);
+        for (int stream = 0; stream < SpareRoom.Blocks; stream++)
+        {
+            InflateAShortStream(inflater).Overlaps(large).ShouldBeTrue($"stream {stream}");
+        }
+
+        ReadOnlySpan<byte> next = InflateAShortStream(inflater);
+
+        next.Overlaps(large).ShouldBeFalse();
+        InflateAShortStream(inflater).Overlaps(next).ShouldBeTrue();
+    }
+
+    /// <summary>What came before does not count: the buffer that comes now is new.</summary>
+    [Fact]
+    public void Release_BehindFifteenShortStreams_StartsTheCountAgain()
+    {
+        const int VeryLong = 5 * 1024 * 1024;
+        CaptureInflater inflater = new();
+        inflater
+            .Inflate(Deflate(new byte[VeryLong]), VeryLong, out ReadOnlySpan<byte> large)
+            .ShouldBe(InflateResult.Done);
+        for (int stream = 1; stream < SpareRoom.Blocks; stream++)
+        {
+            InflateAShortStream(inflater).Overlaps(large).ShouldBeTrue($"stream {stream}");
+        }
+
+        inflater.Release();
+
+        ReadOnlySpan<byte> next = InflateAShortStream(inflater);
+        next.Overlaps(large).ShouldBeFalse();
+        InflateAShortStream(inflater).Overlaps(next).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Release_AfterALongStream_LeavesASoundDecompressor()
+    {
+        CaptureInflater inflater = new();
+        ShouldGive(inflater, Deflate(s_long), LongLength, s_long);
+        inflater.Release();
+        ShouldGive(inflater, Deflate(s_hello), LongLength, s_hello);
+    }
+
+    /// <summary>Not inlined, so that nothing here is still on the caller's stack when it collects.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference InflateOnce(CaptureInflater inflater, byte[] stream, bool memoryRunsOut)
+    {
+        // No array can be that long, so the runtime itself throws the exception, at once.
+        using CaptureFileTests.WatchedMemory<byte> input = new(stream, () =>
+            GC.KeepAlive(memoryRunsOut ? new byte[int.MaxValue] : null)
+        );
+        try
+        {
+            inflater.Inflate(input.Memory, LongLength, out _);
+            memoryRunsOut.ShouldBeFalse();
+        }
+        catch (OutOfMemoryException)
+        {
+            memoryRunsOut.ShouldBeTrue();
+        }
+        return new WeakReference(input);
+    }
+
+    /// <summary>The decompressor goes on to other files, and must not keep one in memory, however its stream ended.</summary>
+    [Theory]
+    [InlineData("whole")]
+    [InlineData("corrupt")]
+    [InlineData("trailing")]
+    [InlineData("over the limit")]
+    [InlineData("memory")]
+    public void Inflate_AnyStream_DoesNotKeepItsInput(string how)
+    {
+        CaptureInflater inflater = new();
+        byte[] stream = how switch
+        {
+            "corrupt" => [.. s_corrupt, 0, 0],
+            "trailing" => [.. Deflate(s_hello), 0],
+            "over the limit" => Deflate([.. s_long, 0]),
+            _ => Deflate(s_hello),
+        };
+        WeakReference input = InflateOnce(inflater, stream, memoryRunsOut: how is "memory");
+
+        GC.Collect();
+
+        input.IsAlive.ShouldBeFalse();
+        GC.KeepAlive(inflater);
     }
 }
