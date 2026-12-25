@@ -19,7 +19,7 @@ pub(crate) enum InflateError {
     /// The stream holds more than the limit.
     #[error("the stream holds more than the limit")]
     OverLimit,
-    /// The buffer could not be grown to this many bytes.
+    /// There is no memory for the state, or for a buffer of this many bytes.
     #[error("no memory for {0} bytes")]
     Allocation(usize),
 }
@@ -29,17 +29,18 @@ pub(crate) enum InflateError {
 /// It writes straight into the buffer, which holds all of a block's data. So it refuses a distance that reaches before
 /// the start of the data; a decompressor with a window of its own can read zeros there instead.
 pub(crate) struct Inflater {
-    /// Boxed, because it holds about 10 KB of tables, whatever the file holds. If there is no memory for them, the program
-    /// aborts: stable Rust has no `Box` that returns an error instead. A `buffer` that cannot grow does return one.
-    state: Box<DecompressorOxide>,
+    /// One, or none before the first stream. It holds about 10 KB of tables, whatever the file holds. It is not in a `Box`,
+    /// since stable Rust has none that returns an error if there is no memory: the program would abort.
+    state: Vec<DecompressorOxide>,
     /// Its length only grows, so bytes are allocated and zeroed only for a block larger than any before it.
     buffer: Vec<u8>,
 }
 
 impl Inflater {
-    pub(crate) fn new() -> Self {
+    /// Allocates nothing yet, since most files have no compressed block.
+    pub(crate) const fn new() -> Self {
         Self {
-            state: Box::default(),
+            state: Vec::new(),
             buffer: Vec::new(),
         }
     }
@@ -49,7 +50,9 @@ impl Inflater {
     ///
     /// A stream that is not valid can also go over the limit. Then either error is right (CAP-32).
     pub(crate) fn inflate(&mut self, input: &[u8], limit: usize) -> Result<&[u8], InflateError> {
-        self.state.init();
+        let Self { state, buffer } = self;
+        let state = ready(state)?;
+        state.init();
         // One byte more than the limit, so that a stream that writes it is known to be over. The buffer can be larger
         // than that from an earlier block, and must not raise this block's limit.
         let ceiling = limit.saturating_add(1);
@@ -57,13 +60,13 @@ impl Inflater {
         let mut written: usize = 0;
         // Every pass but the last fills the buffer, which then grows up to the ceiling, so the loop ends.
         loop {
-            if written == self.buffer.len() {
-                self.grow(ceiling)?;
+            if written == buffer.len() {
+                grow(buffer, ceiling)?;
             }
-            let end = self.buffer.len().min(ceiling);
-            let room = self.buffer.get_mut(..end).ok_or(InflateError::OverLimit)?;
+            let end = buffer.len().min(ceiling);
+            let room = buffer.get_mut(..end).ok_or(InflateError::OverLimit)?;
             let (status, read, wrote) = raw::decompress(
-                &mut self.state,
+                state,
                 rest,
                 room,
                 written,
@@ -75,7 +78,7 @@ impl Inflater {
                 _ if written > limit => return Err(InflateError::OverLimit),
                 TINFLStatus::HasMoreOutput => {}
                 TINFLStatus::Done if rest.is_empty() => {
-                    return self.buffer.get(..written).ok_or(InflateError::OverLimit);
+                    return buffer.get(..written).ok_or(InflateError::OverLimit);
                 }
                 TINFLStatus::Done => return Err(InflateError::TrailingData),
                 // Not valid, or no more bytes to read.
@@ -94,18 +97,33 @@ impl Inflater {
         &self.buffer
     }
 
-    /// Doubles the buffer, up to `ceiling` bytes.
-    fn grow(&mut self, ceiling: usize) -> Result<(), InflateError> {
-        let target = self
-            .buffer
-            .len()
-            .saturating_mul(2)
-            .clamp(FIRST_BUFFER_BYTES.min(ceiling), ceiling);
-        let more = target.saturating_sub(self.buffer.len());
-        self.buffer
-            .try_reserve_exact(more)
-            .map_err(|_| InflateError::Allocation(target))?;
-        self.buffer.resize(target, 0);
-        Ok(())
+    /// The room for the state, and the state in it. It has none before the first stream.
+    #[cfg(test)]
+    pub(crate) fn state(&self) -> &Vec<DecompressorOxide> {
+        &self.state
     }
+}
+
+/// The state, which is made for the first stream and then used again.
+fn ready(state: &mut Vec<DecompressorOxide>) -> Result<&mut DecompressorOxide, InflateError> {
+    let no_memory = InflateError::Allocation(size_of::<DecompressorOxide>());
+    if state.is_empty() {
+        state.try_reserve_exact(1).map_err(|_| no_memory)?;
+        state.push(DecompressorOxide::default());
+    }
+    state.first_mut().ok_or(no_memory)
+}
+
+/// Doubles the buffer, up to `ceiling` bytes.
+fn grow(buffer: &mut Vec<u8>, ceiling: usize) -> Result<(), InflateError> {
+    let target = buffer
+        .len()
+        .saturating_mul(2)
+        .clamp(FIRST_BUFFER_BYTES.min(ceiling), ceiling);
+    let more = target.saturating_sub(buffer.len());
+    buffer
+        .try_reserve_exact(more)
+        .map_err(|_| InflateError::Allocation(target))?;
+    buffer.resize(target, 0);
+    Ok(())
 }

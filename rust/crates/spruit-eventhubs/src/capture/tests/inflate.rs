@@ -121,6 +121,29 @@ fn a_stream_of_no_known_type_is_corrupt() {
     );
 }
 
+/// Its tables are large, and most files have no compressed block.
+#[test]
+fn the_state_takes_no_memory_before_the_first_stream_and_then_stays_where_it_is() {
+    let mut inflater = Inflater::new();
+    assert_eq!(inflater.state().capacity(), 0);
+
+    assert!(inflater.inflate(&deflate(b"hello"), 100).is_ok());
+    let place = inflater.state().as_ptr();
+    assert_eq!(inflater.state().len(), 1);
+
+    assert!(inflater.inflate(&[0b111], 100).is_err());
+    assert_eq!(
+        (inflater.state().len(), inflater.state().as_ptr()),
+        (1, place)
+    );
+
+    assert!(inflater.inflate(&deflate(&long_data()), LONG).is_ok());
+    assert_eq!(
+        (inflater.state().len(), inflater.state().as_ptr()),
+        (1, place)
+    );
+}
+
 #[test]
 fn a_fault_does_not_spoil_the_next_stream() {
     let mut inflater = Inflater::new();
