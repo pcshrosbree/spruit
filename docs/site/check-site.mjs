@@ -500,6 +500,48 @@ try {
     if (names.replaceAll('-dark', '') === 'archive seam live-stream' && lane.every(g => g.loaded && GLYPH[scheme].test(g.src))) console.log(`ok   concepts/reader.html, ${scheme} theme: the glyphs`);
     else fail(`concepts/reader.html, ${scheme} theme: the glyphs are ${lane.map(g => `${g.src}${g.loaded ? '' : ' (did not load)'}`).join(', ') || 'missing'}`);
   }
+
+  // Code: each kind of word that the template's styles name has a contrast of at least 4.5 to its ground in both themes
+  // (WCAG 2, level AA), also inside a preprocessor line. All kinds are put into a block for this, on two pages.
+  // Keywords, strings, comments and plain code differ in colour, or the highlighting would be lost.
+  const kinds = [...new Set([...(await readFile(join(root, 'public/docfx.min.css'), 'utf8')).matchAll(/\.(hljs-[a-z_-]+)/g)].map(m => m[1]))];
+  const codeColours = `(() => {
+    // A colour in another form than rgb() or rgba() gives no number, and so counts as too weak.
+    const parts = c => { const v = c.startsWith('rgb') ? c.match(/[\\d.]+/g).map(Number) : [NaN, NaN, NaN]; return v.length < 4 ? [...v, 1] : v; };
+    const over = (c, below) => below.map((b, i) => c[i] * c[3] + b * (1 - c[3]));
+    const ground = e => {
+      const layers = [];
+      for (let n = e; n; n = n.parentElement) { const c = parts(getComputedStyle(n).backgroundColor); if (c[3]) layers.push(c); if (c[3] === 1) break; }
+      return layers.reverse().reduce((below, c) => over(c, below), [255, 255, 255]);
+    };
+    const light = c => [0.2126, 0.7152, 0.0722].reduce((sum, share, i) => { const x = c[i] / 255; return sum + share * (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); }, 0);
+    const contrast = e => { const g = ground(e), [a, b] = [light(over(parts(getComputedStyle(e).color), g)), light(g)]; return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+    const block = document.querySelector('pre > code.hljs');
+    const add = (kind, to) => { const e = document.createElement('span'); e.className = kind; e.textContent = kind; to.append(e); return e; };
+    const marked = document.querySelectorAll('pre > code .hljs-keyword').length;
+    if (!block) return { marked };
+    for (const kind of ${JSON.stringify(kinds)}) { add(kind, block); add(kind, add('hljs-meta', block)); }
+    const weak = [...document.querySelectorAll('pre > code, pre > code span, :not(pre) > code, .code-action')].map(e => [e.className || 'code in a sentence', contrast(e)])
+      .filter(([, c]) => !(c >= 4.5)).map(([kind, c]) => kind + ' ' + c.toFixed(2));
+    const colours = ['keyword', 'string', 'comment'].map(k => getComputedStyle(block.querySelector(':scope > .hljs-' + k)).color);
+    return { marked, weak: [...new Set(weak)], different: new Set([...colours, getComputedStyle(block).color]).size };
+  })()`;
+  for (const scheme of ['light', 'dark']) {
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
+    for (const page of ['index.html', 'concepts/api.html']) {
+      await open(page);
+      await settle(`${navReady} && document.querySelector('pre > code .hljs-keyword')`, `${page} (${scheme}): no keyword in the code was marked within 10 seconds`);
+      const c = await evaluate(codeColours) ?? {};
+      const problems = [
+        ...(kinds.length >= 20 ? [] : [`the template's styles name ${kinds.length} kinds of words, so this check proves little`]),
+        ...(c.weak?.length === 0 ? [] : [`too little contrast: ${c.weak?.join(', ') ?? 'not measured'}`]),
+        ...(c.different === 4 ? [] : [`keywords, strings, comments and plain code have ${c.different ?? 0} colours, not 4`]),
+        ...pageErrors().map(e => `console error: ${e}`),
+      ];
+      for (const p of problems) fail(`code on ${page}, ${scheme} theme: ${p}`);
+      if (!problems.length) console.log(`ok   code on ${page}, ${scheme} theme: ${kinds.length} kinds of words have enough contrast (${c.marked} keywords on the page)`);
+    }
+  }
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
 
   // Search: once the index is ready the template enables the box; a query typed into it must
