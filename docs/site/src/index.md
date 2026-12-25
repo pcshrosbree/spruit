@@ -25,7 +25,7 @@ _layout: landing
 <li><span class="sw sw-dashed"></span>planned</li>
 </ul>
 </div>
-<p class="sr-only">Drawing: a lane of events that runs from left to right. On the left, the old events lie in four Capture files in storage. One of these files is drawn solid: reading one such file, held in memory, is what exists today. On the right, the recent events come live from the hub. Between the two is the seam, where the last event from the files and the first event from the hub must be the same event. Everything but the one file is drawn dashed, because it is planned. The choices below explain nine ideas of the stream model.</p>
+<p class="sr-only">Drawing: a lane of events that runs from left to right. On the left, the old events lie in four Capture files in storage. One of these files is drawn solid: Spruit decodes one such file today, from bytes that your program supplies. On the right, the recent events come live from the hub. Between the two is the seam, where the last event from the files and the first event from the hub must be the same event. Everything but the one file is drawn dashed, because it is planned. The choices below explain nine ideas of the stream model.</p>
 <div class="lane" aria-hidden="true">
 <div class="lbl lbl-archive">
 <img class="glyph only-light" src="../../../assets/docs-icons/archive-24.svg" alt="" width="24" height="24"><img class="glyph only-dark" src="../../../assets/docs-icons/archive-24-dark.svg" alt="" width="24" height="24">
@@ -40,7 +40,7 @@ _layout: landing
 <div class="trk trk-archive">
 <span class="file"><i class="ev"></i><i class="ev"></i><i class="ev"></i><i class="ev opt"></i></span>
 <span class="file file-cp"><i class="ev"></i><i class="ev"></i><i class="ev cp"></i><span class="note note-up note-cp">a saved position</span></span>
-<span class="file file-today"><i class="ev"></i><i class="ev"></i><i class="ev"></i><i class="ev opt"></i><i class="ev opt"></i><span class="note note-today">one file, held in memory</span></span>
+<span class="file file-today"><i class="ev"></i><i class="ev"></i><i class="ev"></i><i class="ev opt"></i><i class="ev opt"></i><span class="note note-today">one file, as bytes</span></span>
 <span class="file file-last"><i class="ev"></i><i class="ev opt"></i><i class="ev same"></i></span>
 </div>
 <div class="trk trk-seam">
@@ -70,7 +70,7 @@ _layout: landing
 </div>
 <div class="panels" aria-live="polite">
 <p class="panel" data-idea="partition"><strong>Partition.</strong> An independent lane of events in an event hub. Spruit will read each one as one continuous stream. <span class="pill">Planned</span> <a href="../../design/reader.md">How the reader will work</a></p>
-<p class="panel" data-idea="archive"><strong>Files.</strong> Stored event history: the files that Event Hubs Capture writes to storage. Spruit reads one such file today, held in memory. Reading them from storage is planned. <span class="pill">Planned</span> <a href="../../design/reader.md">How the reader will work</a></p>
+<p class="panel" data-idea="archive"><strong>Files.</strong> Stored event history: the files that Event Hubs Capture writes to storage. Spruit decodes one such file today, from bytes that your program supplies. Reading them from storage is planned. <span class="pill">Planned</span> <a href="../../design/reader.md">How the reader will work</a></p>
 <p class="panel" data-idea="seam"><strong>Seam.</strong> The join between the files and the live stream. At each switch the reader will look for the last event that it delivered. If that event is there, the stream goes on without a break. Each switch also puts an item in the stream, which a program may ignore. <span class="pill">Planned</span> <a href="../../design/reader.md">How the reader will work</a></p>
 <p class="panel" data-idea="live"><strong>Live stream.</strong> The incoming event feed: recent events, which Spruit will read from the hub over AMQP. <span class="pill">Planned</span> <a href="../../design/reader.md">How the reader will work</a></p>
 <p class="panel" data-idea="gap"><strong>Gap.</strong> A known or possible break in continuity. If the reader cannot rule one out, the program will get a gap item in the stream, with the reason. Gaps are never silent. <span class="pill">Planned</span> <a href="../../design/reader.md">How the reader will work</a></p>
