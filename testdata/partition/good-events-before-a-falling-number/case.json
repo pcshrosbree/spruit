@@ -1,0 +1,17 @@
+{
+  "about": "The second file holds 2 in its first block, and 5, 6, 3 and 7 in its second. The read gives 1, 2, 5 and 6, and ends at 3. It does not give 7. The error names 6 as the last event given.",
+  "rules": ["CAP-3", "ITEM-1", "ITEM-18", "ITEM-22"],
+  "wrong_reader": [
+    "Gives nothing of the file in which the number falls",
+    "Gives only the first event of the block in which the number falls",
+    "Passes over 3, and gives 7 before the error"
+  ],
+  "stopped_at": 3,
+  "new_start": 8,
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

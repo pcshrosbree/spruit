@@ -1,0 +1,16 @@
+{
+  "about": "The second file holds 2 and 3 in one block, and 3 has an empty offset. The read gives 1 and 2, and ends at 3. The error names 2 as the last event given.",
+  "rules": ["CAP-3", "EVENT-5", "ITEM-22"],
+  "wrong_reader": [
+    "Gives nothing of the block, and still names 2 as the last event given",
+    "Gives nothing of the block, and names 1 as the last event given"
+  ],
+  "stopped_at": 3,
+  "new_start": 4,
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

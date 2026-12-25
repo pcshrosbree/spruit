@@ -1,0 +1,16 @@
+{
+  "about": "One block holds 1, 2 and 3, and 3 has an empty offset. The read begins with 2, gives it, and ends at 3.",
+  "rules": ["CAP-3", "EVENT-5", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Ends at once, because an event of the block cannot be used",
+    "Gives 1 too, with the other good event of the block"
+  ],
+  "stopped_at": 3,
+  "new_start": 4,
+  "read": "files-only",
+  "start": {"at_sequence_number": 2},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}
