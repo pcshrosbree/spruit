@@ -168,3 +168,5 @@
   href: ../../../decisions/0087-when-a-file-read-is-refused-and-how-long-a-success-counts.md
 - name: "0089. Further files of one second count in every name format"
   href: ../../../decisions/0089-further-files-of-one-second-count-in-every-name-format.md
+- name: "0090. Corrections to how Spruit waits and tries again"
+  href: ../../../decisions/0090-corrections-to-how-spruit-waits-and-tries-again.md
