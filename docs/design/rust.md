@@ -11,8 +11,9 @@
   ([decision 0010](../decisions/0010-amqp-transport.md)). The transport implementation builds
   directly on [`fe2o3-amqp`](https://docs.rs/fe2o3-amqp/) and its companion crates for CBS
   (claims-based security, AMQP's token exchange) and for the management link. Both companion
-  crates are labelled experimental. The maturity of CBS support in the `fe2o3-amqp` stack
-  remains to be assessed.
+  crates are labelled experimental. Token renewal over CBS
+  [worked in a run against a real hub](../../spikes/results/renewal-run.md#token-renewal). Memory, credit and takeover
+  were [measured too](../../spikes/results/rust-memory-credit-takeover-run.md).
 - References for Event Hubs protocol details:
   [`azeventhubs`](https://docs.rs/crate/azeventhubs/latest) (unofficial, by the `fe2o3-amqp`
   author) and the official [`azure_messaging_eventhubs`](https://docs.rs/azure_messaging_eventhubs).
