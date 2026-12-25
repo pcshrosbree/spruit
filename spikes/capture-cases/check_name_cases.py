@@ -21,7 +21,7 @@ FIELDS = {"Namespace", "EventHub", "PartitionId", *TIME}
 ANY_HUB = "[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?"
 ANY_PARTITION = "(?:0|[1-9][0-9]*)"
 ENDING = r"(?:_(?P<ending>[1-9][0-9]*))?\.avro"
-PLAIN = r"(?P<ending>)\.avro"
+PLAIN = r"\.avro"
 # A format can end in one of these fields. If a name goes on with such a character, it is another source's. A format that
 # ends in the hub is refused.
 GOES_ON = {"Namespace": "[A-Za-z0-9-]", "PartitionId": "[0-9]"}
@@ -60,20 +60,22 @@ def pattern(name_format, namespace, hub, partition, behind_second=""):
 def place(name_format, namespace, hub, partition, listed):
     """The files of the partition in their order, and the names that almost fit in the order of the listing."""
     mine = pattern(name_format, namespace, re.escape(hub), partition)
+    this_hubs = pattern(name_format, namespace, re.escape(hub), ANY_PARTITION) + ENDING
     anyones = pattern(name_format, namespace, ANY_HUB, ANY_PARTITION)
     behind_second = pattern(name_format, namespace, re.escape(hub), partition, "_[0-9]+") + ENDING
     last = pieces(name_format)[-1][0]
     # No partition's number begins with 0 and goes on.
     goes_on = GOES_ON.get(last) if (last, partition) != ("PartitionId", "0") else None
-    ending = ENDING if last == "Second" else PLAIN
     files, almost = [], []
     for name in listed:
-        if found := re.fullmatch(mine + ending, name):
+        if found := re.fullmatch(mine + ENDING, name):
             when = [int(found[field]) for field in TIME]
             files.append(((when, int(found["ending"] or 0)), name))
+        elif re.fullmatch(this_hubs, name):
+            continue
         elif re.fullmatch(behind_second, name):
             almost.append(name)
-        elif re.fullmatch(anyones + ENDING, name) and not re.fullmatch(mine + ENDING, name):
+        elif re.fullmatch(anyones + ENDING, name):
             continue
         elif (found := re.match(mine, name)) and not (goes_on and re.match(goes_on, name[found.end() :])):
             almost.append(name)
@@ -138,25 +140,29 @@ def steps(name_format, namespace, hub, ending):
 def shared_name(name_format, namespace, hub):
     """A name that fits a partition of this hub and another source of the namespace, or None if there is none.
 
-    Where the ending goes is known only for a format that ends with the second. For any other, a plain name of this hub
-    may not be one of another source with the ending behind the second either.
+    The ending counts right before .avro. That it stands there was seen in formats that end with the second or with the
+    partition. In case it stands behind the second in another one, two more names are refused, unless the format ends
+    with the second: a plain name of this hub that is one of another source with the ending there, and a name with an
+    ending before .avro that is such a one of another hub.
     """
     name = search(name_format, namespace, hub, "last", "last")
     if not name and pieces(name_format)[-1][0] != "Second":
         name = search(name_format, namespace, hub, None, "behind the second")
+        name = name or search(name_format, namespace, hub, "last", "behind the second", hubs_only=True)
     return name
 
 
-def search(name_format, namespace, hub, my_ending, other_ending):
+def search(name_format, namespace, hub, my_ending, other_ending, hubs_only=False):
     """A name of this hub, with the first kind of ending, that is also one of another source, with the second kind.
 
     It reads the format twice side by side, once with this hub and once with any. Up to the first place at which a
     hub's name or a partition's number ends in one reading alone, both readings stand for the same source. If one reading
-    alone has an ending, they never do: the same source would have a longer name there.
+    alone has an ending, they never do: the same source would have a longer name there. With hubs_only, only another
+    hub counts as another source.
     """
     mine, mine_whole = steps(name_format, namespace, hub, my_ending)
     other, other_whole = steps(name_format, namespace, None, other_ending)
-    start = (0, 0, my_ending != other_ending)
+    start = (0, 0, my_ending != other_ending and not hubs_only)
     came_from = {start: None}
     waiting = deque([start])
     while waiting:
@@ -170,7 +176,11 @@ def search(name_format, namespace, hub, my_ending, other_ending):
             return name + ".avro"
         for characters, next_here, ends_here in mine[here]:
             for others, next_there, ends_there in other[there]:
-                following = (next_here, next_there, parted or ends_here != ends_there)
+                if hubs_only:
+                    apart = (ends_here == "hub") != (ends_there == "hub")
+                else:
+                    apart = ends_here != ends_there
+                following = (next_here, next_there, parted or apart)
                 if (both := characters & others) and following not in came_from:
                     came_from[following] = (state, min(both))
                     waiting.append(following)
@@ -203,7 +213,7 @@ def check_files(case):
 
 
 def shares(name, name_format, namespace, mine, other):
-    """Whether two sources, each a hub and a partition, share the name in one of the two ways that shared_name looks for."""
+    """Whether two sources, each a hub and a partition, share the name in one of the ways that shared_name looks for."""
 
     def fits(source, behind_second, ending):
         hub, partition = source
@@ -213,8 +223,9 @@ def shares(name, name_format, namespace, mine, other):
         return False
     if fits(mine, "", ENDING) and fits(other, "", ENDING):
         return True
-    known = pieces(name_format)[-1][0] == "Second"
-    return bool(not known and fits(mine, "", PLAIN) and fits(other, "_[1-9][0-9]*", PLAIN))
+    second_last = pieces(name_format)[-1][0] == "Second"
+    my_ending = PLAIN if mine[0] == other[0] else ENDING
+    return bool(not second_last and fits(mine, "", my_ending) and fits(other, "_[1-9][0-9]*", PLAIN))
 
 
 def check_format(case):

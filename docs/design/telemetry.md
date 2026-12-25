@@ -83,7 +83,7 @@ Every metric about a partition carries `spruit.namespace`, `spruit.hub` and `spr
 | `spruit.buffer.bytes.usage`, `spruit.buffer.bytes.limit` | gauges, `By` | buffer | How full each buffer bounded in bytes is, and its bound ([invariant 13](invariants.md)) |
 | `spruit.buffer.events.usage`, `spruit.buffer.events.limit` | gauges, `{event}` | buffer | The same for each buffer bounded in events |
 | `spruit.storage.requests` | counter, `{request}` | operation, attempt, outcome | Blob storage requests, each counted when it finishes |
-| `spruit.storage.retry.wait` | counter, `s` | operation | Time spent in the waits of a retry strategy, Spruit's default or the program's own ([decision 0086](../decisions/0086-a-program-can-bring-its-own-retry-strategy.md)). A wait before a first try counts too, and so does one that is broken off, up to there. Waits that run side by side add up. How a wait for a token is labelled is open |
+| `spruit.storage.retry.wait` | counter, `s` | operation | Time spent in the waits of a retry strategy, Spruit's default or the program's own ([decision 0086](../decisions/0086-a-program-can-bring-its-own-retry-strategy.md)). A wait before a first try counts too, and so does one that is broken off, up to there, and the short wait after a strategy has said that a try may not go out ([decision 0090](../decisions/0090-corrections-to-how-spruit-waits-and-tries-again.md)). Waits that run side by side add up. How a wait for a token is labelled is open |
 | `spruit.hub.operations` | counter, `{operation}` | operation, attempt, outcome | AMQP receivers opened and reopened, and requests for partition properties, each counted when it finishes |
 | `spruit.token.renewals` | counter, `{renewal}` | outcome | Tokens sent to renew the authorisation of an AMQP connection |
 | `spruit.live.stalls` | counter, `{stall}` | none | Stalled live links noticed |
@@ -149,7 +149,7 @@ implementation, and the optional `ILogger` package leaves the field out.
 | `live.stalled` | warning | `reference`. Logged whether or not a mode change follows |
 | `gap` | warning | `reason`, `last_known`, `next_found`, `requested` |
 | `files.quiet` | warning | `reference`. A files-only read got no blob for the configured time, and knows of no later event in the hub. A quiet partition looks the same |
-| `request.retried` | debug | `operation`, `error_kind`, `failed_tries`, `wait`. The last two are the number of failed tries before this one, and the wait before it in seconds |
+| `request.retried` | debug | `operation`, `error_kind`, `failed_tries`, `wait`. The last two are the number of failed tries before this one, and the wait before it in seconds. It is open when the entry is written, whether `wait` is the time that was asked for or the one that passed, what it says of a wait that is broken off, and which waits it includes after a strategy's "no" |
 | `storage.unavailable` | warning | `error_kind`. Requests for the partition have been in trouble for 30 seconds ([decision 0085](../decisions/0085-how-long-spruit-waits-for-storage.md)). Logged once, until `storage.recovered` |
 | `storage.recovered` | information | None. All its requests work again. Not logged if the read ends first |
 | `metric.unsupported` | warning | `metric`. Rust only: the implementation does not know this metric's kind. Logged once for each metric, by the implementation or by the interface's own default |

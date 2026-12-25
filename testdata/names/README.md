@@ -31,7 +31,7 @@ A name in `listed` that is in neither `files` nor `almost` is passed over withou
 | `format`, `namespace`, `hub` | What the program sets |
 | `description` | Why the format is clear, or why not |
 | `refused` | Whether Spruit refuses it |
-| `shared` | Present if the format is refused because of a name that two sources can share: such a `name` that belongs to both of the `sources`, each a hub and a partition, with the hub of the case first. For one of them, the name can have an ending in a place where it does not count for a reader yet. It is an example. A library need not find the same one |
+| `shared` | Present if the format is refused because of a name that two sources can share: such a `name` that belongs to both of the `sources`, each a hub and a partition, with the hub of the case first. In some cases, the name fits the second source only with a number behind the second, where it does not count for a reader. It is an example. A library need not find the same one |
 
 ## What the cases do not cover
 

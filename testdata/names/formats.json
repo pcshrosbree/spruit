@@ -224,11 +224,31 @@
     }
   },
   {
-    "description": "A plain name has no underscore behind the second, so it is never a numbered one. Two numbered ones could be the same, which counts only once a reader takes them.",
+    "description": "A plain name has no underscore behind the second, so it is never one with a number there. Two names with a number behind the second could be the same, but it does not count there.",
     "format": "{Namespace}/{EventHub}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}{PartitionId}",
     "namespace": "contoso",
     "hub": "orders",
     "refused": false
+  },
+  {
+    "description": "A second file of orders is also the name that a second file of orders1 would have, if Capture puts the ending behind the second. No plain name of orders is such a one.",
+    "format": "{Namespace}/{Year}/{Month}/{Day}/{Hour}/{EventHub}{Second}1_{Minute}_{PartitionId}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true,
+    "shared": {
+      "name": "contoso/2026/12/17/22/orders141_11_12_1.avro",
+      "sources": [
+        {
+          "hub": "orders",
+          "partition": "12"
+        },
+        {
+          "hub": "orders1",
+          "partition": "1"
+        }
+      ]
+    }
   },
   {
     "description": "Day without braces is fixed text and no field.",
