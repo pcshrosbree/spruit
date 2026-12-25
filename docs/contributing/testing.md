@@ -3,7 +3,7 @@
 > *In Rust, unit tests sit beside the code and integration tests in each crate's
 > `tests/`; in .NET, both go in each library's `.Tests` project. Golden inputs and expected
 > outputs in `testdata/` are shared, and both implementations must produce identical results
-> from them. Every new test must be seen to fail when the code it guards is broken. Coverage is measured and reported, with no threshold. On Windows and macOS the .NET tests run
+> from them, except where the specification states a freedom. Every new test must be seen to fail when the code it guards is broken. Coverage is measured and reported, with no threshold. On Windows and macOS the .NET tests run
 > through the coverage task, so there a failure to collect coverage fails CI.*
 
 ## Commands
@@ -109,14 +109,16 @@ In C# and F#, put the same three paragraphs in the test's XML doc comment, insid
 > tests to write.
 
 The .NET and Rust implementations share one specification, in
-[`spec/`](../../spec/README.md), as far as it is written. The shared tests keep their behaviour identical.
+[`spec/`](../../spec/README.md), as far as it is written. The shared tests check that both follow the same rules.
 
 - **Golden data.** `testdata/` will hold small, real Capture blobs and recorded AMQP messages
   for the same ranges, with the expected output for each range. These files are the source of
   truth for both implementations. When you add a file, record in the
   [testdata README](../../testdata/README.md) where it came from and how it was made.
-- **Cross-implementation tests.** The .NET and Rust readers must produce identical item
-  streams from the same golden inputs. Each implementation's tests compare its output with
+- **Cross-implementation tests.** The .NET and Rust implementations must produce identical item
+  streams from the same golden inputs, except where the specification states a freedom, such as
+  where an event batch ends, or, in a merged stream, the order across sources of some mode changes
+  and gap items ([the merge rules](../../spec/merge.md#golden-merge-cases)). Each implementation's tests compare its output with
   the expected output in `testdata/`, so both are held to the same result. CI runs both
   languages' tests on every change to `spec/` or `testdata/`.
 - **Differential fidelity.** Reading the same range from Capture blobs and from the live hub

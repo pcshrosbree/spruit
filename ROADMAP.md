@@ -96,9 +96,9 @@ Built in .NET and Rust side by side, from the same specification and the same go
 - fake sources and a test harness.
 
 **Done when** both kinds of test in [the testing guide](docs/contributing/testing.md) pass:
-cross-implementation tests, in which the .NET and Rust readers produce identical item streams
-from the same inputs, and differential fidelity tests, in which the same range read from blobs
-and from the hub gives the same events, as [invariant 8](docs/design/invariants.md) defines it.
+cross-implementation tests, in which the .NET and Rust readers give the same events, mode
+changes and gap items in the same order, and the same end of the stream, from the same inputs;
+and differential fidelity tests, in which the same range read from blobs and from the hub gives the same events, as [invariant 8](docs/design/invariants.md) defines it.
 
 **At the first release,** the pages [Why Spruit](docs/design/why-spruit.md) and
 [The same tasks with both libraries](docs/design/side-by-side.md) are brought up to date: what is in
