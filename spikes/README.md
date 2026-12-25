@@ -21,6 +21,7 @@ the .NET solution and is in none of its packages.
 | [`aot-receive/`](aot-receive/) | Spike D, check 1: a receive loop for each .NET AMQP library, and [`check_aot.py`](aot-receive/check_aot.py), which publishes them with native AOT and reads the warnings ([issue #13](https://github.com/pcshrosbree/spruit/issues/13)) |
 | [`avro-decoder-rust/`](avro-decoder-rust/) | A prototype Avro container decoder in Rust, specialised to the Capture schema, tested against files that `apache-avro` writes ([issue #20](https://github.com/pcshrosbree/spruit/issues/20)) |
 | [`capture-cases/`](capture-cases/) | The scripts that make the shared Capture file cases in [`testdata/capture/`](../testdata/capture/README.md) and the Capture files of the cases in [`testdata/stream/`](../testdata/stream/README.md) and [`testdata/partition/`](../testdata/partition/README.md), and check that they are up to date |
+| [`allocations/`](allocations/) | Counts what reading Capture files allocates, in .NET and in Rust, on files made for it ([results](results/allocations.md)). It needs no Azure |
 | [`results/`](results/) | One page per spike: the command, machine, date and result of each run. The page on [the storage libraries](results/storage-libraries.md) is the exception that the summary above names |
 | [`requirements.txt`](requirements.txt) | The Python packages, each pinned to one exact version |
 

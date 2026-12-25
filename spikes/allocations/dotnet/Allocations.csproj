@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Measures what reading Capture files allocates. The library's types are internal, so its source files are compiled in
+       here, unchanged. Spike code, outside the .NET solution. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <AssemblyName>allocations</AssemblyName>
+    <RootNamespace>Spruit.Spikes.Allocations</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile
+      Include="../../../dotnet/src/Spruit.Core/**/*.cs;../../../dotnet/src/Spruit.EventHubs/**/*.cs"
+      Exclude="../../../dotnet/src/**/bin/**;../../../dotnet/src/**/obj/**"
+      LinkBase="Library"
+    />
+  </ItemGroup>
+</Project>

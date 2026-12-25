@@ -1,0 +1,23 @@
+# Measures what reading Capture files allocates. The crate's types are internal, so its source files are compiled in here,
+# unchanged. Spike code, outside the workspace in rust/.
+[package]
+name = "allocations"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+adler2 = { version = "2.0.1", default-features = false }
+thiserror = "2.0.21"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)', 'cfg(kani)'] }
+
+# As in rust/Cargo.toml, with line tables so that `places` can name where a call comes from.
+[profile.release]
+lto = true
+codegen-units = 1
+debug = "line-tables-only"
