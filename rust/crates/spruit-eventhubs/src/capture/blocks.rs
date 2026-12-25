@@ -18,8 +18,8 @@ pub(crate) struct Blocks<'f> {
     codec: Codec,
     sync: [u8; SYNC_BYTES],
     limits: Limits,
-    /// Made for the first `deflate` block, since most files have none.
-    inflater: Option<Inflater>,
+    /// It allocates nothing before the first `deflate` block, since most files have none.
+    inflater: Inflater,
 }
 
 /// How far a file has been read.
@@ -56,7 +56,7 @@ impl<'f> Blocks<'f> {
             codec: header.codec,
             sync: header.sync,
             limits,
-            inflater: None,
+            inflater: Inflater::new(),
         }
     }
 
@@ -163,7 +163,6 @@ impl<'f> Blocks<'f> {
             );
         }
         self.inflater
-            .get_or_insert_with(Inflater::new)
             .inflate(stored, limit)
             .map_err(|error| match error {
                 InflateError::Corrupt => DecodeError::DeflateCorrupt { offset },
