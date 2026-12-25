@@ -31,6 +31,7 @@ This includes the behaviour observed in production.
 | Maximum event size | 1 MB on Standard and Premium, 20 MB on Dedicated. | [Quotas and limits][quotas] |
 | Geo-replication | Premium and Dedicated. After a forced promotion, offsets for data that had not replicated can differ between regions. The checkpoint format also changes once geo-replication is enabled. | [Geo-replication][geo] |
 | Event Processor | Ownership is a record per partition in a checkpoint store, scoped to one namespace, hub and consumer group. Exclusive reading on the wire is enforced with the AMQP receiver epoch. A checkpoint holds an offset and a sequence number. | [Partition load balancing][balance] |
+| How far a partition goes | A `GET` request to the namespace's address gives the numbers of the oldest and the newest event, and the offset and time of the newest. These last two came with version `2015-01`, which the page's example uses. The page that lists it has "(classic)" in its title, and a notice that "Classic" management APIs are retired. The overview puts those at `management.core.windows.net`, and this request goes to `servicebus.windows.net`. The pages do not say whether it will stay. Read on 24 December 2026. | [The request][partition-metadata], [the list][event-hubs-classic], [the overview][event-hubs-rest] |
 | Emulator | The Event Hubs emulator does not support Capture. | [Emulator overview][emulator] |
 | Kafka endpoint | Enabled automatically when a namespace is created; not supported on Basic. Read on 24 December 2026. On that day it was on in a Standard namespace whose template said `kafkaEnabled: false` ([run](../../spikes/results/memory-credit-takeover-run.md#what-was-run)). | [Kafka quickstart][kafka] |
 
@@ -195,4 +196,7 @@ listings on 16 December 2026. Check each against its page before relying on it:
 [parquet]: https://learn.microsoft.com/azure/stream-analytics/capture-event-hub-data-parquet
 [arm]: https://learn.microsoft.com/azure/templates/microsoft.eventhub/namespaces/eventhubs
 [emulator]: https://learn.microsoft.com/azure/event-hubs/overview-emulator
+[event-hubs-classic]: https://learn.microsoft.com/rest/api/eventhub/event-hubs-management-rest
+[event-hubs-rest]: https://learn.microsoft.com/rest/api/eventhub/
+[partition-metadata]: https://learn.microsoft.com/rest/api/eventhub/get-partition-runtime-metadata
 [kafka]: https://learn.microsoft.com/azure/event-hubs/event-hubs-quickstart-kafka-enabled-event-hubs

@@ -60,7 +60,7 @@ A compressed block can be damaged and over a limit at once. Then a decoder may g
 **Not settled here:**
 
 - **Going past a file that cannot be read in the middle of a read.** Decision 0070 left that open, and it stays open.
-- **How the reader asks the hub.** That is a record of its own.
+- **How the reader asks the hub.** [Decision 0077](0077-how-the-reader-asks-the-hub.md) says that.
 
 ## Alternatives considered
 

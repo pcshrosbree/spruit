@@ -551,7 +551,7 @@ let settings = EventHubSettings::new(
 
 | Option | What it sets | From |
 | --- | --- | --- |
-| Consumer group: `ConsumerGroup`, `consumer_group` | Which of the hub's consumer groups a live read joins. Without a coordinator the default is `$Default`; with one, the program has to name the group, unless it reads files only ([below](#the-consumer-group)) | [Decision 0052](../decisions/0052-the-consumer-group-of-a-live-read.md) |
+| Consumer group: `ConsumerGroup`, `consumer_group` | The hub's consumer group that a live read joins. A question to the hub over HTTPS names it too. Without a coordinator the default is `$Default`; with one, the program has to name the group, unless it reads files only ([below](#the-consumer-group)) | [Decision 0052](../decisions/0052-the-consumer-group-of-a-live-read.md) |
 | Source: `ReadFrom`, `read_from` | Files first with an accepted lag, live first with or without a limit, or files only ([below](#which-source-a-read-uses)) | [Decision 0053](../decisions/0053-which-source-a-read-uses.md) |
 | Files that cannot be read: `ResumePastUnreadableFiles`, `resume_past_unreadable_files` | Whether a resume may go past a file that is in the archive tier or damaged, with a gap item. Off by default | [Decision 0076](../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md) |
 | Return to the archive | For files first only. By how much time a live read may fall behind the partition's newest event before the reader checks whether it can go back to files | [Switching policy](reader.md#switching-policy) |
@@ -576,7 +576,7 @@ The two languages differ in form: properties in .NET, methods in Rust. Both let 
 
 - **Files first** is the default, except for [a hub without Capture](#a-hub-without-capture). The reader takes files wherever they hold what the program asked for. When they run out, it waits for the next one if that keeps it within the accepted lag, and otherwise tries to go live. It also tries to go live if Capture has stalled, whatever the lag, with one exception below. The lag is a target and not a bound.
 - **Live first** is for a program that wants the hub's own history rather than the files. The reader tries to go live at once. With `within`, it reads files until it is within that time of the partition's newest event, or until they run out. If only the hub holds the event or the checkpoint to start at, it begins live in any case. If a check by choice finds that the hub does not hold its position, it goes on with the files and tries again later. If it loses its place while it is live, [decision 0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md) says where it goes on. While it is live, it holds a receiver and takes its share of the hub's egress. If Capture has stalled, it tries to go live whatever the limit, with the same exception.
-- **Files only** never opens a receiver, so it needs no [consumer group](#the-consumer-group). It waits for new files for as long as the program lets it, unless it has an [end](#end-when-caught-up), and misses what never reaches a file. *Earliest* is the first event in the files, even if the hub holds older ones. In a read without an end and with `askHub` on, a later event in the hub can show that Capture has stalled, and a gap item says so. Without that, missing events can go unnoticed.
+- **Files only** never opens a receiver, so it joins no [consumer group](#the-consumer-group). It waits for new files for as long as the program lets it, unless it has an [end](#end-when-caught-up), and misses what never reaches a file. *Earliest* is the first event in the files, even if the hub holds older ones. In a read without an end and with `askHub` on, a later event in the hub can show that Capture has stalled, and a gap item says so. Without that, missing events can go unnoticed. Spruit asks the hub over HTTPS which event is the partition's newest, because Microsoft documents that request, and because a read of files only then needs no AMQP connection. The request is old: Microsoft lists it on a page marked "(classic)", and does not say how long it will stay. For now, Spruit has no other way to ask ([decision 0077](../decisions/0077-how-the-reader-asks-the-hub.md)).
 - **The exception is a hub that disagrees.** Once a check has found another event there under the reader's number, the reader delivers no events of the hub until a check finds its place there. If Capture stalls, it checks the hub again. If the hub disagrees then, the read ends with an error ([When a read fails](#when-a-read-fails)).
 - **Both times are measured against the partition's newest event,** not against the clock.
 - **To change the choice,** stop, and start again from the last checkpoint. It cannot be changed during a read.
@@ -601,7 +601,7 @@ Silence alone never shows that an event is missing. But the reader has to decide
 
 | Time | What it limits |
 | --- | --- |
-| **Answer time** | How long the reader waits for a source in a check by choice, in a search for an offset in the hub, or when it has lost its place |
+| **Answer time** | How long the reader waits for a source in a check by choice, in a search for an offset in the hub, when it has lost its place, or when it asks the hub how far a partition goes |
 | **Silence of the live link** | How long an ordinary live read may bring no event before the reader looks for a later one in the files |
 | **Silence of the files** | How long a read that goes on may get no later event from the files, although the reader knows of one, before Capture counts as stalled. If a read of files only knows of no later event, it logs a warning when no file has arrived for this long |
 | **Check interval** | How soon the reader may check the same source again for a switch by choice, after a check that got no answer or found no later event. It goes on delivering meanwhile |
@@ -620,14 +620,14 @@ These are not among them: the accepted lag and the limit of live first, how long
 
 A consumer group belongs to the hub. A receiver on the hub is always in one, and in each group the hub limits how many can read a partition at once ([Platform facts](platform-facts.md#verified-facts)). [Decision 0052](../decisions/0052-the-consumer-group-of-a-live-read.md) has the rules:
 
-- **Only a live read uses it,** and a start at an offset, which the reader first looks for in the hub. Reading files does not.
+- **Only a live read uses it,** and a start at an offset, which the reader first looks for in the hub, unless it reads files only. Reading files does not. But if a read of files only asks the hub (`askHub`), the request names the group that the program has set, or `$Default`. It joins none, and takes no place in it ([decision 0077](../decisions/0077-how-the-reader-asks-the-hub.md)).
 - **A program without a coordinator can leave it out,** as every example on this page without a coordinator could, the one that merges partitions too. It then reads in `$Default`, which every hub has. Its reader is never exclusive, so it disconnects nobody.
 - **`$Default` is shared.** In one group, a partition has room for five such readers. An exclusive reader there, such as Microsoft's Event Processor, keeps them all out. That may show only when the read goes live, long after the program started. So give a program that keeps running a group of its own.
 - **Two copies of such a program do not share the work.** Each reads the events for itself. To divide partitions among instances, use a [coordinator](coordination.md).
 - **A program with a coordinator has to name the group,** for each hub that it does not read as files only, or Spruit refuses to start. Its reader is exclusive: it can disconnect other readers of its partitions in that group. The program may name `$Default`, if that is what it wants. All its instances use the same group.
 - **Spruit creates no consumer group.** The one that a program names has to exist.
 
-**Which reads never need one?** A read of [files only](#which-source-a-read-uses), also with a coordinator, and the read of [a file in memory](#read-a-file-that-is-in-memory). A program that reads files first and accepts a long lag normally reads files alone, but if Capture stalls, the reader tries to go live.
+**Which reads never need to set one?** (A program that has the right for one group alone may have to, if it lets the reader ask the hub.) A read of [files only](#which-source-a-read-uses), also with a coordinator, and the read of [a file in memory](#read-a-file-that-is-in-memory). A program that reads files first and accepts a long lag normally reads files alone, but if Capture stalls, the reader tries to go live.
 
 ## Read a file that is in memory
 
