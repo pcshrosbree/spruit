@@ -55,15 +55,30 @@ impl<'f> FileEvents<'f> {
             if !more.map_err(|error| refused(error, read))? {
                 return Ok(None);
             }
-            let resolved = events.resolve(read);
-            if let Some(block) = block_of(events, resolved)? {
+            if let Some(block) = Self::resolve(events, 0, read)? {
                 return Ok(Some(block));
             }
         }
     }
 
-    /// The error for an event of the block that was read last.
-    pub(crate) fn unusable(&self, error: &EventError, read: &ReadState) -> ReadError {
+    /// Decodes the next block and leaves its events as they are stored, for a search. It can have none. `false` is the end of
+    /// the file.
+    pub(crate) fn read_stored(&mut self, events: &mut EventBatch) -> Result<bool, ReadError> {
+        Ok(self.reader.read_block(events.stored_mut())?)
+    }
+
+    /// What the stored events of a block give from the one at `first` on, or `None` if there is none.
+    pub(crate) fn resolve(
+        mut events: EventBatch,
+        first: usize,
+        read: &mut ReadState,
+    ) -> Result<Option<BlockEvents>, ReadError> {
+        let resolved = events.resolve_from(first, read);
+        block_of(events, resolved)
+    }
+
+    /// The error for an event of the block that was read last. `last` is the number of the last event that came out.
+    pub(crate) fn unusable(&self, error: &EventError, last: Option<i64>) -> ReadError {
         let kind = match error.fault {
             EventFault::SequenceNumberNotRising => CaptureErrorKind::SequenceNumberNotRising,
             EventFault::EnqueuedTimeUnusable => CaptureErrorKind::EnqueuedTimeUnusable,
@@ -72,7 +87,7 @@ impl<'f> FileEvents<'f> {
         let (block, place) = (self.reader.block_offset(), error.place);
         let words = format!("record {place} of the block at byte {block}: {error}");
         let error = CaptureFormatError::of_event(kind, block, place, error.sequence_number, words);
-        ReadError::Capture(error.after(read.last_sequence_number()))
+        ReadError::Capture(error.after(last))
     }
 }
 

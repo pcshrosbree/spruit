@@ -9,7 +9,7 @@ use crate::Timestamp;
 use crate::capture::PropertyValue;
 use crate::capture::batch::{Batch, BatchError, Event as StoredEvent, push_row};
 
-const ENQUEUED_TIME: &str = "x-opt-enqueued-time";
+pub(super) const ENQUEUED_TIME: &str = "x-opt-enqueued-time";
 const PARTITION_KEY: &str = "x-opt-partition-key";
 const KAFKA_KEY: &str = "x-opt-kafka-key";
 /// Names of the hub's own that a record has elsewhere, or that only live has. They are left out unchecked (EVENT-12).
@@ -24,21 +24,38 @@ const LEFT_OUT: [&str; 3] = [
 pub(crate) struct ReadState {
     /// The greatest enqueued time so far (MERGE-2).
     merge_time: Option<i64>,
+    /// The event with which the next one is compared.
     last: Option<EventPosition>,
+    /// Whether `last` has been added to a batch. Otherwise the read only starts after it.
+    given: bool,
     /// The entries of one map, in the order of their keys. Used again for each map. It is here and not in the batch, so that
     /// a program that keeps a batch does not keep it too.
     order: Vec<usize>,
 }
 
 impl ReadState {
-    /// Where the last event is that was added to a batch. The program may not have had it yet.
+    /// Where the event is with which the next one is compared: the last one that was added to a batch, or the one after which
+    /// the read starts.
     pub(crate) fn last(&self) -> Option<EventPosition> {
         self.last
     }
 
-    /// The number of that event.
+    /// The number of the last event that was added to a batch. The program may not have had it yet.
     pub(crate) fn last_sequence_number(&self) -> Option<i64> {
-        self.last.map(|last| last.sequence_number)
+        self.last
+            .filter(|_| self.given)
+            .map(|last| last.sequence_number)
+    }
+
+    /// Starts the read after this event, which does not come out and gives no merge time (MERGE-3).
+    pub(crate) fn go_on_after(&mut self, event: EventPosition) {
+        self.last = Some(event);
+        self.given = false;
+    }
+
+    /// Lets go of an event that the read has only started after.
+    pub(crate) fn forget_what_was_not_given(&mut self) {
+        self.last = self.last.filter(|_| self.given);
     }
 
     /// The merge time that an event with this enqueued time gets.
@@ -51,6 +68,7 @@ impl ReadState {
     fn admit(&mut self, event: EventPosition, merge_time: i64) {
         self.merge_time = Some(merge_time);
         self.last = Some(event);
+        self.given = true;
     }
 }
 
@@ -58,6 +76,8 @@ impl ReadState {
 #[derive(Debug)]
 pub(crate) struct EventBatch {
     stored: Batch,
+    /// The place of the first stored event that is one of the batch's. A read can start inside a block.
+    first: usize,
     rows: Rows,
 }
 
@@ -86,27 +106,45 @@ impl EventBatch {
     pub(crate) fn new() -> Self {
         Self {
             stored: Batch::new(),
+            first: 0,
             rows: Rows::default(),
         }
     }
 
-    /// The stored events, for the decoder to fill. The batch has no events until [`EventBatch::resolve`] has made them.
+    /// The stored events, for the decoder to fill. The batch has no events until [`EventBatch::resolve_from`] has made them.
     pub(crate) fn stored_mut(&mut self) -> &mut Batch {
         self.rows.clear();
         &mut self.stored
     }
 
-    /// Works out what the stored values mean, event by event. It ends with an error at an event that stops the read. The
+    /// The stored events, also those that are none of the batch's.
+    pub(crate) fn stored(&self) -> &Batch {
+        &self.stored
+    }
+
+    /// Works out what the stored values mean, event by event, from the one at `first` on. Those before it are none of the
+    /// batch's. It ends with an error at an event that stops the read. The
     /// batch then has the good events before that one, which the program still gets (CAP-3).
     ///
     /// The read is over after an error, and no more events may come out. The caller can still use `read` to judge the event at
     /// which a new read could start. Nothing here refuses more.
-    pub(crate) fn resolve(&mut self, read: &mut ReadState) -> Result<(), ResolveError> {
+    pub(crate) fn resolve_from(
+        &mut self,
+        first: usize,
+        read: &mut ReadState,
+    ) -> Result<(), ResolveError> {
         self.rows.clear();
-        for (place, stored) in self.stored.events().enumerate() {
+        self.first = first;
+        for (place, stored) in self.stored.events().enumerate().skip(first) {
             self.rows.add(place, stored, read)?;
         }
         Ok(())
+    }
+
+    /// The same for all stored events.
+    #[cfg(test)]
+    pub(crate) fn resolve(&mut self, read: &mut ReadState) -> Result<(), ResolveError> {
+        self.resolve_from(0, read)
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -142,6 +180,7 @@ impl EventBatch {
         let rows = &self.rows;
         self.stored
             .events()
+            .skip(self.first)
             .zip(&rows.events)
             .map(|(stored, row)| EventHubsEvent {
                 stored,
@@ -177,8 +216,8 @@ impl Rows {
             enqueued_time,
         };
         if read
-            .last_sequence_number()
-            .is_some_and(|last| sequence_number <= last)
+            .last
+            .is_some_and(|last| sequence_number <= last.sequence_number)
         {
             return Err(at_fault(EventFault::SequenceNumberNotRising, None).into());
         }

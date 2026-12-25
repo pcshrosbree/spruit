@@ -62,7 +62,7 @@ impl<'f> CaptureBlocks<'f> {
             return Ok(None);
         };
         if let Some(fault) = fault {
-            let error = self.file.unusable(&fault, &self.read);
+            let error = self.file.unusable(&fault, self.read.last_sequence_number());
             if events.is_empty() {
                 return Err(error);
             }

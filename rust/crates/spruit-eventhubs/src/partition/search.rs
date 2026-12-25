@@ -1,0 +1,388 @@
+//! Finds the event at which a fresh read starts (ITEM-19).
+//!
+//! The search goes by the events as they are stored, since a fault in one before the start does no harm, unless it is one that
+//! the search has to judge. The event that is due is then judged in full, like every one behind it.
+
+use std::time::SystemTime;
+
+use super::files_error::{FilesError, Group, safe_names};
+use super::listed_file::{Content, ListedFile};
+use super::{FilesRead, Gap, GapReason, OpenFile, Ready};
+use crate::capture::batch::{Batch, Event as StoredEvent, push_row};
+use crate::capture::limits::Limits;
+use crate::capture_file::FileEvents;
+use crate::event::batch::EventBatch;
+use crate::event::error::{EventError, EventFault};
+use crate::event::position::{EventPosition, enqueued_time};
+use crate::{CaptureFile, ReadError};
+
+/// Where a fresh read starts.
+#[derive(Debug, Clone)]
+pub(crate) enum Start {
+    /// At the first event of the first file that holds one.
+    Earliest,
+    /// After the last event in the files.
+    Newest,
+    /// At the first event with this sequence number or a greater one. A start after a number is one at the next number.
+    AtNumber(i64),
+    /// At the first event, in the order of the numbers, that was enqueued at this time or later. The time is rounded up to a
+    /// whole millisecond.
+    AtTime(SystemTime),
+    /// At the event with exactly this offset.
+    AtOffset(String),
+    /// Right after that event.
+    AfterOffset(String),
+}
+
+/// An event in a file that is open at its block.
+struct Place<'f> {
+    file: FileEvents<'f>,
+    block: EventBatch,
+    /// Its place in the block. It can be behind the last one.
+    event: usize,
+}
+
+impl<'f> FilesRead<'f> {
+    /// Goes to the start. What is ready then comes first. If that is nothing, the read goes on with the open file, or with the
+    /// next one of the list.
+    pub(super) fn begin(&mut self, start: &Start) -> Result<Ready, FilesError> {
+        match start {
+            Start::Earliest => Ok(Ready::default()),
+            Start::Newest => self.begin_at_the_end(),
+            Start::AtNumber(number) => self.begin_at_number(*number),
+            Start::AtTime(time) => self.begin_at_time(rounded_up(*time)),
+            Start::AtOffset(offset) => {
+                let place = self.find_offset(offset)?;
+                self.begin_at(place)
+            }
+            Start::AfterOffset(offset) => {
+                let place = self.find_offset(offset)?;
+                self.begin_after(place)
+            }
+        }
+    }
+
+    fn begin_at_number(&mut self, number: i64) -> Result<Ready, FilesError> {
+        let known = self.last_file_that_begins_up_to(number)?;
+        // An event with that number or a lower one shows that the start is not before the earliest event.
+        let is_before_all = known.is_none();
+        let from = match known {
+            Some(place) => Some(place),
+            None => self.open_next()?,
+        };
+        let Some(from) = from else {
+            return Ok(Ready::default());
+        };
+        let Some(place) = self.go_to(from, |event| Ok(event.sequence_number() >= number))? else {
+            return Ok(Ready::default());
+        };
+        let next_found = place.position();
+        let mut ready = self.begin_at(place)?;
+        if is_before_all {
+            ready.gap = Some(Gap {
+                reason: GapReason::StartUnavailable { requested: number },
+                last_known: None,
+                next_found,
+            });
+        }
+        Ok(ready)
+    }
+
+    /// The files are read from the first one on: enqueued times can go backwards, so no later file rules out an earlier one.
+    fn begin_at_time(&mut self, unix_milliseconds: i64) -> Result<Ready, FilesError> {
+        let Some(from) = self.open_next()? else {
+            return Ok(Ready::default());
+        };
+        let place = self.go_to(from, |event| {
+            let time = enqueued_time(event).ok_or(EventFault::EnqueuedTimeUnusable)?;
+            Ok(time.unix_milliseconds() >= unix_milliseconds)
+        })?;
+        place.map_or_else(|| Ok(Ready::default()), |place| self.begin_at(place))
+    }
+
+    /// Looks for the last event that can be read, and for faults behind it. No file before the one with that event is needed.
+    fn begin_at_the_end(&mut self) -> Result<Ready, FilesError> {
+        let mut deciding: Option<(Group, usize, FilesError)> = None;
+        for (index, file) in self.files.iter().enumerate().rev() {
+            let mut has_events = false;
+            let read = self.open(index, file).and_then(|mut place| {
+                while place.read_block()? {
+                    has_events |= place.first().is_some();
+                }
+                Ok(())
+            });
+            if let Err(error) = read {
+                let error = error.passed_over()?;
+                let group = error.group();
+                // Within a group, the first file of the list decides, and the search goes backwards.
+                if deciding.as_ref().is_none_or(|(least, ..)| group <= *least) {
+                    deciding = Some((group, index, error));
+                }
+            }
+            if has_events {
+                break;
+            }
+        }
+        self.next = self.files.len();
+        match deciding {
+            None => Ok(Ready::default()),
+            // The end of the files is unknown, and so is every event before the next one.
+            Some((Group::CannotBeRead, ..)) => Ok(Ready {
+                gap: Some(Gap {
+                    reason: GapReason::FileUnreadable,
+                    last_known: None,
+                    next_found: None,
+                }),
+                ..Ready::default()
+            }),
+            Some((_, index, error)) => {
+                self.next = index.saturating_add(1);
+                Err(error)
+            }
+        }
+    }
+
+    /// The event with exactly this offset. Nothing else of the events before it counts, and a file that cannot be read does not
+    /// end the search.
+    fn find_offset(&mut self, offset: &str) -> Result<Place<'f>, FilesError> {
+        // Their places in the list, which cost little, since most searches find the event.
+        let mut unread = Vec::new();
+        for (index, file) in self.files.iter().enumerate() {
+            let found = self.open(index, file).and_then(|mut place| {
+                let has = |event: StoredEvent<'_>| event.offset() == offset;
+                while place.read_block()? {
+                    let found = place.stored().events().position(has);
+                    if let Some(event) = found {
+                        place.event = event;
+                        return Ok(Some(place));
+                    }
+                }
+                Ok(None)
+            });
+            match found {
+                Ok(Some(place)) => return Ok(place),
+                Ok(None) => {}
+                Err(error) => {
+                    error.passed_over()?;
+                    push_row(&mut unread, index).map_err(|_| ReadError::OutOfMemory)?;
+                }
+            }
+        }
+        let files = unread.into_iter().filter_map(|index| self.files.get(index));
+        Err(FilesError::OffsetNotFound {
+            unread: safe_names(files.map(|file| file.name))?,
+        })
+    }
+
+    /// The last file whose first event has this number or a lower one, open at that event. It rules out every file before it.
+    /// A fault in a file does not count here: if the file is needed, the read meets it again.
+    fn last_file_that_begins_up_to(
+        &mut self,
+        number: i64,
+    ) -> Result<Option<Place<'f>>, FilesError> {
+        for (index, file) in self.files.iter().enumerate().rev() {
+            let found = self.open(index, file).and_then(|mut place| {
+                while place.read_block()? {
+                    if let Some(first) = place.first().map(|event| event.sequence_number()) {
+                        return Ok((first <= number).then_some(place));
+                    }
+                }
+                Ok(None)
+            });
+            match found {
+                Ok(Some(place)) => return Ok(Some(place)),
+                Ok(None) => {}
+                Err(error) => {
+                    error.passed_over()?;
+                }
+            }
+        }
+        self.next = 0;
+        Ok(None)
+    }
+
+    /// Goes forward from `place` to the first event that is due, in this file or in a later one. In each file, the numbers
+    /// have to rise.
+    fn go_to(
+        &mut self,
+        mut place: Place<'f>,
+        is_due: impl Fn(StoredEvent<'_>) -> Result<bool, EventFault>,
+    ) -> Result<Option<Place<'f>>, FilesError> {
+        loop {
+            if place.go_to(&is_due)? {
+                return Ok(Some(place));
+            }
+            let Some(next) = self.open_next()? else {
+                return Ok(None);
+            };
+            place = next;
+        }
+    }
+
+    /// Begins with this event, which is judged in full.
+    fn begin_at(&mut self, place: Place<'f>) -> Result<Ready, FilesError> {
+        let Place { file, block, event } = place;
+        let block = FileEvents::resolve(block, event, &mut self.read)?;
+        let ready = block.map_or_else(Ready::default, |block| {
+            Ready::block(None, block, &file, &self.read)
+        });
+        self.open = Some(OpenFile {
+            events: file,
+            begun: true,
+        });
+        Ok(ready)
+    }
+
+    /// Begins behind this event, with which the next one is compared.
+    fn begin_after(&mut self, mut place: Place<'f>) -> Result<Ready, FilesError> {
+        if let Some(event) = place.stored().events().nth(place.event) {
+            let position = EventPosition::of(event)
+                .map_err(|fault| place.unusable(place.event, event, fault))?;
+            self.read.go_on_after(position);
+        }
+        place.event = place.event.saturating_add(1);
+        self.begin_at(place)
+    }
+
+    /// The next file of the list, from its beginning.
+    fn open_next(&mut self) -> Result<Option<Place<'f>>, FilesError> {
+        let next = self.files.get(self.next);
+        next.map(|file| self.open(self.next, file)).transpose()
+    }
+
+    /// This file of the list, at `index`, from its beginning. If anything fails until another file is opened, that is this file's fault.
+    fn open(&mut self, index: usize, file: &'f ListedFile<'f>) -> Result<Place<'f>, FilesError> {
+        self.next = index.saturating_add(1);
+        Ok(Place {
+            file: events_of(file, self.limits)?,
+            block: EventBatch::new(),
+            event: 0,
+        })
+    }
+}
+
+impl Place<'_> {
+    /// Reads the next block, also one without events. `false` is the end of the file.
+    fn read_block(&mut self) -> Result<bool, ReadError> {
+        self.event = 0;
+        self.file.read_stored(&mut self.block)
+    }
+
+    fn stored(&self) -> &Batch {
+        self.block.stored()
+    }
+
+    /// The first event of the block.
+    fn first(&self) -> Option<StoredEvent<'_>> {
+        self.stored().events().next()
+    }
+
+    /// Where the event is, or `None` if its time cannot be used.
+    fn position(&self) -> Option<EventPosition> {
+        let event = self.stored().events().nth(self.event)?;
+        Some(EventPosition {
+            sequence_number: event.sequence_number(),
+            enqueued_time: enqueued_time(event)?,
+        })
+    }
+
+    /// Goes to the first event that is due, from the first one of this block to the end of the file.
+    fn go_to(
+        &mut self,
+        is_due: &impl Fn(StoredEvent<'_>) -> Result<bool, EventFault>,
+    ) -> Result<bool, ReadError> {
+        let mut last = None;
+        loop {
+            if let Some(event) = self.first_due(&mut last, is_due)? {
+                self.event = event;
+                return Ok(true);
+            }
+            if !self.read_block()? {
+                return Ok(false);
+            }
+        }
+    }
+
+    /// The same in this block. `last` is the number of the event before it in the file, and then that of its last one.
+    fn first_due(
+        &self,
+        last: &mut Option<i64>,
+        is_due: &impl Fn(StoredEvent<'_>) -> Result<bool, EventFault>,
+    ) -> Result<Option<usize>, ReadError> {
+        for (place, event) in self.stored().events().enumerate() {
+            let number = event.sequence_number();
+            let found = if last.is_some_and(|last| number <= last) {
+                Err(EventFault::SequenceNumberNotRising)
+            } else {
+                is_due(event)
+            };
+            if found.map_err(|fault| self.unusable(place, event, fault))? {
+                return Ok(Some(place));
+            }
+            *last = Some(number);
+        }
+        Ok(None)
+    }
+
+    /// The error for an event of the block. No event has been given yet.
+    fn unusable(&self, place: usize, event: StoredEvent<'_>, fault: EventFault) -> ReadError {
+        let error = EventError {
+            fault,
+            place,
+            sequence_number: event.sequence_number(),
+            enqueued_time: None,
+        };
+        self.file.unusable(&error, None)
+    }
+}
+
+/// The blocks of a file, none of which has been read yet.
+pub(super) fn events_of<'f>(
+    file: &ListedFile<'f>,
+    limits: Limits,
+) -> Result<FileEvents<'f>, FilesError> {
+    match file.content {
+        Content::Bytes(bytes) => Ok(CaptureFile::open_with(bytes, limits)?.events()),
+        Content::Unavailable(why) => Err(FilesError::unavailable(why)),
+    }
+}
+
+/// In milliseconds since 1970, or the greatest or least number if it is beyond those. No event has such a time.
+fn rounded_up(time: SystemTime) -> i64 {
+    match time.duration_since(SystemTime::UNIX_EPOCH) {
+        Ok(after) => i64::try_from(after.as_nanos().div_ceil(NANOSECONDS_IN_A_MILLISECOND))
+            .unwrap_or(i64::MAX),
+        // Rounded towards 1970, which is up.
+        Err(before) => {
+            i64::try_from(before.duration().as_millis()).map_or(i64::MIN, i64::wrapping_neg)
+        }
+    }
+}
+
+const NANOSECONDS_IN_A_MILLISECOND: u128 = 1_000_000;
+
+#[cfg(test)]
+#[allow(
+    clippy::arithmetic_side_effects,
+    reason = "a test reports failure by panicking"
+)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn a_time_is_rounded_up_to_a_whole_millisecond_on_both_sides_of_1970() {
+        let after = |nanoseconds| SystemTime::UNIX_EPOCH + Duration::from_nanos(nanoseconds);
+        let before = |nanoseconds| SystemTime::UNIX_EPOCH - Duration::from_nanos(nanoseconds);
+
+        assert_eq!(rounded_up(after(0)), 0);
+        // Windows counts in steps of 100 nanoseconds.
+        assert_eq!(rounded_up(after(100)), 1);
+        assert_eq!(rounded_up(after(1_000_000)), 1);
+        assert_eq!(rounded_up(after(1_000_100)), 2);
+        assert_eq!(rounded_up(before(100)), 0);
+        assert_eq!(rounded_up(before(1_000_000)), -1);
+        assert_eq!(rounded_up(before(1_999_900)), -1);
+    }
+}

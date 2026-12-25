@@ -20,7 +20,7 @@ pub(super) fn in_range(milliseconds: i64) -> bool {
 
 /// The time that a text such as `2026-12-20T10:00:00.1230000Z` gives. The form is exact: seven digits after the second,
 /// of which the last four are zeros (EVENT-10). `None` for any other text, and for a date or time that does not exist.
-pub(super) fn parse(text: &str) -> Option<i64> {
+pub(crate) fn parse(text: &str) -> Option<i64> {
     let [
         y1,
         y2,
