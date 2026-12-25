@@ -33,6 +33,7 @@ This includes the behaviour observed in production.
 | Event Processor | Ownership is a record per partition in a checkpoint store, scoped to one namespace, hub and consumer group. Exclusive reading on the wire is enforced with the AMQP receiver epoch. A checkpoint holds an offset and a sequence number. | [Partition load balancing][balance] |
 | How far a partition goes | A `GET` request to the namespace's address gives the numbers of the oldest and the newest event, and the offset and time of the newest. These last two came with version `2015-01`, which the page's example uses. The page that lists it has "(classic)" in its title, and a notice that "Classic" management APIs are retired. The overview puts those at `management.core.windows.net`, and this request goes to `servicebus.windows.net`. The pages do not say whether it will stay. Read on 24 December 2026. | [The request][partition-metadata], [the list][event-hubs-classic], [the overview][event-hubs-rest] |
 | Emulator | The Event Hubs emulator does not support Capture. | [Emulator overview][emulator] |
+| Notice of a new file | When Capture has created a file, the namespace emits the event `Microsoft.EventHub.CaptureFileCreated` to Azure Event Grid. It has the file's path, type and size, the partition, the number of events, and the first and last sequence number and enqueue time. Event Grid tries to deliver each event at least once to each matching subscription. It does not guarantee the order. It retries for up to 24 hours, and does not retry after some errors. What it cannot deliver it drops, or puts in a storage account if the subscription names one. Read on 24 December 2026. | [Event Hubs as a source][grid-capture], [delivery and retry][grid-delivery] |
 | Kafka endpoint | Enabled automatically when a namespace is created; not supported on Basic. Read on 24 December 2026. On that day it was on in a Standard namespace whose template said `kafkaEnabled: false` ([run](../../spikes/results/memory-credit-takeover-run.md#what-was-run)). | [Kafka quickstart][kafka] |
 
 ## Avro record schema
@@ -200,3 +201,5 @@ listings on 16 December 2026. Check each against its page before relying on it:
 [event-hubs-rest]: https://learn.microsoft.com/rest/api/eventhub/
 [partition-metadata]: https://learn.microsoft.com/rest/api/eventhub/get-partition-runtime-metadata
 [kafka]: https://learn.microsoft.com/azure/event-hubs/event-hubs-quickstart-kafka-enabled-event-hubs
+[grid-capture]: https://learn.microsoft.com/azure/event-grid/event-schema-event-hubs
+[grid-delivery]: https://learn.microsoft.com/azure/event-grid/delivery-and-retry

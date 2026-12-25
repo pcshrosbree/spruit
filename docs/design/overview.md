@@ -58,6 +58,9 @@ not do.
 - Other brokers. The design leaves room for them; see [Other brokers](other-brokers.md).
 - Reading the Parquet files that a separate Stream Analytics job writes (the Parquet capture
   path), which is not part of Capture itself.
+- Notices from Azure Event Grid that Capture has [written a file](platform-facts.md#verified-facts). One day they could
+  be an optional hint that saves requests for the list of files. They could not take the list's
+  place, since a notice can come twice, out of order or not at all.
 
 ## Background
 
