@@ -1,4 +1,4 @@
-//! Reads one Capture file that the program holds in memory. The documentation site shows the region below.
+//! Reads one Capture file from its bytes. The documentation site shows the region below.
 //!
 //! Usage: `cargo run --example read_file -- PATH`
 

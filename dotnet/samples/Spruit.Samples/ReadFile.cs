@@ -1,4 +1,4 @@
-// Reads one Capture file that the program holds in memory: dotnet run --framework net10.0 -- PATH
+// Reads one Capture file from its bytes: dotnet run --framework net10.0 -- PATH
 
 #region print-events
 using Spruit.EventHubs;

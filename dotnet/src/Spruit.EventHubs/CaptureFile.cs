@@ -3,7 +3,7 @@ using Spruit.EventHubs.Reading;
 
 namespace Spruit.EventHubs;
 
-/// <summary>Reads a Capture file that a program holds in memory.</summary>
+/// <summary>Reads a Capture file from bytes that a program supplies.</summary>
 public static class CaptureFile
 {
     /// <summary>

@@ -1,4 +1,4 @@
-/// Reads one Capture file that the program holds in memory.
+/// Reads one Capture file from its bytes.
 module internal Spruit.Samples.FSharp.ReadFile
 
 // <print-events>

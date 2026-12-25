@@ -12,7 +12,7 @@
 //!
 //! [`spruit-core`]: https://github.com/pcshrosbree/spruit/tree/main/rust/crates/spruit-core
 //!
-//! So far the crate reads one Capture file that a program holds in memory, with
+//! So far the crate reads one Capture file from bytes that a program supplies, with
 //! [`CaptureFile`]. The parts below are planned, and that read uses the Avro decoder
 //! of the first. The .NET and Rust implementations share a
 //! specification in the repository's `spec/` directory. Some rules are still open.

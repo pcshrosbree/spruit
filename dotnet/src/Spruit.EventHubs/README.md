@@ -6,8 +6,8 @@ the Capture files in Azure Storage, recent ones from the hub over AMQP. It switc
 two sources as often as it needs to. Each switch is called a seam. At each seam, it checks for
 continuity; if it cannot prove continuity there, it reports a gap.
 
-**Status: early development.** So far the package reads one Capture file that a program holds in
-memory. Nothing in it reads from Azure Storage or from the hub yet.
+**Status: early development.** So far the package reads one Capture file from bytes that a program
+supplies. Nothing in it reads from Azure Storage or from the hub yet.
 
 ```csharp
 using Spruit.EventHubs;
