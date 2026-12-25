@@ -89,8 +89,10 @@ const base = `http://127.0.0.1:${server.address().port}${prefix.slice(0, -1)}`;
 const portFile = join(profile, 'DevToolsActivePort');
 await rm(portFile, { force: true });
 let chromeError;
+// On Linux, Chrome 158 left about 400 KB in the temporary folder after this check.
+// With --disable-default-apps and --disable-component-update, it left 0 bytes.
 const chrome = spawn(chromeBin, ['--headless=new', '--remote-debugging-port=0', '--no-first-run',
-  `--user-data-dir=${profile}`, '--window-size=1200,1000', 'about:blank'], { stdio: 'ignore' });
+  '--disable-default-apps', '--disable-component-update', `--user-data-dir=${profile}`, '--window-size=1200,1000', 'about:blank'], { stdio: 'ignore' });
 // A browser that cannot be started (a wrong path, say) is reported below, after clean-up.
 chrome.on('error', e => { chromeError = e; });
 // Settles when the browser exits, or at once if it never started.
