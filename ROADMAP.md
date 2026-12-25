@@ -1,7 +1,7 @@
 # Roadmap
 
-> *Spruit has a design, and can read one Capture file from bytes that a program supplies. It has no
-> reader of a partition yet. The work comes in five stages: spikes
+> *Spruit has a design, and can read one Capture file from bytes that a program supplies. No
+> program can read a partition with it yet. The work comes in five stages: spikes
 > against real Capture files and a real hub, a written specification with golden test data, the
 > per-partition reader in .NET and Rust, then groups, merging and coordination, then the
 > adapters. The first three overlap: a part of the reader can be built once the rules that it
@@ -73,7 +73,8 @@ The first parts, in this order:
 2. **Reading one Capture file from bytes that a program supplies**
    ([decision 0039](docs/decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md)).
    Both libraries have the plain call for it, and not yet the stream of items.
-3. **Reading a partition from its Capture files alone.**
+3. **Reading a partition from its Capture files alone.** Both libraries have an internal reader for
+   it ([Where to start](#where-to-start)).
 
 The live reader and the switches between the two sources wait for their own rules.
 
@@ -119,10 +120,19 @@ Arrow adapter ([decision 0036](docs/decisions/0036-who-owns-an-events-memory.md)
 
 ## Where to start
 
-The next part is reading a partition from its Capture files alone. The
-[golden data](testdata/partition/README.md) covers going from file to file, starts, resumes, and
-files that change or go away after they were listed and before the reader first asks for them. Cases for files in the archive tier, among others, are still to come
-([#19](https://github.com/pcshrosbree/spruit/issues/19)).
+**A program can read one Capture file** from its bytes, in .NET and in Rust.
+
+**Inside both libraries, there is a reader of a partition's Capture files.** It passes all the
+shared [partition cases](testdata/partition/README.md), which cover each kind of start and resume. No
+program can call it yet. It gets a list of files, each either whole in memory or marked as changed,
+gone or archived, and the read ends with that list. It asks no storage for files.
+
+**The next part is reading a file in parts,** first from a local disk
+([decision 0080](docs/decisions/0080-a-capture-file-is-read-from-a-local-disk.md)), then from
+storage.
+
+What the partition cases leave out is listed on their page. Real Capture files and recorded AMQP
+messages are still to come ([#19](https://github.com/pcshrosbree/spruit/issues/19)).
 
 The spikes go on beside it. What they have still to find out decides the rules for the live
 reader, and for finding a time in the Capture files.

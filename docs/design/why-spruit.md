@@ -2,7 +2,7 @@
 
 > *Spruit will read a partition of an event hub as one stream: older events from the files that Event Hubs Capture has written to storage, recent ones from the hub. At each switch it will check that the two fit together, and report a possible gap if the check fails and it cannot stay where it is. It will also merge several partitions into one order, and let a test stage a gap or a restart. It has no release yet, and it will only read: it does not send events.*
 
-> **Status:** early development, with no release yet. Only the read of one Capture file from its bytes exists so far. The rest of what this page says about Spruit is planned, and each part names its stage of the [roadmap](../../ROADMAP.md) if it has one. [What Spruit does not do](#what-spruit-does-not-do) has the limits, also for a program that needs only the events in the hub. What the page says about Microsoft's library was read in its documentation in December 2026.
+> **Status:** early development, with no release yet. So far, a program can only read one Capture file from its bytes. The rest of what this page says about Spruit is planned or not usable yet, and each part names its stage of the [roadmap](../../ROADMAP.md) if it has one. [What Spruit does not do](#what-spruit-does-not-do) has the limits, also for a program that needs only the events in the hub. What the page says about Microsoft's library was read in its documentation in December 2026.
 
 ## What Spruit is for
 

@@ -2,7 +2,7 @@
 
 > *Fourteen numbered rules that the rest of the design follows. They cover reading a partition as one stream across Capture blobs and the live hub: continuity checks, gap reporting, watermarks, merge order and the delivery guarantee. Changing a rule, or working around one, needs the maintainer's agreement and a decision record.*
 
-> **Status:** design. So far, only the read of one Capture file from its bytes is implemented; it keeps the rules that concern it.
+> **Status:** design, built in part. The [roadmap](../../ROADMAP.md#where-to-start) says what exists. Each part has to keep the rules that concern it.
 
 These rules are design decisions, not implementation details. Changing a rule, or working
 around one, needs the maintainer's agreement and a [decision record](../decisions/README.md).

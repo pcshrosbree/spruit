@@ -2,7 +2,7 @@
 
 > *This page lists the Event Hubs and Capture behaviours that the project's experiments against the real service observed, and that limit what Spruit can deliver, with what Spruit's design proposes for each. The first is the Capture stall: in the experiments, one value of each of three AMQP types stopped Capture for its partition, although the hub had accepted the event that held it. The page offers no workaround.*
 
-> **Status:** as of 23 December 2026. Spruit's reader is not implemented yet, so "What Spruit
+> **Status:** as of 23 December 2026. No program can read a partition with Spruit yet, so "What Spruit
 > does" describes the design. Where that rule is in a decision record that is still Proposed,
 > the entry says so.
 
@@ -231,7 +231,7 @@ inclusive. If the first event returned has a later sequence number, the hub no l
 last delivered event ([invariant 4](invariants.md)). If the reader cannot rule out a break, the
 consumer receives a gap item with the known bounds and the reason. In a merged stream that item can
 wait behind an earlier event ([invariant 7](invariants.md)).
-The reader design still lists what the hub returns for such a start as an open question.
+What the hub returned for such a start in two later runs is in [the reader design](reader.md#what-the-hub-does-at-a-start).
 
 **Status.** Not reported to Microsoft. No fix is recorded. Not known: the
 filter the client sent and the hub's exact answer, and what other clients receive.
