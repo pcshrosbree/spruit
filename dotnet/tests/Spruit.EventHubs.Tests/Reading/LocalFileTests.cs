@@ -246,6 +246,36 @@ public sealed class LocalFileTests : IDisposable
         (GC.GetAllocatedBytesForCurrentThread() - before).ShouldBeLessThan(Large / 10);
     }
 
+    /// <summary>
+    /// The writer of tar files closes a file only after it has copied all of it. A file that stays open cannot be opened by one who
+    /// shares it with nobody, on any system.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(100_000)]
+    public void IsRegular_AFileThatHasBeenFilled_IsClosedAgain(int size)
+    {
+        string path = Written(new byte[size]);
+
+        LocalDisk.IsRegular(path).ShouldBeTrue();
+
+        Should.NotThrow(() => File.OpenHandle(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose());
+    }
+
+    /// <summary>No stream in memory can be as long, and the type is told all the same.</summary>
+    [Fact]
+    public void IsRegular_AFileOfMoreThanTwoGigabytes_IsRegular()
+    {
+        const long MoreThanAStreamInMemory = int.MaxValue + 1L;
+        string path = Written([]);
+        using (FileStream file = File.OpenWrite(path))
+        {
+            file.SetLength(MoreThanAStreamInMemory);
+        }
+
+        LocalDisk.IsRegular(path).ShouldBeTrue();
+    }
+
     /// <summary>A failure while reading holds .NET's own words, with the path. The file is open for writing only, so reading it fails.</summary>
     [Theory]
     [InlineData("events.avro", true)]
@@ -658,6 +688,17 @@ public sealed class LocalFileTests : IDisposable
 #pragma warning restore IDISP005, IDISP011
 
         device.IsClosed.ShouldBeTrue();
+    }
+
+    /// <summary>The system does not know the number of this handle, so it cannot say what it has opened.</summary>
+    [Fact]
+    public void OpenRegular_AHandleWhoseTypeCannotBeTold_IsClosed()
+    {
+        using SafeFileHandle unknown = new(int.MaxValue, ownsHandle: false);
+
+        Record.Exception(() => new LocalDisk(Written([1])).OpenRegular(_ => unknown).Dispose()).ShouldNotBeNull();
+
+        unknown.IsClosed.ShouldBeTrue();
     }
 #endif
 

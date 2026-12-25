@@ -26,6 +26,11 @@ internal static class LinkEnd
     /// <para>
     /// Every link needs this, whatever it leads to: .NET gives the length of the link's own text, and not that of the file.
     /// </para>
+    /// <para>
+    /// In one case the end is another file than the one that the system opens: the link under <c>/proc/</c> leads to a file that a
+    /// program has open, and something has been mounted over the file's folder since. If a pipe or a device is at the old path
+    /// then, a good file is refused.
+    /// </para>
     /// </remarks>
     /// <exception cref="IOException">The path cannot be looked at.</exception>
     /// <exception cref="UnauthorizedAccessException">The program may not look at the path.</exception>

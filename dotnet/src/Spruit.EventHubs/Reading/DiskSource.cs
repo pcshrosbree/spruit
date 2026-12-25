@@ -10,7 +10,7 @@ namespace Spruit.EventHubs.Reading;
 internal sealed class DiskSource<TDisk> : IDisposable
     where TDisk : struct, IDisk
 {
-    /// <summary>How much one read asks for at least, so that small blocks do not need a call to the system each.</summary>
+    /// <summary>How much one read asks for, if no more is needed and nothing sets a lower bound. So small blocks do not need a call to the system each.</summary>
     private const int ReadBytes = 64 * 1024;
 
     private readonly TDisk _disk;

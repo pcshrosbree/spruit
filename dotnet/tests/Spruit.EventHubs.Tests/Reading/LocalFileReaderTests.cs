@@ -15,7 +15,7 @@ namespace Spruit.EventHubs.Tests.Reading;
 [Collection(MeasuringTests.Name)]
 public sealed class LocalFileReaderTests
 {
-    /// <summary>What one read asks for at least.</summary>
+    /// <summary>What one read asks for, if no more is needed and nothing sets a lower bound.</summary>
     private const int ReadBytes = 64 * 1024;
     private const string Name = "/files/events.avro";
     private const string Changed = "The file has changed since it was opened.";
@@ -513,12 +513,15 @@ public sealed class LocalFileReaderTests
     {
         Told noHeader = new("no header"u8.ToArray());
         Told noLength = new([]) { Length = null };
+        Told noBytes = new(CaptureFileOf("null", SmallEvents(1))) { FailsFrom = 0 };
 
         Read(noHeader).Error.ShouldBeOfType<CaptureFormatException>();
         Read(noLength).Error.ShouldBeOfType<IOException>();
+        Read(noBytes).Error.ShouldBeOfType<IOException>();
 
         noHeader.Opened.ShouldHaveSingleItem().IsClosed.ShouldBeTrue();
         noLength.Opened.ShouldHaveSingleItem().IsClosed.ShouldBeTrue();
+        noBytes.Opened.ShouldHaveSingleItem().IsClosed.ShouldBeTrue();
     }
 
     /// <summary>Once the buffer has grown, bringing a block allocates nothing.</summary>

@@ -6,8 +6,11 @@ namespace Spruit.EventHubs.Reading;
 /// <summary>A file on a local disk, through the operating system.</summary>
 internal readonly struct LocalDisk : IDisk
 {
-    /// <summary>The room for a tar file with one empty file in it. It needs 512 bytes for its head and 1,024 for its end.</summary>
-    private const int RoomForAnEmptyFile = 4096;
+    /// <summary>The length of a file's head in a tar file. The file's own bytes follow it.</summary>
+    private const int TarHead = 512;
+
+    /// <summary>Where the head has the file's type.</summary>
+    private const int TypeInTarHead = 156;
 
     private readonly string _path;
 
@@ -75,9 +78,21 @@ internal readonly struct LocalDisk : IDisk
         }
 #if NET11_0_OR_GREATER
         // Before .NET 11, a handle cannot say what it has opened.
-        if (file.Type != FileHandleType.RegularFile)
+        bool isRegular = false;
+        try
         {
-            file.Dispose();
+            isRegular = file.Type == FileHandleType.RegularFile;
+        }
+        finally
+        {
+            // Also if the system does not say what it is.
+            if (!isRegular)
+            {
+                file.Dispose();
+            }
+        }
+        if (!isRegular)
+        {
             throw NotRegular();
         }
 #endif
@@ -138,7 +153,7 @@ internal readonly struct LocalDisk : IDisk
         );
 
     /// <summary>
-    /// Whether the path has been seen to lead to a folder, a pipe or a device. It opens a pipe in no case.
+    /// Whether the path has been seen to lead to a folder, a pipe or a device. It opens no pipe that it has seen.
     /// </summary>
     /// <remarks>
     /// If the look itself fails, the answer is no. Then the system says what is wrong when it opens the path, and a look that finds
@@ -175,30 +190,23 @@ internal readonly struct LocalDisk : IDisk
     /// of tar files looks at the path, and opens regular files only.
     /// </summary>
     /// <remarks>
-    /// The writer copies what is in the file, and another program can have filled it since its length was looked at. So the room
-    /// for the copy is bounded.
+    /// The writer copies what is in the file, and another program can have filled it since its length was looked at. Only the
+    /// head is kept, so the memory is bounded. The rest is read all the same: the writer closes the file only
+    /// after it has copied all of it, so an exception that ends the copy would leave the file open.
     /// </remarks>
     /// <exception cref="IOException">It leads to a socket, or its type cannot be told.</exception>
     /// <exception cref="UnauthorizedAccessException">The program may not read it.</exception>
-    // The reader reads what the writer has just written.
-    // ExceptionAdjustment: M:System.Formats.Tar.TarReader.GetNextEntry(System.Boolean) -T:System.IO.InvalidDataException
     internal static bool IsRegular(string path)
     {
-        using MemoryStream stream = new(new byte[RoomForAnEmptyFile]);
-        try
+        byte[] head = new byte[TarHead];
+        using Beginning stream = new(head);
+        // Not the older form Ustar, which throws if the number of the file's owner is large.
+        using (TarWriter writer = new(stream, TarEntryFormat.Gnu, leaveOpen: true))
         {
-            // Not the older form Ustar, which throws if the number of the file's owner is large.
-            using TarWriter writer = new(stream, TarEntryFormat.Gnu, leaveOpen: true);
             writer.WriteEntry(path, "file");
         }
-        catch (NotSupportedException)
-        {
-            // The room is used up, so there are bytes in it, and the writer takes them from regular files only.
-            return true;
-        }
-        stream.Position = 0;
-        using TarReader reader = new(stream);
-        return reader.GetNextEntry()?.EntryType is TarEntryType.RegularFile;
+        // .NET's reader of tar files would look for the end of the file's bytes, which are not here.
+        return (TarEntryType)head[TypeInTarHead] is TarEntryType.RegularFile;
     }
 
     private static bool CanBeNamed(string path) =>
@@ -218,4 +226,20 @@ internal readonly struct LocalDisk : IDisk
             PathTooLongException => new PathTooLongException("The path is too long."),
             _ => new IOException("The file cannot be opened or read.", fault.HResult),
         };
+
+    /// <summary>Keeps what is written to it as long as there is room for it, and lets the rest pass.</summary>
+    private sealed class Beginning(byte[] room) : MemoryStream(room)
+    {
+        /// <summary>A span comes here too: that is what the base class does for a class derived from it.</summary>
+        // The stream can be written to until it is closed, and what does not fit does not get to the base class.
+        // ExceptionAdjustment: M:System.IO.MemoryStream.Write(System.Byte[],System.Int32,System.Int32) -T:System.NotSupportedException
+        // ExceptionAdjustment: M:System.IO.MemoryStream.Write(System.Byte[],System.Int32,System.Int32) -T:System.IO.IOException
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            if (count <= Length - Position)
+            {
+                base.Write(buffer, offset, count);
+            }
+        }
+    }
 }
