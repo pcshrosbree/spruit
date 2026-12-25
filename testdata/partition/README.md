@@ -1,6 +1,6 @@
 # Partition cases
 
-> *The Capture files of one partition, each case with the stream that a reader has to give for them, shared by the .NET and Rust implementations. The events are invented and the expected streams are written by hand from the specification. So far, the Rust tests read every case, and the .NET tests every case but those that resume from a checkpoint.*
+> *The Capture files of one partition, each case with the stream that a reader has to give for them, shared by the .NET and Rust implementations. The events are invented and the expected streams are written by hand from the specification. The tests of both libraries read every case.*
 
 The cases in [`testdata/stream/`](../stream/README.md) read one file. These begin where one file ends: what a reader does as it goes from one file to the next, and what comes out if a file between them is empty or damaged. They also show where a read begins, for each kind of start and for a resume from a checkpoint.
 In some cases a file changes or goes away after it was listed, or is in the archive tier.

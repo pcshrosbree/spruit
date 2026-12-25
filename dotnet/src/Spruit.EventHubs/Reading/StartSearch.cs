@@ -1,11 +1,12 @@
-using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using Spruit.EventHubs.Capture;
 using Spruit.EventHubs.Events;
 
 namespace Spruit.EventHubs.Reading;
 
-/// <summary>Finds the event at which a fresh read starts (ITEM-19). For one search.</summary>
+/// <summary>
+/// Finds the event at which a read starts (ITEM-19). For one search. That for the event of a checkpoint is in a file of its own.
+/// </summary>
 /// <remarks>
 /// It goes by the events as they are stored, since a fault in one before the start does no harm, unless it is one that the
 /// search has to judge. The event that is due is judged in full by the caller, like every one behind it.
@@ -13,7 +14,7 @@ namespace Spruit.EventHubs.Reading;
 /// <param name="files">The files, in the order of their windows.</param>
 /// <param name="limits">The limits for each file.</param>
 /// <param name="state">The state of the read, which the search uses for one file at a time.</param>
-internal sealed class StartSearch(IReadOnlyList<ListedFile> files, CaptureLimits limits, ReadState state)
+internal sealed partial class StartSearch(IReadOnlyList<ListedFile> files, CaptureLimits limits, ReadState state)
 {
     /// <summary>
     /// The place in the list of the file behind the one that was opened last, or could not be. After an exception, or with
@@ -67,6 +68,9 @@ internal sealed class StartSearch(IReadOnlyList<ListedFile> files, CaptureLimits
                     GoBehind(file);
                 }
                 break;
+            case Start.Resume resume:
+                FindCheckpoint(resume);
+                break;
             default:
                 // From the earliest event, there is nothing to look for.
                 break;
@@ -84,11 +88,7 @@ internal sealed class StartSearch(IReadOnlyList<ListedFile> files, CaptureLimits
         }
         if (GoTo(new FromNumber(number)) && isBeforeAll)
         {
-            StoredEvent first = Block[Place];
-            EventPosition? position = EventResolver.EnqueuedTimeOf(first) is DateTimeOffset time
-                ? new EventPosition(first.SequenceNumber, time)
-                : null;
-            Gap = new Gap(GapReason.StartUnavailable, LastKnown: null, position, number);
+            Gap = new Gap(GapReason.StartUnavailable, LastKnown: null, PositionAtPlace(), number);
         }
     }
 
@@ -133,10 +133,7 @@ internal sealed class StartSearch(IReadOnlyList<ListedFile> files, CaptureLimits
         }
         Next = decides.Index + 1;
         Unavailable = files[decides.Index].Why;
-        if (decides.Error is not null)
-        {
-            ExceptionDispatchInfo.Throw(decides.Error);
-        }
+        ThrowIfAny(decides.Error);
     }
 
     /// <summary>
@@ -194,19 +191,29 @@ internal sealed class StartSearch(IReadOnlyList<ListedFile> files, CaptureLimits
     /// <exception cref="CaptureFormatException">It has no usable time or offset.</exception>
     private void GoBehind(CaptureFileReader file)
     {
-        StoredEvent stored = Block[Place];
-        if (EventResolver.EnqueuedTimeOf(stored) is not DateTimeOffset time)
-        {
-            file.ThrowUnusable(EventFault.EnqueuedTimeUnusable, Place);
-            return;
-        }
-        if (stored.Offset.Length == 0)
-        {
-            file.ThrowUnusable(EventFault.OffsetUnusable, Place);
-        }
-        state.Resolver.GoOnAfter(new EventPosition(stored.SequenceNumber, time));
+        state.Resolver.GoOnAfter(ReferenceAt(file).Position);
         Place++;
     }
+
+    /// <summary>The event at <see cref="Place"/>, which the read is to name.</summary>
+    /// <exception cref="CaptureFormatException">It has no usable time or offset.</exception>
+    private Reference ReferenceAt(CaptureFileReader file)
+    {
+        if (PositionAtPlace() is not EventPosition position)
+        {
+            throw file.Unusable(EventFault.EnqueuedTimeUnusable, Place);
+        }
+        string offset = Block[Place].Offset;
+        return offset.Length > 0
+            ? new Reference(position, offset)
+            : throw file.Unusable(EventFault.OffsetUnusable, Place);
+    }
+
+    /// <summary>Where the event at <see cref="Place"/> is, or null if its time cannot be used.</summary>
+    private EventPosition? PositionAtPlace() =>
+        EventResolver.EnqueuedTimeOf(Block[Place]) is DateTimeOffset time
+            ? new EventPosition(Block[Place].SequenceNumber, time)
+            : null;
 
     /// <summary>
     /// Opens the last file whose first event has this number or a lower one, at that event's block. It rules out every file
@@ -332,6 +339,8 @@ internal sealed class StartSearch(IReadOnlyList<ListedFile> files, CaptureLimits
     private CaptureFileReader? Open(int index)
     {
         File = null;
+        // Otherwise the events of the file before would pass for this one's.
+        state.Stored.Clear(0);
         Next = index + 1;
         File = files[index].Open(limits, state);
         return File;
@@ -344,11 +353,15 @@ internal sealed class StartSearch(IReadOnlyList<ListedFile> files, CaptureLimits
     private sealed record FileFault(FaultGroup Group, int Index, CaptureFormatException? Error)
     {
         /// <summary>
-        /// The one of the two that decides. The other is let go of, since the list can have any number of such files. Within a
-        /// group, that is the first file of the list, and the search meets it last.
+        /// The one of the two that decides, in a search from the last file backwards. The other is let go of, since the list can
+        /// have any number of such files. Within a group, that is the first file of the list, and the search meets it last.
         /// </summary>
         public static FileFault Deciding(FileFault? known, FileFault next) =>
             known is null || next.Group <= known.Group ? next : known;
+
+        /// <summary>The same in a search forward, which meets the first file of the list first.</summary>
+        public static FileFault DecidingBefore(FileFault? known, FileFault next) =>
+            known is null || next.Group < known.Group ? next : known;
     }
 
     /// <summary>Which event is due.</summary>

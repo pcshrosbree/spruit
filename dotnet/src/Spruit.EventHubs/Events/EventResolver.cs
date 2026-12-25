@@ -55,6 +55,9 @@ internal sealed class EventResolver
         _given = false;
     }
 
+    /// <summary>Starts with the merge time of a checkpoint (MERGE-3).</summary>
+    public void StartAtMergeTime(DateTimeOffset mergeTime) => _mergeTime = mergeTime;
+
     /// <summary>Lets go of an event that the read has only started after.</summary>
     public void ForgetWhatWasNotGiven() => Last = _given ? Last : null;
 

@@ -177,15 +177,19 @@ public sealed class CaptureFormatException : Exception
             LimitValue = value,
         };
 
-    /// <summary>Throws the exception for an event that cannot be used, in a block that was decoded.</summary>
+    /// <summary>The exception for an event that cannot be used, in a block that was decoded.</summary>
     /// <param name="error">What is wrong with it.</param>
     /// <param name="block">Where the block starts in the file.</param>
     /// <param name="place">The event's place in the block, from 0.</param>
     /// <param name="sequenceNumber">Its sequence number.</param>
     /// <param name="last">The sequence number of the last event that came out.</param>
-    /// <exception cref="CaptureFormatException">Always.</exception>
-    [DoesNotReturn]
-    internal static void ThrowEvent(CaptureError error, long block, long place, long sequenceNumber, long? last)
+    internal static CaptureFormatException OfEvent(
+        CaptureError error,
+        long block,
+        long place,
+        long sequenceNumber,
+        long? last
+    )
     {
         string what = error switch
         {
@@ -193,7 +197,7 @@ public sealed class CaptureFormatException : Exception
             CaptureError.EnqueuedTimeUnusable => "has no usable enqueued time",
             _ => "has no usable offset",
         };
-        throw new CaptureFormatException(error, block, $"The event with the sequence number {sequenceNumber} {what}.")
+        return new CaptureFormatException(error, block, $"The event with the sequence number {sequenceNumber} {what}.")
         {
             Record = place,
             SequenceNumber = sequenceNumber,

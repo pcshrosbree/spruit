@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Shouldly;
 using Spruit.EventHubs.Capture;
+using Spruit.EventHubs.Events;
 using Spruit.EventHubs.Reading;
 using Xunit;
 
@@ -605,5 +606,246 @@ public sealed class FilesReaderTests
 
         seen.Error.ShouldBeNull();
         seen.Numbers[0].ShouldBe(3);
+    }
+
+    /// <summary>A checkpoint after the event with this number, as <see cref="CaptureFileTests.FileOfNumbers"/> writes it.</summary>
+    private static Start.Resume After(long number, bool pastUnreadable = false)
+    {
+        FilesReader reader = new(
+            Listed(CaptureFileTests.FileOfNumbers([number])),
+            new Start.Earliest(),
+            CaptureLimits.Default
+        );
+        reader.Read().ShouldBe(FilesItem.Events);
+        EventHubsEvent found = reader.Events.ShouldHaveSingleItem();
+        Reference reference = new(new EventPosition(found.SequenceNumber, found.EnqueuedTime), found.Offset);
+        return new Start.Resume(reference, IsDue: false, MergeTime: null, pastUnreadable);
+    }
+
+    /// <summary>
+    /// The number at which a read ends that goes on after event 5, in the first file. It is the same if the program goes past
+    /// files that cannot be read.
+    /// </summary>
+    private static long? FallOf(params ReadOnlyMemory<byte>[] files)
+    {
+        CaptureFormatException ErrorOf(bool pastUnreadable)
+        {
+            Seen seen = ReadFrom(After(5, pastUnreadable), CaptureLimits.Default, Listed(files));
+            seen.Numbers.ShouldBeEmpty();
+            seen.Gaps.ShouldBeEmpty();
+            CaptureFormatException error = seen.Error.ShouldNotBeNull();
+            error.Error.ShouldBe(CaptureError.SequenceNumberNotRising);
+            error.FileName.ShouldBe("namespace/hub/0/00.avro");
+            error.LastSequenceNumber.ShouldBeNull();
+            error.NewStart.ShouldBe(files.Length > 1 ? 6 : null);
+            return error;
+        }
+
+        long? number = ErrorOf(pastUnreadable: true).SequenceNumber;
+        ErrorOf(pastUnreadable: false).SequenceNumber.ShouldBe(number);
+        return number;
+    }
+
+    private static readonly byte[] s_six = CaptureFileTests.FileOfNumbers([6]);
+
+    [Fact]
+    public void Read_ANumberThatDoesNotRiseBeforeTheCheckpointsEvent_EndsAResume()
+    {
+        FallOf(CaptureFileTests.FileOfNumbers([4, 3, 5]), s_six).ShouldBe(3);
+        FallOf(CaptureFileTests.FileOfNumbers([3, 3, 5]), s_six).ShouldBe(3, "the same");
+        FallOf(CaptureFileTests.FileOfNumbers([4], [3, 5]), s_six).ShouldBe(3, "between blocks");
+        FallOf(CaptureFileTests.FileOfNumbers([4, 3, 2, 5]), s_six).ShouldBe(3, "the first of two");
+    }
+
+    /// <summary>Where the event is, nobody can say then.</summary>
+    [Fact]
+    public void Read_ANumberThatDoesNotRiseAndNoEventOfTheCheckpoint_EndsAResume()
+    {
+        FallOf(CaptureFileTests.FileOfNumbers([4, 3]), s_six).ShouldBe(3);
+        FallOf(CaptureFileTests.FileOfNumbers([4, 3, 6])).ShouldBe(3, "in the same file");
+        FallOf(CaptureFileTests.FileOfNumbers([4, 3])).ShouldBe(3, "at the end");
+    }
+
+    /// <summary>The program goes past the damage, and not past the fall before it.</summary>
+    [Fact]
+    public void Read_DamageBehindANumberThatDoesNotRise_DoesNotHideIt()
+    {
+        byte[] damaged = CaptureFileTests.FileOfNumbers([4, 3], [5]);
+        damaged[^1] ^= 1;
+
+        FallOf(damaged, s_six).ShouldBe(3);
+    }
+
+    /// <summary>The checkpoint with another offset than its event has in the files.</summary>
+    private static Start.Resume Disagreeing()
+    {
+        Start.Resume resume = After(5);
+        return resume with { Event = resume.Event with { Offset = "another" } };
+    }
+
+    /// <summary>
+    /// The mismatch is found before the fall, or in a later file, which rules out the one with the fall.
+    /// </summary>
+    [Fact]
+    public void Read_AMismatchBeforeANumberThatDoesNotRise_IsReported()
+    {
+        foreach (
+            byte[][] files in (byte[][][])
+                [
+                    [CaptureFileTests.FileOfNumbers([4, 5, 3])],
+                    [CaptureFileTests.FileOfNumbers([4, 3]), CaptureFileTests.FileOfNumbers([5])],
+                ]
+        )
+        {
+            ListedFile[] listed = Listed([.. files.Select(file => new ReadOnlyMemory<byte>(file))]);
+
+            Seen seen = ReadFrom(Disagreeing(), CaptureLimits.Default, listed);
+
+            seen.Failure.ShouldNotBeNull().Mismatch.ShouldNotBeNull();
+            seen.Gaps.ShouldHaveSingleItem().Reason.ShouldBe(GapReason.PositionMismatch);
+        }
+    }
+
+    /// <summary>It can be sound, and hold the checkpoint's event.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Read_AFileOverALimitAtAResume_EndsTheReadWhateverTheProgramHasChosen(bool pastUnreadable)
+    {
+        ListedFile[] files = Listed(CaptureFileTests.FileOfNumbers([4], [5, 6]), CaptureFileTests.FileOfNumbers([7]));
+
+        Seen seen = ReadFrom(After(5, pastUnreadable), s_oneRecord, files);
+
+        seen.Numbers.ShouldBeEmpty();
+        seen.Error.ShouldNotBeNull().Limit.ShouldBe(CaptureLimitName.BlockRecords);
+        ReadFrom(After(5, pastUnreadable), CaptureLimits.Default, files).Numbers.ShouldBe([6, 7]);
+    }
+
+    /// <summary>
+    /// A file that has gone, one that is over a limit and one that is archived: the first of the three groups that has a file
+    /// decides, and only an archived file can be passed over.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Read_SeveralFaultsAtAResume_TheKindDecidesBeforeTheOrderOfTheFiles(bool pastUnreadable)
+    {
+        byte[] over = CaptureFileTests.FileOfNumbers([4, 5]);
+        ListedFile archived = new("namespace/hub/0/00.avro", Unavailable.InArchiveTier);
+        ListedFile gone = new("namespace/hub/0/01.avro", Unavailable.Gone);
+        ListedFile next = new(s_thirdName, s_six);
+
+        Seen limited = ReadFrom(
+            After(5, pastUnreadable),
+            s_oneRecord,
+            archived,
+            new ListedFile("namespace/hub/0/01.avro", over),
+            next
+        );
+        (limited.Numbers.Count, limited.Gaps.Count).ShouldBe((0, 0));
+        CaptureFormatException error = limited.Error.ShouldNotBeNull();
+        error.Limit.ShouldBe(CaptureLimitName.BlockRecords);
+        error.FileName.ShouldBe("namespace/hub/0/01.avro");
+        error.NewStart.ShouldBeNull();
+
+        Seen without = ReadFrom(
+            After(5, pastUnreadable),
+            s_oneRecord,
+            new ListedFile("namespace/hub/0/00.avro", over),
+            gone,
+            next
+        );
+        (without.Numbers.Count, without.Gaps.Count).ShouldBe((0, 0));
+        FilesFailure failure = without.Failure.ShouldNotBeNull();
+        failure.Why.ShouldBe(Unavailable.Gone);
+        failure.NewStart.ShouldBe(6);
+    }
+
+    /// <summary>A number that does not rise and a limit are in one group, and there the first file of the list decides.</summary>
+    [Fact]
+    public void Read_TwoFaultsOfOneGroupAtAResume_GivesTheErrorOfTheFirstFile()
+    {
+        ListedFile[] files = Listed(
+            CaptureFileTests.FileOfNumbers([4], [3]),
+            CaptureFileTests.FileOfNumbers([5, 6]),
+            CaptureFileTests.FileOfNumbers([7])
+        );
+
+        Seen seen = ReadFrom(After(5), s_oneRecord, files);
+
+        (seen.Numbers.Count, seen.Gaps.Count).ShouldBe((0, 0));
+        CaptureFormatException error = seen.Error.ShouldNotBeNull();
+        (error.Error, error.SequenceNumber).ShouldBe((CaptureError.SequenceNumberNotRising, 3));
+        error.FileName.ShouldBe("namespace/hub/0/00.avro");
+        error.NewStart.ShouldBeNull();
+    }
+
+    /// <summary>The offset of the event in the files can be any text, and so can that of a checkpoint.</summary>
+    [Fact]
+    public void ToString_OfAMismatch_ShowsNoOffset()
+    {
+        Reference reference = After(5).Event;
+        FilesFailure failure = FilesFailure.Of(
+            new Mismatch(
+                reference with
+                {
+                    Offset = "https://example.com/?sig=first",
+                },
+                reference with
+                {
+                    Offset = "https://example.com/?sig=second",
+                }
+            )
+        );
+
+        string text = $"{failure}";
+
+        text.ShouldContain("SequenceNumber = 5");
+        text.ShouldNotContain("sig=");
+    }
+
+    /// <summary>The event can be in a later file. If it is in none, the error names the file that was not read to its end.</summary>
+    [Fact]
+    public void Read_AFileOverALimitAtAnOffset_DoesNotEndTheSearch()
+    {
+        ListedFile[] files = Listed(s_two, s_nine);
+
+        Seen found = ReadFrom(new Start.AtOffset("900"), s_oneRecord, files);
+        Seen missing = ReadFrom(new Start.AtOffset("none"), s_oneRecord, files);
+
+        found.Numbers.ShouldBe([9]);
+        found.Gaps.ShouldBeEmpty();
+        missing.Failure.ShouldNotBeNull().UnreadFiles.ShouldBe(["namespace/hub/0/00.avro"]);
+    }
+
+    /// <summary>No number comes after the greatest.</summary>
+    [Fact]
+    public void Read_AResumeAfterTheGreatestNumber_GivesNothing()
+    {
+        ListedFile[] files = Listed(CaptureFileTests.FileOfNumbers([long.MaxValue]));
+
+        Seen seen = ReadFrom(After(long.MaxValue), CaptureLimits.Default, files);
+
+        (seen.Error, seen.Failure).ShouldBe((null, null));
+        seen.Numbers.ShouldBeEmpty();
+        seen.Gaps.ShouldBeEmpty();
+    }
+
+    /// <summary>The block that can be read rules the gone file out, though the damage behind it is met first.</summary>
+    [Fact]
+    public void Read_AGoneFileBeforeTheLastEventAtTheNewestEvent_DoesNotCount()
+    {
+        byte[] damaged = CaptureFileTests.FileOfNumbers([4], [5]);
+        damaged[^1] ^= 1;
+        ListedFile[] files =
+        [
+            new("namespace/hub/0/00.avro", Unavailable.Gone),
+            new("namespace/hub/0/01.avro", damaged),
+        ];
+
+        Seen seen = ReadFrom(new Start.Newest(), CaptureLimits.Default, files);
+
+        (seen.Error, seen.Failure).ShouldBe((null, null));
+        seen.Gaps.ShouldHaveSingleItem().Reason.ShouldBe(GapReason.FileUnreadable);
     }
 }

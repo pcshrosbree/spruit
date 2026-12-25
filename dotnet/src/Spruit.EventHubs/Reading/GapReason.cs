@@ -13,7 +13,17 @@ internal enum GapReason
 
     /// <summary>
     /// <c>file-unreadable</c>: the read was to start after the last event, which can be in a file that cannot be read (decision
-    /// 0075).
+    /// 0075). Or the event of a checkpoint can be in such a file, and the program has chosen to go past it (decision 0076).
     /// </summary>
     FileUnreadable,
+
+    /// <summary>
+    /// <c>files-position-missing</c>: the files have gone past the event of a checkpoint and do not hold it.
+    /// </summary>
+    FilesPositionMissing,
+
+    /// <summary>
+    /// <c>position-mismatch</c>: the files hold another event under the number of a checkpoint's. The read ends with it.
+    /// </summary>
+    PositionMismatch,
 }
