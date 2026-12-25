@@ -1,0 +1,14 @@
+{
+  "about": "A file without events stands between two others, and a number is skipped. The gap item has the events on both sides of the empty file as its bounds.",
+  "rules": ["ITEM-16", "ITEM-18"],
+  "wrong_reader": [
+    "Begins anew after a file without events, and compares nothing",
+    "Takes the file without events as proof that nothing is missing"
+  ],
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

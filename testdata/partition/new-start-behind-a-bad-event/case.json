@@ -1,0 +1,16 @@
+{
+  "about": "An event of the second file has an empty offset. The error names the first number of the third file, and not that of the good event which follows in the second.",
+  "rules": ["EVENT-5", "ITEM-22"],
+  "wrong_reader": [
+    "Names the number right after the event at fault",
+    "Goes on with the next file"
+  ],
+  "stopped_at": 2,
+  "new_start": 5,
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

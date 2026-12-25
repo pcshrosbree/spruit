@@ -1,0 +1,17 @@
+{
+  "about": "The second file begins with a lower number than the last of the first. The read begins with the first event in the order of the files all the same.",
+  "rules": ["ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Begins anew with each file",
+    "Gives a gap item",
+    "Begins with the lowest number in all files"
+  ],
+  "stopped_at": 1,
+  "new_start": null,
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

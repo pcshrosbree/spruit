@@ -198,7 +198,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   | `archive-unreadable` | Reading the next blob in the archive | A blob must be restored before it can be read ([Archive mode](../docs/design/reader.md#archive-mode)). The connector's detail names the storage tier. For a reader that carries on past such a blob, which none does yet: until then the stream ends with an error, without this gap item (decision 0070) |
   | `start-unavailable` | A start at sequence number N (ITEM-19) | N is earlier than the earliest event either origin holds |
   | `archive-stalled` | Waiting for the next blob, in a files-only read ([decision 0053](../docs/decisions/0053-which-source-a-read-uses.md), point 11) | For the silence time of the archive, the reader has remembered an event that the hub named, and no blob has brought an event that belongs to the read and is later than the reference, if there is one |
-  | `position-mismatch` | Every comparison with the reference, in either origin | The origin holds an event with the reference's sequence number and another offset or enqueued time ("A mismatch" below) |
+  | `position-mismatch` | Every comparison with the reference, in either origin, but not the step from one blob to the next ("From blob to blob" below) | The origin holds an event with the reference's sequence number and another offset or enqueued time ("A mismatch" below) |
   | `known-event-missing` | A check that did not pass, at a switch by choice, at a resume or at a start with live first, or a check after the reader had lost its place, or a search for an offset in the hub (ITEM-19), had found a later event (below). Or, in a files-only read, the hub had named an event that belongs to the read and is later than the reference, if there is one. The reader remembers it in the same way. It asks the hub one question at a time, and none while it remembers an event | The stream is about to yield an event later than that one, and has not yielded that one |
   | `archive-continuity-unproven` | The step from one blob to the next ("From blob to blob" below) | The next blob that holds events begins with a sequence number greater than the last one plus one |
 
@@ -209,6 +209,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   **From blob to blob** ([decision 0071](../docs/decisions/0071-a-step-between-two-files-is-a-possible-gap.md)). When the stream goes from one blob to the next one that holds events, the reader compares the last sequence number in the earlier blob with the first in the later one. Blobs without events
   are passed over. If the step is exactly one, no event is missing between them. If it is larger, events are possibly missing, or the hub skipped a number, and the stream yields a gap item with the reason `archive-continuity-unproven`. The step itself does not end the stream. If the later number is not greater,
   the stream ends with the error `sequence-number-not-rising`.
+  - The comparison looks at the two numbers alone. Under the same number, the later blob can hold another event or the same one again, as when a blob is there twice. Either is this error, and no mismatch.
   - The comparison begins with the first event from the archive that is due, or with the reference once the archive has confirmed it. What a search passes over is not compared.
   - If a gap item covers the break already, there is no second one. If the stream is about to pass a remembered event in it, the reason is `known-event-missing`. A mismatch covers no other break.
   - The size of the step counts for nothing else, and no number of events may be worked out from it.
@@ -346,7 +347,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
 
 - **ITEM-19. What a start promises.** A start makes a continuity claim only as far as
   it names a position the reader can check:
-  - **The earliest event.** It is the event with the lowest sequence number
+  - **The earliest event.** For a files-only read, see below. Otherwise it is the event with the lowest sequence number
     that either origin holds (decision 0054). The start itself yields no gap item, whatever
     the archive holds; failures after it still do (below). That includes a new reader whose
     archive holds no event, and one that then reads live for lag or because the archive has
@@ -386,7 +387,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
     None of the three gives a merge time. A checkpoint that names an event stays until the stream yields an event, also over several runs. A start to make again can turn into one of the other two in any run, with the exception for a gap item above.
 
   **A files-only read** ([decision 0053](../docs/decisions/0053-which-source-a-read-uses.md), point 13) has one origin, the archive, in
-  this rule and in ITEM-18. Its earliest event is the archive's, even if the hub holds earlier ones. A start at the newest event begins right after the archive's end as the reader finds it, or with its first event if it holds none. N is compared with
+  this rule and in ITEM-18. Its earliest event is the archive's, even if the hub holds earlier ones. A start at the earliest event begins with the first event in the order of the blobs, even if a later blob has a lower number. A start at the newest event begins right after the archive's end as the reader finds it, or with its first event if it holds none. N is compared with
   the archive's earliest event, and an offset is looked for in the archive alone. A resume from a checkpoint that names an event begins in the archive: while that trails the event, the reader waits (a stream with an end does not, ITEM-21), and
   if it has passed the event without holding it, the gap item has the reason `archive-position-missing`. If it holds another event under the event's sequence number, the stream ends ("A mismatch").
 
@@ -446,7 +447,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   - *The error's kind* tells a program what can help: *a request failed*, so another try can; *somebody has to act*, such as for a refused right, a limit of the program's, or a blob in the archive tier; or *the blob cannot be used*, because it is damaged,
     has a codec or a schema that the reader refuses or an event that cannot be used, or has changed or gone since it was listed.
   - *What it says.* Where the fault is ([CAP-33](capture-file.md#errors)); the sequence number of the last event that the stream yielded, if there is one; and, for a blob that cannot be used, a sequence number at which a new read can start
-    behind the blob, if the reader finds one: that of the first event in the next blob that holds events, by the list that this stream has. The reader looks for it after the failure, and gives up at the first thing that goes wrong. If the stream has yielded an event, the number has to be greater than that event's, or the error gives none. A stream that starts there leaves out what lies before, and does not report it.
+    behind the blob, if the reader finds one: that of the first event in the next blob that holds events, by the list that this stream has. The reader looks for it after the failure, and gives up at the first thing that goes wrong. It names none if that first event cannot be used, or if the reader cannot read the next blob to the end of the block that holds it. A fault further on in that blob does not count. If the stream has yielded an event, the number has to be greater than that event's, or the error gives none. A stream that starts there leaves out what lies before, and does not report it.
   - *A blob's length and version.* If fewer bytes arrive than were asked for within the length that storage gives, the request failed. If the blob itself ends inside its header or a block, it is damaged. If a part, the first one included, is not of the version that was listed, by the mark that storage gives (its ETag), the blob has changed, whatever the length of that part.
   - *No failure,* but a warning: a listing that succeeds and in which no name matches the format, which counts as an empty archive; and a new blob that belongs before one from which this stream has already yielded an event, by a format of names that sorts in the order of the windows. The reader does not read that blob. A blob without events, or one that was only looked at in a search, does not count here.
   - *Open:* what a blob's failure means in a check that the reader makes by choice.

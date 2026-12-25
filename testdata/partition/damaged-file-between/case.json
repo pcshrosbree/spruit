@@ -1,0 +1,16 @@
+{
+  "about": "The second of three files does not begin as an Avro file. The read ends with the error and does not go on with the third.",
+  "rules": ["CAP-6", "ITEM-22"],
+  "wrong_reader": [
+    "Leaves out the file, and goes on with a gap item",
+    "Names no number at which a new read can start"
+  ],
+  "damage": {"file": "blobs/2.avro", "kind": "bad-magic"},
+  "new_start": 3,
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

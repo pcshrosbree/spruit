@@ -6,8 +6,8 @@
 
 The cases in [`testdata/capture/`](../capture/README.md) stop at what a file stores. These begin there: what the stored
 values mean, and what a program gets. So far they cover the values of an event
-([the event model](../../spec/event-model.md)), and what one file gives: its blocks, and what comes out of a damaged file. Reads of several files, starts and
-resumes are to follow ([#19](https://github.com/pcshrosbree/spruit/issues/19)).
+([the event model](../../spec/event-model.md)), and what one file gives: its blocks, and what comes out of a damaged file. Reads of several files are in
+[`testdata/partition/`](../partition/README.md).
 
 ## A case
 
@@ -21,8 +21,8 @@ Each folder is a case:
 | `expected.jsonl` | The stream that the reader has to give, in the [canonical form](../../spec/stream-items.md#canonical-form) with [the event's own keys](../../spec/event-model.md#canonical-form). Written by hand |
 
 After a change to an `events.json`, or to the `damage` in a `case.json`, run `python3 spikes/capture-cases/make_stream_cases.py`, and commit the Capture file too.
-With `--check` it reports a Capture file that is out of date. Either way it also checks the form of the other files. It
-does not check that the values in an expected stream are right.
+With `--check` it reports a Capture file that is out of date. Either way it also checks the form of the other files. Of an
+expected stream, it checks the numbers and enqueued times of the events, and the error of an event that stops the read. It does not check that the other values are right.
 
 `expected.jsonl` is stricter than the canonical form in how it is written. Each line, the last one
 included, ends in a line feed alone. Hex digits are lowercase, and base64 has its padding.

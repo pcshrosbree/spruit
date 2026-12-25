@@ -1,0 +1,16 @@
+{
+  "about": "The second file begins with the last number of the first, and another offset. That is the error for a number that does not rise, and no mismatch.",
+  "rules": ["ITEM-18", "ITEM-22"],
+  "wrong_reader": [
+    "Begins anew with each file, and gives the number twice",
+    "Takes it for a mismatch, and gives a gap item with the reason position-mismatch"
+  ],
+  "stopped_at": 2,
+  "new_start": null,
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

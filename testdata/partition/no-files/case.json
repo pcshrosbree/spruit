@@ -1,0 +1,13 @@
+{
+  "about": "The listing is empty. The read ends normally and gives nothing.",
+  "rules": ["ITEM-21", "ITEM-22"],
+  "wrong_reader": [
+    "Ends with an error, since there is no file"
+  ],
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": []
+}

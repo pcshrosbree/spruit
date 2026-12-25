@@ -1,0 +1,13 @@
+{
+  "about": "Numbers are skipped inside a block and between two blocks of one file, and not between the files. There is no gap item.",
+  "rules": ["ITEM-1", "ITEM-18"],
+  "wrong_reader": [
+    "Gives a gap item at every hole"
+  ],
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

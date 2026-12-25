@@ -1,0 +1,16 @@
+{
+  "about": "The first event has the latest enqueued time. The merge time never falls, neither with a new file nor after a gap item. The bounds of the gap item have the enqueued times, each its own.",
+  "rules": ["ITEM-16", "MERGE-2", "MERGE-3"],
+  "wrong_reader": [
+    "Begins the greatest time anew with each file",
+    "Begins it anew after a gap item",
+    "Gives merge times in the bounds of the gap item",
+    "Gives the time of the earlier event in both bounds"
+  ],
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}
