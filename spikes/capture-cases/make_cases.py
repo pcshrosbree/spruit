@@ -513,6 +513,12 @@ def header_faults(bad):
         "negative-length",
     )
     head(
+        "order-missing-schema-before-sync-marker",
+        "Two faults: the header has no avro.schema, and the file ends right after the metadata, before the sync marker. That there is a schema is checked first.",
+        b"Obj\x01" + long(1) + text("avro.codec") + text("null") + long(0),
+        "missing-schema",
+    )
+    head(
         "order-codec-before-schema",
         "Two faults: an unsupported codec and an unexpected schema. The codec is checked first.",
         header(OBSERVED.replace('"EventData"', '"Event"'), codec=b"snappy") + block(1, snappy(record(ONE))),
