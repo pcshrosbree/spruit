@@ -32,6 +32,7 @@ This includes the behaviour observed in production.
 | Geo-replication | Premium and Dedicated. After a forced promotion, offsets for data that had not replicated can differ between regions. The checkpoint format also changes once geo-replication is enabled. | [Geo-replication][geo] |
 | Event Processor | Ownership is a record per partition in a checkpoint store, scoped to one namespace, hub and consumer group. Exclusive reading on the wire is enforced with the AMQP receiver epoch. A checkpoint holds an offset and a sequence number. | [Partition load balancing][balance] |
 | Emulator | The Event Hubs emulator does not support Capture. | [Emulator overview][emulator] |
+| Kafka endpoint | Enabled automatically when a namespace is created; not supported on Basic. Read on 24 December 2026. On that day it was on in a Standard namespace whose template said `kafkaEnabled: false` ([run](../../spikes/results/memory-credit-takeover-run.md#what-was-run)). | [Kafka quickstart][kafka] |
 
 ## Avro record schema
 
@@ -194,3 +195,4 @@ listings on 16 December 2026. Check each against its page before relying on it:
 [parquet]: https://learn.microsoft.com/azure/stream-analytics/capture-event-hub-data-parquet
 [arm]: https://learn.microsoft.com/azure/templates/microsoft.eventhub/namespaces/eventhubs
 [emulator]: https://learn.microsoft.com/azure/event-hubs/overview-emulator
+[kafka]: https://learn.microsoft.com/azure/event-hubs/event-hubs-quickstart-kafka-enabled-event-hubs

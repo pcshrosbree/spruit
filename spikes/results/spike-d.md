@@ -13,7 +13,8 @@ accepted, it gives the state before that. On 24 December, separate receive loops
 with native AOT on Linux, Windows and macOS, and none of the three clean publishes gave a trim or AOT warning. On the same
 day another run gave the verdict on token renewal that this page couldn't: with both libraries, and with SAS and Entra ID,
 a link stayed open when its token was renewed ([renewal run](renewal-run.md#token-renewal)). So did one of the Rust library
-`fe2o3-amqp`.
+`fe2o3-amqp`. Checks 2 and 3 were measured on 24 and 25 December, and both libraries cleared them
+([memory, credit and takeover run](memory-credit-takeover-run.md)).
 
 The tool that made these runs, `spike-amqp`, is not in the repository yet, and neither are its evidence format's
 description, its tests and the template of this deployment. The command lines, source names and record names below refer to
@@ -257,7 +258,8 @@ Each planted publish gave 12 distinct warnings. The clean ones gave none to clas
 **A long read with Microsoft.Azure.Amqp.** Against the fake peer, with the receiver granting 300 credits at a time,
 disposing of each message alone let the session's window of 5,000 transfers run out. The peer then stopped sending, without
 an error until the idle time-out. With `link.DisposeDelivery(message, true, AmqpConstants.AcceptedOutcome)` for each message
-the window stayed open, and all 10,000 events arrived. Whether Event Hubs keeps to that window isn't measured. The published
+the window stayed open, and all 10,000 events arrived. Against Event Hubs, the receiver
+[also stopped after 5,000 events](memory-credit-takeover-run.md#more-than-5000-events-on-one-link). The published
 loop lacks the call. On `linux-x64`, adding it gave the same result for check 1: no trim or AOT warning, and the same
 `DisposeDelivery` methods compiled.
 
