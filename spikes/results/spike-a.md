@@ -93,12 +93,14 @@ From the first 106 blobs, about 6,800 events over about 85 minutes:
   seconds after its name.
 - Windows do not end on a whole second. 18 events enqueued between 0.007 and 0.7 seconds after
   the next blob's name were in the earlier blob. The largest, 0.681 seconds, is the largest seen,
-  not a limit.
+  not a limit. A later run saw [0.999 seconds](capture-files-run.md#where-a-window-ends).
 - In the 97 pairs of consecutive non-empty blobs of a partition, no pair overlapped and none
   left a gap in sequence numbers.
 - The codec was `null` (no compression). A 200,000-byte event was stored whole in one record.
-- With `skipEmptyArchives` off, the one empty-window file seen so far was 508 bytes: the header
+- With `skipEmptyArchives` off, the one empty-window file seen in these runs was 508 bytes: the header
   and one block of zero records, named like any other window.
+- A later run shows [how Capture names several blobs of a partition with the same
+  second](capture-files-run.md#several-files-with-the-same-second).
 
 ## Formats
 

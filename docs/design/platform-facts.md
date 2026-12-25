@@ -97,12 +97,24 @@ experiments. Decision 0019 records the later Capture stall experiments.
   the window's close. Windows do not end exactly on the next blob's name: some events enqueued
   a fraction of a second after it were found in the earlier blob. No bound on that is known
   ([spike A's results](../../spikes/results/spike-a.md#blob-names-and-windows)).
+- **Several files with the same second.** On a Premium namespace, with windows of 10,485,760 bytes and a
+  high load, up to seven files of a partition had the same second in their names. The first had the
+  plain name, and the others `_1`, `_2` and so on before `.avro`. On each of two partitions that
+  happened in 89 of the 107 seconds that had a file. Microsoft's pages on Capture and on the name format, as we read
+  them on 25 December 2026, don't mention it. If Capture goes on counting that way, a listing's order is no longer the order of the events from an
+  eleventh file on ([capture files run](../../spikes/results/capture-files-run.md#several-files-with-the-same-second)).
+- **Files that come late.** In the same run, the delay grew during 90 seconds of high load, and files were first
+  listed up to 369 seconds after their last event. No file was seen before an earlier one of its partition
+  ([capture files run](../../spikes/results/capture-files-run.md#files-that-come-late)).
+- **One enqueued time in two files.** In the same run, all 947 windows that were closed by size
+  ended between two events with the same enqueued time
+  ([capture files run](../../spikes/results/capture-files-run.md#where-a-window-ends)).
 - **Time and offset formats.** `EnqueuedTimeUtc` is a string such as `12/17/2026 10:21:14 PM`:
   month first, a 12-hour clock with no leading zero in the hour, and whole seconds. `SystemProperties` also holds
   `x-opt-enqueued-time`, a `long` of milliseconds since the Unix epoch. `Offset` is a string of
   decimal digits.
-- **Empty windows.** With `skipEmptyArchives` off, the one empty-window file seen so far held
-  the header and one block of zero records.
+- **Empty windows.** With `skipEmptyArchives` off, the empty-window files that were opened held
+  the header and one block of zero records. All 32 of the capture files run [had 508 bytes](../../spikes/results/capture-files-run.md#files-without-events).
 - **Values Capture changes.** Listed here only where a second client confirmed the type that
   was sent: the .NET Event Hubs SDK sent it, or read the Python-sent value with its exact type.
   Integer types of every width, and booleans, become `long`; `float` becomes `double`;
