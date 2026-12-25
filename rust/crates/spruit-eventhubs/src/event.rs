@@ -13,7 +13,7 @@ pub(crate) mod position;
 mod properties;
 mod rows;
 mod text;
-mod time;
+pub(crate) mod time;
 
 pub use dropped_key::{DroppedKey, DroppedPlace};
 pub use message_fields::MessageFields;
