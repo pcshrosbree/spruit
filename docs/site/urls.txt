@@ -106,6 +106,7 @@ decisions/0083-a-capture-file-that-changes.html
 decisions/0085-how-long-spruit-waits-for-storage.html
 decisions/0086-a-program-can-bring-its-own-retry-strategy.html
 decisions/0087-when-a-file-read-is-refused-and-how-long-a-success-counts.html
+decisions/0089-further-files-of-one-second-count-in-every-name-format.html
 decisions/README.html
 guide/index.html
 index.html

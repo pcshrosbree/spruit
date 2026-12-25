@@ -2,7 +2,7 @@
 
 > *When Capture closed several files of a partition within one second, it put `_1`, `_2` and so on behind the name. Spruit takes such files for the partition's, and orders them by that number. A name that almost fits is passed over with a warning. A format is refused if a file of another hub or partition could have the same name by it.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0089](0089-further-files-of-one-second-count-in-every-name-format.md)
 - **Date:** 2026-12-25
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part:** [0059](0059-a-hubs-settings-are-plain-data.md) (point 4, which name formats are accepted), [0070](0070-a-file-that-cannot-be-read-ends-the-read.md) (points 11 and 12, when a name matches and which file comes before another) and [0079](0079-which-files-stay-settled-at-a-restart.md) (point 3, which file comes before another)
