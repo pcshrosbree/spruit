@@ -36,6 +36,10 @@ streams: the same items in the same order, except where the specification states
 such as the order across sources of some mode changes and gap items in a merged stream
 ([the merge rules](../../spec/merge.md#golden-merge-cases)).
 
+A Capture file that somebody replaces in the middle of a read is no golden input: the two readers can have got a
+different part of it. Tests with a storage server check each result against the bytes that arrived and the failure that followed
+([ITEM-22](../../spec/stream-items.md#what-is-not-an-item)).
+
 ## Deterministic merge
 
 Property tests merge the same events many times. Each run varies when events arrive, and

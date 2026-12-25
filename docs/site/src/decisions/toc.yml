@@ -158,3 +158,5 @@
   href: ../../../decisions/0081-several-capture-files-of-one-second.md
 - name: "0082. More ways to read one Capture file: from an open stream, and asynchronously"
   href: ../../../decisions/0082-more-ways-to-read-one-capture-file.md
+- name: "0083. A Capture file in storage that changes while it is read, or after that"
+  href: ../../../decisions/0083-a-capture-file-that-changes.md

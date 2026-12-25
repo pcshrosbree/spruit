@@ -102,7 +102,7 @@ The errors are those of [the stream cases](../stream/README.md#errors). `sequenc
 ## What the cases do not cover
 
 - **The listing:** its pages, and a listing that fails. Which names count, and in which order, is in [`testdata/names/`](../names/README.md).
-- **Storage:** requests that fail, and a file that changes or goes away after the reader has had a part of it.
+- **Storage:** requests that fail, and a file that changes or goes away after the reader has had a part of it. The result then depends on which bytes had arrived ([ITEM-22](../../spec/stream-items.md#what-is-not-an-item)). The same goes for one that is moved to the archive tier by then. A file that a later listing has in another version is missing too: a case has one list of files.
 - **What is still open for starts:** a start at a time after a file that cannot be read, and a search by number or time in files whose numbers overlap ([ITEM-19](../../spec/stream-items.md#starts-and-resumes), "Open"). The script refuses such an overlap also where it lies behind the end of the read.
 - **A start by number or a resume, when a file holds a number greater than N and, behind it, one that is N or less.** N is the number at which the read is to start, or that of the checkpoint's event. The rules do not say how far a reader has to look in such a file before it decides that an event is missing. The script refuses every such case, also one whose result is clear, as when the reader has already found the checkpoint's event.
 - **An older checkpoint without a merge time** for an event that the program has had (MERGE-4). No version of Spruit has written one.
