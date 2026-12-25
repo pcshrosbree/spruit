@@ -212,7 +212,9 @@ pub(crate) fn stored(given: usize, blocks: &Value) -> (Vec<&str>, Vec<usize>) {
 /// Where the event is that is stored right after the first `given` ones: the start of its block in the file, and its place
 /// in the block.
 pub(crate) fn place_after(given: usize, file: &[u8], blocks: &Value) -> (u64, u64) {
-    let header = (0..file.len()).find(|at| file[*at..].starts_with(SYNC));
+    // A file with a header of its own has another marker, which also ends the file.
+    let find = |marker: &[u8]| (0..file.len()).find(|at| file[*at..].starts_with(marker));
+    let header = find(SYNC).or_else(|| find(&file[file.len() - SYNC.len()..]));
     let mut at = header.unwrap() + SYNC.len();
     let mut before = 0;
     for block in blocks.as_array().unwrap() {

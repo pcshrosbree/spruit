@@ -6,6 +6,7 @@
 
 mod files_error;
 mod listed_file;
+mod resume;
 mod search;
 
 use std::iter::FusedIterator;
@@ -45,8 +46,12 @@ pub(crate) enum GapReason {
     /// `files-continuity-unproven`: a number lies between two files that follow each other (decision 0071).
     FilesContinuityUnproven,
     /// `file-unreadable`: the read was to start after the last event, which can be in a file that cannot be read (decision
-    /// 0075).
+    /// 0075). Or the event of a checkpoint can be in such a file, and the program has chosen to go past it (decision 0076).
     FileUnreadable,
+    /// `files-position-missing`: the files have gone past the event of a checkpoint and do not hold it.
+    FilesPositionMissing,
+    /// `position-mismatch`: the files hold another event under the number of a checkpoint's. The error for it follows.
+    PositionMismatch,
 }
 
 /// Goes over the files of a list, in its order. After an error it is at its end.
@@ -95,7 +100,7 @@ impl<'f> FilesRead<'f> {
     /// Reads up to the next block with events, in this file or in a later one. Nothing is ready at the end of the list.
     fn read_on(&mut self) -> Result<Ready, FilesError> {
         if let Some(start) = self.start.take() {
-            let ready = self.begin(&start)?;
+            let ready = self.begin(start)?;
             if !ready.is_empty() {
                 return Ok(ready);
             }
@@ -142,7 +147,9 @@ impl<'f> FilesRead<'f> {
                 file.new_start = new_start;
                 FilesError::Unavailable(file)
             }
-            FilesError::Read(ReadError::OutOfMemory) | FilesError::OffsetNotFound { .. } => error,
+            FilesError::Read(ReadError::OutOfMemory)
+            | FilesError::OffsetNotFound { .. }
+            | FilesError::PositionMismatch(_) => error,
         }
     }
 

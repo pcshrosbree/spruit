@@ -53,6 +53,11 @@ impl ReadState {
         self.given = false;
     }
 
+    /// Starts with the merge time of a checkpoint, in milliseconds since 1970 (MERGE-3).
+    pub(crate) fn start_at_merge_time(&mut self, merge_time: i64) {
+        self.merge_time = Some(merge_time);
+    }
+
     /// Lets go of an event that the read has only started after.
     pub(crate) fn forget_what_was_not_given(&mut self) {
         self.last = self.last.filter(|_| self.given);

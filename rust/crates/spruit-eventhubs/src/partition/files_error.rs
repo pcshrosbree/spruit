@@ -1,6 +1,7 @@
 //! Why a read of a partition's files ends with an error.
 
 use super::listed_file::Unavailable;
+use super::resume::Reference;
 use crate::capture::batch::push_row;
 use crate::capture::format_error::without_secrets;
 use crate::{CaptureErrorKind, ReadError};
@@ -19,6 +20,23 @@ pub(crate) enum FilesError {
         /// The files that could not be read to their end. The event can be in any of them.
         unread: Vec<String>,
     },
+    /// The files hold another event under the number of the checkpoint's event (ITEM-18, "A mismatch").
+    #[error(transparent)]
+    PositionMismatch(#[from] Box<Mismatch>),
+}
+
+/// The two events under one number. Of their contents, it has nothing. The words leave the offsets out: one of them is any text
+/// that a file holds.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "the files hold another event under the sequence number {} than the checkpoint: it was enqueued at {}, and the checkpoint's at {}",
+    .expected.position.sequence_number, .found.position.enqueued_time, .expected.position.enqueued_time
+)]
+pub(crate) struct Mismatch {
+    /// The checkpoint's.
+    pub(crate) expected: Reference,
+    /// The one in the files.
+    pub(crate) found: Reference,
 }
 
 /// None of a file's bytes can be had.
@@ -63,7 +81,9 @@ impl FilesError {
                 error.kind() != CaptureErrorKind::LimitExceeded
             }
             Self::Unavailable(file) => file.why != Unavailable::InArchiveTier,
-            Self::Read(ReadError::OutOfMemory) | Self::OffsetNotFound { .. } => false,
+            Self::Read(ReadError::OutOfMemory)
+            | Self::OffsetNotFound { .. }
+            | Self::PositionMismatch(_) => false,
         }
     }
 
@@ -111,7 +131,9 @@ impl FilesError {
                 | CaptureErrorKind::BlockCountExceedsData
                 | CaptureErrorKind::BlockTrailingBytes => Group::CannotBeRead,
             },
-            Self::Read(ReadError::OutOfMemory) | Self::OffsetNotFound { .. } => Group::Refused,
+            Self::Read(ReadError::OutOfMemory)
+            | Self::OffsetNotFound { .. }
+            | Self::PositionMismatch(_) => Group::Refused,
         }
     }
 }
@@ -127,11 +149,16 @@ pub(super) fn safe_names<'f>(
 ) -> Result<Vec<String>, ReadError> {
     let mut safe = Vec::new();
     for name in names.map(safe_name) {
-        let mut copy = String::new();
-        copy.try_reserve_exact(name.len())
-            .map_err(|_| ReadError::OutOfMemory)?;
-        copy.push_str(name);
-        push_row(&mut safe, copy).map_err(|_| ReadError::OutOfMemory)?;
+        push_row(&mut safe, copied(name)?).map_err(|_| ReadError::OutOfMemory)?;
     }
     Ok(safe)
+}
+
+/// A copy of a text that can be large, since it comes from a file or from a long list.
+pub(super) fn copied(text: &str) -> Result<String, ReadError> {
+    let mut copy = String::new();
+    copy.try_reserve_exact(text.len())
+        .map_err(|_| ReadError::OutOfMemory)?;
+    copy.push_str(text);
+    Ok(copy)
 }
