@@ -421,7 +421,7 @@ The first recordings are still to be made. What is known so far is what clients 
 
 ## How Spruit tests itself with it
 
-- **The reader's rules are a state machine without I/O.** So most of them, such as decisions [0053](../decisions/0053-which-source-a-read-uses.md), 0054 and [0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md), can be tested as lists of cases, with nothing to wait for. The simulation tests the rest.
+- **The reader's rules [do no I/O](reader.md#the-rules-and-the-driver).** So most of them, such as decisions [0053](../decisions/0053-which-source-a-read-uses.md), 0054 and [0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md), can be tested as lists of cases, with nothing to wait for. The simulation tests the rest.
 - **Each guard has a test that fails without it.** The first are for three wrong readers: one that takes any first live event for the one it looked for; one that resumes behind its checkpoint instead of at it; and one that stops looking at the end of a partition.
 - **What the reader reports to the simulation is tested in the same way.** A stage that forgets to report makes time move early, and nothing else would notice.
 - **Both languages read the same cases:** the history, the schedule, and the stream that is expected, which a person has written or checked.

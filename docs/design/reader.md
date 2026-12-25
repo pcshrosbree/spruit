@@ -48,6 +48,18 @@ there. If it cannot go on in the other one, the read ends with an error
 ([decision 0062](../decisions/0062-another-event-under-the-same-number.md)). The rules below under [Switching policy](#switching-policy) are for all other cases. Files that disagree are
 no sign of a stalled link either, and a new receiver that returns the last delivered event is then enough.
 
+## The rules and the driver
+
+This holds for the reader's code in both languages:
+
+- **The reader's rules do no I/O,** and depend on no async runtime, no thread and no clock of their own. They are to be told what
+  arrived and what time it is, and to answer with what to do next.
+- **A driver is to do the reading and the waiting.** In Rust, it runs on tokio
+  ([decision 0011](../decisions/0011-rust-runtime-and-credentials.md)).
+- **Most rules can therefore be [tested as lists of cases](testing-programs.md#how-spruit-tests-itself-with-it),** with nothing to
+  wait for. Each case can give the rules what arrived and what time it is, and check what they say to do next.
+- **This leaves room for another driver,** but promises none.
+
 ## Attaching
 
 - The program gives the container's address and, if it is not the default, the name format, as plain data
