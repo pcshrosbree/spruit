@@ -3,12 +3,17 @@ using Spruit.EventHubs.Events;
 
 namespace Spruit.EventHubs.Reading;
 
-/// <summary>
-/// Events may be missing between two files that follow each other: <c>files-continuity-unproven</c> (decision 0071).
-/// </summary>
-/// <param name="LastKnown">The last event of the earlier file.</param>
+/// <summary>Events may be missing (ITEM-16).</summary>
+/// <param name="Reason">Which check has failed.</param>
+/// <param name="LastKnown">The last event before the break. Null if nothing before it is known.</param>
 /// <param name="NextFound">
-/// The first event of the later file. Null if its time cannot be used; the error for it then follows.
+/// The first event after the break. Null if none is known, or if its time cannot be used; the error for it then follows.
 /// </param>
+/// <param name="Requested">For <see cref="GapReason.StartUnavailable"/>, the number at which the read was to start.</param>
 [StructLayout(LayoutKind.Auto)]
-internal readonly record struct Gap(EventPosition LastKnown, EventPosition? NextFound);
+internal readonly record struct Gap(
+    GapReason Reason,
+    EventPosition? LastKnown,
+    EventPosition? NextFound,
+    long? Requested = null
+);

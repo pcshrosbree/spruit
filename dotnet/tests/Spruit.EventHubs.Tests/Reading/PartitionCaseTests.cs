@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Shouldly;
@@ -10,18 +11,18 @@ using Xunit;
 namespace Spruit.EventHubs.Tests.Reading;
 
 /// <summary>
-/// The partition cases in <c>testdata/partition/</c> that start at the earliest event, which the Rust implementation reads too.
+/// The partition cases in <c>testdata/partition/</c> with a fresh start, which the Rust implementation reads too.
 /// </summary>
 public sealed class PartitionCaseTests
 {
-    /// <summary>So that cases cannot get lost. There can be more, and each with this start is read, but for those below.</summary>
-    private const int AtLeast = 33;
+    /// <summary>So that cases cannot get lost. There can be more, and each with a fresh start is read.</summary>
+    private const int AtLeast = 114;
 
     /// <summary>
-    /// The cases with this start in which a file changes, goes away or is in the archive tier. No reader of files in storage exists yet, so nothing
-    /// here can show that. The number is exact, so a new case of this kind has to change it.
+    /// The cases that resume from a checkpoint, which no reader does yet. The number is exact, so a new case of this kind has to
+    /// change it.
     /// </summary>
-    private const int WithStorage = 13;
+    private const int Resumes = 54;
 
     private static readonly string s_root = Path.Combine(AppContext.BaseDirectory, "testdata", "partition");
 
@@ -29,7 +30,7 @@ public sealed class PartitionCaseTests
         [
             .. Directory
                 .EnumerateDirectories(s_root)
-                .Where(folder => StartsAtTheEarliestEvent(folder) && !HasStorage(folder))
+                .Where(folder => StartOf(JsonOf(folder, "case.json")) is not null)
                 .Select(folder => Path.GetFileName(folder))
                 .Order(StringComparer.Ordinal),
         ];
@@ -40,26 +41,93 @@ public sealed class PartitionCaseTests
         return document.RootElement.Clone();
     }
 
-    private static bool StartsAtTheEarliestEvent(string folder)
+    /// <summary>The start of a case, or null for a resume.</summary>
+    private static Start? StartOf(JsonElement question)
     {
-        JsonElement start = JsonOf(folder, "case.json").GetProperty("start");
-        return start.ValueKind is JsonValueKind.String && start.ValueEquals("earliest");
+        JsonElement start = question.GetProperty("start");
+        if (start.ValueKind is JsonValueKind.String)
+        {
+            return start.GetString() switch
+            {
+                "earliest" => new Start.Earliest(),
+                "newest" => new Start.Newest(),
+                string other => throw new InvalidDataException(other),
+                null => null,
+            };
+        }
+        using JsonElement.ObjectEnumerator properties = start.EnumerateObject();
+        JsonProperty property = properties.Single();
+        JsonElement value = property.Value;
+        return property.Name switch
+        {
+            "at_sequence_number" => new Start.AtNumber(value.GetInt64()),
+            "after_sequence_number" => new Start.AtNumber(checked(value.GetInt64() + 1)),
+            "at_time" => new Start.AtTime(TimeOf($"{value}")),
+            "at_offset" => new Start.AtOffset($"{value}"),
+            "after_offset" => new Start.AfterOffset($"{value}"),
+            "after_event" or "after_undelivered_event" or "at_event" => null,
+            _ => throw new InvalidDataException(property.Name),
+        };
     }
 
-    private static bool HasStorage(string folder) => JsonOf(folder, "case.json").TryGetProperty("storage", out _);
+    /// <summary>A time with three or seven digits after the second.</summary>
+    private static DateTimeOffset TimeOf(string text) =>
+        DateTimeOffset.ParseExact(
+            text,
+            "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'",
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal
+        );
+
+    /// <summary>
+    /// The files of a case, each with a name that sorts in this order. One that storage does not give has its state in place of
+    /// its bytes.
+    /// </summary>
+    private static ListedFile[] FilesOf(string folder, JsonElement question)
+    {
+        Dictionary<string, Unavailable> states = new(StringComparer.Ordinal);
+        if (question.TryGetProperty("storage", out JsonElement storage))
+        {
+            foreach (JsonElement one in ItemsOf(storage))
+            {
+                states[$"{one.GetProperty("file")}"] = one.GetProperty("state").GetString() switch
+                {
+                    "changed" => Unavailable.Changed,
+                    "gone" => Unavailable.Gone,
+                    "archived" => Unavailable.InArchiveTier,
+                    string other => throw new InvalidDataException(other),
+                    null => throw new InvalidDataException("no state"),
+                };
+            }
+        }
+        return
+        [
+            .. PathsOf(question)
+                .Select(
+                    (path, index) =>
+                    {
+                        string name = $"namespace/hub/0/{index:D2}.avro";
+                        return states.TryGetValue(path, out Unavailable state)
+                            ? new ListedFile(name, state)
+                            : new ListedFile(name, File.ReadAllBytes(Path.Combine(folder, path)));
+                    }
+                ),
+        ];
+    }
+
+    private static string[] PathsOf(JsonElement question) =>
+        [.. ItemsOf(question.GetProperty("files")).Select(path => $"{path}")];
 
     [Fact]
-    public void Cases_FromTheEarliestEvent_AreNotFewerThanExpected()
+    public void Cases_WithAFreshStart_AreNotFewerThanExpected()
     {
         Cases().Count.ShouldBeGreaterThanOrEqualTo(AtLeast);
     }
 
     [Fact]
-    public void Cases_LeftOut_AreThoseWithStorage()
+    public void Cases_LeftOut_AreTheResumes()
     {
-        string[] fromTheEarliest = [.. Directory.EnumerateDirectories(s_root).Where(StartsAtTheEarliestEvent)];
-
-        (fromTheEarliest.Length - Cases().Count).ShouldBe(WithStorage);
+        (Directory.EnumerateDirectories(s_root).Count() - Cases().Count).ShouldBe(Resumes);
     }
 
     [Theory]
@@ -71,68 +139,144 @@ public sealed class PartitionCaseTests
         question.GetProperty("read").GetString().ShouldBe("files-only");
         question.GetProperty("until").GetString().ShouldBe("caught-up");
         question.GetProperty("asks_hub").GetBoolean().ShouldBeFalse();
-        string[] paths = [.. ItemsOf(question.GetProperty("files")).Select(path => $"{path}")];
-        // Each has a name that sorts in this order.
-        ListedFile[] files =
-        [
-            .. paths.Select(
-                (path, index) =>
-                    new ListedFile($"namespace/hub/0/{index:D2}.avro", File.ReadAllBytes(Path.Combine(folder, path)))
-            ),
-        ];
+        ListedFile[] files = FilesOf(folder, question);
 
-        Seen seen = ReadAll(files, question.GetProperty("include_offset").GetBoolean());
+        Seen seen = ReadAll(files, StartOf(question).ShouldNotBeNull(), IncludesOffset(question));
 
-        JsonElement events = JsonOf(folder, "events.json");
-        int[][] blocks = [.. paths.Select(path => BlocksOf(events.GetProperty(path)))];
-        // The reader has every event's offset, also if the case does not ask for it.
-        int given = seen.Offsets.Count;
-        seen.Offsets.ShouldBe(paths.SelectMany(path => CanonicalForm.OffsetsOf(events.GetProperty(path))).Take(given));
-        seen.Batches.ShouldBe(BatchesOf(blocks.SelectMany(counts => counts), given));
-        if (seen.Error is CaptureFormatException error)
-        {
-            int failed = Array.FindIndex(files, file =>
-                string.Equals(file.Name, error.FileName, StringComparison.Ordinal)
-            );
-            failed.ShouldBeGreaterThanOrEqualTo(0, "the error names a file of the list");
-            CheckError(error, question, paths[failed], files[failed]);
-            if (error.SequenceNumber is long number)
-            {
-                JsonElement stored = events.GetProperty(paths[failed]);
-                NumbersOf(stored).ShouldContain(number);
-                int before = blocks[..failed].Sum(counts => counts.Sum());
-                (error.Offset, error.Record).ShouldBe(
-                    CanonicalForm.PlaceAfter(given - before, files[failed].Bytes.Span, stored)
-                );
-            }
-        }
         string[] expected = File.ReadAllLines(Path.Combine(folder, "expected.jsonl"));
         seen.Lines.Count.ShouldBe(expected.Length);
         foreach ((JsonNode line, string wanted) in seen.Lines.Zip(expected))
         {
             JsonNode.DeepEquals(line, JsonNode.Parse(wanted)).ShouldBeTrue($"{line}\n{wanted}");
         }
+        JsonElement events = JsonOf(folder, "events.json");
+        JsonElement[] stored = [.. PathsOf(question).Select(path => events.GetProperty(path))];
+        CheckEvents(seen, stored);
+        switch ((seen.Error, seen.Failure))
+        {
+            case (CaptureFormatException error, null):
+                CheckError(error, question, files, stored, seen.Numbers.Count);
+                break;
+            case (null, FilesFailure failure):
+                CheckFailure(failure, question, files);
+                break;
+            default:
+                (seen.Error, seen.Failure).ShouldBe((null, null));
+                break;
+        }
     }
 
-    /// <summary>What the error of a case says of the file that failed.</summary>
-    private static void CheckError(CaptureFormatException error, JsonElement question, string path, ListedFile file)
+    private static bool IncludesOffset(JsonElement question) => question.GetProperty("include_offset").GetBoolean();
+
+    /// <summary>
+    /// The reader has every event's offset, also if the case does not ask for it, and a batch has the events of one block.
+    /// </summary>
+    private static void CheckEvents(Seen seen, JsonElement[] stored)
     {
-        error.Error.ShouldNotBe(CaptureError.LimitExceeded, "the file cannot be used");
+        if (seen.Numbers.Count == 0)
+        {
+            seen.Batches.ShouldBeEmpty();
+            return;
+        }
+        // From the event on at which the read starts.
+        (long, string) first = (seen.Numbers[0], seen.Offsets[0]);
+        int skipped = stored
+            .SelectMany(NumbersOf)
+            .Zip(stored.SelectMany(CanonicalForm.OffsetsOf))
+            .TakeWhile(found => found != first)
+            .Count();
+        int given = seen.Offsets.Count;
+        seen.Offsets.ShouldBe(stored.SelectMany(CanonicalForm.OffsetsOf).Skip(skipped).Take(given));
+        seen.Batches.ShouldBe(BatchesOf(stored.SelectMany(BlocksOf), skipped, given));
+    }
+
+    /// <summary>The place in the list of the file that an error names.</summary>
+    private static int IndexOf(ListedFile[] files, string? name)
+    {
+        int index = Array.FindIndex(files, file => string.Equals(file.Name, name, StringComparison.Ordinal));
+        index.ShouldBeGreaterThanOrEqualTo(0, "the error names a file of the list");
+        return index;
+    }
+
+    private static void CheckNewStart(long? found, JsonElement question)
+    {
         JsonElement newStart = question.GetProperty("new_start");
-        error.NewStart.ShouldBe(newStart.ValueKind is JsonValueKind.Null ? null : newStart.GetInt64());
+        found.ShouldBe(newStart.ValueKind is JsonValueKind.Null ? null : newStart.GetInt64());
+    }
+
+    /// <summary>What the error of a case says of a file whose bytes are there.</summary>
+    private static void CheckError(
+        CaptureFormatException error,
+        JsonElement question,
+        ListedFile[] files,
+        JsonElement[] stored,
+        int given
+    )
+    {
+        int failed = IndexOf(files, error.FileName);
+        string path = PathsOf(question)[failed];
+        ReadOnlyMemory<byte> bytes = files[failed].Bytes;
+        error.Error.ShouldNotBe(CaptureError.LimitExceeded, "the file cannot be used");
+        CheckNewStart(error.NewStart, question);
         bool stopped = question.TryGetProperty("stopped_at", out JsonElement at);
         error.SequenceNumber.ShouldBe(stopped ? at.GetInt64() : null);
-        if (!stopped)
+        if (error.SequenceNumber is long number)
         {
-            path.ShouldBe(question.GetProperty("damage").GetProperty("file").GetString());
-            // The fault is where a read of that file alone finds it.
-            CaptureFormatException alone = Should.Throw<CaptureFormatException>(() =>
-                CaptureFile.ReadEvents(file.Bytes).Count()
-            );
-            (error.Error, error.Offset, error.Record, error.DataOffset).ShouldBe(
-                (alone.Error, alone.Offset, alone.Record, alone.DataOffset)
-            );
+            (int file, int place) = EventAtFault(question, stored, number, given);
+            file.ShouldBe(failed);
+            (error.Offset, error.Record).ShouldBe(CanonicalForm.PlaceAfter(place, bytes.Span, stored[file]));
+            return;
         }
+        path.ShouldBe(question.GetProperty("damage").GetProperty("file").GetString());
+        // The fault is where the decoder alone finds it, which does not judge the events.
+        CaptureFormatException alone = Should.Throw<CaptureFormatException>(() =>
+        {
+            CaptureFileReader reader = new(bytes, CaptureLimits.Default, new ReadState());
+            while (reader.ReadStored()) { }
+        });
+        (error.Error, error.Offset, error.Record, error.DataOffset).ShouldBe(
+            (alone.Error, alone.Offset, alone.Record, alone.DataOffset)
+        );
+    }
+
+    /// <summary>
+    /// The file of the event at fault, and its place there. Both follow from the case alone, and not from what the error says:
+    /// from the earliest event, it is the one after those that came out, and with any other start, no other event of the case has
+    /// its number.
+    /// </summary>
+    private static (int File, int Place) EventAtFault(
+        JsonElement question,
+        JsonElement[] stored,
+        long number,
+        int given
+    )
+    {
+        (long Number, int File, int Place)[] events =
+        [
+            .. stored.SelectMany(
+                (blocks, file) => NumbersOf(blocks).Select((found, place) => (Number: found, File: file, Place: place))
+            ),
+        ];
+        (long Number, int File, int Place) atFault =
+            StartOf(question) is Start.Earliest ? events[given] : events.Single(found => found.Number == number);
+        atFault.Number.ShouldBe(number);
+        return (atFault.File, atFault.Place);
+    }
+
+    /// <summary>What any other error of a case says.</summary>
+    private static void CheckFailure(FilesFailure error, JsonElement question, ListedFile[] files)
+    {
+        string[] paths = PathsOf(question);
+        if (error.Why is null)
+        {
+            error.FileName.ShouldBeNull();
+            error
+                .UnreadFiles.Select(name => paths[IndexOf(files, name)])
+                .ShouldBe(ItemsOf(question.GetProperty("unread")).Select(path => $"{path}"), ignoreOrder: true);
+            return;
+        }
+        paths[IndexOf(files, error.FileName)].ShouldBe(question.GetProperty("failed_file").GetString());
+        CheckNewStart(error.NewStart, question);
     }
 
     /// <summary>How many events each block of a file has.</summary>
@@ -144,12 +288,17 @@ public sealed class PartitionCaseTests
     private static IEnumerable<JsonElement> ItemsOf(JsonElement list) =>
         Enumerable.Range(0, list.GetArrayLength()).Select(index => list[index]);
 
-    /// <summary>How the first <paramref name="given"/> events are divided. A block with none of them is left out.</summary>
-    private static IEnumerable<int> BatchesOf(IEnumerable<int> blocks, int given)
+    /// <summary>
+    /// How the <paramref name="given"/> events behind the <paramref name="skipped"/> ones are divided. A block with none of them
+    /// is left out.
+    /// </summary>
+    private static IEnumerable<int> BatchesOf(IEnumerable<int> blocks, int skipped, int given)
     {
         foreach (int count in blocks)
         {
-            int some = Math.Min(count, given);
+            int left = Math.Max(count - skipped, 0);
+            skipped = Math.Max(skipped - count, 0);
+            int some = Math.Min(left, given);
             given -= some;
             if (some > 0)
             {
@@ -160,27 +309,32 @@ public sealed class PartitionCaseTests
 
     /// <summary>What a read gave.</summary>
     /// <param name="Lines">The stream in the canonical form.</param>
+    /// <param name="Numbers">The number of each event.</param>
     /// <param name="Offsets">The offset of each event.</param>
     /// <param name="Batches">How many events came at a time.</param>
-    /// <param name="Error">What ended it.</param>
+    /// <param name="Error">What ended it, if it is the fault of a file whose bytes are there.</param>
+    /// <param name="Failure">Anything else that ended it.</param>
     private sealed record Seen(
         List<JsonNode> Lines,
+        List<long> Numbers,
         List<string> Offsets,
         List<int> Batches,
-        CaptureFormatException? Error
+        CaptureFormatException? Error,
+        FilesFailure? Failure
     );
 
-    private static Seen ReadAll(ListedFile[] files, bool includeOffset)
+    private static Seen ReadAll(ListedFile[] files, Start start, bool includeOffset)
     {
         List<JsonNode> lines = [];
+        List<long> numbers = [];
         List<string> offsets = [];
         List<int> batches = [];
-        FilesReader reader = new(files, CaptureLimits.Default);
-        long? last = null;
+        FilesReader reader = new(files, start, CaptureLimits.Default);
         CaptureFormatException? error = null;
         try
         {
-            for (FilesItem item; (item = reader.Read()) is not FilesItem.End; )
+            FilesItem item;
+            while ((item = reader.Read()) is FilesItem.Events or FilesItem.Gap)
             {
                 if (item is FilesItem.Gap)
                 {
@@ -191,30 +345,52 @@ public sealed class PartitionCaseTests
                 foreach (EventHubsEvent found in reader.Events)
                 {
                     lines.Add(CanonicalForm.Written(found, includeOffset));
+                    numbers.Add(found.SequenceNumber);
                     offsets.Add(found.Offset);
-                    last = found.SequenceNumber;
                 }
             }
+            item.ShouldBe(reader.Failure is null ? FilesItem.End : FilesItem.Failed);
         }
         catch (CaptureFormatException refusal)
         {
-            refusal.LastSequenceNumber.ShouldBe(last);
+            refusal.LastSequenceNumber.ShouldBe(numbers.Count > 0 ? numbers[^1] : null);
             error = refusal;
         }
+        if (reader.Failure is { Why: not null } failure)
+        {
+            failure.LastSequenceNumber.ShouldBe(numbers.Count > 0 ? numbers[^1] : null);
+        }
         reader.Read().ShouldBe(FilesItem.End, "nothing comes after the end");
-        lines.Add(CanonicalForm.End(error is null ? null : CanonicalForm.ErrorName(error.Error)));
-        return new Seen(lines, offsets, batches, error);
+        string? ended = error is null ? NameOf(reader.Failure) : CanonicalForm.ErrorName(error.Error);
+        lines.Add(CanonicalForm.End(ended));
+        return new Seen(lines, numbers, offsets, batches, error, reader.Failure);
     }
+
+    /// <summary>The name that the specification gives an error.</summary>
+    private static string? NameOf(FilesFailure? failure) =>
+        failure switch
+        {
+            null => null,
+            { Why: Unavailable.Changed } => "file-changed",
+            { Why: Unavailable.Gone } => "file-gone",
+            { Why: Unavailable.InArchiveTier } => "file-in-archive-tier",
+            _ => "offset-not-found",
+        };
 
     private static JsonObject Written(Gap gap) =>
         new()
         {
             ["gap"] = new JsonObject
             {
-                ["last_known"] = Written(gap.LastKnown),
+                ["last_known"] = gap.LastKnown is EventPosition known ? Written(known) : null,
                 ["next_found"] = gap.NextFound is EventPosition found ? Written(found) : null,
-                ["reason"] = "files-continuity-unproven",
-                ["requested"] = null,
+                ["reason"] = gap.Reason switch
+                {
+                    GapReason.FilesContinuityUnproven => "files-continuity-unproven",
+                    GapReason.StartUnavailable => "start-unavailable",
+                    _ => "file-unreadable",
+                },
+                ["requested"] = gap.Requested,
             },
         };
 

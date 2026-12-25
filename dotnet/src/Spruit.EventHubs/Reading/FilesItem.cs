@@ -11,4 +11,7 @@ internal enum FilesItem
 
     /// <summary>A gap: <see cref="FilesReader.Gap"/>.</summary>
     Gap,
+
+    /// <summary>The read has ended with a failure: <see cref="FilesReader.Failure"/>.</summary>
+    Failed,
 }

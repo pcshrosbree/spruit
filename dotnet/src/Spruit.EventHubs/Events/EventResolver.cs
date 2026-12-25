@@ -36,14 +36,54 @@ internal sealed class EventResolver
     /// </summary>
     private DateTimeOffset _timeWithoutOffset;
 
+    /// <summary>Whether <see cref="Last"/> has come out of a block. Otherwise the read only starts after it.</summary>
+    private bool _given;
+
     /// <summary>
-    /// Where the last event is that was found good. The program may not have had it yet. The number of the next one has to exceed
-    /// its number (CAP-3).
+    /// Where the event is with which the next one is compared: the last one that was found good, or the one after which the read
+    /// starts. The number of the next one has to exceed its number (CAP-3).
     /// </summary>
     public EventPosition? Last { get; private set; }
 
+    /// <summary>The number of the last event that was found good. The program may not have had it yet.</summary>
+    public long? LastGiven => _given ? Last?.SequenceNumber : null;
+
+    /// <summary>Starts the read after this event, which does not come out and gives no merge time (MERGE-3).</summary>
+    public void GoOnAfter(EventPosition position)
+    {
+        Last = position;
+        _given = false;
+    }
+
+    /// <summary>Lets go of an event that the read has only started after.</summary>
+    public void ForgetWhatWasNotGiven() => Last = _given ? Last : null;
+
     /// <summary>
-    /// Puts the events of a block into <paramref name="events"/>, in place of what was there. It ends at an event that stops the
+    /// The enqueued time of an event that is only looked at, by the rule of EVENT-4. Null if it cannot be used.
+    /// </summary>
+    public static DateTimeOffset? EnqueuedTimeOf(StoredEvent stored)
+    {
+        DateTimeOffset? time = null;
+        bool found = false;
+        foreach (ref readonly StoredProperty entry in stored.SystemProperties.Span)
+        {
+            if (!string.Equals(entry.Key, EnqueuedTime, StringComparison.Ordinal))
+            {
+                continue;
+            }
+            if (found)
+            {
+                return null;
+            }
+            found = true;
+            time = entry.Kind is PropertyKind.Long ? UtcTime.FromMilliseconds(entry.Long) : null;
+        }
+        return time;
+    }
+
+    /// <summary>
+    /// Puts the events of a block into <paramref name="events"/>, in place of what was there, from the one at
+    /// <paramref name="first"/> on. It ends at an event that stops the
     /// read. The list then has the good events before that one, which the program still gets (CAP-3).
     /// </summary>
     /// <remarks>
@@ -51,12 +91,12 @@ internal sealed class EventResolver
     /// at which a new read could start. Nothing here refuses more.
     /// </remarks>
     /// <returns>What is wrong and with which event, or null.</returns>
-    public EventError? ResolveBlock(List<StoredEvent> block, List<EventHubsEvent> events)
+    public EventError? ResolveBlock(List<StoredEvent> block, List<EventHubsEvent> events, int first = 0)
     {
         events.Clear();
         try
         {
-            return ResolveUpToFault(block, events);
+            return ResolveUpToFault(block, events, first);
         }
         finally
         {
@@ -77,9 +117,9 @@ internal sealed class EventResolver
         _order.Release();
     }
 
-    private EventError? ResolveUpToFault(List<StoredEvent> block, List<EventHubsEvent> events)
+    private EventError? ResolveUpToFault(List<StoredEvent> block, List<EventHubsEvent> events, int first)
     {
-        for (int place = 0; place < block.Count; place++)
+        for (int place = first; place < block.Count; place++)
         {
             StoredEvent stored = block[place];
             EventFault? fault = Resolve(stored, out EventHubsEvent? result);
@@ -120,6 +160,7 @@ internal sealed class EventResolver
         DateTimeOffset mergeTime = _mergeTime is DateTimeOffset before && before > enqueuedTime ? before : enqueuedTime;
         _mergeTime = mergeTime;
         Last = new EventPosition(stored.SequenceNumber, enqueuedTime);
+        _given = true;
         result = new EventHubsEvent
         {
             SequenceNumber = stored.SequenceNumber,

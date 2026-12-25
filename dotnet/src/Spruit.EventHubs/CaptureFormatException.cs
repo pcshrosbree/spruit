@@ -109,7 +109,7 @@ public sealed class CaptureFormatException : Exception
     /// Leaves out everything from the first <c>?</c> or <c>#</c>. Null if nothing is left, or if what is left has a sign of a
     /// password, or a control character. It cannot find a secret that has no such sign.
     /// </summary>
-    private static string? WithoutSecrets(ReadOnlySpan<char> name)
+    internal static string? WithoutSecrets(ReadOnlySpan<char> name)
     {
         int end = name.IndexOfAny('?', '#');
         if (end >= 0)

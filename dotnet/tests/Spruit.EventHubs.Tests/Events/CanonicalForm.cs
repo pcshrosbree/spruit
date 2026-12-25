@@ -36,6 +36,11 @@ internal static class CanonicalForm
     {
         // The marker of the files, which ends the header and each block.
         ReadOnlySpan<byte> marker = "spruit-test-sync"u8;
+        if (file.IndexOf(marker) < 0)
+        {
+            // A file with a header of its own has another marker, which also ends the file.
+            marker = file[^marker.Length..];
+        }
         int at = file.IndexOf(marker) + marker.Length;
         int before = 0;
         for (int index = 0; index < blocks.GetArrayLength(); index++)

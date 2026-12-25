@@ -566,4 +566,18 @@ public sealed class EventResolverTests
 
         ofReleased.ShouldBe(ofNew);
     }
+
+    /// <summary>The rule is that by which the event would come out.</summary>
+    [Fact]
+    public void EnqueuedTimeOf_AnEventThatIsOnlyLookedAt_FollowsTheSameRule()
+    {
+        const string Key = "x-opt-enqueued-time";
+        DateTimeOffset? TimeOf(params StoredProperty[] system) => EventResolver.EnqueuedTimeOf(Stored(1, system, []));
+
+        TimeOf(Long("other", 1), Long(Key, 100)).ShouldBe(DateTimeOffset.FromUnixTimeMilliseconds(100));
+        TimeOf().ShouldBeNull();
+        TimeOf(Long(Key, 100), Long(Key, 100)).ShouldBeNull();
+        TimeOf(Long(Key, long.MaxValue)).ShouldBeNull();
+        TimeOf(new StoredProperty(Key, BorrowedValue.Null)).ShouldBeNull();
+    }
 }
