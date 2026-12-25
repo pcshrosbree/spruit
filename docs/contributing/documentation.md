@@ -112,6 +112,9 @@ and published from `main` by the Docs workflow, [`pages.yml`](../../.github/work
 - **Mermaid diagrams** on the site cannot use the `elk` layout. The site does not ship elkjs, the
   library behind it, because its licence terms are ones the site cannot meet
   ([decision 0021](../decisions/0021-third-party-code-on-the-documentation-site.md)). The site check fails on a page that asks for it.
+  The site's Mermaid takes `elk` for a flowchart or a state diagram, among others, if no layout is set, so
+  [`main.js`](../site/template/public/main.js) sets `dagre` for the whole site. An author has nothing to set. The site check also
+  fails if a diagram on a page is not drawn.
 
 ### Examples in C#, F# and Rust
 

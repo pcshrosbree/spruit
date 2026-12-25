@@ -119,9 +119,10 @@ Arrow adapter ([decision 0036](docs/decisions/0036-who-owns-an-events-memory.md)
 
 ## Where to start
 
-The next part is reading a partition from its Capture files alone. Before it is built, the
-rules that it rests on need golden data, those for starts and resumes included; that work is tracked in
-[#19](https://github.com/pcshrosbree/spruit/issues/19).
+The next part is reading a partition from its Capture files alone. The
+[golden data](testdata/partition/README.md) covers going from file to file, starts and resumes. Cases for
+files that change or go away during a read, among others, are still to come
+([#19](https://github.com/pcshrosbree/spruit/issues/19)).
 
 The spikes go on beside it. What they have still to find out decides the rules for the live
 reader, and for finding a time in the Capture files.
