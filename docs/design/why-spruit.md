@@ -2,7 +2,7 @@
 
 > *Spruit will read a partition of an event hub as one stream: older events from the files that Event Hubs Capture has written to storage, recent ones from the hub. At each switch it will check that the two fit together, and report a possible gap if the check fails and it cannot stay where it is. It will also merge several partitions into one order, and let a test stage a gap or a restart. It has no release yet, and it will only read: it does not send events.*
 
-> **Status:** early development, with no release yet. Only the read of one Capture file in memory exists so far. The rest of what this page says about Spruit is planned, and each part names its stage of the [roadmap](../../ROADMAP.md) if it has one. [What Spruit does not do](#what-spruit-does-not-do) has the limits, also for a program that needs only the events in the hub. What the page says about Microsoft's library was read in its documentation in December 2026.
+> **Status:** early development, with no release yet. Only the read of one Capture file from its bytes exists so far. The rest of what this page says about Spruit is planned, and each part names its stage of the [roadmap](../../ROADMAP.md) if it has one. [What Spruit does not do](#what-spruit-does-not-do) has the limits, also for a program that needs only the events in the hub. What the page says about Microsoft's library was read in its documentation in December 2026.
 
 ## What Spruit is for
 
@@ -106,7 +106,7 @@ Both languages follow [one specification](../../spec/README.md) and are to be te
 | What | Stage | Source |
 | --- | --- | --- |
 | Read Capture's files, by themselves or in one stream with the hub | 3 | [Reader](reader.md) |
-| Read the events of one Capture file that the program holds in memory | 3; the plain call exists | [Decision 0039](../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md) |
+| Read the events of one Capture file from its bytes | 3; the plain call exists | [Decision 0039](../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md) |
 | Resume a partition from one checkpoint, whether the last event came from a file or from the hub | 3 | [Decision 0029](../decisions/0029-positions-are-opaque-and-both-seam-checks-compare-three-fields.md) |
 | Get an item in the stream, with the reason, when the check at a switch fails and the reader cannot stay where it is, or when no source still holds the event named by a partition's checkpoint | 3 | [Invariant 7](invariants.md), [decision 0063](../decisions/0063-a-hub-without-capture.md) |
 | Ask how far back the history goes in the files, and not only in the hub. For the hub, Microsoft's library gives [the first and the last sequence number](https://learn.microsoft.com/dotnet/api/azure.messaging.eventhubs.partitionproperties) | 3 | [Reader](reader.md#attaching) |

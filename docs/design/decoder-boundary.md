@@ -4,7 +4,7 @@
 > own. There are three calls, for a file, for the start of a block and for a whole block, and none for a single event of
 > the stream. Spruit reads the container and checks what it can; the rest it has to trust.*
 
-> **Status:** design; the boundary is not implemented yet. Spruit's own decoder is, and the read of one Capture file in memory
+> **Status:** design; the boundary is not implemented yet. Spruit's own decoder is, and the read of one Capture file from its bytes
 > calls it directly.
 
 [Decision 0037](../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md) says that there is such

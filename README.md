@@ -85,8 +85,8 @@ same range from Capture and from the hub gives the same events, as
 | [`docs/decisions/`](docs/decisions/README.md) | Decision records |
 | [`spec/`](spec/README.md) | The specification: Capture files, event model, stream items, seam and merge rules, the source of truth for both languages |
 | [`testdata/`](testdata/README.md) | Golden Capture files and expected outputs, shared by both languages. Planned: recorded AMQP messages |
-| `dotnet/` | .NET packages and their tests; for now, a skeleton of `Spruit.Core`, and in `Spruit.EventHubs` the read of one Capture file in memory. F# packages are planned |
-| `rust/` | Rust crates and their tests; for now, a skeleton of `spruit-core`, and in `spruit-eventhubs` the read of one Capture file in memory |
+| `dotnet/` | .NET packages and their tests; for now, a skeleton of `Spruit.Core`, and in `Spruit.EventHubs` the read of one Capture file from its bytes. F# packages are planned |
+| `rust/` | Rust crates and their tests; for now, a skeleton of `spruit-core`, and in `spruit-eventhubs` the read of one Capture file from its bytes |
 | [`tools/`](tools/README.md) | `tasks.cs`, the contributor tasks for .NET coverage and the docs build, and the brand-asset check. Planned: a Capture inspector, an event generator and a benchmark harness |
 | [`docs/contributing/`](docs/contributing/) | Coding, testing and workflow conventions; start with [CONTRIBUTING.md](CONTRIBUTING.md) |
 | [`docs/site/`](docs/site/README.md) | Source of the documentation site |
