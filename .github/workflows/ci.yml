@@ -1,6 +1,7 @@
 # CI for pull requests and pushes to main. Every job calls the same just recipes a
 # contributor runs locally; the workflow only installs tools and picks recipes, except that
-# lint-windows also runs the pre-commit hook through git and checks its output.
+# lint-windows also runs the pre-commit hook through git and checks its output, and coverage
+# copies the summaries of its reports to the run's page.
 #
 # Jobs:
 #   changes       which areas the change touches (same path rules as the git hooks)
@@ -528,7 +529,10 @@ jobs:
           tool: cargo-nextest@0.9.154,cargo-llvm-cov@0.9.4
       - name: Rust coverage
         if: needs.changes.outputs.rust == 'true'
-        run: just rust-coverage
+        run: |
+          just rust-coverage
+          summary=rust/target/llvm-cov/summary.txt
+          { echo '### Rust coverage'; echo '```text'; cat "$summary"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: .NET coverage
         if: needs.changes.outputs.dotnet == 'true'
         run: |

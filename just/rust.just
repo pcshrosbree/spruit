@@ -71,8 +71,8 @@ rust-doc:
 rust-deny *args:
     cargo deny --locked check {{ args }}
 
-# Writes an HTML report to rust/target/llvm-cov/html/ and an LCOV file to
-# rust/target/llvm-cov/lcov.info. The first step removes old profiles, which
+# Writes an HTML report to rust/target/llvm-cov/html/, and lcov.info and
+# summary.txt beside that folder. The first step removes old profiles, which
 # a later report would otherwise merge in. Doctests are not measured: that
 # needs a nightly toolchain.
 [doc('Measure test coverage with cargo-llvm-cov.')]
@@ -83,6 +83,7 @@ rust-coverage:
     cargo llvm-cov nextest --workspace --all-features --locked --no-report
     cargo llvm-cov report --html
     cargo llvm-cov report --lcov --output-path target/llvm-cov/lcov.info
+    cargo llvm-cov report > target/llvm-cov/summary.txt
 
 # What CI checks for Rust, but for coverage and the optimised tests: format, lint, forbidden calls, tests, docs and dependencies.
 [group('rust')]

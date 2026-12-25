@@ -189,14 +189,14 @@ no retries, and CI retries nothing.
 
 - Rust coverage comes from [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) over the
   nextest run (doctests are not measured). `just rust-coverage` writes an HTML report to
-  `rust/target/llvm-cov/html/` and an LCOV file beside it.
+  `rust/target/llvm-cov/html/`, and an LCOV file and a text summary beside it.
 - .NET coverage comes from coverlet on Microsoft.Testing.Platform, merged across both target
   frameworks by ReportGenerator. `just dotnet-coverage` writes the report to
   `dotnet/TestResults/coverage-report/`.
 - CI runs the Rust report when a change touches Rust, and the .NET report when it touches .NET,
   using the same path rules as the test jobs; a change to `spec/` or `testdata/` runs both. It
-  uploads the reports as the `coverage` artifact. The .NET summary also appears on the run's
-  summary page.
+  uploads the reports as the `coverage` artifact. The summary of each report also appears on the
+  run's summary page.
 - There is no coverage threshold. Coverage shows which code no test runs. It does not show
   whether the tests that do run check the right things. Review uncovered lines in the code you change, and add tests where
   they matter.
