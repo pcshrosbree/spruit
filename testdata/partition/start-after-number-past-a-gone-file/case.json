@@ -9,6 +9,7 @@
   ],
   "read": "files-only",
   "start": {"after_sequence_number": 2},
+  "first_checkpoint": {"at_event": {"seq": 3, "offset": "300", "enqueued": "2026-12-17T22:21:14.123Z"}},
   "until": "caught-up",
   "include_offset": false,
   "asks_hub": false,

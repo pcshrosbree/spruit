@@ -1,5 +1,5 @@
 {
-  "about": "The first file is no longer there. The second holds the offset at event 3, which has a later time than 6. The read begins after 3: a larger step leads to 6, and the time of 3 does not count for the merge time.",
+  "about": "The first file is no longer there. The second holds the offset at event 3, which has a later time than 6. The read begins after 3: a larger step leads to 6, and the time of 3 does not count for the merge time. The reader has found the event with the offset, and the gap item stands behind it, so the checkpoint before the first event is after that event and not the start.",
   "rules": ["ITEM-18", "ITEM-19", "ITEM-22", "MERGE-3"],
   "wrong_reader": [
     "Forgets event 3, and gives no gap item",
@@ -10,6 +10,7 @@
   ],
   "read": "files-only",
   "start": {"after_offset": "300"},
+  "first_checkpoint": {"after_undelivered_event": {"seq": 3, "offset": "300", "enqueued": "2026-12-17T22:21:19.123Z"}},
   "until": "caught-up",
   "include_offset": false,
   "asks_hub": false,

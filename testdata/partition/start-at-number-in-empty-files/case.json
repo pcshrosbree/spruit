@@ -6,6 +6,7 @@
   ],
   "read": "files-only",
   "start": {"at_sequence_number": 9},
+  "first_checkpoint": {"at_sequence_number": 9},
   "until": "caught-up",
   "include_offset": false,
   "asks_hub": false,

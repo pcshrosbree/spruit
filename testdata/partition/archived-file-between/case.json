@@ -12,6 +12,7 @@
   "new_start": null,
   "read": "files-only",
   "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "100", "enqueued": "2026-12-17T22:21:14.123Z"}},
   "until": "caught-up",
   "include_offset": false,
   "asks_hub": false,

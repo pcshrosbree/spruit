@@ -12,6 +12,7 @@
   "new_start": null,
   "read": "files-only",
   "start": {"at_sequence_number": 4},
+  "first_checkpoint": {"at_sequence_number": 4},
   "until": "caught-up",
   "include_offset": false,
   "asks_hub": false,

@@ -11,6 +11,7 @@
   "new_start": 2,
   "read": "files-only",
   "start": "earliest",
+  "first_checkpoint": "earliest",
   "until": "caught-up",
   "include_offset": false,
   "asks_hub": false,

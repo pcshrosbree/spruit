@@ -8,6 +8,7 @@
   "unread": [],
   "read": "files-only",
   "start": {"at_offset": "250"},
+  "first_checkpoint": {"at_offset": "250"},
   "until": "caught-up",
   "include_offset": false,
   "asks_hub": false,

@@ -13,6 +13,7 @@ A case has the form of [a stream case](../stream/README.md#a-case), and the same
 | --- | --- |
 | `read` | `files-only`: a read of the partition that uses its Capture files alone ([decision 0053](../../docs/decisions/0053-which-source-a-read-uses.md)) |
 | `start` | Where the read starts ([Starts](#starts)) |
+| `first_checkpoint` | The checkpoint that stands right before the first event of the stream, or at its end if no event comes out ([Checkpoints](#checkpoints)). `null` if there is none |
 | `until` | `caught-up`: the read ends when it has given what the files hold ([decision 0064](../../docs/decisions/0064-a-read-can-end-when-it-has-caught-up.md)) |
 | `asks_hub` | `false`: the program forbids the question to the hub, so the reader knows of no event but those in the files |
 | `files` | The files that the listing gives, in the order in which a reader takes them. The list can be empty |
@@ -42,8 +43,23 @@ A case has the form of [a stream case](../stream/README.md#a-case), and the same
 | `at_offset` | At the event with exactly that offset |
 | `after_offset` | Right after that event |
 | `after_event` | From a checkpoint, after an event that the program has had: its `seq`, `offset`, `enqueued` and `merge_time` |
-| `after_undelivered_event` | From a checkpoint, after an event that the program has not had, since the read began right after it: at the newest event or after an offset. It has the event's `seq`, `offset` and `enqueued`, and gives no merge time |
+| `after_undelivered_event` | From a checkpoint, after an event that the program has not had, since an earlier read began right after it: at the newest event or after an offset. It has the event's `seq`, `offset` and `enqueued`, and gives no merge time |
 | `at_event` | From a checkpoint, at an event that the program has not had yet: its `seq`, `offset` and `enqueued` ([decision 0066](../../docs/decisions/0066-a-checkpoint-can-hold-a-start.md)) |
+
+### Checkpoints
+
+A checkpoint says where a new read goes on ([decision 0066](../../docs/decisions/0066-a-checkpoint-can-hold-a-start.md), [ITEM-19](../../spec/stream-items.md#starts-and-resumes)). It has the same form as a `start`.
+
+- **Right before the first event,** it is `first_checkpoint`:
+  - For a resume from a checkpoint that names an event, that checkpoint.
+  - For `newest`, an `after_undelivered_event` with the last event in the files. It is `earliest` if the reader can tell that the files hold no event, and `null` in every other case where it cannot name the last one.
+  - For `after_offset`, an `after_undelivered_event` with the event that has the offset, once the reader has found it and can use its sequence number, offset and enqueued time. Until then, it is the start as it was given.
+  - For any other start, an `at_event` with the first event, once the reader has found it and can use the same three fields, and if no gap item stands before it. Otherwise it is the start as it was given.
+
+  If the read ends before its first event, with an error or without one, it is the checkpoint at that end.
+- **After each event,** it is after that event: an `after_event` with the event's `seq`, `offset`, `enqueued` and `merge_time`. The offset is in `events.json`, also if the case does not ask for offsets, and the others are in the event's line. The cases have no key for this, since nothing in it is new. A gap item does not change the checkpoint.
+
+These are places in the stream and not moments in time. The cases do not say when a program can ask for a checkpoint. **No library compares `first_checkpoint` yet:** neither reader gives checkpoints so far.
 
 ### Files that change or go away
 
