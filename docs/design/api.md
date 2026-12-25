@@ -2,7 +2,7 @@
 
 > *How a program would use Spruit, in .NET and in Rust side by side. There are two layers. In the first, the program loops over a partition or a group itself, as batches of events or as every kind of item. In the second, it describes the job in a plan, and Spruit runs it and stops it in order. **No name on this page is final, except where a decision record settles it.***
 
-> **Status:** a sketch for discussion, and no specification. Only [the plain read of a file in memory](#read-a-file-that-is-in-memory) exists so far, with its event and its error. The [decision records](../decisions/README.md) and the
+> **Status:** a sketch for discussion, and no specification. Only [the plain read of a file in memory](#read-a-file-that-is-in-memory) exists so far, with its event and its error, and in Rust the same for a file on a local disk. The [decision records](../decisions/README.md) and the
 > [specification](../../spec/README.md) win over it. The names follow the rules of [decision 0023](../decisions/0023-naming-rules-for-the-public-interface.md).
 > Where the page says ***record to come***, the shape is agreed and its decision record is still missing. [A list](#what-waits-for-a-record) is near the end.
 
@@ -28,7 +28,7 @@ need not know which it is reading. The types for Event Hubs come from `Spruit.Ev
 The program asks for each batch or item, and the reader works ahead only as far as its bounded buffers allow. So a slow program slows the reader, and needs to do nothing for it
 ([invariant 13](invariants.md)).
 
-**Reading from the hub and from storage is always asynchronous,** because each of them can make the program wait. A Capture file on a local disk is to have a plain call, which blocks the thread while it reads ([decision 0080](../decisions/0080-a-capture-file-is-read-from-a-local-disk.md)). It is not built yet, and whether there will be an asynchronous one too is open.
+**Reading from the hub and from storage is always asynchronous,** because each of them can make the program wait. A Capture file on a local disk has a plain call, which blocks the thread while it reads ([decision 0080](../decisions/0080-a-capture-file-is-read-from-a-local-disk.md)). It is not built yet in .NET, and whether there will be an asynchronous one too is open.
 
 **A read of a hub ends normally by itself only if the program asks for that.** Otherwise, a read that has caught up waits for new events. It goes on until the program stops it or it fails. For a read of files only, the program can ask for the end ["caught up"](#end-when-caught-up).
 
@@ -699,7 +699,7 @@ for block in CaptureFile::open(&bytes)?.blocks() {
 ```
 
 - **In these examples, Rust gives the file's blocks and .NET its events,** for the reason that holds for batches: a .NET event owns its memory, and a Rust event is a view into the block that does.
-- **The error is the public one for a refused Capture file** ([decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md)): `CaptureFormatException` in .NET, `CaptureFormatError` in Rust, where it is a case of `ReadError`. The other case there is a lack of memory. For an event that cannot be used it gets three more kinds: `SequenceNumberNotRising`, `EnqueuedTimeUnusable` and `OffsetUnusable`. It also gives the sequence number of the last event that came out, if there was one.
+- **The error is the public one for a refused Capture file** ([decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md)): `CaptureFormatException` in .NET, `CaptureFormatError` in Rust, where it is a case of `ReadError`. The other cases there are a lack of memory and, for a file on a local disk, an I/O error. For an event that cannot be used it gets three more kinds: `SequenceNumberNotRising`, `EnqueuedTimeUnusable` and `OffsetUnusable`. It also gives the sequence number of the last event that came out, if there was one.
 - **Collecting the whole file at once loses the good events of a bad one.** In .NET, `ToList()` throws at the fault, and the events that it had are lost with the list. So are those that a Rust program collects into one `Result`. A program that wants them uses the loop.
 - **A damaged header shows itself** at the first step of the loop in .NET, and at `open` in Rust. A second loop over the same result in .NET decodes the file again.
 - **A block in Rust can be the good first part of a stored one,** if an event in it cannot be used. The error is then the next item.
@@ -714,7 +714,7 @@ for block in CaptureFile::open(&bytes)?.blocks() {
   In Rust the stream need not give way to other tasks between batches. For a large file, open it and go through its blocks inside tokio's `spawn_blocking`.
 - **The boundary for another decoder stays internal** ([decision 0037](../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)).
 
-**A file on a local disk is to have a plain call too** ([decision 0080](../decisions/0080-a-capture-file-is-read-from-a-local-disk.md)). The program gives its path, and Spruit decodes one block of the file at a time. The decision has the rules for errors. Those under [A file that cannot be read](#a-file-that-cannot-be-read) are for files in storage: an ordinary I/O error of the disk need not name a place in the file, and does not name the last event. The call is not built yet.
+**A file on a local disk has a plain call too** ([decision 0080](../decisions/0080-a-capture-file-is-read-from-a-local-disk.md)). The program gives its path, and Spruit decodes one block of the file at a time. The decision has the rules for errors. Those under [A file that cannot be read](#a-file-that-cannot-be-read) are for files in storage: an ordinary I/O error of the disk need not name a place in the file, and does not name the last event. In Rust the call is `LocalCaptureFile::open(path)?.blocks()`. In .NET it is not built yet.
 
 **There is no plain call that reads from a hub or from storage.** It would have to block a thread while it waits. A program that can afford that has the means already: `ToBlockingEnumerable()` in .NET, or a tokio runtime's
 `block_on` in Rust. Neither belongs inside asynchronous code, where blocking can hang or panic.

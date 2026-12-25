@@ -16,7 +16,8 @@ use crate::capture::records::CaptureSchema;
 use crate::capture::schema;
 use crate::capture::window::Window;
 
-/// A Capture file, read from bytes that a program supplies. The crate's page has an example.
+/// A Capture file, read from bytes that a program supplies. [`LocalCaptureFile`](crate::LocalCaptureFile) reads one from a
+/// local disk.
 pub struct CaptureFile<'f> {
     file: Window<'f>,
     header: Header<'f>,
@@ -80,7 +81,7 @@ impl<'f> CaptureFile<'f> {
 
     /// The same for a read that goes on in other files, and so keeps its state itself.
     pub(crate) fn events(&self) -> FileEvents<'f> {
-        let reader = BlockReader::new(&self.header, self.schema, self.limits);
+        let reader = BlockReader::new(self.header.framing, self.schema, self.limits);
         FileEvents::new(self.file, reader)
     }
 }

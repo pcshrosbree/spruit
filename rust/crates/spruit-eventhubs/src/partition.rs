@@ -147,7 +147,7 @@ impl<'f> FilesRead<'f> {
                 file.new_start = new_start;
                 FilesError::Unavailable(file)
             }
-            FilesError::Read(ReadError::OutOfMemory)
+            FilesError::Read(ReadError::OutOfMemory | ReadError::Io(_))
             | FilesError::OffsetNotFound { .. }
             | FilesError::PositionMismatch(_) => error,
         }

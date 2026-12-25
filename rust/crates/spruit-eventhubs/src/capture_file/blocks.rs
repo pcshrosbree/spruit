@@ -48,7 +48,7 @@ enum Next {
 }
 
 impl<'f> CaptureBlocks<'f> {
-    pub(super) fn new(file: FileEvents<'f>) -> Self {
+    pub(crate) fn new(file: FileEvents<'f>) -> Self {
         Self {
             file,
             read: ReadState::default(),
@@ -87,7 +87,7 @@ impl Iterator for CaptureBlocks<'_> {
     type Item = Result<CaptureBlock, ReadError>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        match std::mem::replace(&mut self.next, Next::End) {
+        let given = match std::mem::replace(&mut self.next, Next::End) {
             Next::End => None,
             Next::Error(error) => Some(Err(error)),
             Next::Block => {
@@ -95,7 +95,8 @@ impl Iterator for CaptureBlocks<'_> {
                 let read = self.read_block();
                 self.give(read)
             }
-        }
+        };
+        given.map(|block| block.map_err(|error| self.file.confirm(error)))
     }
 }
 

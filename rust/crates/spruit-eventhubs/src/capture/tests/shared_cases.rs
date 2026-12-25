@@ -158,7 +158,7 @@ fn read_blocks(
     schema: CaptureSchema,
     limits: Limits,
 ) -> (Vec<Value>, Option<CaptureFormatError>) {
-    let mut reader = BlockReader::new(header, schema, limits);
+    let mut reader = BlockReader::new(header.framing, schema, limits);
     let mut batch = Batch::new();
     let mut found = Vec::new();
     loop {
@@ -201,7 +201,7 @@ fn check_case(source: &mut Pieces<'_>, expected: &Value, name: &str) -> Reached 
         CaptureSchema::Observed => "observed",
     };
     assert_eq!(Some(schema_name), expected["schema"].as_str(), "{name}");
-    let codec = match header.codec {
+    let codec = match header.framing.codec {
         Codec::Null => "null",
         Codec::Deflate => "deflate",
     };

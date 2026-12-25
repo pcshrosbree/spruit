@@ -9,7 +9,7 @@ use super::{
 };
 use crate::capture::batch::Batch;
 use crate::capture::blocks::Blocks;
-use crate::capture::error::BlockError;
+use crate::capture::error::{BlockError, DecodeError};
 use crate::capture::header_needs::HeaderNeeds;
 use crate::capture::limits::Limits;
 use crate::capture::pieces::Pieces;
@@ -37,7 +37,7 @@ fn read(mut source: Pieces<'_>) -> Read {
         Ok(header) => header,
         Err(error) => return (Vec::new(), Err(error.into()), source.brought()),
     };
-    let mut reader = BlockReader::new(&header, CaptureSchema::Observed, limits);
+    let mut reader = BlockReader::new(header.framing, CaptureSchema::Observed, limits);
     let mut batch = Batch::new();
     let mut found = Vec::new();
     loop {
@@ -72,6 +72,12 @@ fn a_look_at_an_input_ends_where_the_input_does() {
     assert_eq!(window.long(0, 1), Err(Stop::Enough));
     assert_eq!(window.bytes(0, 2, 2), Ok(&[MORE, 0][..]));
     assert_eq!(window.bytes(0, 3, 2), Err(Stop::Enough));
+    // One that starts later in the file: its end is a place too, and not a length.
+    let window = Window::whole(&[9, 9, MORE, 0, 0]);
+    assert_eq!(window.long(2, 4), Ok((0, 4)));
+    assert_eq!(window.long(2, 3), Err(Stop::Enough));
+    assert_eq!(window.bytes(2, 2, 4), Ok(&[MORE, 0][..]));
+    assert_eq!(window.bytes(2, 3, 4), Err(Stop::Enough));
 }
 
 /// The rest of the item would end after the greatest place that there is.
@@ -204,12 +210,15 @@ fn nothing_after_a_wrong_marker_is_asked_for() {
 fn a_file_that_is_cut_short_is_asked_for_to_its_end() {
     let whole = file(b"null", &[block(1, &sample(1).record(MapForm::Plain))]);
     let empty = file(b"null", &[]);
+    let in_a_number = [&empty[..], &[MORE]].concat();
     for (name, input) in [
         ("no bytes", &[][..]),
         ("in the magic bytes", &whole[..3]),
         ("after the magic bytes", &whole[..4]),
+        ("in the header's first number", b"Obj\x01\x80"),
         ("in the header's marker", &whole[..empty.len() - 1]),
         ("before the first block", &whole[..empty.len()]),
+        ("in the block's first number", &in_a_number),
         ("in the block's marker", &whole[..whole.len() - 1]),
     ] {
         check_refused(name, input, input.len());
@@ -242,7 +251,7 @@ fn a_block_is_asked_for_after_its_two_numbers() {
     let input = file(b"null", &[block(1, &data)]);
     let limits = small_limits();
     let read = Pieces::whole(&input).read_header(&limits).unwrap();
-    let blocks = Blocks::new(&read, limits);
+    let blocks = Blocks::new(read.framing, limits);
     let start = empty.len();
     let mut asked = Vec::new();
     let mut there = start;
@@ -260,7 +269,7 @@ fn only_the_end_of_the_file_is_its_end() {
     let input = file(b"null", &[block(0, b""), block(0, b"")]);
     let limits = small_limits();
     let header = Pieces::whole(&input).read_header(&limits).unwrap();
-    let mut blocks = Blocks::new(&header, limits);
+    let mut blocks = Blocks::new(header.framing, limits);
     let first = blocks.read(Window::whole(&input)).unwrap().unwrap();
     let after = first.after;
     blocks.pass(after);
@@ -270,7 +279,15 @@ fn only_the_end_of_the_file_is_its_end() {
     assert_eq!(blocks.needs(short), Some(second + 1));
     let window = Window::part(&input[..second], 0, input.len());
     assert_eq!(blocks.needs(window), Some(second + 1));
-    assert!(blocks.read(window).is_err());
+    let error = blocks.read(window).unwrap_err();
+    assert_eq!(
+        error,
+        DecodeError::Truncated {
+            offset: second,
+            end: input.len(),
+            what: "block record count"
+        }
+    );
     let after = blocks.read(Window::whole(&input)).unwrap().unwrap().after;
     blocks.pass(after);
     // At the end of the file, nothing is needed, whatever the window has.

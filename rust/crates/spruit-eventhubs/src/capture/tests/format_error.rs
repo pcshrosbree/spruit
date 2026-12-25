@@ -14,7 +14,7 @@ const OFFSET: usize = 7;
 pub(super) fn refused(fault: impl Into<ReadError>) -> CaptureFormatError {
     match fault.into() {
         ReadError::Capture(error) => error,
-        error @ ReadError::OutOfMemory => panic!("{error}"),
+        error @ (ReadError::OutOfMemory | ReadError::Io(_)) => panic!("{error}"),
     }
 }
 

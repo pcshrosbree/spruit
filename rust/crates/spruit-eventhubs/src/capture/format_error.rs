@@ -43,7 +43,7 @@ impl CaptureFormatError {
     }
 
     /// The file: a blob's name, a path, or a URL without the user part, the query and the fragment. `None` if it is not
-    /// known, for example for bytes in memory, so it is always `None` for now. The name is cut at the first `?` or `#`. The
+    /// known, for example for bytes in memory. The name is cut at the first `?` or `#`. The
     /// result is `None` if nothing remains, or if what remains contains a sign of a password or a control character.
     #[must_use]
     pub fn file_name(&self) -> Option<&str> {

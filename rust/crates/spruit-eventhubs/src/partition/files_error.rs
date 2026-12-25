@@ -81,16 +81,16 @@ impl FilesError {
                 error.kind() != CaptureErrorKind::LimitExceeded
             }
             Self::Unavailable(file) => file.why != Unavailable::InArchiveTier,
-            Self::Read(ReadError::OutOfMemory)
+            Self::Read(ReadError::OutOfMemory | ReadError::Io(_))
             | Self::OffsetNotFound { .. }
             | Self::PositionMismatch(_) => false,
         }
     }
 
-    /// Lets a search go on after the fault of a file, which this gives back. A lack of memory is none: the file could hold what
-    /// is looked for, so the search ends.
+    /// Lets a search go on after the fault of a file, which this gives back. A lack of memory and an I/O error are none: the file
+    /// could hold what is looked for, so the search ends.
     pub(super) fn passed_over(self) -> Result<Self, Self> {
-        if matches!(self, Self::Read(ReadError::OutOfMemory)) {
+        if matches!(self, Self::Read(ReadError::OutOfMemory | ReadError::Io(_))) {
             Err(self)
         } else {
             Ok(self)
@@ -131,7 +131,7 @@ impl FilesError {
                 | CaptureErrorKind::BlockCountExceedsData
                 | CaptureErrorKind::BlockTrailingBytes => Group::CannotBeRead,
             },
-            Self::Read(ReadError::OutOfMemory)
+            Self::Read(ReadError::OutOfMemory | ReadError::Io(_))
             | Self::OffsetNotFound { .. }
             | Self::PositionMismatch(_) => Group::Refused,
         }

@@ -12,7 +12,7 @@ mod pieces;
 mod reader;
 mod schema;
 mod shared_cases;
-mod stored;
+pub(crate) mod stored;
 mod values;
 
 use std::fmt::Debug;
@@ -24,8 +24,8 @@ use super::pieces::Pieces;
 
 const MAGIC: &[u8] = b"Obj\x01";
 const SYNC: [u8; SYNC_BYTES] = *b"spruit-sync-mark";
-const SCHEMA_KEY: &[u8] = b"avro.schema";
-const CODEC_KEY: &[u8] = b"avro.codec";
+pub(crate) const SCHEMA_KEY: &[u8] = b"avro.schema";
+pub(crate) const CODEC_KEY: &[u8] = b"avro.codec";
 /// The end of a map: a block of no entries.
 const END: u8 = 0;
 
@@ -65,7 +65,7 @@ fn long(value: i64) -> Vec<u8> {
     bytes
 }
 
-fn count(of: usize) -> i64 {
+pub(crate) fn count(of: usize) -> i64 {
     i64::try_from(of).unwrap()
 }
 
@@ -75,13 +75,13 @@ fn sized(bytes: &[u8]) -> Vec<u8> {
 }
 
 /// `data` as one raw deflate stream.
-fn deflate(data: &[u8]) -> Vec<u8> {
+pub(crate) fn deflate(data: &[u8]) -> Vec<u8> {
     const USUAL_LEVEL: u8 = 6;
     compress_to_vec(data, USUAL_LEVEL)
 }
 
 /// A block that claims `count` records, with `data` as it is stored.
-fn block(records: i64, data: &[u8]) -> Vec<u8> {
+pub(crate) fn block(records: i64, data: &[u8]) -> Vec<u8> {
     [long(records), sized(data), SYNC.to_vec()].concat()
 }
 
@@ -91,12 +91,12 @@ fn file(codec: &[u8], blocks: &[Vec<u8>]) -> Vec<u8> {
     [header, blocks.concat()].concat()
 }
 
-fn entry(key: &[u8], value: &[u8]) -> Vec<u8> {
+pub(crate) fn entry(key: &[u8], value: &[u8]) -> Vec<u8> {
     [sized(key), sized(value)].concat()
 }
 
 /// A header with these metadata entries in one map block, or in none if there are none.
-fn header(entries: &[Vec<u8>]) -> Vec<u8> {
+pub(crate) fn header(entries: &[Vec<u8>]) -> Vec<u8> {
     let mut bytes = MAGIC.to_vec();
     if !entries.is_empty() {
         bytes.extend(long(count(entries.len())));

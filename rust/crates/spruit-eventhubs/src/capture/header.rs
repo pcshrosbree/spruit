@@ -29,6 +29,12 @@ pub(crate) struct Header<'f> {
     pub(crate) schema_json: &'f str,
     /// Where the schema's text starts, after its length.
     pub(crate) schema_offset: usize,
+    pub(crate) framing: Framing,
+}
+
+/// What the header says about the blocks after it. It borrows nothing, so it can outlive the header's bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Framing {
     pub(crate) codec: Codec,
     pub(crate) sync: [u8; SYNC_BYTES],
     /// Where the first block starts.
@@ -53,9 +59,11 @@ impl<'f> Header<'f> {
         Ok(Self {
             schema_json,
             schema_offset,
-            codec,
-            sync,
-            end: cursor.pos(),
+            framing: Framing {
+                codec,
+                sync,
+                end: cursor.pos(),
+            },
         })
     }
 }
