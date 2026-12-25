@@ -19,6 +19,7 @@ the .NET solution and is in none of its packages.
 | [`live/`](live/) | Spikes A and C: read the hubs live and compare with what was sent and what Capture stored |
 | [`dotnet-probe/`](dotnet-probe/) | The same probes in .NET, for a second client's view of the exact AMQP types |
 | [`aot-receive/`](aot-receive/) | Spike D, check 1: a receive loop for each .NET AMQP library, and [`check_aot.py`](aot-receive/check_aot.py), which publishes them with native AOT and reads the warnings ([issue #13](https://github.com/pcshrosbree/spruit/issues/13)) |
+| [`amqp/judge/`](amqp/judge/) | Spike D, checks 2 and 3: [the rules](amqp/judge/RULES.md) for memory, credit and takeover, and `judge.py`, which applies them to a run's records, as was done for [the run of 24 and 25 December](results/memory-credit-takeover-run.md). The programs that write the records are not here yet ([issue #13](https://github.com/pcshrosbree/spruit/issues/13)) |
 | [`avro-decoder-rust/`](avro-decoder-rust/) | A prototype Avro container decoder in Rust, specialised to the Capture schema, tested against files that `apache-avro` writes ([issue #20](https://github.com/pcshrosbree/spruit/issues/20)) |
 | [`capture-cases/`](capture-cases/) | The scripts that make the shared Capture file cases in [`testdata/capture/`](../testdata/capture/README.md) and the Capture files of the cases in [`testdata/stream/`](../testdata/stream/README.md) and [`testdata/partition/`](../testdata/partition/README.md), and check that they are up to date |
 | [`allocations/`](allocations/) | Counts what reading Capture files allocates, in .NET and in Rust, on files made for it ([results](results/allocations.md)). It needs no Azure |
@@ -30,9 +31,9 @@ the .NET solution and is in none of its packages.
 Spike code must be formatted, build and lint clean, and pass the repository checks:
 `just lint-python` (ruff, with [`ruff.toml`](ruff.toml)) and `just spikes-check` (the C#
 format check and build, the Rust prototype's format check, Clippy and tests, the check that the
-shared Capture file cases are up to date, and the set-up template's offline checks). CI runs both on Linux. For the template's checks alone, run
+shared Capture file cases are up to date, the tests of spike D's judge, and the set-up template's offline checks). CI runs both on Linux. For the template's checks alone, run
 `just spikes-setup-check`; for the Rust prototype alone, `just spikes-rust-check`; for the
-shared Capture file cases alone, `just spikes-cases-check`.
+shared Capture file cases alone, `just spikes-cases-check`; for the judge alone, `just spikes-judge-test`.
 
 `just spikes-aot-check` publishes the receive loops in [`aot-receive/`](aot-receive/) with native AOT
 on the system it runs on. It needs that system's C++ build tools

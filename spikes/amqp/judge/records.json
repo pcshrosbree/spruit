@@ -1,0 +1,186 @@
+{
+  "comment": [
+    "The records of the runs for checks 2 and 3. judge.py refuses a log that differs from this, and the tests of the recorders read it too.",
+    "Types: int, bool, text (not empty), and text or null (the field has to be there; null says that there was none).",
+    "RULES.md says what each record means and when it is written."
+  ],
+  "start": {
+    "run": "text",
+    "sitting": "text",
+    "library": "text",
+    "version": "text",
+    "bodyBytes": "int",
+    "partitions": "int",
+    "runtime": "text",
+    "gc": "text",
+    "allocator": "text",
+    "allocatorVersion": "text",
+    "tls": "text",
+    "utc": "text"
+  },
+  "own": [
+    "run",
+    "utc"
+  ],
+  "startOf": {
+    "memory": {
+      "leak": "text"
+    },
+    "credit": {
+      "autoCredit": "bool",
+      "partition": "text"
+    },
+    "takeover": {}
+  },
+  "run": {
+    "result": "text",
+    "evidenceRecords": "int",
+    "evidenceDropped": "int"
+  },
+  "common": {
+    "event": "text",
+    "n": "int",
+    "utc": "text",
+    "mono": "int"
+  },
+  "events": {
+    "memory": {
+      "link-open": {
+        "link": "int",
+        "partition": "text"
+      },
+      "link-close": {
+        "link": "int",
+        "afterObservation": "bool",
+        "condition": "text or null",
+        "exception": "text or null"
+      },
+      "connection-close": {
+        "afterObservation": "bool",
+        "condition": "text or null",
+        "exception": "text or null"
+      },
+      "memory": {
+        "reading": "int",
+        "leaked": "int",
+        "events": "int",
+        "bodyBytes": "int",
+        "smallestBody": "int",
+        "largestBody": "int",
+        "wireBytes": "int",
+        "managedBytes": "int",
+        "mallocBytes": "int",
+        "restBytes": "int",
+        "allocatedBytes": "int",
+        "residentBytes": "int",
+        "collection": "int",
+        "threads": "int",
+        "committedBytes": "int",
+        "mallocFreeBytes": "int"
+      },
+      "token-renewed": {
+        "secondsLeft": "int"
+      }
+    },
+    "credit": {
+      "link-attach": {
+        "link": "int",
+        "partition": "text"
+      },
+      "link-open": {
+        "link": "int",
+        "partition": "text"
+      },
+      "link-close": {
+        "link": "int",
+        "afterObservation": "bool",
+        "condition": "text or null",
+        "exception": "text or null"
+      },
+      "connection-close": {
+        "afterObservation": "bool",
+        "condition": "text or null",
+        "exception": "text or null"
+      },
+      "window-start": {
+        "window": "int"
+      },
+      "window-end": {
+        "window": "int"
+      },
+      "grant-start": {
+        "grant": "int",
+        "credit": "int"
+      },
+      "grant-end": {
+        "grant": "int",
+        "ok": "bool",
+        "exception": "text or null"
+      },
+      "delivery": {
+        "ordinal": "int",
+        "sequence": "int"
+      },
+      "next-event": {
+        "sequence": "int"
+      }
+    },
+    "takeover": {
+      "connect": {
+        "case": "text",
+        "receiver": "text",
+        "via": "text",
+        "ok": "bool"
+      },
+      "open-start": {
+        "case": "text",
+        "receiver": "text",
+        "group": "text",
+        "partition": "text",
+        "epoch": "int"
+      },
+      "open-end": {
+        "case": "text",
+        "receiver": "text",
+        "ok": "bool"
+      },
+      "first-delivery": {
+        "case": "text",
+        "receiver": "text",
+        "came": "bool"
+      },
+      "still-open": {
+        "case": "text",
+        "open": "bool"
+      },
+      "relay": {
+        "case": "text",
+        "action": "text",
+        "connections": "int",
+        "passedBytes": "int",
+        "error": "text or null"
+      },
+      "relay-end": {
+        "case": "text",
+        "passedBytes": "int",
+        "endedReceiver": "bool"
+      },
+      "notice": {
+        "case": "text",
+        "receiver": "text",
+        "origin": "text",
+        "condition": "text or null",
+        "exception": "text or null"
+      },
+      "no-notice": {
+        "case": "text",
+        "receiver": "text",
+        "origin": "text"
+      },
+      "case-end": {
+        "case": "text",
+        "fault": "text or null"
+      }
+    }
+  }
+}
