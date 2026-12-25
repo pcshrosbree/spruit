@@ -80,7 +80,7 @@ between two Capture files, it gives a gap item, because the reader cannot tell i
 events for 10 to 15 minutes, every few weeks, while the partition went on receiving them. Whether this still happens, and whether Capture keeps
 writing during such a stall, is not known. A stall cannot be produced on demand, so no spike
 can settle it; the reader is designed to detect one
-with the help of the archive ([Switching policy](reader.md#switching-policy)). How it does so without an archive is open
+with the help of the files ([Switching policy](reader.md#switching-policy)). How it does so on a hub without Capture is open
 ([decision 0063](../decisions/0063-a-hub-without-capture.md)).
 
 ## Observed in the spikes
@@ -121,7 +121,7 @@ experiments. Decision 0019 records the later Capture stall experiments.
   U+FFFF), sent as an application property or as the message body, stopped Capture for its
   partition. The hub accepted each event that held one. No stall ended by itself while watched. On
   20 December 2026, turning Capture off and on ended both stalls that a `decimal32` property had
-  caused, and left holes in the archive, which Capture had not filled by the end of the run; it was
+  caused, and left holes between the files, which Capture had not filled by the end of the run; it was
   not tried on a stall that a message body caused.
   See [Known limitations and platform issues](known-limitations.md#the-capture-stall).
 - **Retention.** On a hub with 1-hour retention, events were removed in steps about an hour

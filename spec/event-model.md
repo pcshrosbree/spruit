@@ -30,7 +30,7 @@ hands over a record.
   `SystemProperties`, `Properties` and `Body` ([Platform facts](../docs/design/platform-facts.md#avro-record-schema)).
 - **Message:** one event as the hub delivers it over AMQP, made of sections: header, delivery annotations, message annotations,
   properties, application properties, body and footer.
-- **Origin:** *archive* for a record, *live* for a message.
+- **Origin:** *files* for a record, *live* for a message.
 - **Common view:** what every event has, the same from both origins.
 - **Native view:** an option, on live events only, that keeps the AMQP sections as the hub delivered them.
 - **Dropped:** a value that the common view leaves out because it cannot be the same from both origins. The event says that something was
@@ -137,8 +137,8 @@ hands over a record.
   | Another AMQP value, or AMQP sequences | the encoded sections, where Capture stored them | the encoded bytes, as received or as stored | [open]: their bytes have not been compared between the origins, so nothing is promised |
   | An AMQP value that holds a `decimal32`, a `decimal64` or a character outside the basic plane | none: each value tried stopped Capture | the encoded bytes, as received live | [settled]. For the character, decision 0019 states a limit |
 
-- **EVENT-7 [decided]. The common view does not say which kind of body it was.** The archive cannot tell: a data section that starts with the bytes
-  `00 53 77` looks the same in a record as an encoded AMQP value. Nor can it tell one data section from several. So the documentation has to say that a body can be an encoded section. An optional helper, on the Event Hubs connector's surface, tries to
+- **EVENT-7 [decided]. The common view does not say which kind of body it was.** The files cannot tell: a data section that starts with the bytes
+  `00 53 77` looks the same in a record as an encoded AMQP value. Nor can they tell one data section from several. So the documentation has to say that a body can be an encoded section. An optional helper, on the Event Hubs connector's surface, tries to
   read bytes as one; that they decode does not prove that they were one. The native view says what a live message held.
 
 ## Property values
@@ -209,7 +209,7 @@ hands over a record.
 
 ## What cannot be kept
 
-- **EVENT-13 [settled]. One exception to "the same".** Capture stores a `ulong` from 2^63 on as a negative `long`, and nothing in the record shows it. From the archive, that number is
+- **EVENT-13 [settled]. One exception to "the same".** Capture stores a `ulong` from 2^63 on as a negative `long`, and nothing in the record shows it. From the files, that number is
   delivered; from live, the value is dropped. It holds for application properties, and for the annotations that EVENT-12 keeps as annotations. An annotation that fills a field has to fit it (EVENT-10), and the ids have EVENT-11.
 - **EVENT-14 [settled]. The event says that something was dropped.** An indicator, given together with the event's properties, is set when a value of the event was dropped. The reader also warns, up to a cap, and never prints a key or a value
   ([decision 0030](../docs/decisions/0030-telemetry-interfaces-and-names.md), point 7).
@@ -235,7 +235,7 @@ hands over a record.
   - **The live reader has to see the single entries,** before an AMQP library makes a map of them. Given a repeated key in the application properties, Microsoft.Azure.Amqp 2.7.5 keeps the last value, and AMQP Lite 2.5.5 throws. The map type of the Rust crate serde_amqp 0.14.1 also keeps the last value, by its source.
   - AMQP says that a map with a repeated key is not valid. **Kafka allows a header's name twice,** but the repeat does not reach Spruit: in the one
     event measured, the hub gave only the header's last value, live over AMQP and in Capture. The reader cannot see that there was another, so the event has that value, without the indicator. A Kafka consumer, in the same run, got both.
-  - **[open]** Whether the hub accepts a repeated key in an event sent over AMQP, and what it delivers and Capture stores. If live has both entries and Capture only one, the archive reader cannot see the repeat, and the two origins can give different events.
+  - **[open]** Whether the hub accepts a repeated key in an event sent over AMQP, and what it delivers and Capture stores. If live has both entries and Capture only one, the file reader cannot see the repeat, and the two origins can give different events.
 
 ## When two events are the same
 
@@ -243,7 +243,7 @@ hands over a record.
   by value, and a `double` by its 64 bits. No body is not the same as an empty one. The order of a map's entries does not count, and nor does the order of the dropped keys. The offset is the exception: the output can leave it out, and it is
   compared here only if both readings have it. The reader's own checks of continuity always compare it (EVENT-5), except for the step from one blob to the next, which looks at the numbers alone ([ITEM-18](stream-items.md#gap-items)).
   - **[decided]** The 64 bits count for a NaN too, payload included: Capture kept the payload in the four cases measured, as a `float` and as a `double`, in a property and in an annotation.
-  - The lists of dropped keys count too. EVENT-13 is the only difference allowed: a value dropped live as a `ulong` from 2^63 on, which the archive gives as the `long` with the same 64 bits. Only that one entry, in its place, and its entry in the list are then left out of the comparison
+  - The lists of dropped keys count too. EVENT-13 is the only difference allowed: a value dropped live as a `ulong` from 2^63 on, which the files give as the `long` with the same 64 bits. Only that one entry, in its place, and its entry in the list are then left out of the comparison
     ([decision 0019](../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md), point 14).
 
 ## Canonical form
@@ -267,7 +267,7 @@ These keys join `seq`, `enqueued`, `merge_time` and `origin` inside each `event`
 - A golden merge case may leave these keys out, since the merge does not look at them. The rule: a case states all of them for an event or none of them, and none means that the case says nothing about them, not that they are empty. The comparison then leaves them out of the actual event as well. Examples on other pages may leave them out too.
 
 ```jsonl
-{"event": {"seq": 41, "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z", "origin": "archive", "partition_key": null, "offset": null, "body": "aGk=", "properties": {"retries": {"long": 2}}, "annotations": {}, "fields": {"message-id": {"string": "42"}}, "dropped": [{"place": "property", "key": "price"}]}}
+{"event": {"seq": 41, "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z", "origin": "files", "partition_key": null, "offset": null, "body": "aGk=", "properties": {"retries": {"long": 2}}, "annotations": {}, "fields": {"message-id": {"string": "42"}}, "dropped": [{"place": "property", "key": "price"}]}}
 ```
 
 ## Open points, and what each waits for

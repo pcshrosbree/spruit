@@ -122,7 +122,7 @@ whole batch of events.
 
 ## Rx and Trill
 
-- Rx has no backpressure, and archive catch-up would flood it. `Spruit.Reactive` pushes
+- Rx has no backpressure, and catching up from the files would flood it. `Spruit.Reactive` pushes
   batches and calls `OnNext` synchronously from the reader loop. The reader waits for each call
   to return, so a slow subscriber stalls the reader ([invariant 13](invariants.md)).
 - Existing F# Rx builders work unchanged once `IObservable` is exposed.

@@ -3,7 +3,7 @@
 This crate is the broker-independent core of
 [Spruit](https://github.com/pcshrosbree/spruit). Spruit is a client library that
 reads an event broker partition as one continuous stream: first the history
-in the broker's archive, then recent events read live from the broker.
+in the broker's stored files, then recent events read live from the broker.
 
 **Status: skeleton.** The crate has no public API yet.
 
@@ -13,7 +13,7 @@ in the broker's archive, then recent events read live from the broker.
   connector's event has more fields, and the core passes it on whole. An event is
   a view into a batch that owns its memory.
 - Stream items: event batches, watermarks, mode changes (switches between the
-  archive and the live broker) and gaps.
+  files and the live broker) and gaps.
 - Partition groups (sets of partitions) and the deterministic merge of each
   group's streams into one stream.
 - The interfaces for coordination and for checkpoint stores.

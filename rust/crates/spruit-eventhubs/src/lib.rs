@@ -7,7 +7,7 @@
 //! This crate will read one Event Hubs partition as a single continuous stream.
 //! Old events will come from the blobs that Event Hubs Capture writes to Azure
 //! Storage, and recent events from the hub over AMQP 1.0. The reader will move
-//! from the archive to the live source and back, any number of times, and the
+//! from the files to the live source and back, any number of times, and the
 //! consumer will see one stream of [`spruit-core`] items.
 //!
 //! [`spruit-core`]: https://github.com/pcshrosbree/spruit/tree/main/rust/crates/spruit-core
@@ -17,14 +17,14 @@
 //! of the first. The .NET and Rust implementations share a
 //! specification in the repository's `spec/` directory. Some rules are still open.
 //!
-//! - **The archive reader.** Blob listing by date prefix, an index of each
+//! - **The file reader.** Blob listing by date prefix, an index of each
 //!   blob's first sequence number and enqueued time, ranged reads, and an Avro
 //!   container decoder specialised to the Capture record schema.
 //! - **The live reader.** An AMQP 1.0 receiver on one partition, opened at a
 //!   sequence number, with explicit link credit and the receiver epoch.
-//! - **The seam logic.** When the reader moves from archive to live it opens
+//! - **The seam logic.** When the reader moves from files to live it opens
 //!   the receiver at the last delivered sequence number, inclusive, and checks
-//!   that the first event back is that same event. Moving back to the archive
+//!   that the first event back is that same event. Moving back to the files
 //!   uses the same check in reverse. Sequence numbers increase but may skip
 //!   values, so continuity is proven by overlap, never by `last + 1`. A check
 //!   that fails becomes a gap item.

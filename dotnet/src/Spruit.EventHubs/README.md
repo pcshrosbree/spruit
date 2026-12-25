@@ -2,7 +2,7 @@
 
 Spruit.EventHubs is the [Spruit](https://github.com/pcshrosbree/spruit) package that reads from
 Azure Event Hubs. It is designed to read each partition as one continuous stream: old events from
-the Capture archive in Azure Storage, recent ones from the hub over AMQP. It switches between the
+the Capture files in Azure Storage, recent ones from the hub over AMQP. It switches between the
 two sources as often as it needs to. Each switch is called a seam. At each seam, it checks for
 continuity; if it cannot prove continuity there, it reports a gap.
 

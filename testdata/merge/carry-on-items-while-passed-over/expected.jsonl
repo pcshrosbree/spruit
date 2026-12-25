@@ -1,6 +1,6 @@
 {"event": {"source": "eventhubs/ns/hub/1", "seq": 1, "enqueued": "2026-12-17T22:21:00.000Z", "origin": "live", "merge_time": "2026-12-17T22:21:00.000Z", "release_time": "2026-12-17T22:21:00.000Z"}}
 {"gap": {"source": "eventhubs/ns/hub/1", "last_known": {"seq": 1, "enqueued": "2026-12-17T22:21:00.000Z"}, "next_found": null, "reason": "source-stalled", "requested": null}}
 {"event": {"source": "eventhubs/ns/hub/0", "seq": 1, "enqueued": "2026-12-17T22:21:10.000Z", "origin": "live", "merge_time": "2026-12-17T22:21:10.000Z", "release_time": "2026-12-17T22:21:10.000Z"}}
-{"mode_change": {"source": "eventhubs/ns/hub/1", "from": "live", "to": "archive", "reason": "live-stalled", "reference": 1}}
+{"mode_change": {"source": "eventhubs/ns/hub/1", "from": "live", "to": "files", "reason": "live-stalled", "reference": 1}}
 {"event": {"source": "eventhubs/ns/hub/0", "seq": 2, "enqueued": "2026-12-17T22:21:20.000Z", "origin": "live", "merge_time": "2026-12-17T22:21:20.000Z", "release_time": "2026-12-17T22:21:20.000Z"}}
-{"event": {"source": "eventhubs/ns/hub/1", "seq": 2, "enqueued": "2026-12-17T22:21:21.000Z", "origin": "archive", "merge_time": "2026-12-17T22:21:21.000Z", "release_time": "2026-12-17T22:21:21.000Z"}}
+{"event": {"source": "eventhubs/ns/hub/1", "seq": 2, "enqueued": "2026-12-17T22:21:21.000Z", "origin": "files", "merge_time": "2026-12-17T22:21:21.000Z", "release_time": "2026-12-17T22:21:21.000Z"}}

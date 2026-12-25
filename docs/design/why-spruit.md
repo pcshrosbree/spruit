@@ -93,7 +93,7 @@ Both languages follow [one specification](../../spec/README.md) and are to be te
 
 - **It has no release yet.** The note at the top says what exists so far, and each part above names its stage of the roadmap if it has one.
 - **It does not send events.** Sending is [out of scope](overview.md#out-of-scope-for-now). A program can send with Microsoft's library and read with Spruit.
-- **It adds little if the events in the hub are enough** and a program needs nothing else from the list of [what only Spruit plans](#what-only-one-of-them-offers). If you tell Spruit that a hub has no Capture files, it will [read only from the hub](../decisions/0063-a-hub-without-capture.md), as far back as the hub keeps events. Gap reporting, partition merging, the testing packages, recordings and the adapters still apply then.
+- **It adds little if the events in the hub are enough** and a program needs nothing else from the list of [what only Spruit plans](#what-only-one-of-them-offers). If you tell Spruit that a hub has no Capture, it will [read only from the hub](../decisions/0063-a-hub-without-capture.md), as far back as the hub keeps events. Gap reporting, partition merging, the testing packages, recordings and the adapters still apply then.
 - **It is for .NET and Rust only,** and in .NET at first for .NET 10 and .NET 11. The [second list below](#what-only-one-of-them-offers) names the languages and platforms that Microsoft's clients have and Spruit won't.
 - **Speed is no reason to use it.** The design [does not depend on being faster](../decisions/0034-spike-b-does-not-decide-whether-to-build.md). [Performance](performance.md) has what was measured.
 

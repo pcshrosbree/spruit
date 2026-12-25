@@ -65,7 +65,7 @@ The list is not empty, and names each such file once, in the order of `files`. T
 2. Open the read with the start and the end that `case.json` asks for, ask for the offsets if `include_offset` says so, and forbid the question to the hub. Choose that a resume goes past files that cannot be read exactly if the case has `past_unreadable`. Hand over the start unchanged: a number as a signed 64-bit integer that was never a floating-point value, a time with all its digits, which the reader rounds, and an offset as text.
 3. Go on as with a stream case, [from step 3](../stream/README.md#running-a-case). Here a case can expect a gap item: compare it like every other line. The last event given, which the error names, can be from an earlier file. Only an event that this read has given counts, and not a checkpoint's event that the reader has merely found. With another start than `earliest`, find the event at fault by its number, `stopped_at`: no other event of the case has it.
 4. If the read ends with the error of a file, check too that the error names the file that failed, which is `failed_file` if the case has it, that its kind is a file that cannot be used, or for the archive tier that somebody has to act, and that it names the number in `new_start`, or none if that is `null`.
-5. If it ends with `offset-not-found`, check that the error names exactly the files in `unread`, by the names from step 1, and reports no answer of the hub. If it ends with `position-mismatch`, check that the error names the archive as the origin, and gives the sequence number, offset and enqueued time of the checkpoint's event and of `other_event`, and nothing of their contents. It has the offsets also if `include_offset` is `false`.
+5. If it ends with `offset-not-found`, check that the error names exactly the files in `unread`, by the names from step 1, and reports no answer of the hub. If it ends with `position-mismatch`, check that the error gives `files` as the origin, and also the sequence number, offset and enqueued time of the checkpoint's event and of `other_event`, and nothing of their contents. It has the offsets also if `include_offset` is `false`.
 
 ## Gap items and errors
 
@@ -73,10 +73,10 @@ The list is not empty, and names each such file once, in the order of `files`. T
 
 | Reason | Here |
 | --- | --- |
-| `archive-continuity-unproven` | Between two files, if the read goes from one to the other and the numbers rise by more than one |
+| `files-continuity-unproven` | Between two files, if the read goes from one to the other and the numbers rise by more than one |
 | `start-unavailable` | At a start by number that is before every event in the files. `requested` is the number N at which the read is to start. For a start after M, that is M + 1 |
-| `archive-position-missing` | At a resume, if the files have gone past the checkpoint's event and do not hold it. A resume after an event does not give it if the next event has the very next number and is the first in its file |
-| `archive-unreadable` | At a resume with `past_unreadable`, in place of the error of a file that can hold the checkpoint's event. At a start at the newest event, if the last event can be in a file that cannot be read. Then both bounds are `null` |
+| `files-position-missing` | At a resume, if the files have gone past the checkpoint's event and do not hold it. A resume after an event does not give it if the next event has the very next number and is the first in its file |
+| `file-unreadable` | At a resume with `past_unreadable`, in place of the error of a file that can hold the checkpoint's event. At a start at the newest event, if the last event can be in a file that cannot be read. Then both bounds are `null` |
 | `position-mismatch` | At a resume, if the files hold another event under the checkpoint's number. The read then ends with the error of the same name |
 
 Each bound has the sequence number and the enqueued time of its event, and not the merge time. If the enqueued time of the later event cannot be used, `next_found` is `null`.

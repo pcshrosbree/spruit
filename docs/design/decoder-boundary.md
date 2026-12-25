@@ -1,6 +1,6 @@
 # The decoder boundary
 
-> *How the archive reader is to call its Capture file decoder, so that another decoder can take the place of Spruit's
+> *How the file reader is to call its Capture file decoder, so that another decoder can take the place of Spruit's
 > own. There are three calls, for a file, for the start of a block and for a whole block, and none for a single event of
 > the stream. Spruit reads the container and checks what it can; the rest it has to trust.*
 
@@ -119,7 +119,7 @@ decoding, because the least size of a record is not known.
 
 - **A search starts too late.** If the first sequence number of a file comes out too low, events before that file can be
   skipped with no gap item.
-- **The check at a switch between archive and live is wrong.** A wrong sequence number, offset or time can give a gap
+- **The check at a switch between files and live is wrong.** A wrong sequence number, offset or time can give a gap
   item where nothing is missing. It can also make two different events look the same, and then one is lost without a
   sign.
 - **A time that is too late raises the merge time** until the partition catches up ([invariant 10](invariants.md)). A

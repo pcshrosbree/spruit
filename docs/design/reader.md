@@ -12,7 +12,7 @@ moves between the two is the *seam*, and at each seam the reader checks continui
 
 <div class="aside">
 
-If the program says that a hub has no archive ([decision 0063](../decisions/0063-a-hub-without-capture.md)), the reader has only the hub to look in.
+If the program says that a hub has no Capture ([decision 0063](../decisions/0063-a-hub-without-capture.md)), the reader has only the hub to look in.
 What this page says about searching or listing blobs, and about moving between the sources, is then void.
 
 </div>
@@ -27,7 +27,7 @@ What this page says about searching or listing blobs, and about moving between t
 2. **Files.** Read blobs in time order, which is name order for the default name format (see
    [Seeking](#seeking)). Decode and emit their events.
 3. **Seam check.**
-   - *When.* When the files have run out (see [Archive mode](#archive-mode)), wait for the next
+   - *When.* When the files have run out (see [Files mode](#files-mode)), wait for the next
      blob, unless the consumer needs events sooner or Capture has stalled (see
      [Switching policy](#switching-policy)).
    - *Check.* Then open AMQP at the last delivered event, inclusive, and verify the overlap:
@@ -98,14 +98,14 @@ One [run](../../spikes/results/memory-credit-takeover-run.md) on a Standard name
 ## Attaching
 
 - The program gives the container's address and, if it is not the default, the name format, as plain data
-  ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md)), or says that the hub has no archive
+  ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md)), or says that the hub has no Capture
   ([decision 0063](../decisions/0063-a-hub-without-capture.md)). The format is customisable,
   so never hard-code the default path. Whether Spruit can also read these from Azure Resource Manager,
   and where it learns of Capture's window settings, is open.
 - Report how far back history goes: the first event of the earliest blob that holds events,
-  and the hub's own earliest retained sequence number. For a start at sequence number N, and for a resume from an event numbered N, the reader need not report the archive's earliest event if a later blob holds
-  an event numbered N or lower ([decision 0070](../decisions/0070-a-file-that-cannot-be-read-ends-the-read.md), [ITEM-19](../../spec/stream-items.md#starts-and-resumes)). If a read begins although a file cannot be read, and that file can hold the archive's earliest event, the reader reports it as not known. Subject to these exceptions, a files-only read reports the first alone if
-  it does not learn the second, and a read of a hub without an archive reports the second alone.
+  and the hub's own earliest retained sequence number. For a start at sequence number N, and for a resume from an event numbered N, the reader need not report the files' earliest event if a later blob holds
+  an event numbered N or lower ([decision 0070](../decisions/0070-a-file-that-cannot-be-read-ends-the-read.md), [ITEM-19](../../spec/stream-items.md#starts-and-resumes)). If a read begins although a file cannot be read, and that file can hold the files' earliest event, the reader reports it as not known. Subject to these exceptions, a files-only read reports the first alone if
+  it does not learn the second, and a read of a hub without Capture reports the second alone.
 
 ## Seeking
 
@@ -133,11 +133,11 @@ little after the next blob's name were found in the earlier blob
   and ETag. A blob with no records has no first sequence number or time, and its entry says so.
   Avro has no footer, so the index does not hold a blob's last sequence number; it is lower than
   the first sequence number of the next blob that holds events. The index may be persisted in a
-  sidecar file. See [Archive mode](#archive-mode) for when blobs with no records appear.
+  sidecar file. See [Files mode](#files-mode) for when blobs with no records appear.
 
-## Archive mode
+## Files mode
 
-- After the last listed blob, list again before deciding the archive is exhausted. A read with an end does not: it lists once ([decision 0064](../decisions/0064-a-read-can-end-when-it-has-caught-up.md)). New blobs
+- After the last listed blob, list again before deciding the files have run out. A read with an end does not: it lists once ([decision 0064](../decisions/0064-a-read-can-end-when-it-has-caught-up.md)). New blobs
   appear as Capture writes each window. When Capture skips empty windows (its
   `skipEmptyArchives` setting), a window with no events adds no blob.
 - When Capture is set to write empty files, an empty window produces a file with a header and
@@ -152,30 +152,30 @@ little after the next blob's name were found in the earlier blob
 
 ## Switching policy
 
-If the program names an archive, it also chooses which source a read uses ([decision 0053](../decisions/0053-which-source-a-read-uses.md)):
+If the program names a Capture location, it also chooses which source a read uses ([decision 0053](../decisions/0053-which-source-a-read-uses.md)):
 
-- **Files first,** the default: the archive as far as it goes, and then the rules below.
+- **Files first,** the default: the files as far as they go, and then the rules below.
 - **Live first,** with or without a limit in time: the reader tries to go live as soon as it is
-  within the limit, or the archive has run out. If only the hub holds the event or the checkpoint to start at, it begins live whatever the limit. It returns to the archive when a forced
+  within the limit, or the files have run out. If only the hub holds the event or the checkpoint to start at, it begins live whatever the limit. It returns to the files when a forced
   switch takes it there, or when it is too far beyond the limit.
-- **Files only:** the reader never opens a receiver. Such a read can be given an end: it then lists the files once and ends after them. Without an end, it waits for the next file. If it learns that the archive has stalled, because for the silence time of the files it knows of a later event in the hub and no file has brought one that the read can use, it
+- **Files only:** the reader never opens a receiver. Such a read can be given an end: it then lists the files once and ends after them. Without an end, it waits for the next file. If it counts Capture as stalled, because for the silence time of the files it knows of a later event in the hub and no file has brought one that the read can use, it
   yields a gap item and goes on waiting. How it asks the hub is in [decision 0077](../decisions/0077-how-the-reader-asks-the-hub.md): over HTTPS for now, and later over AMQP as well, each as the fallback for the other.
 
-If it says that there is no archive, live first is the only choice and the default. The other two are refused, and a limit has no effect.
+If the program says that the hub has no Capture, live first is the only choice and the default. The other two are refused, and a limit has no effect.
 Of the rules below, only those on the consumer group then hold.
 
-The rules on lag below are those of files first. The ones on a switch by choice, a stalled archive, a
+The rules on lag below are those of files first. The ones on a switch by choice, a stall of Capture, a
 stalled live link, mode changes and the consumer group hold for live first too.
 
-- Switch from archive to live only when the archive is exhausted and the consumer needs events
-  sooner than Capture will write them, or when the archive has stalled. The consumer sets how far behind the hub it accepts
+- Switch from files to live only when the files have run out and the consumer needs events
+  sooner than Capture will write them, or when Capture has stalled. The consumer sets how far behind the hub it accepts
   being, as a time: lag that makes the reader switch, in either direction, is never a
   distance in sequence numbers ([decision 0028](../decisions/0028-what-sequence-numbers-may-be-used-for.md)).
   If waiting for the next blob would keep the lag within that time, lag alone does not make the
-  reader open a receiver. A stalled archive does, whatever lag the consumer accepts
+  reader open a receiver. A stall of Capture does, whatever lag the consumer accepts
   ([decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md), point 15).
 - While Capture keeps writing, a consumer that accepts a lag of about one Capture window needs no
-  event receiver, if the archive holds every event from its start on and the start is not an offset. That window
+  event receiver, if the files hold every event from its start on and the start is not an offset. That window
   is up to its time limit (60 to 900 seconds, set per hub), or less when its size limit closes
   it first, plus the time to list and read the new blob. That figure holds while Capture and
   storage are healthy: a Capture delay or a storage outage lengthens the lag, so the setting is
@@ -189,7 +189,7 @@ stalled live link, mode changes and the consumer group hold for live first too.
   newest sequence number from the hub's management requests, to tell a quiet partition from a
   stalled Capture. In the [renewal run](../../spikes/results/renewal-run.md#does-asking-take-a-receivers-place) and the [hub run](../../spikes/results/hub-run.md#a-partitions-range-over-amqp), such requests took no receiver slot. If one is
   refused, the reader goes on with the blobs, and may not notice a stall.
-- Return to the archive only when lag behind the partition's newest event exceeds a few Capture
+- Return to the files only when lag behind the partition's newest event exceeds a few Capture
   windows, when the hub no longer retains the position (see [States](#states)), or when the live
   link has stalled (next point). The lag threshold stops the reader switching back and forth
   between sources when it is only slightly behind.
@@ -202,17 +202,17 @@ stalled live link, mode changes and the consumer group hold for live first too.
   conditions in decision 0054, point 5, hold, and goes on delivering until then. After it has gone back
   to the blobs, it first delivers an event from them. If it would pass
   the remembered event by, it reports a gap, unless one already covers the break.
-- **A stalled live link,** if the program names an archive. How the reader notices one without is open ([decision 0063](../decisions/0063-a-hub-without-capture.md)). AMQP receivers have been seen to get no events for 10 to 15 minutes
+- **A stalled live link,** if the program names a Capture location. How the reader notices one without is open ([decision 0063](../decisions/0063-a-hub-without-capture.md)). AMQP receivers have been seen to get no events for 10 to 15 minutes
   while the partition went on receiving them
   ([Platform facts](platform-facts.md#observed-behaviour-not-in-the-documentation)). A quiet
   receiver alone cannot tell this from a partition with no new events. So when the live link
-  has delivered nothing for its silence time, the reader lists the archive. If the reader has no reference yet, ITEM-18 says how a fresh start goes on. Otherwise the reference is the last event delivered, or the one
+  has delivered nothing for its silence time, the reader lists the files. If the reader has no reference yet, ITEM-18 says how a fresh start goes on. Otherwise the reference is the last event delivered, or the one
   that a resume or a start after an offset names. On a resume *at* an event, that event itself counts as later until it has been delivered ([ITEM-19](../../spec/stream-items.md#starts-and-resumes)). If Capture holds a later event, the link has stalled, and the reader makes the check of
   [invariant 5](invariants.md). If a blob holds the reference, the reader closes the
-  receiver, switches to the archive and reads on from the blobs. Otherwise it opens a new receiver at the
+  receiver, switches to the files and reads on from the blobs. Otherwise it opens a new receiver at the
   reference. On a resume, it is enough if this returns the checkpoint's event within the answer time. If the reader has already delivered the
   reference, the new receiver must return both the reference and a later event within that time ([ITEM-18](../../spec/stream-items.md#gap-items)). Then the reader stays live, with no gap. If not, there is a gap
-  ([decision 0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md)). From the archive, the reader goes live
+  ([decision 0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md)). From the files, the reader goes live
   again under the rule above, with the usual overlap check ([invariant 4](invariants.md)). If Capture holds nothing newer, the reader keeps the
   receiver, and the silence time begins anew. The hub's management requests, where they work, may show a later sequence number; whether that
   alone is a reason to open a new receiver is open ([#40](https://github.com/pcshrosbree/spruit/issues/40)). If Capture stops writing during the stall too, the reader cannot tell a stall
@@ -223,8 +223,8 @@ stalled live link, mode changes and the consumer group hold for live first too.
   switch.
 - A live receiver joins the consumer group that the program named, or `$Default` if it named none and has no
   coordinator. Without a coordinator, the reader never asks for exclusive access
-  ([decision 0052](../decisions/0052-the-consumer-group-of-a-live-read.md)). Reading blobs uses no consumer group. If a files-only read asks the hub over HTTPS, the request names the program's group, or `$Default`, and joins none ([decision 0077](../decisions/0077-how-the-reader-asks-the-hub.md)). Since a stalled
-  archive opens a receiver, every read that names a hub can come to need one, unless it is files-only.
+  ([decision 0052](../decisions/0052-the-consumer-group-of-a-live-read.md)). Reading blobs uses no consumer group. If a files-only read asks the hub over HTTPS, the request names the program's group, or `$Default`, and joins none ([decision 0077](../decisions/0077-how-the-reader-asks-the-hub.md)). Since a stall
+  of Capture opens a receiver, every read that names a hub can come to need one, unless it is files-only.
 
 ## Fidelity
 
@@ -253,7 +253,7 @@ exception ([invariant 8](invariants.md)).
 
 ## Situations the reader must handle
 
-- Capture enabled after the hub already held events. The archive never gets the older ones, so the
+- Capture enabled after the hub already held events. The files never get the older ones, so the
   reader stays live until its position has reached the first blobs (see [Switching policy](#switching-policy)).
 - Capture disabled and later re-enabled.
 - Blobs deleted or tiered by a storage lifecycle policy.

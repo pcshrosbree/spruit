@@ -25,7 +25,7 @@ Three layers; only the bottom one knows about Event Hubs:
 ```text
 Adapters     F# · Rx · Trill (.NET)                       Arrow (Rust)
 Core         stream items · partition groups · merge · coordinator · checkpoints
-Connector    Event Hubs hybrid reader: archive reader, live reader, seam logic (the archive-live switch)
+Connector    Event Hubs hybrid reader: file reader, live reader, seam logic (the switch between files and live)
 ```
 
 ## Rules that are design decisions
@@ -81,7 +81,7 @@ just --list         # every recipe
 - LF line endings everywhere. Every fenced code block names its language.
 - Add an abstraction or seam only for a present need, with the test that uses it in the same
   change. A seam here is a place where behaviour can be substituted; it is unrelated to the
-  archive-live seam.
+  seam between files and live.
 
 ## Testing
 

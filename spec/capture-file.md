@@ -25,7 +25,7 @@ boundary](../docs/design/decoder-boundary.md)).
 
 - **Decoder:** the code that turns a file's bytes into stored events. It knows nothing of storage, of the hub, or of
   where the bytes came from.
-- **Reader:** the archive reader that uses the decoder ([the reader design](../docs/design/reader.md)).
+- **Reader:** the file reader that uses the decoder ([the reader design](../docs/design/reader.md)).
 - **Stored event:** one Avro record of the file, with its six fields as stored.
 - **Refuse:** to end the reading of a file with one of the [errors](#errors) below.
 - **Known form:** what real Capture files have looked like so far ([Platform facts](../docs/design/platform-facts.md)).

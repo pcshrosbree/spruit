@@ -10,7 +10,7 @@ around one, needs the maintainer's agreement and a [decision record](../decision
 The numbers are stable. Cite an invariant by its number, for example "invariant 4".
 
 1. **Partition source.** The unit of reading is one partition: namespace, hub and partition
-   id, with its own credentials and, if the program names an archive, its own Capture location and blob name format
+   id, with its own credentials and, if the program says that the hub has Capture, its own Capture location and blob name format
    ([decision 0063](../decisions/0063-a-hub-without-capture.md)).
 2. **Position.** A position marks the last event delivered from a partition. Its connector
    defines its type and order; the core can order the positions of one partition without

@@ -78,7 +78,7 @@ With Spruit:
 var settings = new EventHubSettings(
     "example.servicebus.windows.net",
     "orders",
-    Archive.Capture(new Uri("https://example.blob.core.windows.net/orders-capture")))
+    Files.Capture(new Uri("https://example.blob.core.windows.net/orders-capture")))
 {
     ReadFrom = ReadFrom.FilesFirst(acceptedLag: TimeSpan.FromMinutes(1)),
 };
@@ -240,7 +240,7 @@ With Spruit:
 let settings = EventHubSettings::new(
     "example.servicebus.windows.net",
     "orders",
-    Archive::capture("https://example.blob.core.windows.net/orders-capture")?,
+    Files::capture("https://example.blob.core.windows.net/orders-capture")?,
 )?
 .read_from(ReadFrom::FilesFirst { accepted_lag: Duration::from_secs(60) });
 let hub = EventHub::new(settings, credential);
@@ -318,7 +318,7 @@ With Spruit:
 var settings = new EventHubSettings(
     "example.servicebus.windows.net",
     "orders",
-    Archive.Capture(new Uri("https://example.blob.core.windows.net/orders-capture")))
+    Files.Capture(new Uri("https://example.blob.core.windows.net/orders-capture")))
 {
     ConsumerGroup = "order-reports",
     ReadFrom = ReadFrom.FilesFirst(acceptedLag: TimeSpan.FromMinutes(1)),
@@ -456,7 +456,7 @@ With Spruit:
 let settings = EventHubSettings::new(
     "example.servicebus.windows.net",
     "orders",
-    Archive::capture("https://example.blob.core.windows.net/orders-capture")?,
+    Files::capture("https://example.blob.core.windows.net/orders-capture")?,
 )?
 .consumer_group("order-reports")?
 .read_from(ReadFrom::FilesFirst { accepted_lag: Duration::from_secs(60) });

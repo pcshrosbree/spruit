@@ -60,7 +60,7 @@ Every metric about a partition carries `spruit.namespace`, `spruit.hub` and `spr
 
 | Label | Values |
 | --- | --- |
-| `spruit.origin` | `archive`, `live`. For a check, the origin that was checked |
+| `spruit.origin` | `files`, `live`. For a check, the origin that was checked |
 | `spruit.reason` | A reason that [Stream items](../../spec/stream-items.md) lists for mode changes (ITEM-12) or gap items (ITEM-18) |
 | `spruit.outcome` | For a check, `passed`, `failed` or `abandoned`. Otherwise `ok`, `throttled`, `failed` or `cancelled`, the last when the consumer's cancellation interrupts the operation |
 | `spruit.operation` | For storage, `list`, `read` or `properties`. For the hub, `open`, `reconnect` or `properties` |
@@ -86,7 +86,7 @@ Every metric about a partition carries `spruit.namespace`, `spruit.hub` and `spr
 | `spruit.hub.operations` | counter, `{operation}` | operation, attempt, outcome | AMQP receivers opened and reopened, and requests for partition properties, each counted when it finishes |
 | `spruit.token.renewals` | counter, `{renewal}` | outcome | Tokens sent to renew the authorisation of an AMQP connection |
 | `spruit.live.stalls` | counter, `{stall}` | none | Stalled live links noticed |
-| `spruit.archive.quiet` | counter, `{period}` | none | Times that a files-only read got no blob for the configured time and had learned of no later event from the hub ([decision 0053](../decisions/0053-which-source-a-read-uses.md), point 12) |
+| `spruit.files.quiet` | counter, `{period}` | none | Times that a files-only read got no blob for the configured time and had learned of no later event from the hub ([decision 0053](../decisions/0053-which-source-a-read-uses.md), point 12) |
 
 ### What the numbers cannot say
 
@@ -121,17 +121,17 @@ another kind that 0019 names, or `repeated-key`, for a value whose key a map hel
 | Point | Name | Type, unit | Other labels | Counts |
 | --- | --- | --- | --- | --- |
 | 7 | `spruit.properties.converted` | counter, `{property}` | kind | Live values converted to Capture's form, by AMQP type |
-| 7, 8 | `spruit.properties.dropped` | counter, `{property}` | origin, kind | Values dropped: live by AMQP type; in the archive by one of the three kinds that point 7 names; from both as `repeated-key` |
+| 7, 8 | `spruit.properties.dropped` | counter, `{property}` | origin, kind | Values dropped: live by AMQP type; in the files by one of the three kinds that point 7 names; from both as `repeated-key` |
 | 5 | `spruit.properties.replaced` | counter, `{property}` | origin | Values that the reader replaced and delivered under point 5's rule for a timestamp before year 1, in annotations and in fields of the properties section. A live reader does not see a value that was changed before it arrived |
 | 6 | `spruit.annotations.clashes` | counter, `{annotation}` | none | Live annotations left out because the properties section set the same field |
 | 12 | `spruit.capture.mapping.changes` | counter, `{change}` | none | Confirmed changes in what Capture stores. What confirms one is open |
 | 14 | `spruit.seam.differences` | counter, `{event}` | origin checked | Overlap events whose common views differ unexpectedly, after continuity held |
-| 15 | `spruit.archive.stalls` | counter, `{stall}` | none | Stalled archives noticed |
+| 15 | `spruit.files.stalls` | counter, `{stall}` | none | Stalls of Capture noticed |
 
 - **When the property counts are published is settled with the first implementation,** within rule 3: never a call for each event. Decision 0019 lets the reader decode properties late, after the batch was yielded or
   even after the reader has ended. Telemetry never forces an early decode.
 - **Zero does not mean that nothing was changed.** The counts cover only properties that were decoded, and the wrapped `long` of point 8
-  cannot be recognised in the archive.
+  cannot be recognised in the files.
 - **A stall is counted apart from switches,** because one noticed before the first event yields no mode change (ITEM-13).
 
 ## Log events
@@ -147,7 +147,7 @@ implementation, and the optional `ILogger` package leaves the field out.
 | `origin.switched` | information | `from`, `to`, `reason`, `reference` |
 | `live.stalled` | warning | `reference`. Logged whether or not a mode change follows |
 | `gap` | warning | `reason`, `last_known`, `next_found`, `requested` |
-| `archive.quiet` | warning | `reference`. A files-only read got no blob for the configured time, and knows of no later event in the hub. A quiet partition looks the same |
+| `files.quiet` | warning | `reference`. A files-only read got no blob for the configured time, and knows of no later event in the hub. A quiet partition looks the same |
 | `request.retried` | debug | `operation`, `error_kind` |
 | `metric.unsupported` | warning | `metric`. Rust only: the implementation does not know this metric's kind. Logged once for each metric, by the implementation or by the interface's own default |
 
@@ -160,7 +160,7 @@ These come from decision 0019:
 
 | Event | Level | Other fields |
 | --- | --- | --- |
-| `archive.stalled` | warning | `reference`. Logged whether or not a mode change follows |
+| `files.stalled` | warning | `reference`. Logged whether or not a mode change follows |
 | `values.dropped` | warning, capped | `kind`, `place`, `sequence_number`. Never the key. For the three types that stopped Capture where they were measured, the message says so (point 7) |
 | `values.replaced` | warning, capped | `place`, `sequence_number`. Never the key. The reader replaced a value under point 5's rule for a timestamp before year 1. The original can also have been a string or a symbol |
 | `annotation.clash` | warning, capped | `field`: which field of AMQP's properties section, from a closed list and not a key that the sender chose; `sequence_number` |
@@ -194,7 +194,7 @@ None of this covers preparing the arguments or setting up the metrics, so the co
 
 - **Three cases of each benchmark:** (a) a build with telemetry compiled out; (b) the normal build with nobody listening, and in Rust no
   metrics implementation; (c) the normal build with everything collected.
-- **Inputs held in memory,** so that network noise hides nothing: an archive, a live stream whose properties need converting, and a stream
+- **Inputs held in memory,** so that network noise hides nothing: Capture files, a live stream whose properties need converting, and a stream
   that switches often. Each runs with large batches and with one event per batch.
 - **Reported:** the crate features that the build turned on, events per second, allocations on every thread after warm-up, and, separately, the cost of creating a reader.
 - **Pass mark for (b) against (a):** no added allocation after warm-up, and no difference in throughput beyond the spread between repeated
@@ -206,7 +206,7 @@ Spruit adds no monitoring callbacks beyond those used by the interfaces above. A
 
 ## What other issues settle
 
-- **When a stalled archive is noticed,** and what happens when the hub does not answer:
+- **When a stall of Capture is noticed,** and what happens when the hub does not answer:
   [#40](https://github.com/pcshrosbree/spruit/issues/40). For a stalled live link: [#30](https://github.com/pcshrosbree/spruit/issues/30).
 - **Which failures end the stream, and the bounds of unresolved gaps:** [#27](https://github.com/pcshrosbree/spruit/issues/27).
 - **Thresholds, the default values of the reader's set times ([decision 0067](../decisions/0067-the-readers-set-times.md)), and the names of settings:** [#28](https://github.com/pcshrosbree/spruit/issues/28).

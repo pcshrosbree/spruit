@@ -4,7 +4,7 @@ using Spruit.EventHubs.Events;
 namespace Spruit.EventHubs.Reading;
 
 /// <summary>
-/// Events may be missing between two files that follow each other: <c>archive-continuity-unproven</c> (decision 0071).
+/// Events may be missing between two files that follow each other: <c>files-continuity-unproven</c> (decision 0071).
 /// </summary>
 /// <param name="LastKnown">The last event of the earlier file.</param>
 /// <param name="NextFound">

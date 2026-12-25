@@ -1,6 +1,6 @@
 # 0023. Naming rules for the public interface
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0078](0078-files-in-place-of-archive.md)
 - **Date:** 2026-12-19
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#29](https://github.com/pcshrosbree/spruit/issues/29)

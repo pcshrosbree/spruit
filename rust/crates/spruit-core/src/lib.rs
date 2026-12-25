@@ -5,7 +5,7 @@
 //! ## In more detail
 //!
 //! Spruit reads a partition of an event broker as one continuous stream:
-//! history from the broker's archive, then recent events live, with the
+//! history from the broker's stored files, then recent events live, with the
 //! switch between the two made automatically. Each switch yields a
 //! mode-change item, which the consumer may ignore. This crate holds the parts
 //! of that design that know nothing about any particular broker.
@@ -28,7 +28,7 @@
 //! - **The deterministic merge.** Events are ordered by merge time (the
 //!   greatest time so far in the partition), then source id, then position,
 //!   which for Event Hubs is the sequence number. Watermarks decide only when an event may be released,
-//!   never the order, so replaying from the archive, from the same checkpoints
+//!   never the order, so replaying from the files, from the same checkpoints
 //!   over the same events, gives the same order as reading live, unless the
 //!   group carries on through a stall.
 //! - **Coordination and checkpoints.** The interfaces for assigning groups to

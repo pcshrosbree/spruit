@@ -51,7 +51,7 @@ may also hold partitions from different brokers; see
   - In live mode, a reader that has delivered the hub's last enqueued event has a bound only up
     to that event's merge time. Advancing past it, so that an idle partition does
     not hold the group back, needs a bound from the hub's clock that is not yet established.
-  - In archive mode, a blob's name, or an empty blob, bounds the events still to come only if
+  - In files mode, a blob's name, or an empty blob, bounds the events still to come only if
     spike A in the [roadmap](../../ROADMAP.md) confirms how Capture names and fills blobs, and
     only once every earlier blob has been read.
 

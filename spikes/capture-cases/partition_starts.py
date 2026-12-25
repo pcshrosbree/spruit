@@ -179,7 +179,7 @@ class Read:
                     last, last_file = before
                     self.rises(last[0], event, n)
                     if n != last_file and event[0] > last[0] + 1:
-                        self.gap("archive-continuity-unproven", bound(last), bound(event))
+                        self.gap("files-continuity-unproven", bound(last), bound(event))
                 self.usable(event, n)
                 self.top = event[1] if self.top is None else max(self.top, event[1])
                 self.given.append(event[0])
@@ -196,12 +196,12 @@ class Read:
     # ---- The starts ----
 
     def from_newest(self):
-        """The archive's end can be in a file behind the last event that can be read (decision 0075)."""
+        """The end of the files can be in a file behind the last event that can be read (decision 0075)."""
         last = max((n for n, events in enumerate(self.files) if events), default=0)
         behind = [n for n in self.errors if n >= last]
         if behind:
             self.none_ends_the_read(behind)
-            self.gap("archive-unreadable", None, None)
+            self.gap("file-unreadable", None, None)
 
     def none_ends_the_read(self, files):
         """Some faults end the read, whatever the program chose (decision 0076, point 9)."""
@@ -220,7 +220,7 @@ class Read:
             self.go_on(following, 0)
         if not self.past:
             self.fail(self.errors[file], file)
-        self.gap("archive-unreadable", known, event and bound(event))
+        self.gap("file-unreadable", known, event and bound(event))
         if event:
             self.go_on(following, 0)
         raise Ended
@@ -297,7 +297,7 @@ class Read:
                     self.go_on(n, place + (not at), None if at else (event, n))
                 if before > number:
                     if at or place or before > number + 1:
-                        self.gap("archive-position-missing", known, bound(event))
+                        self.gap("files-position-missing", known, bound(event))
                     self.go_on(n, place)
             if n in self.errors:
                 self.without(n, number, known, at)

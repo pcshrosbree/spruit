@@ -25,7 +25,7 @@ groups' checkpoints.
   One with a higher epoch can keep it out. So a program with a coordinator has to name the consumer
   group, unless it reads [files only](../decisions/0053-which-source-a-read-uses.md); there is no default. All its instances use the same one, because an epoch counts only
   within one group ([decision 0052](../decisions/0052-the-consumer-group-of-a-live-read.md)).
-- In archive mode, the reader reads Capture blobs. The broker cannot stop a stale owner reading
+- In files mode, the reader reads Capture blobs. The broker cannot stop a stale owner reading
   blobs, so the coordinator must enforce ownership for blob reads. The two modes are described in
   [The per-partition reader](reader.md#states).
 
@@ -74,8 +74,8 @@ The record behind these rules is
 
 For an Event Hubs partition, the position is the sequence number of the last event delivered
 ([invariant 2](invariants.md)). The position does not record which source the event came from,
-so a checkpoint taken in archive mode can be used in live mode and the other way round, and also after the program has named
-an archive or taken it away ([decision 0063](../decisions/0063-a-hub-without-capture.md)). The checks of a resume are the same. If Capture was switched off and on again
+so a checkpoint taken in files mode can be used in live mode and the other way round, and also after the program has added
+a Capture location to the hub's settings or taken it out ([decision 0063](../decisions/0063-a-hub-without-capture.md)). The checks of a resume are the same. If Capture was switched off and on again
 after the checkpoint, the files can have a hole there. A read that goes on in the files and reaches the next one with events yields a gap item there
 ([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)).
 Delivery is at-least-once from the last checkpoint ([invariant 14](invariants.md)).

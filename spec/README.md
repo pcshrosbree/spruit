@@ -11,8 +11,8 @@ parts:
 - **Event model.** The fields of a Spruit event, and how a Capture record and an AMQP message
   are each normalised to those fields.
 - **Stream items.** Event batches, watermarks, mode changes and gaps. A mode change is the item
-  that reports a switch between the Capture archive and the live hub.
-- **Seam rules.** A seam is a switch between the archive and the live hub, in either direction.
+  that reports a switch between the Capture files and the live hub.
+- **Seam rules.** A seam is a switch between the files and the live hub, in either direction.
   These rules say how continuity is proven at a seam, and what is reported when it cannot be
   proven.
 - **Merge rules.** A partition group is a set of partitions whose streams are merged into one.

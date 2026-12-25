@@ -4,7 +4,7 @@
 
 The rules are written to be followed literally, by people and by coding tools alike. Where a rule gives a number, the number is the rule.
 
-Behaviour (the event model, the archive-live seam and merge rules, gaps and watermarks) is set by the specification in `spec/` and the records in `docs/decisions/`, not by this page. Where code and specification disagree, the specification wins until it is changed.
+Behaviour (the event model, the rules for the seam between files and live and for the merge, gaps and watermarks) is set by the specification in `spec/` and the records in `docs/decisions/`, not by this page. Where code and specification disagree, the specification wins until it is changed.
 
 ## Rules at a glance
 

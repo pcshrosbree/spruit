@@ -3,7 +3,7 @@
 > **Status:** the guide is not written yet. It will be published with the reader of a partition.
 > What exists so far is in the [API reference](../api/index.md).
 
-The guide will show how to read a partition's history from the Capture archive and then continue
+The guide will show how to read a partition's history from the Capture files and then continue
 with live events from the hub. It will also cover starting at a sequence number or a time,
 handling gaps, merging the streams of a partition group (a set of partitions) into one stream,
 and storing checkpoints. Every example will be shown in C#, F# and Rust, in tabs. CI will compile

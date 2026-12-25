@@ -57,10 +57,10 @@ stored as a string, as a property and as an annotation.
   at the first event after it was turned back on, on every partition. This was not tried on the
   stalls that a message body caused.
 - That left holes, which Capture had not filled by the end of the run:
-  - On the stalled partition, the archive lacks every event from the start of the window that
+  - On the stalled partition, the files lack every event from the start of the window that
     held the stalled event until Capture resumed. On one hub that was 45 events. They included
     an ordinary event sent about 15 seconds before the event that stopped Capture.
-  - On the hub's other partitions with traffic, it lacks the events sent while Capture was off.
+  - On the hub's other partitions with traffic, the files lack the events sent while Capture was off.
 - In the files, a hole shows only as windows with no file and a jump in sequence numbers. Spruit's reader will yield a gap item
   there, if it reads events on both sides ([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)).
 - While a stall lasts, a replay from the blobs ends before the event that stopped Capture. On
@@ -72,8 +72,8 @@ stored as a string, as a property and as an annotation.
 [decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md), the reader is designed to notice a stall and read live:
 
 - While it waits for the next blob, the reader asks the hub for the partition's newest sequence
-  number. (A files-only read does so only if the program allows it, and does without an answer. For it, only an event within the requested read counts here, and one later than its reference if it has one.) The archive counts as stalled when, for a configured time, the hub has held a later
-  event than the archive and no blob has brought one. An archive that holds no event counts:
+  number. (A files-only read does so only if the program allows it, and does without an answer. For it, only an event within the requested read counts here, and one later than its reference if it has one.) Capture counts as stalled when, for a configured time, the hub has held a later
+  event than the files and no blob has brought one. If none of the files holds an event, that counts too:
   any event in the hub is later.
 - The reader then tries to read live, whatever lag the consumer accepts, and emits a warning and a
   telemetry count. A files-only read ([decision 0053](../decisions/0053-which-source-a-read-uses.md))
@@ -89,9 +89,9 @@ stored as a string, as a property and as an annotation.
   bound; it does not wait for an event to bound it. Which reason that gap carries, and how the
   reader tells that case from a check still pending, are open.
 - If the check finds another event under the reference's number in the hub, or did so earlier and still does not find the reference there, the read ends with an error, and there is no mode change. A gap item comes before the error only if this was not reported yet ([decision 0062](../decisions/0062-another-event-under-the-same-number.md)).
-- A new reader that starts at the earliest event, with an archive that holds no event, starts at
+- A new reader that starts at the earliest event, when none of the files holds an event, starts at
   the hub's earliest event and emits no gap item.
-- It returns to the archive only once a blob holds the last delivered event
+- It returns to the files only once a blob holds the last delivered event
   ([invariant 5](invariants.md)). A hole that begins after that event gives a gap item when the reader comes to the next blob with events ([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)).
 - Until a stall is noticed, the partition delivers nothing.
 - Point 5 of the same decision makes the three types unsupported. The live reader drops such a
@@ -101,9 +101,9 @@ stored as a string, as a property and as an annotation.
 - How the reader detects a stall in detail, such as the default time and how often it asks the
   hub, is open, in [issue #40](https://github.com/pcshrosbree/spruit/issues/40).
 
-**Why Spruit does not repair Capture.** Spruit notices a stall and reads live. It does not restart Capture or repair the
-archive: that is a choice, because the fault is the service's, and so is the repair. Capture can be turned off and on only for
-a whole hub. In the runs, that ended the stalls it was tried on, but left holes in the archive, on the hub's other partitions
+**Why Spruit does not repair Capture.** Spruit notices a stall and reads live. It does not restart Capture or fill holes in
+what Capture has written: that is a choice, because the fault is the service's, and so is the repair. Capture can be turned off and on only for
+a whole hub. In the runs, that ended the stalls it was tried on, but left holes in what Capture had written, on the hub's other partitions
 with traffic too. The "not known" list below gives the limits of what was observed; no further runs are planned
 ([#40](https://github.com/pcshrosbree/spruit/issues/40)).
 
@@ -175,18 +175,18 @@ correlation ids, and some parts of a message. The hub accepted every one of thes
   fields of the properties section, ids included. An annotation named like a field is still left out
   if the real field is set, and dropped if its value does not fit the field's type. A live reader
   cannot tell such an annotation from one that was sent with that value.
-- An AMQP value body is stored as its encoded section. Plain data can hold the same bytes, and nothing in the archive
+- An AMQP value body is stored as its encoded section. Plain data can hold the same bytes, and nothing in the files
   tells the two apart, so the common view does not say which it was ([EVENT-7](../../spec/event-model.md#body)).
 - It reports the drops: decoding an event's properties gives a "dropped" indicator, the reader
   warns for the first values it drops, up to a cap, and telemetry counts drops by kind for the
   properties it decodes.
-- It cannot catch a wrapped unsigned value in the archive. Among the application properties, and
-  the annotations the reader keeps, that value is delivered from the archive as the negative
+- It cannot catch a wrapped unsigned value in the files. Among the application properties, and
+  the annotations the reader keeps, that value is delivered from the files as the negative
   `long`, while the live reader drops it. It is the one known case where the common view depends
   on the source. A message or correlation id is not affected: an unsigned id is delivered as its
   decimal digits, above the signed maximum too.
 - An optional native view, off by default, carries what the hub delivered on live events. An
-  event read from the archive has none.
+  event read from the files has none.
 - **For an event sent through Kafka's endpoint with a key,** Capture stored the key's bytes and not the partition key that a live
   reader gets, in all seven such events measured. Spruit takes the partition key from the key's bytes in both cases, and leaves it out if they are not valid UTF-8
   ([EVENT-17](../../spec/event-model.md#fields)).

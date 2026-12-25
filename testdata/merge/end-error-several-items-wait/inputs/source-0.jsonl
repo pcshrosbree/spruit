@@ -1,6 +1,6 @@
-{"event": {"seq": 1, "enqueued": "2026-12-17T22:21:10.000Z", "origin": "archive", "merge_time": "2026-12-17T22:21:10.000Z"}}
-{"event": {"seq": 2, "enqueued": "2026-12-17T22:21:30.000Z", "origin": "archive", "merge_time": "2026-12-17T22:21:30.000Z"}}
-{"mode_change": {"from": "archive", "to": "live", "reason": "caught-up", "reference": 2}}
+{"event": {"seq": 1, "enqueued": "2026-12-17T22:21:10.000Z", "origin": "files", "merge_time": "2026-12-17T22:21:10.000Z"}}
+{"event": {"seq": 2, "enqueued": "2026-12-17T22:21:30.000Z", "origin": "files", "merge_time": "2026-12-17T22:21:30.000Z"}}
+{"mode_change": {"from": "files", "to": "live", "reason": "caught-up", "reference": 2}}
 {"gap": {"last_known": {"seq": 2, "enqueued": "2026-12-17T22:21:30.000Z"}, "next_found": {"seq": 7, "enqueued": "2026-12-17T22:21:40.000Z"}, "reason": "live-position-missing", "requested": null}}
 {"event": {"seq": 7, "enqueued": "2026-12-17T22:21:40.000Z", "origin": "live", "merge_time": "2026-12-17T22:21:40.000Z"}}
-{"mode_change": {"from": "live", "to": "archive", "reason": "fell-behind", "reference": 7}}
+{"mode_change": {"from": "live", "to": "files", "reason": "fell-behind", "reference": 7}}

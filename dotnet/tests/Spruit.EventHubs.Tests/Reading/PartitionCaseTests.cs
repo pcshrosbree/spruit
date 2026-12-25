@@ -213,7 +213,7 @@ public sealed class PartitionCaseTests
             {
                 ["last_known"] = Written(gap.LastKnown),
                 ["next_found"] = gap.NextFound is EventPosition found ? Written(found) : null,
-                ["reason"] = "archive-continuity-unproven",
+                ["reason"] = "files-continuity-unproven",
                 ["requested"] = null,
             },
         };
