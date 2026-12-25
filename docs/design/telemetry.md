@@ -1,11 +1,11 @@
 # Telemetry
 
 > *Spruit reports what one partition's reader is doing through metrics, log events and spans, under names that both languages share. An
-> application receives them by listening; nothing is recorded for each event, and no property key, property value or event body is ever
-> reported.*
+> application receives them by listening; no event has a span of its own, and no property key, property value or event body is ever
+> reported, but for the ids of the sender's trace and span, and its flags, on a link.*
 
 > **Status:** design; not implemented yet. [Decision 0030](../decisions/0030-telemetry-interfaces-and-names.md) settles the
-> interfaces and the rules. This page covers one partition. Telemetry for partition groups and the coordinator is designed with stage 4
+> interfaces and the rules, and [decision 0091](../decisions/0091-what-spruit-does-for-traces.md) the spans. This page covers one partition. Telemetry for partition groups and the coordinator is designed with stage 4
 > of the [roadmap](../../ROADMAP.md).
 
 ## Rules
@@ -14,12 +14,13 @@
    the reader.
 2. **One list of names for both languages.** This page holds it until the readers emit telemetry. The names then move to
    [the specification](../../spec/README.md), in the same change as both implementations, and golden cases can check the counts.
-3. **No call for each event.** Counts of events and bytes add to a plain local integer, published once per batch. Everything else is
+3. **No call for each event,** but for the links to senders while somebody listens ([below](#links-to-the-senders)). Counts of events and bytes add to a plain local integer, published once per batch. Everything else is
    published when it happens, such as a switch, a gap, a finished request or the end of a wait, since no batch may follow it. How the
    counts of decision 0019 are published is settled with the first implementation ([below](#counts-of-decision-0019)).
 4. **Never reported,** in a metric, a log event or a span: a property key, a property value, an event body, a partition key, a message
-   id, a token, a connection string or a signed URL.
-5. **Labels are few and come from closed lists,** apart from the names of the namespace, hub and partition. An error is reported by its
+   id, a token, a connection string or a signed URL. There is one exception: a link on a span holds the ids of the sender's trace and
+   span, and its flags, which come from an event's properties ([decision 0091](../decisions/0091-what-spruit-does-for-traces.md), point 3).
+5. **Labels are few and come from closed lists,** apart from the names of the namespace, hub and partition, on spans also of the consumer group and the host that is asked. A count, such as the number of tries on a span, is a number. An error is reported by its
    kind, never by its message, because a message can carry a URL or a name. A sequence number may appear in a log event or a span, never
    as a metric label.
 6. **Telemetry never changes the stream,** and never makes a request of its own to the hub or to storage. Code that the application
@@ -31,7 +32,7 @@
 | --- | --- | --- |
 | Metrics | `Meter` | An interface in `spruit-core`, handed to the reader; an optional crate connects it to `opentelemetry` |
 | Log events | `EventSource`; an optional package passes them on to `ILogger` | `tracing` events |
-| Spans | `ActivitySource` | `tracing` spans |
+| Spans | `ActivitySource` | `tracing` spans; links need the optional crate |
 
 - **Source names:** `Spruit.EventHubs` for the .NET meter, activity source and event source, and `spruit_eventhubs` for the Rust
   `tracing` target. An application subscribes by that name.
@@ -49,7 +50,7 @@
 
 ## Names
 
-- **Metrics, and the labels of metrics and spans,** start with `spruit.` and are the same in both languages.
+- **Metrics, and the labels of metrics and spans,** start with `spruit.` and are the same in both languages. Some spans and labels of spans have OpenTelemetry's names instead ([below](#spans)).
 - **Log events, their fields and spans** have the names below, without a prefix, because their source already says that they are
   Spruit's. In .NET, `EventSource` names an event after its method and a field after its parameter, so `origin.switched` becomes
   `OriginSwitched` and `sequence_number` becomes `sequenceNumber`. No other name differs.
@@ -130,7 +131,7 @@ another kind that 0019 names, or `repeated-key`, for a value whose key a map hel
 | 15 | `spruit.files.stalls` | counter, `{stall}` | none | Stalls of Capture noticed |
 
 - **When the property counts are published is settled with the first implementation,** within rule 3: never a call for each event. Decision 0019 lets the reader decode properties late, after the batch was yielded or
-  even after the reader has ended. Telemetry never forces an early decode.
+  even after the reader has ended. Telemetry forces an early decode in one case only: while somebody listens to Spruit's spans, it reads the properties of events for the links to their senders ([decision 0091](../decisions/0091-what-spruit-does-for-traces.md), point 4).
 - **Zero does not mean that nothing was changed.** The counts cover only properties that were decoded, and the wrapped `long` of point 8
   cannot be recognised in the files.
 - **A stall is counted apart from switches,** because one noticed before the first event yields no mode change (ITEM-13).
@@ -175,9 +176,38 @@ is per reader, are settled with the first implementation.
 
 ## Spans
 
-`origin.open` and `seam.check`. Both are rare, and they show where the time goes at a switch. Each has the labels `spruit.namespace`,
-`spruit.hub`, `spruit.partition`, `spruit.origin` and `spruit.outcome`. The outcome is `passed`, `failed` or
-`abandoned` for `seam.check`, and `ok`, `throttled`, `failed` or `cancelled` for `origin.open`.
+There are six ([decision 0091](../decisions/0091-what-spruit-does-for-traces.md)):
+
+| Span | What it covers |
+| --- | --- |
+| `receive` | One batch, from the program's request for it until its own loop has it. A batch that was fetched ahead counts only from that request |
+| `process` | One call of a run's handler, with its batch. It is the current span until the handler returns. Such a run has no `receive` |
+| `get_partition_properties` | A question to the hub for a partition's properties, over all its tries and waits. Other questions have their own operation's name. Opening a receiver belongs to `origin.open` |
+| `storage.request` | One request to storage: a page of a listing, a part of a file, or a file's properties. All its tries, all waits for them, and getting a token for it. It begins after the wait for room in memory, and a request that ends during that wait has no span |
+| `origin.open` | Opening an origin. Rare |
+| `seam.check` | A continuity check. Rare, and with `origin.open` it shows where the time goes at a switch |
+
+- **The first three have the names and labels of OpenTelemetry's conventions** for [Event Hubs, version 1.46.0](https://github.com/open-telemetry/semantic-conventions/blob/v1.46.0/docs/messaging/azure-messaging.md), as far as rules 4 and 5 allow. The hub's name stands behind the operation, as in `receive orders`, unless the batch comes from several hubs or the conventions leave it out. The kind is *client*, and for `process` it is *consumer*. A label stands on the span only if it holds for the whole batch, so a merged batch of several partitions names none. Their status is Development, so a release of Spruit can change them, and says so.
+- **The other three have** `spruit.namespace`, `spruit.hub`, `spruit.partition` and `spruit.outcome`, the rare two also `spruit.origin`, and `storage.request` also `spruit.operation`. The outcome is `passed`, `failed` or `abandoned` for `seam.check`, and `ok`, `throttled`, `failed` or `cancelled` for the others. Beside them stand two of OpenTelemetry's general names, which are stable: `server.address`, on a span about one remote host, and `error.type`, only after a failure.
+- **A question to the hub also has `spruit.outcome`,** with the same values as a request to storage.
+- **`spruit.tries`,** on a request to storage and on a question to the hub, is the number of tries that went out, without those for a token. It can be 0. Some of the retries are also noted in the span, up to a fixed number. The log entries cover all.
+- **A span ends when the work on it ends,** also if the program does not ask for another item. In Rust that can be after the stream was dropped. If the limit ends a request, it has failed.
+- **No span names a file.** There is none for each event, and none for a read from a local disk or from a stream of the program's own.
+- **A read through many old files makes many `storage.request` spans,** if somebody listens. A program that does not want them filters by name.
+
+### Links to the senders
+
+- **`receive` and `process` have a link to the sender of each event that carries a trace context,** in the order of the batch, until the span has 128 links. A link to where the read began ([below](#to-which-trace-a-span-belongs)) comes first and counts. 128 is OpenTelemetry's [default limit](https://github.com/open-telemetry/opentelemetry-specification/blob/v1.64.0/specification/trace/sdk.md#span-limits). A program that has set a higher one still gets 128. `spruit.links.capped` says that Spruit stopped before it had looked at all events, and `messaging.batch.message_count` how many events the batch has.
+- **If nobody listens to Spruit's spans,** all this is to cost one check for each batch, and no property is read for it. If somebody listens, Spruit reads the properties of the events until the span has 128 links or the batch is at its end. In Rust it does so only if the program has the optional crate and the span is not turned off.
+- **A propagator reads the context:** the runtime's current one in .NET, and OpenTelemetry's global one in Rust, through the optional crate. If a Rust program sets none, there are no links to senders.
+- **A program can ask an event for the same context,** for a span of its own.
+
+### To which trace a span belongs
+
+- **Spruit's spans begin traces of their own.** A read can go on for days after the span in which the program began it, and one trace for all of it would grow as long. There are two exceptions. A request for `origin.open` or `seam.check` stands under that span, if there is one. And `receive` stands under the program's current span, but not in a run. So a program with a loop outside a run that keeps one span current all the time gets every `receive` in that trace.
+- **A span that begins a trace has a link to the span in which the read began:** the program's current one when it asks for the first item, or when a run starts. Spruit takes it once. If there was none, there is no such link.
+- **In .NET,** Spruit clears the current activity before it starts such a span, and puts it back where the program goes on. An empty parent is not enough: `StartActivity` then takes the current activity, which normally flows into a task from the code that starts it.
+- **In Rust,** all links need the optional crate, and the program needs the OpenTelemetry layer for `tracing`.
 
 ## Cost when nobody listens
 

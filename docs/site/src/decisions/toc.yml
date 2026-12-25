@@ -172,3 +172,5 @@
   href: ../../../decisions/0089-further-files-of-one-second-count-in-every-name-format.md
 - name: "0090. Corrections to how Spruit waits and tries again"
   href: ../../../decisions/0090-corrections-to-how-spruit-waits-and-tries-again.md
+- name: "0091. What Spruit does for traces"
+  href: ../../../decisions/0091-what-spruit-does-for-traces.md
