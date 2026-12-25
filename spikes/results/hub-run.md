@@ -21,6 +21,7 @@ Three cases on one partition: an event that was alone with its enqueued time, on
 - **`azure-eventhub`** has both forms, and behaved as the table says. **`Azure.Messaging.EventHubs`** has one, `EventPosition.FromEnqueuedTime`. It behaved like `>` for all three events. [Its reference page](https://learn.microsoft.com/dotnet/api/azure.messaging.eventhubs.consumer.eventposition.fromenqueuedtime) says "on or after".
 - **A start at the time of an event in a batch left out all 20 of them.**
 - **Why the newest event is different,** we don't know. At exactly the event's time there were five starts with `>=` in each case, from different clients or in another notation, and all five agreed. We didn't ask for the same event again once it was no longer the newest.
+- **In an earlier run, an inclusive start gave the event itself.** On 18 December, `azure-eventhub` was asked for exactly the time of the oldest event left, in one run, and gave that event ([spike C](spike-c.md#a-start-at-a-position-the-hub-no-longer-keeps)). We don't know why the answers differ.
 
 A program that wants everything from a time on can ask for one millisecond earlier and leave out what is too early. All our 33 starts of that kind began with the first event of the chosen time.
 

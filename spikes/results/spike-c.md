@@ -75,6 +75,10 @@ hub's exact answer were not inspected.
 On 24 December, two .NET AMQP libraries gave the same answer for a removed sequence number,
 inclusive ([renewal run](renewal-run.md#a-start-at-a-removed-event)).
 
+Don't take the row on the enqueued time of 598 for a rule. In a later run, an inclusive start at exactly an
+event's time left the event out in two cases of three, each asked five times
+([hub run](hub-run.md#a-start-at-an-events-time)).
+
 Event 598 as delivered live had the same offset and the same millisecond enqueued time as its
 Capture record.
 
