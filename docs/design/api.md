@@ -477,13 +477,13 @@ If the reader needs a Capture file and cannot read it, the read ends with an err
 
 **Two starts can do without a file that is in the archive tier or damaged.** A resume after an event goes on if something else shows that no event is missing. If nothing does, `ResumePastUnreadableFiles` (`resume_past_unreadable_files` in Rust), a setting of the hub that is off by default, lets the resume go on with a gap item. Sound events in that file can then be lost. On a resume at an event, that event itself can be among them ([decision 0076](../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)). A start at the newest event of a read of files only begins with a gap item, with or without the setting ([decision 0075](../decisions/0075-a-start-at-the-newest-event-when-the-last-file-cannot-be-read.md)).
 
-Not every such file is needed. A search for an offset goes on in the next file, and a start at a sequence number can rule out earlier files ([ITEM-22](../../spec/stream-items.md#what-is-not-an-item)). What a file's failure means in a check that the reader makes by choice is open.
+Not every such file is needed. A search for an offset goes on in the next file, and a start at a sequence number can rule out earlier files ([ITEM-22](../../spec/stream-items.md#what-is-not-an-item)). If storage does not answer in time in a check that the reader makes by choice, the read goes on. What another failure of a file means there is open.
 
 The error is of one of three kinds, so that a program can tell what helps:
 
 | Kind | For example | What helps |
 | --- | --- | --- |
-| A request failed | The network, throttling, storage that does not answer | Another try. The reader has already made some itself |
+| A request failed | The network, throttling, storage that does not answer | Another try. The reader may have tried again itself |
 | Somebody has to act | Storage refuses the right, the file is in the archive tier, or it goes over a limit that the program set | Another try, but only after that |
 | The file cannot be used | It is damaged, its schema is refused, an event in it cannot be used, or it has changed or gone since it was listed | A new read, if it has changed or gone. Otherwise the file has to be mended or replaced |
 
@@ -556,6 +556,7 @@ let settings = EventHubSettings::new(
 | Files that cannot be read: `ResumePastUnreadableFiles`, `resume_past_unreadable_files` | Whether a resume may go past a file that is in the archive tier or damaged, with a gap item. Off by default | [Decision 0076](../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md) |
 | Return to the files | For files first only. By how much time a live read may fall behind the partition's newest event before the reader checks whether it can go back to files | [Switching policy](reader.md#switching-policy) |
 | Set times | How long the reader waits for an answer, and how long a source may be silent ([below](#the-readers-set-times)) | [Decision 0067](../decisions/0067-the-readers-set-times.md) |
+| Limit for storage: `StorageTimeout`, `storage_timeout` | How long Spruit tries to get something from storage. Five minutes by default ([below](#when-storage-does-not-answer)) | [Decision 0085](../decisions/0085-how-long-spruit-waits-for-storage.md) |
 | Include the offset | Off by default. The reader keeps it for its own checks in any case | [Decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) |
 | Native view | A live event as AMQP delivered it, beside the common view. Off by default, and built later | [Decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) |
 | Decoder limits | How large a file's parts may be, also for [a file in memory](#read-a-file-that-is-in-memory) | [Decision 0037](../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md) |
@@ -614,7 +615,27 @@ Silence alone never shows that an event is missing. But the reader has to decide
 - **The silence of the files has to be longer than Capture's window,** with room for writing, finding and reading the file. Otherwise healthy Capture looks stalled. Spruit cannot check that, since it may not know the window.
 - **No value means "at once" or "never".** Spruit refuses a value outside the range when the program sets it.
 
-These are not among them: the accepted lag and the limit of live first, how long a group waits for a quiet partition, the program's own [wait limit](#when-nothing-comes), and the time that a run has to stop.
+These are not among them: the accepted lag and the limit of live first, how long a group waits for a quiet partition, the program's own [wait limit](#when-nothing-comes), the time that a run has to stop, and [the limit for storage](#when-storage-does-not-answer).
+
+### When storage does not answer
+
+Spruit tries again if storage is busy, does not answer or breaks off, for five minutes by default. [Decision 0085](../decisions/0085-how-long-spruit-waits-for-storage.md) has the rules, and [ITEM-24](../../spec/stream-items.md#requests-to-storage) their exact form. A program can set another time, or say that it wants no limit:
+
+```csharp
+StorageTimeout = TimeSpan.FromMinutes(2),   // Timeout.InfiniteTimeSpan for no limit
+```
+
+```rust
+.storage_timeout(Some(Duration::from_secs(120)))   // None for no limit
+```
+
+- **It holds for each request to storage.** The [answer time](#the-readers-set-times) limits a check or a search as a whole. Where both count, the one that ends first decides.
+- **It is no limit for a read.** Waiting for a new event or a new file has none: a quiet hub is no outage. A program that has something to do meanwhile sets a [wait limit](#when-nothing-comes).
+- **The time begins when the program asks for an item that needs the answer,** or when that shows later, and then runs on, whatever the program does. A part that Spruit fetches ahead has a time of its own, and a failure there is no error.
+- **When the time is up,** the request has failed. If the read cannot do without the answer, it ends with [an error](#a-file-that-cannot-be-read), after the events that are due before it. The error says how long and how often Spruit tried, and is never an `OperationCanceledException`. If only a check by choice needed the answer, the read goes on.
+- **Spruit does not try again to get a token until it has got one once.** The same holds for finding the storage account's name. So a missing sign-in or a mistyped name shows at once.
+- **An operator hears of it:** a warning for each partition after 30 seconds, and an entry when its requests work again ([Telemetry](telemetry.md#log-events)).
+- **How a program brings a retry strategy of its own** is open ([#106](https://github.com/pcshrosbree/spruit/issues/106)). So are the limits of the live hub.
 
 ### The consumer group
 
@@ -717,6 +738,8 @@ for block in CaptureFile::open(&bytes)?.blocks() {
 **A file on a local disk has a plain call too** ([decision 0080](../decisions/0080-a-capture-file-is-read-from-a-local-disk.md)). The program gives its path, and Spruit decodes one block of the file at a time. The decision has the rules for errors. Those under [A file that cannot be read](#a-file-that-cannot-be-read) are for files in storage: an ordinary I/O error of the disk need not name a place in the file, and does not name the last event. In Rust the call is `LocalCaptureFile::open(path)?.blocks()`. In .NET it is not built yet.
 
 **More ways are to come** ([decision 0082](../decisions/0082-more-ways-to-read-one-capture-file.md)): in .NET an asynchronous call for a path, and a plain and an asynchronous one for an open `System.IO.Stream`; in Rust a plain call for anything that implements `std::io::Read`. Such a stream only has to go forward, so an entry of a zip archive can be read as it is. It has to end where the file ends. None of them is built yet.
+
+**The asynchronous calls have a limit** ([decision 0085](../decisions/0085-how-long-spruit-waits-for-storage.md)): five minutes for each step, so for opening, for checking and for each read. `ReadEventsFromFileAsync(path, timeout, cancellationToken)` and `ReadEventsFromStreamAsync(stream, timeout, cancellationToken)` take another time, or none with `Timeout.InfiniteTimeSpan`. When it is over, the loop ends with a `TimeoutException`. For a path it ends at once. If the block that the reader is working on has fully arrived, the events that are due from it come first, and if a fault in it ends the loop, that is the only error. A step that hangs, on a network drive for example, can go on behind it, and beyond a fixed number of these new calls fail at once. For a stream of the program's own, the loop waits until the stream returns, so a stream that does not listen to the token can hold it. Nothing can stop a plain call.
 
 **Spruit has no plain call that fetches from a hub or from storage itself.** It would have to block a thread while it waits. A program that can afford that has the means already: `ToBlockingEnumerable()` in .NET, or a tokio runtime's
 `block_on` in Rust. Neither belongs inside asynchronous code, where blocking can hang or panic.

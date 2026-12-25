@@ -74,7 +74,7 @@ boundary](../docs/design/decoder-boundary.md)).
 
 A *source* brings a file's bytes to the decoder: from memory, from a local disk or from storage. The decoder asks for so many bytes
 from a place in the file, and touches no disk and no network itself ([decision 0080](../docs/decisions/0080-a-capture-file-is-read-from-a-local-disk.md), point 9).
-Every source on this page knows the file's length before it brings the first byte.
+Every source on this page, but for a stream in CAP-38, knows the file's length before it brings the first byte.
 
 - **CAP-35. One result for every source.** With the same limits, the same bytes give the same events and the same error about the file, at the same position if it has one, whatever source brings them
   and in whatever pieces. The one choice that CAP-32 leaves for `deflate` stays. A source that fails is CAP-36's matter, and a lack of memory is CAP-3's.
@@ -82,7 +82,7 @@ Every source on this page knows the file's length before it brings the first byt
   - **What has been read ahead changes nothing** until the decoder comes to it.
   - **Checks come before bytes.** Before the decoder asks for the bytes of a value or for memory to hold them, it compares the value's length with the bytes left in what holds it, and then with the limit, if there is one (CAP-23, CAP-32).
   - **Spruit's own memory does not grow with a file that it reads piece by piece.** Each loop holds what it needs for the header and for one block, and in .NET the event that came out last. What it reads ahead beyond that is never more than `block-bytes`, the limit for one stored block. What a program keeps is its own.
-- **CAP-36. When a source fails,** that is no error about the file, and has no name in [the table of errors](#errors). From a local disk it is an I/O error, in the language's own form. The reader does not try that read again, and the error ends the loop. For files in storage, [ITEM-22](stream-items.md#what-is-not-an-item) says which errors there are. Whether a failed request is tried again there is for Spruit's retry rule to decide ([decision 0072](../docs/decisions/0072-the-storage-library.md), point 3).
+- **CAP-36. When a source fails,** that is no error about the file, and has no name in [the table of errors](#errors). From a local disk it is an I/O error, in the language's own form. The reader does not try that read again, and the error ends the loop. For files in storage, [ITEM-22](stream-items.md#what-is-not-an-item) says which errors there are. Whether a failed request is tried again there is for Spruit's retry rule to decide ([ITEM-24](stream-items.md#requests-to-storage)).
   - **A failure in reading ahead waits** until the decoder needs the bytes that are missing. From a local disk, if a read that also asked for bytes ahead fails, the reader asks once more for the needed bytes alone. That is not the same read again. From then on, that loop reads nothing ahead. For files in storage, Spruit's retry rule decides whether such a request is tried again, and how. A block that has arrived in full is decoded and checked as from memory, and the events that are due from it by CAP-3 come out first. If a fault in it ends the read, the later failure is never reported.
   - **A block that has not arrived in full** gives no event.
   - **An I/O error** need not say where in the file it happened, and does not name the last event that came out.
@@ -94,6 +94,12 @@ Every source on this page knows the file's length before it brings the first byt
   - **The file must not change while it is read,** and in Rust not as long as the program uses the opened file. The reader notices a change only in the two cases above, and then gives an `IOException` in .NET and a `ReadError::Io` in Rust. Any other can go unnoticed, or look like damage.
   - **Several loops can run side by side.** Each begins at the first event, and has its own place in the file and its own buffers. Which file each one reads is in the decision, since the languages differ in it.
   - **Rust's `open`** can fail as it opens or checks the file, asks for its length, or reads the header. If it fails to read further ahead than the header, it does not report that failure. Each loop reads the blocks that it needs itself.
+- **CAP-38. The asynchronous reads in .NET,** of a file on a disk and of a stream of the program's own ([decision 0085](../docs/decisions/0085-how-long-spruit-waits-for-storage.md)). They are not built yet. A stream of the program's own need not know its length: then every comparison with the bytes left in the file falls away (CAP-23, CAP-26, CAP-27, CAP-32 and CAP-35), and a fault can have another name or place (decision 0082, point 6). The checks against known sizes and against the limits stay.
+  - **Each step has a limit:** opening, checking, and each read. It is five minutes, unless the program gives another time or none.
+  - **When the limit is over,** the loop ends with a `TimeoutException`. That is no I/O error, and the smaller read of CAP-36 does not follow. If the block that the reader is working on has fully arrived, the events that are due from it come first (CAP-3). If a fault in it ends the loop, that is the only error.
+  - **For a file on a disk,** the loop ends at once, also when the program cancels, and the step that hangs stays behind until the system gives it back. A fixed number of steps can stay behind, and beyond that a new call fails at once.
+  - **For a stream of the program's own,** the reader asks the step to stop, and the loop ends only when it has.
+  - **The plain reads** have no limit.
 
 ## The header
 
