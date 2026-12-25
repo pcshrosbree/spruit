@@ -25,7 +25,8 @@ the switch between the two is automatic. Every switch yields a mode-change item,
 consumer may watch for or ignore.
 
 > **Status: early development.** Nothing is released yet, and nothing reads from Azure. The first
-> piece can read one Capture file that a program holds in memory, in both languages. The per-partition
+> piece can read the events of one Capture file, in both languages. The program passes the file's bytes,
+> from a local file, a download or a test, and the whole file is in memory while it is read. The per-partition
 > reader is being built part by part, from a written specification and spikes (short experiments)
 > against real Capture files. See [the roadmap](ROADMAP.md), [the design](docs/design/README.md)
 > and [the decision log](docs/decisions/README.md); the design and the decisions are also on

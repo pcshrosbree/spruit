@@ -631,7 +631,7 @@ A consumer group belongs to the hub. A receiver on the hub is always in one, and
 
 ## Read a file that is in memory
 
-A test, a tool, or a function that a storage event starts can hold a whole Capture file as bytes. The Event Hubs package has two ways to read it ([decision 0039](../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md)).
+A tool, a test, or a function that a storage event starts can hold a whole Capture file in memory. The bytes can come from a local file or a download. The Event Hubs package has two ways to read the file ([decision 0039](../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md)).
 
 **With the handler for a partition.** The asynchronous read gives the same type of item, so one handler serves both. A program opens one source or the other:
 
