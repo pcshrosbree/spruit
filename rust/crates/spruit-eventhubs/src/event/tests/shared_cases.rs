@@ -106,7 +106,8 @@ fn written_map<'b>(entries: impl Iterator<Item = (&'b str, Value)>) -> Value {
     let mut map = Map::new();
     for (key, value) in entries {
         let before = map.insert(key.to_owned(), value);
-        assert_eq!(before, None, "{key} comes twice");
+        // Neither the key nor the value is printed: a test's output is a log, and these are an event's contents.
+        assert!(before.is_none(), "a key comes twice");
     }
     Value::Object(map)
 }
