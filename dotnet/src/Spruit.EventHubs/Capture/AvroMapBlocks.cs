@@ -15,14 +15,14 @@ namespace Spruit.EventHubs.Capture;
 internal struct AvroMapBlocks
 {
     /// <summary>The fewest bytes of an entry: one for the key's length, one for a value's length or union index.</summary>
-    private const int MinEntryBytes = 2;
+    public const int MinEntryBytes = 2;
 
     private readonly CaptureLimitName _limit;
     private readonly long _maxEntries;
     private long _leftInBlock;
     private long _total;
-    private int _declaredEnd;
-    private int _outerEnd;
+    private long _declaredEnd;
+    private long _outerEnd;
     private bool _sized;
     private bool _finished;
 
@@ -92,7 +92,7 @@ internal struct AvroMapBlocks
     /// </exception>
     private long ReadBlockHeader(ref AvroCursor cursor)
     {
-        int start = cursor.Position;
+        long start = cursor.Position;
         long count = cursor.ReadLong("map block count");
         if (count < 0)
         {
@@ -105,8 +105,8 @@ internal struct AvroMapBlocks
                 );
             }
             count = -count;
-            int size = cursor.ReadLength("map block size");
-            _declaredEnd = checked(cursor.Position + size);
+            long size = cursor.ReadLength("map block size");
+            _declaredEnd = cursor.Position + size;
             _outerEnd = cursor.Narrow(_declaredEnd);
             _sized = true;
         }

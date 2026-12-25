@@ -11,8 +11,8 @@ internal enum CaptureSchema
 }
 
 /// <summary>
-/// Reads the events of a file, one block at a time, once its header has been read and its schema is known. For one caller
-/// at a time.
+/// Reads the events of a file, one block at a time, once its header has been read and its schema is known. Like
+/// <see cref="CaptureBlocks"/>, it is given the file's bytes for each block. For one caller at a time.
 /// </summary>
 internal sealed class CaptureBlockReader
 {
@@ -25,24 +25,25 @@ internal sealed class CaptureBlockReader
     /// <summary>The members of the <c>Body</c> union: null, then bytes.</summary>
     private const int BodyBranches = 2;
 
-    private readonly CaptureBlocks _blocks;
     private readonly int _propertyBranches;
     private readonly long _maxMapEntries;
     private readonly long _maxBatchBytes;
 
+    /// <summary>The framing of the blocks, to ask what it needs of a file that arrives in pieces.</summary>
+    public CaptureBlocks Blocks { get; }
+
     /// <summary>Where the block starts in the file that was read last.</summary>
     public long BlockOffset { get; private set; }
 
-    /// <summary>Reads <paramref name="file"/> after its header, as a file of this schema, with this decompressor.</summary>
+    /// <summary>Reads the file with this header, as one of this schema, with this decompressor.</summary>
     public CaptureBlockReader(
-        ReadOnlyMemory<byte> file,
         CaptureHeader header,
         CaptureSchema schema,
         CaptureLimits limits,
         CaptureInflater inflater
     )
     {
-        _blocks = new CaptureBlocks(file, header, limits, inflater);
+        Blocks = new CaptureBlocks(header, limits, inflater);
         _propertyBranches = schema == CaptureSchema.Observed ? ObservedBranches : DocumentedBranches;
         _maxMapEntries = limits.MaxMapEntries;
         _maxBatchBytes = limits.MaxBatchBytes;
@@ -57,10 +58,10 @@ internal sealed class CaptureBlockReader
     /// reads the same block, and never gives the end of the file. So a fault comes again; a lack of memory may not.
     /// </remarks>
     /// <exception cref="CaptureFormatException">The block or one of its records is damaged or goes over a limit.</exception>
-    public bool ReadBlock(CaptureBatch batch)
+    public bool ReadBlock(in CaptureWindow file, CaptureBatch batch)
     {
         batch.Clear(_maxBatchBytes);
-        if (!_blocks.TryRead(out CaptureBlock block))
+        if (!Blocks.TryRead(file, out CaptureBlock block))
         {
             return false;
         }
@@ -78,7 +79,7 @@ internal sealed class CaptureBlockReader
             }
         }
         BlockOffset = block.Offset;
-        _blocks.Pass(block.After);
+        Blocks.Pass(block.After);
         return true;
     }
 
@@ -115,7 +116,7 @@ internal sealed class CaptureBlockReader
     /// <exception cref="CaptureFormatException">The record is damaged or goes over a limit.</exception>
     private void ReadRecord(ref AvroCursor cursor, CaptureBatch batch)
     {
-        int start = cursor.Position;
+        int start = (int)cursor.Position; // In a block's data, which is one span.
         long sequenceNumber = cursor.ReadLong("SequenceNumber");
         ReadOnlySpan<byte> offset = cursor.ReadString("Offset");
         ReadOnlySpan<byte> enqueuedTimeUtc = cursor.ReadString("EnqueuedTimeUtc");

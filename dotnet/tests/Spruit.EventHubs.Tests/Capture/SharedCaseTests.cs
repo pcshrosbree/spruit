@@ -8,7 +8,8 @@ namespace Spruit.EventHubs.Tests.Capture;
 
 /// <summary>
 /// The Capture file cases in <c>testdata/capture/</c>, which the Rust implementation reads too. Each file is read in three
-/// steps: the header, the schema, and the blocks. A case says which of them refuses its file.
+/// steps: the header, the schema, and the blocks. A case says which of them refuses its file. Each is read from three sources,
+/// and every one has to give what the case says.
 /// </summary>
 public sealed class SharedCaseTests
 {
@@ -36,13 +37,21 @@ public sealed class SharedCaseTests
     {
         byte[] file = File.ReadAllBytes(Path.Combine(s_root, name));
         using JsonDocument expected = Expected(name);
+        foreach (Pieces source in Pieces.Sources(file))
+        {
+            ShouldGive(expected, source);
+        }
+    }
+
+    private static void ShouldGive(JsonDocument expected, Pieces source)
+    {
         CaptureLimits limits = Limits(expected);
         if (StopsInHeader(expected))
         {
-            ShouldNotOpen(expected, () => CaptureHeader.Read(file, limits));
+            ShouldNotOpen(expected, () => source.ReadHeader(limits));
             return;
         }
-        CaptureHeader header = CaptureHeader.Read(file, limits);
+        CaptureHeader header = source.ReadHeader(limits);
         if (Text(expected, "schema") is not string wantedSchema)
         {
             ShouldNotOpen(expected, () => CaptureSchemaText.Identify(header));
@@ -51,7 +60,7 @@ public sealed class SharedCaseTests
         CaptureSchema schema = CaptureSchemaText.Identify(header);
         schema.ToString().ToLowerInvariant().ShouldBe(wantedSchema);
         header.Codec.ToString().ToLowerInvariant().ShouldBe(Text(expected, "codec"));
-        (List<JsonNode> events, CaptureFormatException? fault) = ReadBlocks(file, header, schema, limits);
+        (List<JsonNode> events, CaptureFormatException? fault) = ReadBlocks(source, header, schema, limits);
         ShouldBeTheError(expected, fault);
         JsonNode? given = JsonNode.Parse(new JsonArray([.. events]).ToJsonString());
         JsonNode? wanted = JsonNode.Parse(expected.RootElement.GetProperty("events").GetRawText());
@@ -85,18 +94,18 @@ public sealed class SharedCaseTests
 
     /// <summary>Reads all blocks. Gives the events, those before a fault included, and the fault if there is one.</summary>
     private static (List<JsonNode> Events, CaptureFormatException? Fault) ReadBlocks(
-        byte[] file,
+        Pieces source,
         CaptureHeader header,
         CaptureSchema schema,
         CaptureLimits limits
     )
     {
-        CaptureBlockReader reader = new(file, header, schema, limits, new CaptureInflater());
+        CaptureBlockReader reader = new(header, schema, limits, new CaptureInflater());
         CaptureBatch batch = new();
         List<JsonNode> events = [];
         try
         {
-            while (reader.ReadBlock(batch))
+            while (source.ReadBlock(reader, batch))
             {
                 events.AddRange(batch.Events.Select(StoredEvents.Written));
             }

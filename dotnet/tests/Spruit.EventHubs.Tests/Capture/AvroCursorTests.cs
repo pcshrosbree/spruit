@@ -135,6 +135,19 @@ public sealed class AvroCursorTests
         );
     }
 
+    /// <summary>The input is a file of twelve bytes, of which those from place 5 to 9 are there.</summary>
+    [Fact]
+    public void Narrow_InAPartOfAFile_CountsFromTheFilesStart()
+    {
+        AvroCursor cursor = new(new CaptureWindow(new byte[4], Start: 5, FileLength: 12), 6);
+        (cursor.Position, cursor.Remaining).ShouldBe((6, 6));
+        long outer = cursor.Narrow(8);
+        (outer, cursor.Remaining).ShouldBe((12, 2));
+        cursor.Take(2, "bytes").Length.ShouldBe(2);
+        cursor.Widen(outer);
+        (cursor.Position, cursor.Remaining).ShouldBe((8, 4));
+    }
+
     [Fact]
     public void Take_NegativeCount_IsRefused()
     {

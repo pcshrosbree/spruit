@@ -7,6 +7,7 @@ namespace Spruit.EventHubs.Capture;
 /// <summary>Reads the events of one file, block after block, from its first byte. For one caller at a time.</summary>
 internal sealed class CaptureFileReader
 {
+    private readonly CaptureWindow _file;
     private readonly CaptureBlockReader _reader;
     private readonly ReadState _state;
     private EventError? _fault;
@@ -18,13 +19,14 @@ internal sealed class CaptureFileReader
     public CaptureFileReader(ReadOnlyMemory<byte> file, CaptureLimits limits, ReadState state)
     {
         _state = state;
-        CaptureHeader header = CaptureHeader.Read(file.Span, limits);
+        _file = CaptureWindow.Whole(file);
+        CaptureHeader header = CaptureHeader.Read(_file, limits);
         if (header.Codec is CaptureCodec.Null)
         {
             // The files behind it are most likely the same, and would never use the buffer again.
             state.Inflater.Release();
         }
-        _reader = new CaptureBlockReader(file, header, CaptureSchemaText.Identify(header), limits, state.Inflater);
+        _reader = new CaptureBlockReader(header, CaptureSchemaText.Identify(header), limits, state.Inflater);
     }
 
     /// <summary>The events of the block that was read last, up to one that cannot be used.</summary>
@@ -75,7 +77,7 @@ internal sealed class CaptureFileReader
         _state.StartBlock();
         try
         {
-            if (!_reader.ReadBlock(_state.Stored))
+            if (!_reader.ReadBlock(_file, _state.Stored))
             {
                 return false;
             }

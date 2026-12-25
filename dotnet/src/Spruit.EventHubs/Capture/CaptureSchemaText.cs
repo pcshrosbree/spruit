@@ -61,7 +61,7 @@ internal static class CaptureSchemaText
     /// </summary>
     /// <exception cref="CaptureFormatException">Always.</exception>
     [DoesNotReturn]
-    private static void ThrowNotReadable(int start) =>
+    private static void ThrowNotReadable(long start) =>
         CaptureFormatException.Throw(CaptureError.InvalidSchema, start, $"The schema at byte {start} cannot be read.");
 
     /// <summary>

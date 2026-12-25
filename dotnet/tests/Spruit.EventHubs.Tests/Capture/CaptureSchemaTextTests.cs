@@ -364,7 +364,7 @@ public sealed class CaptureSchemaTextTests
     {
         byte[] file = Header(Entry(CodecKey, "deflate"), Entry(SchemaKey, text));
         CaptureFormatException refusal = Should.Throw<CaptureFormatException>(() =>
-            CaptureSchemaText.Identify(CaptureHeader.Read(file, CaptureLimits.Default))
+            CaptureSchemaText.Identify(CaptureHeader.Read(CaptureWindow.Whole(file), CaptureLimits.Default))
         );
         int start = file.AsSpan().IndexOf(Encoding.UTF8.GetBytes(text));
         (refusal.Error, refusal.Offset).ShouldBe(((CaptureError)error, start));
