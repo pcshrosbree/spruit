@@ -62,6 +62,9 @@ so that a partition group can hold partitions from different brokers.
 | none | `spruit-arrow` | Arrow record batches for a columnar Rust stream-processing engine built on Arrow |
 | to be named | none | Passes Spruit's log events on to `ILogger` ([Telemetry](telemetry.md)) |
 | none | to be named | Passes the Rust core's metrics on to `opentelemetry` ([Telemetry](telemetry.md)) |
+| to be named | none | Registers Spruit with `Microsoft.Extensions.DependencyInjection`, whose registrations other containers, such as Autofac, can take over. Considered for later |
+| to be named | none | Makes valid events and histories for AutoFixture. Considered for later |
+| to be named | none | Helpers for Moq, NSubstitute and FakeItEasy, if the testing packages leave a need for them. Considered for later |
 
 The .NET packages are described in [.NET and F#](dotnet.md), the Rust crates in [Rust](rust.md).
 Whether the Trill adapter and the Arrow adapter live in this repository or each in its engine's
