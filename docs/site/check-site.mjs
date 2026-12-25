@@ -308,10 +308,17 @@ try {
     return (found.footer ?? []).some(h => new URL(h, from).pathname === noticesPath);
   };
   const pages = (await files('.')).filter(f => f.endsWith('.html')).sort();
-  const elkPages = [], unnamed = [], diagramPages = [];
+  const elkPages = [], unnamed = [], diagramPages = [], unlinked = [];
   let docfxPages = 0;
   for (const page of pages) {
-    const found = await sweep(await readFile(join(root, page), 'utf8'));
+    const html = await readFile(join(root, page), 'utf8');
+    // DocFX writes a name that it cannot link into such a span. Two are no fault: the first part of the namespace, which
+    // has no page, and the page's own type.
+    if (page.startsWith('api/dotnet/')) {
+      const own = basename(page, '.html').replace('Spruit.EventHubs.', '');
+      unlinked.push(...[...html.matchAll(/<span class="xref">([^<]*)<\/span>/g)].map(m => m[1]).filter(n => n !== 'Spruit' && n !== own).map(n => `${n} on ${page}`));
+    }
+    const found = await sweep(html);
     if (!found) { elkPages.push(`${page} could not be read by the browser`); continue; }
     if (found.docfx) {
       docfxPages++;
@@ -338,6 +345,9 @@ try {
   if (!elkPages.length) {
     console.log(`ok   none of ${pages.length} pages asks for the elk layout or loads an elk- file; all ${docfxPages} DocFX pages link to the notices`);
   }
+
+  if (unlinked.length) fail(`DocFX could not link ${unlinked.length} names in the .NET reference, such as ${unlinked[0]}`);
+  else console.log('ok   DocFX could link every name in the .NET reference');
 
   // A screen reader takes a page's language from its html element.
   if (unnamed.length) fail(`${unnamed.length} of ${docfxPages} DocFX pages do not say that they are in English (lang="en"), such as ${unnamed[0]}`);

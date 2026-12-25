@@ -4,9 +4,6 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
-    <!-- Ex0100: an exception leaves a member that does not document it. The rule is for libraries. An example has no
-         callers, and a page shows its code without its documentation comments. -->
-    <NoWarn>$(NoWarn);Ex0100</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
