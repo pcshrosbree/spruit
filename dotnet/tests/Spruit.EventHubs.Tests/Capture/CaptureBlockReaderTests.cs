@@ -185,8 +185,8 @@ public sealed class CaptureBlockReaderTests
         {
             SequenceNumber = 1,
             Offset = Word,
-            EnqueuedTimeUtc = Word,
-            SystemProperties = [property],
+            EnqueuedTimeUtc = "secret"u8.ToArray(),
+            SystemProperties = new[] { property },
             Properties = [property],
             Body = null,
         };
@@ -208,19 +208,18 @@ public sealed class CaptureBlockReaderTests
     }
 
     /// <summary>
-    /// Once the batch and the buffers have grown, reading a block allocates its events and what they hold, and nothing else:
-    /// as much as it takes to allocate the same objects by hand.
+    /// Once the batch and the buffers have grown, reading a block allocates only what a program can get of its events: as much
+    /// as it takes to allocate the same objects by hand.
     /// </summary>
     [Fact]
-    public void ReadBlock_OnceWarm_AllocatesOnlyTheEvents()
+    public void ReadBlock_OnceWarm_AllocatesOnlyWhatAProgramCanGet()
     {
-        long byHand = Allocations.InRounds(Blocks, () => AllocateByHand());
+        long byHand = Allocations.InRounds(Blocks, AllocateByHand);
         AllocatedByBlocks("null", 1).ShouldBe(byHand);
     }
 
     /// <summary>
-    /// A null property, an empty byte string and an empty body cost nothing beside the event, its properties' names and its
-    /// arrays.
+    /// A null property, an empty byte string and an empty body cost nothing beside the properties' names and their array.
     /// </summary>
     [Fact]
     public void ReadBlock_EmptyValuesOnceWarm_AllocateNoBytes()
@@ -229,9 +228,6 @@ public sealed class CaptureBlockReaderTests
         StoredEvent stored = new()
         {
             SequenceNumber = 1,
-            Offset = "",
-            EnqueuedTimeUtc = "",
-            SystemProperties = [],
             Properties = own,
             Body = ReadOnlyMemory<byte>.Empty,
         };
@@ -239,17 +235,7 @@ public sealed class CaptureBlockReaderTests
         {
             GC.KeepAlive(new string('x', 1));
             GC.KeepAlive(new string('x', 1));
-            GC.KeepAlive(
-                new StoredEvent
-                {
-                    SequenceNumber = 1,
-                    Offset = "",
-                    EnqueuedTimeUtc = "",
-                    SystemProperties = [],
-                    Properties = new StoredProperty[2],
-                    Body = null,
-                }
-            );
+            GC.KeepAlive(new StoredProperty[2]);
         });
         AllocatedByBlocks("null", 1, stored).ShouldBe(byHand);
     }
@@ -283,26 +269,19 @@ public sealed class CaptureBlockReaderTests
     }
 
     /// <summary>
-    /// The objects of <see cref="Sample"/>, without the decoder's own code: its two texts, five texts and one byte array in
-    /// its properties, their two arrays, the body and the event.
+    /// What a program can get of <see cref="Sample"/>, without the decoder's own code: the offset, the application properties
+    /// with four texts, one byte array and an array for them all, and the body.
     /// </summary>
-    private static StoredEvent AllocateByHand()
+    private static void AllocateByHand()
     {
-        GC.KeepAlive(new string('x', "x-opt-enqueued-time".Length));
+        GC.KeepAlive(new string('x', "100".Length));
         GC.KeepAlive(new string('x', "text".Length));
         GC.KeepAlive(new string('x', 1));
         GC.KeepAlive(new string('x', "bytes".Length));
         GC.KeepAlive(new byte[2]);
         GC.KeepAlive(new string('x', "double".Length));
-        return new StoredEvent
-        {
-            SequenceNumber = 1,
-            Offset = new string('x', "100".Length),
-            EnqueuedTimeUtc = new string('x', "12/17/2026 10:21:14 PM".Length),
-            SystemProperties = new StoredProperty[1],
-            Properties = new StoredProperty[3],
-            Body = new ReadOnlyMemory<byte>(new byte["hello".Length]),
-        };
+        GC.KeepAlive(new StoredProperty[3]);
+        GC.KeepAlive(new byte["hello".Length]);
     }
 
     private static Gen<(StoredEvent[][] Events, byte[][] Stored, string Codec)> AnyFile { get; } =

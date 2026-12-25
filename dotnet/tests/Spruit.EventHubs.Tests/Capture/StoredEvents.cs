@@ -43,7 +43,7 @@ internal static class StoredEvents
         {
             SequenceNumber = sequenceNumber,
             Offset = "100",
-            EnqueuedTimeUtc = "12/17/2026 10:21:14 PM",
+            EnqueuedTimeUtc = "12/17/2026 10:21:14 PM"u8.ToArray(),
             SystemProperties = systemProperties ?? [Long("x-opt-enqueued-time", 1_797_546_074_123)],
             Properties = properties
                 ??
@@ -59,8 +59,8 @@ internal static class StoredEvents
         [
             .. AvroBytes.Long(stored.SequenceNumber),
             .. Text(stored.Offset),
-            .. Text(stored.EnqueuedTimeUtc),
-            .. Map(stored.SystemProperties, form),
+            .. Sized(stored.EnqueuedTimeUtc.ToArray()),
+            .. Map(stored.SystemProperties.ToArray(), form),
             .. Map(stored.Properties, form),
             .. stored.Body is ReadOnlyMemory<byte> body
                 ? [.. AvroBytes.Long(1), .. Sized(body.ToArray())]
@@ -88,7 +88,7 @@ internal static class StoredEvents
                 {
                     SequenceNumber = sequenceNumber,
                     Offset = offset,
-                    EnqueuedTimeUtc = time,
+                    EnqueuedTimeUtc = Encoding.UTF8.GetBytes(time),
                     SystemProperties = system,
                     Properties = properties,
                     Body = body.Item1 ? new ReadOnlyMemory<byte>(body.Item2) : null,
@@ -164,13 +164,14 @@ internal static class StoredEvents
         return [.. Text(property.Key), .. AvroBytes.Long(Array.IndexOf(s_union, property.Kind)), .. value];
     }
 
-    private static JsonNode Written(StoredEvent stored) =>
+    /// <summary>One event in the form of the shared cases. It stays as it is when the batch is used again.</summary>
+    public static JsonNode Written(StoredEvent stored) =>
         new JsonObject
         {
             ["seq"] = stored.SequenceNumber,
             ["offset"] = stored.Offset,
-            ["enqueued_time_utc"] = stored.EnqueuedTimeUtc,
-            ["system_properties"] = new JsonArray([.. stored.SystemProperties.Select(Written)]),
+            ["enqueued_time_utc"] = Encoding.UTF8.GetString(stored.EnqueuedTimeUtc.Span),
+            ["system_properties"] = new JsonArray([.. stored.SystemProperties.ToArray().Select(Written)]),
             ["properties"] = new JsonArray([.. stored.Properties.Select(Written)]),
             ["body"] = stored.Body is ReadOnlyMemory<byte> body ? Convert.ToHexStringLower(body.Span) : null,
         };

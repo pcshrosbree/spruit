@@ -51,9 +51,9 @@ public sealed class SharedCaseTests
         CaptureSchema schema = CaptureSchemaText.Identify(header);
         schema.ToString().ToLowerInvariant().ShouldBe(wantedSchema);
         header.Codec.ToString().ToLowerInvariant().ShouldBe(Text(expected, "codec"));
-        (List<StoredEvent> events, CaptureFormatException? fault) = ReadBlocks(file, header, schema, limits);
+        (List<JsonNode> events, CaptureFormatException? fault) = ReadBlocks(file, header, schema, limits);
         ShouldBeTheError(expected, fault);
-        JsonNode? given = JsonNode.Parse(StoredEvents.Written(events));
+        JsonNode? given = JsonNode.Parse(new JsonArray([.. events]).ToJsonString());
         JsonNode? wanted = JsonNode.Parse(expected.RootElement.GetProperty("events").GetRawText());
         JsonNode.DeepEquals(given, wanted).ShouldBeTrue($"{given}");
     }
@@ -84,7 +84,7 @@ public sealed class SharedCaseTests
     }
 
     /// <summary>Reads all blocks. Gives the events, those before a fault included, and the fault if there is one.</summary>
-    private static (List<StoredEvent> Events, CaptureFormatException? Fault) ReadBlocks(
+    private static (List<JsonNode> Events, CaptureFormatException? Fault) ReadBlocks(
         byte[] file,
         CaptureHeader header,
         CaptureSchema schema,
@@ -93,18 +93,18 @@ public sealed class SharedCaseTests
     {
         CaptureBlockReader reader = new(file, header, schema, limits);
         CaptureBatch batch = new();
-        List<StoredEvent> events = [];
+        List<JsonNode> events = [];
         try
         {
             while (reader.ReadBlock(batch))
             {
-                events.AddRange(batch.Events);
+                events.AddRange(batch.Events.Select(StoredEvents.Written));
             }
             return (events, null);
         }
         catch (CaptureFormatException fault)
         {
-            events.AddRange(batch.Events);
+            events.AddRange(batch.Events.Select(StoredEvents.Written));
             return (events, fault);
         }
     }
