@@ -122,4 +122,62 @@ public sealed class PieceBufferTests
         allocated.ShouldBeLessThan(3L * Most * sizeof(long));
         buffer.End().Length.ShouldBe(Most);
     }
+
+    private static T[] ArrayOf<T>(ReadOnlyMemory<T> piece)
+    {
+        MemoryMarshal.TryGetArray(piece, out ArraySegment<T> segment).ShouldBeTrue();
+        return segment.Array.ShouldNotBeNull();
+    }
+
+    /// <summary>
+    /// Each piece keeps its array in memory. If all of them were copied each time that there is no room, a block would take up
+    /// to four times what its pieces need.
+    /// </summary>
+    /// <param name="length">
+    /// The items of each piece, added one by one. With three, a piece is open each time that the array is full.
+    /// </param>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void Add_OneMoreThanFits_TakesNoSecondRoomForEndedPieces(int length)
+    {
+        // Little more than a power of two, which is the worst for an array that doubles.
+        int pieces = ((1 << 16) / length) + 1;
+        PieceBuffer<long> buffer = new();
+        HashSet<long[]> arrays = [];
+        for (int i = 0; i < pieces; i++)
+        {
+            for (int item = 0; item < length; item++)
+            {
+                buffer.Add([i]);
+            }
+            ReadOnlyMemory<long> piece = buffer.End();
+            piece.ToArray().ShouldBe(Enumerable.Repeat((long)i, length));
+            arrays.Add(ArrayOf(piece));
+        }
+
+        arrays.Sum(array => array.Length).ShouldBeLessThan(5 * pieces * length / 2);
+    }
+
+    /// <summary>A piece that is not ended goes on in the new array, whole.</summary>
+    [Fact]
+    public void Add_WhileAPieceIsOpen_KeepsItTogether()
+    {
+        PieceBuffer<int> buffer = new();
+        buffer.Add([1, 2, 3, 4]);
+        int room = ArrayOf(buffer.End()).Length;
+        buffer.Clear();
+        buffer.Add([1, 2]);
+        ReadOnlyMemory<int> first = buffer.End();
+        int[] open = [.. Enumerable.Range(3, room - 2)];
+        buffer.Add(open);
+        // The array is full, and the open piece does not start at its first place.
+        int[] more = [.. Enumerable.Range(100, 2 * room)];
+        buffer.Add(more);
+        ReadOnlyMemory<int> second = buffer.End();
+
+        ArrayOf(second).ShouldNotBeSameAs(ArrayOf(first));
+        first.ToArray().ShouldBe([1, 2]);
+        second.ToArray().ShouldBe([.. open, .. more]);
+    }
 }
