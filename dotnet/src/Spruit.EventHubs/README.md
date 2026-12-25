@@ -10,6 +10,8 @@ continuity; if it cannot prove continuity there, it reports a gap.
 memory. Nothing in it reads from Azure Storage or from the hub yet.
 
 ```csharp
+using Spruit.EventHubs;
+
 try
 {
     foreach (EventHubsEvent found in CaptureFile.ReadEvents(File.ReadAllBytes(path)))
@@ -23,6 +25,11 @@ catch (CaptureFormatException error)
     Console.Error.WriteLine(error.Message);
 }
 ```
+
+From F#, the same call works: `for found in CaptureFile.ReadEvents(File.ReadAllBytes path) do`.
+
+Decoding keeps its thread busy and never waits. In an asynchronous program, run the whole loop on
+another thread if the file is large, for example inside `Task.Run`.
 
 The decoder has limits, so that a damaged or hostile file cannot make it use memory without bound. A
 sound file can go over one too, for instance with a very large block. The loop then throws a

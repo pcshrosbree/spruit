@@ -174,6 +174,72 @@ fn the_default_limits_are_these() {
     assert_eq!(Limits::default(), expected);
 }
 
+/// The text that a user reads must not keep an old value.
+#[test]
+fn the_documentation_of_each_limit_gives_its_default() {
+    let limits = Limits::default();
+    let bytes = |value: usize| in_bytes(u64::try_from(value).unwrap());
+    let expected = [
+        ("MetadataEntries", in_number(limits.max_metadata_entries)),
+        ("MetadataEntryBytes", bytes(limits.max_metadata_entry_bytes)),
+        ("BlockRecords", in_number(limits.max_block_records)),
+        ("BlockBytes", bytes(limits.max_block_bytes)),
+        (
+            "DecompressedBlockBytes",
+            bytes(limits.max_decompressed_block_bytes.get()),
+        ),
+        (
+            "DecompressedFileBytes",
+            in_bytes(limits.max_decompressed_file_bytes),
+        ),
+        ("MapEntries", in_number(limits.max_map_entries)),
+        ("BatchBytes", bytes(limits.max_batch_bytes)),
+    ]
+    .map(|(name, value)| {
+        let sentence = format!("Today {value}; this can change before the first release.");
+        (name.to_owned(), vec![sentence])
+    });
+
+    // Each name of the enum, with the lines of its documentation that speak of today.
+    let (_, body) = include_str!("../limits.rs")
+        .split_once("pub enum CaptureLimitName {")
+        .unwrap();
+    let mut told = Vec::new();
+    let mut lines = Vec::new();
+    for line in body.lines().map(str::trim).take_while(|line| *line != "}") {
+        if let Some(text) = line.strip_prefix("/// ") {
+            if text.to_lowercase().contains("today") {
+                lines.push(text.to_owned());
+            }
+        } else if let Some(name) = line.strip_suffix(',') {
+            told.push((name.to_owned(), std::mem::take(&mut lines)));
+        }
+    }
+    assert_eq!(told, expected);
+}
+
+/// A number as the documentation writes it, such as `16,384`.
+fn in_number(value: u64) -> String {
+    let digits = value.to_string();
+    let mut text = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    text
+}
+
+/// A number of bytes in the largest unit that divides it.
+fn in_bytes(value: u64) -> String {
+    let (shift, unit) = [(30, "GiB"), (20, "MiB"), (10, "KiB")]
+        .into_iter()
+        .find(|(shift, _)| value.is_multiple_of(1 << shift))
+        .unwrap();
+    format!("{} {unit}", value >> shift)
+}
+
 /// The numbers are CAP-31's, and the same as in the .NET tests.
 #[test]
 fn a_decompressed_blocks_limit_over_its_highest_value_is_refused() {

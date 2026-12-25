@@ -29,7 +29,7 @@ impl<'f> CaptureFile<'f> {
     /// The decoder has limits, so that a damaged or hostile file cannot make it use memory without bound. A sound file can go
     /// over one too, and is then refused with [`LimitExceeded`](crate::CaptureErrorKind::LimitExceeded): here for its header,
     /// and by the iterator of [`blocks`](Self::blocks) for a block, for instance a very large one. A program cannot set the
-    /// limits yet.
+    /// limits yet. [`CaptureLimitName`](crate::CaptureLimitName) gives their values.
     ///
     /// # Errors
     ///
@@ -53,6 +53,9 @@ impl<'f> CaptureFile<'f> {
 
     /// The events of the file, in the order stored, in blocks: the file has them in groups that are decoded one by one.
     /// Each call decodes the blocks again from the first one.
+    ///
+    /// Decoding keeps the thread busy and never waits. In an asynchronous program, do it on another thread if the file is large,
+    /// for example inside tokio's `spawn_blocking`: move the bytes in there, open the file there, and go through its blocks there.
     ///
     /// If the file is damaged, or an event in it cannot be used, the good events before the fault come out, then the error, and
     /// then nothing more. Of a damaged block, no event comes out.
