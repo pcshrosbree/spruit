@@ -7,7 +7,7 @@
 
 > **Status:** specified, with open points ([#20](https://github.com/pcshrosbree/spruit/issues/20),
 > [#114](https://github.com/pcshrosbree/spruit/issues/114)). Both libraries read a file
-> that is in memory by these rules. No reader of files in storage uses them yet. The shared [Capture file cases](../testdata/capture/README.md) test them.
+> that is in memory by these rules. The read from a local disk (CAP-37) is not built yet, and no reader of files in storage uses the rules yet. The shared [Capture file cases](../testdata/capture/README.md) test them.
 
 A Capture file is an [Avro object container
 file](https://avro.apache.org/docs/1.12.0/specification/#object-container-files). Spruit reads it with a decoder of its
@@ -69,6 +69,31 @@ boundary](../docs/design/decoder-boundary.md)).
   tell that blocks are missing after a whole one. The reader has to compare the bytes it read with the length that
   storage gives for the file, or events are lost without a sign ([invariant 7](../docs/design/invariants.md)). If the
   file in storage already ends there, not even that shows it.
+
+## Where the bytes come from
+
+A *source* brings a file's bytes to the decoder: from memory, from a local disk or from storage. The decoder asks for so many bytes
+from a place in the file, and touches no disk and no network itself ([decision 0080](../docs/decisions/0080-a-capture-file-is-read-from-a-local-disk.md), point 9).
+Every source on this page knows the file's length before it brings the first byte.
+
+- **CAP-35. One result for every source.** With the same limits, the same bytes give the same events and the same error about the file, at the same position if it has one, whatever source brings them
+  and in whatever pieces. The one choice that CAP-32 leaves for `deflate` stays. A source that fails is CAP-36's matter, and a lack of memory is CAP-3's.
+  - **The source tells apart** the end of the file, which its length gives, and bytes that have not arrived yet. Bytes that have not arrived yet are never a reason for `truncated` or `length-exceeds-input`.
+  - **What has been read ahead changes nothing** until the decoder comes to it.
+  - **Checks come before bytes.** Before the decoder asks for the bytes of a value or for memory to hold them, it compares the value's length with the bytes left in what holds it, and then with the limit, if there is one (CAP-23, CAP-32).
+  - **Spruit's own memory does not grow with a file that it reads piece by piece.** Each loop holds what it needs for the header and for one block, and in .NET the event that came out last. What it reads ahead beyond that is never more than `block-bytes`, the limit for one stored block. What a program keeps is its own.
+- **CAP-36. When a source fails,** that is no error about the file, and has no name in [the table of errors](#errors). From a local disk it is an I/O error, in the language's own form. The reader does not try that read again, and the error ends the loop. For files in storage, [ITEM-22](stream-items.md#what-is-not-an-item) says which errors there are. Whether a failed request is tried again there is for Spruit's retry rule to decide ([decision 0072](../docs/decisions/0072-the-storage-library.md), point 3).
+  - **A failure in reading ahead waits** until the decoder needs the bytes that are missing. A block that has arrived in full is decoded and checked as from memory, and the events that are due from it by CAP-3 come out first. If a fault in it ends the read, the later failure is never reported.
+  - **A block that has not arrived in full** gives no event.
+  - **An I/O error** need not say where in the file it happened, and does not name the last event that came out.
+- **CAP-37. A file on a local disk** (decision 0080, points 3, 5, 6 and 7).
+  - **Only a regular file can be read.** The reader checks the file that it has opened, and not its path alone. A folder, a pipe or a device gives an I/O error, and opening one must not wait for the other end of a pipe. An empty file is a file of no bytes: `truncated`, by CAP-6.
+  - **The length is the one that the file had when it was opened.** The reader reads nothing beyond it, also if the file has grown since.
+  - **A read that brings some bytes, but fewer than were asked for,** is no fault, and the reader asks for the rest. If a read brings none before that length, and the decoder needs them, that is an I/O error: the file has changed.
+  - **Before the reader reports an error about the file, it asks for the file's length again.** If the length is the same, it reports the error. If it is another one, the file has changed, and the reader reports an I/O error instead. If the length cannot be had, it reports the I/O error that it got. In all three cases, the good events that are due before the fault come out first. After a read without a fault, it does not ask again.
+  - **The file must not change while it is read,** and in Rust not as long as the program uses the opened file. The reader notices a change only in the two cases above, and then gives an `IOException` in .NET and a `ReadError::Io` in Rust. Any other can go unnoticed, or look like damage.
+  - **Several loops can run side by side.** Each begins at the first event, and has its own place in the file and its own buffers. Which file each one reads is in the decision, since the languages differ in it.
+  - **Rust's `open`** can fail as it opens or checks the file, asks for its length, or reads the header. If it fails to read further ahead than the header, it does not report that failure. Each loop reads the blocks that it needs itself.
 
 ## The header
 

@@ -65,8 +65,19 @@ The events of the blocks before the one at fault are always delivered, and those
 never. The cases give the result of a decoder that checks a block's count, size and sync marker before
 its records. Where another order would change the result, `open` says so.
 
+## Running the cases from several sources
+
+A file gives the same result wherever its bytes come from ([CAP-35](../../spec/capture-file.md#where-the-bytes-come-from)). So once a library can read a file from another source than memory, its tests run every case from three, with the same bytes and the same limits:
+
+1. **From memory.**
+2. **From a source that brings no more than it was asked for.**
+3. **From a source that reads ahead,** within the bound of CAP-35.
+
+All three know the file's length, and none of them fails. The end of a piece before that length is not the end of the file. Each run has to give what the case expects, as described above. Each case has one expected result. The choice of error that [CAP-32](../../spec/capture-file.md#limits) leaves for a faulty `deflate` stream is in no case, and each language tests it by itself.
+
 ## What the cases do not cover
 
 - **The limits' defaults.** They are not settled, so each decoder tests its own.
 - **What an event's fields mean.** The cases stop at what is stored.
 - **What the reader does about a departure.** They show only what a decoder finds.
+- **Faults of a source,** such as a disk that cannot be read, or a file that changes while it is read ([CAP-36 and CAP-37](../../spec/capture-file.md#where-the-bytes-come-from)). Each language has tests of its own for them.
