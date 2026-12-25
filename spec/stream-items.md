@@ -402,6 +402,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   **While the reader looks for a start in the archive, only some faults count** ([decision 0070](../docs/decisions/0070-a-file-that-cannot-be-read-ends-the-read.md), point 10):
   - *For a start at sequence number N,* an event in a later blob with the number N or a lower one rules out every earlier blob. A failure in a blob that is ruled out does not end the stream. If the reader cannot rule out a blob that it cannot read,
     the stream ends with the error. Of several such blobs, the first in the order of the blobs gives it, whatever the order of the search. Such an event also shows that N is not earlier than the earliest event.
+  - *For the event of a checkpoint,* the same holds with its sequence number: an event in a later blob with that number or a lower one rules out every earlier blob.
   - *Of the events before a start at a sequence number or a time,* and of those before a checkpoint's event, the reader judges the sequence numbers, and for a time the enqueued times too. If one of these cannot be used, or a number does not rise, the stream ends with the error. Any other fault in such an event does no harm.
   - *For an offset,* only the offsets count, and the search goes on in the next blob after one that cannot be read, as said above.
   - *The event of a checkpoint, and the one that has the offset,* need a sequence number, an offset and an enqueued time that can be used, also if the stream starts after them.
@@ -413,7 +414,9 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   Open:
   - **What a fresh start does without the hub's answer,** where the points above do not say it, as they do for an offset. If the reader needs that answer to know which event the start selects, it waits for the answer time ([decision 0067](../docs/decisions/0067-the-readers-set-times.md)). What follows if none comes is open
     ([#28](https://github.com/pcshrosbree/spruit/issues/28)), and how it finds a time in the archive
-    ([Seeking](../docs/design/reader.md#seeking), [#10](https://github.com/pcshrosbree/spruit/issues/10)).
+    ([Seeking](../docs/design/reader.md#seeking), [#10](https://github.com/pcshrosbree/spruit/issues/10)). With that, it is open which blobs a start at a time can do without: the first event at T or later could be in an earlier blob that cannot be read.
+  - **A files-only start at the newest event, when a blob cannot be read and no later one holds an event** ([#28](https://github.com/pcshrosbree/spruit/issues/28)). Whether the reader has to read that blob is not settled. If it does, the stream ends with the error. If not, a stream with an end ends normally and yields nothing. The proposed answer is that it has to: the stream begins right after the archive's end, and the reader cannot find that end if it cannot read the blob.
+  - **Blobs whose sequence numbers overlap,** against the assumption above ([#21](https://github.com/pcshrosbree/spruit/issues/21)). A start can then pass over an event that the archive holds, and say nothing. Suppose that a blob holds 100 to 110 and the next one 50 to 60. For a start at 105, the second rules out the first, and the reader finds no event.
   - **A checkpoint that names an event without its enqueued time,** such as one imported from the Event Hubs SDK's
     processor. Invariant 4's check compares the sequence number, offset and enqueued time, so
     such a reference cannot be confirmed on the first resume; what the reader does then is
@@ -459,6 +462,10 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   | `sequence-number-not-rising` | An event's sequence number is not greater than that of the event before it, in the same blob or from one blob to the next with events (ITEM-18, "From blob to blob") |
   | `file-changed`, `file-gone` | A blob has changed since it was listed, or is no longer there |
   | `file-in-archive-tier` | A blob has to be restored first |
+  | `offset-not-found` | The search for an offset has ended without the event (ITEM-19) |
+  | `position-mismatch` | An origin disagrees, or the two origins offer different events under one number and no reference tells which is right ("A mismatch" in ITEM-18) |
+
+  The last two are names in the test data and not public names. `position-mismatch` is also the reason of a gap item (ITEM-18). They are not the same: the gap item reports a disagreement when it is found, and the error ends the stream because of it. That can be right after the gap item, or later, and then no second gap item comes. If the disagreement never ends the stream, the gap item alone reports it.
 
 ## Canonical form
 
@@ -583,8 +590,7 @@ the archive, which holds another event under 200. The hub still holds the reader
 {"event": {"seq": 201, "enqueued": "2026-12-17T09:00:05.000Z", "merge_time": "2026-12-17T09:00:05.000Z", "origin": "live"}}
 ```
 
-If a reader resumes after 200, the hub holds another event under 200, and the archive's first blob begins with 500, no origin holds the reference. The stream ends. The
-name of this error is a placeholder:
+If a reader resumes after 200, the hub holds another event under 200, and the archive's first blob begins with 500, no origin holds the reference. The stream ends:
 
 ```jsonl
 {"gap": {"last_known": {"seq": 200, "enqueued": "2026-12-17T09:00:00.000Z"}, "next_found": null, "reason": "position-mismatch", "requested": null}}

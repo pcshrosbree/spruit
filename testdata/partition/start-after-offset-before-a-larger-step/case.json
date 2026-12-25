@@ -1,0 +1,14 @@
+{
+  "about": "The event with the offset is the last of its file, and the next file begins two numbers further on. The program asked for what follows the event, so there is a gap item, with that event as the last known.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Begins to compare with the first event that it gives, and gives no gap item",
+    "Leaves last_known empty, because the event is not given"
+  ],
+  "read": "files-only",
+  "start": {"after_offset": "200"},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

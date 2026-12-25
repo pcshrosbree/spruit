@@ -1,0 +1,13 @@
+{
+  "about": "The event with the offset is the last one in the files. The read ends normally, without an event.",
+  "rules": ["ITEM-19", "ITEM-21"],
+  "wrong_reader": [
+    "Ends with an error, since there is no event after it"
+  ],
+  "read": "files-only",
+  "start": {"after_offset": "200"},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

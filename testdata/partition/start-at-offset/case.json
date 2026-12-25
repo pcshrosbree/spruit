@@ -1,0 +1,13 @@
+{
+  "about": "The read begins with the event that has the offset.",
+  "rules": ["ITEM-19"],
+  "wrong_reader": [
+    "Begins after it"
+  ],
+  "read": "files-only",
+  "start": {"at_offset": "200"},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

@@ -1,0 +1,13 @@
+{
+  "about": "An event has exactly the given time. It is the first of the read.",
+  "rules": ["ITEM-19"],
+  "wrong_reader": [
+    "Begins with the first event after the time"
+  ],
+  "read": "files-only",
+  "start": {"at_time": "2026-12-17T22:21:15.123Z"},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

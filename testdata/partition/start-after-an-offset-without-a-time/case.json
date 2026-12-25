@@ -1,0 +1,15 @@
+{
+  "about": "The event with the offset has no enqueued time. The read needs it as the event to go on after, so it ends, although the event would not be given.",
+  "rules": ["EVENT-4", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Begins with event 3"
+  ],
+  "stopped_at": 2,
+  "new_start": 4,
+  "read": "files-only",
+  "start": {"after_offset": "200"},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

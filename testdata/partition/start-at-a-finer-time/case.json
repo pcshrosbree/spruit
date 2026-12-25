@@ -1,0 +1,13 @@
+{
+  "about": "The given time is a small part of a millisecond after that of event 2. It is rounded up to the next millisecond, so event 2 is before it.",
+  "rules": ["ITEM-19"],
+  "wrong_reader": [
+    "Cuts the time down to the millisecond, and begins with event 2"
+  ],
+  "read": "files-only",
+  "start": {"at_time": "2026-12-17T22:21:15.1230001Z"},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

@@ -1,0 +1,15 @@
+{
+  "about": "The files hold the offsets 100, 200 and 300, and the program asks for 250. The read ends with an error and does not begin somewhere else.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Begins with the next greater offset",
+    "Ends normally"
+  ],
+  "unread": [],
+  "read": "files-only",
+  "start": {"at_offset": "250"},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

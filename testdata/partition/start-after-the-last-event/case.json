@@ -1,0 +1,14 @@
+{
+  "about": "No event in the files has the number 9 or a greater one. The read ends normally and gives nothing.",
+  "rules": ["ITEM-19", "ITEM-21"],
+  "wrong_reader": [
+    "Begins with the last event",
+    "Ends with an error"
+  ],
+  "read": "files-only",
+  "start": {"at_sequence_number": 9},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

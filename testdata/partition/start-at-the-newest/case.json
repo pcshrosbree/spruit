@@ -1,0 +1,13 @@
+{
+  "about": "The read begins after the last event in the files, and ends at the end of the files. It gives nothing.",
+  "rules": ["ITEM-19", "ITEM-21"],
+  "wrong_reader": [
+    "Gives the last event"
+  ],
+  "read": "files-only",
+  "start": "newest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

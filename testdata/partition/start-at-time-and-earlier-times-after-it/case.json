@@ -1,0 +1,13 @@
+{
+  "about": "Event 2 is the first at the given time or later. Event 3 after it has an earlier time, and is given all the same.",
+  "rules": ["ITEM-19", "MERGE-2"],
+  "wrong_reader": [
+    "Leaves out later events whose time is before the given one"
+  ],
+  "read": "files-only",
+  "start": {"at_time": "2026-12-17T22:21:15.123Z"},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

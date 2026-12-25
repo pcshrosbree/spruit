@@ -1,0 +1,13 @@
+{
+  "about": "Event 1 has the offset 0200. An offset is text and no number, so that is another one.",
+  "rules": ["EVENT-5", "ITEM-19"],
+  "wrong_reader": [
+    "Compares offsets as numbers"
+  ],
+  "read": "files-only",
+  "start": {"at_offset": "200"},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

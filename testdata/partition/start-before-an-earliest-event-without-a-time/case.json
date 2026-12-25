@@ -1,0 +1,16 @@
+{
+  "about": "The number is lower than every number in the files, and the earliest event has no enqueued time. The gap item comes first, with next_found null, and then the error.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-22"],
+  "wrong_reader": [
+    "Gives the error without the gap item",
+    "Gives a bound with the number and no time"
+  ],
+  "stopped_at": 5,
+  "new_start": null,
+  "read": "files-only",
+  "start": {"at_sequence_number": 2},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

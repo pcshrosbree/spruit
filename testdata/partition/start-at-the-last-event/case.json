@@ -1,0 +1,13 @@
+{
+  "about": "The start is the last event in the files. It is given, and then the read ends normally.",
+  "rules": ["ITEM-19", "ITEM-21"],
+  "wrong_reader": [
+    "Ends before it gives the event, since the files hold nothing after it"
+  ],
+  "read": "files-only",
+  "start": {"at_sequence_number": 3},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

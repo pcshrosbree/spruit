@@ -1,0 +1,15 @@
+{
+  "about": "The first file is damaged and the second begins with 5. The reader cannot tell whether 2 is there, or was before everything in the files.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Takes 5 for the earliest event, and gives a gap item with the reason start-unavailable"
+  ],
+  "damage": {"file": "blobs/1.avro", "kind": "bad-magic"},
+  "new_start": 5,
+  "read": "files-only",
+  "start": {"at_sequence_number": 2},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

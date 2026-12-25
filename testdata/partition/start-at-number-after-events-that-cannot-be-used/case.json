@@ -1,0 +1,13 @@
+{
+  "about": "Before the start, one event has an empty offset and one has no enqueued time. Their numbers can be used, and the rest of them does no harm.",
+  "rules": ["EVENT-4", "EVENT-5", "ITEM-19"],
+  "wrong_reader": [
+    "Ends with the error of an event that is not asked for"
+  ],
+  "read": "files-only",
+  "start": {"at_sequence_number": 4},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

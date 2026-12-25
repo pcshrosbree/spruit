@@ -1,0 +1,13 @@
+{
+  "about": "The only file has no events, so there is nothing to compare the number with. The read ends normally, without a gap item.",
+  "rules": ["ITEM-19", "ITEM-21"],
+  "wrong_reader": [
+    "Gives a gap item, since the number is not there"
+  ],
+  "read": "files-only",
+  "start": {"at_sequence_number": 9},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

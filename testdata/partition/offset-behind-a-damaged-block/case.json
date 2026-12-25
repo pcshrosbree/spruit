@@ -1,0 +1,19 @@
+{
+  "about": "The first block of the first file is damaged, and the second block of that file holds the offset. The search goes on in the second file, and not in the second block. It finds nothing there, and the error names the first file as one that could not be read.",
+  "rules": ["CAP-3", "ITEM-19"],
+  "wrong_reader": [
+    "Goes on in the file behind the damaged block",
+    "Ends with the error of the damaged file",
+    "Does not say that a file could not be read"
+  ],
+  "damage": {"file": "blobs/1.avro", "kind": "other-sync-marker", "block": 0},
+  "unread": [
+    "blobs/1.avro"
+  ],
+  "read": "files-only",
+  "start": {"at_offset": "200"},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

@@ -1,0 +1,15 @@
+{
+  "about": "The files hold the checkpoint's event. The read goes on after it, and the merge time goes on from the checkpoint's, which is later than the event's own time.",
+  "rules": ["ITEM-18", "ITEM-19", "MERGE-3"],
+  "wrong_reader": [
+    "Gives the checkpoint's event again",
+    "Begins the merge time anew",
+    "Goes on from the enqueued time in the checkpoint"
+  ],
+  "read": "files-only",
+  "start": {"after_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:15.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

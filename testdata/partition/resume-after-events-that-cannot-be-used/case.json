@@ -1,0 +1,13 @@
+{
+  "about": "Before the checkpoint's event, one event has an empty offset and one has no enqueued time. Their numbers can be used, and the rest of them does no harm.",
+  "rules": ["EVENT-4", "EVENT-5", "ITEM-19"],
+  "wrong_reader": [
+    "Ends with the error of an event that is not asked for"
+  ],
+  "read": "files-only",
+  "start": {"after_event": {"seq": 3, "offset": "300", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

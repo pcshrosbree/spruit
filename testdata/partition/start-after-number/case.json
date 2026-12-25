@@ -1,0 +1,14 @@
+{
+  "about": "A start after 3 begins with the first event whose number is 4 or greater. There is none with the number 4.",
+  "rules": ["ITEM-19"],
+  "wrong_reader": [
+    "Begins at the number itself",
+    "Waits for number 4, or ends without an event"
+  ],
+  "read": "files-only",
+  "start": {"after_sequence_number": 3},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

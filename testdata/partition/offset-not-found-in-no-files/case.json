@@ -1,0 +1,14 @@
+{
+  "about": "The listing is empty, so no event has the offset. That is an error for this start, and no normal end.",
+  "rules": ["ITEM-19", "ITEM-21"],
+  "wrong_reader": [
+    "Ends normally, as for the other starts"
+  ],
+  "unread": [],
+  "read": "files-only",
+  "start": {"after_offset": "200"},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": []
+}

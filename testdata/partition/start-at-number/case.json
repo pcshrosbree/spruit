@@ -1,0 +1,15 @@
+{
+  "about": "The number is in the middle of a block of the second file. Event 3 before it has a later time, which does not count for the merge time.",
+  "rules": ["ITEM-19", "MERGE-3"],
+  "wrong_reader": [
+    "Begins with the block or the file that holds the number",
+    "Begins after the event",
+    "Counts the times of events that it passes over"
+  ],
+  "read": "files-only",
+  "start": {"at_sequence_number": 4},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

@@ -1,0 +1,14 @@
+{
+  "about": "No event has the given time or a later one. The read ends normally and gives nothing.",
+  "rules": ["ITEM-19", "ITEM-21"],
+  "wrong_reader": [
+    "Begins with the last event",
+    "Ends with an error"
+  ],
+  "read": "files-only",
+  "start": {"at_time": "2026-12-17T22:21:15.123Z"},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

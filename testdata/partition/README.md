@@ -2,8 +2,8 @@
 
 > *The Capture files of one partition, each case with the stream that a reader has to give for them, shared by the .NET and Rust implementations. The events are invented and the expected streams are written by hand from the specification. No reader of several files exists yet, so none has been tried on these cases.*
 
-The cases in [`testdata/stream/`](../stream/README.md) read one file. These begin where one file ends: what a reader does as it goes from one file to the next, and what comes out if a file between them is empty or damaged. Reads from another start than the earliest event, resumes,
-and files that change or go away during a read are to follow ([#19](https://github.com/pcshrosbree/spruit/issues/19)).
+The cases in [`testdata/stream/`](../stream/README.md) read one file. These begin where one file ends: what a reader does as it goes from one file to the next, and what comes out if a file between them is empty or damaged. They also show where a read begins, for each kind of start and for a resume from a checkpoint.
+Files that change or go away during a read are to follow ([#19](https://github.com/pcshrosbree/spruit/issues/19)).
 
 ## A case
 
@@ -12,30 +12,65 @@ A case has the form of [a stream case](../stream/README.md#a-case), and the same
 | Key in `case.json` | Meaning here |
 | --- | --- |
 | `read` | `files-only`: a read of the partition that uses its Capture files alone ([decision 0053](../../docs/decisions/0053-which-source-a-read-uses.md)) |
-| `start` | `earliest`: the earliest event in the files ([ITEM-19](../../spec/stream-items.md#starts-and-resumes)) |
+| `start` | Where the read starts ([Starts](#starts)) |
 | `until` | `caught-up`: the read ends when it has given what the files hold ([decision 0064](../../docs/decisions/0064-a-read-can-end-when-it-has-caught-up.md)) |
 | `asks_hub` | `false`: the program forbids the question to the hub, so the reader knows of no event but those in the files |
 | `files` | The files that the listing gives, in the order of their windows. The list can be empty |
 | `damage` | Also has `file`, the path of the one file that is damaged |
 | `other_header` | Present when one file has a header of its own: its path. This file has the documented schema, the `deflate` codec and another sync marker. All other files have the `observed` schema, the `null` codec and one sync marker. Such a case has no `damage` |
-| `new_start` | Present when the read ends with an error: the sequence number at which a new read can start behind the file that failed, which the error has to name, or `null` if it names none ([ITEM-22](../../spec/stream-items.md#what-is-not-an-item)) |
+| `stopped_at` | As in a stream case, but the event at fault need not be the one after the last that came out. It can be before the start, where the reader only looks at it |
+| `new_start` | Present when the read ends with the error of a file: the sequence number at which a new read can start behind the file that failed, which the error has to name, or `null` if it names none ([ITEM-22](../../spec/stream-items.md#what-is-not-an-item)) |
+| `unread` | Present when the error is `offset-not-found`: the files that could not be read to their end, which the error has to name. The list can be empty |
+| `other_event` | Present when the error is `position-mismatch`: the `seq`, `offset` and `enqueued` of the event that the files hold under the checkpoint's number. The error has to give it, and the checkpoint's event |
 
 `events.json` has an entry for each file, in the same order.
+
+### Starts
+
+`start` is a word, or an object with one key. [ITEM-19](../../spec/stream-items.md#starts-and-resumes) says what each start means:
+
+| `start` | The read starts |
+| --- | --- |
+| `earliest` | At the earliest event in the files |
+| `newest` | After the last event in the files |
+| `at_sequence_number` | At the first event with that number or a greater one |
+| `after_sequence_number` | At the first event with a greater number |
+| `at_time` | At the first event with that time or a later one. The time is in UTC with three fractional digits, or with seven if it is finer than a millisecond |
+| `at_offset` | At the event with exactly that offset |
+| `after_offset` | Right after that event |
+| `after_event` | From a checkpoint, after an event that the program has had: its `seq`, `offset`, `enqueued` and `merge_time` |
+| `after_undelivered_event` | From a checkpoint, after an event that the program has not had, since the read began right after it: at the newest event or after an offset. It has the event's `seq`, `offset` and `enqueued`, and gives no merge time |
+| `at_event` | From a checkpoint, at an event that the program has not had yet: its `seq`, `offset` and `enqueued` ([decision 0066](../../docs/decisions/0066-a-checkpoint-can-hold-a-start.md)) |
 
 ## Running a case
 
 1. Give the reader the files as the listing of the partition, in the order of `files`. The paths in a case are not in the form of Capture's names, so a test makes a name for each that sorts in this order. For an error, the file's name is the one that the test gave it.
-2. Open the read with the start and the end that `case.json` asks for, ask for the offsets if `include_offset` says so, and forbid the question to the hub.
-3. Go on as with a stream case, [from step 3](../stream/README.md#running-a-case). Here a case can expect a gap item: compare it like every other line. The last event given, which the error names, can be from an earlier file. If the read ends with an error, check too that the error names the file that failed, that its kind is a file that cannot be used, and that it names the number in `new_start`, or none if that is `null`.
+2. Open the read with the start and the end that `case.json` asks for, ask for the offsets if `include_offset` says so, and forbid the question to the hub. Hand over the start unchanged: a number as a signed 64-bit integer that was never a floating-point value, a time with all its digits, which the reader rounds, and an offset as text.
+3. Go on as with a stream case, [from step 3](../stream/README.md#running-a-case). Here a case can expect a gap item: compare it like every other line. The last event given, which the error names, can be from an earlier file. Only an event that this read has given counts, and not a checkpoint's event that the reader has merely found. With another start than `earliest`, find the event at fault by its number, `stopped_at`: no other event of the case has it.
+4. If the read ends with the error of a file, check too that the error names the file that failed, that its kind is a file that cannot be used, and that it names the number in `new_start`, or none if that is `null`.
+5. If it ends with `offset-not-found`, check that the error names exactly the files in `unread`, by the names from step 1, and reports no answer of the hub. If it ends with `position-mismatch`, check that the error names the archive as the origin, and gives the sequence number, offset and enqueued time of the checkpoint's event and of `other_event`, and nothing of their contents. It has the offsets also if `include_offset` is `false`.
 
 ## Gap items and errors
 
-The only gap item here is the one between two files, with the reason `archive-continuity-unproven` ([ITEM-18](../../spec/stream-items.md#gap-items), "From blob to blob"). Each bound has the sequence number and the enqueued time of its event, and not the merge time. If the enqueued time of the later event cannot be used, `next_found` is `null`.
+[ITEM-18](../../spec/stream-items.md#gap-items) says when each of these comes:
 
-The errors are those of [the stream cases](../stream/README.md#errors). `sequence-number-not-rising` also stands for an event whose number is not greater than that of the last event in an earlier file.
+| Reason | Here |
+| --- | --- |
+| `archive-continuity-unproven` | Between two files |
+| `start-unavailable` | At a start by number that is before every event in the files. `requested` is the number N at which the read is to start. For a start after M, that is M + 1 |
+| `archive-position-missing` | At a resume, if the files have gone past the checkpoint's event and do not hold it |
+| `position-mismatch` | At a resume, if the files hold another event under the checkpoint's number. The read then ends with the error of the same name |
+
+Each bound has the sequence number and the enqueued time of its event, and not the merge time. If the enqueued time of the later event cannot be used, `next_found` is `null`.
+
+The errors are those of [the stream cases](../stream/README.md#errors). `sequence-number-not-rising` also stands for an event whose number is not greater than that of the last event in an earlier file. Two more come from the start: `offset-not-found` and `position-mismatch` ([ITEM-22](../../spec/stream-items.md#what-is-not-an-item)).
 
 ## What the cases do not cover
 
 - **The listing:** its order, its pages, names of another format, and a listing that fails.
 - **Storage:** requests that fail, files that are gone or have changed, and the archive tier.
+- **What is still open for starts:** a start at a time after a file that cannot be read, one at the newest event when a file cannot be read and no later one holds an event, and a search by number or time in files whose numbers overlap ([ITEM-19](../../spec/stream-items.md#starts-and-resumes), "Open").
+- **A start by number or a resume, when a file holds a number greater than N and, behind it, one that is N or less.** N is the number at which the read is to start, or that of the checkpoint's event. The rules do not say how far a reader has to look in such a file before it decides that an event is missing. The script refuses every such case, also one whose result is clear, as when the reader has already found the checkpoint's event.
+- **An older checkpoint without a merge time** for an event that the program has had (MERGE-4). No version of Spruit has written one.
+- **A start after the greatest sequence number,** which is an error before the read begins.
 - **How a reader is built,** as with the stream cases: a case does not say how the events are divided into batches.

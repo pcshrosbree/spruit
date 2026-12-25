@@ -1,0 +1,13 @@
+{
+  "about": "Before the event with the offset, one event has no enqueued time and a number falls. In a search for an offset, only the offsets count.",
+  "rules": ["EVENT-4", "ITEM-19"],
+  "wrong_reader": [
+    "Ends with the error of an event that is not asked for"
+  ],
+  "read": "files-only",
+  "start": {"at_offset": "500"},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}
