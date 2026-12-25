@@ -13,7 +13,7 @@ namespace Spruit.EventHubs.Tests.Capture;
 public sealed class SharedCaseTests
 {
     /// <summary>So that a case cannot get lost: a change in the number of cases has to be made here too.</summary>
-    private const int HeaderFaults = 18;
+    private const int HeaderFaults = 19;
     private const int SchemaFaults = 35;
     private const int ReadToTheirEnd = 148;
 

@@ -1,0 +1,7 @@
+{
+  "about": "Two faults: the header has no avro.schema, and the file ends right after the metadata, before the sync marker. That there is a schema is checked first.",
+  "schema": null,
+  "codec": null,
+  "events": [],
+  "error": "missing-schema"
+}

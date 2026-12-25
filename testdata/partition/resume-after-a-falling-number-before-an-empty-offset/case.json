@@ -1,0 +1,15 @@
+{
+  "about": "The number falls from 4 to 3, and the event under the checkpoint's number follows, with an empty offset. Both faults count here, and the first in the order stored decides. So the read ends with the error for the number that falls.",
+  "rules": ["CAP-3", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Gives the error for the empty offset, before it has checked that the numbers before that event rise"
+  ],
+  "stopped_at": 3,
+  "new_start": null,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 5, "offset": "500", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}
