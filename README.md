@@ -25,8 +25,8 @@ the switch between the two is automatic. Every switch yields a mode-change item,
 consumer may watch for or ignore.
 
 > **Status: early development.** Nothing is released yet, and nothing reads from Azure. The first
-> piece can read the events of one Capture file, in both languages. The program passes the file's bytes,
-> from a local file, a download or a test, and the whole file is in memory while it is read. The per-partition
+> piece can read the events of one Capture file, in both languages: from a local disk, one block at a time,
+> or from bytes that the program has, for example from a download or a test. The per-partition
 > reader is being built part by part, from a written specification and spikes (short experiments)
 > against real Capture files. See [the roadmap](ROADMAP.md), [the design](docs/design/README.md)
 > and [the decision log](docs/decisions/README.md); the design and the decisions are also on
@@ -85,8 +85,8 @@ same range from Capture and from the hub gives the same events, as
 | [`docs/decisions/`](docs/decisions/README.md) | Decision records |
 | [`spec/`](spec/README.md) | The specification: Capture files, event model, stream items, seam and merge rules, the source of truth for both languages |
 | [`testdata/`](testdata/README.md) | Golden Capture files and expected outputs, shared by both languages. Planned: recorded AMQP messages |
-| `dotnet/` | .NET packages and their tests; for now, a skeleton of `Spruit.Core`, and in `Spruit.EventHubs` the read of one Capture file from its bytes and an internal reader of a partition's Capture files. F# packages are planned |
-| `rust/` | Rust crates and their tests; for now, a skeleton of `spruit-core`, and in `spruit-eventhubs` the read of one Capture file from its bytes and an internal reader of a partition's Capture files |
+| `dotnet/` | .NET packages and their tests; for now, a skeleton of `Spruit.Core`, and in `Spruit.EventHubs` the read of one Capture file and an internal reader of a partition's Capture files. F# packages are planned |
+| `rust/` | Rust crates and their tests; for now, a skeleton of `spruit-core`, and in `spruit-eventhubs` the read of one Capture file and an internal reader of a partition's Capture files |
 | [`tools/`](tools/README.md) | `tasks.cs`, the contributor tasks for .NET coverage and the docs build, and the brand-asset check. Planned: a Capture inspector, an event generator and a benchmark harness |
 | [`docs/contributing/`](docs/contributing/) | Coding, testing and workflow conventions; start with [CONTRIBUTING.md](CONTRIBUTING.md) |
 | [`docs/site/`](docs/site/README.md) | Source of the documentation site |

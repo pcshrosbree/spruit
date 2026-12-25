@@ -13,7 +13,10 @@ each section. The Rust crates keep their own changelogs, beside each crate.
 
 ### Added
 
+- `Spruit.EventHubs`: `CaptureFile.ReadEventsFromFile`, which gives the events of a Capture file on a local
+  disk. It decodes one block at a time, so the file can be larger than the memory. A fault of the
+  disk or the path is one of .NET's own exceptions, such as `IOException`.
 - `Spruit.EventHubs`: `CaptureFile.ReadEvents`, which gives the events of a Capture file from its bytes, as
   `EventHubsEvent`, one after the other. If the file has a fault, the good events before it come first.
-- `Spruit.EventHubs`: `CaptureFormatException`, the error for a Capture file that cannot be read, or not
-  to its end, with `CaptureError` for its kind and `CaptureLimitName` for the name of a limit.
+- `Spruit.EventHubs`: `CaptureFormatException`, the error for a Capture file whose contents cannot be
+  read, or not to their end, with `CaptureError` for its kind and `CaptureLimitName` for the name of a limit.
