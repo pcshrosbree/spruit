@@ -2,7 +2,7 @@
 
 > *A program restarts, and the Capture file that can hold its last event is in the archive tier or damaged. Two things can make that file unnecessary: the next event in the files has exactly the next number, or the hub confirms that its newest event is the program's last one. If neither is so, the read ends with an error, as before, unless the program has chosen beforehand to go past such files. Then it gets a gap item.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0079](0079-which-files-stay-settled-at-a-restart.md)
 - **Date:** 2026-12-24
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part:** for a resume, [0070](0070-a-file-that-cannot-be-read-ends-the-read.md) (points 1, 5 and 7), [0041](0041-nothing-of-a-faulty-block-is-delivered.md) (point 2), [0071](0071-a-step-between-two-files-is-a-possible-gap.md) (points 4 and 5), [0028](0028-what-sequence-numbers-may-be-used-for.md), [0053](0053-which-source-a-read-uses.md) (points 10 and 13), [0055](0055-where-a-read-can-start.md) (point 11, that a read of files only looks in the files alone), [0057](0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md) (points 9 and 11), [0062](0062-another-event-under-the-same-number.md) (that a files-only read looks in the files alone) and [0066](0066-a-checkpoint-can-hold-a-start.md) (point 2); and the text of invariant 5 in [0029](0029-positions-are-opaque-and-both-seam-checks-compare-three-fields.md) (point 3). It adds to the exception that [0040](0040-how-a-deflate-block-is-refused.md) makes (below)

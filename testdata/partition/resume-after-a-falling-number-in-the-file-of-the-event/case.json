@@ -1,0 +1,18 @@
+{
+  "about": "In the first file, the number falls from 4 to 3, and the checkpoint's event, 5, follows. So the second file, which is no longer there, cannot hold that event, and does not count. The read ends at 3. The search for a new start gives up at the second file.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Gives the error of the file that is gone, although it cannot hold the checkpoint's event"
+  ],
+  "storage": [
+    {"file": "blobs/2.avro", "state": "gone"}
+  ],
+  "stopped_at": 3,
+  "new_start": null,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 5, "offset": "500", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

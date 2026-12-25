@@ -2,7 +2,7 @@
 
 > *A program that reads only files starts at the newest event, and the last file is in the archive tier or damaged. The read begins, since the program asked for nothing out of that file. It gets a gap item at once, because nobody can check whether an event is missing between that file and the next one.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0079](0079-which-files-stay-settled-at-a-restart.md)
 - **Date:** 2026-12-24
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part:** for such a start, [0070](0070-a-file-that-cannot-be-read-ends-the-read.md) (points 1, 5 and 7) and [0041](0041-nothing-of-a-faulty-block-is-delivered.md) (point 2). It adds to the exception that [0040](0040-how-a-deflate-block-is-refused.md) makes, as 0076 does

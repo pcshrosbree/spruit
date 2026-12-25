@@ -1,0 +1,18 @@
+{
+  "about": "In the first file, the number falls from 4 to 3. The second, which can hold the checkpoint's event, is no longer there. No file is in the archive tier or damaged. The file that is gone gives the error, since a new read lists the files again.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Ends at the number that falls, the first fault in the order of the files"
+  ],
+  "storage": [
+    {"file": "blobs/2.avro", "state": "gone"}
+  ],
+  "failed_file": "blobs/2.avro",
+  "new_start": 6,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 5, "offset": "500", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

@@ -210,6 +210,14 @@ class Read:
                 if self.errors[n] in errors:
                     self.fail(self.errors[n], n)
 
+    def gone_first(self, file, number):
+        """A file that has changed or gone, and can hold the event, gives the error before a number that does not rise (decision 0079)."""
+        for n in range(file, len(self.files)):
+            if any(event[0] >= number for event in self.files[n]):
+                return
+            if self.errors.get(n) in ENDS_THE_READ[0]:
+                self.fail(self.errors[n], n)
+
     def without(self, file, number, known, at):
         """A resume whose event can be in this file, which cannot be read (decision 0076)."""
         following = next((n for n in range(file + 1, len(self.files)) if self.files[n]), None)
@@ -286,6 +294,8 @@ class Read:
         for n in range(self.first_needed(number), len(self.files)):
             before = None
             for place, event in enumerate(self.files[n]):
+                if before is not None and event[0] <= before:
+                    self.gone_first(n, number)
                 self.rises(before, event, n)
                 before = event[0]
                 if before == number:
