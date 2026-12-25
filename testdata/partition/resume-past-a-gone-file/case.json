@@ -9,6 +9,7 @@
   ],
   "read": "files-only",
   "start": {"after_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "first_checkpoint": {"after_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
   "until": "caught-up",
   "include_offset": false,
   "asks_hub": false,

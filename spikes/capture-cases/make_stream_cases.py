@@ -19,14 +19,14 @@ import sys
 
 from make_cases import DOCUMENTED, FIVE, FOUR, INT64_MAX, INT64_MIN, OTHER_SYNC, SYNC
 from make_cases import block, entry, header, long, raw, stored, text
-from partition_starts import ARCHIVED, END_KEYS, RESUMES, Read, Unsettled, is_start
+from partition_starts import ARCHIVED, END_KEYS, RESUMES, Read, Unsettled, is_start, named
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 # Each folder of cases, with what a case there asks: the read of one file, or of a partition's files.
 OUT = {ROOT / "testdata" / "stream": "file", ROOT / "testdata" / "partition": "files-only"}
 CASE_KEYS = {"about", "rules", "wrong_reader", "read", "include_offset", "asks_hub", "files"}
 # What a read of a partition's files is asked besides.
-PARTITION_KEYS = {"start", "until"}
+PARTITION_KEYS = {"start", "until", "first_checkpoint"}
 GAP_REASON = "files-continuity-unproven"
 # The years 1 to 9999, in milliseconds from 1970.
 FIRST_TIME, LAST_TIME = -62_135_596_800_000, 253_402_300_799_999
@@ -419,6 +419,9 @@ def check_expected(data, case, files):
     need(("failed_file" in case) == of_storage, "failed_file is there with an error of storage")
     need(not of_storage or case["failed_file"] == case["files"][first], "failed_file is the first file that fails")
     need(("new_start" in case) == (case["read"] != "file" and error is not None), "new_start is there with an error")
+    if case["read"] != "file":
+        wanted = {"at_event": named(placed[0])} if given else "earliest"
+        need(same(case["first_checkpoint"], wanted), f"first_checkpoint is {json.dumps(wanted)}")
     if "new_start" in case:
         failed = first if error == of_file else placed[len(given)][-1]
         # An error of the archive tier names no new start: the file is sound (ITEM-22).
@@ -429,7 +432,8 @@ def check_expected(data, case, files):
 def check_from_start(lines, error, case, files, errors):
     """The items of a read from another start than the earliest event, and the keys that go with its end."""
     try:
-        items, ends_with, keys = Read(case, files, errors).run()
+        read = Read(case, files, errors)
+        items, ends_with, keys = read.run()
     except Unsettled as open_point:
         raise Wrong(f"no case can expect a stream for what is open: {open_point}") from None
     shown = [
@@ -440,6 +444,8 @@ def check_from_start(lines, error, case, files, errors):
     need(same(error, ends_with), f"the error is {json.dumps(ends_with)}")
     has = {key: case[key] for key in END_ONLY if key in case}
     need(same(has, keys), f"the keys that go with the end are {json.dumps(keys)}")
+    wanted = read.first_checkpoint
+    need(same(case["first_checkpoint"], wanted), f"first_checkpoint is {json.dumps(wanted)}")
     numbers = [event[0] for file in files for block in file for event in block]
     need(numbers.count(case.get("stopped_at")) <= 1, "stopped_at is the number of one event alone")
 

@@ -12,6 +12,7 @@
   ],
   "read": "files-only",
   "start": {"at_offset": "200"},
+  "first_checkpoint": {"at_offset": "200"},
   "until": "caught-up",
   "include_offset": false,
   "asks_hub": false,

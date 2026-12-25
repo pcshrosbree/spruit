@@ -10,6 +10,7 @@
   ],
   "read": "files-only",
   "start": {"after_undelivered_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:15.123Z"}},
+  "first_checkpoint": {"after_undelivered_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:15.123Z"}},
   "until": "caught-up",
   "include_offset": false,
   "asks_hub": false,

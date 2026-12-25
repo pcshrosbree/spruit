@@ -8,6 +8,7 @@
   "new_start": 4,
   "read": "files-only",
   "start": {"after_offset": "200"},
+  "first_checkpoint": {"after_offset": "200"},
   "until": "caught-up",
   "include_offset": false,
   "asks_hub": false,

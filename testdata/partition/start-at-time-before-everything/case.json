@@ -6,6 +6,7 @@
   ],
   "read": "files-only",
   "start": {"at_time": "2026-01-01T00:00:00.000Z"},
+  "first_checkpoint": {"at_event": {"seq": 5, "offset": "500", "enqueued": "2026-12-17T22:21:14.123Z"}},
   "until": "caught-up",
   "include_offset": false,
   "asks_hub": false,

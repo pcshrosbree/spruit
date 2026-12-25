@@ -1,0 +1,14 @@
+{
+  "about": "The read starts at the newest event, and no file has one. It ends normally and gives nothing. The files hold no event that a checkpoint could name, so it is a start at the earliest event: whatever comes later is new.",
+  "rules": ["ITEM-19", "ITEM-21"],
+  "wrong_reader": [
+    "Has no checkpoint, since there is no last event"
+  ],
+  "read": "files-only",
+  "start": "newest",
+  "first_checkpoint": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

@@ -88,6 +88,12 @@ def has_time(event):
     return event[1] is not None and FIRST_TIME <= event[1] <= LAST_TIME
 
 
+def named(event):
+    """An event as a checkpoint names it, or None if one of the three fields cannot be used."""
+    seq, time, offset = event[:3]
+    return {"seq": seq, "offset": offset, "enqueued": written(time)} if has_time(event) and offset else None
+
+
 class Unsettled(Exception):
     """The specification leaves open what this read gives (ITEM-19), so no case can expect anything."""
 
@@ -112,6 +118,9 @@ class Read:
             sound = blocks[: damage.get("block", 0)] if n in errors else blocks
             self.files.append([event for block in sound for event in block])
         self.items, self.top, self.given = [], None, []
+        # The checkpoint right before the first event (decision 0066). A start as it was given, until the reader has found the
+        # event for another one. A start at the newest event has none until its end is known.
+        self.first_checkpoint = None if self.start == "newest" else self.start
         # What the files held when they were listed counts, also in a file that changed or went away. A file that ends
         # after its header holds nothing.
         cut = damage.get("file") if damage.get("kind") == "cut-after-header" else None
@@ -175,6 +184,9 @@ class Read:
         """Everything from this place. `before` is the event to compare the first one with, if there is one."""
         for n in range(file, len(self.files)):
             for event in self.files[n][place if n == file else 0 :]:
+                # A gap item before the event that the checkpoint would name leaves the start as it was given.
+                if not self.items and not before and not RESUMES & set(self.start) and named(event):
+                    self.first_checkpoint = {"at_event": named(event)}
                 if before:
                     last, last_file = before
                     self.rises(last[0], event, n)
@@ -202,6 +214,9 @@ class Read:
         if behind:
             self.none_ends_the_read(behind)
             self.gap("file-unreadable", None, None)
+            return
+        end = next((event for events in reversed(self.files) for event in reversed(events)), None)
+        self.first_checkpoint = "earliest" if end is None else named(end) and {"after_undelivered_event": named(end)}
 
     def none_ends_the_read(self, files):
         """Some faults end the read, whatever the program chose (decision 0076, point 9)."""
@@ -278,6 +293,8 @@ class Read:
             for place, event in enumerate(events):
                 if event[2] == offset:
                     self.usable(event, n)
+                    if not at:
+                        self.first_checkpoint = {"after_undelivered_event": named(event)}
                     self.go_on(n, place + (not at), None if at else (event, n))
         raise Ended("offset-not-found", unread=[self.names[n] for n in self.errors])
 
