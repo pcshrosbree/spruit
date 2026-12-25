@@ -24,15 +24,15 @@ public sealed class CaptureFormatException : Exception
 
     /// <summary>
     /// The file: a blob's name, a path, or a URL without the user part, the query and the fragment. Null if it is not known,
-    /// for example for bytes in memory. The name is cut at the first <c>?</c> or <c>#</c>. The result is null if nothing
-    /// remains, or if what remains contains a sign of a password or a control character.
+    /// for example for bytes in memory, so it is always null for now. The name is cut at the first <c>?</c> or <c>#</c>. The
+    /// result is null if nothing remains, or if what remains contains a sign of a password or a control character.
     /// </summary>
     public string? FileName { get; private set; }
 
     /// <summary>
     /// Where the fault is, as a position in the file, counted from 0: where the faulty value starts or, for a fault in a record,
     /// where its block starts. For a map block of the header that ends before its size, it is where its entries ended. Null for a
-    /// fault that has no place, such as a missing schema.
+    /// fault that has no place, such as a missing schema. This is not an event's offset in Event Hubs.
     /// </summary>
     public long? Offset { get; private set; }
 

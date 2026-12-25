@@ -28,6 +28,11 @@ fn print_events(file: &[u8]) -> Result<(), ReadError> {
 
 A time prints as a date and time in UTC, such as `2026-12-17T22:21:14.123Z`.
 
+Decoding keeps its thread busy and never waits. In an asynchronous program, do it
+on another thread if the file is large, for example inside tokio's
+`spawn_blocking`: move the bytes in there, open the file there, and go through its
+blocks there.
+
 The decoder has limits, so that a damaged or hostile file cannot make it use memory
 without bound. A sound file can go over one too, for instance with a very large
 block. The read then ends with a `ReadError::Capture` of the kind

@@ -46,7 +46,7 @@ public readonly struct PropertyValue : IEquatable<PropertyValue>
     }
 
     /// <summary>Gives the value if it is a <see cref="PropertyKind.String"/>.</summary>
-    /// <param name="value">The value, or null.</param>
+    /// <param name="value">The value, or null. It is never null if the method returns true.</param>
     /// <returns>Whether it is one.</returns>
     public bool TryGetString([NotNullWhen(true)] out string? value)
     {

@@ -1,8 +1,8 @@
 namespace Spruit.EventHubs;
 
 /// <summary>
-/// Why a Capture file is refused. Each value is an error of <c>spec/capture-file.md</c> (CAP-33). There can be more later,
-/// so code that reads one has to cope with a value that it does not know.
+/// Why a Capture file is refused. There can be more values later, so code that reads one has to cope with a value that it does
+/// not know.
 /// </summary>
 public enum CaptureError
 {
@@ -30,10 +30,16 @@ public enum CaptureError
     /// <summary>The header has no <c>avro.schema</c>.</summary>
     MissingSchema,
 
-    /// <summary>The writer schema is not JSON, or not JSON that every program reads in the same way (CAP-14).</summary>
+    /// <summary>
+    /// The writer schema is not valid JSON, or an object in it has the same key twice, an escape is half of a surrogate pair
+    /// without the other half, objects and arrays are nested more than 64 deep, or its text starts with a byte order mark.
+    /// </summary>
     InvalidSchema,
 
-    /// <summary>The writer schema is not one of the two that Spruit expects (CAP-11).</summary>
+    /// <summary>
+    /// The writer schema is not one of the two that Spruit knows from Event Hubs Capture. Those have the same six fields, and
+    /// differ only in whether an application property can be null.
+    /// </summary>
     UnexpectedSchema,
 
     /// <summary>The header names a codec other than <c>null</c> or <c>deflate</c>.</summary>
@@ -84,6 +90,9 @@ public enum CaptureError
     /// <summary>The block could be decoded, but an event has no enqueued time, or none that can be used.</summary>
     EnqueuedTimeUnusable,
 
-    /// <summary>The block could be decoded, but an event has an empty offset.</summary>
+    /// <summary>
+    /// The block could be decoded, but an event has an empty offset. That is the event's offset in Event Hubs, which Spruit needs
+    /// for its checks. A program cannot get it from an event yet.
+    /// </summary>
     OffsetUnusable,
 }

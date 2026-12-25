@@ -1,6 +1,6 @@
 //! The kinds of [`CaptureFormatError`](super::format_error::CaptureFormatError).
 
-/// Why a Capture file is refused. Each value is an error of `spec/capture-file.md` (CAP-33). There can be more later.
+/// Why a Capture file is refused. There can be more values later.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum CaptureErrorKind {
@@ -20,9 +20,11 @@ pub enum CaptureErrorKind {
     DuplicateMetadataKey,
     /// The header has no `avro.schema`.
     MissingSchema,
-    /// The writer schema is not JSON, or not JSON that every program reads in the same way (CAP-14).
+    /// The writer schema is not valid JSON, or an object in it has the same key twice, an escape is half of a surrogate pair
+    /// without the other half, objects and arrays are nested more than 64 deep, or its text starts with a byte order mark.
     InvalidSchema,
-    /// The writer schema is not one of the two that Spruit expects (CAP-11).
+    /// The writer schema is not one of the two that Spruit knows from Event Hubs Capture. Those have the same six fields, and
+    /// differ only in whether an application property can be null.
     UnexpectedSchema,
     /// The header names a codec other than `null` or `deflate`.
     UnsupportedCodec,
@@ -54,6 +56,7 @@ pub enum CaptureErrorKind {
     SequenceNumberNotRising,
     /// The block could be decoded, but an event has no enqueued time, or none that can be used.
     EnqueuedTimeUnusable,
-    /// The block could be decoded, but an event has an empty offset.
+    /// The block could be decoded, but an event has an empty offset. That is the event's offset in Event Hubs, which Spruit needs
+    /// for its checks. A program cannot get it from an event yet.
     OffsetUnusable,
 }

@@ -63,30 +63,41 @@ impl DecompressedBlockBytes {
     }
 }
 
-/// The names of the decoder's limits (CAP-31 in `spec/capture-file.md`). There can be more later.
+/// The names of the decoder's limits. There can be more later.
+///
+/// [`BatchBytes`](Self::BatchBytes) is a count, and not the memory in use. A block can need far more memory than it counts, and
+/// far more than its bytes in the file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum CaptureLimitName {
     /// Entries in the header's metadata.
+    /// Today 64; this can change before the first release.
     MetadataEntries,
     /// Bytes in one key or value of the header's metadata. The schema is one such value.
+    /// Today 64 KiB; this can change before the first release.
     MetadataEntryBytes,
     /// Records in one block.
+    /// Today 1,048,576; this can change before the first release.
     BlockRecords,
     /// Bytes in one block, as stored.
+    /// Today 128 MiB; this can change before the first release.
     BlockBytes,
     /// Bytes in one `deflate` block, decompressed.
+    /// Today 128 MiB; this can change before the first release.
     DecompressedBlockBytes,
     /// Bytes in all blocks of a `deflate` file together, decompressed.
+    /// Today 1 GiB; this can change before the first release.
     DecompressedFileBytes,
     /// Entries in one of an event's two property maps.
+    /// Today 16,384; this can change before the first release.
     MapEntries,
     /// What the events of one block count: their values, and a fixed charge for each event and each property.
+    /// Today 512 MiB; this can change before the first release.
     BatchBytes,
 }
 
 impl fmt::Display for CaptureLimitName {
-    /// The name in the specification.
+    /// The name in Spruit's specification, such as `batch-bytes`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::MetadataEntries => "metadata-entries",

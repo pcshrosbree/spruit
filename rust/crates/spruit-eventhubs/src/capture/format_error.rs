@@ -43,8 +43,8 @@ impl CaptureFormatError {
     }
 
     /// The file: a blob's name, a path, or a URL without the user part, the query and the fragment. `None` if it is not
-    /// known, for example for bytes in memory. The name is cut at the first `?` or `#`. The result is `None` if nothing
-    /// remains, or if what remains contains a sign of a password or a control character.
+    /// known, for example for bytes in memory, so it is always `None` for now. The name is cut at the first `?` or `#`. The
+    /// result is `None` if nothing remains, or if what remains contains a sign of a password or a control character.
     #[must_use]
     pub fn file_name(&self) -> Option<&str> {
         self.0.file_name.as_deref()
@@ -52,7 +52,7 @@ impl CaptureFormatError {
 
     /// Where the fault is, as a position in the file, counted from 0: where the faulty value starts or, for a fault in a
     /// record, where its block starts. For a map block of the header that ends before its size, it is where its entries
-    /// ended. `None` for a fault that has no place, such as a missing schema.
+    /// ended. `None` for a fault that has no place, such as a missing schema. This is not an event's offset in Event Hubs.
     #[must_use]
     pub fn offset(&self) -> Option<u64> {
         self.0.offset

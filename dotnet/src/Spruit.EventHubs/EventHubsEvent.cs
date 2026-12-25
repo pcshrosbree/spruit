@@ -4,6 +4,7 @@ namespace Spruit.EventHubs;
 /// An event of an Event Hubs partition, with the values of the common view, which a Capture file and the hub both have.
 /// It has memory of its own, so a program can keep it as long as it likes.
 /// </summary>
+/// <remarks>The event's offset in Event Hubs is not among the values yet.</remarks>
 // It takes over the values that it keeps from the stored event, and not the stored event itself: that would keep the dropped
 // values in memory too (decision 0036).
 public sealed class EventHubsEvent

@@ -30,6 +30,8 @@ use rows::{EventRow, PartitionKey, SystemRow};
 ///
 /// It is a view into the block that it came in, and cannot outlive it. To keep an event, keep its block, or copy what you
 /// need from it.
+///
+/// The event's offset in Event Hubs is not among the values yet.
 #[derive(Clone, Copy)]
 pub struct EventHubsEvent<'b> {
     stored: StoredEvent<'b>,
