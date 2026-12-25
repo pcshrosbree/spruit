@@ -672,6 +672,7 @@ let hub = EventHub::new(settings, credential)
 - **The limit above holds for every strategy,** and Spruit decides which failures allow another try.
 - **One object serves all partitions of a hub, from several threads at once.** Another hub can have another one. The live hub is to have a strategy of its own.
 - **Spruit reports every retry itself,** whatever the strategy is ([Telemetry](telemetry.md)).
+- **A retry policy for the Azure SDK can be used through a bridge** ([decision 0088](../decisions/0088-retry-policies-of-the-azure-sdk-can-be-plugged-in.md)). For storage that is in .NET a `DelayStrategy` with the number of retries, or the `RetryOptions` of a client, and in Rust an `Arc<P>`, where `P` implements `azure_core`'s `RetryPolicy`. For the live hub in .NET it is an `EventHubsRetryPolicy`, with a package of its own that comes with the live reader. In .NET, Azure.Core's class `RetryPolicy` cannot be used. If a client has one set, it ignores its own `Retry` settings, and a bridge from those gives Spruit settings that are not in use. A policy behind a bridge is asked only after a failure, so a circuit breaker needs Spruit's own interface.
 
 ### The consumer group
 
