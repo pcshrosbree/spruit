@@ -3,8 +3,9 @@
 //! [`header::Header::read`] reads the header and [`schema::identify`] says which of the two expected schemas the file has.
 //! [`reader::BlockReader`] then reads the blocks, with both codecs, and the records in them.
 //!
-//! All input is untrusted. Each length is checked against the bytes that are there before they are taken, and each count
-//! before the entries or records that it announces are read. Whatever the bytes are, the result is a value or an error:
+//! All input is untrusted. Each length is checked against the bytes that its input has left before they are taken, and each count
+//! before the entries or records that it announces are read. A file can also arrive in pieces: [`window::Window`] is the
+//! part that is there, and the decoder says how much more its next step needs. Whatever the bytes are, the result is a value or an error:
 //! [`DecodeError`], or [`BlockError`] from the reader of the blocks. Either becomes a [`ReadError`](crate::ReadError) for the program: the public
 //! [`CaptureFormatError`], or a lack of memory. The code knows nothing of Azure: it is given bytes.
 //!
@@ -18,6 +19,14 @@ pub(crate) mod error;
 mod error_kind;
 pub(crate) mod format_error;
 pub(crate) mod header;
+#[cfg_attr(
+    not(any(test, fuzzing)),
+    expect(
+        dead_code,
+        reason = "for the read of a file on a local disk (docs/decisions/0080), which is not written yet"
+    )
+)]
+mod header_needs;
 mod inflate;
 mod json;
 pub(crate) mod limits;
@@ -47,10 +56,19 @@ mod map_blocks;
     )
 )]
 mod miniz;
+#[cfg(any(test, fuzzing))]
+#[allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::arithmetic_side_effects,
+    reason = "no product code: a source that is asked for the wrong bytes reports it by panicking"
+)]
+mod pieces;
 mod property_value;
 pub(crate) mod reader;
 pub(crate) mod records;
 pub(crate) mod schema;
+pub(crate) mod window;
 
 pub use error_kind::CaptureErrorKind;
 pub use format_error::CaptureFormatError;
@@ -61,7 +79,12 @@ pub use property_value::PropertyValue;
 #[cfg(fuzzing)]
 pub(crate) fn header_end(input: &[u8]) -> Option<usize> {
     let limits = limits::Limits::default();
-    let header = header::Header::read(input, &limits).ok()?;
+    let read = header::Header::read(window::Window::whole(input), &limits);
+    assert_eq!(
+        pieces::Pieces::arriving(input, 0).read_header(&limits),
+        read
+    );
+    let header = read.ok()?;
     #[expect(
         clippy::let_underscore_must_use,
         reason = "either answer is right for some input: what is tested is that nothing panics"
@@ -70,8 +93,8 @@ pub(crate) fn header_end(input: &[u8]) -> Option<usize> {
     Some(header.end)
 }
 
-/// Reads `input` as a whole file, once with each expected schema, and returns how many events each gave. For the fuzz
-/// target.
+/// Reads `input` as a whole file, once with each expected schema, and returns how many events each gave. The same file in
+/// pieces has to give the same results and as many events, block by block. For the fuzz target.
 #[cfg(fuzzing)]
 pub(crate) fn count_events(input: &[u8]) -> [usize; 2] {
     let limits = limits::Limits {
@@ -84,21 +107,30 @@ pub(crate) fn count_events(input: &[u8]) -> [usize; 2] {
         records::CaptureSchema::Observed,
     ]
     .map(|schema| {
-        let Ok(header) = header::Header::read(input, &limits) else {
+        let file = window::Window::whole(input);
+        let Ok(header) = header::Header::read(file, &limits) else {
             return 0;
         };
-        let mut reader = reader::BlockReader::new(input, &header, schema, limits);
+        let mut reader = reader::BlockReader::new(&header, schema, limits);
         let mut batch = batch::Batch::new();
         let mut events: usize = 0;
+        let mut pieces = pieces::Pieces::arriving(input, 0);
+        let Ok(other_header) = pieces.read_header(&limits) else {
+            panic!("the header in pieces is refused");
+        };
+        let mut other = reader::BlockReader::new(&other_header, schema, limits);
+        let mut other_batch = batch::Batch::new();
         loop {
-            let read = reader.read_block(&mut batch);
+            let read = reader.read_block(file, &mut batch);
+            assert_eq!(pieces.read_block(&mut other, &mut other_batch), read);
+            assert_eq!(other_batch.len(), batch.len());
             events = events.saturating_add(batch.len());
             match read {
                 Ok(true) => {}
                 Ok(false) => return events,
                 Err(fault) => {
                     assert_eq!(batch.len(), 0);
-                    assert_eq!(reader.read_block(&mut batch), Err(fault));
+                    assert_eq!(reader.read_block(file, &mut batch), Err(fault));
                     assert_eq!(batch.len(), 0);
                     return events;
                 }

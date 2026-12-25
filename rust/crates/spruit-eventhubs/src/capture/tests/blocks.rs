@@ -5,6 +5,7 @@ use crate::capture::blocks::Blocks;
 use crate::capture::error::DecodeError;
 use crate::capture::header::Header;
 use crate::capture::limits::{self, CaptureLimitName, DecompressedBlockBytes, Limits};
+use crate::capture::window::Window;
 
 /// Twelve bytes, room for two records.
 const DATA: &[u8] = b"twelve bytes";
@@ -14,11 +15,12 @@ type Found = Vec<(u64, Vec<u8>)>;
 
 /// The blocks of a file, up to its end or the first fault.
 fn read(input: &[u8], limits: Limits) -> (Found, Result<(), DecodeError>) {
+    let input = Window::whole(input);
     let header = Header::read(input, &limits).unwrap();
-    let mut blocks = Blocks::new(input, &header, limits);
+    let mut blocks = Blocks::new(&header, limits);
     let mut found = Vec::new();
     loop {
-        let after = match blocks.read() {
+        let after = match blocks.read(input) {
             Ok(None) => return (found, Ok(())),
             Err(error) => return (found, Err(error)),
             Ok(Some(block)) => {
@@ -64,9 +66,10 @@ fn both_codecs_give_the_blocks_in_order() {
 fn a_block_that_is_not_passed_comes_again() {
     let input = file(b"null", &[block(2, DATA), block(1, b"sevenby")]);
     let limits = Limits::default();
-    let mut blocks = Blocks::new(&input, &Header::read(&input, &limits).unwrap(), limits);
+    let input = Window::whole(&input);
+    let mut blocks = Blocks::new(&Header::read(input, &limits).unwrap(), limits);
     for _ in 0..2 {
-        assert_eq!(blocks.read().unwrap().unwrap().data, DATA);
+        assert_eq!(blocks.read(input).unwrap().unwrap().data, DATA);
     }
 }
 
@@ -74,12 +77,13 @@ fn a_block_that_is_not_passed_comes_again() {
 fn a_block_starts_where_the_one_before_it_ends() {
     let input = file(b"null", &[block(2, DATA), block(1, b"sevenby")]);
     let limits = Limits::default();
-    let mut blocks = Blocks::new(&input, &Header::read(&input, &limits).unwrap(), limits);
-    let first = blocks.read().unwrap().unwrap();
+    let input = Window::whole(&input);
+    let mut blocks = Blocks::new(&Header::read(input, &limits).unwrap(), limits);
+    let first = blocks.read(input).unwrap().unwrap();
     assert_eq!(first.offset, first_block(b"null"));
     let after = first.after;
     blocks.pass(after);
-    let second = blocks.read().unwrap().unwrap().offset;
+    let second = blocks.read(input).unwrap().unwrap().offset;
     assert_eq!(second, first_block(b"null") + block(2, DATA).len());
 }
 

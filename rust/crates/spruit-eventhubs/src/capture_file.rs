@@ -14,10 +14,11 @@ use crate::capture::limits::Limits;
 use crate::capture::reader::BlockReader;
 use crate::capture::records::CaptureSchema;
 use crate::capture::schema;
+use crate::capture::window::Window;
 
 /// A Capture file, read from bytes that a program supplies. The crate's page has an example.
 pub struct CaptureFile<'f> {
-    bytes: &'f [u8],
+    file: Window<'f>,
     header: Header<'f>,
     schema: CaptureSchema,
     limits: Limits,
@@ -46,10 +47,11 @@ impl<'f> CaptureFile<'f> {
 
     /// The same with other limits.
     pub(crate) fn open_with(file: &'f [u8], limits: Limits) -> Result<Self, ReadError> {
+        let file = Window::whole(file);
         let header = Header::read(file, &limits)?;
         let schema = schema::identify(header.schema_json, header.schema_offset)?;
         Ok(Self {
-            bytes: file,
+            file,
             header,
             schema,
             limits,
@@ -78,12 +80,8 @@ impl<'f> CaptureFile<'f> {
 
     /// The same for a read that goes on in other files, and so keeps its state itself.
     pub(crate) fn events(&self) -> FileEvents<'f> {
-        FileEvents::new(BlockReader::new(
-            self.bytes,
-            &self.header,
-            self.schema,
-            self.limits,
-        ))
+        let reader = BlockReader::new(&self.header, self.schema, self.limits);
+        FileEvents::new(self.file, reader)
     }
 }
 
@@ -91,7 +89,7 @@ impl<'f> CaptureFile<'f> {
 impl fmt::Debug for CaptureFile<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CaptureFile")
-            .field("len", &self.bytes.len())
+            .field("len", &self.file.file_length())
             .finish_non_exhaustive()
     }
 }

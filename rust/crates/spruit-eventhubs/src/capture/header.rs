@@ -4,12 +4,13 @@ use super::cursor::Cursor;
 use super::error::DecodeError;
 use super::limits::{self, CaptureLimitName, Limits};
 use super::map_blocks::MapBlocks;
+use super::window::Window;
 
-const MAGIC: &[u8; 4] = b"Obj\x01";
+pub(super) const MAGIC: &[u8; 4] = b"Obj\x01";
 /// The length of the sync marker that ends the header and follows every block.
 pub(crate) const SYNC_BYTES: usize = 16;
-const SCHEMA_KEY: &str = "avro.schema";
-const CODEC_KEY: &str = "avro.codec";
+pub(super) const SCHEMA_KEY: &str = "avro.schema";
+pub(super) const CODEC_KEY: &str = "avro.codec";
 /// How much of the name of an unknown codec an error keeps. The names that Avro defines are shorter.
 const CODEC_NAME_BYTES: usize = 32;
 
@@ -35,22 +36,19 @@ pub(crate) struct Header<'f> {
 }
 
 impl<'f> Header<'f> {
-    /// Reads the header at the start of `input`. The schema comes back as its text: whether it is one
+    /// Reads the header at the start of a file. The schema comes back as its text: whether it is one
     /// that Spruit expects is for [`identify`](super::schema::identify) to say.
-    pub(crate) fn read(input: &'f [u8], limits: &Limits) -> Result<Self, DecodeError> {
-        let mut cursor = Cursor::new(input);
+    ///
+    /// The window starts with the file. If it is not the whole file, it has to hold what
+    /// [`HeaderNeeds`](super::header_needs::HeaderNeeds) asked for.
+    pub(crate) fn read(file: Window<'f>, limits: &Limits) -> Result<Self, DecodeError> {
+        let mut cursor = file.cursor(0);
         let magic = cursor.take_array::<{ MAGIC.len() }>("magic bytes")?;
         if &magic != MAGIC {
             return Err(DecodeError::BadMagic);
         }
         let (schema, codec) = read_metadata(&mut cursor, limits)?;
-        let (schema_offset, schema_bytes) = schema.ok_or(DecodeError::MissingSchema)?;
-        let schema_json =
-            std::str::from_utf8(schema_bytes).map_err(|_| DecodeError::InvalidUtf8 {
-                offset: schema_offset,
-                what: SCHEMA_KEY,
-            })?;
-        let codec = parse_codec(codec)?;
+        let (schema_offset, schema_json, codec) = check_metadata(schema, codec)?;
         let sync = cursor.take_array::<SYNC_BYTES>("header sync marker")?;
         Ok(Self {
             schema_json,
@@ -63,8 +61,22 @@ impl<'f> Header<'f> {
 }
 
 /// A metadata value: where its bytes start in the file, and the bytes.
-type Entry<'f> = (usize, &'f [u8]);
+pub(super) type Entry<'f> = (usize, &'f [u8]);
 type Metadata<'f> = (Option<Entry<'f>>, Option<Entry<'f>>);
+
+/// The checks between the metadata and the sync marker, in the order of CAP-2: that there is a schema, that it is UTF-8, and
+/// the codec. Returns where the schema's text starts, that text and the codec.
+pub(super) fn check_metadata<'f>(
+    schema: Option<Entry<'f>>,
+    codec: Option<Entry<'f>>,
+) -> Result<(usize, &'f str, Codec), DecodeError> {
+    let (offset, bytes) = schema.ok_or(DecodeError::MissingSchema)?;
+    let text = std::str::from_utf8(bytes).map_err(|_| DecodeError::InvalidUtf8 {
+        offset,
+        what: SCHEMA_KEY,
+    })?;
+    Ok((offset, text, parse_codec(codec)?))
+}
 
 /// Reads the metadata map, keeping `avro.schema` and `avro.codec` and skipping the rest. Every key
 /// must be UTF-8, the ones skipped included: keys are Avro strings. Values are Avro bytes.

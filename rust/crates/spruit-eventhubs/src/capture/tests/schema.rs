@@ -8,6 +8,7 @@ use crate::capture::header::Header;
 use crate::capture::limits::Limits;
 use crate::capture::records::CaptureSchema;
 use crate::capture::schema;
+use crate::capture::window::Window;
 
 /// Where the text starts, for the errors.
 const OFFSET: usize = 42;
@@ -140,7 +141,7 @@ fn a_refused_schema_of_a_file_is_placed_where_its_text_starts() {
         } else {
             DecodeError::InvalidSchema { offset }
         };
-        let header = Header::read(&file, &Limits::default()).unwrap();
+        let header = Header::read(Window::whole(&file), &Limits::default()).unwrap();
         assert_eq!(
             schema::identify(header.schema_json, header.schema_offset),
             Err(expected)

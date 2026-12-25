@@ -156,6 +156,34 @@ fn a_fault_is_placed_from_the_start_of_the_input() {
     assert_eq!(cursor.read_long("long"), refused);
 }
 
+/// The bytes there start at place 5. Those of another place must not be given out for the ones asked for.
+#[test]
+fn nothing_is_read_from_a_place_before_the_bytes_that_are_there() {
+    assert_eq!(Cursor::in_part(&[2, 4], 5, 0, 5).read_long("long"), Ok(1));
+    assert_eq!(Cursor::in_part(&[2, 4], 5, 0, 6).read_long("long"), Ok(2));
+    assert!(Cursor::in_part(&[2, 4], 5, 0, 4).read_long("long").is_err());
+}
+
+/// The input ends at place 10, and the bytes there at 7. The second cursor starts behind them.
+#[test]
+fn the_bytes_left_are_those_up_to_the_inputs_end() {
+    assert_eq!(Cursor::in_part(&[0; 2], 5, 3, 6).remaining(), 4);
+    assert_eq!(Cursor::in_part(&[0; 2], 5, 3, 8).remaining(), 2);
+}
+
+/// The input stays as it was.
+#[test]
+fn an_input_cannot_be_narrowed_to_more_than_it_has() {
+    let mut cursor = Cursor::new(&[0; 8]);
+    let refused = DecodeError::Truncated {
+        offset: 0,
+        end: 8,
+        what: "block",
+    };
+    assert_eq!(cursor.narrow(9, "block").unwrap_err(), refused);
+    assert_eq!(cursor.remaining(), 8);
+}
+
 /// The eighth byte is there, but after the end of the narrowed input.
 #[test]
 fn a_double_cannot_reach_past_the_end_of_a_narrowed_input() {

@@ -1,6 +1,7 @@
 //! The Capture file cases in `testdata/capture/`, which the .NET implementation reads too.
 //!
 //! Each file is read in three steps: the header, the schema, and the blocks. A case says which of them refuses its file.
+//! It is read from three sources, and each has to give what the case says.
 //! An error is compared in its public form.
 
 use std::fs;
@@ -9,12 +10,14 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use super::format_error;
+use super::sources;
 use super::stored::{self, Entries, Stored, events};
 use crate::capture::batch::Batch;
 use crate::capture::error_kind::CaptureErrorKind;
 use crate::capture::format_error::CaptureFormatError;
 use crate::capture::header::{Codec, Header};
 use crate::capture::limits::{DecompressedBlockBytes, Limits};
+use crate::capture::pieces::Pieces;
 use crate::capture::reader::BlockReader;
 use crate::capture::records::CaptureSchema;
 use crate::capture::schema;
@@ -150,16 +153,16 @@ fn hex(bytes: &[u8]) -> String {
 
 /// Reads all blocks. Gives the events, and the error if there is one.
 fn read_blocks(
-    file: &[u8],
+    source: &mut Pieces<'_>,
     header: &Header<'_>,
     schema: CaptureSchema,
     limits: Limits,
 ) -> (Vec<Value>, Option<CaptureFormatError>) {
-    let mut reader = BlockReader::new(file, header, schema, limits);
+    let mut reader = BlockReader::new(header, schema, limits);
     let mut batch = Batch::new();
     let mut found = Vec::new();
     loop {
-        let read = reader.read_block(&mut batch);
+        let read = source.read_block(&mut reader, &mut batch);
         found.extend(events(&batch).iter().map(written));
         match read {
             Ok(true) => {}
@@ -169,48 +172,64 @@ fn read_blocks(
     }
 }
 
+/// How far a file is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reached {
+    HeaderFault,
+    SchemaFault,
+    Blocks,
+}
+
+fn check_case(source: &mut Pieces<'_>, expected: &Value, name: &str) -> Reached {
+    let limits = limits_of(expected);
+    let header = match source.read_header(&limits) {
+        Ok(header) => header,
+        Err(error) => {
+            check_not_opened(expected, &format_error::refused(error), name);
+            return Reached::HeaderFault;
+        }
+    };
+    let schema = match schema::identify(header.schema_json, header.schema_offset) {
+        Ok(schema) => schema,
+        Err(error) => {
+            check_not_opened(expected, &format_error::refused(error), name);
+            return Reached::SchemaFault;
+        }
+    };
+    let schema_name = match schema {
+        CaptureSchema::Documented => "documented",
+        CaptureSchema::Observed => "observed",
+    };
+    assert_eq!(Some(schema_name), expected["schema"].as_str(), "{name}");
+    let codec = match header.codec {
+        Codec::Null => "null",
+        Codec::Deflate => "deflate",
+    };
+    assert_eq!(Some(codec), expected["codec"].as_str(), "{name}");
+    let (events, error) = read_blocks(source, &header, schema, limits);
+    check_error(expected, error.as_ref(), name);
+    assert_eq!(Value::Array(events), expected["events"], "{name}");
+    Reached::Blocks
+}
+
 #[test]
 fn every_shared_case_is_read_or_refused_as_expected() {
-    let (mut header_faults, mut schema_faults, mut whole) = (0, 0, 0);
+    let mut reached = Vec::new();
     for path in cases() {
-        let name = path.display().to_string();
         let file = fs::read(&path).unwrap();
         let expected: Value =
             serde_json::from_slice(&fs::read(path.with_extension("json")).unwrap()).unwrap();
-        let limits = limits_of(&expected);
-        let header = match Header::read(&file, &limits) {
-            Ok(header) => header,
-            Err(error) => {
-                check_not_opened(&expected, &format_error::refused(error), &name);
-                header_faults += 1;
-                continue;
-            }
-        };
-        let schema = match schema::identify(header.schema_json, header.schema_offset) {
-            Ok(schema) => schema,
-            Err(error) => {
-                check_not_opened(&expected, &format_error::refused(error), &name);
-                schema_faults += 1;
-                continue;
-            }
-        };
-        let schema_name = match schema {
-            CaptureSchema::Documented => "documented",
-            CaptureSchema::Observed => "observed",
-        };
-        assert_eq!(Some(schema_name), expected["schema"].as_str(), "{name}");
-        let codec = match header.codec {
-            Codec::Null => "null",
-            Codec::Deflate => "deflate",
-        };
-        assert_eq!(Some(codec), expected["codec"].as_str(), "{name}");
-        let (events, error) = read_blocks(&file, &header, schema, limits);
-        check_error(&expected, error.as_ref(), &name);
-        assert_eq!(Value::Array(events), expected["events"], "{name}");
-        whole += 1;
+        for (mut source, name) in sources(&file).into_iter().zip(["whole", "exact", "ahead"]) {
+            let name = format!("{}, {name}", path.display());
+            reached.push(check_case(&mut source, &expected, &name));
+        }
     }
-    assert_eq!(
-        (header_faults, schema_faults, whole),
-        (HEADER_FAULTS, SCHEMA_FAULTS, READ_TO_THEIR_END)
-    );
+    for (step, cases) in [
+        (Reached::HeaderFault, HEADER_FAULTS),
+        (Reached::SchemaFault, SCHEMA_FAULTS),
+        (Reached::Blocks, READ_TO_THEIR_END),
+    ] {
+        let found = reached.iter().filter(|&&reached| reached == step).count();
+        assert_eq!(found, 3 * cases, "{step:?}");
+    }
 }
