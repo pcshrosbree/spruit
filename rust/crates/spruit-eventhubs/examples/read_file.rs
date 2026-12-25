@@ -1,4 +1,4 @@
-//! Reads one Capture file from its bytes. The documentation site shows the region below.
+//! Reads one Capture file from a local disk. The documentation site shows the region below.
 //!
 //! Usage: `cargo run --example read_file -- PATH`
 
@@ -7,10 +7,12 @@
 use std::error::Error;
 
 // <print-events>
-use spruit_eventhubs::{CaptureFile, ReadError};
+use std::path::Path;
 
-fn print_events(file: &[u8]) -> Result<(), ReadError> {
-    for block in CaptureFile::open(file)?.blocks() {
+use spruit_eventhubs::{LocalCaptureFile, ReadError};
+
+fn print_events(path: &Path) -> Result<(), ReadError> {
+    for block in LocalCaptureFile::open(path)?.blocks() {
         // After a fault, this returns the error. The events before it have been printed.
         let block = block?;
         for event in block.events() {
@@ -25,6 +27,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     let path = std::env::args_os()
         .nth(1)
         .ok_or("give the path of a Capture file")?;
-    print_events(&std::fs::read(path)?)?;
+    print_events(Path::new(&path))?;
     Ok(())
 }

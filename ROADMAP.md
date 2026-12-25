@@ -1,6 +1,6 @@
 # Roadmap
 
-> *Spruit has a design, and can read one Capture file from bytes that a program supplies. No
+> *Spruit has a design, and can read one Capture file, from a local disk or from bytes that a program supplies. No
 > program can read a partition with it yet. The work comes in five stages: spikes
 > against real Capture files and a real hub, a written specification with golden test data, the
 > per-partition reader in .NET and Rust, then groups, merging and coordination, then the
@@ -70,9 +70,10 @@ The first parts, in this order:
 
 1. **The Avro decoder,** by [its own page](spec/capture-file.md) and that page's shared test
    files. Both libraries have its parts.
-2. **Reading one Capture file from bytes that a program supplies**
-   ([decision 0039](docs/decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md)).
-   Both libraries have the plain call for it, and not yet the stream of items.
+2. **Reading one Capture file,** from bytes that a program supplies
+   ([decision 0039](docs/decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md)) or from a local disk
+   ([decision 0080](docs/decisions/0080-a-capture-file-is-read-from-a-local-disk.md)).
+   Both libraries have the plain calls for it, and not yet the stream of items.
 3. **Reading a partition from its Capture files alone.** Both libraries have an internal reader for
    it ([Where to start](#where-to-start)).
 
@@ -120,16 +121,15 @@ Arrow adapter ([decision 0036](docs/decisions/0036-who-owns-an-events-memory.md)
 
 ## Where to start
 
-**A program can read one Capture file** from its bytes, in .NET and in Rust.
+**A program can read one Capture file,** in .NET and in Rust: from a local disk, one block at a time, or from
+its bytes.
 
 **Inside both libraries, there is a reader of a partition's Capture files.** It passes all the
 shared [partition cases](testdata/partition/README.md), which cover each kind of start and resume. No
 program can call it yet. It gets a list of files, each either whole in memory or marked as changed,
 gone or archived, and the read ends with that list. It asks no storage for files.
 
-**The next part is reading a file in parts,** first from a local disk
-([decision 0080](docs/decisions/0080-a-capture-file-is-read-from-a-local-disk.md)), then from
-storage.
+**The next part is reading files in parts from storage,** so that this reader no longer needs them whole.
 
 What the partition cases leave out is listed on their page. Real Capture files and recorded AMQP
 messages are still to come ([#19](https://github.com/pcshrosbree/spruit/issues/19)).

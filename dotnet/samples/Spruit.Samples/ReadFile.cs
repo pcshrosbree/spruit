@@ -1,11 +1,11 @@
-// Reads one Capture file from its bytes: dotnet run --framework net10.0 -- PATH
+// Reads one Capture file from a local disk: dotnet run --framework net10.0 -- PATH
 
 #region print-events
 using Spruit.EventHubs;
 
 try
 {
-    foreach (EventHubsEvent found in CaptureFile.ReadEvents(File.ReadAllBytes(args[0])))
+    foreach (EventHubsEvent found in CaptureFile.ReadEventsFromFile(args[0]))
     {
         Console.WriteLine($"{found.SequenceNumber} {found.EnqueuedTime:O}");
     }

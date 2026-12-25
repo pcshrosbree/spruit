@@ -11,10 +11,12 @@ changes come first in each section.
 
 ### Added
 
+- `LocalCaptureFile`, which reads a Capture file on a local disk. It decodes one block at a time, so the file
+  can be larger than the memory. A fault of the disk or the path is a `ReadError::Io`.
 - `CaptureFile`, which reads a Capture file from its bytes. `CaptureFile::blocks` gives its events in blocks,
   and an event is an `EventHubsEvent`. If the file has a fault, the good events before it come first.
 - `Timestamp`, a moment in UTC in whole milliseconds. It prints as a date and time, such as
   `2026-12-17T22:21:14.123Z`.
 - `ReadError`, why a read gives no more events.
-- `CaptureFormatError`, the error for a Capture file that cannot be read, or not to its end, with
+- `CaptureFormatError`, the error for a Capture file whose contents cannot be read, or not to their end, with
   `CaptureErrorKind` for its kind and `CaptureLimitName` for the name of a limit.
