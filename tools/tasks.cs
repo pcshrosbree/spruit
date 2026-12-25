@@ -15,6 +15,7 @@
 
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -449,7 +450,7 @@ internal static class Tasks
             }
         }
 
-        if (!Patch404(Path.Combine(output, "404.html")))
+        if (!Patch404(Path.Combine(output, "404.html")) || !AddContentHashes(output))
         {
             return 1;
         }
@@ -627,6 +628,70 @@ internal static class Tasks
         }
         File.WriteAllBytes(path, Encoding.Latin1.GetBytes(html));
         return true;
+    }
+
+    // GitHub Pages lets a browser keep every file for ten minutes. A reader who comes back soon after an update would get the
+    // new page with the old styles, and see it without its layout. So each DocFX page asks for these files at an address with a hash of
+    // their content. A page has no tag for main.js, which a script of the template loads; an import map gives it its address.
+    // The template's other scripts have a hash in their names already, except for the search's, which changes no page's look.
+    private static bool AddContentHashes(string output)
+    {
+        string Address(string name)
+        {
+            byte[] hash = SHA256.HashData(File.ReadAllBytes(Path.Combine(output, "public", name)));
+            return $"public/{name}?v={Convert.ToHexStringLower(hash)[..12]}";
+        }
+
+        const string Page = "<meta name=\"docfx:navrel\"";
+        const string Script = "public/docfx.min.js\"></script>";
+        const string Start = "<script type=\"module\" src=\"./";
+        string[] styles = ["docfx.min.css", "main.css"];
+        Dictionary<string, string> addresses = styles.ToDictionary(
+            name => $"public/{name}\"",
+            name => $"{Address(name)}\""
+        );
+        string main = Address("main.js");
+        string script = Address("docfx.min.js");
+        int pages = 0;
+        foreach (string path in Directory.EnumerateFiles(output, "*.html", SearchOption.AllDirectories))
+        {
+            // Tables of contents and the Rust reference do not have the mark of a DocFX page. The mark decides which pages
+            // count, and not the script's tag, so that a page whose tag has changed fails the build and is not passed over.
+            string html = Encoding.Latin1.GetString(File.ReadAllBytes(path));
+            if (!html.Contains(Page, StringComparison.Ordinal))
+            {
+                continue;
+            }
+            int end = html.IndexOf(Script, StringComparison.Ordinal);
+            int start = end < 0 ? -1 : html.LastIndexOf(Start, end, StringComparison.Ordinal);
+            if (
+                start < 0
+                || CountOccurrences(html, Script) != 1
+                || addresses.Keys.Any(old => CountOccurrences(html, old) != 1)
+            )
+            {
+                Console.Error.WriteLine(
+                    $"docs-build: the template's page changed; could not add content hashes to {path}"
+                );
+                return false;
+            }
+            string root = $"./{html[(start + Start.Length)..end]}";
+            string map =
+                $"<script type=\"importmap\">{{\"imports\":{{\"{root}public/main.js\":\"{root}{main}\"}}}}</script>\n      ";
+            html =
+                $"{html[..start]}{map}<script type=\"module\" src=\"{root}{script}\"></script>{html[(end + Script.Length)..]}";
+            foreach ((string old, string address) in addresses)
+            {
+                html = html.Replace(old, address, StringComparison.Ordinal);
+            }
+            File.WriteAllBytes(path, Encoding.Latin1.GetBytes(html));
+            pages++;
+        }
+        if (pages == 0)
+        {
+            Console.Error.WriteLine("docs-build: no page has the mark of a DocFX page, so no content hash was added");
+        }
+        return pages > 0;
     }
 
     // Non-overlapping occurrences, counted left to right.

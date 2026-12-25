@@ -13,6 +13,7 @@
 // not be in use by any other browser or run.
 import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { readFile, readdir, writeFile, mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { basename, extname, join, normalize, relative, resolve, sep } from 'node:path';
@@ -264,6 +265,7 @@ try {
       footer: [...d.querySelectorAll('footer a[href]')].map(a => a.getAttribute('href')),
       diagrams: [...d.querySelectorAll('[class]')].filter(e => [...e.classList].some(c => mermaid.test(c))).map(e => e.textContent),
       scripts: [...d.querySelectorAll('script:not([src])')].map(s => s.textContent),
+      maps: [...d.querySelectorAll('script[type="importmap"]')].map(s => s.textContent),
       urls: [...d.querySelectorAll('[src], [href]')].flatMap(e => [e.getAttribute('src'), e.getAttribute('href')]).filter(v => v !== null) };
   })()`);
   // Mermaid takes its config from a diagram's front matter, from %%{init: ...}%% directives and
@@ -307,8 +309,29 @@ try {
     const from = found.base ? new URL(found.base, at) : at;
     return (found.footer ?? []).some(h => new URL(h, from).pathname === noticesPath);
   };
+  // A browser can keep a file for ten minutes after an update. So every DocFX page must ask for the styles and scripts that make
+  // it look right at an address with a hash of the content, or old ones meet a new page. A page names main.js in its
+  // import map only. Without ./, ../ or / at the start, the browser would not take the map's relative names for addresses.
+  const hashed = new Map();
+  for (const name of ['docfx.min.css', 'main.css', 'docfx.min.js', 'main.js']) {
+    const hash = createHash('sha256').update(await readFile(join(root, 'public', name))).digest('hex').slice(0, 12);
+    hashed.set(name, `${prefix}public/${name}?v=${hash}`);
+  }
+  const wrongAddresses = (page, found) => {
+    const at = new URL(page, `http://site${prefix}`);
+    const from = found.base ? new URL(found.base, at) : at;
+    const whole = url => { try { return new URL(url, from).href; } catch { return url; } };
+    let map = [];
+    try { map = found.maps.length === 1 ? Object.entries(JSON.parse(found.maps[0]).imports) : []; } catch { /* reported as missing */ }
+    const mapped = map.filter(pair => pair.every(u => /^\.{0,2}\//.test(u)) && whole(pair[0]) === `http://site${prefix}public/main.js`);
+    return [...hashed].filter(([name, address]) => {
+      const asked = name === 'main.js' ? mapped.map(([, to]) => whole(to))
+        : found.urls.map(whole).filter(u => u.split(/[?#]/)[0].endsWith(`/public/${name}`));
+      return asked.length !== 1 || asked[0] !== `http://site${address}`;
+    }).map(([name]) => name);
+  };
   const pages = (await files('.')).filter(f => f.endsWith('.html')).sort();
-  const elkPages = [], unnamed = [], diagramPages = [], unlinked = [];
+  const elkPages = [], unnamed = [], diagramPages = [], unlinked = [], unhashed = [];
   let docfxPages = 0;
   for (const page of pages) {
     const html = await readFile(join(root, page), 'utf8');
@@ -324,6 +347,8 @@ try {
       docfxPages++;
       if (!linksNotices(page, found)) elkPages.push(`${page} has no footer link to the third-party notices`);
       if (found.lang !== 'en') unnamed.push(page);
+      const wrong = wrongAddresses(page, found);
+      if (wrong.length) unhashed.push(`${page} (${wrong.join(', ')})`);
       if (found.fences) diagramPages.push([page, found.fences]);
     }
     if ((found.diagrams ?? []).some(diagramAsks) || (found.scripts ?? []).some(configAsks)) {
@@ -352,6 +377,8 @@ try {
   // A screen reader takes a page's language from its html element.
   if (unnamed.length) fail(`${unnamed.length} of ${docfxPages} DocFX pages do not say that they are in English (lang="en"), such as ${unnamed[0]}`);
   else if (docfxPages) console.log(`ok   all ${docfxPages} DocFX pages say that they are in English`);
+  if (unhashed.length) fail(`${unhashed.length} of ${docfxPages} DocFX pages name a style or script without the hash of its content, such as ${unhashed[0]}`);
+  else if (docfxPages) console.log(`ok   all ${docfxPages} DocFX pages name their styles and scripts with a hash of the content`);
 
   // Every diagram that shows must be drawn. The template turns a pre with a code block of the class lang-mermaid
   // into a pre.mermaid, and mermaid puts an svg there: its own error image if it cannot draw the diagram, even if
@@ -402,6 +429,22 @@ try {
   if (!barProblems.length && want.length === SECTIONS.length) console.log(`ok   the top bar links every section: ${SECTIONS.join(', ')}`);
   for (const e of pageErrors()) fail(`index.html: console error: ${e}`);
   await shot('home');
+
+  // The browser must also ask for the addresses with a hash, and for no others: on the home page and on a page one folder down.
+  // This looks at the requests, since a check that starts with an empty cache, as this one does, never shows an old file.
+  for (const page of ['index.html', 'concepts/README.html']) {
+    const loader = await open(page);
+    await settle(navReady, `${page}: the top bar did not load within 10 seconds`);
+    const stale = [];
+    for (const [name, address] of hashed) {
+      const asked = requests.filter(r => r.loader === loader && r.url.split('?')[0].endsWith(`/public/${name}`)).map(r => `${r.url} (${r.status})`);
+      const want = `${new URL(address, base).href} (200)`;
+      if (asked.length !== 1 || asked[0] !== want) stale.push(`"${asked.join(', ')}", not "${want}"`);
+    }
+    for (const s of stale) fail(`${page} asked for ${s}`);
+    if (!stale.length) console.log(`ok   ${page}: the browser asked for its styles and scripts with a hash of the content`);
+    for (const e of pageErrors()) fail(`${page}: console error: ${e}`);
+  }
 
   // The drawings of the stream: each idea and each state that is chosen shows the text that has its name, and no other.
   // Each language shows the example in that language.

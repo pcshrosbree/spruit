@@ -122,6 +122,11 @@ node docs/site/check-site.mjs docs/site/_site google-chrome
    address. The build sets the page's base URL to `/spruit/` and makes its two paths to the
    tables of contents (`docfx:navrel` and `docfx:tocrel`) absolute. If a change to the
    template's 404 page prevents any of these edits, the build fails.
+6. **Content hashes.** GitHub Pages lets a browser keep each file for ten minutes. So somebody who comes back soon after an
+   update could get the new page with the old styles. The build therefore adds a hash of the content to the addresses of
+   `main.css`, `main.js`, `docfx.min.css` and `docfx.min.js` in every DocFX page. An import map does it for `main.js`, which a
+   script of the template loads. If a DocFX page cannot be changed in this way, the build fails. A first visit
+   with a new browser profile never shows the fault, since the cache is empty.
 
 **Links to repository files.** A design page may link to a file that is not on the site, such
 as a contributor guide. DocFX leaves such a link as written and gives an `InvalidFileLink`
@@ -143,6 +148,7 @@ has that region complete: its opening and closing markers, in order.
   script asks for mermaid's elk layout or loads an `elk-` file;
 - every DocFX page says that it is in English (`lang="en"`);
 - DocFX could link every name in the .NET reference;
+- every DocFX page names its main styles and scripts with a hash of their content, and the browser asks for them that way on the home page and on a page one folder down;
 - on the home page and the page of the reader, each choice under the drawing shows the text that has its name, and each language its own example;
 - a flowchart and a state diagram on a page made for the check are drawn, and so is every diagram that
   a page of the site shows;
