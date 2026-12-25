@@ -635,7 +635,41 @@ StorageTimeout = TimeSpan.FromMinutes(2),   // Timeout.InfiniteTimeSpan for no l
 - **When the time is up,** the request has failed. If the read cannot do without the answer, it ends with [an error](#a-file-that-cannot-be-read), after the events that are due before it. The error says how long and how often Spruit tried, and is never an `OperationCanceledException`. If only a check by choice needed the answer, the read goes on.
 - **Spruit does not try again to get a token until it has got one once.** The same holds for finding the storage account's name. So a missing sign-in or a mistyped name shows at once.
 - **An operator hears of it:** a warning for each partition after 30 seconds, and an entry when its requests work again ([Telemetry](telemetry.md#log-events)).
-- **How a program brings a retry strategy of its own** is open ([#106](https://github.com/pcshrosbree/spruit/issues/106)). So are the limits of the live hub.
+- **The limits of the live hub** are open.
+
+#### A retry strategy of the program's own
+
+A program can choose other waits between the tries, or hold requests back while storage is down ([decision 0086](../decisions/0086-a-program-can-bring-its-own-retry-strategy.md)). It gives a strategy where the hub is made, and not in the settings, which stay plain data ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md)). All names here are placeholders. Fibonacci waits, of at most 30 seconds:
+
+```csharp
+sealed class Fibonacci : IRetryStrategy
+{
+    private static readonly int[] s_seconds = [0, 1, 1, 2, 3, 5, 8, 13, 21, 30];
+
+    public TimeSpan? WaitBefore(RetryContext next) =>
+        TimeSpan.FromSeconds(s_seconds[Math.Min(next.FailedTries, 9)]);
+}
+```
+
+```csharp
+await using var hub = new EventHub(settings, credential, storageRetry: new Fibonacci());
+```
+
+```rust
+const SECONDS: [u64; 10] = [0, 1, 1, 2, 3, 5, 8, 13, 21, 30];
+
+let hub = EventHub::new(settings, credential)
+    .storage_retry(|next: &RetryContext| {
+        Some(Duration::from_secs(SECONDS[next.failed_tries.min(9) as usize]))
+    });
+```
+
+- **Spruit asks before every try, the first one too.** So a strategy that only spaces retries answers zero when no try has failed. `null`, or `None` in Rust, gives up. Both methods have to return promptly, since Spruit cannot interrupt them.
+- **For every wait that the strategy grants, also one of zero, Spruit calls `Ended` once** to tell it how the try ended. A strategy need not write this method, but a circuit breaker needs it.
+- **Spruit tells the strategy what the request is for:** listing files, reading a file or getting a token. A strategy can pass both calls on to another one for one kind, and use Spruit's default for the rest.
+- **The limit above holds for every strategy,** and Spruit decides which failures allow another try.
+- **One object serves all partitions of a hub, from several threads at once.** Another hub can have another one. The live hub is to have a strategy of its own.
+- **Spruit reports every retry itself,** whatever the strategy is ([Telemetry](telemetry.md)).
 
 ### The consumer group
 
