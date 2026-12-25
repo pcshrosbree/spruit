@@ -1,6 +1,6 @@
 # Partition cases
 
-> *The Capture files of one partition, each case with the stream that a reader has to give for them, shared by the .NET and Rust implementations. The events are invented and the expected streams are written by hand from the specification. No reader of several files exists yet, so none has been tried on these cases.*
+> *The Capture files of one partition, each case with the stream that a reader has to give for them, shared by the .NET and Rust implementations. The events are invented and the expected streams are written by hand from the specification. So far, the cases that start at the earliest event are read, and no other.*
 
 The cases in [`testdata/stream/`](../stream/README.md) read one file. These begin where one file ends: what a reader does as it goes from one file to the next, and what comes out if a file between them is empty or damaged. They also show where a read begins, for each kind of start and for a resume from a checkpoint.
 Files that change or go away during a read are to follow ([#19](https://github.com/pcshrosbree/spruit/issues/19)).

@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Shouldly;
 using Spruit.EventHubs.Capture;
+using Spruit.EventHubs.Reading;
 using Spruit.EventHubs.Tests.Capture;
 using Xunit;
 
@@ -341,7 +342,7 @@ public sealed class CaptureFileTests
                 .Range(1, Rounds * Allocations.Groups)
                 .Select(number => (byte[][])[StoredEvents.Record(StoredEvents.Sample(number, system))]),
         ]);
-        CaptureFileReader reader = new(file, CaptureLimits.Default);
+        CaptureFileReader reader = new(file, CaptureLimits.Default, new ReadState());
         bool read = true;
         long allocated = Allocations.InRounds(Rounds, () => read &= reader.ReadBlock());
         read.ShouldBeTrue();
@@ -408,11 +409,14 @@ public sealed class CaptureFileTests
     }
 
     /// <summary>A file with blocks of this many events each, numbered from 1.</summary>
-    private static byte[] FileOfBlocks(params int[] counts)
+    internal static byte[] FileOfBlocks(params int[] counts) => FileFrom(1, counts);
+
+    /// <summary>The same, numbered from <paramref name="first"/>.</summary>
+    internal static byte[] FileFrom(long first, params int[] counts)
     {
-        long number = 0;
+        long number = first;
         return FileOf([
-            .. counts.Select(count => (byte[][])[.. Enumerable.Range(0, count).Select(_ => RecordOf(++number))]),
+            .. counts.Select(count => (byte[][])[.. Enumerable.Range(0, count).Select(_ => RecordOf(number++))]),
         ]);
     }
 
@@ -450,7 +454,7 @@ public sealed class CaptureFileTests
         ];
 
     /// <summary>Bytes that say when the reader asks for them.</summary>
-    private sealed class WatchedMemory(byte[] bytes, Action asked) : MemoryManager<byte>
+    internal sealed class WatchedMemory(byte[] bytes, Action asked) : MemoryManager<byte>
     {
         // The one of the base class asks for the bytes to learn how many there are.
         public override Memory<byte> Memory => CreateMemory(bytes.Length);

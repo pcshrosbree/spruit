@@ -21,5 +21,10 @@
       LinkBase="testdata\stream"
       CopyToOutputDirectory="Always"
     />
+    <None
+      Include="..\..\..\testdata\partition\**\*.avro;..\..\..\testdata\partition\**\*.json;..\..\..\testdata\partition\**\*.jsonl"
+      LinkBase="testdata\partition"
+      CopyToOutputDirectory="Always"
+    />
   </ItemGroup>
 </Project>
