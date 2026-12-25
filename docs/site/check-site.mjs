@@ -3,7 +3,8 @@
 // loads its styles, fonts, logo and top bar at a nested missing address. It also checks that
 // the brand palette, the logo and the documentation glyphs follow the reader's light or dark
 // preference, that no elk layout chunk is served, that no page asks for the elk layout or
-// loads an elk- file, that every DocFX page names its language, and that diagrams are drawn.
+// loads an elk- file, that every DocFX page names its language, that diagrams are drawn, and that each
+// choice on the two drawings of the stream shows its own text and nothing else.
 //
 // Usage: node check-site.mjs <site dir> [chrome binary] [profile dir] [screenshot dir]
 // Exit code 0 only if every check passes. Without a chrome binary (or with an empty one), it runs
@@ -197,7 +198,9 @@ const brand = `(async () => {
   return { bg: s.backgroundColor, text: s.color, font: s.fontFamily,
     sans: document.fonts.check('16px "IBM Plex Sans"') && [...document.fonts].some(f => f.family.includes('IBM Plex Sans') && f.status === 'loaded'),
     logo: logos.length === 1 && logos[0].loaded, logoSrc: logos.map(l => l.src).join(', ') || 'none',
-    glyphs: shown('img.glyph') };
+    glyphs: shown('img.glyph'),
+    ideas: [...document.querySelectorAll('.home .chip')].filter(c => [...c.querySelectorAll('img.glyph')]
+      .filter(i => i.getClientRects().length > 0 && i.naturalWidth > 0).length === 1).length };
 })()`;
 // The logo each theme must show, and the end of each documentation glyph's file name.
 const LOGO = { light: 'spruit-lockup-horizontal.svg', dark: 'spruit-lockup-horizontal-dark.svg' };
@@ -390,7 +393,30 @@ try {
   for (const e of pageErrors()) fail(`index.html: console error: ${e}`);
   await shot('home');
 
-  // The palette, the logo and the home page's nine glyphs follow the reader's preference.
+  // The drawings of the stream: each idea and each state that is chosen shows the text that has its name, and no other.
+  // Each language shows the example in that language.
+  for (const [page, name, count] of [['index.html', 'idea', 9], ['index.html', 'lang', 3], ['concepts/reader.html', 'state', 5]]) {
+    await open(page);
+    await settle(navReady, `${page}: the top bar did not load within 10 seconds`);
+    const wrong = await evaluate(`[...document.querySelectorAll('input[name="${name}"]')].map(i => { i.click();
+      const box = i.closest('label'), label = (box.querySelector('.chip-name') ?? box.querySelector('span')).textContent;
+      const shown = [...document.querySelectorAll('[data-${name}]')].filter(e => e.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map(e =>
+        '${name}' !== 'lang' ? (e.textContent.trim().length > label.length + 10 ? e.querySelector('strong').textContent : 'no text for ' + label)
+        : e.querySelector('code.lang-' + i.value)?.textContent.trim() ? e.dataset.name + '.' : 'no code in ' + label);
+      return i.checked && shown.length === 1 && shown[0] === label + '.' ? '' : label + ' shows ' + (shown.join(' and ') || 'nothing'); })`);
+    if (wrong?.length !== count) fail(`${page}: ${wrong?.length ?? 0} choices named ${name}, not ${count}`);
+    else if (wrong.some(Boolean)) fail(`${page}: ${wrong.filter(Boolean).join('; ')}`);
+    else console.log(`ok   ${page}: each of the ${count} choices named ${name} shows its own text`);
+    if (name === 'state') {
+      const round = await evaluate(`(() => { const states = [...document.querySelectorAll('input[name="state"]')]; states[0].click();
+        return states.map(() => { document.querySelector('.next-state')?.click(); return states.find(s => s.checked).value; }).join(' '); })()`);
+      if (round !== '2 3 4 5 1') fail(`${page}: the button for the next state goes to ${round}, not to 2 3 4 5 1`);
+      else console.log(`ok   ${page}: the button goes through all the states and back to the first`);
+    }
+    for (const e of pageErrors()) fail(`${page}: console error: ${e}`);
+  }
+
+  // The palette, the logo and the home page's glyphs follow the reader's preference. Each of the nine ideas has its own.
   for (const scheme of ['light', 'dark']) {
     await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
     await open('index.html');
@@ -405,13 +431,21 @@ try {
       ...(b.sans ? [] : ['IBM Plex Sans did not load']),
       ...(b.logo ? [] : [`the logo shown (${b.logoSrc}) is not one that loaded`]),
       ...(b.logoSrc?.endsWith(`/${LOGO[scheme]}`) ? [] : [`the logo shown is ${b.logoSrc}, not ${LOGO[scheme]}`]),
-      ...(glyphs.length === 9 ? [] : [`${glyphs.length} glyphs show on the home page, not 9`]),
+      ...(b.ideas === 9 ? [] : [`${b.ideas} ideas on the home page show one glyph, not 9`]),
+      ...(glyphs.length === 12 ? [] : [`${glyphs.length} glyphs show on the home page, not 12: three on the lane, and one for each idea`]),
       ...glyphs.filter(g => !g.loaded || !GLYPH[scheme].test(g.src)).map(g => `glyph ${g.src}: ${g.loaded ? 'not this theme\'s' : 'did not load'}`),
       ...pageErrors().map(e => `console error: ${e}`),
     ];
     for (const p of problems) fail(`brand, ${scheme} theme: ${p}`);
     if (!problems.length) console.log(`ok   brand, ${scheme} theme: palette, IBM Plex Sans, the logo and the glyphs`);
     await shot(`index-${scheme}`);
+    // The other drawing has three glyphs on its lane.
+    await open('concepts/reader.html');
+    await settle(navReady, `concepts/reader.html (${scheme}): the top bar did not load within 10 seconds`);
+    const lane = (await evaluate(brand))?.glyphs ?? [];
+    const names = lane.map(g => g.src.match(/([a-z-]+)-24/)?.[1]).join(' ');
+    if (names.replaceAll('-dark', '') === 'archive seam live-stream' && lane.every(g => g.loaded && GLYPH[scheme].test(g.src))) console.log(`ok   concepts/reader.html, ${scheme} theme: the glyphs`);
+    else fail(`concepts/reader.html, ${scheme} theme: the glyphs are ${lane.map(g => `${g.src}${g.loaded ? '' : ' (did not load)'}`).join(', ') || 'missing'}`);
   }
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
 

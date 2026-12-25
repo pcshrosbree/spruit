@@ -6,6 +6,10 @@
     <File Path="Directory.Build.props" />
     <File Path="Directory.Packages.props" />
   </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/Spruit.Samples.FSharp/Spruit.Samples.FSharp.fsproj" />
+    <Project Path="samples/Spruit.Samples/Spruit.Samples.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Spruit.Core/Spruit.Core.csproj" />
     <Project Path="src/Spruit.EventHubs/Spruit.EventHubs.csproj" />

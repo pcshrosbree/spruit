@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The F# examples on the documentation site. A page includes a region of a file here, so CI compiles every
+       example that it shows (docs/contributing/documentation.md). -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="ReadFile.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Spruit.EventHubs/Spruit.EventHubs.csproj" />
+  </ItemGroup>
+</Project>

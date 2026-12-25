@@ -116,14 +116,30 @@ and published from `main` by the Docs workflow, [`pages.yml`](../../.github/work
   [`main.js`](../site/template/public/main.js) sets `dagre` for the whole site. An author has nothing to set. The site check also
   fails if a diagram on a page is not drawn.
 
+### The look of a page
+
+- **The top of a page.** The site shows the opening summary, a block quote in italics, as a list with one sentence to a line,
+  and the block quote that begins with "Status:" as a dashed box. Write both as plain Markdown, as every page does. The template
+  does the rest ([`conceptual.extension.js`](../site/template/conceptual.extension.js)). A status that is an item of a list, as in the
+  decision records, stays as it is.
+- **References.** A link whose whole text is `decision 0054`, `invariant 4` or `ITEM-19` looks like a reference without any mark-up.
+- **The drawings of the stream.** The home page has one with nine ideas, and [the page of the reader](../design/reader.md) one with its five
+  states. A border is **solid only for what a program can use from `main` today,** and dashed for what is planned. The pull
+  request that finishes a part makes its border solid, and takes its "Planned" away.
+- **The reader's drawing is not in the page's source,** where GitHub would show its labels as loose words. The comment `<!-- states-lane -->`
+  marks its place, and its text is in [`states-lane.js`](../site/template/states-lane.js).
+- **Two tests keep the drawings in step** (`ModelTests`): the nine ideas are the nine glyphs of the brand, each with its name and one text; and the names of the
+  states are those of the list on the page, and each sentence of the drawing is in the rule of its state. They compare words. Whether a text
+  is still true, and a border still right, is for the review.
+
 ### Examples in C#, F# and Rust
 
 > **Status:** the guide has no samples yet, because it is not written yet; its landing page says
-> so.
+> so. The home page has the first example, in all three languages.
 
 For each example on a page in the site's Guide section, show C#, F# and Rust in DocFX tabs, in
-that order. Pull each snippet with DocFX's code include from a file that CI compiles; never
-paste it into the page. The three `#` lines below, such as `# [C#](#tab/csharp)`, are DocFX tab
+that order. The home page has tabs of its own, which work without scripts. Pull each snippet with
+DocFX's code include from a file that CI compiles; never paste it into the page. The three `#` lines below, such as `# [C#](#tab/csharp)`, are DocFX tab
 markers, not page headings; DocFX turns them into tabs:
 
 ```markdown
@@ -147,11 +163,9 @@ markers, not page headings; DocFX turns them into tabs:
 - **Regions.** Mark each snippet in its source file: `#region name` and `#endregion` in C#;
   `// <name>` and `// </name>` in F# and Rust. Names are lower case with hyphens, and unique
   within a file.
-- **Where the code will live.** None of these projects or folders exists yet. C# samples will
-  go in `dotnet/samples/Spruit.Samples`, and F# samples in
-  `dotnet/samples/Spruit.Samples.FSharp`. The pull request that adds each project also lists it
-  in `dotnet/Spruit.slnx`, so that `just dotnet-build` compiles it with warnings as errors;
-  neither will be packable. Rust examples will go in the `examples/` folder of the crate they
+- **Where the code lives.** C# samples go in `dotnet/samples/Spruit.Samples`, and F# samples in
+  `dotnet/samples/Spruit.Samples.FSharp`. Both projects are in `dotnet/Spruit.slnx`, so `just dotnet-build` compiles them with
+  warnings as errors, and neither is packable. Rust examples go in the `examples/` folder of the crate they
   use. `just rust-clippy` compiles that folder (`--all-targets`).
 - **The checks.** `just docs-test` fails if an included file is missing or has no region with
   the name given; DocFX itself does not fail on a missing region. The Docs workflow runs on
