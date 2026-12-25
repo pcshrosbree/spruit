@@ -139,7 +139,8 @@ little after the next blob's name were found in the earlier blob
 ## Files mode
 
 - After the last listed blob, list again before deciding the files have run out. The new list takes in once more the second of
-  the last blob that gave an event: `14_10.avro` comes after `14_9.avro`, although its name sorts before that one's. A read with an end does not list again: it lists once ([decision 0064](../decisions/0064-a-read-can-end-when-it-has-caught-up.md)). New blobs
+  the last blob that gave an event: `14_10.avro` comes after `14_9.avro`, although its name sorts before that one's. If that last blob itself is there in another version, the reader does not read it again, and warns
+  ([decision 0083](../decisions/0083-a-capture-file-that-changes.md)). A read with an end does not list again: it lists once ([decision 0064](../decisions/0064-a-read-can-end-when-it-has-caught-up.md)). New blobs
   appear as Capture writes each window. When Capture skips empty windows (its
   `skipEmptyArchives` setting), a window with no events adds no blob.
 - When Capture is set to write empty files, an empty window produces a file with a header and

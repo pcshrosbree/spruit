@@ -102,6 +102,7 @@ decisions/0079-which-files-stay-settled-at-a-restart.html
 decisions/0080-a-capture-file-is-read-from-a-local-disk.html
 decisions/0081-several-capture-files-of-one-second.html
 decisions/0082-more-ways-to-read-one-capture-file.html
+decisions/0083-a-capture-file-that-changes.html
 decisions/README.html
 guide/index.html
 index.html
