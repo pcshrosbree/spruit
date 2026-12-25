@@ -238,6 +238,31 @@ filter the client sent and the hub's exact answer, and what other clients receiv
 **Evidence.** [Spike C, a start at a position the hub no longer keeps](../../spikes/results/spike-c.md#a-start-at-a-position-the-hub-no-longer-keeps);
 [Platform facts, observed in the spikes](platform-facts.md#observed-in-the-spikes).
 
+## Old Capture files in the archive tier
+
+**What triggers it.** A rule of the storage account that moves files to the archive tier when they are old, and a partition that has been
+quiet for longer than that. Its last event is then in a file that nobody can read. [Microsoft's
+example](https://learn.microsoft.com/azure/storage/blobs/lifecycle-management-policy-access-tiers) of such a rule waits for 90 days. A damaged file has the same effect.
+
+**What happens, and what does not.**
+
+- Bringing a file back [can take up to 15 hours](https://learn.microsoft.com/azure/storage/blobs/archive-rehydrate-overview) at standard priority.
+- By default, Capture writes [an empty file for each quiet window](https://learn.microsoft.com/azure/event-hubs/event-hubs-capture-overview). So many files can follow the one with the last event, and their names do not tell
+  which one that is. The list of files gives each one's size, also in the archive tier. In our runs, all files without events had the same size ([508 bytes in spike A](../../spikes/results/spike-a.md)), and every
+  file with an event was larger. That can help a person to choose which file to bring back. It is no guarantee.
+
+**What Spruit does.** It is designed so that a program that starts again goes on without the file if the next event has exactly the next number, or if
+the hub confirms that nothing has come since the program's last event. Otherwise the read ends with an error that names the file, unless the program has chosen to go
+past such files. Then a gap item says that events may be missing, and sound events in those files can be lost ([decision 0076](../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)). A read of files only that starts at the newest event
+begins with a gap item ([decision 0075](../decisions/0075-a-start-at-the-newest-event-when-the-last-file-cannot-be-read.md)). Any other read that needs the file ends with the error ([decision 0070](../decisions/0070-a-file-that-cannot-be-read-ends-the-read.md)).
+
+**What you can do.** Keep Capture's files out of such a rule for as long as a program may have to read them. Microsoft's page says the same: "If a data set needs to be readable,
+do not set a policy to move blobs to the archive tier." The cool and cold tiers can be read.
+
+**Status.** Documented by Microsoft. Not a fault.
+
+**Evidence.** The pages of Microsoft's that are linked above, read on 24 December 2026.
+
 ## Retention is not an exact age
 
 **What triggers it.** A hub's retention setting.

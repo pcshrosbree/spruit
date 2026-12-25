@@ -22,8 +22,9 @@ The numbers are stable. Cite an invariant by its number, for example "invariant 
    Never use the size of a jump to count events, to decide continuity or to change what
    the reader does. It may only inform a warning or telemetry, where an invariant or an
    accepted decision record allows that
-   ([decision 0028](../decisions/0028-what-sequence-numbers-may-be-used-for.md)). There is one exception, between two Capture
-   blobs that follow each other: whether the step is exactly one, or larger (invariant 6).
+   ([decision 0028](../decisions/0028-what-sequence-numbers-may-be-used-for.md)). There are two exceptions, where the question is only whether a step is
+   exactly one, or larger: between two Capture blobs that follow each other (invariant 6), and from the event that a checkpoint is after to the next one,
+   when the first is in no blob that can be read (invariant 5).
 4. **Continuity is proven by overlap.** When moving from blob to AMQP, open the receiver at the
    last delivered sequence number, inclusive. If the first event returned is that same event
    (sequence number, offset and enqueued time all match), the stream is continuous. Drop the
@@ -32,7 +33,12 @@ The numbers are stable. Cite an invariant by its number, for example "invariant 
 5. **The same rule in reverse, from AMQP to blob.** When falling back from AMQP to blob, find
    the last delivered event in that partition's blobs: a record whose sequence number, offset
    and enqueued time all match it. Then continue from the next record
-   ([decision 0029](../decisions/0029-positions-are-opaque-and-both-seam-checks-compare-three-fields.md)).
+   ([decision 0029](../decisions/0029-positions-are-opaque-and-both-seam-checks-compare-three-fields.md)). A resume makes the same check.
+   If a blob that can hold the record is in the archive tier or damaged, [decision 0076](../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md) applies. A resume *after* an event then goes on without a gap item if one of
+   two things shows that no event is missing. Either the next event has exactly the next number, or no blob has a later event and the hub confirms the
+   checkpoint's event as its newest, with all three fields the same. In the first case, nothing confirms that the checkpoint belongs to this history of the partition.
+   Otherwise the read ends with the blob's error, unless the program has chosen beforehand to go past such a blob, with a gap item. On a resume *after* an event,
+   a read of files only also goes on without a gap item if it has passed the event's place without finding the event and without a fault in a blob that it needs, and the next event has exactly the next number and is the first in its blob. In all other cases the usual rules hold.
 6. **Blob to blob is checked by the step in the numbers.** There is nothing to overlap between consecutive blobs. If the first
    event of the next blob that holds events has exactly the last number plus one, no event is missing between them, since numbers
    rise. If it has a higher number, the reader cannot rule out that events are missing, and the stream has a gap item for it (invariant 7). It does not matter

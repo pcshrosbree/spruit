@@ -13,6 +13,10 @@ FIRST_TIME, LAST_TIME = -62_135_596_800_000, 253_402_300_799_999
 EPOCH = datetime.datetime(1970, 1, 1)
 TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}([0-9]{4})?Z")
 POSITION = ("seq", "offset", "enqueued")
+ARCHIVED = "file-in-archive-tier"
+# Files with these errors end the read at every start that needs them. The first set counts first: a new read lists the files again.
+ENDS_THE_READ = ({"file-changed", "file-gone"}, {"unsupported-codec"})
+RESUMES = {"at_event", "after_event", "after_undelivered_event"}
 # The keys that a case has only with one of these ends.
 END_KEYS = {"offset-not-found": {"unread"}, "position-mismatch": {"other_event"}}
 
@@ -118,15 +122,14 @@ class Read:
         # needs no search.
         if overlap and self.start != "newest" and not {"at_offset", "after_offset"} & set(self.start):
             raise Unsettled("a search by number or time in files whose numbers overlap")
-        # The archive's end is in the last file that holds an event, or perhaps in one that cannot be read.
-        end = max((n for n, events in enumerate(self.files) if events or n in errors), default=None)
-        if self.start == "newest" and end in errors:
-            raise Unsettled("a start at the newest event when the file with the archive's end cannot be read")
+        self.past = case.get("past_unreadable", False)
 
     def run(self):
         """The items, how the stream ends, and the keys that go with the end."""
         try:
-            if self.start != "newest":
+            if self.start == "newest":
+                self.from_newest()
+            else:
                 ((kind, value),) = self.start.items()
                 getattr(self, "from_" + kind.removeprefix("at_").removeprefix("after_"))(value, kind.startswith("at_"))
             raise Ended
@@ -141,7 +144,7 @@ class Read:
 
     def fail(self, error, file, event=None):
         """An error of a file. It names a number for a new start, if it can (ITEM-22)."""
-        keys = {"new_start": self.new_start(file)}
+        keys = {"new_start": None if error == ARCHIVED else self.new_start(file)}
         if error.startswith("file-"):
             keys["failed_file"] = self.names[file]
         if event:
@@ -191,6 +194,36 @@ class Read:
             self.fail(self.errors[file], file)
 
     # ---- The starts ----
+
+    def from_newest(self):
+        """The archive's end can be in a file behind the last event that can be read (decision 0075)."""
+        last = max((n for n, events in enumerate(self.files) if events), default=0)
+        behind = [n for n in self.errors if n >= last]
+        if behind:
+            self.none_ends_the_read(behind)
+            self.gap("archive-unreadable", None, None)
+
+    def none_ends_the_read(self, files):
+        """Some faults end the read, whatever the program chose (decision 0076, point 9)."""
+        for errors in ENDS_THE_READ:
+            for n in files:
+                if self.errors[n] in errors:
+                    self.fail(self.errors[n], n)
+
+    def without(self, file, number, known, at):
+        """A resume whose event can be in this file, which cannot be read (decision 0076)."""
+        following = next((n for n in range(file + 1, len(self.files)) if self.files[n]), None)
+        behind = len(self.files) if following is None else following
+        self.none_ends_the_read([n for n in sorted(self.errors) if file <= n < behind])
+        event = None if following is None else self.files[following][0]
+        if event and event[0] == number + 1 and not at:
+            self.go_on(following, 0)
+        if not self.past:
+            self.fail(self.errors[file], file)
+        self.gap("archive-unreadable", known, event and bound(event))
+        if event:
+            self.go_on(following, 0)
+        raise Ended
 
     def first_needed(self, number):
         """The last file that begins with this number or a lower one: it rules out the files before it (ITEM-19)."""
@@ -263,6 +296,8 @@ class Read:
                         raise Ended("position-mismatch", other_event=other)
                     self.go_on(n, place + (not at), None if at else (event, n))
                 if before > number:
-                    self.gap("archive-position-missing", known, bound(event))
+                    if at or place or before > number + 1:
+                        self.gap("archive-position-missing", known, bound(event))
                     self.go_on(n, place)
-            self.end_of(n)
+            if n in self.errors:
+                self.without(n, number, known, at)

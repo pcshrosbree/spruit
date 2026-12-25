@@ -2,7 +2,7 @@
 
 > *If a Capture file is missing, nothing in the files says so. But sequence numbers always rise. If the next file begins with exactly the last number plus one, there is no room for another event in between, so no event is missing there. If it begins with a higher number, the reader cannot tell a missing file from a number that the hub skipped. The stream then gets a gap item, unless one already covers the break. The step itself does not end the read.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0076](0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)
 - **Date:** 2026-12-24
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part:** points 1 to 3 of [decision 0028](0028-what-sequence-numbers-may-be-used-for.md), for two Capture files that follow each other

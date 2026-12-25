@@ -1,0 +1,17 @@
+{
+  "about": "The program has chosen to go past files that cannot be read. The first block holds the checkpoint's event, and the second is damaged. The next file begins with the very next number. The event has been found, so neither the choice nor that number helps, and the read ends with the error.",
+  "rules": ["CAP-3", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Goes on with 3, since it follows the checkpoint's event",
+    "Goes past the damaged block, and gives a gap item"
+  ],
+  "damage": {"file": "blobs/1.avro", "kind": "other-sync-marker", "block": 1},
+  "new_start": 3,
+  "past_unreadable": true,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

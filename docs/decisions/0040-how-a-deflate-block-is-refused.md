@@ -3,7 +3,7 @@
 > *Spruit limits how many bytes a compressed block and a compressed file may decompress to, and not how far a block expands. A stream that is faulty or ends too early gives one error. If such a stream also goes over a
 > limit, .NET and Rust may name a different error for it. That is the only fault for which they may.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0075](0075-a-start-at-the-newest-event-when-the-last-file-cannot-be-read.md) and [0076](0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)
 - **Date:** 2026-12-22
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#20](https://github.com/pcshrosbree/spruit/issues/20)

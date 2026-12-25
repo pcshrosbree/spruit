@@ -36,7 +36,7 @@ this page uses only the fields it needs to place items in order.
   event that the checkpoint names, if any, with its sequence number, offset and enqueued time
   ([decision 0017](../docs/decisions/0017-checkpoints-per-partition-committed-per-group.md)). For a start after an offset, it is the event
   with that offset until the first event is yielded (ITEM-19). For a files-only start at the newest event, until the first event is yielded, it is the last event that the
-  archive held at the start, if its sequence number, offset and enqueued time can be used. Any other
+  archive held at the start, if the reader can tell which that is, and its sequence number, offset and enqueued time can be used. Any other
   run that has yielded nothing has no reference. The reader keeps the reference's
   sequence number, offset and enqueued time whatever the options (decision 0019, point 3); the
   [position](../docs/design/invariants.md) of invariant 2 is its sequence number.
@@ -160,9 +160,9 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
 - **ITEM-15. A gap item marks a possible break.** The reader yields one whenever it cannot rule
   out that an event it should have yielded was lost
   ([invariant 7](../docs/design/invariants.md)). A gap item does not say that events were lost,
-  only that the reader cannot prove they were not. One break gives one gap item. If a needed blob cannot be read, ITEM-22 says which gap items come before the error.
+  only that the reader cannot prove they were not. One break gives one gap item. If a needed blob cannot be read, ITEM-22 says which gap items come before the error, and ITEM-19 when one takes the error's place.
 - **ITEM-16. Fields.**
-  - *last known:* the reference when the break was found, or `null` if there is none, or if the stream has not yielded it and still has to (a resume *at* an event, ITEM-19).
+  - *last known:* the reference when the break was found, or `null` if there is none, or if the stream has not yielded it and still has to (a resume *at* an event, ITEM-19), or for `archive-unreadable` if the hub has named a lower sequence number than the checkpoint's (ITEM-19).
   - *next found:* the first event later than the break that the reader has found in the origin it
     reads after the check, whether or not the stream goes on to yield it; or `null` if it had
     found none there when the check was made, because the origin held none or none it could
@@ -185,7 +185,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   is the last item before the error, or the gap items are the last ones if ITEM-18 asks for two, unless it was yielded earlier for a disagreement that ends the stream only now (ITEM-18). When *next found* is `null` and the stream carries on, the
   reader yields the gap item as soon as the check is made and does not wait for an event to bound
   it (decision 0019, point 15); the event that later arrives gets no second gap item. A blob
-  that the reader needs and cannot read ends the stream ([decision 0070](../docs/decisions/0070-a-file-that-cannot-be-read-ends-the-read.md)). Which
+  that the reader needs and cannot read ends the stream ([decision 0070](../docs/decisions/0070-a-file-that-cannot-be-read-ends-the-read.md)), except where ITEM-19, "A blob that cannot be read, at a start", lets it carry on. Which
   other failures do is open ([#27](https://github.com/pcshrosbree/spruit/issues/27)).
 - **ITEM-18. Reasons.** Each names the check that failed. What triggered the check is
   on the mode change before it, if there is one, as decision 0019, point 15, says for a
@@ -194,8 +194,8 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   | Reason | Check | Fails when |
   | --- | --- | --- |
   | `live-position-missing` | The overlap of [invariant 4](../docs/design/invariants.md), whenever a receiver opens at the reference: at a switch to live, when a resumed run opens live before its first event, or when a live receiver reconnects | The first event the hub returns has a sequence number greater than the reference's |
-  | `archive-position-missing` | The confirmation of [invariant 5](../docs/design/invariants.md): at a switch to the archive, or when a resumed run opens the archive before its first event | The archive holds an event later than the reference, and no blob holds the reference |
-  | `archive-unreadable` | Reading the next blob in the archive | A blob must be restored before it can be read ([Archive mode](../docs/design/reader.md#archive-mode)). The connector's detail names the storage tier. For a reader that carries on past such a blob, which none does yet: until then the stream ends with an error, without this gap item (decision 0070) |
+  | `archive-position-missing` | The confirmation of [invariant 5](../docs/design/invariants.md): at a switch to the archive, or when a resumed run opens the archive before its first event | The archive holds an event later than the reference, and no blob holds the reference. On a files-only resume *after* an event, it does not fail if the first such event has the reference's sequence number plus one and is the first in its blob. In a files-only read, if the hub has confirmed the checkpoint's event as its newest and the first later event is the first in its blob, "From blob to blob" decides instead (ITEM-19) |
+  | `archive-unreadable` | Finding the checkpoint's event, or the archive's end for a start at the newest event | At a files-only start at the newest event, a blob that can hold the archive's end cannot be read. At a resume, a blob that can hold the checkpoint's event cannot be read, nothing else shows that no event is missing, and the program has chosen to go past it (ITEM-19, "A blob that cannot be read, at a start"). No other case has this reason |
   | `start-unavailable` | A start at sequence number N (ITEM-19) | N is earlier than the earliest event either origin holds |
   | `archive-stalled` | Waiting for the next blob, in a files-only read ([decision 0053](../docs/decisions/0053-which-source-a-read-uses.md), point 11) | For the silence time of the archive, the reader has remembered an event that the hub named, and no blob has brought an event that belongs to the read and is later than the reference, if there is one |
   | `position-mismatch` | Every comparison with the reference, in either origin, but not the step from one blob to the next ("From blob to blob" below) | The origin holds an event with the reference's sequence number and another offset or enqueued time ("A mismatch" below) |
@@ -210,7 +210,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   are passed over. If the step is exactly one, no event is missing between them. If it is larger, events are possibly missing, or the hub skipped a number, and the stream yields a gap item with the reason `archive-continuity-unproven`. The step itself does not end the stream. If the later number is not greater,
   the stream ends with the error `sequence-number-not-rising`.
   - The comparison looks at the two numbers alone. Under the same number, the later blob can hold another event or the same one again, as when a blob is there twice. Either is this error, and no mismatch.
-  - The comparison begins with the first event from the archive that is due, or with the reference once the archive has confirmed it. What a search passes over is not compared.
+  - The comparison begins with the first event from the archive that is due, or with the reference once the archive has confirmed it, or the hub has at a resume (ITEM-19). What a search passes over is not compared.
   - If a gap item covers the break already, there is no second one. If the stream is about to pass a remembered event in it, the reason is `known-event-missing`. A mismatch covers no other break.
   - The size of the step counts for nothing else, and no number of events may be worked out from it.
 
@@ -271,7 +271,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   A fresh start that has no reference and has yielded nothing has no place to lose. If the live link brings nothing for its silence time, the reader looks in the archive for the first event that
   satisfies the start as ITEM-19 has settled it. If it finds that event, the usual rules on where to begin apply, "A start with live first" above included. The silence itself calls for no overlap check, no gap item and no mode change.
 
-  A resume follows this only if neither origin holds the checkpoint's event, and yields no mode change. If the archive lacks that event and holds a later one, the reader waits
+  A resume follows this only if neither origin holds the checkpoint's event, and yields no mode change. If a blob that can hold that event cannot be read, ITEM-19 says whether there is a gap item ("A blob that cannot be read, at a start"). If the archive lacks that event and holds a later one, the reader waits
   for the hub's answer for the answer time too: a hub that returns that event has answered. Without an answer, the reader goes on as if the hub held neither. If both origins then hold the earliest later event, the stream begins
   in the hub for a read that is live first, whatever its limit, and in the archive for any other. The switch to live after `archive-stalled` follows decision 0019, point 15, instead, and the answer time does not end it ([#40](https://github.com/pcshrosbree/spruit/issues/40)); a place lost after that switch follows this rule. If the archive
   brings an event later than the reference before that switch has an outcome, the reader gives the switch up and goes on in the archive. The switch then gives no mode change and no gap item; the step to that blob is compared as usual ("From blob to blob").
@@ -298,12 +298,13 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   - `position-mismatch`: the next event that the reader has in hand to yield, or `null` if it has none or the stream ends.
   - `live-position-missing`: the first event the hub returns.
   - `archive-position-missing`: the first event in the archive later than the reference.
-  - `archive-unreadable`: the first event of the next listed blob that can be read and holds an
-    event, or `null` if none is listed when the reader finds the blob it cannot read. Blobs that
-    cannot be read before that event are one break. Empty blobs are passed over.
+  - `archive-unreadable`: on a resume, the *next event* of ITEM-19, "A blob that cannot be read, at a start",
+    or `null` if there is none. Blobs that
+    cannot be read before that event are one break. If the hub has named a lower sequence number than the checkpoint's,
+    both bounds are `null`, since the checkpoint may belong to another history. So they are at a start at the newest event.
   - `archive-stalled`: `null`. The reader yields the item when it notices the stall. The stall ends when the stream yields an event, and until then no other gap item is yielded for that break.
   - `known-event-missing`: the event that is about to be yielded.
-  - `archive-continuity-unproven`: the first event of the later blob, or `null` as ITEM-16 says. *last known* is the last event of the earlier one.
+  - `archive-continuity-unproven`: the first event of the later blob, or `null` as ITEM-16 says. *last known* is the last event of the earlier one, or the checkpoint's event if the hub has confirmed it (ITEM-19) and the stream has yielded no event since.
   - `start-unavailable`: the first event at or after N that the reader has found, or `null` if it
     has found none or the origins disagree about it. *last known* is `null`.
 
@@ -353,7 +354,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
     archive holds no event, and one that then reads live for lag or because the archive has
     stalled (decision 0019, point 15).
   - **The newest event.** The stream begins right after the end that the hub reports for this start, or, if it reports an empty partition,
-    with the next event enqueued there ([decision 0055](../docs/decisions/0055-where-a-read-can-start.md)). The start itself yields no gap item.
+    with the next event enqueued there ([decision 0055](../docs/decisions/0055-where-a-read-can-start.md)). The start itself yields no gap item, with one exception in a files-only read ("A blob that cannot be read, at a start", below).
   - **A time T.** The stream begins with the first event, in order of sequence number, whose enqueued time is T or later. T is
     rounded up to a whole millisecond. Every later event follows, even one with an enqueued time before T, since enqueued times can go
     backwards. If T is earlier than every enqueued time that either origin holds, that is the earliest event. If no origin holds an event at T or later yet,
@@ -378,7 +379,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
     the first event yields no mode change (ITEM-13). If a check finds another event under the checkpoint's
     sequence number, "A mismatch" in ITEM-18 decides. Otherwise, if neither origin holds the checkpoint's event, the
     stream yields one gap item, and begins as ITEM-18 says ("A lost place"). If one does, the reader
-    begins there without one for this check (ITEM-18).
+    begins there without one for this check (ITEM-18). "A blob that cannot be read, at a start" below has the exceptions.
   - **A checkpoint from before the first event** ([decision 0066](../docs/decisions/0066-a-checkpoint-can-hold-a-start.md)). Until the stream has yielded an event, its checkpoint is one of these:
     - *After* an event that the stream has not yielded: the event at the end for a start at the newest event, or the event with the offset for a start after an offset. A resume is the one of the point above. For the newest event, the end is the hub's, or in a files-only read the archive's. If the partition has never held an event, or in a files-only read the archive holds none, the checkpoint is a start at the earliest event. In every other case where the reader cannot name the event at the end, the stream has no checkpoint before its first event.
     - *At* the first event, for any other start, once the reader has found that event. A resume is one from a checkpoint, as in the point above, with that event as the reference in every rule and one difference: the stream has not yielded it. So the stream yields it first, once, when an origin holds it. Until the first event is yielded, a gap item has the *last known* `null`, and where a rule of ITEM-18 asks whether an origin holds a later event, or has named one, the reference itself counts too. Whether an origin holds the reference, and which sequence number is the greater, is decided as for every reference. For another event under the reference's sequence number, "A mismatch" decides, as in the point above.
@@ -389,7 +390,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   **A files-only read** ([decision 0053](../docs/decisions/0053-which-source-a-read-uses.md), point 13) has one origin, the archive, in
   this rule and in ITEM-18. Its earliest event is the archive's, even if the hub holds earlier ones. A start at the earliest event begins with the first event in the order of the blobs, even if a later blob has a lower number. A start at the newest event begins right after the archive's end as the reader finds it, or with its first event if it holds none. N is compared with
   the archive's earliest event, and an offset is looked for in the archive alone. A resume from a checkpoint that names an event begins in the archive: while that trails the event, the reader waits (a stream with an end does not, ITEM-21), and
-  if it has passed the event without holding it, the gap item has the reason `archive-position-missing`. If it holds another event under the event's sequence number, the stream ends ("A mismatch").
+  if it has passed the event without holding it, the gap item has the reason `archive-position-missing`, unless the next event shows that nothing is missing (below). If it holds another event under the event's sequence number, the stream ends ("A mismatch").
 
   **If the program says that there is no archive** ([decision 0063](../docs/decisions/0063-a-hub-without-capture.md)), the hub is the only origin, in this rule and in ITEM-18. The reader looks there alone, for the start,
   the reference and later events. The stream has no mode change and no gap item with a reason that names the archive.
@@ -397,12 +398,29 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   **The first event stays the first.** Once the reader has found the event that a fresh start selects, it keeps that event until the stream has yielded it, or the reader has the same one from the origin that it reads
   from: the sequence number, offset and enqueued time agree. It does not look for the start again from a later place.
 
-  A failed check of continuity yields a gap item under ITEM-18, before the first event too. A blob that cannot be read yields none of its own; one that a check has found comes before the error (ITEM-22).
+  A failed check of continuity yields a gap item under ITEM-18, before the first event too. A blob that cannot be read yields none of its own, except at the two starts that follow; one that a check has found comes before the error (ITEM-22).
+
+  **A blob that cannot be read, at a start.** Here, such a blob is in the archive tier, or its content is damaged: every error of CAP-33 but `unexpected-schema`, `unsupported-codec` and `limit-exceeded`. Whole blocks before a damaged one count as read. Where CAP-32 lets a decoder give `deflate-corrupt` or `limit-exceeded`, this goes by the one that it gives. Two starts can carry on without such a blob:
+  - *A resume,* if the blob can hold the checkpoint's event, and no event that can be read is that event or rules the blob out ([decision 0076](../docs/decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)). The *next event* is the first one in a later blob whose block can be read, also if one of its fields cannot be used.
+    1. On a resume *after* an event, if the next event has that event's sequence number plus one, the stream begins with the next event. There is no gap item. Other blobs before it that cannot be read do not count.
+    2. On a resume *after* an event, if there is no next event, the reader asks the hub for the partition's newest event once its listing is complete, unless the program forbids that. An older answer does not count. If the answer comes within the answer time, and is the checkpoint's event, with the same sequence number, offset and enqueued time, nothing is missing in the blobs of the listing that was complete before the question.
+       The stream then waits for other blobs. Until the stream has yielded its first event, the reader takes each blob that is new in a later listing once, wherever its name sorts, and goes on looking there for the checkpoint's event, by the ordinary rules: the hub can name it before Capture has written it. After that, ITEM-22's rule for late blobs holds. The answer settles only the blobs of the old listing: a new blob that the reader needs and cannot read ends the stream (ITEM-22), also before the first event, and points 1 to 3 do not apply again. In a files-only read, if the first later event comes without it and is the first in its blob, that is compared with the checkpoint's event as the reference (ITEM-18, "From blob to blob"). For a read that also uses the hub, the paragraph on such a read below decides. If other events stand before it there, the gap item is `archive-position-missing`, as below.
+       If the hub names another event under that sequence number, this is "A mismatch" in ITEM-18, and the stream ends. In every other case point 3 applies: the hub names a lower or a higher number, its answer cannot be understood, it refuses the question, or no answer comes in time. A higher number is remembered as an event that the hub has named (ITEM-18).
+    3. Otherwise the stream ends with the blob's error (ITEM-22). If the program has chosen beforehand that a resume goes past such blobs, the stream yields a gap item with the reason `archive-unreadable` in the error's place. It carries on with the next event, or waits for other blobs as in point 2.
+
+    On a resume *at* an event, that event is still due, so only point 3 holds.
+
+    In a files-only read, point 1 also holds if the blob with the checkpoint's event is not there any more, in place of the gap item `archive-position-missing`. The next event is then the first event in the archive later than the checkpoint's, and it has to be the first in its blob. If other events stand before it there, that blob does not hold the checkpoint's event where it would have to be, and the gap item stays. If the hub has confirmed the checkpoint's event, point 2 decides instead.
+
+    A read that also uses the hub follows points 1 to 3 once the hub no longer holds the checkpoint's event. "A mismatch" in ITEM-18 comes first. Then "A lost place" there says in which origin the stream goes on, how long the reader waits for the hub, and what it remembers. Points 1 to 3 say whether there is a gap item, an error or neither, in place of the gap item there. The next event is the earliest later one that either origin holds. If there is none and the hub confirms the checkpoint's event, the reader stays live. That the hub does not hold that event, which the reader has just established, is then no reason to search again. But the checkpoint's event stays the reference until the stream has yielded an event: if the first live event has a sequence number greater than its number plus one, an event may have come and gone in between. The reader then looks in both origins for the earliest later event, as under "A lost place", and if neither has the checkpoint's event or the one with the next number, the stream yields the gap item given there. The blobs of the old listing are settled by then: this rule does not look at them again. If the link breaks or stalls later, the usual checks are made, and "A lost place" can apply again. How the reader finds out that the hub holds nothing any more is open ([#40](https://github.com/pcshrosbree/spruit/issues/40)). Without a blob that cannot be read, "A lost place" in ITEM-18 holds as before.
+  - *A files-only start at the newest event,* if such a blob, or a damaged block, comes after the last event that can be read, or no event can be read at all ([decision 0075](../docs/decisions/0075-a-start-at-the-newest-event-when-the-last-file-cannot-be-read.md)). The stream yields a gap item with the reason `archive-unreadable` at once, both bounds `null`, and waits for other blobs. It has no reference, so the first event after that gets no second gap item, and it has no checkpoint before its first event.
+
+  At these two starts, some faults of the blobs that would be passed over end the stream, whatever the program has chosen: one that has changed or gone since it was listed, a request that fails, a right that storage refuses, a limit that is exceeded, and a schema or codec that the reader does not accept. Blobs that are ruled out do not count. The others fall into three groups, and the first group that has a blob decides: blobs that have changed or gone; blobs with any other of these faults; and, if the stream has to end, blobs that cannot be read. Within the group, the first in the order of the blobs gives the error, whatever the order of the search. Once the checkpoint's event has been found, or the stream has begun, ITEM-22 holds for every blob, and for the rest of the same one.
 
   **While the reader looks for a start in the archive, only some faults count.** Decision [0070](../docs/decisions/0070-a-file-that-cannot-be-read-ends-the-read.md), point 10, gives these rules, except the one on which blobs the event of a checkpoint rules out. That one is this page's:
   - *For a start at sequence number N,* an event in a later blob with the number N or a lower one rules out every earlier blob. A failure in a blob that is ruled out does not end the stream. If the reader cannot rule out a blob that it cannot read,
     the stream ends with the error. Of several such blobs, the first in the order of the blobs gives it, whatever the order of the search. Such an event also shows that N is not earlier than the earliest event.
-  - *For the event of a checkpoint,* the same holds with its sequence number: an event in a later blob with that number or a lower one rules out every earlier blob.
+  - *For the event of a checkpoint,* an event in a later blob with its sequence number or a lower one rules out every earlier blob, and a failure in one of those does not end the stream. For a blob that is not ruled out and cannot be read, "A blob that cannot be read, at a start" above holds.
   - *Of the events before a start at a sequence number or a time,* and of those before a checkpoint's event, the reader judges the sequence numbers, and for a time the enqueued times too. If one of these cannot be used, or a number does not rise, the stream ends with the error. Any other fault in such an event does no harm.
   - *For an offset,* only the offsets count, and the search goes on in the next blob after one that cannot be read, as said above.
   - *The event of a checkpoint, and the one that has the offset,* need a sequence number, an offset and an enqueued time that can be used, also if the stream starts after them.
@@ -415,7 +433,6 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   - **What a fresh start does without the hub's answer,** where the points above do not say it, as they do for an offset. If the reader needs that answer to know which event the start selects, it waits for the answer time ([decision 0067](../docs/decisions/0067-the-readers-set-times.md)). What follows if none comes is open
     ([#28](https://github.com/pcshrosbree/spruit/issues/28)), and how it finds a time in the archive
     ([Seeking](../docs/design/reader.md#seeking), [#10](https://github.com/pcshrosbree/spruit/issues/10)). With that, it is open which blobs a start at a time can do without: the first event at T or later could be in an earlier blob that cannot be read.
-  - **A files-only start at the newest event, when a blob cannot be read and no later one holds an event** ([#28](https://github.com/pcshrosbree/spruit/issues/28)). Whether the reader has to read that blob is not settled. If it does, the stream ends with the error. If not, a stream with an end ends normally and yields nothing. The proposed answer is that it has to: the stream begins right after the archive's end, and the reader cannot find that end if it cannot read the blob.
   - **Blobs whose sequence numbers overlap,** against the assumption above ([#21](https://github.com/pcshrosbree/spruit/issues/21)). A start can then pass over an event that the archive holds, and say nothing. Suppose that a blob holds 100 to 110 and the next one 50 to 60. For a start at 105, the second rules out the first, and the reader finds no event.
   - **A blob in which a greater sequence number comes before the one that is looked for** ([#21](https://github.com/pcshrosbree/spruit/issues/21)). Suppose that a files-only read resumes from a checkpoint after event 10, and that a blob holds 9, 12 and then the checkpoint's event, 10. Whether 12 is enough to conclude that 10 is missing is not settled.
     If it is, the stream yields a gap item, then 12, and ends with the error at 10. If the reader has to look on, it meets the fall at 10 and ends with the error alone.
@@ -447,9 +464,9 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   place of that cancellation. That record calls the helper a run. On this page a run is still one reading of a
   partition, and the helper can make several, one after the other or at the same time.
 
-- **ITEM-22. A blob that cannot be read** ([decision 0070](../docs/decisions/0070-a-file-that-cannot-be-read-ends-the-read.md)). If the reader needs a blob of the archive to find the start, to make a check that it has to make, or to yield events, and cannot read it, the stream ends with an error. The events that are due before the fault come first, as
+- **ITEM-22. A blob that cannot be read** ([decision 0070](../docs/decisions/0070-a-file-that-cannot-be-read-ends-the-read.md)). If the reader needs a blob of the archive to find the start, to make a check that it has to make, or to yield events, and cannot read it, the stream ends with an error, except where ITEM-19 lets a start carry on. The events that are due before the fault come first, as
   [CAP-3](capture-file.md#reading) says. A search for an offset goes on instead (ITEM-19).
-  - *Gap items.* The failure itself yields none. One for a break that a check has found comes first. A check has found a break as soon as the fields that can be used show it, in whatever order the reader looks at them. A check that the failure leaves undecided yields no gap item. A mismatch is as in ITEM-18, and needs all three fields of both events.
+  - *Gap items.* The failure itself yields none, except where ITEM-19 puts one in the error's place. One for a break that a check has found comes first. A check has found a break as soon as the fields that can be used show it, in whatever order the reader looks at them. A check that the failure leaves undecided yields no gap item. A mismatch is as in ITEM-18, and needs all three fields of both events.
   - *The error's kind* tells a program what can help: *a request failed*, so another try can; *somebody has to act*, such as for a refused right, a limit of the program's, or a blob in the archive tier; or *the blob cannot be used*, because it is damaged,
     has a codec or a schema that the reader refuses, an event that cannot be used or a sequence number that does not rise, or has changed or gone since it was listed.
   - *What it says.* Where the fault is ([CAP-33](capture-file.md#errors)); the sequence number of the last event that the stream yielded, if there is one; and, for a blob that cannot be used, a sequence number at which a new read can start

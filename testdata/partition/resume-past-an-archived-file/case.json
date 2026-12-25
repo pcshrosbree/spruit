@@ -1,0 +1,19 @@
+{
+  "about": "The program has chosen to go past files that cannot be read. The one that can hold the checkpoint's event is in the archive tier, and the next event is 5. A gap item comes first, and then 5. The merge time goes on from the checkpoint's, which is later than the time of 5.",
+  "rules": ["ITEM-16", "ITEM-17", "ITEM-18", "ITEM-19", "MERGE-3"],
+  "wrong_reader": [
+    "Ends with the error in spite of the choice",
+    "Begins the merge time anew",
+    "Gives the reason archive-position-missing, although the event can be in the file"
+  ],
+  "storage": [
+    {"file": "blobs/1.avro", "state": "archived"}
+  ],
+  "past_unreadable": true,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:15.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

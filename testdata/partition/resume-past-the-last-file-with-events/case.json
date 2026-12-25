@@ -1,0 +1,18 @@
+{
+  "about": "The program has chosen to go past files that cannot be read. No event follows the archived file. The gap item has next_found null, and the read ends normally.",
+  "rules": ["ITEM-16", "ITEM-17", "ITEM-19", "ITEM-21"],
+  "wrong_reader": [
+    "Ends normally without the gap item",
+    "Ends with the error, since nothing follows"
+  ],
+  "storage": [
+    {"file": "blobs/1.avro", "state": "archived"}
+  ],
+  "past_unreadable": true,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

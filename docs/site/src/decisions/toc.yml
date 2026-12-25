@@ -142,3 +142,7 @@
   href: ../../../decisions/0072-the-storage-library.md
 - name: "0074. The plain read of a file in memory is a loop that ends with the error"
   href: ../../../decisions/0074-the-plain-read-of-a-file-in-memory.md
+- name: "0075. A start at the newest event when the last file cannot be read"
+  href: ../../../decisions/0075-a-start-at-the-newest-event-when-the-last-file-cannot-be-read.md
+- name: "0076. A resume when the file with the checkpoint's event cannot be read"
+  href: ../../../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md

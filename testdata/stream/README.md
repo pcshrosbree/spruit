@@ -55,6 +55,7 @@ order `seq`, `offset`, `enqueued_time_utc`, `system_properties`, `properties`, `
 | `kind` | What is wrong in the file | The error |
 | --- | --- | --- |
 | `bad-magic` | The fourth byte is 2, not 1 | `bad-magic` |
+| `other-codec` | The header names the codec `snappy`, which Spruit does not support. The reader refuses the header, and does not look at the blocks. That is no sign of damage | `unsupported-codec` |
 | `cut-after-header` | The file ends after its header. None of the blocks in `events.json` is there | `truncated` |
 | `other-sync-marker` | Another sync marker follows the block | `bad-sync-marker` |
 | `extra-byte` | A byte of zeros follows the block's last event, inside the block | `block-trailing-bytes` |
@@ -88,6 +89,7 @@ The error itself gives no gap item, and none of these cases has a gap.
 | `offset-unusable` | An event has no usable offset ([EVENT-5](../../spec/event-model.md#fields)) |
 | `sequence-number-not-rising` | An event's sequence number is not greater than that of the event before it in the file ([decision 0039](../../docs/decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md), point 4) |
 | `bad-magic`, `truncated`, `bad-sync-marker`, `block-trailing-bytes`, `union-index-out-of-range` | The file is damaged ([CAP-33](../../spec/capture-file.md#errors)) |
+| `unsupported-codec` | The file has a codec that the reader does not have ([CAP-15](../../spec/capture-file.md)) |
 
 The first block with a fault decides. If it cannot be decoded, the decoder's error counts, and no event of that block comes out. If it can, the first event in it that cannot be used gives the error. The good events before that one come out first,
 also those of its own block. Nothing at or after the fault comes out ([CAP-3](../../spec/capture-file.md#reading), [decision 0069](../../docs/decisions/0069-the-good-events-before-a-bad-one-are-delivered.md)).

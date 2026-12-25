@@ -3,7 +3,7 @@
 > *The Capture files of one partition, each case with the stream that a reader has to give for them, shared by the .NET and Rust implementations. The events are invented and the expected streams are written by hand from the specification. So far, the tests of both libraries read only the cases that start at the earliest event and have no `storage` key.*
 
 The cases in [`testdata/stream/`](../stream/README.md) read one file. These begin where one file ends: what a reader does as it goes from one file to the next, and what comes out if a file between them is empty or damaged. They also show where a read begins, for each kind of start and for a resume from a checkpoint.
-In some cases a file changes or goes away after it was listed.
+In some cases a file changes or goes away after it was listed, or is in the archive tier.
 
 ## A case
 
@@ -17,11 +17,12 @@ A case has the form of [a stream case](../stream/README.md#a-case), and the same
 | `asks_hub` | `false`: the program forbids the question to the hub, so the reader knows of no event but those in the files |
 | `files` | The files that the listing gives, in the order of their windows. The list can be empty |
 | `damage` | Also has `file`, the path of the one file that is damaged |
-| `storage` | Present when files change or go away after they were listed ([Files that change or go away](#files-that-change-or-go-away)). Such a case has no `damage` and no `other_header` |
+| `storage` | Present when files are in the archive tier, or change or go away after they were listed ([Files that change or go away](#files-that-change-or-go-away)). Such a case has no `damage` and no `other_header` |
+| `past_unreadable` | `true`: the program has chosen beforehand that a resume goes past a file that cannot be read. Without this key, it has not ([decision 0076](../../docs/decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)) |
 | `other_header` | Present when one file has a header of its own: its path. This file has the documented schema, the `deflate` codec and another sync marker. All other files have the `observed` schema, the `null` codec and one sync marker. Such a case has no `damage` |
 | `stopped_at` | As in a stream case, but the event at fault need not be the one after the last that came out. It can be before the start, where the reader only looks at it |
-| `new_start` | Present when the read ends with the error of a file: the sequence number at which a new read can start behind the file that failed, which the error has to name, or `null` if it names none ([ITEM-22](../../spec/stream-items.md#what-is-not-an-item)) |
-| `failed_file` | Present when the read ends with `file-changed` or `file-gone`: the path of the file that the error has to name |
+| `new_start` | Present when the read ends with the error of a file: the sequence number at which a new read can start behind the file that failed, which the error has to name, or `null` if it names none, as for a file in the archive tier ([ITEM-22](../../spec/stream-items.md#what-is-not-an-item)) |
+| `failed_file` | Present when the read ends with `file-changed`, `file-gone` or `file-in-archive-tier`: the path of the file that the error has to name |
 | `unread` | Present when the error is `offset-not-found`: the files that could not be read to their end, which the error has to name, in any order. The case has them in the order of `files`. The list can be empty |
 | `other_event` | Present when the error is `position-mismatch`: the `seq`, `offset` and `enqueued` of the event that the files hold under the checkpoint's number. The error has to give it, and the checkpoint's event |
 
@@ -52,17 +53,18 @@ A case has the form of [a stream case](../stream/README.md#a-case), and the same
 | --- | --- | --- |
 | `changed` | The file has another version than the one that was listed | `file-changed` |
 | `gone` | The file is not there | `file-gone` |
+| `archived` | The file is in the archive tier. The listing says so already | `file-in-archive-tier` |
 
-This happens after the listing and before the reader's first request for the file. So the reader gets none of the bytes that the listing promised, however large the parts are in which it reads, and however far it reads ahead. The case's folder has the file as it was listed.
+A file is `archived` already when it is listed. It is `changed` or `gone` after the listing and before the reader's first request for it. So the reader gets none of the bytes that the listing promised, however large the parts are in which it reads, and however far it reads ahead. The case's folder has the file as it was listed.
 
 The list is not empty, and names each such file once, in the order of `files`. These cases show what a reader does once it knows of the change. That it asks for the listed version only, and compares the version of every successful answer, is for the tests of the storage part ([decision 0072](../../docs/decisions/0072-the-storage-library.md), points 7 and 12).
 
 ## Running a case
 
-1. Give the reader the files as the listing of the partition, in the order of `files`. The paths in a case are not in the form of Capture's names, so a test makes a name for each that sorts in this order. If the case has `storage`, the listing still gives those files as they were, and every request for one of them gets the answer that its `state` stands for. A test of the reader's rules alone, with no storage, tells them that the file has changed or is gone in place of its bytes. For an error, the file's name is the one that the test gave it.
-2. Open the read with the start and the end that `case.json` asks for, ask for the offsets if `include_offset` says so, and forbid the question to the hub. Hand over the start unchanged: a number as a signed 64-bit integer that was never a floating-point value, a time with all its digits, which the reader rounds, and an offset as text.
+1. Give the reader the files as the listing of the partition, in the order of `files`. The paths in a case are not in the form of Capture's names, so a test makes a name for each that sorts in this order. If the case has `storage`, the listing still gives those files as they were, and every request for one of them gets the answer that its `state` stands for. A test of the reader's rules alone, with no storage, tells them in place of its bytes that the file has changed, is gone or is in the archive tier. The listing gives the tier too. For an error, the file's name is the one that the test gave it.
+2. Open the read with the start and the end that `case.json` asks for, ask for the offsets if `include_offset` says so, and forbid the question to the hub. Choose that a resume goes past files that cannot be read exactly if the case has `past_unreadable`. Hand over the start unchanged: a number as a signed 64-bit integer that was never a floating-point value, a time with all its digits, which the reader rounds, and an offset as text.
 3. Go on as with a stream case, [from step 3](../stream/README.md#running-a-case). Here a case can expect a gap item: compare it like every other line. The last event given, which the error names, can be from an earlier file. Only an event that this read has given counts, and not a checkpoint's event that the reader has merely found. With another start than `earliest`, find the event at fault by its number, `stopped_at`: no other event of the case has it.
-4. If the read ends with the error of a file, check too that the error names the file that failed, which is `failed_file` if the case has it, that its kind is a file that cannot be used, and that it names the number in `new_start`, or none if that is `null`.
+4. If the read ends with the error of a file, check too that the error names the file that failed, which is `failed_file` if the case has it, that its kind is a file that cannot be used, or for the archive tier that somebody has to act, and that it names the number in `new_start`, or none if that is `null`.
 5. If it ends with `offset-not-found`, check that the error names exactly the files in `unread`, by the names from step 1, and reports no answer of the hub. If it ends with `position-mismatch`, check that the error names the archive as the origin, and gives the sequence number, offset and enqueued time of the checkpoint's event and of `other_event`, and nothing of their contents. It has the offsets also if `include_offset` is `false`.
 
 ## Gap items and errors
@@ -73,18 +75,19 @@ The list is not empty, and names each such file once, in the order of `files`. T
 | --- | --- |
 | `archive-continuity-unproven` | Between two files, if the read goes from one to the other and the numbers rise by more than one |
 | `start-unavailable` | At a start by number that is before every event in the files. `requested` is the number N at which the read is to start. For a start after M, that is M + 1 |
-| `archive-position-missing` | At a resume, if the files have gone past the checkpoint's event and do not hold it |
+| `archive-position-missing` | At a resume, if the files have gone past the checkpoint's event and do not hold it. A resume after an event does not give it if the next event has the very next number and is the first in its file |
+| `archive-unreadable` | At a resume with `past_unreadable`, in place of the error of a file that can hold the checkpoint's event. At a start at the newest event, if the last event can be in a file that cannot be read. Then both bounds are `null` |
 | `position-mismatch` | At a resume, if the files hold another event under the checkpoint's number. The read then ends with the error of the same name |
 
 Each bound has the sequence number and the enqueued time of its event, and not the merge time. If the enqueued time of the later event cannot be used, `next_found` is `null`.
 
-The errors are those of [the stream cases](../stream/README.md#errors). `sequence-number-not-rising` also stands for an event whose number is not greater than that of the last event in an earlier file. `file-changed` and `file-gone` come from storage. Two more come from the start: `offset-not-found` and `position-mismatch` ([ITEM-22](../../spec/stream-items.md#what-is-not-an-item)).
+The errors are those of [the stream cases](../stream/README.md#errors). `sequence-number-not-rising` also stands for an event whose number is not greater than that of the last event in an earlier file. `file-changed`, `file-gone` and `file-in-archive-tier` come from storage. Two more come from the start: `offset-not-found` and `position-mismatch` ([ITEM-22](../../spec/stream-items.md#what-is-not-an-item)).
 
 ## What the cases do not cover
 
 - **The listing:** its order, its pages, names of another format, and a listing that fails.
-- **Storage:** requests that fail, a file that changes or goes away after the reader has had a part of it, and the archive tier.
-- **What is still open for starts:** a start at a time after a file that cannot be read, one at the newest event when a file cannot be read and no later one holds an event, and a search by number or time in files whose numbers overlap ([ITEM-19](../../spec/stream-items.md#starts-and-resumes), "Open"). The script refuses such an overlap also where it lies behind the end of the read.
+- **Storage:** requests that fail, and a file that changes or goes away after the reader has had a part of it.
+- **What is still open for starts:** a start at a time after a file that cannot be read, and a search by number or time in files whose numbers overlap ([ITEM-19](../../spec/stream-items.md#starts-and-resumes), "Open"). The script refuses such an overlap also where it lies behind the end of the read.
 - **A start by number or a resume, when a file holds a number greater than N and, behind it, one that is N or less.** N is the number at which the read is to start, or that of the checkpoint's event. The rules do not say how far a reader has to look in such a file before it decides that an event is missing. The script refuses every such case, also one whose result is clear, as when the reader has already found the checkpoint's event.
 - **An older checkpoint without a merge time** for an event that the program has had (MERGE-4). No version of Spruit has written one.
 - **A start after the greatest sequence number,** which is an error before the read begins.

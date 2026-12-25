@@ -1,0 +1,19 @@
+{
+  "about": "The second of three files is in the archive tier. The read gives the event of the first, and ends with the error. The file is sound and only has to be brought back, so the error names no number for a new start.",
+  "rules": ["ITEM-22"],
+  "wrong_reader": [
+    "Goes past the file with a gap item",
+    "Names 3 as a new start"
+  ],
+  "storage": [
+    {"file": "blobs/2.avro", "state": "archived"}
+  ],
+  "failed_file": "blobs/2.avro",
+  "new_start": null,
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

@@ -1,0 +1,16 @@
+{
+  "about": "The program has chosen to go past files that cannot be read. The second block of the first file is damaged and can hold the checkpoint's event, 2. The next event is 5.",
+  "rules": ["ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Goes past files in the archive tier only",
+    "Begins with 1, the only event of the first file that it can read"
+  ],
+  "damage": {"file": "blobs/1.avro", "kind": "other-sync-marker", "block": 1},
+  "past_unreadable": true,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

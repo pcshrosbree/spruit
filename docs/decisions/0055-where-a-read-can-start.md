@@ -2,7 +2,7 @@
 
 > *A read can start wherever Event Hubs lets one start: at the earliest or the newest event, at a time, at or after a sequence number, at or after an offset. It can also start at a checkpoint. Each start means the same in .NET and in Rust, and for files as for the live hub. If the reader does not find an event with the given offset, the read ends with an error and does not begin somewhere else.*
 
-- **Status:** Superseded in part by [0064](0064-a-read-can-end-when-it-has-caught-up.md)
+- **Status:** Superseded in part by [0064](0064-a-read-can-end-when-it-has-caught-up.md) and [0076](0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)
 - **Date:** 2026-12-24
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#28](https://github.com/pcshrosbree/spruit/issues/28) and [#10](https://github.com/pcshrosbree/spruit/issues/10), the parts on which event a start selects

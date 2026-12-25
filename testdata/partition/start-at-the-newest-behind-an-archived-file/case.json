@@ -1,0 +1,18 @@
+{
+  "about": "The last file is in the archive tier, so the reader does not know the last event. A gap item says so at once, with both bounds null, and the read ends normally.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19", "ITEM-21"],
+  "wrong_reader": [
+    "Ends with the error of the file",
+    "Ends normally without the gap item",
+    "Gives 1 as the last known event"
+  ],
+  "storage": [
+    {"file": "blobs/2.avro", "state": "archived"}
+  ],
+  "read": "files-only",
+  "start": "newest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

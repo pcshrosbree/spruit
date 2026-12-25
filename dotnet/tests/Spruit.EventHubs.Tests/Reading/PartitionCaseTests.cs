@@ -18,10 +18,10 @@ public sealed class PartitionCaseTests
     private const int AtLeast = 33;
 
     /// <summary>
-    /// The cases with this start in which a file changes or goes away. No reader of files in storage exists yet, so nothing
-    /// here can do that. The number is exact, so a new case of this kind has to change it.
+    /// The cases with this start in which a file changes, goes away or is in the archive tier. No reader of files in storage exists yet, so nothing
+    /// here can show that. The number is exact, so a new case of this kind has to change it.
     /// </summary>
-    private const int WithStorage = 11;
+    private const int WithStorage = 12;
 
     private static readonly string s_root = Path.Combine(AppContext.BaseDirectory, "testdata", "partition");
 

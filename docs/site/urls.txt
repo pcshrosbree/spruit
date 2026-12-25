@@ -94,6 +94,8 @@ decisions/0070-a-file-that-cannot-be-read-ends-the-read.html
 decisions/0071-a-step-between-two-files-is-a-possible-gap.html
 decisions/0072-the-storage-library.html
 decisions/0074-the-plain-read-of-a-file-in-memory.html
+decisions/0075-a-start-at-the-newest-event-when-the-last-file-cannot-be-read.html
+decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.html
 decisions/README.html
 guide/index.html
 index.html

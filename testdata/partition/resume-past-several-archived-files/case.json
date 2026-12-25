@@ -1,0 +1,19 @@
+{
+  "about": "The program has chosen to go past files that cannot be read. Two in a row are in the archive tier. Together they are one break, with one gap item.",
+  "rules": ["ITEM-15", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Gives a gap item for each file",
+    "Goes past the first file and ends at the second"
+  ],
+  "storage": [
+    {"file": "blobs/1.avro", "state": "archived"},
+    {"file": "blobs/2.avro", "state": "archived"}
+  ],
+  "past_unreadable": true,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

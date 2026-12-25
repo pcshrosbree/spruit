@@ -1,0 +1,18 @@
+{
+  "about": "The last file was listed and is no longer there. A new read lists the files again, so this read ends with the error.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Begins with a gap item, as behind a file in the archive tier"
+  ],
+  "storage": [
+    {"file": "blobs/2.avro", "state": "gone"}
+  ],
+  "failed_file": "blobs/2.avro",
+  "new_start": null,
+  "read": "files-only",
+  "start": "newest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

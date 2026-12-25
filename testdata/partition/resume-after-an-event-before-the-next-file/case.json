@@ -1,11 +1,11 @@
 {
-  "about": "The first file is damaged and the second begins with 3, right after the checkpoint's event. That event can still be in the damaged file, and the reader has to find it first.",
-  "rules": ["ITEM-19", "ITEM-22"],
+  "about": "The first file is damaged and can hold the checkpoint's event, 2. The second begins with 3. Nothing fits between the two, so the read goes on with 3.",
+  "rules": ["ITEM-19"],
   "wrong_reader": [
-    "Looks for the number after the checkpoint's, and takes the damaged file for one that it does not need"
+    "Ends with the error of the damaged file",
+    "Gives a gap item"
   ],
   "damage": {"file": "blobs/1.avro", "kind": "bad-magic"},
-  "new_start": 3,
   "read": "files-only",
   "start": {"after_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
   "until": "caught-up",
