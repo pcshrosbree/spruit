@@ -2,7 +2,7 @@
 
 > *The Event Hubs connector reads Capture's files with `Azure.Storage.Blobs` in .NET and `azure_storage_blob` in Rust, behind an internal interface of its own. The library's own retries are off: one rule of Spruit's decides about every retry, also when a download is interrupted. All parts of a file come from the version that was listed. No text of the library or the service gets into Spruit's errors.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0085](0085-how-long-spruit-waits-for-storage.md)
 - **Date:** 2026-12-24
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part:** [0011](0011-rust-runtime-and-credentials.md) and [0012](0012-hand-written-avro-decoder.md), where they leave this choice to an experiment against the real service; and [0027](0027-core-packages-take-only-needed-dependencies.md), with one exception for `Apache.Arrow`

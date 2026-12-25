@@ -160,3 +160,5 @@
   href: ../../../decisions/0082-more-ways-to-read-one-capture-file.md
 - name: "0083. A Capture file in storage that changes while it is read, or after that"
   href: ../../../decisions/0083-a-capture-file-that-changes.md
+- name: "0085. How long Spruit waits for storage, and how a program stops it"
+  href: ../../../decisions/0085-how-long-spruit-waits-for-storage.md

@@ -149,6 +149,8 @@ implementation, and the optional `ILogger` package leaves the field out.
 | `gap` | warning | `reason`, `last_known`, `next_found`, `requested` |
 | `files.quiet` | warning | `reference`. A files-only read got no blob for the configured time, and knows of no later event in the hub. A quiet partition looks the same |
 | `request.retried` | debug | `operation`, `error_kind` |
+| `storage.unavailable` | warning | `error_kind`. Requests for the partition have been in trouble for 30 seconds ([decision 0085](../decisions/0085-how-long-spruit-waits-for-storage.md)). Logged once, until `storage.recovered` |
+| `storage.recovered` | information | None. All its requests work again. Not logged if the read ends first |
 | `metric.unsupported` | warning | `metric`. Rust only: the implementation does not know this metric's kind. Logged once for each metric, by the implementation or by the interface's own default |
 
 `reference`, `requested`, `last_known` and `next_found` are sequence numbers. The first two have the meanings that [Stream items](../../spec/stream-items.md) gives them.
