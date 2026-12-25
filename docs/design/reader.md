@@ -132,7 +132,7 @@ If the program names an archive, it also chooses which source a read uses ([deci
   within the limit, or the archive has run out. If only the hub holds the event or the checkpoint to start at, it begins live whatever the limit. It returns to the archive when a forced
   switch takes it there, or when it is too far beyond the limit.
 - **Files only:** the reader never opens a receiver. Such a read can be given an end: it then lists the files once and ends after them. Without an end, it waits for the next file. If it learns that the archive has stalled, because for the silence time of the files it knows of a later event in the hub and no file has brought one that the read can use, it
-  yields a gap item and goes on waiting.
+  yields a gap item and goes on waiting. How it asks the hub is in [decision 0077](../decisions/0077-how-the-reader-asks-the-hub.md): over HTTPS for now, and later over AMQP as well, each as the fallback for the other.
 
 If it says that there is no archive, live first is the only choice and the default. The other two are refused, and a limit has no effect.
 Of the rules below, only those on the consumer group then hold.
@@ -196,7 +196,7 @@ stalled live link, mode changes and the consumer group hold for live first too.
   switch.
 - A live receiver joins the consumer group that the program named, or `$Default` if it named none and has no
   coordinator. Without a coordinator, the reader never asks for exclusive access
-  ([decision 0052](../decisions/0052-the-consumer-group-of-a-live-read.md)). Reading blobs uses no consumer group. Since a stalled
+  ([decision 0052](../decisions/0052-the-consumer-group-of-a-live-read.md)). Reading blobs uses no consumer group. If a files-only read asks the hub over HTTPS, the request names the program's group, or `$Default`, and joins none ([decision 0077](../decisions/0077-how-the-reader-asks-the-hub.md)). Since a stalled
   archive opens a receiver, every read that names a hub can come to need one, unless it is files-only.
 
 ## Fidelity

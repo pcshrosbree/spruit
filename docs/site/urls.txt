@@ -96,6 +96,7 @@ decisions/0072-the-storage-library.html
 decisions/0074-the-plain-read-of-a-file-in-memory.html
 decisions/0075-a-start-at-the-newest-event-when-the-last-file-cannot-be-read.html
 decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.html
+decisions/0077-how-the-reader-asks-the-hub.html
 decisions/README.html
 guide/index.html
 index.html

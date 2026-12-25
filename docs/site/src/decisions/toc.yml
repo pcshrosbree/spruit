@@ -146,3 +146,5 @@
   href: ../../../decisions/0075-a-start-at-the-newest-event-when-the-last-file-cannot-be-read.md
 - name: "0076. A resume when the file with the checkpoint's event cannot be read"
   href: ../../../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md
+- name: "0077. How the reader asks the hub how far a partition goes"
+  href: ../../../decisions/0077-how-the-reader-asks-the-hub.md

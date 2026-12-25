@@ -2,7 +2,7 @@
 
 > *A program can say which of the hub's consumer groups a live read joins. If it says nothing, a read without a coordinator joins `$Default`, and never asks for exclusive access, so it disconnects nobody. A read with a coordinator does ask for it, and can disconnect other people's readers. So there the program has to name the group. Reading files uses no consumer group.*
 
-- **Status:** Superseded in part by [0053](0053-which-source-a-read-uses.md)
+- **Status:** Superseded in part by [0053](0053-which-source-a-read-uses.md) and [0077](0077-how-the-reader-asks-the-hub.md)
 - **Date:** 2026-12-23
 - **Deciders:** Peter Shrosbree
 - **Issue:** none; it relates to [#31](https://github.com/pcshrosbree/spruit/issues/31) and [#112](https://github.com/pcshrosbree/spruit/issues/112)
