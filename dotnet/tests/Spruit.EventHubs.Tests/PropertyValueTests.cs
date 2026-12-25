@@ -120,6 +120,26 @@ public sealed class PropertyValueTests
         PropertiesOfACase().GetEnumerator().Current.Key.ShouldBeNull();
     }
 
+    [Fact]
+    public void Current_AfterTheLastEntry_IsStillTheLast()
+    {
+        EventProperties properties = PropertiesOfACase();
+        EventProperties.Enumerator entries = properties.GetEnumerator();
+        for (int entry = 0; entry < properties.Count; entry++)
+        {
+            entries.MoveNext().ShouldBeTrue();
+        }
+        KeyValuePair<string, PropertyValue> last = entries.Current;
+        last.Key.ShouldNotBeNull();
+
+        // Asking again must not move it either.
+        for (int call = 0; call < 2; call++)
+        {
+            entries.MoveNext().ShouldBeFalse();
+            entries.Current.ShouldBe(last);
+        }
+    }
+
     /// <summary>What a program does with each event must cost nothing more than the event.</summary>
     [Fact]
     public void Properties_WalkedAndLookedUp_AllocateNothing()

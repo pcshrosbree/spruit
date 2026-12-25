@@ -24,6 +24,11 @@ pub struct CaptureFile<'f> {
 impl<'f> CaptureFile<'f> {
     /// Reads the header of a file, given all of its bytes. No event is read yet.
     ///
+    /// The decoder has limits, so that a damaged or hostile file cannot make it use memory without bound. A sound file can go
+    /// over one too, and is then refused with [`LimitExceeded`](crate::CaptureErrorKind::LimitExceeded): here for its header,
+    /// and by the iterator of [`blocks`](Self::blocks) for a block, for instance a very large one. A program cannot set the
+    /// limits yet.
+    ///
     /// # Errors
     ///
     /// [`ReadError::Capture`] if the header is damaged or goes over a limit, or has a schema or a codec that Spruit does not

@@ -133,7 +133,7 @@ public sealed class CaptureBatchTests
     /// many blocks shows it.
     /// </summary>
     [Fact]
-    public void Clear_AfterEachOfManyBlocks_TakesNoMoreMemoryThanForOne()
+    public void Clear_AfterEachOfManyBlocks_AllocatesUnderTenBytesPerBlockOnAverage()
     {
         const int Blocks = 10_000;
         byte[] time = new byte[100];

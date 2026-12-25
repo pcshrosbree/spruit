@@ -19,6 +19,11 @@ public static class CaptureFile
     /// <see cref="CaptureFormatException.LastSequenceNumber"/> names the last event that the program has had.
     /// </para>
     /// <para>
+    /// The decoder has limits, so that a damaged or hostile file cannot make it use memory without bound. A sound file can go
+    /// over one too, for instance with a very large block, and is then refused with <see cref="CaptureError.LimitExceeded"/>. A
+    /// program cannot set the limits yet.
+    /// </para>
+    /// <para>
     /// A call that collects the events, such as <c>ToList()</c>, throws too, and then gives no list: the good events are lost
     /// with it. To keep them, add each one to a list in the loop.
     /// </para>

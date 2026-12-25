@@ -63,6 +63,10 @@ public sealed class StreamCaseTests
         {
             error?.SequenceNumber.ShouldBeNull();
         }
+        if (error is null)
+        {
+            offsets.Count.ShouldBe(OffsetsOf(blocks).Count(), "a sound file gives every event stored in it");
+        }
         string[] expected = File.ReadAllLines(Path.Combine(folder, "expected.jsonl"));
         given.Count.ShouldBe(expected.Length);
         foreach ((JsonNode line, string wanted) in given.Zip(expected))

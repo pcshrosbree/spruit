@@ -1,6 +1,5 @@
-//! Smoke test for the `spruit-eventhubs` skeleton: the crate links, and its
-//! package metadata carries the repository's licence and toolchain
-//! conventions.
+//! Smoke test for `spruit-eventhubs`: the crate links, and its package
+//! metadata carries the repository's licence and toolchain conventions.
 
 use std::env;
 use std::hint::black_box;
