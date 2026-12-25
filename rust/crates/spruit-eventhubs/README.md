@@ -7,9 +7,9 @@ blobs that Event Hubs Capture writes to Azure Storage, and recent events from
 the hub over AMQP 1.0. The switch between the two is automatic, and each switch
 yields a mode-change item, which the consumer may ignore.
 
-**Status: early development.** So far the crate reads one Capture file that a
-program holds in memory. Nothing in it reads from Azure Storage or from the hub
-yet.
+**Status: early development.** So far the crate reads one Capture file from
+bytes that a program supplies. Nothing in it reads from Azure Storage or from the
+hub yet.
 
 ```rust,no_run
 use spruit_eventhubs::{CaptureFile, ReadError};
@@ -33,9 +33,15 @@ on another thread if the file is large, for example inside tokio's
 `spawn_blocking`: move the bytes in there, open the file there, and go through its
 blocks there.
 
-The decoder has limits, so that a damaged or hostile file cannot make it use memory
-without bound. A sound file can go over one too, for instance with a very large
-block. The read then ends with a `ReadError::Capture` of the kind
+The decoder has limits, so the memory that a damaged or hostile file can make it
+use is bounded. The bound is not tight: a crafted file of less than 1 MB can need
+about 700 MB. If the system refuses memory for the schema's text, a block's data
+or the events, the read ends with `ReadError::OutOfMemory`. If one of a few small
+allocations fails, the process ends instead. Linux can also kill the process if
+it goes over a container's memory limit.
+
+A sound file can go over a limit too, for instance with a very large block. The
+read then ends with a `ReadError::Capture` of the kind
 `CaptureErrorKind::LimitExceeded`. A program cannot set the limits yet.
 
 ## What it will hold

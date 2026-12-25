@@ -11,7 +11,7 @@ changes come first in each section.
 
 ### Added
 
-- `CaptureFile`, which reads a Capture file in memory. `CaptureFile::blocks` gives its events in blocks,
+- `CaptureFile`, which reads a Capture file from its bytes. `CaptureFile::blocks` gives its events in blocks,
   and an event is an `EventHubsEvent`. If the file has a fault, the good events before it come first.
 - `Timestamp`, a moment in UTC in whole milliseconds. It prints as a date and time, such as
   `2026-12-17T22:21:14.123Z`.

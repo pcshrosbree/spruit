@@ -1,4 +1,4 @@
-//! A Capture file that a program holds in memory.
+//! A Capture file, read from bytes that a program supplies.
 
 mod blocks;
 mod file_events;
@@ -15,7 +15,7 @@ use crate::capture::reader::BlockReader;
 use crate::capture::records::CaptureSchema;
 use crate::capture::schema;
 
-/// A Capture file that a program holds in memory. The crate's page has an example.
+/// A Capture file, read from bytes that a program supplies. The crate's page has an example.
 pub struct CaptureFile<'f> {
     bytes: &'f [u8],
     header: Header<'f>,
@@ -26,10 +26,15 @@ pub struct CaptureFile<'f> {
 impl<'f> CaptureFile<'f> {
     /// Reads the header of a file, given all of its bytes. No event is read yet.
     ///
-    /// The decoder has limits, so that a damaged or hostile file cannot make it use memory without bound. A sound file can go
-    /// over one too, and is then refused with [`LimitExceeded`](crate::CaptureErrorKind::LimitExceeded): here for its header,
-    /// and by the iterator of [`blocks`](Self::blocks) for a block, for instance a very large one. A program cannot set the
-    /// limits yet. [`CaptureLimitName`](crate::CaptureLimitName) gives their values.
+    /// The decoder has limits, so the memory that a damaged or hostile file can make it use is bounded. The bound is not tight:
+    /// a crafted file of less than 1 MB can need about 700 MB. If the system refuses memory for the schema's text, a
+    /// block's data or the events, the read ends with [`ReadError::OutOfMemory`]. If one of a few small allocations fails, the
+    /// process ends instead. Linux can also kill the process if it goes over a container's memory limit.
+    ///
+    /// A sound file can go over a limit too, and is then refused with
+    /// [`LimitExceeded`](crate::CaptureErrorKind::LimitExceeded): here for its header, and by the iterator of
+    /// [`blocks`](Self::blocks) for a block, for instance a very large one. A program cannot set the limits yet.
+    /// [`CaptureLimitName`](crate::CaptureLimitName) gives their values.
     ///
     /// # Errors
     ///
