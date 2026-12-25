@@ -31,9 +31,10 @@ From F#, the same call works: `for found in CaptureFile.ReadEvents(File.ReadAllB
 Decoding keeps its thread busy and never waits. In an asynchronous program, run the whole loop on
 another thread if the file is large, for example inside `Task.Run`.
 
-The decoder has limits, so that a damaged or hostile file cannot make it use memory without bound. A
-sound file can go over one too, for instance with a very large block. The loop then throws a
-`CaptureFormatException` whose `Error` is `CaptureError.LimitExceeded`. A program cannot set the
-limits yet.
+The decoder has limits, so the memory that a damaged or hostile file can make it use is bounded.
+The bound is not tight: a crafted file of less than 1 MB can need almost 2 GB. If memory runs out,
+the loop throws an `OutOfMemoryException`. A sound file can go over a limit too, for instance with a
+very large block. The loop then throws a `CaptureFormatException` whose `Error` is
+`CaptureError.LimitExceeded`. A program cannot set the limits yet.
 
 Spruit's .NET packages are licensed under the [MIT licence](https://github.com/pcshrosbree/spruit/blob/main/dotnet/LICENSE).

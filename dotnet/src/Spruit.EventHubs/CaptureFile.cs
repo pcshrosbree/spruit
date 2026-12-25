@@ -25,9 +25,10 @@ public static class CaptureFile
     /// <see cref="CaptureFormatException.LastSequenceNumber"/> names the last event that the program has had.
     /// </para>
     /// <para>
-    /// The decoder has limits, so that a damaged or hostile file cannot make it use memory without bound. A sound file can go
-    /// over one too, for instance with a very large block, and is then refused with <see cref="CaptureError.LimitExceeded"/>. A
-    /// program cannot set the limits yet. <see cref="CaptureLimitName"/> gives their values.
+    /// The decoder has limits, so the memory that a damaged or hostile file can make it use is bounded. The bound is not tight:
+    /// a crafted file of less than 1 MB can need almost 2 GB. A sound file can go over a limit too, for instance with a very
+    /// large block, and is then refused with <see cref="CaptureError.LimitExceeded"/>. A program cannot set the limits yet.
+    /// <see cref="CaptureLimitName"/> gives their values.
     /// </para>
     /// <para>
     /// A call that collects the events, such as <c>ToList()</c> or F#'s <c>Seq.toList</c>, throws too, and then gives no list:
