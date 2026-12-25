@@ -316,6 +316,13 @@ fn every_stream_case_gives_its_expected_stream() {
         let (offsets, blocks) = stored(seen.offsets.len(), &events[path]);
         assert_eq!(seen.offsets, offsets, "{name}");
         assert_eq!(seen.blocks, blocks, "{name}");
+        if seen.error.is_none() {
+            let (all, _) = stored(usize::MAX, &events[path]);
+            assert_eq!(
+                offsets, all,
+                "{name}: a sound file gives every event stored in it"
+            );
+        }
         let stopped_at = seen
             .error
             .as_ref()

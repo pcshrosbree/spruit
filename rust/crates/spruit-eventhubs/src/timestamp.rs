@@ -43,4 +43,12 @@ mod tests {
         assert_eq!(Timestamp::new(-1_500).to_system_time(), expected);
         assert!(expected.is_some());
     }
+
+    #[test]
+    fn a_time_before_1601_is_none_on_windows_alone() {
+        let year_1 = Timestamp::new(-62_135_596_800_000).to_system_time();
+        let expected = SystemTime::UNIX_EPOCH.checked_sub(Duration::from_secs(62_135_596_800));
+        assert_eq!(year_1, expected);
+        assert_eq!(year_1.is_none(), cfg!(windows));
+    }
 }

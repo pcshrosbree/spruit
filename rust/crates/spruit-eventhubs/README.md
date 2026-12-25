@@ -27,6 +27,11 @@ fn print_events(file: &[u8]) -> Result<(), ReadError> {
 }
 ```
 
+The decoder has limits, so that a damaged or hostile file cannot make it use memory
+without bound. A sound file can go over one too, for instance with a very large
+block. The read then ends with a `ReadError::Capture` of the kind
+`CaptureErrorKind::LimitExceeded`. A program cannot set the limits yet.
+
 ## What it will hold
 
 - The archive reader: blob listing, a per-blob index, ranged reads and an Avro

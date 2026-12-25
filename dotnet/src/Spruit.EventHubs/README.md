@@ -24,4 +24,9 @@ catch (CaptureFormatException error)
 }
 ```
 
+The decoder has limits, so that a damaged or hostile file cannot make it use memory without bound. A
+sound file can go over one too, for instance with a very large block. The loop then throws a
+`CaptureFormatException` whose `Error` is `CaptureError.LimitExceeded`. A program cannot set the
+limits yet.
+
 Spruit's .NET packages are licensed under the [MIT licence](https://github.com/pcshrosbree/spruit/blob/main/dotnet/LICENSE).
