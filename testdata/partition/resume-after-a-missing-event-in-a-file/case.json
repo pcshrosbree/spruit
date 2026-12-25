@@ -1,0 +1,14 @@
+{
+  "about": "One file holds the events before and after the checkpoint's, and not the event itself. The gap item has the checkpoint's event as the last known. The merge time goes on from the checkpoint's.",
+  "rules": ["ITEM-16", "ITEM-18", "MERGE-3"],
+  "wrong_reader": [
+    "Takes it for an ordinary hole, and goes on without a word",
+    "Begins the merge time anew after the gap item"
+  ],
+  "read": "files-only",
+  "start": {"after_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:15.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

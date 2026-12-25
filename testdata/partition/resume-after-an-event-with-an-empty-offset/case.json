@@ -1,0 +1,15 @@
+{
+  "about": "The event under the checkpoint's number has an empty offset in the files. A mismatch needs all three fields, so this is the error of the event, without a gap item.",
+  "rules": ["EVENT-5", "ITEM-18", "ITEM-22"],
+  "wrong_reader": [
+    "Takes it for a mismatch"
+  ],
+  "stopped_at": 2,
+  "new_start": null,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

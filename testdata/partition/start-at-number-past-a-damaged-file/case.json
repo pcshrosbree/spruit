@@ -1,0 +1,15 @@
+{
+  "about": "The first file is damaged. The second begins with 3, so the event that is asked for cannot be in the first.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Ends with the error of a file that it does not need",
+    "Gives a gap item, since it does not know the earliest event"
+  ],
+  "damage": {"file": "blobs/1.avro", "kind": "bad-magic"},
+  "read": "files-only",
+  "start": {"at_sequence_number": 4},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

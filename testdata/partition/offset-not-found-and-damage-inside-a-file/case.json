@@ -1,0 +1,17 @@
+{
+  "about": "No file holds the offset. The first block of the first file can be read and the second is damaged. That file could not be read to its end, so the error names it.",
+  "rules": ["CAP-3", "ITEM-19"],
+  "wrong_reader": [
+    "Names only files of which nothing could be read"
+  ],
+  "damage": {"file": "blobs/1.avro", "kind": "other-sync-marker", "block": 1},
+  "unread": [
+    "blobs/1.avro"
+  ],
+  "read": "files-only",
+  "start": {"at_offset": "250"},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

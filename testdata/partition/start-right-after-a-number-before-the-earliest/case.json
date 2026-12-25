@@ -1,0 +1,13 @@
+{
+  "about": "A start after 4 is one at 5, which is the earliest event. Nothing that was asked for is missing, although 4 is not there.",
+  "rules": ["ITEM-19"],
+  "wrong_reader": [
+    "Compares the given number with the earliest event, and gives a gap item"
+  ],
+  "read": "files-only",
+  "start": {"after_sequence_number": 4},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

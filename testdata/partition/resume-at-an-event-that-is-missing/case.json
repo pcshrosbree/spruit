@@ -1,0 +1,15 @@
+{
+  "about": "The files have passed the event of the checkpoint without holding it. The program never had that event, so the gap item has no last known, and the event's later time does not count for the merge time.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19", "MERGE-4"],
+  "wrong_reader": [
+    "Gives the checkpoint's event as the last known",
+    "Begins with the next event without a word",
+    "Counts the time of the missing event for the merge time"
+  ],
+  "read": "files-only",
+  "start": {"at_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:15.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

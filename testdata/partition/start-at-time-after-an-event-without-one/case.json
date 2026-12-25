@@ -1,0 +1,15 @@
+{
+  "about": "The first event has no enqueued time. It could be the one to begin with, so the read ends.",
+  "rules": ["EVENT-4", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Passes over the event, and begins with the next"
+  ],
+  "stopped_at": 1,
+  "new_start": null,
+  "read": "files-only",
+  "start": {"at_time": "2026-12-17T22:21:15.123Z"},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

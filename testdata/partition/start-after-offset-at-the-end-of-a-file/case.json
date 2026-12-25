@@ -1,0 +1,13 @@
+{
+  "about": "The event with the offset is the last of its file, and the next file begins with the number that follows.",
+  "rules": ["ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Gives a gap item at the new file"
+  ],
+  "read": "files-only",
+  "start": {"after_offset": "200"},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

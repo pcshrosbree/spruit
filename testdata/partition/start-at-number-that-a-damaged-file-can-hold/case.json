@@ -1,0 +1,16 @@
+{
+  "about": "The second file is damaged and the third begins with 5. Number 4 can be in the damaged one, so the read ends with its error. Nothing shows a break, so there is no gap item.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Leaves out the damaged file, and begins with 5",
+    "Gives a gap item before the error"
+  ],
+  "damage": {"file": "blobs/2.avro", "kind": "bad-magic"},
+  "new_start": 5,
+  "read": "files-only",
+  "start": {"at_sequence_number": 4},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

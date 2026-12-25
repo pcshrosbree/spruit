@@ -1,0 +1,15 @@
+{
+  "about": "The number is lower than every number in the files. A gap item names it, and the read begins with the earliest event.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Begins with the earliest event without a word",
+    "Leaves out the number that was asked for",
+    "Gives the earliest event's number less one as the last known"
+  ],
+  "read": "files-only",
+  "start": {"at_sequence_number": 2},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

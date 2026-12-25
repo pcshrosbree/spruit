@@ -1,0 +1,15 @@
+{
+  "about": "The files hold another event under the number of the checkpoint's. The program never had the one in the checkpoint, so the gap item has no last known.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Gives the event that it finds",
+    "Gives the checkpoint's event as the last known"
+  ],
+  "other_event": {"seq": 2, "offset": "999", "enqueued": "2026-12-17T22:21:14.123Z"},
+  "read": "files-only",
+  "start": {"at_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

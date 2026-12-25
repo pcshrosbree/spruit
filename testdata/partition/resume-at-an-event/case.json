@@ -1,0 +1,14 @@
+{
+  "about": "The checkpoint holds the first event of a read that gave none. The files hold it, and it is given first, once. Event 1 before it has a later time, which does not count for the merge time.",
+  "rules": ["ITEM-18", "ITEM-19", "MERGE-4"],
+  "wrong_reader": [
+    "Goes on after the event, as after one that was given",
+    "Counts the times of events that it passes over"
+  ],
+  "read": "files-only",
+  "start": {"at_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

@@ -1,0 +1,14 @@
+{
+  "about": "The number lies between two events of a block. The read begins with the next event, and there is no gap item.",
+  "rules": ["ITEM-19"],
+  "wrong_reader": [
+    "Gives a gap item, since the number is not there",
+    "Ends with an error, since the number is not there"
+  ],
+  "read": "files-only",
+  "start": {"at_sequence_number": 3},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

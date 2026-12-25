@@ -1,0 +1,15 @@
+{
+  "about": "Before the checkpoint's event, a number falls from 5 to 3. Nobody can say then where the event is.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Looks only for the number, and goes on after it"
+  ],
+  "stopped_at": 3,
+  "new_start": null,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

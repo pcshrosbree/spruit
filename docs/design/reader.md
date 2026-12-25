@@ -56,8 +56,8 @@ no sign of a stalled link either, and a new receiver that returns the last deliv
   so never hard-code the default path. Whether Spruit can also read these from Azure Resource Manager,
   and where it learns of Capture's window settings, is open.
 - Report how far back history goes: the first event of the earliest blob that holds events,
-  and the hub's own earliest retained sequence number. For a start at sequence number N, the reader need not report the archive's earliest event if a later blob holds
-  an event numbered N or lower ([decision 0070](../decisions/0070-a-file-that-cannot-be-read-ends-the-read.md)). Subject to that exception, a files-only read reports the first alone if
+  and the hub's own earliest retained sequence number. For a start at sequence number N, and for a resume from an event numbered N, the reader need not report the archive's earliest event if a later blob holds
+  an event numbered N or lower ([decision 0070](../decisions/0070-a-file-that-cannot-be-read-ends-the-read.md), [ITEM-19](../../spec/stream-items.md#starts-and-resumes)). Subject to that exception, a files-only read reports the first alone if
   it does not learn the second, and a read of a hub without an archive reports the second alone.
 
 ## Seeking

@@ -1,0 +1,13 @@
+{
+  "about": "A start after 2 is one at 3. The files begin with 5, so the gap item names 3.",
+  "rules": ["ITEM-16", "ITEM-19"],
+  "wrong_reader": [
+    "Names the number that the program gave"
+  ],
+  "read": "files-only",
+  "start": {"after_sequence_number": 2},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

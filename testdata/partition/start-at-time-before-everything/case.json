@@ -1,0 +1,13 @@
+{
+  "about": "The given time is before that of every event. The read begins with the earliest event, and there is no gap item.",
+  "rules": ["ITEM-19"],
+  "wrong_reader": [
+    "Gives a gap item with the reason start-unavailable"
+  ],
+  "read": "files-only",
+  "start": {"at_time": "2026-01-01T00:00:00.000Z"},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

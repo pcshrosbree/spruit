@@ -1,0 +1,14 @@
+{
+  "about": "The first file is damaged. The second begins with 3, so the checkpoint's event cannot be in the first. It is not in the second either.",
+  "rules": ["ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Ends with the error of the damaged file, since that could hold the event"
+  ],
+  "damage": {"file": "blobs/1.avro", "kind": "bad-magic"},
+  "read": "files-only",
+  "start": {"after_event": {"seq": 4, "offset": "400", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

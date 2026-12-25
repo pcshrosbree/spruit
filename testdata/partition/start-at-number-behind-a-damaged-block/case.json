@@ -1,0 +1,15 @@
+{
+  "about": "The first block of the file is damaged, and the second holds the number. The file cannot be read as far as that, and no later file rules it out.",
+  "rules": ["CAP-3", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Goes on in the file behind the damaged block"
+  ],
+  "damage": {"file": "blobs/1.avro", "kind": "other-sync-marker", "block": 0},
+  "new_start": null,
+  "read": "files-only",
+  "start": {"at_sequence_number": 3},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

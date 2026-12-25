@@ -1,0 +1,13 @@
+{
+  "about": "The number needs 54 bits. The event before it has the number that a 64-bit floating-point value rounds it to.",
+  "rules": ["ITEM-19"],
+  "wrong_reader": [
+    "Reads or compares the numbers as floating-point values, and begins one event too early"
+  ],
+  "read": "files-only",
+  "start": {"at_sequence_number": 9007199254740993},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

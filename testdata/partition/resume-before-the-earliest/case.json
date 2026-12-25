@@ -1,0 +1,14 @@
+{
+  "about": "Every event in the files is later than the checkpoint's.",
+  "rules": ["ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Begins with the earliest event without a word",
+    "Gives the reason start-unavailable"
+  ],
+  "read": "files-only",
+  "start": {"after_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

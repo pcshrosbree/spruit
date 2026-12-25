@@ -1,0 +1,14 @@
+{
+  "about": "There is a larger step before the start and another one after it. Only the second is in what the program asked for, and gives a gap item.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Leaves the comparison between files off once it has found the start",
+    "Gives a gap item for both steps"
+  ],
+  "read": "files-only",
+  "start": {"at_sequence_number": 4},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

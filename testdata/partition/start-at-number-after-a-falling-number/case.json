@@ -1,0 +1,15 @@
+{
+  "about": "Before the start, a number falls from 5 to 3. Nobody can say then where the start is.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Looks only for the number, and begins there"
+  ],
+  "stopped_at": 3,
+  "new_start": 7,
+  "read": "files-only",
+  "start": {"at_sequence_number": 6},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

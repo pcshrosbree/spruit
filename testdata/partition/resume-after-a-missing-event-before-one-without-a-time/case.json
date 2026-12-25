@@ -1,0 +1,15 @@
+{
+  "about": "The files have passed the checkpoint's event, and the first event after it has no enqueued time. The gap item comes first, with next_found null, and then the error.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-22"],
+  "wrong_reader": [
+    "Gives the error without the gap item"
+  ],
+  "stopped_at": 4,
+  "new_start": null,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

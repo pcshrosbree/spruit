@@ -1,0 +1,13 @@
+{
+  "about": "Before the start, an event has an empty offset. Its number and time can be used, so it does no harm.",
+  "rules": ["EVENT-5", "ITEM-19"],
+  "wrong_reader": [
+    "Ends with the error of an event that is not asked for"
+  ],
+  "read": "files-only",
+  "start": {"at_time": "2026-12-17T22:21:15.123Z"},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

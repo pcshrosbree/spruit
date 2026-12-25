@@ -1,0 +1,14 @@
+{
+  "about": "Event 2 has the offset, and a later time than event 3. The read begins with event 3, and the merge time with that event's own time.",
+  "rules": ["ITEM-19", "MERGE-3"],
+  "wrong_reader": [
+    "Gives event 2",
+    "Counts the time of event 2 for the merge time"
+  ],
+  "read": "files-only",
+  "start": {"after_offset": "200"},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

@@ -1,0 +1,15 @@
+{
+  "about": "The checkpoint's event is the last of its file, and the next file is damaged. The read ends without an event, so the error names none as the last one given.",
+  "rules": ["ITEM-22"],
+  "wrong_reader": [
+    "Names the checkpoint's event as the last one given"
+  ],
+  "damage": {"file": "blobs/2.avro", "kind": "bad-magic"},
+  "new_start": 4,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

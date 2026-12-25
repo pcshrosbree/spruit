@@ -1,0 +1,15 @@
+{
+  "about": "The files hold another event under the checkpoint's number: its offset is the same and its time is not. The gap item has the checkpoint's time.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-22"],
+  "wrong_reader": [
+    "Compares the number and the offset alone, and goes on",
+    "Gives the time that is in the file as that of the last known event"
+  ],
+  "other_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:15.123Z"},
+  "read": "files-only",
+  "start": {"after_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}
