@@ -1,4 +1,4 @@
-//! Finds the event at which a fresh read starts (ITEM-19).
+//! Finds the event at which a read starts (ITEM-19). For a checkpoint that names an event, `resume.rs` does.
 //!
 //! The search goes by the events as they are stored, since a fault in one before the start does no harm, unless it is one that
 //! the search has to judge. The event that is due is then judged in full, like every one behind it.
@@ -7,6 +7,7 @@ use std::time::SystemTime;
 
 use super::files_error::{FilesError, Group, safe_names};
 use super::listed_file::{Content, ListedFile};
+use super::resume::Resume;
 use super::{FilesRead, Gap, GapReason, OpenFile, Ready};
 use crate::capture::batch::{Batch, Event as StoredEvent, push_row};
 use crate::capture::limits::Limits;
@@ -16,7 +17,7 @@ use crate::event::error::{EventError, EventFault};
 use crate::event::position::{EventPosition, enqueued_time};
 use crate::{CaptureFile, ReadError};
 
-/// Where a fresh read starts.
+/// Where a read starts.
 #[derive(Debug, Clone)]
 pub(crate) enum Start {
     /// At the first event of the first file that holds one.
@@ -32,10 +33,12 @@ pub(crate) enum Start {
     AtOffset(String),
     /// Right after that event.
     AfterOffset(String),
+    /// At a checkpoint that names an event.
+    Resume(Resume),
 }
 
 /// An event in a file that is open at its block.
-struct Place<'f> {
+pub(super) struct Place<'f> {
     file: FileEvents<'f>,
     block: EventBatch,
     /// Its place in the block. It can be behind the last one.
@@ -45,20 +48,21 @@ struct Place<'f> {
 impl<'f> FilesRead<'f> {
     /// Goes to the start. What is ready then comes first. If that is nothing, the read goes on with the open file, or with the
     /// next one of the list.
-    pub(super) fn begin(&mut self, start: &Start) -> Result<Ready, FilesError> {
+    pub(super) fn begin(&mut self, start: Start) -> Result<Ready, FilesError> {
         match start {
             Start::Earliest => Ok(Ready::default()),
             Start::Newest => self.begin_at_the_end(),
-            Start::AtNumber(number) => self.begin_at_number(*number),
-            Start::AtTime(time) => self.begin_at_time(rounded_up(*time)),
+            Start::AtNumber(number) => self.begin_at_number(number),
+            Start::AtTime(time) => self.begin_at_time(rounded_up(time)),
             Start::AtOffset(offset) => {
-                let place = self.find_offset(offset)?;
+                let place = self.find_offset(&offset)?;
                 self.begin_at(place)
             }
             Start::AfterOffset(offset) => {
-                let place = self.find_offset(offset)?;
+                let place = self.find_offset(&offset)?;
                 self.begin_after(place)
             }
+            Start::Resume(resume) => self.resume(resume),
         }
     }
 
@@ -176,7 +180,7 @@ impl<'f> FilesRead<'f> {
 
     /// The last file whose first event has this number or a lower one, open at that event. It rules out every file before it.
     /// A fault in a file does not count here: if the file is needed, the read meets it again.
-    fn last_file_that_begins_up_to(
+    pub(super) fn last_file_that_begins_up_to(
         &mut self,
         number: i64,
     ) -> Result<Option<Place<'f>>, FilesError> {
@@ -220,7 +224,7 @@ impl<'f> FilesRead<'f> {
     }
 
     /// Begins with this event, which is judged in full.
-    fn begin_at(&mut self, place: Place<'f>) -> Result<Ready, FilesError> {
+    pub(super) fn begin_at(&mut self, place: Place<'f>) -> Result<Ready, FilesError> {
         let Place { file, block, event } = place;
         let block = FileEvents::resolve(block, event, &mut self.read)?;
         let ready = block.map_or_else(Ready::default, |block| {
@@ -234,10 +238,10 @@ impl<'f> FilesRead<'f> {
     }
 
     /// Begins behind this event, with which the next one is compared.
-    fn begin_after(&mut self, mut place: Place<'f>) -> Result<Ready, FilesError> {
-        if let Some(event) = place.stored().events().nth(place.event) {
-            let position = EventPosition::of(event)
-                .map_err(|fault| place.unusable(place.event, event, fault))?;
+    pub(super) fn begin_after(&mut self, mut place: Place<'f>) -> Result<Ready, FilesError> {
+        if let Some(event) = place.event() {
+            let position =
+                EventPosition::of(event).map_err(|fault| place.unusable(event, fault))?;
             self.read.go_on_after(position);
         }
         place.event = place.event.saturating_add(1);
@@ -245,7 +249,7 @@ impl<'f> FilesRead<'f> {
     }
 
     /// The next file of the list, from its beginning.
-    fn open_next(&mut self) -> Result<Option<Place<'f>>, FilesError> {
+    pub(super) fn open_next(&mut self) -> Result<Option<Place<'f>>, FilesError> {
         let next = self.files.get(self.next);
         next.map(|file| self.open(self.next, file)).transpose()
     }
@@ -263,13 +267,23 @@ impl<'f> FilesRead<'f> {
 
 impl Place<'_> {
     /// Reads the next block, also one without events. `false` is the end of the file.
-    fn read_block(&mut self) -> Result<bool, ReadError> {
+    pub(super) fn read_block(&mut self) -> Result<bool, ReadError> {
         self.event = 0;
         self.file.read_stored(&mut self.block)
     }
 
-    fn stored(&self) -> &Batch {
+    pub(super) fn stored(&self) -> &Batch {
         self.block.stored()
+    }
+
+    /// The event itself. `None` if the place is behind the last one.
+    pub(super) fn event(&self) -> Option<StoredEvent<'_>> {
+        self.stored().events().nth(self.event)
+    }
+
+    /// Goes to another event of the block.
+    pub(super) fn go_to_event(&mut self, place: usize) {
+        self.event = place;
     }
 
     /// The first event of the block.
@@ -278,8 +292,8 @@ impl Place<'_> {
     }
 
     /// Where the event is, or `None` if its time cannot be used.
-    fn position(&self) -> Option<EventPosition> {
-        let event = self.stored().events().nth(self.event)?;
+    pub(super) fn position(&self) -> Option<EventPosition> {
+        let event = self.event()?;
         Some(EventPosition {
             sequence_number: event.sequence_number(),
             enqueued_time: enqueued_time(event)?,
@@ -316,7 +330,7 @@ impl Place<'_> {
             } else {
                 is_due(event)
             };
-            if found.map_err(|fault| self.unusable(place, event, fault))? {
+            if found.map_err(|fault| self.unusable_at(place, event, fault))? {
                 return Ok(Some(place));
             }
             *last = Some(number);
@@ -324,8 +338,18 @@ impl Place<'_> {
         Ok(None)
     }
 
+    /// The error for the event itself.
+    pub(super) fn unusable(&self, event: StoredEvent<'_>, fault: EventFault) -> ReadError {
+        self.unusable_at(self.event, event, fault)
+    }
+
     /// The error for an event of the block. No event has been given yet.
-    fn unusable(&self, place: usize, event: StoredEvent<'_>, fault: EventFault) -> ReadError {
+    pub(super) fn unusable_at(
+        &self,
+        place: usize,
+        event: StoredEvent<'_>,
+        fault: EventFault,
+    ) -> ReadError {
         let error = EventError {
             fault,
             place,

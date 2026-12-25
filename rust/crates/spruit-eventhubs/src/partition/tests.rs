@@ -1,4 +1,4 @@
-//! The partition cases in `testdata/partition/` with a fresh start, which both languages share, and what a case cannot show.
+//! The partition cases in `testdata/partition/`, which both languages share, and what a case cannot show.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -7,8 +7,9 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 
-use super::files_error::FilesError;
+use super::files_error::{FilesError, Mismatch};
 use super::listed_file::{Content, ListedFile, Unavailable};
+use super::resume::{Reference, Resume, Side};
 use super::search::Start;
 use super::{FilesRead, Gap, GapReason, Item};
 use crate::canonical_form::{
@@ -18,14 +19,12 @@ use crate::capture::limits::Limits;
 use crate::event::batch::EventBatch;
 use crate::event::position::EventPosition;
 use crate::event::time;
-use crate::{CaptureErrorKind, CaptureFile, CaptureFormatError, CaptureLimitName, ReadError};
+use crate::{
+    CaptureErrorKind, CaptureFile, CaptureFormatError, CaptureLimitName, ReadError, Timestamp,
+};
 
-/// So that cases cannot get lost. There can be more, and each with a fresh start is read.
-const AT_LEAST: usize = 114;
-
-/// The cases that resume from a checkpoint, which no reader does yet. The number is exact, so a new case of this kind has to
-/// change it.
-const RESUMES: usize = 54;
+/// So that cases cannot get lost. There can be more, and each is read.
+const AT_LEAST: usize = 168;
 
 /// What a read of a list gave.
 struct Seen {
@@ -49,6 +48,8 @@ fn written_gap(gap: &Gap) -> Value {
         GapReason::StartUnavailable { requested } => ("start-unavailable", Some(requested)),
         GapReason::FilesContinuityUnproven => ("files-continuity-unproven", None),
         GapReason::FileUnreadable => ("file-unreadable", None),
+        GapReason::FilesPositionMissing => ("files-position-missing", None),
+        GapReason::PositionMismatch => ("position-mismatch", None),
     };
     json!({ "gap": {
         "last_known": gap.last_known.map(bound),
@@ -69,6 +70,7 @@ fn written_error(error: &FilesError) -> String {
         }
         .to_owned(),
         FilesError::OffsetNotFound { .. } => "offset-not-found".to_owned(),
+        FilesError::PositionMismatch(_) => "position-mismatch".to_owned(),
     }
 }
 
@@ -176,29 +178,59 @@ impl Files {
     }
 }
 
-/// The start of a case, or `None` for a resume.
-fn start_of(asked: &Value) -> Option<Start> {
+/// The start of a case.
+fn start_of(asked: &Value) -> Start {
     let start = &asked["start"];
     if let Some(word) = start.as_str() {
-        return Some(match word {
+        return match word {
             "earliest" => Start::Earliest,
             "newest" => Start::Newest,
             other => panic!("{other}"),
-        });
+        };
     }
     let (kind, value) = start.as_object().unwrap().iter().next().unwrap();
     let text = || value.as_str().unwrap().to_owned();
     match &**kind {
-        "at_sequence_number" => Some(Start::AtNumber(value.as_i64().unwrap())),
+        "at_sequence_number" => Start::AtNumber(value.as_i64().unwrap()),
         "after_sequence_number" => {
             let next = value.as_i64().unwrap().checked_add(1);
-            Some(Start::AtNumber(next.unwrap()))
+            Start::AtNumber(next.unwrap())
         }
-        "at_time" => Some(Start::AtTime(moment(&text()))),
-        "at_offset" => Some(Start::AtOffset(text())),
-        "after_offset" => Some(Start::AfterOffset(text())),
-        "after_event" | "after_undelivered_event" | "at_event" => None,
+        "at_time" => Start::AtTime(moment(&text())),
+        "at_offset" => Start::AtOffset(text()),
+        "after_offset" => Start::AfterOffset(text()),
+        "after_event" | "after_undelivered_event" | "at_event" => {
+            let merge_time = value.get("merge_time").map(milliseconds);
+            // Only an event that the program has had gives one.
+            assert_eq!(merge_time.is_some(), kind == "after_event");
+            Start::Resume(Resume {
+                event: reference(value),
+                side: if kind == "at_event" {
+                    Side::At
+                } else {
+                    Side::After { merge_time }
+                },
+                past_unreadable: asked.get("past_unreadable").is_some(),
+            })
+        }
         other => panic!("{other}"),
+    }
+}
+
+/// A time of an event, with three digits after the second.
+fn milliseconds(text: &Value) -> i64 {
+    let text = text.as_str().unwrap().replace('Z', "0000Z");
+    time::parse(&text).unwrap()
+}
+
+/// The event that a case gives with all three fields.
+fn reference(event: &Value) -> Reference {
+    Reference {
+        position: EventPosition {
+            sequence_number: event["seq"].as_i64().unwrap(),
+            enqueued_time: Timestamp::new(milliseconds(&event["enqueued"])),
+        },
+        offset: event["offset"].as_str().unwrap().to_owned(),
     }
 }
 
@@ -320,19 +352,21 @@ fn check_other_error(error: &FilesError, asked: &Value, files: &Files) {
             let expected = asked["unread"].as_array().unwrap().iter().map(index_of);
             assert_eq!(named, expected.collect());
         }
+        FilesError::PositionMismatch(mismatch) => {
+            let start = asked["start"].as_object().unwrap().values().next();
+            assert_eq!(mismatch.expected, reference(start.unwrap()));
+            assert_eq!(mismatch.found, reference(&asked["other_event"]));
+        }
         FilesError::Read(error) => panic!("{error}"),
     }
 }
 
 #[test]
-fn every_case_with_a_fresh_start_gives_its_expected_stream() {
-    let (mut count, mut resumes) = (0, 0);
+fn every_case_gives_its_expected_stream() {
+    let mut count = 0;
     for case in cases("partition") {
         let asked = json_of(&case.join("case.json"));
-        let Some(start) = start_of(&asked) else {
-            resumes += 1;
-            continue;
-        };
+        let start = start_of(&asked);
         count += 1;
         let name = case.display();
         assert_eq!(asked["read"], "files-only", "{name}");
@@ -349,7 +383,7 @@ fn every_case_with_a_fresh_start_gives_its_expected_stream() {
             .collect();
         assert_eq!(seen.lines, expected, "{name}");
         let events = json_of(&case.join("events.json"));
-        check_events(&seen, &asked, &events);
+        check_events(&seen, &asked, &files, &events);
         let stopped_at = seen
             .error
             .as_ref()
@@ -367,25 +401,27 @@ fn every_case_with_a_fresh_start_gives_its_expected_stream() {
         }
     }
     assert!(count >= AT_LEAST, "{count} cases");
-    assert_eq!(resumes, RESUMES);
 }
 
 /// Each event has its offset, also if the case does not ask for it, and a batch has the events of one block.
-fn check_events(seen: &Seen, asked: &Value, events: &Value) {
+fn check_events(seen: &Seen, asked: &Value, files: &Files, events: &Value) {
     let Some((first, offset)) = seen.events.first() else {
         assert!(seen.batches.is_empty());
         return;
     };
-    let paths = asked["files"].as_array().unwrap();
-    let blocks = paths
-        .iter()
-        .flat_map(|path| events[path.as_str().unwrap()].as_array().unwrap());
-    // From the event on at which the read starts.
-    let mut started = false;
+    let paths = asked["files"].as_array().unwrap().iter().zip(&files.0);
+    // A file that cannot be had gives no event, whatever the folder of the case has for it.
+    let there = paths.filter(|(_, (_, content))| content.is_ok());
+    let blocks = there.flat_map(|(path, _)| events[path.as_str().unwrap()].as_array().unwrap());
+    // From the event on at which the read starts. After an offset, that is the one behind the event that has it.
+    let after = asked["start"].get("after_offset");
+    let (mut started, mut found) = (false, false);
     let blocks: Value = blocks
         .map(|block| {
             let due = block.as_array().unwrap().iter().filter(|event| {
-                started |= event["seq"] == *first && event["offset"] == **offset;
+                let is_first = event["seq"] == *first && event["offset"] == **offset;
+                started |= is_first && (found || after.is_none());
+                found |= after == Some(&event["offset"]);
                 started
             });
             due.cloned().collect::<Value>()
@@ -909,4 +945,243 @@ fn an_empty_first_block_does_not_hide_the_number_that_a_file_begins_with() {
 
     assert!(seen.error.is_none());
     assert_eq!(seen.events[0].0, 3);
+}
+
+/// A file with these blocks of events, each given as its number, from 1 to 9. The offset of 4 is `400`, and all have the same
+/// time.
+fn numbered(blocks: &[&[u8]]) -> Vec<u8> {
+    const MARKER: &[u8] = b"spruit-test-sync";
+    let of_one = file("no-new-start-at-a-damaged-file", "1.avro");
+    let after = |from: usize| {
+        let at = (from..of_one.len()).find(|at| of_one[*at..].starts_with(MARKER));
+        at.unwrap() + MARKER.len()
+    };
+    let header = after(0);
+    // One event, the size in two bytes, and the record, which begins with the number 1 and the offset 100.
+    let block = &of_one[header..after(header) - MARKER.len()];
+    let record = &block[3..];
+    assert_eq!((block[0], &record[..5]), (2, &b"\x02\x06100"[..]));
+    let mut bytes = of_one[..header].to_vec();
+    for numbers in blocks {
+        let size = numbers.len() * record.len();
+        let [low, high] =
+            [size * 2 % 128 + 128, size * 2 / 128].map(|part| u8::try_from(part).unwrap());
+        assert!(high < 128);
+        bytes.extend([u8::try_from(numbers.len() * 2).unwrap(), low, high]);
+        for number in *numbers {
+            bytes.extend([number * 2, 6, b'0' + number]);
+            bytes.extend(&record[3..]);
+        }
+        bytes.extend(MARKER);
+    }
+    bytes
+}
+
+/// A checkpoint after the event with this number, as [`numbered`] writes it.
+fn checkpoint_after(number: u8) -> Resume {
+    let one = Files::of([numbered(&[&[number]])]);
+    let read = read(&one.listed(), Limits::default(), false);
+    let (sequence_number, offset) = read.events[0].clone();
+    let enqueued = &read.lines[0]["event"]["enqueued"];
+    Resume {
+        event: Reference {
+            position: EventPosition {
+                sequence_number,
+                enqueued_time: Timestamp::new(milliseconds(enqueued)),
+            },
+            offset,
+        },
+        side: Side::After { merge_time: None },
+        past_unreadable: false,
+    }
+}
+
+/// What a read gives that goes on after that event.
+fn after_event(number: u8, files: &Files, limits: Limits, past_unreadable: bool) -> Seen {
+    let start = Start::Resume(Resume {
+        past_unreadable,
+        ..checkpoint_after(number)
+    });
+    read_from(start, &files.listed(), limits, false)
+}
+
+/// The number at which a read ends that goes on after event 5, though the program would go past a file that cannot be read.
+fn falls_at(files: impl IntoIterator<Item = Vec<u8>>) -> Option<i64> {
+    let seen = after_event(5, &Files::of(files), Limits::default(), true);
+    assert_eq!(seen.lines.len(), 1, "the error alone");
+    let error = seen.error.unwrap();
+    assert_eq!(error.kind(), CaptureErrorKind::SequenceNumberNotRising);
+    error.sequence_number()
+}
+
+#[test]
+fn a_number_that_does_not_rise_before_the_checkpoints_event_ends_a_resume() {
+    let end = || numbered(&[&[6]]);
+    assert_eq!(falls_at([numbered(&[&[4, 3, 5]]), end()]), Some(3));
+    assert_eq!(
+        falls_at([numbered(&[&[3, 3, 5]]), end()]),
+        Some(3),
+        "the same"
+    );
+    assert_eq!(
+        falls_at([numbered(&[&[4], &[3, 5]]), end()]),
+        Some(3),
+        "between blocks"
+    );
+    assert_eq!(
+        falls_at([numbered(&[&[4, 3, 2, 5]]), end()]),
+        Some(3),
+        "the first of two"
+    );
+}
+
+/// Where the event is, nobody can say then.
+#[test]
+fn a_number_that_does_not_rise_ends_a_resume_also_if_the_event_is_missing() {
+    assert_eq!(falls_at([numbered(&[&[4, 3]]), numbered(&[&[6]])]), Some(3));
+    assert_eq!(
+        falls_at([numbered(&[&[4, 3, 6]])]),
+        Some(3),
+        "in the same file"
+    );
+    assert_eq!(falls_at([numbered(&[&[4, 3]])]), Some(3), "at the end");
+}
+
+/// The program goes past the damage, and not past the fall before it.
+#[test]
+fn damage_behind_a_number_that_does_not_rise_does_not_hide_it() {
+    let mut damaged = numbered(&[&[4, 3], &[5]]);
+    *damaged.last_mut().unwrap() ^= 1;
+
+    assert_eq!(falls_at([damaged, numbered(&[&[6]])]), Some(3));
+}
+
+/// It can be sound, and hold the checkpoint's event.
+#[test]
+fn a_file_over_a_limit_ends_a_resume_whatever_the_program_has_chosen() {
+    let files = Files::of([numbered(&[&[4], &[5, 6]]), numbered(&[&[7]])]);
+
+    for past_unreadable in [false, true] {
+        let seen = after_event(5, &files, one_record(), past_unreadable);
+
+        assert!(seen.events.is_empty());
+        assert_eq!(
+            seen.error.unwrap().limit(),
+            Some((CaptureLimitName::BlockRecords, 1))
+        );
+    }
+    let seen = after_event(5, &files, Limits::default(), false);
+    assert_eq!(
+        seen.events
+            .iter()
+            .map(|(number, _)| *number)
+            .collect::<Vec<_>>(),
+        [6, 7]
+    );
+}
+
+/// Every number is less than the one behind the greatest, so nothing can follow it.
+#[test]
+fn a_resume_after_the_greatest_number_gives_nothing() {
+    let greatest = file("greatest-number-then-least", "1.avro");
+    let files = Files::of([greatest]);
+    let read = read(&files.listed(), Limits::default(), false);
+    let (sequence_number, offset) = read.events[0].clone();
+    assert_eq!(sequence_number, i64::MAX);
+    let enqueued = &read.lines[0]["event"]["enqueued"];
+    let start = Start::Resume(Resume {
+        event: Reference {
+            position: EventPosition {
+                sequence_number,
+                enqueued_time: Timestamp::new(milliseconds(enqueued)),
+            },
+            offset,
+        },
+        side: Side::After { merge_time: None },
+        past_unreadable: false,
+    });
+
+    let seen = read_from(start, &files.listed(), Limits::default(), false);
+
+    assert_eq!(seen.lines, [json!({ "end": { "error": null } })]);
+}
+
+/// The block that can be read rules the gone file out, though the damage behind it is met first.
+#[test]
+fn a_gone_file_before_the_last_event_does_not_count_at_the_newest_event() {
+    let mut damaged = numbered(&[&[4], &[5]]);
+    *damaged.last_mut().unwrap() ^= 1;
+    let files = Files::with_states([Err(Unavailable::Gone), Ok(damaged)]);
+
+    let seen = read_from(Start::Newest, &files.listed(), Limits::default(), false);
+
+    assert!(seen.error.is_none() && seen.other_error.is_none());
+    assert_eq!(seen.lines[0]["gap"]["reason"], "file-unreadable");
+}
+
+/// A file that has gone, one that is over a limit and one that is archived: the first of the three groups that has a file
+/// decides, and only an archived file can be passed over.
+#[test]
+fn the_kind_of_fault_decides_before_the_order_of_the_files_at_a_resume() {
+    let over = || Ok(numbered(&[&[4, 5]]));
+    let next = || Ok(numbered(&[&[6]]));
+    for past_unreadable in [false, true] {
+        let archived = Err(Unavailable::InArchiveTier);
+        let files = Files::with_states([archived, over(), next()]);
+        let seen = after_event(5, &files, one_record(), past_unreadable);
+        assert_eq!(seen.lines.len(), 1, "the error alone");
+        let error = seen.error.unwrap();
+        assert_eq!(error.limit(), Some((CaptureLimitName::BlockRecords, 1)));
+        assert_eq!(error.file_name(), Some("namespace/hub/0/01.avro"));
+        assert_eq!(error.new_start(), None);
+
+        let files = Files::with_states([over(), Err(Unavailable::Gone), next()]);
+        let seen = after_event(5, &files, one_record(), past_unreadable);
+        assert_eq!(seen.lines.len(), 1, "the error alone");
+        let Some(FilesError::Unavailable(gone)) = seen.other_error else {
+            panic!("{:?}", seen.other_error);
+        };
+        assert_eq!((gone.why, gone.new_start), (Unavailable::Gone, Some(6)));
+    }
+}
+
+/// The mismatch is found before the fall, or in a later file, which rules out the one with the fall.
+#[test]
+fn a_mismatch_before_a_number_that_does_not_rise_is_reported() {
+    for files in [
+        vec![numbered(&[&[4, 5, 3]])],
+        vec![numbered(&[&[4, 3]]), numbered(&[&[5, 6]])],
+    ] {
+        let mut resume = checkpoint_after(5);
+        resume.event.offset = "another".to_owned();
+
+        let files = Files::of(files);
+        let start = Start::Resume(resume.clone());
+        let seen = read_from(start, &files.listed(), Limits::default(), false);
+
+        assert_eq!(seen.lines[0]["gap"]["reason"], "position-mismatch");
+        let Some(FilesError::PositionMismatch(mismatch)) = seen.other_error else {
+            panic!("{:?}", seen.other_error);
+        };
+        assert_eq!(mismatch.expected, resume.event);
+        assert_eq!(mismatch.found.offset, "500");
+    }
+}
+
+/// The offset of the event in the files can be any text, and so can that of a checkpoint.
+#[test]
+fn a_mismatch_shows_no_offset() {
+    let reference = |offset: &str| Reference {
+        position: checkpoint_after(5).event.position,
+        offset: offset.to_owned(),
+    };
+    let error = FilesError::PositionMismatch(Box::new(Mismatch {
+        expected: reference("https://example.com/?sig=first"),
+        found: reference("https://example.com/?sig=second"),
+    }));
+
+    let text = format!("{error} {error:?}");
+
+    assert!(text.contains("sequence number 5"), "{text}");
+    assert!(!text.contains("sig="), "{text}");
 }
