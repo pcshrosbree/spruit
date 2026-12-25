@@ -12,8 +12,8 @@ namespace Spruit.EventHubs;
 public sealed class CaptureFormatException : Exception
 {
     // Private, so that every one of these comes from Spruit and has a kind.
-    private CaptureFormatException(CaptureError error, long? offset, string message)
-        : base(message)
+    private CaptureFormatException(CaptureError error, long? offset, FormattableString message)
+        : base(FormattableString.Invariant(message))
     {
         Error = error;
         Offset = offset;
@@ -67,17 +67,19 @@ public sealed class CaptureFormatException : Exception
     /// </summary>
     internal long? NewStart { get; set; }
 
-    /// <summary>What is wrong and where, in English, for a person to read.</summary>
+    /// <summary>What is wrong and where, in English, for a person to read. The numbers have the same form in every culture.</summary>
     public override string Message
     {
         get
         {
             string message = Record is null
                 ? base.Message
-                : $"Record {Record} of the block at byte {Offset}: {base.Message}";
+                : FormattableString.Invariant($"Record {Record} of the block at byte {Offset}: {base.Message}");
             if (LastSequenceNumber is not null)
             {
-                message += $" The last event before it has the sequence number {LastSequenceNumber}.";
+                message += FormattableString.Invariant(
+                    $" The last event before it has the sequence number {LastSequenceNumber}."
+                );
             }
             return FileName is null ? message : $"{FileName}: {message}";
         }
@@ -149,10 +151,13 @@ public sealed class CaptureFormatException : Exception
         return false;
     }
 
-    /// <summary>Throws the exception. It is made here and not by the callers, which keeps their own code small and fast.</summary>
+    /// <summary>
+    /// Throws the exception. It is made here and not by the callers, which keeps their own code small and fast.
+    /// The values in <paramref name="message"/> are written in the invariant culture.
+    /// </summary>
     /// <exception cref="CaptureFormatException">Always.</exception>
     [DoesNotReturn]
-    internal static void Throw(CaptureError error, long? offset, string message) =>
+    internal static void Throw(CaptureError error, long? offset, FormattableString message) =>
         throw new CaptureFormatException(error, offset, message);
 
     /// <summary>
