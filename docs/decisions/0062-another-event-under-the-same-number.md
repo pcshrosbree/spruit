@@ -2,7 +2,7 @@
 
 > *Capture's files and the hub can hold two different events under one sequence number. Then they tell two different histories, and the numbers of one say nothing about the other. The reader reports this with one gap item. It goes on in the source that holds the event it knows, and delivers nothing from the other one until it finds its place there. If it cannot go on that way, the read ends with an error.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0076](0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)
 - **Date:** 2026-12-24
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#27](https://github.com/pcshrosbree/spruit/issues/27) and [#22](https://github.com/pcshrosbree/spruit/issues/22), one part of each

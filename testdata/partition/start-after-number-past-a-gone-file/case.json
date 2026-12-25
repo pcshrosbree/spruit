@@ -1,0 +1,16 @@
+{
+  "about": "The read starts after 2. The first file, which held 2, is no longer there. The second begins with 3, the first number that the start asks for, so the first file is not needed.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Looks for 2 itself, and ends with the error of the first file"
+  ],
+  "storage": [
+    {"file": "blobs/1.avro", "state": "gone"}
+  ],
+  "read": "files-only",
+  "start": {"after_sequence_number": 2},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

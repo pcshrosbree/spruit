@@ -5,7 +5,7 @@
 > compares: the sequence number, offset and enqueued time, the same three as invariant 4. Neither change alters what the specification
 > requires.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0076](0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)
 - **Date:** 2026-12-21
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#24](https://github.com/pcshrosbree/spruit/issues/24), [#26](https://github.com/pcshrosbree/spruit/issues/26)

@@ -1,0 +1,3 @@
+{"gap": {"last_known": null, "next_found": {"seq": 3, "enqueued": "2026-12-17T22:21:14.123Z"}, "reason": "archive-unreadable", "requested": null}}
+{"event": {"seq": 3, "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z", "origin": "archive", "partition_key": null, "offset": null, "body": "aGVsbG8=", "properties": {"kind": {"string": "sample"}}, "annotations": {}, "fields": {}, "dropped": []}}
+{"end": {"error": null}}

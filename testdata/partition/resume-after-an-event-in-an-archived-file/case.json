@@ -1,0 +1,20 @@
+{
+  "about": "The file that can hold the checkpoint's event is in the archive tier, and the next one begins with 4. An event can be missing, so the read ends with the error. The file is sound, so the error names no number for a new start.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Goes on with 4 and a gap item, although the program has not chosen that",
+    "Takes 4 for near enough, and goes on without a word",
+    "Names 4 as a new start"
+  ],
+  "storage": [
+    {"file": "blobs/1.avro", "state": "archived"}
+  ],
+  "failed_file": "blobs/1.avro",
+  "new_start": null,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

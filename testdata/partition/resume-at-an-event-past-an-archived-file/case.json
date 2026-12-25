@@ -1,0 +1,18 @@
+{
+  "about": "The program has chosen to go past files that cannot be read. The checkpoint is at 2, which it has not had, so last_known is null. The gap item comes although the next event is 3.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Gives 2 as the last known event",
+    "Goes on with 3 and no gap item, as after an event"
+  ],
+  "storage": [
+    {"file": "blobs/1.avro", "state": "archived"}
+  ],
+  "past_unreadable": true,
+  "read": "files-only",
+  "start": {"at_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

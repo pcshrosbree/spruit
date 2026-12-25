@@ -1,0 +1,17 @@
+{
+  "about": "The program has chosen to go past files that cannot be read. The one that can hold the checkpoint's event has a codec that no reader has, so it may be sound. That ends the read, whatever the program chose, and although the next file begins with the very next number.",
+  "rules": ["CAP-15", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Goes on with 3, as behind a damaged file",
+    "Goes past the file, and gives a gap item"
+  ],
+  "damage": {"file": "blobs/1.avro", "kind": "other-codec"},
+  "new_start": 3,
+  "past_unreadable": true,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

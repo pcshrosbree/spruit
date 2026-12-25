@@ -2,7 +2,7 @@
 
 > *If the reader needs a Capture file and cannot read it, the read ends with an error. The error says whether another try can help, whether somebody has to act, or whether the file itself is bad. It names the last event that was delivered and, where the reader can find it, a number at which a new read can start behind the file. A read that goes past a bad file by itself can come later, as an option.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0075](0075-a-start-at-the-newest-event-when-the-last-file-cannot-be-read.md) and [0076](0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)
 - **Date:** 2026-12-24
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#27](https://github.com/pcshrosbree/spruit/issues/27), its questions on errors in a file

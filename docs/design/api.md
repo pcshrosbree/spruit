@@ -210,7 +210,7 @@ The program always says it. There is no default, because a wrong guess either re
 - **A start is no filter.** From the first event on, every later one follows, even one with an earlier enqueued time.
 - **A sequence number or an offset is for one partition,** since it means something else in each. Those starts have a type of their own, which only a partition's reads take. A group or a plan that is given one does not compile. Both are Event Hubs' own terms, so the type is in the Event Hubs package.
 - **A program that may have no checkpoint yet** says what to do then: `Start.Resume(saved, ifNone: Start.EarliestAvailable)`.
-- **For a read of [files only](#which-source-a-read-uses),** every row looks at the archive alone, whatever the hub holds. On a resume from a checkpoint that names an event, it waits while the archive has not reached that event, unless the read [ends when caught up](#end-when-caught-up). If the archive has passed it without holding it, a gap item comes first, unless one already covers that break.
+- **For a read of [files only](#which-source-a-read-uses),** every row takes its events from the archive alone, whatever the hub holds. If a file cannot be read, a resume may ask the hub whether its event is still the newest (below, [decision 0076](../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)). On a resume from a checkpoint that names an event, it waits while the archive has not reached that event, unless the read [ends when caught up](#end-when-caught-up). If the archive has passed it without holding it, a gap item comes first, unless one already covers that break. On a resume *after* an event, there is none either if the next event has exactly the next number and is the first in its file ([decision 0076](../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)).
 - **A start at the oldest event that the hub itself still holds,** `HubStart.EarliestInHub`, is planned for people who leave Microsoft's Event Processor (*record to come*).
 
 ## Read a group
@@ -473,7 +473,9 @@ To settle before the reader first throws one to a program.
 
 ### A file that cannot be read
 
-If the reader needs a Capture file and cannot read it, the read ends with an error ([decision 0070](../decisions/0070-a-file-that-cannot-be-read-ends-the-read.md)). The good events before the fault come first. If a block was decoded and one of its events cannot be used, that includes the good events before it in the same block ([decision 0069](../decisions/0069-the-good-events-before-a-bad-one-are-delivered.md)). A block that cannot be decoded gives nothing. An event that passes the checks can still be damaged, since a block has no checksum. There is no setting to go on behind such a file. An option for that can come later.
+If the reader needs a Capture file and cannot read it, the read ends with an error ([decision 0070](../decisions/0070-a-file-that-cannot-be-read-ends-the-read.md)). The good events before the fault come first. If a block was decoded and one of its events cannot be used, that includes the good events before it in the same block ([decision 0069](../decisions/0069-the-good-events-before-a-bad-one-are-delivered.md)). A block that cannot be decoded gives nothing. An event that passes the checks can still be damaged, since a block has no checksum. In the middle of a read, there is no setting to go on behind such a file. An option for that can come later.
+
+**Two starts can do without a file that is in the archive tier or damaged.** A resume after an event goes on if something else shows that no event is missing. If nothing does, `ResumePastUnreadableFiles` (`resume_past_unreadable_files` in Rust), a setting of the hub that is off by default, lets the resume go on with a gap item. Sound events in that file can then be lost. On a resume at an event, that event itself can be among them ([decision 0076](../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)). A start at the newest event of a read of files only begins with a gap item, with or without the setting ([decision 0075](../decisions/0075-a-start-at-the-newest-event-when-the-last-file-cannot-be-read.md)).
 
 Not every such file is needed. A search for an offset goes on in the next file, and a start at a sequence number can rule out earlier files ([ITEM-22](../../spec/stream-items.md#what-is-not-an-item)). What a file's failure means in a check that the reader makes by choice is open.
 
@@ -485,7 +487,7 @@ The error is of one of three kinds, so that a program can tell what helps:
 | Somebody has to act | Storage refuses the right, the file is in the archive tier, or it goes over a limit that the program set | Another try, but only after that |
 | The file cannot be used | It is damaged, its schema is refused, an event in it cannot be used, or it has changed or gone since it was listed | A new read, if it has changed or gone. Otherwise the file has to be mended or replaced |
 
-- **The failure gives no gap item.** If a check had already found a break, the gap item for that comes first.
+- **The failure gives no gap item,** except at the two starts above. If a check had already found a break, the gap item for that comes first.
 - **The error says where the fault is:** the file, if its name is known and may be given, and the position in it, if the fault has one. For an event that cannot be used, it gives the block, the event's place in it and its sequence number. It holds nothing of an event's contents.
 - **It names the last event that the read delivered,** by its sequence number, if there is one. In a group that is the partition's own read, and the group may have given that event up.
 - **For a file that cannot be used, it also gives a number at which a new read can start behind the file,** if the reader finds one. A read of one partition gets on with `PartitionStart.AtSequenceNumber(n)`. It gives up every event before that number that the program has not had, and does not report that.
@@ -551,6 +553,7 @@ let settings = EventHubSettings::new(
 | --- | --- | --- |
 | Consumer group: `ConsumerGroup`, `consumer_group` | Which of the hub's consumer groups a live read joins. Without a coordinator the default is `$Default`; with one, the program has to name the group, unless it reads files only ([below](#the-consumer-group)) | [Decision 0052](../decisions/0052-the-consumer-group-of-a-live-read.md) |
 | Source: `ReadFrom`, `read_from` | Files first with an accepted lag, live first with or without a limit, or files only ([below](#which-source-a-read-uses)) | [Decision 0053](../decisions/0053-which-source-a-read-uses.md) |
+| Files that cannot be read: `ResumePastUnreadableFiles`, `resume_past_unreadable_files` | Whether a resume may go past a file that is in the archive tier or damaged, with a gap item. Off by default | [Decision 0076](../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md) |
 | Return to the archive | For files first only. By how much time a live read may fall behind the partition's newest event before the reader checks whether it can go back to files | [Switching policy](reader.md#switching-policy) |
 | Set times | How long the reader waits for an answer, and how long a source may be silent ([below](#the-readers-set-times)) | [Decision 0067](../decisions/0067-the-readers-set-times.md) |
 | Include the offset | Off by default. The reader keeps it for its own checks in any case | [Decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) |
@@ -831,7 +834,7 @@ The shape of these parts is agreed. Until the record is accepted, today's record
 - **Whether and how the reader notices a silent live link on [a hub without Capture](#a-hub-without-capture)** ([#40](https://github.com/pcshrosbree/spruit/issues/40)).
 - **How a group's checkpoint is looked at,** partition by partition. It has one place for each.
 - **Which source id the events of a file in memory carry.**
-- **An option to go past a [file that cannot be read](#a-file-that-cannot-be-read),** with a gap item.
+- **An option to go past a [file that cannot be read](#a-file-that-cannot-be-read) in the middle of a read,** with a gap item.
 - **Whether Spruit can look up where the Capture files are,** so that the program need not say it ([Attaching](reader.md#attaching)).
 - **Whether a hub can be opened with a key or a connection string** ([#34](https://github.com/pcshrosbree/spruit/issues/34)).
 - **The call that gives a pooled batch back** (decision 0036).

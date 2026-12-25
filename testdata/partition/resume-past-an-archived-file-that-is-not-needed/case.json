@@ -1,0 +1,17 @@
+{
+  "about": "The first file is in the archive tier. The second holds 2 and 5, so the checkpoint's event, 3, cannot be in the first. The files have gone past 3 without holding it. The choice to go past files that cannot be read does not matter here.",
+  "rules": ["ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Gives the reason archive-unreadable, although the file that it cannot read is not the cause"
+  ],
+  "storage": [
+    {"file": "blobs/1.avro", "state": "archived"}
+  ],
+  "past_unreadable": true,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 3, "offset": "300", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

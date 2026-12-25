@@ -1,0 +1,17 @@
+{
+  "about": "The checkpoint is after 2, which the program has not had, since its read began right after it. The file that can hold 2 is in the archive tier, and the next one begins with 3. The read goes on with 3. The time of 2 is later than that of 3, and does not count for the merge time.",
+  "rules": ["ITEM-19", "MERGE-3", "MERGE-4"],
+  "wrong_reader": [
+    "Ends with the error, since the program has not had the event",
+    "Counts the time of the checkpoint's event for the merge time"
+  ],
+  "storage": [
+    {"file": "blobs/1.avro", "state": "archived"}
+  ],
+  "read": "files-only",
+  "start": {"after_undelivered_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:15.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

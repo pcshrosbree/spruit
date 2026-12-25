@@ -19,7 +19,7 @@ import sys
 
 from make_cases import DOCUMENTED, FIVE, FOUR, INT64_MAX, INT64_MIN, OTHER_SYNC, SYNC
 from make_cases import block, entry, header, long, raw, stored, text
-from partition_starts import END_KEYS, Read, Unsettled, is_start
+from partition_starts import ARCHIVED, END_KEYS, RESUMES, Read, Unsettled, is_start
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 # Each folder of cases, with what a case there asks: the read of one file, or of a partition's files.
@@ -53,7 +53,7 @@ TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]
 RULE = re.compile(r"\*\*((?:EVENT|ITEM|MERGE|CAP)-[1-9][0-9]*)")
 # The names that testdata/stream/README.md lists: of a fault in an event, and of each kind of damage.
 EVENT_ERRORS = {"enqueued-time-unusable", "offset-unusable", "sequence-number-not-rising"}
-HEADER_DAMAGE = {"bad-magic": "bad-magic", "cut-after-header": "truncated"}
+HEADER_DAMAGE = {"bad-magic": "bad-magic", "cut-after-header": "truncated", "other-codec": "unsupported-codec"}
 BLOCK_DAMAGE = {
     "other-sync-marker": "bad-sync-marker",
     "extra-byte": "block-trailing-bytes",
@@ -61,7 +61,7 @@ BLOCK_DAMAGE = {
     "bad-union-index": "union-index-out-of-range",
 }
 # What can happen to a file between the listing and the first request for it, each with its error (ITEM-22).
-STORAGE_ERRORS = {"changed": "file-changed", "gone": "file-gone"}
+STORAGE_ERRORS = {"changed": "file-changed", "gone": "file-gone", "archived": ARCHIVED}
 # The fields of the properties section (EVENT-10), each with the type of its value.
 FIELDS = {
     **dict.fromkeys(["message-id", "to", "subject", "reply-to", "correlation-id"], "string"),
@@ -201,6 +201,8 @@ def capture_file(blocks, damage):
     head = header()
     if kind == "bad-magic":
         head = b"Obj\x02" + head[4:]
+    if kind == "other-codec":
+        head = header(codec=b"snappy")
     made = [head]
     for n, events in enumerate(blocks):
         here = kind if damage and damage.get("block") == n else None
@@ -419,7 +421,8 @@ def check_expected(data, case, files):
     need(("new_start" in case) == (case["read"] != "file" and error is not None), "new_start is there with an error")
     if "new_start" in case:
         failed = first if error == of_file else placed[len(given)][-1]
-        wanted = new_start_due(files, failed, given, failing)
+        # An error of the archive tier names no new start: the file is sound (ITEM-22).
+        wanted = None if error == ARCHIVED else new_start_due(files, failed, given, failing)
         need(same(case["new_start"], wanted), f"new_start is {json.dumps(wanted)}")
 
 
@@ -472,7 +475,8 @@ def check_storage(storage, files):
 def check_case(case, rules, read):
     keys = CASE_KEYS if read == "file" else CASE_KEYS | PARTITION_KEYS
     need(
-        isinstance(case, dict) and set(case) - {"open", "damage", "other_header", "storage"} - END_ONLY == keys,
+        isinstance(case, dict)
+        and set(case) - {"open", "damage", "other_header", "storage", "past_unreadable"} - END_ONLY == keys,
         f"case.json has the keys {sorted(keys)}",
     )
     for key in ("rules", "wrong_reader"):
@@ -494,6 +498,11 @@ def check_case(case, rules, read):
     need(read != "file" or len(case["files"]) == 1, "a read of one file has one file")
     if read != "file":
         need(is_start(case["start"]) and case["until"] == "caught-up", "start and until are known")
+    resumes = isinstance(case.get("start"), dict) and set(case["start"]) <= RESUMES
+    need(
+        "past_unreadable" not in case or case["past_unreadable"] is True and resumes,
+        "past_unreadable is true, at a resume",
+    )
     others = {key for of_end in END_KEYS.values() for key in of_end} & set(case)
     need(not others or case.get("start", "earliest") != "earliest", f"{sorted(others)} go with another start")
     need(

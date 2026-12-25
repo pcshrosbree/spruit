@@ -1,0 +1,14 @@
+{
+  "about": "The last file with events has a sound block with 1 and then a damaged one. An empty file follows. The last event can be in the damaged block, so a gap item comes at once.",
+  "rules": ["ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Takes 1 for the last event of the files, and gives no gap item"
+  ],
+  "damage": {"file": "blobs/1.avro", "kind": "other-sync-marker", "block": 1},
+  "read": "files-only",
+  "start": "newest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

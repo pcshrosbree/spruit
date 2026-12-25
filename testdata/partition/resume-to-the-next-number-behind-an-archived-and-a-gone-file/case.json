@@ -1,0 +1,20 @@
+{
+  "about": "The first file is in the archive tier, and the second is no longer there. The third begins with 3, right after the checkpoint's event. The read ends with the error of the file that is gone, since a new read lists the files again.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Goes on with 3",
+    "Ends with the error of the first file"
+  ],
+  "storage": [
+    {"file": "blobs/1.avro", "state": "archived"},
+    {"file": "blobs/2.avro", "state": "gone"}
+  ],
+  "failed_file": "blobs/2.avro",
+  "new_start": 3,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

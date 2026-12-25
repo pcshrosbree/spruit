@@ -2,7 +2,7 @@
 
 > *A program chooses how a partition is read. Files first is the default: Capture's files as far as they go, and the live hub only when the program needs events sooner or Capture has stalled. Live first turns that round: the reader tries to go live as early as the hub's own history allows, or a time that the program gives. Files only never opens a receiver on the hub. It is one option with three choices.*
 
-- **Status:** Superseded in part by [0064](0064-a-read-can-end-when-it-has-caught-up.md)
+- **Status:** Superseded in part by [0064](0064-a-read-can-end-when-it-has-caught-up.md) and [0076](0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)
 - **Date:** 2026-12-24
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part:** for a files-only read, point 15 of [decision 0019](0019-event-fidelity-across-capture-and-the-hub.md), where it makes the reader go live; points 4 and 8 of [decision 0052](0052-the-consumer-group-of-a-live-read.md); and points 6 and 7 of [decision 0054](0054-a-chosen-switch-needs-the-position-in-both-sources.md). For every read, it adds to point 5 of 0054

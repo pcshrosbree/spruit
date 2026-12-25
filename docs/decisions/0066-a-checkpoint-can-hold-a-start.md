@@ -2,7 +2,7 @@
 
 > *For a partition that has not given any event yet, a checkpoint holds where the read of it began: after a named event, at a named event, or simply a start to make again. A restart looks for the event that is named, and reports it if that is gone. A run can therefore keep its progress for a merged group of several partitions, and for a start at the newest event. Both were refused until now.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0076](0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)
 - **Date:** 2026-12-24
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part:** points 3 and 4 of [decision 0058](0058-a-run-and-how-it-saves-stops-and-fails.md): when a plan's first start counts, and two plans that it refuses

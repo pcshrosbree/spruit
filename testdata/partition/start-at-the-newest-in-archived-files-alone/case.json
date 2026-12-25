@@ -1,0 +1,18 @@
+{
+  "about": "Both files are in the archive tier, so no event can be read. One gap item comes at once, and the read ends normally.",
+  "rules": ["ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Takes the files for empty ones, and gives no gap item",
+    "Gives a gap item for each file"
+  ],
+  "storage": [
+    {"file": "blobs/1.avro", "state": "archived"},
+    {"file": "blobs/2.avro", "state": "archived"}
+  ],
+  "read": "files-only",
+  "start": "newest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

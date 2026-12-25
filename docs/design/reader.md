@@ -77,7 +77,7 @@ One [run](../../spikes/results/memory-credit-takeover-run.md) on a Standard name
   and where it learns of Capture's window settings, is open.
 - Report how far back history goes: the first event of the earliest blob that holds events,
   and the hub's own earliest retained sequence number. For a start at sequence number N, and for a resume from an event numbered N, the reader need not report the archive's earliest event if a later blob holds
-  an event numbered N or lower ([decision 0070](../decisions/0070-a-file-that-cannot-be-read-ends-the-read.md), [ITEM-19](../../spec/stream-items.md#starts-and-resumes)). Subject to that exception, a files-only read reports the first alone if
+  an event numbered N or lower ([decision 0070](../decisions/0070-a-file-that-cannot-be-read-ends-the-read.md), [ITEM-19](../../spec/stream-items.md#starts-and-resumes)). If a read begins although a file cannot be read, and that file can hold the archive's earliest event, the reader reports it as not known. Subject to these exceptions, a files-only read reports the first alone if
   it does not learn the second, and a read of a hub without an archive reports the second alone.
 
 ## Seeking
@@ -119,7 +119,9 @@ little after the next blob's name were found in the earlier blob
   next blob with events begins with a higher number than the last one plus one, events are possibly missing, and it yields a gap item ([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)).
 - A blob that the reader needs and cannot read ends the read with an error, and gives no gap item for the failure itself
   ([decision 0070](../decisions/0070-a-file-that-cannot-be-read-ends-the-read.md)). That includes a blob in Azure Storage's archive access tier, which cannot be read
-  without rehydration. An option to go past such a blob, with a gap item, can come later.
+  without rehydration. Two starts can do without such a blob, or without one that is damaged: a resume, if something else shows that no event is missing, or if the program has chosen to go past it
+  ([decision 0076](../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)), and a files-only start at the newest event, with a gap item ([decision 0075](../decisions/0075-a-start-at-the-newest-event-when-the-last-file-cannot-be-read.md)).
+  A storage rule should not move blobs there that a program still has to read ([Known limitations](known-limitations.md#old-capture-files-in-the-archive-tier)).
 
 ## Switching policy
 

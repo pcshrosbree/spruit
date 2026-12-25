@@ -3,7 +3,7 @@
 > *A Capture file holds its events in blocks. When a normal read finds a fault in a block, or the block goes over a limit, it delivers no event of that block, and ends with an error after the events of the blocks before it.
 > Some of the events held back may be sound. A block has no checksum, so nothing shows which.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0075](0075-a-start-at-the-newest-event-when-the-last-file-cannot-be-read.md) and [0076](0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)
 - **Date:** 2026-12-22
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#20](https://github.com/pcshrosbree/spruit/issues/20)

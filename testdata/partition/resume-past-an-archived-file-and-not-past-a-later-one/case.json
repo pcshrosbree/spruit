@@ -1,0 +1,21 @@
+{
+  "about": "The program has chosen to go past files that cannot be read. The first file can hold the checkpoint's event and is in the archive tier. The second begins with 3, so the read goes on with 3. The third is in the archive tier too. The place has been found by then, so the read ends with the error of the third.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Goes past the third file as well, and gives a gap item",
+    "Gives a gap item for the first file"
+  ],
+  "storage": [
+    {"file": "blobs/1.avro", "state": "archived"},
+    {"file": "blobs/3.avro", "state": "archived"}
+  ],
+  "failed_file": "blobs/3.avro",
+  "new_start": null,
+  "past_unreadable": true,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro", "blobs/4.avro"]
+}
