@@ -14,7 +14,8 @@ with native AOT on Linux, Windows and macOS, and none of the three clean publish
 day another run gave the verdict on token renewal that this page couldn't: with both libraries, and with SAS and Entra ID,
 a link stayed open when its token was renewed ([renewal run](renewal-run.md#token-renewal)). So did one of the Rust library
 `fe2o3-amqp`. Checks 2 and 3 were measured on 24 and 25 December, and both libraries cleared them
-([memory, credit and takeover run](memory-credit-takeover-run.md)).
+([memory, credit and takeover run](memory-credit-takeover-run.md)). Memory, credit and takeover were also
+checked with `fe2o3-amqp` on 25 December ([run for Rust](rust-memory-credit-takeover-run.md)).
 
 The tool that made these runs, `spike-amqp`, is not in the repository yet, and neither are its evidence format's
 description, its tests and the template of this deployment. The command lines, source names and record names below refer to
