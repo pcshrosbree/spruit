@@ -6,6 +6,7 @@ using Shouldly;
 using Spruit.EventHubs.Capture;
 using Spruit.EventHubs.Reading;
 using Spruit.EventHubs.Tests.Capture;
+using Spruit.EventHubs.Tests.Events;
 using Xunit;
 
 namespace Spruit.EventHubs.Tests;
@@ -19,6 +20,9 @@ public sealed class CaptureFileTests
     private const string BadEvent = "bad-event-before-a-damaged-block";
     private const string DamagedBlock = "damage-in-a-later-block";
     private const string TwoBlocks = "hole-between-two-blocks";
+
+    /// <summary>No shared case: a file made here whose third record ends too early.</summary>
+    private const string BadRecord = "bad-record";
 
     private static byte[] Case(string name) =>
         File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "testdata", "stream", name, "blobs", "events.avro"));
@@ -195,6 +199,217 @@ public sealed class CaptureFileTests
         }
         // The last one is a lack of memory at the end of the file, after all blocks.
         seen.ShouldBe(["", "1", "1 2 3", "1 2 3 4"], ignoreOrder: true);
+    }
+
+    /// <summary>
+    /// Each thread has a loop of its own over the same events, one block behind the last one's. The threads wait for each other
+    /// before each block, so that they are more likely to decode at the same time, and then have different blocks.
+    /// </summary>
+    [Fact]
+    public void ReadEvents_LoopsOnSeveralThreadsAtOnce_EachGiveAllEvents()
+    {
+        const int Loops = 4;
+        const int Blocks = 30;
+        const int Events = 400;
+        byte[] file = DeflatedFile(Blocks, Events);
+        IEnumerable<EventHubsEvent> events = CaptureFile.ReadEvents(file);
+        // Far more than a sound read takes. They are there so that a fault does not stop the test run.
+        TimeSpan longest = TimeSpan.FromMinutes(5);
+        using CancellationTokenSource limit = new(longest);
+        CancellationToken stop = limit.Token;
+        using Barrier together = new(Loops);
+        (List<string> Found, Exception? Error)[] given = new (List<string>, Exception?)[Loops];
+        Thread[] threads =
+        [
+            .. Enumerable
+                .Range(0, Loops)
+                .Select(loop => new Thread(() => given[loop] = ReadInStep(events, Events, loop, together, stop))
+                {
+                    IsBackground = true,
+                }),
+        ];
+
+        Array.ForEach(threads, thread => thread.Start());
+        Array.ForEach(threads, thread => thread.Join(2 * longest).ShouldBeTrue("the loop has ended"));
+
+        string[] expected = AllOf(file, Blocks * Events);
+        foreach ((List<string> found, Exception? error) in given)
+        {
+            error.ShouldBeNull();
+            found.ShouldBe(expected);
+        }
+    }
+
+    /// <summary>What a loop gives that starts this many blocks behind. If it fails, the others go on without it.</summary>
+    private static (List<string> Found, Exception? Error) ReadInStep(
+        IEnumerable<EventHubsEvent> events,
+        int eventsInABlock,
+        int blocksBehind,
+        Barrier together,
+        CancellationToken stop
+    )
+    {
+        List<string> found = [];
+        Exception? error = Record.Exception(() =>
+        {
+            try
+            {
+                for (int waited = 0; waited <= blocksBehind; waited++)
+                {
+                    together.SignalAndWait(stop);
+                }
+                foreach (EventHubsEvent next in events)
+                {
+                    found.Add(TextOf(next));
+                    if (found.Count % eventsInABlock == 0)
+                    {
+                        together.SignalAndWait(stop);
+                    }
+                }
+            }
+            finally
+            {
+                together.RemoveParticipant();
+            }
+        });
+        return (found, error);
+    }
+
+    /// <summary>One loop pauses after each number of events in turn, while another one reads the whole file.</summary>
+    [Fact]
+    public void ReadEvents_ALoopThatPausesWhileAnotherReadsAll_StillGivesAllEvents()
+    {
+        const int Blocks = 3;
+        const int Events = 4;
+        byte[] file = DeflatedFile(Blocks, Events);
+        string[] expected = AllOf(file, Blocks * Events);
+        IEnumerable<EventHubsEvent> events = CaptureFile.ReadEvents(file);
+        for (int pause = 1; pause < expected.Length; pause++)
+        {
+            using IEnumerator<EventHubsEvent> slow = events.GetEnumerator();
+            List<string> found = [];
+            while (found.Count < pause && slow.MoveNext())
+            {
+                found.Add(TextOf(slow.Current));
+            }
+
+            events.Select(TextOf).ShouldBe(expected);
+
+            while (slow.MoveNext())
+            {
+                found.Add(TextOf(slow.Current));
+            }
+            found.ShouldBe(expected);
+        }
+    }
+
+    private static string BodyOf(long number) => $"body {number}";
+
+    /// <summary>All that an event has, to compare it at once.</summary>
+    private static string TextOf(EventHubsEvent found) =>
+        CanonicalForm.Written(found, includeOffset: true).ToJsonString();
+
+    /// <summary>What a read alone gives for all events of a file that <see cref="DeflatedFile"/> makes.</summary>
+    private static string[] AllOf(byte[] file, int events)
+    {
+        EventHubsEvent[] alone = [.. CaptureFile.ReadEvents(file)];
+        alone
+            .Select(found => (found.SequenceNumber, Encoding.UTF8.GetString(found.Body.Span)))
+            .ShouldBe(Enumerable.Range(1, events).Select(number => ((long)number, BodyOf(number))));
+        alone.ShouldContain(found => found.Dropped.Count > 0);
+        return [.. alone.Select(TextOf)];
+    }
+
+    /// <summary>What a loop gives, and the error that ends it.</summary>
+    private static (List<string> Found, Exception? Error) ReadTexts(IEnumerable<EventHubsEvent> events)
+    {
+        List<string> found = [];
+        Exception? error = Record.Exception(() =>
+        {
+            foreach (EventHubsEvent next in events)
+            {
+                found.Add(TextOf(next));
+            }
+        });
+        return (found, error);
+    }
+
+    /// <summary>A file of compressed blocks, with the records of <see cref="FullRecordOf"/>.</summary>
+    private static byte[] DeflatedFile(int blocks, int events)
+    {
+        string schema = CaptureHeader.Read(Case(TwoBlocks), CaptureLimits.Default).Schema;
+        IEnumerable<byte[]> stored = Enumerable
+            .Range(0, blocks)
+            .Select(block => Enumerable.Range(1 + (block * events), events))
+            .Select(numbers => AvroBytes.Block(events, AvroBytes.Deflate([.. numbers.SelectMany(FullRecordOf)])));
+        return
+        [
+            .. AvroBytes.Header(
+                AvroBytes.Entry(AvroBytes.SchemaKey, schema),
+                AvroBytes.Entry(AvroBytes.CodecKey, "deflate")
+            ),
+            .. stored.SelectMany(block => block),
+        ];
+    }
+
+    /// <summary>The memory is missing once, at each step in turn at which the reader asks for the file's bytes.</summary>
+    [Fact]
+    public void ReadEvents_AfterALackOfMemory_CanSucceedInAnotherLoop()
+    {
+        byte[] file = DeflatedFile(blocks: 3, events: 2);
+        int steps = 0;
+        using (WatchedMemory counted = new(file, () => steps++))
+        {
+            ReadTexts(CaptureFile.ReadEvents(counted.Memory)).Error.ShouldBeNull();
+        }
+        steps.ShouldBeGreaterThan(0);
+        for (int step = 1; step <= steps; step++)
+        {
+            int asked = 0;
+            using WatchedMemory memory = new(file, () => _ = ++asked == step ? new byte[int.MaxValue] : null);
+            IEnumerable<EventHubsEvent> events = CaptureFile.ReadEvents(memory.Memory);
+            ReadTexts(events).Error.ShouldBeOfType<OutOfMemoryException>($"step {step}");
+
+            (List<string> found, Exception? error) = ReadTexts(events);
+
+            error.ShouldBeNull();
+            found.ShouldBe(AllOf(file, 3 * 2));
+        }
+    }
+
+    [Theory]
+    [InlineData("header-damaged")]
+    [InlineData(DamagedBlock)]
+    [InlineData(BadEvent)]
+    [InlineData(BadRecord)]
+    public void ReadEvents_AfterACaptureFormatException_FailsInTheSameWayAgain(string name)
+    {
+        bool isBadRecord = string.Equals(name, BadRecord, StringComparison.Ordinal);
+        byte[] file = isBadRecord
+            ? FileOf([
+                [RecordOf(1)],
+                [RecordOf(2), RecordOf(number: 3)[..^1]],
+            ])
+            : Case(name);
+        IEnumerable<EventHubsEvent> events = CaptureFile.ReadEvents(file);
+        (List<string> found, Exception? thrown) = ReadTexts(events);
+        CaptureFormatException first = thrown.ShouldBeOfType<CaptureFormatException>();
+        first.DataOffset.HasValue.ShouldBe(isBadRecord, "only a fault in a record has a place in the block's data");
+
+        ShouldFailAgain(events);
+        ShouldFailAgain(CaptureFile.ReadEvents(file));
+
+        void ShouldFailAgain(IEnumerable<EventHubsEvent> again)
+        {
+            (List<string> foundAgain, Exception? thrownAgain) = ReadTexts(again);
+            foundAgain.ShouldBe(found);
+            CaptureFormatException second = thrownAgain.ShouldBeOfType<CaptureFormatException>();
+            second.ShouldNotBeSameAs(first);
+            (second.Error, second.SequenceNumber, second.LastSequenceNumber).ShouldBe(
+                (first.Error, first.SequenceNumber, first.LastSequenceNumber)
+            );
+            (second.Offset, second.Record, second.DataOffset).ShouldBe((first.Offset, first.Record, first.DataOffset));
+        }
     }
 
     /// <summary>The body of an event that the program has let go can be collected while the next block is read.</summary>
@@ -438,20 +653,55 @@ public sealed class CaptureFileTests
     }
 
     /// <summary>A record with a time, an offset, a body and nothing else, in the form that Capture writes (CAP-10).</summary>
-    private static byte[] RecordOf(long number) =>
+    private static byte[] RecordOf(long number) => RecordOf(number, "body", time: 1, annotations: [], properties: []);
+
+    /// <summary>
+    /// A record with something in each part of an event. The texts and the time are its own, and it has from 0 to 3 annotations
+    /// and properties. One in four has a repeated key, which is dropped.
+    /// </summary>
+    private static byte[] FullRecordOf(int number)
+    {
+        IEnumerable<int> entries = Enumerable.Range(0, number % 4);
+        string[] repeated = number % 4 == 0 ? ["twice", "twice"] : [];
+        return RecordOf(
+            number,
+            BodyOf(number),
+            time: number,
+            annotations: ["subject", "x-opt-partition-key", .. repeated, .. entries.Select(entry => $"note{entry}")],
+            properties: [.. entries.Select(entry => $"own{entry}")]
+        );
+    }
+
+    /// <summary>A record in which each entry of the two maps has the body's text.</summary>
+    private static byte[] RecordOf(long number, string body, long time, string[] annotations, string[] properties) =>
         [
             .. AvroBytes.Long(number),
             .. AvroBytes.Sized("100"u8.ToArray()),
             .. AvroBytes.Sized([]),
-            .. AvroBytes.Long(1),
+            .. AvroBytes.Long(1 + annotations.Length),
             .. AvroBytes.Sized("x-opt-enqueued-time"u8.ToArray()),
             .. AvroBytes.Long(0),
-            .. AvroBytes.Long(1),
+            .. AvroBytes.Long(time),
+            .. TextEntries(annotations, body),
             AvroBytes.End,
+            // A map without entries has no block, only the end.
+            .. properties.Length == 0 ? [] : AvroBytes.Long(properties.Length),
+            .. TextEntries(properties, body),
             AvroBytes.End,
             .. AvroBytes.Long(1),
-            .. AvroBytes.Sized("body"u8.ToArray()),
+            .. AvroBytes.Sized(Encoding.UTF8.GetBytes(body)),
         ];
+
+    /// <summary>Entries of a map, each with this text as its value. A text is the third member of the union.</summary>
+    private static IEnumerable<byte> TextEntries(string[] keys, string text) =>
+        keys.SelectMany(key =>
+            (byte[])
+                [
+                    .. AvroBytes.Sized(Encoding.UTF8.GetBytes(key)),
+                    .. AvroBytes.Long(2),
+                    .. AvroBytes.Sized(Encoding.UTF8.GetBytes(text)),
+                ]
+        );
 
     /// <summary>Bytes that say when the reader asks for them.</summary>
     internal sealed class WatchedMemory(byte[] bytes, Action asked) : MemoryManager<byte>
