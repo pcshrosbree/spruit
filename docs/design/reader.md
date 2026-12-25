@@ -158,7 +158,7 @@ stalled live link, mode changes and the consumer group hold for live first too.
   any number of such consumers, such as analysis jobs, backfills and replays, can read a partition,
   bounded only by the storage account's own limits. The reader can still learn the partition's
   newest sequence number from the hub's management requests, to tell a quiet partition from a
-  stalled Capture. Whether these take a receiver slot is for the spikes to find out. If one is
+  stalled Capture. In the [renewal run](../../spikes/results/renewal-run.md#does-asking-take-a-receivers-place) and the [hub run](../../spikes/results/hub-run.md#a-partitions-range-over-amqp), such requests took no receiver slot. If one is
   refused, the reader goes on with the blobs, and may not notice a stall.
 - Return to the archive only when lag behind the partition's newest event exceeds a few Capture
   windows, when the hub no longer retains the position (see [States](#states)), or when the live
@@ -246,20 +246,23 @@ The platform behaviour behind each of these is in [Platform facts](platform-fact
 
 ## What the hub does at a start
 
-One [run](../../spikes/results/renewal-run.md#when-events-are-removed) on a Standard namespace showed how the hub answers at both ends of a partition. These are observations, not promises of the service.
+Two runs on Standard namespaces, the [renewal run](../../spikes/results/renewal-run.md#when-events-are-removed) and the [hub run](../../spikes/results/hub-run.md#when-the-hub-has-removed-events), showed how the hub answers at both ends of a partition. These are observations, not promises of the service.
 
 | The receiver asks for | What the hub did | What the reader does |
 | --- | --- | --- |
 | Events from a number that has been removed | It gave the oldest event left, without an error | Compares that event with the one that it asked for ([ITEM-18](../../spec/stream-items.md#gap-items)) |
+| Events after a number that has been removed | In the hub run, it gave the oldest event left, without an error, while there was one | Compares the number at which it is to start with the earliest event ([ITEM-19](../../spec/stream-items.md#starts-and-resumes)). One loss gets past that, as described below |
 | Events after the newest number | One receiver got nothing for 60 seconds, and no error. Another with the same start got the next event when it was sent | Uses this form to wait for new events |
 | Events from a number that the hub had not given out yet | It refused the receiver | Avoids this at a start, as described below |
 
 - **To check its place in the hub, the reader asks *from* the reference,** which is the event that it has to find again ([Terms](../../spec/stream-items.md#terms)). It compares the first event's sequence number, offset and enqueued time with the reference's. If it
   asked only for later events, nothing would show whether the reference was still there.
 - **For a start at a sequence number N, the reader asks *after* a number:** after N - 1, or after the newest number that the hub has reported, if that is lower. It passes over what comes before N. If it has to open the receiver again
-  before it has found the first event, it uses the same number again, so that the start does not move forward. The run does not show what the hub does if that number has been removed, was never given to an event, or is -1.
+  before it has found the first event, it uses the same number again, so that the start does not move forward. In the hub run, while events were left, a start after a removed number gave the oldest of them. A start after -1, tried with two clients, did so too. On a partition that had never held an event, a start after -1 [waited](../../spikes/results/hub-run.md#the-end-of-a-partition). No run shows what the hub does after a number that it left out between two events.
 - **One loss is not caught yet.** The hub can remove events between its answer about the oldest number and the first event that the receiver gets. A start at a number has no reference to compare with, so the reader could take the missing events for
   a hole in the numbers. How it notices that is open ([#40](https://github.com/pcshrosbree/spruit/issues/40)).
 - **The reader does not use the hub's flag for an empty partition** (`IsEmpty` in Microsoft's .NET client). The flag was seen set while the partition still held events that could be read. A reader that believed it could leave out the hub's
   events at a start and report nothing. In the same answer, the oldest and the newest number were right. For a partition that had never held an event, both were -1.
-- **The newest number does not show that its event is still there.** What the hub answers when it has removed every event of a partition has not been seen ([#40](https://github.com/pcshrosbree/spruit/issues/40)).
+- **The newest number does not show that its event is still there.** In the hub run, the hub had [removed every event of a partition](../../spikes/results/hub-run.md#when-nothing-is-left), and went on naming the last one as both the oldest and the newest, with its offset and enqueued time. It refused none of the starts that were tried then, and no event came. Then a new receiver was opened with each of four clients after number 59, the last one, and all four got event 60 when it was sent. How the reader tells that nothing is left, and not only that the receiver is quiet, is open ([#40](https://github.com/pcshrosbree/spruit/issues/40)).
+- **A start at exactly an event's enqueued time can leave that event out,** even if the receiver asks for events at that time or later. In the [hub run](../../spikes/results/hub-run.md#a-start-at-an-events-time), "at or after" gave the event itself only when it was the partition's newest. It left out an event with a time of its own, and all of 20 events that shared one. "After" left the event out in all three cases. In an [earlier run](../../spikes/results/spike-c.md#a-start-at-a-position-the-hub-no-longer-keeps), a receiver asked for events "at or after" the exact enqueued time of the oldest event left, and got that event first.
+  A start at a time in Spruit is to include such an event ([decision 0055](../decisions/0055-where-a-read-can-start.md), point 1). The hub run's page says what a program can do. No run shows how the hub looks for a time when enqueued times go back within a partition.
