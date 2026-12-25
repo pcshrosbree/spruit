@@ -98,6 +98,8 @@ All 1,027 events of partition 1 had the same sequence number, offset, enqueued t
 
 ## What stays open
 
+A later run, the [hub run](hub-run.md), answers these three.
+
 - What a reader finds when nothing is left in a partition, and how long that takes.
 - A start after a removed number (`>`), and starts at a removed number with `Azure.Messaging.EventHubs`.
 - The AMQP request for a partition's properties, which `Azure.Messaging.EventHubs` uses itself.
