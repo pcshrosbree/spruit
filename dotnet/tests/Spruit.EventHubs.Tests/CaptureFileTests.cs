@@ -15,6 +15,7 @@ namespace Spruit.EventHubs.Tests;
 /// The plain read of a file. The shared cases say which events and errors come out. The tests here are about when it reads,
 /// what the error says, and a lack of memory.
 /// </summary>
+[Collection(MeasuringTests.Name)]
 public sealed class CaptureFileTests
 {
     private const string BadEvent = "bad-event-before-a-damaged-block";

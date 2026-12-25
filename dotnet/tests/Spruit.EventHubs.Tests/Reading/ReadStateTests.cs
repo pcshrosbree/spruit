@@ -10,6 +10,7 @@ using Xunit;
 namespace Spruit.EventHubs.Tests.Reading;
 
 /// <summary>The memory that a read uses again, over blocks and files.</summary>
+[Collection(MeasuringTests.Name)]
 public sealed class ReadStateTests
 {
     /// <summary>More events, each with a system property, than those for which the memory is always kept.</summary>
@@ -324,17 +325,21 @@ public sealed class ReadStateTests
     [Fact]
     public void Release_AfterEventsOfManyProperties_GivesTheResolversMemoryBack()
     {
-        long[] ofNew = new long[Allocations.Groups];
-        long[] ofReleased = new long[Allocations.Groups];
-        for (int group = 0; group < Allocations.Groups; group++)
+        (long ofNew, long ofReleased) = Allocations.WithoutCollections(() =>
         {
-            ReadState state = new();
-            ofNew[group] = EventResolverTests.CostOfLargeEvents(state.Resolver, 1);
-            state.Release();
-            ofReleased[group] = EventResolverTests.CostOfLargeEvents(state.Resolver, 3);
-        }
+            long[] first = new long[Allocations.Groups];
+            long[] then = new long[Allocations.Groups];
+            for (int group = 0; group < Allocations.Groups; group++)
+            {
+                ReadState state = new();
+                first[group] = EventResolverTests.CostOfLargeEvents(state.Resolver, 1);
+                state.Release();
+                then[group] = EventResolverTests.CostOfLargeEvents(state.Resolver, 3);
+            }
+            return (Allocations.Middle(first), Allocations.Middle(then));
+        });
 
-        Allocations.Middle(ofReleased).ShouldBe(Allocations.Middle(ofNew));
+        ofReleased.ShouldBe(ofNew);
     }
 
     [Fact]

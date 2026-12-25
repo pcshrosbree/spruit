@@ -1,9 +1,11 @@
+using System.Runtime;
 using Shouldly;
 using Xunit;
 
 namespace Spruit.EventHubs.Tests;
 
 /// <summary>What a measurement counts, and which value is taken from all of them.</summary>
+[Collection(MeasuringTests.Name)]
 public sealed class AllocationsTests
 {
     private const int Rounds = 10;
@@ -51,6 +53,61 @@ public sealed class AllocationsTests
     public void Middle_OnlyInTheWarmUp_IsZero()
     {
         MiddleOf(group => group < 10 ? 24 : 0).ShouldBe(0);
+    }
+
+    /// <summary>A collection can change what is measured, so the result must not pass for one.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void InRounds_ACollectionMeanwhile_IsAnError(int generation)
+    {
+        int calls = 0;
+
+        Should.Throw<InvalidOperationException>(() => Allocations.InRounds(1, () =>
+            {
+                if (++calls == Allocations.Groups)
+                {
+                    GC.Collect(generation);
+                }
+            }));
+
+        calls.ShouldBe(Allocations.Groups);
+        GCSettings.LatencyMode.ShouldNotBe(GCLatencyMode.NoGCRegion);
+    }
+
+    /// <summary>Then the runtime collects by itself.</summary>
+    [Fact]
+    public void InRounds_MoreThanThereIsRoomFor_IsAnError()
+    {
+        const int SixteenMegabytes = 16 * 1024 * 1024;
+        int calls = 0;
+
+        Should.Throw<InvalidOperationException>(() => Allocations.InRounds(1, () =>
+            {
+                GC.KeepAlive(new byte[SixteenMegabytes]);
+                calls++;
+            }));
+
+        calls.ShouldBe(Allocations.Groups);
+        GCSettings.LatencyMode.ShouldNotBe(GCLatencyMode.NoGCRegion);
+    }
+
+    [Fact]
+    public void InRounds_AnErrorInTheCode_LetsTheRuntimeCollectAgain()
+    {
+        Should.Throw<FormatException>(() => Allocations.InRounds(1, () => throw new FormatException()));
+
+        GCSettings.LatencyMode.ShouldNotBe(GCLatencyMode.NoGCRegion);
+    }
+
+    [Fact]
+    public void InRounds_AnErrorInTheCodeAfterACollection_ComesOut()
+    {
+        Should.Throw<FormatException>(() => Allocations.InRounds(1, () =>
+            {
+                GC.Collect();
+                throw new FormatException();
+            }));
     }
 
     private static long MiddleOf(Func<int, long> allocated) =>

@@ -3,6 +3,7 @@ using Xunit;
 
 namespace Spruit.EventHubs.Tests;
 
+[Collection(MeasuringTests.Name)]
 public sealed class PropertyValueTests
 {
     private static PropertyValue Double(long bits) => new(PropertyKind.Double, bits, null);

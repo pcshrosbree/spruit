@@ -7,6 +7,7 @@ using Xunit;
 namespace Spruit.EventHubs.Tests.Capture;
 
 /// <summary>That a key's text is always the right one, and that the hub's own keys cost nothing.</summary>
+[Collection(MeasuringTests.Name)]
 public sealed class SystemKeysTests
 {
     /// <summary>The hub's names and those of the message's fields, as the specification lists them (EVENT-10, EVENT-12).</summary>

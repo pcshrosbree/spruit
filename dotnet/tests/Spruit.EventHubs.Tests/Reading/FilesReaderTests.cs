@@ -7,6 +7,7 @@ using Xunit;
 namespace Spruit.EventHubs.Tests.Reading;
 
 /// <summary>What the partition cases cannot show: other limits, a lack of memory, and what a read allocates.</summary>
+[Collection(MeasuringTests.Name)]
 public sealed class FilesReaderTests
 {
     private const string SearchCase = "no-new-start-at-a-damaged-file";

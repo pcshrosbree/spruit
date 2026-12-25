@@ -8,6 +8,7 @@ namespace Spruit.EventHubs.Tests.Capture;
 
 /// <summary>The blocks of a map. An entry here is a key and a value, both byte strings. The tests of an order break two rules at once,
 /// on purpose; the others break one at most.</summary>
+[Collection(MeasuringTests.Name)]
 public sealed class AvroMapBlocksTests
 {
     private const int Rounds = 1000;
