@@ -117,6 +117,15 @@ experiments. Decision 0019 records the later Capture stall experiments.
   decimal digits.
 - **Empty windows.** With `skipEmptyArchives` off, the empty-window files that were opened held
   the header and one block of zero records. All 32 of the capture files run [had 508 bytes](../../spikes/results/capture-files-run.md#files-without-events).
+- **Blocks.** On a Standard namespace, with bodies from 100 to 900,000 bytes, the largest block of an uncompressed file
+  had 2,700,306 stored bytes, and the most values in one block were 99,954. That is what one run saw, not a bound. A block often ended
+  where a sent batch ended, and often didn't ([block size run](../../spikes/results/block-size-run.md#the-largest-blocks)).
+- **Wrong questions over HTTPS.** Asked for a partition's range with a partition that is no number, or with a made-up
+  `api-version`, a hub answered 500. For a consumer group that doesn't exist it answered 404
+  ([block size run](../../spikes/results/block-size-run.md#a-hubs-answers-over-https)).
+- **After a new role.** Microsoft says that it can take [up to eight minutes](https://learn.microsoft.com/azure/event-hubs/event-hubs-dotnet-standard-getstarted-send) to take effect. In one run, senders had opened in two rounds in a row, and five of eight were
+  still refused after that, the last one 7 minutes and 39 seconds after their identity had been given the role
+  ([block size run](../../spikes/results/block-size-run.md#senders-refused-after-a-new-role)).
 - **Values Capture changes.** Listed here only where a second client confirmed the type that
   was sent: the .NET Event Hubs SDK sent it, or read the Python-sent value with its exact type.
   Integer types of every width, and booleans, become `long`; `float` becomes `double`;
@@ -168,6 +177,8 @@ the spikes, and the open questions about the platform will be tracked as issues.
 - A ranged GET of roughly the first 64 KB of a blob reads its first record in the common case.
   An event can be larger than that, so 64 KB is a first estimate, and the reader reads further,
   in bounded steps, when the first record does not fit.
+  In the files whose bytes were counted, the first record began between bytes 493 and 496, counted from 0
+  ([block size run](../../spikes/results/block-size-run.md#where-the-first-record-begins)).
 - Open question: whether the string formats of `EnqueuedTimeUtc` and `Offset` can vary, for
   example with the service's locale. The formats seen so far are under
   [Observed in the spikes](#observed-in-the-spikes).
