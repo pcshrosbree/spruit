@@ -2,8 +2,8 @@
 // in urls.txt is served, the top bar links every section, search finds a page, and the 404 page
 // loads its styles, fonts, logo and top bar at a nested missing address. It also checks that
 // the brand palette, the logo and the documentation glyphs follow the reader's light or dark
-// preference, that no elk layout chunk is served, and that no page asks for the elk layout or
-// loads an elk- file.
+// preference, that no elk layout chunk is served, that no page asks for the elk layout or
+// loads an elk- file, that every DocFX page names its language, and that diagrams are drawn.
 //
 // Usage: node check-site.mjs <site dir> [chrome binary] [profile dir] [screenshot dir]
 // Exit code 0 only if every check passes. Without a chrome binary (or with an empty one), it runs
@@ -60,10 +60,17 @@ const fileFor = pathname => {
   if (path !== root && !path.startsWith(root + sep)) return null;
   return path.endsWith(sep) || path === root ? join(path, 'index.html') : path;
 };
+// A page that only this check sees: the home page with two diagrams in place of its article. Mermaid
+// lays out a flowchart and a state diagram, among other kinds, with a layout engine, so a wrong engine
+// shows here even if no page of the site has such a diagram.
+const DIAGRAM_PAGE = 'check-site-diagrams.html';
+const diagramPage = (await readFile(join(root, 'index.html'), 'utf8')).replace(/(<article[^>]*>)[\s\S]*?<\/article>/,
+  (_, tag) => `${tag}${['flowchart LR', 'stateDiagram-v2'].map(d => `<pre><code class="lang-mermaid">${d}\n    A --&gt; B\n</code></pre>`).join('')}</article>`);
 const server = createServer(async (req, res) => {
   // A request target that is not a valid URL, such as //[, gets a 400, not a crash of the check.
   let pathname;
   try { pathname = new URL(req.url, 'http://x').pathname; } catch { res.writeHead(400).end(); return; }
+  if (pathname === prefix + DIAGRAM_PAGE) { res.writeHead(200, { 'content-type': 'text/html' }).end(diagramPage); return; }
   const path = fileFor(pathname);
   if (!path) { res.writeHead(404).end(); return; }
   let body;
@@ -239,12 +246,15 @@ try {
 
   // Nor may a page ask for the elk layout or load an elk- file. Only the HTML pages and the
   // site's own main.js are read: a mermaid chunk in public/ holds the lazy import of the elk
-  // chunk, which runs only when a page asks for it. The browser parses each page, so entities,
+  // chunk, which runs when a diagram needs elk. Since mermaid 12, a flowchart or a state
+  // diagram, for example, does so unless another layout is set, as main.js does; the check of the drawn diagrams below
+  // finds a site that has lost that setting. The browser parses each page, so entities,
   // class lists and attributes are read as a browser reads them.
   const sweep = body => evaluate(`(() => {
     const d = new DOMParser().parseFromString(${JSON.stringify(body)}, 'text/html');
     const mermaid = /^(?:lang-|language-)?mermaid$/;
-    return { docfx: !!d.querySelector('meta[name="docfx:rel"]'),
+    return { docfx: !!d.querySelector('meta[name="docfx:navrel"]'), lang: d.documentElement.lang,
+      fences: d.querySelectorAll('pre code.lang-mermaid, pre code.language-mermaid').length,
       base: d.querySelector('base[href]')?.getAttribute('href') ?? null,
       footer: [...d.querySelectorAll('footer a[href]')].map(a => a.getAttribute('href')),
       diagrams: [...d.querySelectorAll('[class]')].filter(e => [...e.classList].some(c => mermaid.test(c))).map(e => e.textContent),
@@ -284,7 +294,7 @@ try {
   // dynamic (import('...')).
   const imports = script => [...script.matchAll(/\b(?:import|from)\s*\(?\s*(["'`])([^"'`]+)\1/g)].map(m => m[2]);
   // Every HTML file is swept, the table-of-contents fragments included; only a DocFX page (one
-  // that carries docfx:rel) has the footer. Its link must resolve, against the page's address and
+  // that carries docfx:navrel) has the footer. Its link must resolve, against the page's address and
   // any base, to the notices file under the site's base.
   const noticesPath = `${prefix}public/THIRD-PARTY-NOTICES.txt`;
   const linksNotices = (page, found) => {
@@ -293,13 +303,16 @@ try {
     return (found.footer ?? []).some(h => new URL(h, from).pathname === noticesPath);
   };
   const pages = (await files('.')).filter(f => f.endsWith('.html')).sort();
-  const elkPages = [];
+  const elkPages = [], unnamed = [], diagramPages = [];
   let docfxPages = 0;
   for (const page of pages) {
-    const found = await sweep(await readFile(join(root, page), 'utf8')) ?? {};
+    const found = await sweep(await readFile(join(root, page), 'utf8'));
+    if (!found) { elkPages.push(`${page} could not be read by the browser`); continue; }
     if (found.docfx) {
       docfxPages++;
       if (!linksNotices(page, found)) elkPages.push(`${page} has no footer link to the third-party notices`);
+      if (found.lang !== 'en') unnamed.push(page);
+      if (found.fences) diagramPages.push([page, found.fences]);
     }
     if ((found.diagrams ?? []).some(diagramAsks) || (found.scripts ?? []).some(configAsks)) {
       elkPages.push(`${page} asks for the elk layout`);
@@ -315,11 +328,40 @@ try {
     if (configAsks(text)) elkPages.push(`${js} asks for the elk layout`);
     if (imports(text).some(isElk)) elkPages.push(`${js} loads an elk- file`);
   }
-  if (!docfxPages) elkPages.push('no page carries docfx:rel, so no footer was checked');
+  if (!docfxPages) elkPages.push('no page carries docfx:navrel, so no footer was checked');
   for (const e of elkPages) fail(e);
   if (!elkPages.length) {
     console.log(`ok   none of ${pages.length} pages asks for the elk layout or loads an elk- file; all ${docfxPages} DocFX pages link to the notices`);
   }
+
+  // A screen reader takes a page's language from its html element.
+  if (unnamed.length) fail(`${unnamed.length} of ${docfxPages} DocFX pages do not say that they are in English (lang="en"), such as ${unnamed[0]}`);
+  else if (docfxPages) console.log(`ok   all ${docfxPages} DocFX pages say that they are in English`);
+
+  // Every diagram that shows must be drawn. The template turns a pre with a code block of the class lang-mermaid
+  // into a pre.mermaid, and mermaid puts an svg there: its own error image if it cannot draw the diagram, even if
+  // the fault is not in the diagram's text. A diagram in a tab that does not show is left as it is.
+  const undrawn = [];
+  for (const [page, count] of [[DIAGRAM_PAGE, 2], ...diagramPages]) {
+    const loader = await open(page.split('/').map(encodeURIComponent).join('/'));
+    const state = `(() => {
+      const left = [...document.querySelectorAll('pre code')].filter(c => /^(?:lang|language)-mermaid$/m.test([...c.classList].join('\\n')));
+      const drawn = [...document.querySelectorAll('pre.mermaid')];
+      return { hidden: left.filter(c => !c.offsetParent).length, waiting: left.filter(c => c.offsetParent).length, drawn: drawn.filter(p => p.querySelector('svg')).length,
+        errors: drawn.filter(p => p.querySelector('svg .error-icon, svg .error-text')).length };
+    })()`;
+    await settle(`document.readyState === 'complete' && (s => !s.waiting && s.drawn + s.hidden === ${count})(${state})`);
+    const { hidden = 0, drawn = 0, errors: wrong = 0 } = await evaluate(state) ?? {};
+    const own = requests.filter(r => r.loader === loader);
+    if (own.find(r => r.type === 'Document')?.status !== 200) undrawn.push(`${page} did not load`);
+    if (page === DIAGRAM_PAGE && hidden) undrawn.push(`${page}: ${hidden} diagrams do not show`);
+    if (drawn + hidden !== count) undrawn.push(`${page}: ${count - hidden - drawn} of ${count - hidden} diagrams were not drawn within 10 seconds`);
+    if (wrong) undrawn.push(`${page}: mermaid shows an error in place of ${wrong} diagram(s)`);
+    for (const r of own.filter(r => r.status !== 200 && r.type !== 'Document')) undrawn.push(`${page}: not loaded: ${r.url} (${r.status})`);
+    for (const e of pageErrors()) undrawn.push(`${page}: console error: ${e}`);
+  }
+  for (const u of new Set(undrawn)) fail(`diagrams: ${u}`);
+  if (!undrawn.length) console.log(`ok   a flowchart and a state diagram are drawn, and so is every diagram that shows on ${diagramPages.length} pages`);
 
   // The top bar, drawn from toc.json, must link to every section, in order, and each link must
   // show at this window width.

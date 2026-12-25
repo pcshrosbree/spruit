@@ -4,7 +4,8 @@
 > own. There are three calls, for a file, for the start of a block and for a whole block, and none for a single event of
 > the stream. Spruit reads the container and checks what it can; the rest it has to trust.*
 
-> **Status:** design; not implemented yet.
+> **Status:** design; the boundary is not implemented yet. Spruit's own decoder is, and the read of one Capture file in memory
+> calls it directly.
 
 [Decision 0037](../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md) says that there is such
 a boundary in both languages, and that it is internal at first. This page says how it is meant to work. It can change
@@ -157,5 +158,5 @@ speed.
 
 ## When it comes
 
-Spruit's own reader uses the boundary for its default decoder. The change that brings the whole decoder brings the
-boundary, with a test in which a replacement decodes one schema itself and leaves the others to Spruit's decoder.
+Spruit's own reader is to use the boundary for its default decoder. The change that brings the boundary puts that decoder
+behind it, with a test in which a replacement decodes one schema itself and leaves the others to Spruit's decoder.

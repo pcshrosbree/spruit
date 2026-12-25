@@ -1,5 +1,5 @@
-// Options for DocFX's modern template: an icon link to the repository in the top bar, and a
-// logo for each theme.
+// Options for DocFX's modern template: an icon link to the repository in the top bar, a logo
+// for each theme, and the layout of diagrams.
 
 // The template draws one logo, the light-theme lockup (docfx.json, _appLogoPath). Beside it,
 // start() adds the dark-theme lockup, whose file name is the light one's with "-dark"; main.css
@@ -24,5 +24,8 @@ export default {
       title: 'GitHub',
     },
   ],
+  // Without this, mermaid lays out flowcharts and state diagrams with elk, which the site does not
+  // ship (docs/decisions/0021-third-party-code-on-the-documentation-site.md), and draws none of them.
+  mermaid: { layout: 'dagre' },
   start: addDarkLogo,
 };
