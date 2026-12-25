@@ -98,6 +98,7 @@ decisions/0075-a-start-at-the-newest-event-when-the-last-file-cannot-be-read.htm
 decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.html
 decisions/0077-how-the-reader-asks-the-hub.html
 decisions/0078-files-in-place-of-archive.html
+decisions/0079-which-files-stay-settled-at-a-restart.html
 decisions/README.html
 guide/index.html
 index.html

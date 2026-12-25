@@ -150,3 +150,5 @@
   href: ../../../decisions/0077-how-the-reader-asks-the-hub.md
 - name: "0078. Files in place of archive"
   href: ../../../decisions/0078-files-in-place-of-archive.md
+- name: "0079. Which files stay settled at a restart, and three smaller points"
+  href: ../../../decisions/0079-which-files-stay-settled-at-a-restart.md
