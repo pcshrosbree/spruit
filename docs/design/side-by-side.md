@@ -27,7 +27,7 @@ static async Task ReadPartitionAsync(TokenCredential credential, CancellationTok
 {
     (long Number, string Offset)? last = null;
 
-    // The files, in the order of their names. With Capture's default names, that is the order of time.
+    // The files, in the order of their names. With Capture's default names, that is the order of time, but within one second `_10` comes before `_2`.
     var container = new BlobContainerClient(new Uri("https://example.blob.core.windows.net/orders-capture"), credential);
 
     await foreach (BlobItem blob in container.GetBlobsAsync(new GetBlobsOptions { Prefix = "example/orders/0/" }, cancellationToken))
@@ -103,7 +103,7 @@ let readPartition (credential: TokenCredential) (cancellationToken: Cancellation
     task {
         let mutable last = None
 
-        // The files, in the order of their names. With Capture's default names, that is the order of time.
+        // The files, in the order of their names. With Capture's default names, that is the order of time, but within one second `_10` comes before `_2`.
         let container = BlobContainerClient(Uri "https://example.blob.core.windows.net/orders-capture", credential)
 
         for blob in container.GetBlobsAsync(GetBlobsOptions(Prefix = "example/orders/0/"), cancellationToken) do
@@ -163,7 +163,7 @@ With the Azure SDK:
 async fn read_partition(credential: Arc<dyn TokenCredential>) -> Result<(), Error> {
     let mut last: Option<(i64, String)> = None;
 
-    // The files, in the order of their names. With Capture's default names, that is the order of time.
+    // The files, in the order of their names. With Capture's default names, that is the order of time, but within one second `_10` comes before `_2`.
     let container = Url::parse("https://example.blob.core.windows.net/orders-capture")?;
     let container = BlobContainerClient::new(container, Some(credential.clone()), None)?;
     let mut blobs = container.list_blobs(Some(BlobContainerClientListBlobsOptions {

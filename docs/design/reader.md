@@ -24,8 +24,9 @@ What this page says about searching or listing blobs, and about moving between t
 1. **Seeking.** Resolve the requested start to a blob and record, or to a live position. The
    start can be the earliest or newest event, a time, a sequence number or an offset. For a live position,
    go straight to step 4.
-2. **Files.** Read blobs in time order, which is name order for the default name format (see
-   [Seeking](#seeking)). Decode and emit their events.
+2. **Files.** Read blobs in time order: by the date and time in their names, and within one second by the number
+   that Capture puts behind the default names: `14.avro`, `14_1.avro`, `14_2.avro`
+   ([ITEM-23](../../spec/stream-items.md#the-partitions-blobs)). Decode and emit their events.
 3. **Seam check.**
    - *When.* When the files have run out (see [Files mode](#files-mode)), wait for the next
      blob, unless the consumer needs events sooner or Capture has stalled (see
@@ -117,13 +118,13 @@ little after the next blob's name were found in the earlier blob
 ([Platform facts](platform-facts.md#observed-in-the-spikes)).
 
 - **By time.** With the default name format, and any format whose time fields run from year
-  down to second, blob names sort in time order, so the reader can list blobs by name prefix
+  down to second, blob names sort in time order, but for several blobs of one second (ITEM-23), so the reader can list blobs by name prefix
   and skip events until the first one enqueued at the target time or later. From there on it yields every event. Which earlier blobs the listing must take
   in, and which blob to start reading from, are open: a blob named before the target can hold
   events at or after it, so the answer needs either a bound on how far a window runs past the
   next blob's name, or a rule that is safe without one. Spike A settles which. A name format that does not sort by time cannot use a prefix listing; how the
   reader seeks then is an open question for the spikes.
-- **By sequence number.** Blob names do not carry sequence ranges. Binary-search the blob list
+- **By sequence number.** Blob names do not carry sequence ranges. Binary-search the blob list, in the order of ITEM-23,
   by each blob's first sequence number, leaving out blobs with no records. For each blob the
   search examines, read only as far as its first record, with ranged GETs. That is usually in the
   first Avro block, but a block with no records does not show that the blob has none.
@@ -137,7 +138,8 @@ little after the next blob's name were found in the earlier blob
 
 ## Files mode
 
-- After the last listed blob, list again before deciding the files have run out. A read with an end does not: it lists once ([decision 0064](../decisions/0064-a-read-can-end-when-it-has-caught-up.md)). New blobs
+- After the last listed blob, list again before deciding the files have run out. The new list takes in once more the second of
+  the last blob that gave an event: `14_10.avro` comes after `14_9.avro`, although its name sorts before that one's. A read with an end does not list again: it lists once ([decision 0064](../decisions/0064-a-read-can-end-when-it-has-caught-up.md)). New blobs
   appear as Capture writes each window. When Capture skips empty windows (its
   `skipEmptyArchives` setting), a window with no events adds no blob.
 - When Capture is set to write empty files, an empty window produces a file with a header and

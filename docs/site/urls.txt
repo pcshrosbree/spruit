@@ -100,6 +100,7 @@ decisions/0077-how-the-reader-asks-the-hub.html
 decisions/0078-files-in-place-of-archive.html
 decisions/0079-which-files-stay-settled-at-a-restart.html
 decisions/0080-a-capture-file-is-read-from-a-local-disk.html
+decisions/0081-several-capture-files-of-one-second.html
 decisions/README.html
 guide/index.html
 index.html

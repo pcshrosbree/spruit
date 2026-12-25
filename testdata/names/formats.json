@@ -1,0 +1,247 @@
+[
+  {
+    "description": "Capture's default.",
+    "format": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": false
+  },
+  {
+    "description": "An underscore follows the hub's name, but the date and time behind it have a fixed length.",
+    "format": "{Namespace}/{EventHub}_{PartitionId}_{Year}_{Month}_{Day}_{Hour}_{Minute}_{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": false
+  },
+  {
+    "description": "Hyphens between the names, and a / behind the partition. Two namespaces that write into one container are not looked at.",
+    "format": "{Namespace}-{EventHub}-{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": false
+  },
+  {
+    "description": "Nothing stands between the hub's name and the day, but the day always has two digits.",
+    "format": "{EventHub}{Day}/{Namespace}/{PartitionId}/{Year}/{Month}/{Hour}/{Minute}/{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": false
+  },
+  {
+    "description": "Another order of the fields, with / between them.",
+    "format": "{Second}/{Minute}/{Hour}/{Day}/{Month}/{Year}/{PartitionId}/{EventHub}/{Namespace}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": false
+  },
+  {
+    "description": "The partition is last. An ending begins with _, so it cannot belong to the number.",
+    "format": "{Namespace}/{EventHub}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/{PartitionId}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": false
+  },
+  {
+    "description": "An underscore stands before the partition. If the ending stands before .avro, the first number behind the second is the partition's. If it stands behind the second, no plain name looks like such a one.",
+    "format": "{Namespace}/{EventHub}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}_{PartitionId}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": false
+  },
+  {
+    "description": "A hyphen stands between the hub's name and the partition. An ending has none, so the last hyphen is this one.",
+    "format": "{Namespace}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/{EventHub}-{PartitionId}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": false
+  },
+  {
+    "description": "The hub's name is last. An ending can belong to it.",
+    "format": "{Namespace}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/{EventHub}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true,
+    "shared": {
+      "name": "contoso/0/2026/12/17/22/21/14/orders_1.avro",
+      "sources": [
+        {
+          "hub": "orders",
+          "partition": "0"
+        },
+        {
+          "hub": "orders_1",
+          "partition": "0"
+        }
+      ]
+    }
+  },
+  {
+    "description": "The partition can belong to the hub's name, and the ending can be the partition.",
+    "format": "{Namespace}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/{EventHub}_{PartitionId}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true,
+    "shared": {
+      "name": "contoso/2026/12/17/22/21/14/orders_0_1.avro",
+      "sources": [
+        {
+          "hub": "orders",
+          "partition": "0"
+        },
+        {
+          "hub": "orders_0",
+          "partition": "1"
+        }
+      ]
+    }
+  },
+  {
+    "description": "Nothing stands between the hub's name and the partition. No ending is needed to mix them up.",
+    "format": "{EventHub}{PartitionId}/{Namespace}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true,
+    "shared": {
+      "name": "orders10/contoso/2026/12/17/22/21/14.avro",
+      "sources": [
+        {
+          "hub": "orders",
+          "partition": "10"
+        },
+        {
+          "hub": "orders1",
+          "partition": "0"
+        }
+      ]
+    }
+  },
+  {
+    "description": "Nothing stands between the partition and the hub's name, which can begin with a digit.",
+    "format": "{Namespace}/{PartitionId}{EventHub}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true,
+    "shared": {
+      "name": "contoso/10orders/2026/12/17/22/21/14.avro",
+      "sources": [
+        {
+          "hub": "orders",
+          "partition": "10"
+        },
+        {
+          "hub": "0orders",
+          "partition": "1"
+        }
+      ]
+    }
+  },
+  {
+    "description": "The hub's name is last, right behind the partition.",
+    "format": "{Namespace}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/{PartitionId}{EventHub}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true,
+    "shared": {
+      "name": "contoso/2026/12/17/22/21/14/0orders_1.avro",
+      "sources": [
+        {
+          "hub": "orders",
+          "partition": "0"
+        },
+        {
+          "hub": "orders_1",
+          "partition": "0"
+        }
+      ]
+    }
+  },
+  {
+    "description": "The second can be the partition, and the ending the second.",
+    "format": "{Namespace}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{EventHub}_{PartitionId}_{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true,
+    "shared": {
+      "name": "contoso/2026/12/17/22/21/orders_0_14_15.avro",
+      "sources": [
+        {
+          "hub": "orders",
+          "partition": "0"
+        },
+        {
+          "hub": "orders_0",
+          "partition": "14"
+        }
+      ]
+    }
+  },
+  {
+    "description": "The year, the month and the day stand in it twice. Each field has to stand in a format exactly once.",
+    "format": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Year}{Month}{Day}{Hour}{Minute}{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true
+  },
+  {
+    "description": "The second is missing.",
+    "format": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true
+  },
+  {
+    "description": "A brace that does not belong to a field.",
+    "format": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}{-}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true
+  },
+  {
+    "description": "No plain name of this hub can be a numbered name of another source.",
+    "format": "{Namespace}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}_{EventHub}/{PartitionId}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": false
+  },
+  {
+    "description": "This plain name is also the one that a second file of orders would have, if Capture puts the ending behind the second.",
+    "format": "{Namespace}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}_{EventHub}/{PartitionId}",
+    "namespace": "contoso",
+    "hub": "1_orders",
+    "refused": true,
+    "shared": {
+      "name": "contoso/2026/12/17/22/21/14_1_orders/0.avro",
+      "sources": [
+        {
+          "hub": "1_orders",
+          "partition": "0"
+        },
+        {
+          "hub": "orders",
+          "partition": "0"
+        }
+      ]
+    }
+  },
+  {
+    "description": "A plain name has no underscore behind the second, so it is never a numbered one. Two numbered ones could be the same, which counts only once a reader takes them.",
+    "format": "{Namespace}/{EventHub}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}{PartitionId}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": false
+  },
+  {
+    "description": "Day without braces is fixed text and no field.",
+    "format": "{Namespace}/{EventHub}/Day/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": false
+  },
+  {
+    "description": "The day is missing. Day without braces is no field.",
+    "format": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/Day/{Hour}/{Minute}/{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true
+  }
+]

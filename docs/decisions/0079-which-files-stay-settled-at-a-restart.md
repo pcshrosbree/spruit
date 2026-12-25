@@ -2,7 +2,7 @@
 
 > *Decisions 0075 and 0076 say how a read begins although a file cannot be read. In a few rare cases their words allowed two answers. This record chooses one for each case in a read of files only, and marks three questions for a read that also uses the hub as open. In none of these cases was an event lost without notice.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0081](0081-several-capture-files-of-one-second.md)
 - **Date:** 2026-12-24
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part:** [0075](0075-a-start-at-the-newest-event-when-the-last-file-cannot-be-read.md) (point 1) and [0076](0076-a-resume-when-the-checkpoints-file-cannot-be-read.md) (points 3, 5, 7 and 9, and point 11 where a question is open below)

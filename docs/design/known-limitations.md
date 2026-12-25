@@ -322,7 +322,15 @@ A [later run](../../spikes/results/capture-files-run.md), on a Premium namespace
 - **Within each partition, no sequence numbers overlapped and none was missing,** across 1,001 blobs
   in all.
 
-**What Spruit does.** The reader design does not rely on the documented statement
+**What Spruit does.** If the name format ends with the second, as the default does, blobs with such an ending are the partition's like all others.
+They are read in the order of the time in their names, and then of that number, also from `_10` on ([decision 0081](../decisions/0081-several-capture-files-of-one-second.md)).
+A name that almost fits is passed over with a warning. A name format is refused if, by it, one name can belong to a partition of the hub and to another partition or hub of the namespace.
+That looks at one format and one namespace. Spruit does not notice two more cases in which files can have the same names. For several namespaces
+in one container, put `{Namespace}` alone in the first part of the path. For files written by different formats, also by an old and a new one of the same
+hub, use containers or folders of their own.
+Where the ending goes in a format that does not end with the second has not been seen. There, a name with an ending is one that almost fits.
+
+The reader design does not rely on the documented statement
 ([Seeking](reader.md#seeking)). When blob names sort by time, as the default format's do, the
 reader can list blobs by name prefix, but a blob named before the target can hold events at or
 after it. How far back the listing must reach, and which blob to start reading from, are open:

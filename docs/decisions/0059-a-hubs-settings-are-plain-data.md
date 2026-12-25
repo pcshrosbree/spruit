@@ -2,7 +2,7 @@
 
 > *A hub's settings say what to read: the namespace, the hub, and the address of the container that holds its Capture files. They hold no client and no credential, and have no place for a secret. The program gives its credential where it makes the hub, and a second one if storage needs its own. Both are the credential types that Azure's own libraries use.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0081](0081-several-capture-files-of-one-second.md)
 - **Date:** 2026-12-24
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part:** [decision 0011](0011-rust-runtime-and-credentials.md), where it names one library for Rust's tokens; and decisions [0010](0010-amqp-transport.md) and [0018](0018-dotnet-amqp-transport-microsoft-azure-amqp.md), one connection per namespace, for hubs that are given different credentials
