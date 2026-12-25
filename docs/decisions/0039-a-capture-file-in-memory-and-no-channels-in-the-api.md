@@ -3,7 +3,7 @@
 > *A program that already holds a Capture file's bytes can read them in two ways: with a plain call, or asynchronously as the same type of item that a partition's stream gives, so that one handler serves both. The asynchronous read
 > ends with the file, and its checkpoints cannot be used to resume a partition. Everything else is read asynchronously only. Inside, the reader passes data between its stages through bounded channels; no channel is part of the API.*
 
-- **Status:** Superseded in part by [0068](0068-the-reader-is-built-part-by-part.md) and [0080](0080-a-capture-file-is-read-from-a-local-disk.md)
+- **Status:** Superseded in part by [0068](0068-the-reader-is-built-part-by-part.md), [0080](0080-a-capture-file-is-read-from-a-local-disk.md) and [0082](0082-more-ways-to-read-one-capture-file.md)
 - **Date:** 2026-12-22
 - **Deciders:** Peter Shrosbree
 - **Issue:** none; it relates to [#30](https://github.com/pcshrosbree/spruit/issues/30)

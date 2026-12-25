@@ -156,3 +156,5 @@
   href: ../../../decisions/0080-a-capture-file-is-read-from-a-local-disk.md
 - name: "0081. Several Capture files of one second, and which names belong to a partition"
   href: ../../../decisions/0081-several-capture-files-of-one-second.md
+- name: "0082. More ways to read one Capture file: from an open stream, and asynchronously"
+  href: ../../../decisions/0082-more-ways-to-read-one-capture-file.md

@@ -10,9 +10,9 @@ are read from Capture blobs in Azure Storage, recent ones from the hub over AMQP
 between the two is automatic. Every switch yields a mode-change item, which the consumer may
 watch for or ignore.
 
-The .NET and Rust readers are to have the same features, each in its own idiom, so that
-choosing a language does not cost a feature, and one specification and one set of test data
-serve both. Each language also has adapters of its own.
+For a partition, the .NET and Rust readers are to give the same events and gaps from the same
+inputs: one specification and one set of test data serve both. Their calls follow each language's habits, so
+one can have a call that the other does without. Each language also has adapters of its own.
 
 ## Why it is worth building
 
