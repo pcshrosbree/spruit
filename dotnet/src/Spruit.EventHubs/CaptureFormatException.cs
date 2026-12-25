@@ -24,8 +24,9 @@ public sealed class CaptureFormatException : Exception
 
     /// <summary>
     /// The file: a blob's name, a path, or a URL without the user part, the query and the fragment. Null if it is not known,
-    /// for example for bytes in memory. The name is cut at the first <c>?</c> or <c>#</c>. The
-    /// result is null if nothing remains, or if what remains contains a sign of a password or a control character.
+    /// for example for bytes in memory. The name is cut at the first <c>?</c> or <c>#</c>. One <c>\\?\</c> that it begins with,
+    /// as some Windows paths do, stays and is not looked at. The result is null if nothing else is left, or if what is left contains
+    /// a sign of a password or a control character.
     /// </summary>
     public string? FileName { get; private set; }
 
@@ -106,19 +107,27 @@ public sealed class CaptureFormatException : Exception
     internal void SetFile(string name) => FileName = WithoutSecrets(name);
 
     /// <summary>
-    /// Leaves out everything from the first <c>?</c> or <c>#</c>. Null if nothing is left, or if what is left has a sign of a
-    /// password, or a control character. It cannot find a secret that has no such sign.
+    /// How Windows begins a path that it takes as it stands. Its <c>?</c> is not the one that begins a URL's query.
+    /// </summary>
+    private const string WindowsPrefix = @"\\?\";
+
+    /// <summary>
+    /// Sets aside one <see cref="WindowsPrefix"/> at the beginning, if there is one, and cuts the rest at its first <c>?</c> or
+    /// <c>#</c>. Null if nothing is left of the rest, or if what is left has a sign of a password, or a control character.
+    /// Otherwise it is kept, with the prefix. A secret that has no such sign is not found.
     /// </summary>
     internal static string? WithoutSecrets(ReadOnlySpan<char> name)
     {
-        int end = name.IndexOfAny('?', '#');
+        int start = name.StartsWith(WindowsPrefix, StringComparison.Ordinal) ? WindowsPrefix.Length : 0;
+        ReadOnlySpan<char> rest = name[start..];
+        int end = rest.IndexOfAny('?', '#');
         if (end >= 0)
         {
-            name = name[..end];
+            rest = rest[..end];
         }
-        return name.IsEmpty || name.Contains('@') || HasTextAfterColon(name) || HasControl(name)
+        return rest.IsEmpty || rest.Contains('@') || HasTextAfterColon(rest) || HasControl(rest)
             ? null
-            : name.ToString();
+            : name[..(start + rest.Length)].ToString();
     }
 
     /// <summary>

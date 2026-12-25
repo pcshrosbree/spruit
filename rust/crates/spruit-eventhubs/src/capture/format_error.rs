@@ -43,8 +43,9 @@ impl CaptureFormatError {
     }
 
     /// The file: a blob's name, a path, or a URL without the user part, the query and the fragment. `None` if it is not
-    /// known, for example for bytes in memory. The name is cut at the first `?` or `#`. The
-    /// result is `None` if nothing remains, or if what remains contains a sign of a password or a control character.
+    /// known, for example for bytes in memory. The name is cut at the first `?` or `#`. One `\\?\` that
+    /// it begins with, as some Windows paths do, stays and is not looked at. The result is `None` if nothing else is
+    /// left, or if what is left contains a sign of a password or a control character.
     #[must_use]
     pub fn file_name(&self) -> Option<&str> {
         self.0.file_name.as_deref()
@@ -153,15 +154,23 @@ fn last_event(sequence_number: Option<i64>) -> String {
     })
 }
 
-/// Leaves out everything from the first `?` or `#`. `None` if nothing is left, or if what is left has a sign of a password,
-/// or a control character. It cannot find a secret that has no such sign.
+/// How Windows begins a path that it takes as it stands. `std::fs::canonicalize` returns such paths there. Its `?` is not the one
+/// that begins a URL's query.
+const WINDOWS_PREFIX: &str = r"\\?\";
+
+/// Sets aside one [`WINDOWS_PREFIX`] at the beginning, if there is one, and cuts the rest at its first `?` or `#`. `None` if
+/// nothing is left of the rest, or if what is left has a sign of a password, or a control character. Otherwise it is kept,
+/// with the prefix. A secret that has no such sign is not found.
 pub(crate) fn without_secrets(name: &str) -> Option<&str> {
-    let name = name.split(['?', '#']).next().unwrap_or_default();
-    let doubtful = name.is_empty()
-        || name.contains('@')
-        || has_text_after_colon(name)
-        || name.contains(char::is_control);
-    (!doubtful).then_some(name)
+    let judged = name.strip_prefix(WINDOWS_PREFIX).unwrap_or(name);
+    let rest = judged.split(['?', '#']).next().unwrap_or_default();
+    let doubtful = rest.is_empty()
+        || rest.contains('@')
+        || has_text_after_colon(rest)
+        || rest.contains(char::is_control);
+    let left_out = judged.len().checked_sub(rest.len())?;
+    let end = name.len().checked_sub(left_out)?;
+    if doubtful { None } else { name.get(..end) }
 }
 
 /// Whether a colon is followed by anything but the digits 0 to 9 before the next slash, the next backslash or the end. So a

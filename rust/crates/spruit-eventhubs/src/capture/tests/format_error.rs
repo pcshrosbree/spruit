@@ -269,20 +269,63 @@ fn a_files_name_is_kept_without_secrets() {
         ("?sig=MadeUpSecret", None),
         ("", None),
     ] {
-        let error = refused(marker()).in_file(given);
-        assert_eq!(error.file_name(), kept, "{given}");
-        assert!(!format!("{error} {error:?}").contains(SECRET), "{given}");
-        let words = marker().to_string();
-        let words = kept.map_or_else(|| words.clone(), |kept| format!("{kept}: {words}"));
-        assert_eq!(error.to_string(), words);
+        assert_kept(given, kept);
     }
+}
+
+/// Windows begins some paths with `\\?\`. That stays, and the rest is judged as any name. The same names as in the .NET tests.
+#[test]
+fn a_windows_prefix_stays_in_a_files_name() {
+    for (given, kept) in [
+        (r"\\?\C:\data\events.avro", Some(r"\\?\C:\data\events.avro")),
+        (
+            r"\\?\UNC\server\share\a.avro",
+            Some(r"\\?\UNC\server\share\a.avro"),
+        ),
+        (r"\\?\C:\a.avro?sig=MadeUpSecret", Some(r"\\?\C:\a.avro")),
+        (r"\\?\C:\a.avro#MadeUpSecret", Some(r"\\?\C:\a.avro")),
+        (r"\\?\C:\a.avro?u=me:MadeUpSecret@y", Some(r"\\?\C:\a.avro")),
+        (r"\\?\", None),
+        (r"\\?\?sig=MadeUpSecret", None),
+        (r"\\?\C:\a@b.avro", None),
+        (r"\\?\me:MadeUpSecret", None),
+        ("\\\\?\\C:\\a\nb.avro", None),
+        (
+            r"\\?\https://x.test/c/b.avro?sig=MadeUpSecret",
+            Some(r"\\?\https://x.test/c/b.avro"),
+        ),
+        (
+            r"\\?\https://x.test/c/b.avro#a?sig=MadeUpSecret",
+            Some(r"\\?\https://x.test/c/b.avro"),
+        ),
+        // Once only.
+        (r"\\?\\\?\C:\a.avro", Some(r"\\?\\\")),
+        // No other beginning, and nowhere else.
+        (r"\\.\C:\a?b", Some(r"\\.\C:\a")),
+        (r"\\.\", Some(r"\\.\")),
+        ("//?/C:/a", Some("//")),
+        (r"\\?C:\a.avro", Some(r"\\")),
+        (r"c\\?\C:\a.avro", Some(r"c\\")),
+    ] {
+        assert_kept(given, kept);
+    }
+}
+
+fn assert_kept(given: &str, kept: Option<&str>) {
+    let error = refused(marker()).in_file(given);
+    assert_eq!(error.file_name(), kept, "{given}");
+    assert!(!format!("{error} {error:?}").contains(SECRET), "{given}");
+    let words = marker().to_string();
+    let words = kept.map_or_else(|| words.clone(), |kept| format!("{kept}: {words}"));
+    assert_eq!(error.to_string(), words);
 }
 
 proptest! {
     /// A name that is kept has no sign of a secret.
     ///
     /// **What this proves:** it has no `?`, `#`, `@` or control character, only digits follow a colon up to the next
-    /// slash, and the rule leaves it as it is. What the rule missed could be a secret.
+    /// slash, and the rule leaves it as it is. What the rule missed could be a secret. The one exception is the `?` in
+    /// a `\\?\` that the name begins with.
     ///
     /// **Why random inputs matter:** they join the signs in orders that nobody thought of.
     ///
@@ -291,16 +334,17 @@ proptest! {
     fn a_kept_name_is_clean_and_stays_so(
         pieces in prop::collection::vec(
             prop::sample::select(vec![
-                "//", "/", ":", "@", "?", "#", "\\", "https:", "7", "a", ".", "\n", "\u{85}", "\u{661}",
+                "//", "/", ":", "@", "?", "#", "\\", "https:", "7", "a", ".", "\n", "\u{85}", "\u{661}", r"\\?\",
             ]),
             0..12,
         ),
     ) {
         let error = refused(marker()).in_file(&pieces.concat());
         if let Some(kept) = error.file_name() {
-            prop_assert!(!kept.is_empty());
-            prop_assert!(!kept.contains(|c: char| matches!(c, '?' | '#' | '@') || c.is_control()));
-            for part in kept.split(['/', '\\']) {
+            let rest = kept.strip_prefix(r"\\?\").unwrap_or(kept);
+            prop_assert!(!rest.is_empty());
+            prop_assert!(!rest.contains(|c: char| matches!(c, '?' | '#' | '@') || c.is_control()));
+            for part in rest.split(['/', '\\']) {
                 let after = part.split_once(':').map_or("", |(_, after)| after);
                 prop_assert!(after.bytes().all(|byte| byte.is_ascii_digit()));
             }

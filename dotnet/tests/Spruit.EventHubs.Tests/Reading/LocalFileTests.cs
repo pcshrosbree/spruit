@@ -163,6 +163,32 @@ public sealed class LocalFileTests : IDisposable
         errors[3].ShouldBeOfType<CaptureFormatException>().FileName.ShouldBe(NameOf(At("events.avro")));
     }
 
+    /// <summary>
+    /// CAP-33: Windows takes a path that begins like this as it stands. That is no query, so an error about the file and one of the
+    /// disk name all of it.
+    /// </summary>
+    [Fact]
+    public void ReadEventsFromFile_APathWithTheWindowsPrefix_IsNamedWhole()
+    {
+        string plain = At("events.avro");
+#pragma warning disable RS0030 // Preconditions of the test: the kind of system, and where its temporary folder is.
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Elsewhere this is the name of a file.");
+        Assert.SkipWhen(
+            WholeNameOf(plain) is null,
+            "CAP-33 leaves out this temporary folder, also without the prefix."
+        );
+        Assert.SkipWhen(plain.StartsWith(@"\\", StringComparison.Ordinal), "The prefix goes before a drive's letter.");
+#pragma warning restore RS0030
+        string path = @"\\?\" + plain;
+
+        Exception missing = ErrorOf(path).ShouldBeOfType<FileNotFoundException>();
+        File.WriteAllBytes(path, []);
+        CaptureFormatException empty = ErrorOf(path).ShouldBeOfType<CaptureFormatException>();
+
+        missing.Message.ShouldContain(path);
+        empty.FileName.ShouldBe(path);
+    }
+
     /// <summary>Made absolute, the path has lost the question mark that says that a secret can follow.</summary>
     [Fact]
     public void ReadEventsFromFile_AQueryThatTheAbsolutePathHides_IsNotInTheError()
