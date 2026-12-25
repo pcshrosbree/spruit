@@ -1,2 +1,2 @@
-{"event": {"seq": 9223372036854775807, "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z", "origin": "archive", "partition_key": null, "offset": null, "body": "aGVsbG8=", "properties": {"kind": {"string": "sample"}}, "annotations": {}, "fields": {}, "dropped": []}}
+{"event": {"seq": 9223372036854775807, "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z", "origin": "files", "partition_key": null, "offset": null, "body": "aGVsbG8=", "properties": {"kind": {"string": "sample"}}, "annotations": {}, "fields": {}, "dropped": []}}
 {"end": {"error": "sequence-number-not-rising"}}

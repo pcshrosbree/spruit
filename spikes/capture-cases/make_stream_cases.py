@@ -27,7 +27,7 @@ OUT = {ROOT / "testdata" / "stream": "file", ROOT / "testdata" / "partition": "f
 CASE_KEYS = {"about", "rules", "wrong_reader", "read", "include_offset", "asks_hub", "files"}
 # What a read of a partition's files is asked besides.
 PARTITION_KEYS = {"start", "until"}
-GAP_REASON = "archive-continuity-unproven"
+GAP_REASON = "files-continuity-unproven"
 # The years 1 to 9999, in milliseconds from 1970.
 FIRST_TIME, LAST_TIME = -62_135_596_800_000, 253_402_300_799_999
 STORED_KEYS = ["note", "seq", "offset", "enqueued_time_utc", "system_properties", "properties", "body"]
@@ -261,7 +261,7 @@ def check_event(event, include_offset):
     need(is_long(event["seq"]), "seq is a signed 64-bit integer")
     check_time(event["enqueued"])
     check_time(event["merge_time"])
-    need(event["origin"] == "archive", "the origin is archive")
+    need(event["origin"] == "files", "the origin is files")
     need(event["partition_key"] is None or isinstance(event["partition_key"], str), "partition_key is a string or null")
     need(isinstance(event["offset"], str if include_offset else type(None)), "offset is there exactly if asked for")
     need(event["offset"] != "", "an offset is not empty")

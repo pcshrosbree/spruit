@@ -25,7 +25,7 @@ public sealed class RefundService(EventHub hub, Progress progress, Ledger ledger
     public static readonly EventHubSettings Settings = new(
         "example.servicebus.windows.net",
         "orders",
-        Archive.Capture(new Uri("https://example.blob.core.windows.net/orders-capture")))
+        Files.Capture(new Uri("https://example.blob.core.windows.net/orders-capture")))
     {
         ConsumerGroup = "refunds",
         ReadFrom = ReadFrom.FilesFirst(acceptedLag: TimeSpan.Zero),
@@ -109,7 +109,7 @@ public async Task An_order_that_crosses_from_the_files_to_the_hub_is_refunded_on
 
     ledger.Refunds.ShouldBe(["O-7"]);
     run.Of(partition).Delivered.Select(e => (e.SequenceNumber, e.Origin))
-        .ShouldBe([(40L, Origin.Archive), (41L, Origin.Archive), (47L, Origin.Live)]);
+        .ShouldBe([(40L, Origin.Files), (41L, Origin.Files), (47L, Origin.Live)]);
     store.Stored(partition).Last().SequenceNumber.ShouldBe(47);
 }
 ```
@@ -130,7 +130,7 @@ async fn an_order_that_crosses_from_the_files_to_the_hub_is_refunded_once() {
     assert_eq!(ledger.refunds(), ["O-7"]);
     assert_eq!(
         run.of(&partition).delivered(),
-        [(40, Origin::Archive), (41, Origin::Archive), (47, Origin::Live)]
+        [(40, Origin::Files), (41, Origin::Files), (47, Origin::Live)]
     );
     assert_eq!(store.stored(&partition).last().unwrap().sequence_number, 47);
 }
@@ -161,7 +161,7 @@ let ``An order that crosses from the files to the hub is refunded once`` () =
             |> Seq.map (fun e -> e.SequenceNumber, e.Origin)
             |> List.ofSeq
 
-        test <@ delivered = [ 40L, Origin.Archive; 41L, Origin.Archive; 47L, Origin.Live ] @>
+        test <@ delivered = [ 40L, Origin.Files; 41L, Origin.Files; 47L, Origin.Live ] @>
         test <@ (Seq.last (store.Stored partition)).SequenceNumber = 47L @>
     }
 ```
@@ -296,7 +296,7 @@ public async Task A_reader_stays_in_the_files_when_the_hub_has_lost_its_place()
     var run = await sim.RunToEndOfHistoryAsync(service.RunAsync);
 
     run.Of(partition).Delivered.Select(e => (e.SequenceNumber, e.Origin))
-        .ShouldBe([(40L, Origin.Archive), (41L, Origin.Archive), (42L, Origin.Archive)]);
+        .ShouldBe([(40L, Origin.Files), (41L, Origin.Files), (42L, Origin.Files)]);
 }
 ```
 
@@ -306,7 +306,7 @@ The test does not say that the reader never goes live. Once it has event 42 from
 
 ### What the simulation refuses, and what it doesn't
 
-When a program opens a hub or reads from it, the simulation refuses only what the service would refuse. **A program whose settings name a container can be opened on a simulated hub without Capture:** Capture that was never switched on is a case that a program may meet. The reader then finds an archive without files. A program whose settings say that there is no archive reads the hub alone. Live first is then the default, and the only choice allowed. With files first or files only, opening the hub fails, as it does without a simulation ([decision 0063](../decisions/0063-a-hub-without-capture.md)).
+When a program opens a hub or reads from it, the simulation refuses only what the service would refuse. **A program whose settings name a container can open a simulated hub where Capture was never switched on:** that is a case that a program may meet. The reader then finds an empty list of files. A program whose settings say that the hub has no Capture reads the hub alone. Live first is then the default, and the only choice allowed. With files first or files only, opening the hub fails, as it does without a simulation ([decision 0063](../decisions/0063-a-hub-without-capture.md)).
 
 ## Time
 

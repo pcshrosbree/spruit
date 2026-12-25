@@ -83,7 +83,7 @@ All names here are those of the sketch, and none is final.
 
 - **Keys, connection strings and shared access signatures.** The settings take none, in any case. Whether a hub can be opened with one in place of a credential stays in [#34](https://github.com/pcshrosbree/spruit/issues/34).
 - **The local emulators.** The one for Event Hubs supports [neither Microsoft Entra ID nor Capture](https://learn.microsoft.com/azure/event-hubs/overview-emulator#differences-between-the-emulator-and-cloud-service). The one for storage is often reached without `https`, which point 4 refuses.
-- **What else the reader has to know about Capture:** how long its window is, and whether it writes a file for an empty one ([Archive mode](../design/reader.md#archive-mode)). The settings do not ask for either yet.
+- **What else the reader has to know about Capture:** how long its window is, and whether it writes a file for an empty one ([Archive mode](../design/reader.md#files-mode)). The settings do not ask for either yet.
 - **How the format's fields are filled in.** `{Namespace}` is a name and not a host name, and the two need not match if the program uses an alias. Whether `.avro` belongs to the format is to be checked too.
 - **Formats whose names do not sort by time.** They can be given. How the reader finds its place in such an archive is open ([Seeking](../design/reader.md#seeking)).
 - **Looking the archive up in Azure Resource Manager** ([Attaching](../design/reader.md#attaching)). If Spruit offers that, it gives the same plain data as a program that writes it by hand.

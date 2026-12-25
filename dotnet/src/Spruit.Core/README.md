@@ -2,7 +2,7 @@
 
 Spruit.Core is the broker-independent core of [Spruit](https://github.com/pcshrosbree/spruit).
 Spruit is a client library that reads each Azure Event Hubs partition as one continuous stream:
-old events from the Capture archive in Azure Storage, recent ones from the hub over AMQP.
+old events from the Capture files in Azure Storage, recent ones from the hub over AMQP.
 
 This package will define the event type and the stream items a reader yields. It will also define
 partition groups. A partition group is a set of partitions, and Spruit.Core will merge each

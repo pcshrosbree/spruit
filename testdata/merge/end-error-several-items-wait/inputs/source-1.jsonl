@@ -1,4 +1,4 @@
-{"event": {"seq": 1, "enqueued": "2026-12-17T22:21:12.000Z", "origin": "archive", "merge_time": "2026-12-17T22:21:12.000Z"}}
-{"event": {"seq": 2, "enqueued": "2026-12-17T22:21:20.000Z", "origin": "archive", "merge_time": "2026-12-17T22:21:20.000Z"}}
-{"gap": {"last_known": {"seq": 2, "enqueued": "2026-12-17T22:21:20.000Z"}, "next_found": null, "reason": "archive-unreadable", "requested": null}}
+{"event": {"seq": 1, "enqueued": "2026-12-17T22:21:12.000Z", "origin": "files", "merge_time": "2026-12-17T22:21:12.000Z"}}
+{"event": {"seq": 2, "enqueued": "2026-12-17T22:21:20.000Z", "origin": "files", "merge_time": "2026-12-17T22:21:20.000Z"}}
+{"gap": {"last_known": {"seq": 2, "enqueued": "2026-12-17T22:21:20.000Z"}, "next_found": null, "reason": "file-unreadable", "requested": null}}
 {"end": {"error": "example-error"}}

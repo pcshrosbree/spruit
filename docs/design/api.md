@@ -6,7 +6,7 @@
 > [specification](../../spec/README.md) win over it. The names follow the rules of [decision 0023](../decisions/0023-naming-rules-for-the-public-interface.md).
 > Where the page says ***record to come***, the shape is agreed and its decision record is still missing. [A list](#what-waits-for-a-record) is near the end.
 
-Spruit reads a partition's older events from the files that Event Hubs Capture writes to Azure Storage, *the archive*, and its recent ones *live* from the hub. A program sees one stream and
+Spruit reads a partition's older events from the *files* that Event Hubs Capture writes to Azure Storage, and its recent ones *live* from the hub. A program sees one stream and
 need not know which it is reading. The types for Event Hubs come from `Spruit.EventHubs` or `spruit-eventhubs`, and the rest from `Spruit.Core` or `spruit-core`
 ([Architecture](architecture.md#proposed-packages)).
 
@@ -157,7 +157,7 @@ while let Some(item) = items.try_next().await? {
   known. Without `NextFound`, the reader had found nothing later in the origin that it checked, or could not tell which event comes next, or that event has no usable sequence number or time. In the last case an error follows. When one comes after all, no second gap reports the same break. (A `source-stalled` gap never has one: it reports a delay.) The specification calls the two
   *last known* and *next found*. If the program asked for a sequence number before the oldest event still held, the gap names that number too. For `AfterSequenceNumber(n)` that is n + 1.
 - **The reason `position-mismatch` means that two events share one number,** with another offset or enqueued time ([decision 0062](../decisions/0062-another-event-under-the-same-number.md)). When the reader finds this and knows which event is right, it goes on only in a source that confirms that event. It delivers nothing from a source that disagrees until a check finds its place there. If neither source confirms the event in time, or nothing tells which event is right, the read ends with an error. The events that may be missing can have any number, so do not work out a range from the two sides. `NextFound` is missing if the reader has no event in hand to deliver, or if the read ends.
-- **The reason `archive-continuity-unproven` means that events are possibly missing between two Capture files** ([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)). When a read goes on from the last event of one file to the first event of a later one, and that is more than one higher, a file may be missing, or the hub skipped a number. The files cannot show which.
+- **The reason `files-continuity-unproven` means that events are possibly missing between two Capture files** ([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)). When a read goes on from the last event of one file to the first event of a later one, and that is more than one higher, a file may be missing, or the hub skipped a number. The files cannot show which.
   - **There can be false alarms,** and a program that stops at every gap stops at the same place each time. A program can go on at this reason and stop at others.
   - **The size of the step** says nothing about how many events are missing. Inside a file and in a live read, a skipped number alone gives nothing.
   - **Nothing shows what is missing before the first event that is compared, or after the last file.** The comparison begins with the first event that is due from the files, or with the event after which the read goes on, once the reader has found it in the files.
@@ -167,13 +167,13 @@ while let Some(item) = items.try_next().await? {
 
 ## What an event holds
 
-An event has its sequence number, enqueued time, partition key, properties and body, and its *origin*, archive or live. [The event model](../../spec/event-model.md) has all its fields. A program sees them in a *common view*. The common view is the same from the archive and live, as far as decisions [0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) and
+An event has its sequence number, enqueued time, partition key, properties and body, and its *origin*, files or live. [The event model](../../spec/event-model.md) has all its fields. A program sees them in a *common view*. The common view is the same from the files and live, as far as decisions [0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) and
 [0045](../decisions/0045-the-event-model.md) cover a value, apart from the origin itself and the unsigned number below. For bodies, that is plain data and a string sent as an AMQP value. The
 price is that a live event, too, is shown with the types that Capture keeps:
 
 - **Some application properties change their type.** A boolean or a small integer becomes a 64-bit integer, a `float` a `double`, and a UUID or an ordinary timestamp text.
 - **Some are left out,** among them `decimal128`, lists, maps and timestamps outside the years 1 to 9999. The event's properties then say that something was dropped.
-- **One wrong value cannot be noticed.** An unsigned 64-bit property above the signed maximum is dropped live, and comes from the archive as a negative number, without a sign that it is wrong.
+- **One wrong value cannot be noticed.** An unsigned 64-bit property above the signed maximum is dropped live, and comes from the files as a negative number, without a sign that it is wrong.
 - **Three types can stop Capture.** In our trials, one value of each stopped it for the partition, both as an application property and as the message body (an AMQP value section): a `decimal32`, a `decimal64`, and an AMQP `char` above U+FFFF. Avoid
   them in both places when Capture is on ([Known limitations](known-limitations.md)).
 - **The native view keeps what the hub delivered,** which can still differ from what was sent. It is an option, for live events only.
@@ -198,10 +198,10 @@ The program always says it. There is no default, because a wrong guess either re
 
 | Start | Meaning | In the decision |
 | --- | --- | --- |
-| `Start.EarliestAvailable` | The oldest event that the archive or the hub holds. That can be years back | `Earliest` |
+| `Start.EarliestAvailable` | The oldest event that the files or the hub holds. That can be years back | `Earliest` |
 | `Start.FromNow` | The first event after the end that the hub reports for this start. With files only, the first after the end of the files | `Newest` |
 | `Start.AtEnqueuedTime(t)` | The first event, in the partition's order, enqueued at that time or later. A finer time is rounded up to a whole millisecond. For later than T, ask for the first whole millisecond after T. A time before everything still held starts at the oldest event; a time that lies ahead waits, unless the read [ends when caught up](#end-when-caught-up) | `At` |
-| `Start.Resume(checkpoint)` | The event after the saved one, which the reader first looks for again. If neither the archive nor the hub can show that nothing was lost since, a gap item comes first. A checkpoint from before the first event can also say *at* an event: if the reader finds that one, it gives it first. Or it holds a start, which is made again | From a checkpoint |
+| `Start.Resume(checkpoint)` | The event after the saved one, which the reader first looks for again. If neither the files nor the hub can show that nothing was lost since, a gap item comes first. A checkpoint from before the first event can also say *at* an event: if the reader finds that one, it gives it first. Or it holds a start, which is made again | From a checkpoint |
 | `PartitionStart.AtSequenceNumber(n)` | The first event numbered N or greater. If N is older than anything still held, a gap item comes first | `AtSequenceNumber` |
 | `PartitionStart.AfterSequenceNumber(n)` | The same as at N + 1, with the same gap if that is older than anything still held. A start after the highest possible number is refused | `AfterSequenceNumber` |
 | `PartitionStart.AtOffset(text)`, `AfterOffset(text)` | The event with that offset, or the one after it. If the reader does not find it, the read ends with an error. The reader looks in the hub first, so it opens a receiver for the search, unless it reads files only. On files it can be slow, since the reader has to look through them | `AtOffset`, `AfterOffset` |
@@ -210,7 +210,7 @@ The program always says it. There is no default, because a wrong guess either re
 - **A start is no filter.** From the first event on, every later one follows, even one with an earlier enqueued time.
 - **A sequence number or an offset is for one partition,** since it means something else in each. Those starts have a type of their own, which only a partition's reads take. A group or a plan that is given one does not compile. Both are Event Hubs' own terms, so the type is in the Event Hubs package.
 - **A program that may have no checkpoint yet** says what to do then: `Start.Resume(saved, ifNone: Start.EarliestAvailable)`.
-- **For a read of [files only](#which-source-a-read-uses),** every row takes its events from the archive alone, whatever the hub holds. If a file cannot be read, a resume may ask the hub whether its event is still the newest (below, [decision 0076](../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)). On a resume from a checkpoint that names an event, it waits while the archive has not reached that event, unless the read [ends when caught up](#end-when-caught-up). If the archive has passed it without holding it, a gap item comes first, unless one already covers that break. On a resume *after* an event, there is none either if the next event has exactly the next number and is the first in its file ([decision 0076](../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)).
+- **For a read of [files only](#which-source-a-read-uses),** every row takes its events from the files alone, whatever the hub holds. If a file cannot be read, a resume may ask the hub whether its event is still the newest (below, [decision 0076](../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)). On a resume from a checkpoint that names an event, it waits while the files have not reached that event, unless the read [ends when caught up](#end-when-caught-up). If the files have passed it without holding it, a gap item comes first, unless one already covers that break. On a resume *after* an event, there is none either if the next event has exactly the next number and is the first in its file ([decision 0076](../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)).
 - **A start at the oldest event that the hub itself still holds,** `HubStart.EarliestInHub`, is planned for people who leave Microsoft's Event Processor (*record to come*).
 
 ## Read a group
@@ -308,7 +308,7 @@ loop {
 
 A job that fills a table once, or takes what is new each night, should finish by itself. A read of [files only](#which-source-a-read-uses) can be given an end for that, `End.CaughtUp` ([decision 0064](../decisions/0064-a-read-can-end-when-it-has-caught-up.md)). In a [plan](#run-a-plan) it is the field `Until`. How a read outside a plan asks for it is open.
 
-- **The reader lists each partition's files once, when the read starts.** For this read, that list is the archive. Where another read would wait for a later file, this one ends normally: the loop finishes in .NET, and the next batch is `None` in Rust.
+- **The reader lists each partition's files once, when the read starts.** For this read, those are all the files there are. Where another read would wait for a later file, this one ends normally: the loop finishes in .NET, and the next batch is `None` in Rust.
 - **A list that the reader can't get in full is an error,** and so is one that takes too long. That limit is open ([#28](https://github.com/pcshrosbree/spruit/issues/28)). A long list comes in pages, so it need not show the files of one single moment.
 - **"Caught up" means that list, and not the hub.** Events that Capture has not written yet are missing: those of its last window, and more if Capture is late or has stalled. The read does not report such a stall, and nothing shows that a file is missing after the last one in the list. So a normal end does not prove that all files were there.
 - **Nothing else ends the read normally,** no silence and no time-out. It can end without an event, if the start lies ahead of the list: at a later time or number, or at a checkpoint that the files have not reached. An offset that is not found stays an error, and so does a file whose fault ends any other read.
@@ -492,7 +492,7 @@ The error is of one of three kinds, so that a program can tell what helps:
 - **It names the last event that the read delivered,** by its sequence number, if there is one. In a group that is the partition's own read, and the group may have given that event up.
 - **For a file that cannot be used, it also gives a number at which a new read can start behind the file,** if the reader finds one. A read of one partition gets on with `PartitionStart.AtSequenceNumber(n)`. It gives up every event before that number that the program has not had, and does not report that.
 - **A group and a plan cannot get past the file that way,** since they take no start at a number. Started again, they stop again if they need the same file, until it is mended or a sound copy is in its place. Whether a read that may go live takes the remaining events from the hub is open ([#114](https://github.com/pcshrosbree/spruit/issues/114)).
-- **If the list of files is complete and no name in it matches the format, that is no error.** It counts as an empty archive, and the reader warns once.
+- **If the list of files is complete and no name in it matches the format, that is no error.** The reader takes the list of files as empty, and warns once.
 
 ## Remember the place
 
@@ -520,13 +520,13 @@ And at the next start, `Start.Resume(saved, ifNone: ...)`.
 
 ## Options
 
-The settings of a hub are plain data: names, an address and choices, without a client or a credential, and with no place for a secret ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md)). Spruit checks what the names, address and blob name format may contain when the program sets them. It checks before reading that it has the options the read needs. So they can come from a configuration file, and a test can use the ones that the program uses. A program has to give the namespace and the hub, and to name the archive or choose `Archive.None`. Beyond those, a program names only what it changes. Several of the default values are still to be chosen.
+The settings of a hub are plain data: names, an address and choices, without a client or a credential, and with no place for a secret ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md)). Spruit checks what the names, address and blob name format may contain when the program sets them. It checks before reading that it has the options the read needs. So they can come from a configuration file, and a test can use the ones that the program uses. A program has to give the namespace and the hub, and to say where Capture writes or choose `Files.None`. Beyond those, a program names only what it changes. Several of the default values are still to be chosen.
 
 ```csharp
 var settings = new EventHubSettings(
     "example.servicebus.windows.net",
     "orders",
-    Archive.Capture(new Uri("https://example.blob.core.windows.net/orders-capture")))
+    Files.Capture(new Uri("https://example.blob.core.windows.net/orders-capture")))
 {
     ConsumerGroup = "order-reports",
     ReadFrom = ReadFrom.FilesFirst(acceptedLag: TimeSpan.FromMinutes(10)),
@@ -538,14 +538,14 @@ var settings = new EventHubSettings(
 let settings = EventHubSettings::new(
     "example.servicebus.windows.net",
     "orders",
-    Archive::capture("https://example.blob.core.windows.net/orders-capture")?,
+    Files::capture("https://example.blob.core.windows.net/orders-capture")?,
 )?
 .consumer_group("order-reports")?
 .read_from(ReadFrom::FilesFirst { accepted_lag: Duration::from_secs(600) })
 .include_offset(true);
 ```
 
-- **The settings always say where the archive is, or that there is none.** `Archive.Capture` takes the address of the container that Capture writes to, and the format of the blob names if it is not Capture's default. `Archive.None` is for [a hub without Capture](#a-hub-without-capture). A program that says neither gets an error.
+- **The settings always say where Capture writes, or that the hub has no Capture.** `Files.Capture` takes the address of the container that Capture writes to, and the format of the blob names if it is not Capture's default. `Files.None` is for [a hub without Capture](#a-hub-without-capture). A program that says neither gets an error.
 - **The credential is given where the hub is made.** It serves the hub and its storage, whichever of them the read uses. If storage needs another identity, the program gives a second one, and Spruit then never uses the first for storage. Hubs of one namespace share an AMQP connection only if they were given the same object as their first credential. The one for storage plays no part in that.
 - **The namespace and the container's address decide who receives the tokens,** so take neither from somebody whom you do not trust. The address has to begin with `https://` and holds no signature, user name or password.
 
@@ -554,7 +554,7 @@ let settings = EventHubSettings::new(
 | Consumer group: `ConsumerGroup`, `consumer_group` | The hub's consumer group that a live read joins. A question to the hub over HTTPS names it too. Without a coordinator the default is `$Default`; with one, the program has to name the group, unless it reads files only ([below](#the-consumer-group)) | [Decision 0052](../decisions/0052-the-consumer-group-of-a-live-read.md) |
 | Source: `ReadFrom`, `read_from` | Files first with an accepted lag, live first with or without a limit, or files only ([below](#which-source-a-read-uses)) | [Decision 0053](../decisions/0053-which-source-a-read-uses.md) |
 | Files that cannot be read: `ResumePastUnreadableFiles`, `resume_past_unreadable_files` | Whether a resume may go past a file that is in the archive tier or damaged, with a gap item. Off by default | [Decision 0076](../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md) |
-| Return to the archive | For files first only. By how much time a live read may fall behind the partition's newest event before the reader checks whether it can go back to files | [Switching policy](reader.md#switching-policy) |
+| Return to the files | For files first only. By how much time a live read may fall behind the partition's newest event before the reader checks whether it can go back to files | [Switching policy](reader.md#switching-policy) |
 | Set times | How long the reader waits for an answer, and how long a source may be silent ([below](#the-readers-set-times)) | [Decision 0067](../decisions/0067-the-readers-set-times.md) |
 | Include the offset | Off by default. The reader keeps it for its own checks in any case | [Decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) |
 | Native view | A live event as AMQP delivered it, beside the common view. Off by default, and built later | [Decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) |
@@ -583,7 +583,7 @@ The two languages differ in form: properties in .NET, methods in Rust. Both let 
 
 ### A hub without Capture
 
-With `Archive.None`, the hub is the only source ([decision 0063](../decisions/0063-a-hub-without-capture.md)):
+With `Files.None`, the hub is the only source ([decision 0063](../decisions/0063-a-hub-without-capture.md)):
 
 - **Every read is live.** Live first is the default and the only choice, and its limit `within` has no effect. With files first or files only, opening the hub fails.
 - **History reaches back only as far as the hub keeps its events.** *Earliest* is the oldest event that the hub still holds.
@@ -591,9 +591,9 @@ With `Archive.None`, the hub is the only source ([decision 0063](../decisions/00
 - **Gaps are reported here too:** if the event of a checkpoint has expired in the hub, a gap item comes first. If the hub has another event under its number, the read ends with an error after the gap item, since there is no other source to go on in.
 - **It can be in a group** with hubs that have Capture.
 - **A checkpoint can still be used after this setting has changed.** If it holds a start to make again, that start can then find another first event, without a gap item. And if Capture was off for a time, its files can lack events of that time. If a read goes from a file before it to one after it, and the numbers rise by more than one there, that is [a possible gap](#what-a-gap-says). Otherwise the missing events can go unnoticed.
-- **Spruit takes the program's word for it.** If a hub does have Capture and the program says `Archive.None`, the files are ignored, and nothing says so.
+- **Spruit takes the program's word for it.** If a hub does have Capture and the program says `Files.None`, the files are ignored, and nothing says so.
 
-**A silent link is not settled.** With an archive, a later event in the files can show that the live link has stopped bringing events. Here, only the hub could show it. Whether the reader checks at all, and how, is open ([#40](https://github.com/pcshrosbree/spruit/issues/40)). Until then, silence alone leaves the partition waiting, and nothing says so. A group that waits for quiet partitions then waits too.
+**A silent link is not settled.** If the program names a Capture location, a later event in the files can show that the live link has stopped bringing events. Here, only the hub could show it. Whether the reader checks at all, and how, is open ([#40](https://github.com/pcshrosbree/spruit/issues/40)). Until then, silence alone leaves the partition waiting, and nothing says so. A group that waits for quiet partitions then waits too.
 
 ### The reader's set times
 

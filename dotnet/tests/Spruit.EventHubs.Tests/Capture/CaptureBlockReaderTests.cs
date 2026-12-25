@@ -86,7 +86,7 @@ public sealed class CaptureBlockReaderTests
             .ShouldContain($"{nameof(CaptureFormatException)}.{nameof(CaptureFormatException.Throw)}");
     }
 
-    /// <summary>The reader does not hide a block of no records, since the archive reader has to know the file's layout.</summary>
+    /// <summary>The reader does not hide a block of no records, since the file reader has to know the file's layout.</summary>
     [Fact]
     public void ReadBlock_BlockOfNoRecords_GivesAnEmptyBatch()
     {

@@ -172,7 +172,7 @@ pub(crate) fn written(event: EventHubsEvent<'_>, include_offset: bool) -> Value 
         "seq": event.sequence_number(),
         "enqueued": written_time(event.enqueued_time()),
         "merge_time": written_time(event.merge_time()),
-        "origin": "archive",
+        "origin": "files",
         "partition_key": event.partition_key(),
         "offset": include_offset.then(|| event.offset()),
         "body": event.body().map(base64),

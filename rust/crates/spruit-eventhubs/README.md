@@ -40,10 +40,10 @@ block. The read then ends with a `ReadError::Capture` of the kind
 
 ## What it will hold
 
-- The archive reader: blob listing, a per-blob index, ranged reads and an Avro
+- The file reader: blob listing, a per-blob index, ranged reads and an Avro
   decoder for the Capture record schema.
 - The live reader: an AMQP 1.0 receiver on one partition.
-- The seam logic. Each switch between archive and live is a seam. At every
+- The seam logic. Each switch between files and live is a seam. At every
   seam, the connector will check for overlap. Whenever it cannot prove
   continuity, it will yield a gap item: the stream item that reports a break
   to the consumer.

@@ -148,3 +148,5 @@
   href: ../../../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md
 - name: "0077. How the reader asks the hub how far a partition goes"
   href: ../../../decisions/0077-how-the-reader-asks-the-hub.md
+- name: "0078. Files in place of archive"
+  href: ../../../decisions/0078-files-in-place-of-archive.md

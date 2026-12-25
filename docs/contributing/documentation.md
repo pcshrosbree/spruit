@@ -182,7 +182,7 @@ diagrams will be drawn from the golden data, not by hand:
 - **Source.** Each diagram is drawn from a scenario in [`testdata/`](../../testdata/README.md). The
   scenario holds its input (Capture blobs and live messages, or a group's partitions) and its
   expected stream items.
-- **Kinds.** A seam diagram shows the overlap event at a switch between archive and live. A gap
+- **Kinds.** A seam diagram shows the overlap event at a switch between files and live. A gap
   diagram shows a gap item with its bounds and reason. A watermark diagram shows when events are
   released. A merge diagram shows the deterministic order in which the events of a group's partitions are
   merged.

@@ -15,7 +15,7 @@ Adapters     F# package · Rx · Trill          (.NET)     Arrow record batches 
 Core         stream items · partition groups · merge · coordinator · checkpoints
              ----------------------------------------------------------------
 Connector    Event Hubs hybrid reader                    (later: Kafka, others)
-               ├─ archive reader: blob listing, index, Avro decoder
+               ├─ file reader: blob listing, index, Avro decoder
                ├─ live reader: AMQP 1.0
                └─ seam logic: check overlaps and gaps, switch between readers
 ```

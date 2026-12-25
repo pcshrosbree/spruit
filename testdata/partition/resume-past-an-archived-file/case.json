@@ -4,7 +4,7 @@
   "wrong_reader": [
     "Ends with the error in spite of the choice",
     "Begins the merge time anew",
-    "Gives the reason archive-position-missing, although the event can be in the file"
+    "Gives the reason files-position-missing, although the event can be in the file"
   ],
   "storage": [
     {"file": "blobs/1.avro", "state": "archived"}

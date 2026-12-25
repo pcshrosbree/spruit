@@ -2,7 +2,7 @@
   "about": "The first file is in the archive tier. The second holds 2 and 5, so the checkpoint's event, 3, cannot be in the first. The files have gone past 3 without holding it. The choice to go past files that cannot be read does not matter here.",
   "rules": ["ITEM-18", "ITEM-19"],
   "wrong_reader": [
-    "Gives the reason archive-unreadable, although the file that it cannot read is not the cause"
+    "Gives the reason file-unreadable, although the file that it cannot read is not the cause"
   ],
   "storage": [
     {"file": "blobs/1.avro", "state": "archived"}

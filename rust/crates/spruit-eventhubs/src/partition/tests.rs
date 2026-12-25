@@ -43,7 +43,7 @@ fn read(files: &[ListedFile<'_>], limits: Limits, include_offset: bool) -> Seen 
             Item::Gap(gap) => lines.push(json!({ "gap": {
                 "last_known": bound(gap.last_known),
                 "next_found": gap.next_found.map(bound),
-                "reason": "archive-continuity-unproven",
+                "reason": "files-continuity-unproven",
                 "requested": null,
             }})),
             Item::Events(events) => {

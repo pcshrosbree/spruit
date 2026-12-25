@@ -58,7 +58,7 @@ answered yet.
 ## 2. Specification and golden data
 
 Write [`spec/`](spec/README.md) for one partition: the event model, the stream items and the
-rules for switching between archive and live. Fill [`testdata/`](testdata/README.md) with
+rules for switching between files and live. Fill [`testdata/`](testdata/README.md) with
 Capture blobs, recorded AMQP messages and the item streams both implementations must produce.
 
 **Done when** the specification covers one partition end to end and every rule in it has golden
@@ -91,7 +91,7 @@ Built in .NET and Rust side by side, from the same specification and the same go
   [decision 0036](docs/decisions/0036-who-owns-an-events-memory.md);
 - blob listing, indexing and seeking;
 - the AMQP transport in each language;
-- the hybrid reader: archive mode, live mode, the checks at each switch, and noticing a live
+- the hybrid reader: files mode, live mode, the checks at each switch, and noticing a live
   link that has stalled while Capture keeps writing;
 - fake sources and a test harness.
 

@@ -238,7 +238,7 @@ The items each partition yields are in [Stream items](stream-items.md).
     yields, depend on what the merge had received. As long as every source keeps its
     watermarks, the events released before a source's error are, under *wait*, the first part of the
     order that MERGE-11 gives.
-  - Which failures end a partition's stream: ITEM-21 and [ITEM-22](stream-items.md#what-is-not-an-item) say it for the archive, and [EVENT-4 and EVENT-5](event-model.md#fields) for an event that cannot be used. Others are
+  - Which failures end a partition's stream: ITEM-21 and [ITEM-22](stream-items.md#what-is-not-an-item) say it for the files, and [EVENT-4 and EVENT-5](event-model.md#fields) for an event that cannot be used. Others are
     [#27](https://github.com/pcshrosbree/spruit/issues/27)'s.
 
 ## Stall policy
@@ -313,7 +313,7 @@ carries on, every `event` object also carries `"release_time"`, a time, whether 
 moved (MERGE-20). Under *wait* the key is left out, since it would repeat `merge_time`.
 
 ```jsonl
-{"event": {"source": "eventhubs/ns/hub/0", "seq": 2, "enqueued": "2026-12-17T22:21:08.000Z", "origin": "archive", "merge_time": "2026-12-17T22:21:10.000Z"}}
+{"event": {"source": "eventhubs/ns/hub/0", "seq": 2, "enqueued": "2026-12-17T22:21:08.000Z", "origin": "files", "merge_time": "2026-12-17T22:21:10.000Z"}}
 ```
 
 A merged stream that ends with an error has an `end` line, the last, with the id of the source

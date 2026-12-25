@@ -3,7 +3,7 @@
   "rules": ["ITEM-16", "ITEM-18"],
   "wrong_reader": [
     "Begins to compare with the first event that it gives, and gives no gap item",
-    "Gives the reason archive-position-missing"
+    "Gives the reason files-position-missing"
   ],
   "read": "files-only",
   "start": {"after_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},

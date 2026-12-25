@@ -79,7 +79,7 @@ internal static class CanonicalForm
                 ["seq"] = found.SequenceNumber,
                 ["enqueued"] = WrittenTime(found.EnqueuedTime),
                 ["merge_time"] = WrittenTime(found.MergeTime),
-                ["origin"] = "archive",
+                ["origin"] = "files",
                 ["partition_key"] = found.PartitionKey,
                 ["offset"] = includeOffset ? found.Offset : null,
                 ["body"] = WrittenBody(found),

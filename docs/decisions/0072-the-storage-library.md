@@ -16,7 +16,7 @@ Other rules bear on the choice:
 
 - Every buffer is bounded ([invariant 13](../design/invariants.md)).
 - A program can replace the way in which Spruit retries, and each retry is counted. [Decision 0058](0058-a-run-and-how-it-saves-stops-and-fails.md) says so for saved progress, and the reader needs the same.
-- A file in the archive access tier has to be recognised as such ([Archive mode](../design/reader.md#archive-mode)).
+- A file in the archive access tier has to be recognised as such ([Archive mode](../design/reader.md#files-mode)).
 - An error of Spruit's holds no secret. [Decision 0043](0043-the-public-error-for-a-refused-capture-file.md) says so for a refused file, and a failed download needs the same.
 
 [A trial against a server of our own](../../spikes/results/storage-libraries.md) compared Microsoft's libraries, `object_store` for Rust, and calls written by hand. It showed what the libraries do, and not what Azure does.

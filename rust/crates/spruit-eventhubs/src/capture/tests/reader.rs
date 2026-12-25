@@ -53,7 +53,7 @@ fn first_block() -> usize {
     file(b"null", &[]).len()
 }
 
-/// The reader does not hide a block of no records, since the archive reader has to know the file's layout.
+/// The reader does not hide a block of no records, since the file reader has to know the file's layout.
 #[test]
 fn a_block_of_no_records_gives_an_empty_batch() {
     let one = vec![sample(1)];

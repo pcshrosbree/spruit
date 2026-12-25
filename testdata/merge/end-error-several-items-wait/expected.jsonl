@@ -1,8 +1,8 @@
-{"event": {"source": "eventhubs/ns/hub/0", "seq": 1, "enqueued": "2026-12-17T22:21:10.000Z", "origin": "archive", "merge_time": "2026-12-17T22:21:10.000Z"}}
-{"event": {"source": "eventhubs/ns/hub/1", "seq": 1, "enqueued": "2026-12-17T22:21:12.000Z", "origin": "archive", "merge_time": "2026-12-17T22:21:12.000Z"}}
-{"event": {"source": "eventhubs/ns/hub/2", "seq": 1, "enqueued": "2026-12-17T22:21:15.000Z", "origin": "archive", "merge_time": "2026-12-17T22:21:15.000Z"}}
-{"mode_change": {"source": "eventhubs/ns/hub/0", "from": "archive", "to": "live", "reason": "caught-up", "reference": 2}}
+{"event": {"source": "eventhubs/ns/hub/0", "seq": 1, "enqueued": "2026-12-17T22:21:10.000Z", "origin": "files", "merge_time": "2026-12-17T22:21:10.000Z"}}
+{"event": {"source": "eventhubs/ns/hub/1", "seq": 1, "enqueued": "2026-12-17T22:21:12.000Z", "origin": "files", "merge_time": "2026-12-17T22:21:12.000Z"}}
+{"event": {"source": "eventhubs/ns/hub/2", "seq": 1, "enqueued": "2026-12-17T22:21:15.000Z", "origin": "files", "merge_time": "2026-12-17T22:21:15.000Z"}}
+{"mode_change": {"source": "eventhubs/ns/hub/0", "from": "files", "to": "live", "reason": "caught-up", "reference": 2}}
 {"gap": {"source": "eventhubs/ns/hub/0", "last_known": {"seq": 2, "enqueued": "2026-12-17T22:21:30.000Z"}, "next_found": {"seq": 7, "enqueued": "2026-12-17T22:21:40.000Z"}, "reason": "live-position-missing", "requested": null}}
-{"mode_change": {"source": "eventhubs/ns/hub/0", "from": "live", "to": "archive", "reason": "fell-behind", "reference": 7}}
-{"gap": {"source": "eventhubs/ns/hub/1", "last_known": {"seq": 2, "enqueued": "2026-12-17T22:21:20.000Z"}, "next_found": null, "reason": "archive-unreadable", "requested": null}}
+{"mode_change": {"source": "eventhubs/ns/hub/0", "from": "live", "to": "files", "reason": "fell-behind", "reference": 7}}
+{"gap": {"source": "eventhubs/ns/hub/1", "last_known": {"seq": 2, "enqueued": "2026-12-17T22:21:20.000Z"}, "next_found": null, "reason": "file-unreadable", "requested": null}}
 {"end": {"source": "eventhubs/ns/hub/1", "error": "example-error"}}

@@ -127,13 +127,13 @@ The .NET and Rust implementations share one specification, in
   [0045](../decisions/0045-the-event-model.md) cover, apart from the exception in
   [EVENT-13](../../spec/event-model.md#what-cannot-be-kept). Recorded inputs make this repeatable
   without Azure.
-- **Deterministic merge.** Property tests vary arrival timing and source mode (archive or live)
+- **Deterministic merge.** Property tests vary arrival timing and source mode (files or live)
   and check that, under the Wait stall policy, the merged events come in the same order every
   time, with common views that match as in the rule above. Each event's origin flag and native
   view, mode-change items, runs that carry on through a stall and runs that end with an error are
   checked separately.
 - **Fault injection.** Tests cover sequence holes, missing and late blobs, retention expiry at
-  the seam (the switch between archive and live), throttling, disconnects, storage errors,
+  the seam (the switch between files and live), throttling, disconnects, storage errors,
   archive-tier blobs, schema mismatches, a source that switches repeatedly between modes, and a
   live link that stalls while Capture keeps writing.
 - **Fakes.** In-memory blob and AMQP sources will stand behind the internal transport

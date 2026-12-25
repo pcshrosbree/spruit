@@ -3,7 +3,7 @@
   "rules": ["ITEM-15", "ITEM-18"],
   "wrong_reader": [
     "Gives a second gap item for the step between the files",
-    "Gives the reason archive-continuity-unproven"
+    "Gives the reason files-continuity-unproven"
   ],
   "read": "files-only",
   "start": {"after_event": {"seq": 3, "offset": "300", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},

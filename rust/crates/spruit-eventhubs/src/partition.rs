@@ -27,7 +27,7 @@ pub(crate) enum Item {
     Gap(Gap),
 }
 
-/// Events may be missing between two files that follow each other: `archive-continuity-unproven` (decision 0071).
+/// Events may be missing between two files that follow each other: `files-continuity-unproven` (decision 0071).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Gap {
     /// The last event of the earlier file.
