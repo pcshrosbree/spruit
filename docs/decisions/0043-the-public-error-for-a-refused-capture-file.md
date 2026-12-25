@@ -2,7 +2,7 @@
 
 > *When Spruit refuses a Capture file, a program is to get one public error, in .NET and in Rust. It says what is wrong, in which file and where. Only Spruit can create it. A lack of memory is not such an error, since the file is not at fault.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0084](0084-a-file-name-in-an-error-keeps-its-windows-prefix.md)
 - **Date:** 2026-12-23
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#20](https://github.com/pcshrosbree/spruit/issues/20)

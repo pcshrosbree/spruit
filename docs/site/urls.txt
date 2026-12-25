@@ -103,6 +103,7 @@ decisions/0080-a-capture-file-is-read-from-a-local-disk.html
 decisions/0081-several-capture-files-of-one-second.html
 decisions/0082-more-ways-to-read-one-capture-file.html
 decisions/0083-a-capture-file-that-changes.html
+decisions/0084-a-file-name-in-an-error-keeps-its-windows-prefix.html
 decisions/0085-how-long-spruit-waits-for-storage.html
 decisions/0086-a-program-can-bring-its-own-retry-strategy.html
 decisions/0087-when-a-file-read-is-refused-and-how-long-a-success-counts.html

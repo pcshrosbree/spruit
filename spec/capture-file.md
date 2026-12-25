@@ -356,8 +356,9 @@ error texts, is [the event model](event-model.md)'s.
     with every byte escaped that is not printable ASCII.
   - **It never holds a secret,** such as a signed URL, a token or a connection string, even in an error that it wraps. This
     binds the reader, which knows where the file came from. It names the file by a blob's name, a path, or a URL without its
-    user part, query and fragment. As a second safeguard, both languages cut the name at the first `?` or `#`. They then
-    keep no name if what is left has an `@`, a control character (Unicode's category Cc), or a colon followed by anything
+    user part, query and fragment. As a second safeguard, both languages cut the name at the first `?` or `#`. A `\\?\`
+    that it begins with, as some Windows paths do, stays and is not judged ([decision 0084](../docs/decisions/0084-a-file-name-in-an-error-keeps-its-windows-prefix.md)). That goes for one, and for no other beginning.
+    They then keep no name if nothing is left of the rest, or if it has an `@`, a control character (Unicode's category Cc), or a colon followed by anything
     but the digits 0 to 9 before the next `/`, the next `\` or the end. An `@` or such a colon can belong to a password, and
     a control character can break a line of a log.
 

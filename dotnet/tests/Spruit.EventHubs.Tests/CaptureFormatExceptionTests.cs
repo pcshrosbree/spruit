@@ -15,6 +15,7 @@ public sealed class CaptureFormatExceptionTests
 
     private static readonly string[] s_pieces =
     [
+        @"\\?\",
         "//",
         "/",
         ":",
@@ -96,6 +97,26 @@ public sealed class CaptureFormatExceptionTests
     [InlineData("a\u0085b.avro", null)]
     [InlineData("?sig=MadeUpSecret", null)]
     [InlineData("", null)]
+    [InlineData(@"\\?\C:\data\events.avro", @"\\?\C:\data\events.avro")]
+    [InlineData(@"\\?\UNC\server\share\a.avro", @"\\?\UNC\server\share\a.avro")]
+    [InlineData(@"\\?\C:\a.avro?sig=MadeUpSecret", @"\\?\C:\a.avro")]
+    [InlineData(@"\\?\C:\a.avro#MadeUpSecret", @"\\?\C:\a.avro")]
+    [InlineData(@"\\?\C:\a.avro?u=me:MadeUpSecret@y", @"\\?\C:\a.avro")]
+    [InlineData(@"\\?\", null)]
+    [InlineData(@"\\?\?sig=MadeUpSecret", null)]
+    [InlineData(@"\\?\C:\a@b.avro", null)]
+    [InlineData(@"\\?\me:MadeUpSecret", null)]
+    [InlineData("\\\\?\\C:\\a\nb.avro", null)]
+    [InlineData(@"\\?\https://x.test/c/b.avro?sig=MadeUpSecret", @"\\?\https://x.test/c/b.avro")]
+    [InlineData(@"\\?\https://x.test/c/b.avro#a?sig=MadeUpSecret", @"\\?\https://x.test/c/b.avro")]
+    // Once only.
+    [InlineData(@"\\?\\\?\C:\a.avro", @"\\?\\\")]
+    // No other beginning, and nowhere else.
+    [InlineData(@"\\.\C:\a?b", @"\\.\C:\a")]
+    [InlineData(@"\\.\", @"\\.\")]
+    [InlineData("//?/C:/a", "//")]
+    [InlineData(@"\\?C:\a.avro", @"\\")]
+    [InlineData(@"c\\?\C:\a.avro", @"c\\")]
     public void SetFile_AnyName_KeepsItWithoutSecrets(string given, string? kept)
     {
         CaptureFormatException fault = Fault();
@@ -109,7 +130,8 @@ public sealed class CaptureFormatExceptionTests
     /// <remarks>
     /// <para>
     /// <b>What this proves:</b> it has no <c>?</c>, <c>#</c>, <c>@</c> or control character, only digits follow a colon up to
-    /// the next slash, and the rule leaves it as it is. What the rule missed could be a secret.
+    /// the next slash, and the rule leaves it as it is. What the rule missed could be a secret. The one exception is the
+    /// <c>?</c> in a <c>\\?\</c> that the name begins with.
     /// </para>
     /// <para><b>Why random inputs matter:</b> they join the signs in orders that nobody thought of.</para>
     /// <para><b>Parameters:</b> up to 12 of the signs, and some text that the rule passes over.</para>
@@ -126,11 +148,13 @@ public sealed class CaptureFormatExceptionTests
                     fault.SetFile(string.Concat(pieces));
                     if (fault.FileName is string kept)
                     {
-                        kept.ShouldNotBeEmpty();
-                        kept.ShouldAllBe(character =>
+                        const string Prefix = @"\\?\";
+                        string rest = kept.StartsWith(Prefix, StringComparison.Ordinal) ? kept[Prefix.Length..] : kept;
+                        rest.ShouldNotBeEmpty();
+                        rest.ShouldAllBe(character =>
                             character != '?' && character != '#' && character != '@' && !char.IsControl(character)
                         );
-                        kept.Split('/', '\\')
+                        rest.Split('/', '\\')
                             .ShouldAllBe(part => part.SkipWhile(c => c != ':').Skip(1).All(char.IsAsciiDigit));
                         CaptureFormatException again = Fault();
                         again.SetFile(kept);
