@@ -1,0 +1,5 @@
+# What the .NET reference leaves out. An attribute that silences an analyzer says nothing to a user.
+attributeRules:
+- exclude:
+    uidRegex: ^System\.Diagnostics\.CodeAnalysis\.SuppressMessageAttribute$
+    type: Type
