@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use super::CaptureFile;
-use super::blocks::CaptureBlocks;
+use super::file_events::{block_of, refused};
 use crate::capture::PropertyValue;
 use crate::capture::batch::BatchError;
 use crate::capture::error::{BlockError, DecodeError};
@@ -45,29 +45,28 @@ fn numbers(block: &CaptureBlock) -> Vec<i64> {
 /// Its events are good, and still none of them comes out, since those after them were not looked at (CAP-3).
 #[test]
 fn a_lack_of_memory_for_a_blocks_events_gives_none_of_them() {
-    let file = case(TWO_BLOCKS);
-    let mut blocks: CaptureBlocks<'_> = CaptureFile::open(&file).unwrap().blocks();
-    assert_eq!(
-        numbers(&blocks.block_of(one_event(), Ok(())).unwrap().unwrap()),
-        [5]
-    );
+    let block = block_of(one_event(), Ok(())).unwrap().unwrap();
+    let given: Vec<i64> = block
+        .events
+        .events()
+        .map(|event| event.sequence_number())
+        .collect();
+    assert_eq!(given, [5]);
 
     let lack = ResolveError::Memory(BatchError::Allocation(64));
-    let given = blocks.block_of(one_event(), Err(lack));
+    let given = block_of(one_event(), Err(lack));
 
     assert!(matches!(given, Err(ReadError::OutOfMemory)), "{given:?}");
 }
 
 #[test]
 fn a_lack_of_memory_in_the_decoder_is_no_fault_of_the_file() {
-    let file = case(TWO_BLOCKS);
-    let blocks = CaptureFile::open(&file).unwrap().blocks();
     let lack = DecodeError::AllocationFailed {
         offset: 7,
         bytes: 64,
     };
 
-    let error = blocks.refused(BlockError::File(lack));
+    let error = refused(BlockError::File(lack), &ReadState::default());
 
     assert!(matches!(error, ReadError::OutOfMemory), "{error:?}");
 }

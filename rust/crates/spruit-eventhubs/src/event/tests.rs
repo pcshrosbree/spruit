@@ -54,6 +54,7 @@ fn events_before_the_one_at_fault_have_their_own_values_only() {
         fault: EventFault::EnqueuedTimeUnusable,
         place: 1,
         sequence_number: 6,
+        enqueued_time: None,
     };
     assert_eq!(error, Err(ResolveError::Event(expected)));
     let events: Vec<_> = batch.events().collect();
@@ -166,6 +167,7 @@ fn a_block_resolved_twice_shows_no_event_of_the_first_time() {
         fault: EventFault::SequenceNumberNotRising,
         place: 0,
         sequence_number: 1,
+        enqueued_time: None,
     };
     assert_eq!(error, Err(ResolveError::Event(expected)));
     assert_eq!(batch.events().count(), 0);
@@ -220,6 +222,7 @@ fn a_number_from_before_a_fault_is_still_refused_after_it() {
         fault: EventFault::SequenceNumberNotRising,
         place: 0,
         sequence_number: 5,
+        enqueued_time: None,
     };
     assert_eq!(error, Err(ResolveError::Event(expected)));
 }
@@ -253,6 +256,7 @@ fn a_repeated_system_property_is_found_with_another_between() {
         fault: EventFault::EnqueuedTimeUnusable,
         place: 0,
         sequence_number: 1,
+        enqueued_time: None,
     };
     assert_eq!(error, Err(ResolveError::Event(expected)));
 }

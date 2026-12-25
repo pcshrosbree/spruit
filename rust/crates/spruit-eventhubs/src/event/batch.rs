@@ -2,8 +2,10 @@
 
 use super::error::{EventError, EventFault, ResolveError};
 use super::field::Field;
+use super::position::EventPosition;
 use super::rows::{DroppedKey, DroppedRow, EventRow, Meaning, PartitionKey, Range, SystemRow};
 use super::{DroppedPlace, EventHubsEvent, text, time};
+use crate::Timestamp;
 use crate::capture::PropertyValue;
 use crate::capture::batch::{Batch, BatchError, Event as StoredEvent, push_row};
 
@@ -17,21 +19,26 @@ const LEFT_OUT: [&str; 3] = [
     "x-opt-sequence-number-epoch",
 ];
 
-/// What a read of one file keeps from block to block. Empty at a fresh start.
+/// What a read keeps from block to block, and from one file to the next. Empty at a fresh start.
 #[derive(Debug, Default)]
 pub(crate) struct ReadState {
     /// The greatest enqueued time so far (MERGE-2).
     merge_time: Option<i64>,
-    last_sequence_number: Option<i64>,
+    last: Option<EventPosition>,
     /// The entries of one map, in the order of their keys. Used again for each map. It is here and not in the batch, so that
     /// a program that keeps a batch does not keep it too.
     order: Vec<usize>,
 }
 
 impl ReadState {
-    /// The number of the last event that came out.
+    /// Where the last event is that was added to a batch. The program may not have had it yet.
+    pub(crate) fn last(&self) -> Option<EventPosition> {
+        self.last
+    }
+
+    /// The number of that event.
     pub(crate) fn last_sequence_number(&self) -> Option<i64> {
-        self.last_sequence_number
+        self.last.map(|last| last.sequence_number)
     }
 
     /// The merge time that an event with this enqueued time gets.
@@ -41,9 +48,9 @@ impl ReadState {
     }
 
     /// Takes in an event that the batch has.
-    fn admit(&mut self, sequence_number: i64, merge_time: i64) {
+    fn admit(&mut self, event: EventPosition, merge_time: i64) {
         self.merge_time = Some(merge_time);
-        self.last_sequence_number = Some(sequence_number);
+        self.last = Some(event);
     }
 }
 
@@ -92,7 +99,8 @@ impl EventBatch {
     /// Works out what the stored values mean, event by event. It ends with an error at an event that stops the read. The
     /// batch then has the good events before that one, which the program still gets (CAP-3).
     ///
-    /// The read is over after an error. The caller must not go on with the same `read`: nothing here refuses it.
+    /// The read is over after an error, and no more events may come out. The caller can still use `read` to judge the event at
+    /// which a new read could start. Nothing here refuses more.
     pub(crate) fn resolve(&mut self, read: &mut ReadState) -> Result<(), ResolveError> {
         self.rows.clear();
         for (place, stored) in self.stored.events().enumerate() {
@@ -162,16 +170,17 @@ impl Rows {
         read: &mut ReadState,
     ) -> Result<(), ResolveError> {
         let sequence_number = stored.sequence_number();
-        let at_fault = |fault| EventError {
+        let at_fault = |fault, enqueued_time| EventError {
             fault,
             place,
             sequence_number,
+            enqueued_time,
         };
         if read
-            .last_sequence_number
+            .last_sequence_number()
             .is_some_and(|last| sequence_number <= last)
         {
-            return Err(at_fault(EventFault::SequenceNumberNotRising).into());
+            return Err(at_fault(EventFault::SequenceNumberNotRising, None).into());
         }
         let (system, properties, dropped) =
             (self.system.len(), self.properties.len(), self.dropped.len());
@@ -179,9 +188,14 @@ impl Rows {
         let enqueued_time = found
             .enqueued_time
             .filter(|time| time::in_range(*time))
-            .ok_or(at_fault(EventFault::EnqueuedTimeUnusable))?;
+            .ok_or(at_fault(EventFault::EnqueuedTimeUnusable, None))?;
+        let position = EventPosition {
+            sequence_number,
+            enqueued_time: Timestamp::new(enqueued_time),
+        };
         if stored.offset().is_empty() {
-            return Err(at_fault(EventFault::OffsetUnusable).into());
+            let time = Some(position.enqueued_time);
+            return Err(at_fault(EventFault::OffsetUnusable, time).into());
         }
         let partition_key = self.partition_key(stored, &found)?;
         self.own_properties(stored, &mut read.order)?;
@@ -205,7 +219,7 @@ impl Rows {
         };
         push_row(&mut self.events, row)?;
         // Last, so that the state never names an event that the batch does not have.
-        read.admit(sequence_number, merge_time);
+        read.admit(position, merge_time);
         Ok(())
     }
 

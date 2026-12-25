@@ -9,6 +9,7 @@ mod dropped_key;
 pub(crate) mod error;
 mod field;
 mod message_fields;
+pub(crate) mod position;
 mod properties;
 mod rows;
 mod text;
