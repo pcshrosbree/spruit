@@ -1,121 +1,258 @@
-//! The partition cases in `testdata/partition/` that start at the earliest event, which both languages share, and
-//! what a case cannot show.
+//! The partition cases in `testdata/partition/` with a fresh start, which both languages share, and what a case cannot show.
 
+use std::collections::BTreeSet;
 use std::fs;
+use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 
-use super::{FilesRead, Item, ListedFile};
+use super::files_error::FilesError;
+use super::listed_file::{Content, ListedFile, Unavailable};
+use super::search::Start;
+use super::{FilesRead, Gap, GapReason, Item};
 use crate::canonical_form::{
     cases, error_name, json_of, place_after, stored, written, written_time,
 };
 use crate::capture::limits::Limits;
+use crate::event::batch::EventBatch;
 use crate::event::position::EventPosition;
+use crate::event::time;
 use crate::{CaptureErrorKind, CaptureFile, CaptureFormatError, CaptureLimitName, ReadError};
 
-/// So that cases cannot get lost. There can be more, and each with this start is read, but for those below.
-const AT_LEAST: usize = 33;
+/// So that cases cannot get lost. There can be more, and each with a fresh start is read.
+const AT_LEAST: usize = 114;
 
-/// The cases with this start in which a file changes, goes away or is in the archive tier. No reader of files in storage exists yet, so nothing
-/// here can show that. The number is exact, so a new case of this kind has to change it.
-const WITH_STORAGE: usize = 13;
+/// The cases that resume from a checkpoint, which no reader does yet. The number is exact, so a new case of this kind has to
+/// change it.
+const RESUMES: usize = 54;
 
 /// What a read of a list gave.
 struct Seen {
     lines: Vec<Value>,
     /// How many events each batch had.
     batches: Vec<usize>,
-    /// The offset of each event.
-    offsets: Vec<String>,
+    /// The number and offset of each event.
+    events: Vec<(i64, String)>,
+    /// The error, if it is that of a file whose bytes were there.
     error: Option<CaptureFormatError>,
+    /// Any other error.
+    other_error: Option<FilesError>,
 }
 
 fn bound(position: EventPosition) -> Value {
     json!({ "seq": position.sequence_number, "enqueued": written_time(position.enqueued_time) })
 }
 
+fn written_gap(gap: &Gap) -> Value {
+    let (reason, requested) = match gap.reason {
+        GapReason::StartUnavailable { requested } => ("start-unavailable", Some(requested)),
+        GapReason::FilesContinuityUnproven => ("files-continuity-unproven", None),
+        GapReason::FileUnreadable => ("file-unreadable", None),
+    };
+    json!({ "gap": {
+        "last_known": gap.last_known.map(bound),
+        "next_found": gap.next_found.map(bound),
+        "reason": reason,
+        "requested": requested,
+    }})
+}
+
+fn written_error(error: &FilesError) -> String {
+    match error {
+        FilesError::Read(ReadError::Capture(error)) => error_name(error.kind()),
+        FilesError::Read(error @ ReadError::OutOfMemory) => panic!("{error}"),
+        FilesError::Unavailable(file) => match file.why {
+            Unavailable::Changed => "file-changed",
+            Unavailable::Gone => "file-gone",
+            Unavailable::InArchiveTier => "file-in-archive-tier",
+        }
+        .to_owned(),
+        FilesError::OffsetNotFound { .. } => "offset-not-found".to_owned(),
+    }
+}
+
 fn read(files: &[ListedFile<'_>], limits: Limits, include_offset: bool) -> Seen {
-    let (mut lines, mut batches, mut offsets) = (Vec::new(), Vec::new(), Vec::new());
-    let mut last = None;
-    let mut items = FilesRead::new(files, limits);
+    read_from(Start::Earliest, files, limits, include_offset)
+}
+
+fn read_from(start: Start, files: &[ListedFile<'_>], limits: Limits, include_offset: bool) -> Seen {
+    let (mut lines, mut batches, mut seen) = (Vec::new(), Vec::new(), Vec::new());
+    let mut items = FilesRead::new(files, start, limits);
     let end = items.try_for_each(|item| {
         match item? {
-            Item::Gap(gap) => lines.push(json!({ "gap": {
-                "last_known": bound(gap.last_known),
-                "next_found": gap.next_found.map(bound),
-                "reason": "files-continuity-unproven",
-                "requested": null,
-            }})),
+            Item::Gap(gap) => lines.push(written_gap(&gap)),
             Item::Events(events) => {
                 batches.push(events.events().count());
                 for event in events.events() {
                     lines.push(written(event, include_offset));
-                    offsets.push(event.offset().to_owned());
-                    last = Some(event.sequence_number());
+                    seen.push((event.sequence_number(), event.offset().to_owned()));
                 }
             }
         }
         Ok(())
     });
     assert!(items.next().is_none(), "nothing comes after the end");
-    let error = match end {
-        Ok(()) => None,
-        Err(ReadError::Capture(error)) => Some(error),
-        Err(error @ ReadError::OutOfMemory) => panic!("{error}"),
-    };
-    let name = error.as_ref().map(|error| error_name(error.kind()));
+    let error = end.err();
+    let name = error.as_ref().map(written_error);
     lines.push(json!({ "end": { "error": name } }));
-    if let Some(error) = &error {
-        assert_eq!(error.last_sequence_number(), last);
-    }
+    let last = seen.last().map(|(number, _)| *number);
+    let (error, other_error) = match error {
+        Some(FilesError::Read(ReadError::Capture(error))) => {
+            assert_eq!(error.last_sequence_number(), last);
+            (Some(error), None)
+        }
+        Some(FilesError::Unavailable(file)) => {
+            assert_eq!(file.last_sequence_number, last);
+            (None, Some(FilesError::Unavailable(file)))
+        }
+        other => (None, other),
+    };
     Seen {
         lines,
         batches,
-        offsets,
+        events: seen,
         error,
+        other_error,
     }
 }
 
 /// A list of files made for a test, each with a name that sorts in this order.
-struct Files(Vec<(String, Vec<u8>)>);
+struct Files(Vec<(String, Result<Vec<u8>, Unavailable>)>);
 
 impl Files {
     fn of(contents: impl IntoIterator<Item = Vec<u8>>) -> Self {
+        Self::with_states(contents.into_iter().map(Ok))
+    }
+
+    fn with_states(contents: impl IntoIterator<Item = Result<Vec<u8>, Unavailable>>) -> Self {
         let named = contents
             .into_iter()
             .enumerate()
-            .map(|(index, bytes)| (format!("namespace/hub/0/{index:02}.avro"), bytes));
+            .map(|(index, content)| (format!("namespace/hub/0/{index:02}.avro"), content));
         Self(named.collect())
     }
 
+    /// The files of a case. One that storage does not give has its state in place of its bytes.
+    fn of_case(case: &Path, asked: &Value) -> Self {
+        let state = |path: &Value| {
+            let states = asked.get("storage")?.as_array().unwrap();
+            let state = states.iter().find(|state| state["file"] == *path)?;
+            Some(match state["state"].as_str().unwrap() {
+                "changed" => Unavailable::Changed,
+                "gone" => Unavailable::Gone,
+                "archived" => Unavailable::InArchiveTier,
+                other => panic!("{other}"),
+            })
+        };
+        let content = |path: &Value| {
+            state(path).map_or_else(
+                || Ok(fs::read(case.join(path.as_str().unwrap())).unwrap()),
+                Err,
+            )
+        };
+        Self::with_states(asked["files"].as_array().unwrap().iter().map(content))
+    }
+
     fn listed(&self) -> Vec<ListedFile<'_>> {
-        let listed = self
-            .0
-            .iter()
-            .map(|(name, bytes)| ListedFile { name, bytes });
+        let listed = self.0.iter().map(|(name, content)| ListedFile {
+            name,
+            content: match content {
+                Ok(bytes) => Content::Bytes(bytes),
+                Err(state) => Content::Unavailable(*state),
+            },
+        });
         listed.collect()
+    }
+
+    fn bytes(&self, index: usize) -> &[u8] {
+        self.0[index].1.as_ref().unwrap()
+    }
+
+    /// The place in the list of the file with this name.
+    fn index_of(&self, name: Option<&str>) -> usize {
+        let index = self.0.iter().position(|(other, _)| name == Some(other));
+        index.expect("the error names a file of the list")
     }
 }
 
-/// The error of a case: which file it names, where in it the fault is, and where a new read can start.
+/// The start of a case, or `None` for a resume.
+fn start_of(asked: &Value) -> Option<Start> {
+    let start = &asked["start"];
+    if let Some(word) = start.as_str() {
+        return Some(match word {
+            "earliest" => Start::Earliest,
+            "newest" => Start::Newest,
+            other => panic!("{other}"),
+        });
+    }
+    let (kind, value) = start.as_object().unwrap().iter().next().unwrap();
+    let text = || value.as_str().unwrap().to_owned();
+    match &**kind {
+        "at_sequence_number" => Some(Start::AtNumber(value.as_i64().unwrap())),
+        "after_sequence_number" => {
+            let next = value.as_i64().unwrap().checked_add(1);
+            Some(Start::AtNumber(next.unwrap()))
+        }
+        "at_time" => Some(Start::AtTime(moment(&text()))),
+        "at_offset" => Some(Start::AtOffset(text())),
+        "after_offset" => Some(Start::AfterOffset(text())),
+        "after_event" | "after_undelivered_event" | "at_event" => None,
+        other => panic!("{other}"),
+    }
+}
+
+/// A time with three or seven digits after the second.
+fn moment(text: &str) -> SystemTime {
+    let (second, fraction) = text.trim_end_matches('Z').split_once('.').unwrap();
+    let whole = time::parse(&format!("{second}.0000000Z")).unwrap();
+    let nanoseconds = format!("{fraction:0<9}").parse().unwrap();
+    let distance = Duration::from_millis(whole.unsigned_abs());
+    let second = if whole < 0 {
+        SystemTime::UNIX_EPOCH - distance
+    } else {
+        SystemTime::UNIX_EPOCH + distance
+    };
+    second + Duration::from_nanos(nanoseconds)
+}
+
+/// The numbers of the events that a file of a case has.
+fn numbers_of(stored: &Value) -> Vec<i64> {
+    let blocks = stored.as_array().unwrap().iter();
+    let events = blocks.flat_map(|block| block.as_array().unwrap());
+    events.map(|event| event["seq"].as_i64().unwrap()).collect()
+}
+
+/// What is wrong with the bytes of a file, whatever its events are.
+fn fault_in(bytes: &[u8]) -> CaptureFormatError {
+    let read = || {
+        let mut file = CaptureFile::open(bytes)?.events();
+        while file.read_stored(&mut EventBatch::new())? {}
+        Ok(())
+    };
+    match read() {
+        Err(ReadError::Capture(error)) => error,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The error of a case for a file whose bytes are there: which file it names, where in it the fault is, and where a new read
+/// can start.
 fn check_error(
     error: &CaptureFormatError,
     asked: &Value,
     files: &Files,
-    given: usize,
     events: &Value,
+    given: usize,
 ) {
+    let failed = files.index_of(error.file_name());
     let paths: Vec<_> = asked["files"]
         .as_array()
         .unwrap()
         .iter()
         .map(|path| path.as_str().unwrap())
         .collect();
-    let failed = files
-        .0
-        .iter()
-        .position(|(name, _)| error.file_name() == Some(name));
-    let failed = failed.expect("the error names a file of the list");
+    let path = paths[failed];
     let expected = asked.get("new_start").expect("a case with an error has it");
     assert_eq!(error.new_start(), expected.as_i64());
     assert_ne!(
@@ -124,15 +261,9 @@ fn check_error(
         "the file cannot be used"
     );
     let Some(number) = error.sequence_number() else {
-        assert_eq!(asked["damage"]["file"], paths[failed]);
-        // The fault is where a read of that file alone finds it.
-        let alone = match CaptureFile::open(&files.0[failed].1) {
-            Ok(file) => file.blocks().find_map(Result::err),
-            Err(error) => Some(error),
-        };
-        let Some(ReadError::Capture(alone)) = alone else {
-            panic!("{alone:?}");
-        };
+        assert_eq!(asked["damage"]["file"], path);
+        // The fault is where the decoder alone finds it, which does not judge the events.
+        let alone = fault_in(files.bytes(failed));
         let place = |error: &CaptureFormatError| {
             (
                 error.kind(),
@@ -144,56 +275,81 @@ fn check_error(
         assert_eq!(place(error), place(&alone));
         return;
     };
-    // The numbers in each file.
-    let numbers = |path: &str| -> Vec<i64> {
-        let blocks = events[path].as_array().unwrap().iter();
-        let stored = blocks.flat_map(|block| block.as_array().unwrap());
-        stored.map(|event| event["seq"].as_i64().unwrap()).collect()
+    // Which event it is follows from the case alone, and not from what the error says. From the earliest event, it is the one
+    // after those that came out. With any other start, no other event of the case has its number.
+    let numbers = paths.iter().enumerate().flat_map(|(file, path)| {
+        let numbers = numbers_of(&events[*path]);
+        let places = numbers.into_iter().enumerate();
+        places.map(move |(place, number)| (number, (file, place)))
+    });
+    let at_fault: Vec<_> = if asked["start"] == "earliest" {
+        numbers.skip(given).take(1).collect()
+    } else {
+        numbers.filter(|(other, _)| *other == number).collect()
     };
-    assert!(numbers(paths[failed]).contains(&number));
-    let before: usize = paths[..failed].iter().map(|path| numbers(path).len()).sum();
-    let place = place_after(given - before, &files.0[failed].1, &events[paths[failed]]);
+    let [(_, (file, before))] = at_fault[..] else {
+        panic!("{at_fault:?}");
+    };
+    assert_eq!((at_fault[0].0, file), (number, failed));
+    let place = place_after(before, files.bytes(failed), &events[path]);
     assert_eq!(
         (error.offset(), error.record()),
         (Some(place.0), Some(place.1))
     );
 }
 
+/// Every other error of a case.
+fn check_other_error(error: &FilesError, asked: &Value, files: &Files) {
+    let index_of = |path: &Value| {
+        let paths = asked["files"].as_array().unwrap();
+        paths.iter().position(|other| other == path).unwrap()
+    };
+    match error {
+        FilesError::Unavailable(file) => {
+            let failed = files.index_of(Some(&file.file));
+            assert_eq!(asked["failed_file"], asked["files"][failed]);
+            let expected = asked.get("new_start").expect("a case with an error has it");
+            assert_eq!(file.new_start, expected.as_i64());
+        }
+        FilesError::OffsetNotFound { unread } => {
+            let named: BTreeSet<_> = unread
+                .iter()
+                .map(|name| files.index_of(Some(name)))
+                .collect();
+            assert_eq!(named.len(), unread.len());
+            let expected = asked["unread"].as_array().unwrap().iter().map(index_of);
+            assert_eq!(named, expected.collect());
+        }
+        FilesError::Read(error) => panic!("{error}"),
+    }
+}
+
 #[test]
-fn every_case_from_the_earliest_event_gives_its_expected_stream() {
-    let (mut count, mut with_storage) = (0, 0);
+fn every_case_with_a_fresh_start_gives_its_expected_stream() {
+    let (mut count, mut resumes) = (0, 0);
     for case in cases("partition") {
         let asked = json_of(&case.join("case.json"));
-        if asked["start"] != "earliest" {
+        let Some(start) = start_of(&asked) else {
+            resumes += 1;
             continue;
-        }
-        if asked.get("storage").is_some() {
-            with_storage += 1;
-            continue;
-        }
+        };
         count += 1;
         let name = case.display();
         assert_eq!(asked["read"], "files-only", "{name}");
         assert_eq!(asked["until"], "caught-up", "{name}");
         assert_eq!(asked["asks_hub"], false, "{name}");
-        let paths = asked["files"].as_array().unwrap();
-        let files = Files::of(
-            paths
-                .iter()
-                .map(|path| fs::read(case.join(path.as_str().unwrap())).unwrap()),
-        );
+        let files = Files::of_case(&case, &asked);
         let include_offset = asked["include_offset"].as_bool().unwrap();
-        let seen = read(&files.listed(), Limits::default(), include_offset);
+        let seen = read_from(start, &files.listed(), Limits::default(), include_offset);
 
-        let events = json_of(&case.join("events.json"));
-        // The blocks of all files, one after the other.
-        let blocks: Value = paths
-            .iter()
-            .flat_map(|path| events[path.as_str().unwrap()].as_array().unwrap().clone())
+        let expected = fs::read_to_string(case.join("expected.jsonl")).unwrap();
+        let expected: Vec<Value> = expected
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
             .collect();
-        let (offsets, batches) = stored(seen.offsets.len(), &blocks);
-        assert_eq!(seen.offsets, offsets, "{name}");
-        assert_eq!(seen.batches, batches, "{name}");
+        assert_eq!(seen.lines, expected, "{name}");
+        let events = json_of(&case.join("events.json"));
+        check_events(&seen, &asked, &events);
         let stopped_at = seen
             .error
             .as_ref()
@@ -204,17 +360,41 @@ fn every_case_from_the_earliest_event_gives_its_expected_stream() {
             "{name}"
         );
         if let Some(error) = &seen.error {
-            check_error(error, &asked, &files, offsets.len(), &events);
+            check_error(error, &asked, &files, &events, seen.events.len());
         }
-        let expected = fs::read_to_string(case.join("expected.jsonl")).unwrap();
-        let expected: Vec<Value> = expected
-            .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect();
-        assert_eq!(seen.lines, expected, "{name}");
+        if let Some(error) = &seen.other_error {
+            check_other_error(error, &asked, &files);
+        }
     }
     assert!(count >= AT_LEAST, "{count} cases");
-    assert_eq!(with_storage, WITH_STORAGE);
+    assert_eq!(resumes, RESUMES);
+}
+
+/// Each event has its offset, also if the case does not ask for it, and a batch has the events of one block.
+fn check_events(seen: &Seen, asked: &Value, events: &Value) {
+    let Some((first, offset)) = seen.events.first() else {
+        assert!(seen.batches.is_empty());
+        return;
+    };
+    let paths = asked["files"].as_array().unwrap();
+    let blocks = paths
+        .iter()
+        .flat_map(|path| events[path.as_str().unwrap()].as_array().unwrap());
+    // From the event on at which the read starts.
+    let mut started = false;
+    let blocks: Value = blocks
+        .map(|block| {
+            let due = block.as_array().unwrap().iter().filter(|event| {
+                started |= event["seq"] == *first && event["offset"] == **offset;
+                started
+            });
+            due.cloned().collect::<Value>()
+        })
+        .collect();
+    let (offsets, batches) = stored(seen.events.len(), &blocks);
+    let seen_offsets: Vec<_> = seen.events.iter().map(|(_, offset)| &**offset).collect();
+    assert_eq!(seen_offsets, offsets);
+    assert_eq!(seen.batches, batches);
 }
 
 /// One file of a partition case.
@@ -225,13 +405,17 @@ fn file(case: &str, file: &str) -> Vec<u8> {
     fs::read(folder.unwrap().join("blobs").join(file)).unwrap()
 }
 
-/// The number 1, and in the same block the number 2, whose event cannot be used.
-fn good_then_bad() -> Vec<u8> {
-    let name = "bad-event-before-a-damaged-block";
+/// The file of a stream case.
+fn stream_file(case: &str) -> Vec<u8> {
     let folder = cases("stream")
         .into_iter()
-        .find(|folder| folder.ends_with(name));
+        .find(|folder| folder.ends_with(case));
     fs::read(folder.unwrap().join("blobs/events.avro")).unwrap()
+}
+
+/// The number 1, and in the same block the number 2, whose event cannot be used.
+fn good_then_bad() -> Vec<u8> {
+    stream_file("bad-event-before-a-damaged-block")
 }
 
 /// A file with the number 1, then this one, then a file with the number 9.
@@ -376,8 +560,8 @@ fn a_gap_and_good_events_come_before_the_error_of_the_same_block() {
         file("no-new-start-at-a-damaged-file", "4.avro"),
     ]);
     let listed = files.listed();
-    let mut items = FilesRead::new(&listed, Limits::default());
-    let numbers = |item: Option<Result<Item, ReadError>>| -> Vec<i64> {
+    let mut items = FilesRead::new(&listed, Start::Earliest, Limits::default());
+    let numbers = |item: Option<Result<Item, FilesError>>| -> Vec<i64> {
         let Some(Ok(Item::Events(events))) = item else {
             panic!("{item:?}");
         };
@@ -391,7 +575,7 @@ fn a_gap_and_good_events_come_before_the_error_of_the_same_block() {
     let Some(Ok(Item::Gap(gap))) = items.next() else {
         panic!("no gap");
     };
-    assert_eq!(gap.last_known.sequence_number, 1);
+    assert_eq!(gap.last_known.unwrap().sequence_number, 1);
     assert_eq!(gap.next_found.unwrap().sequence_number, 5);
     assert_eq!(numbers(items.next()), [5]);
     assert_eq!(
@@ -399,7 +583,7 @@ fn a_gap_and_good_events_come_before_the_error_of_the_same_block() {
         Some(5),
         "the search would have gone on to 9"
     );
-    let Some(Err(ReadError::Capture(error))) = items.next() else {
+    let Some(Err(FilesError::Read(ReadError::Capture(error)))) = items.next() else {
         panic!("no error");
     };
     assert_eq!(error.kind(), CaptureErrorKind::OffsetUnusable);
@@ -456,9 +640,273 @@ fn a_limit_on_a_file_starts_anew_with_the_next_one() {
 fn a_lack_of_memory_ends_the_read_and_names_no_file() {
     let files = with_a_file_between(no_file());
     let listed = files.listed();
-    let mut items = FilesRead::new(&listed, Limits::default());
-    items.ready = super::Ready::error(ReadError::OutOfMemory);
+    let mut items = FilesRead::new(&listed, Start::Earliest, Limits::default());
+    items.ready = super::Ready::error(ReadError::OutOfMemory.into());
 
-    assert!(matches!(items.next(), Some(Err(ReadError::OutOfMemory))));
+    assert!(matches!(
+        items.next(),
+        Some(Err(FilesError::Read(ReadError::OutOfMemory)))
+    ));
     assert!(items.next().is_none());
+}
+
+#[test]
+fn a_lack_of_memory_ends_a_search_and_the_fault_of_a_file_does_not() {
+    let lack = FilesError::from(ReadError::OutOfMemory);
+    let gone = FilesError::unavailable(Unavailable::Gone);
+
+    assert!(lack.passed_over().is_err());
+    assert!(gone.passed_over().is_ok());
+}
+
+/// A sound file over a limit is never passed over at the newest event: another limit would show what it holds.
+#[test]
+fn a_file_over_a_limit_ends_a_start_at_the_newest_event() {
+    let case = "no-new-start-at-a-damaged-file";
+    let over = file("larger-step", "2.avro");
+    let seen = |last: Result<Vec<u8>, Unavailable>, limits| {
+        let files = Files::with_states([Ok(file(case, "1.avro")), Ok(over.clone()), last]);
+        read_from(Start::Newest, &files.listed(), limits, false)
+    };
+
+    // It decides before a file that can be passed over, though that one is behind it.
+    let error = seen(Err(Unavailable::InArchiveTier), one_record()).error;
+    assert_eq!(
+        error.as_ref().and_then(CaptureFormatError::limit),
+        Some((CaptureLimitName::BlockRecords, 1))
+    );
+    assert_eq!(error.unwrap().file_name(), Some("namespace/hub/0/01.avro"));
+    // A file that has gone decides before it.
+    let error = seen(Err(Unavailable::Gone), one_record()).other_error;
+    let Some(FilesError::Unavailable(gone)) = error else {
+        panic!("{error:?}");
+    };
+    assert_eq!(gone.file, "namespace/hub/0/02.avro");
+    // With the usual limits, the archived file alone counts, and it can be passed over.
+    let passed = seen(Err(Unavailable::InArchiveTier), Limits::default());
+    assert!(passed.error.is_none() && passed.other_error.is_none());
+    assert_eq!(passed.lines[0]["gap"]["reason"], "file-unreadable");
+}
+
+/// The files in a group that decides are taken in the order of the list, though the search goes backwards.
+#[test]
+fn the_first_of_two_files_over_a_limit_gives_the_error_at_the_newest_event() {
+    let over = file("larger-step", "2.avro");
+    let files = Files::of([over.clone(), over]);
+
+    let error = read_from(Start::Newest, &files.listed(), one_record(), false).error;
+
+    assert_eq!(error.unwrap().file_name(), Some("namespace/hub/0/00.avro"));
+}
+
+/// The search for a number meets the limit only in the file that can hold it.
+#[test]
+fn a_file_over_a_limit_ends_a_start_at_a_number_unless_it_is_ruled_out() {
+    let files = with_a_file_between(file("larger-step", "2.avro"));
+    let start = |number| {
+        read_from(
+            Start::AtNumber(number),
+            &files.listed(),
+            one_record(),
+            false,
+        )
+    };
+
+    assert_eq!(
+        start(2).error.unwrap().limit(),
+        Some((CaptureLimitName::BlockRecords, 1))
+    );
+    let seen = start(9);
+    assert!(seen.error.is_none());
+    assert_eq!(seen.events.first().map(|(number, _)| *number), Some(9));
+}
+
+/// The event with the offset has not been given, so it says nothing of where a new read can start, and the error does not name
+/// it.
+#[test]
+fn the_event_after_which_a_read_starts_was_not_given() {
+    let first = file("larger-step", "1.avro");
+    let files = Files::of([first.clone(), no_file(), first]);
+    let events = read(&files.listed()[..1], Limits::default(), false).events;
+    let (_, offset) = events.last().unwrap();
+
+    let seen = read_from(
+        Start::AfterOffset(offset.clone()),
+        &files.listed(),
+        Limits::default(),
+        false,
+    );
+
+    assert!(seen.events.is_empty());
+    let error = seen.error.unwrap();
+    assert_eq!(error.last_sequence_number(), None);
+    assert_eq!(error.new_start(), Some(events[0].0));
+}
+
+#[test]
+fn a_name_that_can_hold_a_secret_is_left_out_of_every_error() {
+    let name = "https://example.com:secret/00.avro?sig=secret";
+    let listed = [ListedFile {
+        name,
+        content: Content::Unavailable(Unavailable::Gone),
+    }];
+    for start in [Start::Earliest, Start::AtOffset("1".to_owned())] {
+        let error = read_from(start, &listed, Limits::default(), false).other_error;
+        let text = format!("{error:?} {}", error.as_ref().unwrap());
+        assert!(!text.contains("secret"), "{text}");
+    }
+}
+
+/// Such a file can be sound, and hold events that this reader cannot see.
+#[test]
+fn a_file_with_another_codec_or_schema_ends_a_start_at_the_newest_event() {
+    let capture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../testdata/capture");
+    let schema = fs::read(capture.join("departures/schema-field-renamed.avro")).unwrap();
+    let codec = file("resume-not-past-a-file-with-another-codec", "1.avro");
+    for (refused, kind) in [
+        (schema, CaptureErrorKind::UnexpectedSchema),
+        (codec, CaptureErrorKind::UnsupportedCodec),
+    ] {
+        let files = Files::of([file("larger-step", "1.avro"), refused]);
+
+        let seen = read_from(Start::Newest, &files.listed(), Limits::default(), false);
+
+        assert_eq!(seen.error.map(|error| error.kind()), Some(kind));
+    }
+}
+
+/// The file has the numbers 1 and 2 in a block, and 2 and 3 in the next.
+#[test]
+fn the_same_number_again_before_the_start_ends_the_read() {
+    let files = Files::of([stream_file("sequence-number-twice")]);
+
+    let seen = read_from(
+        Start::AtNumber(3),
+        &files.listed(),
+        Limits::default(),
+        false,
+    );
+
+    assert!(seen.events.is_empty());
+    let error = seen.error.unwrap();
+    assert_eq!(error.kind(), CaptureErrorKind::SequenceNumberNotRising);
+    assert_eq!(
+        (error.sequence_number(), error.record()),
+        (Some(2), Some(0))
+    );
+}
+
+#[test]
+fn an_offset_that_another_one_begins_with_is_not_found() {
+    let files = Files::of([file("holes-inside-the-files", "1.avro")]);
+    let at = |offset: &str| {
+        let start = Start::AtOffset(offset.to_owned());
+        read_from(start, &files.listed(), Limits::default(), false)
+    };
+
+    assert_eq!(at("300").events, [(3, "300".to_owned())]);
+    assert!(matches!(
+        at("30").other_error,
+        Some(FilesError::OffsetNotFound { .. })
+    ));
+}
+
+/// The file has the number 4 in a block and 6 in the next.
+#[test]
+fn a_hole_behind_the_start_in_the_same_file_is_no_gap() {
+    let files = Files::of([file("holes-inside-the-files", "2.avro")]);
+
+    let seen = read_from(
+        Start::AtNumber(4),
+        &files.listed(),
+        Limits::default(),
+        false,
+    );
+
+    assert_eq!(seen.batches, [1, 1]);
+    assert_eq!(seen.lines.len(), 3, "two events and the end");
+}
+
+/// The file has the number 2 at the end of a block, and again at the start of the next. The first one was not given, and yet
+/// the second has to be greater.
+#[test]
+fn the_event_behind_an_offset_is_compared_with_the_one_that_has_it() {
+    let files = Files::of([stream_file("sequence-number-twice")]);
+    let blocks = json_of(
+        &cases("stream")
+            .into_iter()
+            .find(|folder| folder.ends_with("sequence-number-twice"))
+            .unwrap()
+            .join("events.json"),
+    );
+    let first_two = &blocks["blobs/events.avro"][0][1];
+    assert_eq!(first_two["seq"], 2);
+    let offset = first_two["offset"].as_str().unwrap().to_owned();
+
+    let seen = read_from(
+        Start::AfterOffset(offset),
+        &files.listed(),
+        Limits::default(),
+        false,
+    );
+
+    assert!(seen.events.is_empty());
+    let error = seen.error.unwrap();
+    assert_eq!(error.kind(), CaptureErrorKind::SequenceNumberNotRising);
+    assert_eq!(error.sequence_number(), Some(2));
+}
+
+#[test]
+fn an_empty_list_has_no_offset_and_every_other_start_ends_at_once() {
+    let ends = |start| read_from(start, &[], Limits::default(), false);
+    for start in [
+        Start::Earliest,
+        Start::Newest,
+        Start::AtNumber(1),
+        Start::AtTime(SystemTime::UNIX_EPOCH),
+    ] {
+        assert_eq!(ends(start).lines, [json!({ "end": { "error": null } })]);
+    }
+    let offset = ends(Start::AtOffset("1".to_owned())).other_error;
+    assert!(matches!(
+        offset,
+        Some(FilesError::OffsetNotFound { unread }) if unread.is_empty()
+    ));
+}
+
+/// The number 2 has no offset, which does not count before the start. So the read ends at the damaged block behind it.
+#[test]
+fn a_bad_event_before_the_start_does_not_hide_the_damage_behind_it() {
+    let bytes = stream_file("bad-event-before-a-damaged-block");
+    let files = Files::of([bytes.clone()]);
+
+    let error = read_from(
+        Start::AtNumber(3),
+        &files.listed(),
+        Limits::default(),
+        false,
+    )
+    .error;
+
+    let (error, expected) = (error.unwrap(), fault_in(&bytes));
+    assert_eq!(
+        (error.kind(), error.offset()),
+        (expected.kind(), expected.offset())
+    );
+}
+
+/// The file has an empty block first, and then one with the number 3. It rules out the bad one before it.
+#[test]
+fn an_empty_first_block_does_not_hide_the_number_that_a_file_begins_with() {
+    let files = Files::of([no_file(), file("empty-blocks-at-the-step", "2.avro")]);
+
+    let seen = read_from(
+        Start::AtNumber(3),
+        &files.listed(),
+        Limits::default(),
+        false,
+    );
+
+    assert!(seen.error.is_none());
+    assert_eq!(seen.events[0].0, 3);
 }

@@ -5,6 +5,7 @@ mod shared_cases;
 
 use super::batch::{EventBatch, ReadState, sort_by_key};
 use super::error::{EventError, EventFault, ResolveError};
+use super::position::EventPosition;
 use super::{DroppedKey, DroppedPlace, time};
 use crate::capture::PropertyValue;
 use crate::capture::batch::{Batch, BatchError};
@@ -373,4 +374,34 @@ fn a_system_property_that_is_null_twice_is_reported() {
     };
     assert_eq!(dropped, [subject]);
     assert_eq!(event.fields().subject(), None);
+}
+
+/// What a search says of one event with these entries.
+fn position_of(offset: &str, system: &[Entry<'_>]) -> Result<EventPosition, EventFault> {
+    let mut batch = Batch::new();
+    batch.clear(NO_LIMIT);
+    let mut event = batch.start_event(1, offset, "").unwrap();
+    for (key, value) in system {
+        event.system_property(key, *value).unwrap();
+    }
+    event.end(None).unwrap();
+    EventPosition::of(batch.events().next().unwrap())
+}
+
+/// The rules are those by which the event would come out.
+#[test]
+fn an_event_that_a_read_starts_after_needs_a_time_and_an_offset() {
+    let key = "x-opt-enqueued-time";
+    let timed = (key, TIME);
+
+    let good = position_of("100", &[("other", PropertyValue::Null), timed]).unwrap();
+    assert_eq!(good.sequence_number, 1);
+    assert_eq!(good.enqueued_time.unix_milliseconds(), 1_797_546_074_123);
+    assert_eq!(position_of("", &[timed]), Err(EventFault::OffsetUnusable));
+    let without = Err(EventFault::EnqueuedTimeUnusable);
+    assert_eq!(position_of("100", &[]), without);
+    assert_eq!(position_of("100", &[timed, timed]), without);
+    assert_eq!(position_of("100", &[(key, PropertyValue::Null)]), without);
+    let too_late = PropertyValue::Long(i64::MAX);
+    assert_eq!(position_of("100", &[(key, too_late)]), without);
 }

@@ -1,0 +1,137 @@
+//! Why a read of a partition's files ends with an error.
+
+use super::listed_file::Unavailable;
+use crate::capture::batch::push_row;
+use crate::capture::format_error::without_secrets;
+use crate::{CaptureErrorKind, ReadError};
+
+/// Why a read of a partition's files gives no more items.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum FilesError {
+    /// A file cannot be read, or not to its end, or there is not enough memory.
+    #[error(transparent)]
+    Read(#[from] ReadError),
+    #[error(transparent)]
+    Unavailable(#[from] UnavailableFile),
+    /// The search for an offset has ended without the event (ITEM-19).
+    #[error("the offset at which the read is to start was not found; {} of the files could not be read to their end", .unread.len())]
+    OffsetNotFound {
+        /// The files that could not be read to their end. The event can be in any of them.
+        unread: Vec<String>,
+    },
+}
+
+/// None of a file's bytes can be had.
+#[derive(Debug, thiserror::Error)]
+#[error("{file}: {why}")]
+pub(crate) struct UnavailableFile {
+    pub(crate) why: Unavailable,
+    pub(crate) file: String,
+    /// The number of the last event that the read has given.
+    pub(crate) last_sequence_number: Option<i64>,
+    /// The number at which a new read can start behind the file, if the reader found one (ITEM-22).
+    pub(crate) new_start: Option<i64>,
+}
+
+/// What a fault of a file means at a start that can pass over some files (ITEM-19, "A blob that cannot be read, at a
+/// start"). The first group in this order that has a file decides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Group {
+    ChangedOrGone,
+    /// The file can be sound, so it is not passed over.
+    Refused,
+    /// The start can carry on without the file.
+    CannotBeRead,
+}
+
+impl FilesError {
+    /// For a file that is not named yet.
+    pub(super) fn unavailable(why: Unavailable) -> Self {
+        Self::Unavailable(UnavailableFile {
+            why,
+            file: String::new(),
+            last_sequence_number: None,
+            new_start: None,
+        })
+    }
+
+    /// Whether the file cannot be used, so that a new read has to start behind it. Otherwise somebody has to act, and the
+    /// file is not to be left out.
+    pub(super) fn makes_the_file_useless(&self) -> bool {
+        match self {
+            Self::Read(ReadError::Capture(error)) => {
+                error.kind() != CaptureErrorKind::LimitExceeded
+            }
+            Self::Unavailable(file) => file.why != Unavailable::InArchiveTier,
+            Self::Read(ReadError::OutOfMemory) | Self::OffsetNotFound { .. } => false,
+        }
+    }
+
+    /// Lets a search go on after the fault of a file, which this gives back. A lack of memory is none: the file could hold what
+    /// is looked for, so the search ends.
+    pub(super) fn passed_over(self) -> Result<Self, Self> {
+        if matches!(self, Self::Read(ReadError::OutOfMemory)) {
+            Err(self)
+        } else {
+            Ok(self)
+        }
+    }
+
+    /// The group of a file's fault.
+    pub(super) fn group(&self) -> Group {
+        match self {
+            Self::Unavailable(file) => match file.why {
+                Unavailable::Changed | Unavailable::Gone => Group::ChangedOrGone,
+                Unavailable::InArchiveTier => Group::CannotBeRead,
+            },
+            Self::Read(ReadError::Capture(error)) => match error.kind() {
+                CaptureErrorKind::UnexpectedSchema
+                | CaptureErrorKind::UnsupportedCodec
+                | CaptureErrorKind::LimitExceeded
+                | CaptureErrorKind::SequenceNumberNotRising
+                | CaptureErrorKind::EnqueuedTimeUnusable
+                | CaptureErrorKind::OffsetUnusable => Group::Refused,
+                CaptureErrorKind::BadMagic
+                | CaptureErrorKind::Truncated
+                | CaptureErrorKind::VarintOverflow
+                | CaptureErrorKind::NegativeLength
+                | CaptureErrorKind::LengthExceedsInput
+                | CaptureErrorKind::InvalidUtf8
+                | CaptureErrorKind::DuplicateMetadataKey
+                | CaptureErrorKind::MissingSchema
+                | CaptureErrorKind::InvalidSchema
+                | CaptureErrorKind::MapCountOverflow
+                | CaptureErrorKind::MapCountExceedsData
+                | CaptureErrorKind::MapBlockSizeMismatch
+                | CaptureErrorKind::UnionIndexOutOfRange
+                | CaptureErrorKind::NegativeBlockCount
+                | CaptureErrorKind::BadSyncMarker
+                | CaptureErrorKind::DeflateCorrupt
+                | CaptureErrorKind::DeflateTrailingData
+                | CaptureErrorKind::BlockCountExceedsData
+                | CaptureErrorKind::BlockTrailingBytes => Group::CannotBeRead,
+            },
+            Self::Read(ReadError::OutOfMemory) | Self::OffsetNotFound { .. } => Group::Refused,
+        }
+    }
+}
+
+/// The name for an error. As a second safeguard, what could hold a secret is left out here too.
+pub(super) fn safe_name(name: &str) -> &str {
+    without_secrets(name).unwrap_or("a file whose name is left out")
+}
+
+/// The names for an error, of which there can be as many as the list has files.
+pub(super) fn safe_names<'f>(
+    names: impl Iterator<Item = &'f str>,
+) -> Result<Vec<String>, ReadError> {
+    let mut safe = Vec::new();
+    for name in names.map(safe_name) {
+        let mut copy = String::new();
+        copy.try_reserve_exact(name.len())
+            .map_err(|_| ReadError::OutOfMemory)?;
+        copy.push_str(name);
+        push_row(&mut safe, copy).map_err(|_| ReadError::OutOfMemory)?;
+    }
+    Ok(safe)
+}

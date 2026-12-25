@@ -1,23 +1,23 @@
-//! Reads the Capture files of one partition, one after the other, from the earliest event to the end of the list.
+//! Reads the Capture files of one partition, one after the other, from a start to the end of the list.
 //!
-//! What a read keeps goes on from file to file: the merge time (MERGE-2), and the last event, against which the first one of
-//! the next file with events is compared (ITEM-18, "From blob to blob"). The decoder's limits start anew with each file.
+//! What a read keeps goes on from file to file: the merge time (MERGE-2), and the reference, against which the first event of
+//! the next file with events is compared (ITEM-18, "From blob to blob"). That is the last event given, or before the first
+//! one the event after which the read starts. The decoder's limits start anew with each file.
+
+mod files_error;
+mod listed_file;
+mod search;
 
 use std::iter::FusedIterator;
 
+use crate::ReadError;
 use crate::capture::limits::Limits;
 use crate::capture_file::{BlockEvents, FileEvents};
 use crate::event::batch::{EventBatch, ReadState};
 use crate::event::position::EventPosition;
-use crate::{CaptureErrorKind, CaptureFile, ReadError};
-
-/// A file as the listing of a partition gives it, with its bytes.
-#[derive(Clone, Copy)]
-pub(crate) struct ListedFile<'f> {
-    /// The blob's name, cleared of secrets.
-    pub(crate) name: &'f str,
-    pub(crate) bytes: &'f [u8],
-}
+use files_error::{FilesError, safe_name};
+use listed_file::ListedFile;
+use search::{Start, events_of};
 
 /// What a read gives.
 #[derive(Debug)]
@@ -27,22 +27,36 @@ pub(crate) enum Item {
     Gap(Gap),
 }
 
-/// Events may be missing between two files that follow each other: `files-continuity-unproven` (decision 0071).
+/// Events may be missing (ITEM-16).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Gap {
-    /// The last event of the earlier file.
-    pub(crate) last_known: EventPosition,
-    /// The first event of the later file. `None` if its time cannot be used; the error for it then follows.
+    pub(crate) reason: GapReason,
+    /// The last event before the break. `None` if nothing before it is known.
+    pub(crate) last_known: Option<EventPosition>,
+    /// The first event after the break. `None` if none is known, or if its time cannot be used; the error for it then follows.
     pub(crate) next_found: Option<EventPosition>,
+}
+
+/// Which check has failed (ITEM-18).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GapReason {
+    /// `start-unavailable`: the read was to start at a number that is before every event in the files.
+    StartUnavailable { requested: i64 },
+    /// `files-continuity-unproven`: a number lies between two files that follow each other (decision 0071).
+    FilesContinuityUnproven,
+    /// `file-unreadable`: the read was to start after the last event, which can be in a file that cannot be read (decision
+    /// 0075).
+    FileUnreadable,
 }
 
 /// Goes over the files of a list, in its order. After an error it is at its end.
 pub(crate) struct FilesRead<'f> {
-    /// The files after the open one.
-    rest: &'f [ListedFile<'f>],
+    files: &'f [ListedFile<'f>],
+    /// The place in the list of the file behind the one that was opened last, or could not be.
+    next: usize,
+    /// Until the read has begun.
+    start: Option<Start>,
     open: Option<OpenFile<'f>>,
-    /// The file that was opened last, or could not be.
-    name: &'f str,
     limits: Limits,
     read: ReadState,
     ready: Ready,
@@ -60,16 +74,17 @@ struct OpenFile<'f> {
 struct Ready {
     gap: Option<Gap>,
     events: Option<EventBatch>,
-    error: Option<ReadError>,
+    error: Option<FilesError>,
 }
 
 impl<'f> FilesRead<'f> {
-    /// From the earliest event in the files, which are in the order of their windows.
-    pub(crate) fn new(files: &'f [ListedFile<'f>], limits: Limits) -> Self {
+    /// The files are in the order of their windows.
+    pub(crate) fn new(files: &'f [ListedFile<'f>], start: Start, limits: Limits) -> Self {
         Self {
-            rest: files,
+            files,
+            next: 0,
+            start: Some(start),
             open: None,
-            name: "",
             limits,
             read: ReadState::default(),
             ready: Ready::default(),
@@ -78,15 +93,21 @@ impl<'f> FilesRead<'f> {
     }
 
     /// Reads up to the next block with events, in this file or in a later one. Nothing is ready at the end of the list.
-    fn read_on(&mut self) -> Result<Ready, ReadError> {
+    fn read_on(&mut self) -> Result<Ready, FilesError> {
+        if let Some(start) = self.start.take() {
+            let ready = self.begin(&start)?;
+            if !ready.is_empty() {
+                return Ok(ready);
+            }
+        }
         loop {
             let Some(file) = &mut self.open else {
-                let Some((next, rest)) = self.rest.split_first() else {
+                let Some(next) = self.files.get(self.next) else {
                     return Ok(Ready::default());
                 };
-                (self.rest, self.name) = (rest, next.name);
+                self.next = self.next.saturating_add(1);
                 self.open = Some(OpenFile {
-                    events: CaptureFile::open_with(next.bytes, self.limits)?.events(),
+                    events: events_of(next, self.limits)?,
                     begun: false,
                 });
                 continue;
@@ -98,42 +119,41 @@ impl<'f> FilesRead<'f> {
             };
             let gap = if file.begun { None } else { gap(last, &block) };
             file.begun = true;
-            let BlockEvents { events, fault } = block;
-            return Ok(Ready {
-                gap,
-                events: (!events.is_empty()).then_some(events),
-                error: fault.map(|fault| file.events.unusable(&fault, &self.read)),
-            });
+            return Ok(Ready::block(gap, block, &file.events, &self.read));
         }
     }
 
     /// Says what the program needs to go on (ITEM-22): the file, the last event it has had and, if the file cannot be used,
     /// where a new read can start behind it.
-    fn described(&mut self, error: ReadError) -> ReadError {
-        let ReadError::Capture(error) = error else {
-            return error;
-        };
+    fn described(&mut self, error: FilesError) -> FilesError {
         let last = self.read.last_sequence_number();
-        // A limit says nothing against the file. Somebody has to act, and the file is not to be left out.
-        let unusable = error.kind() != CaptureErrorKind::LimitExceeded;
-        let new_start = if unusable { self.new_start() } else { None };
-        ReadError::Capture(
-            error
-                .in_file(self.name)
-                .after(last)
-                .with_new_start(new_start),
-        )
+        let useless = error.makes_the_file_useless();
+        let new_start = if useless { self.new_start() } else { None };
+        // The file at fault is the one that was opened last.
+        let file = self.next.checked_sub(1).and_then(|at| self.files.get(at));
+        let name = file.map_or("", |file| file.name);
+        match error {
+            FilesError::Read(ReadError::Capture(error)) => FilesError::Read(ReadError::Capture(
+                error.in_file(name).after(last).with_new_start(new_start),
+            )),
+            FilesError::Unavailable(mut file) => {
+                safe_name(name).clone_into(&mut file.file);
+                file.last_sequence_number = last;
+                file.new_start = new_start;
+                FilesError::Unavailable(file)
+            }
+            FilesError::Read(ReadError::OutOfMemory) | FilesError::OffsetNotFound { .. } => error,
+        }
     }
 
     /// The number of the first event behind the failed file, if a new read can start there. The search passes over files
     /// without events, and gives up at the first thing that goes wrong. The read is over, so its state can judge that event: a
-    /// number that is not greater than the last one is refused. If its block can be
+    /// number that is not greater than that of the last event given is refused. If its block can be
     /// decoded, a fault in an event behind it does not count.
     fn new_start(&mut self) -> Option<i64> {
-        for file in self.rest {
-            let mut events = CaptureFile::open_with(file.bytes, self.limits)
-                .ok()?
-                .events();
+        self.read.forget_what_was_not_given();
+        for file in self.files.get(self.next..)? {
+            let mut events = events_of(file, self.limits).ok()?;
             if let Some(block) = events.read_block(&mut self.read).ok()? {
                 return Some(block.events.events().next()?.sequence_number());
             }
@@ -150,13 +170,14 @@ fn gap(last: Option<EventPosition>, block: &BlockEvents) -> Option<Gap> {
     // There is no number after the greatest, and so none that could be missing.
     let next = last_known.sequence_number.checked_add(1)?;
     (first > next).then_some(Gap {
-        last_known,
+        reason: GapReason::FilesContinuityUnproven,
+        last_known: Some(last_known),
         next_found,
     })
 }
 
 impl Iterator for FilesRead<'_> {
-    type Item = Result<Item, ReadError>;
+    type Item = Result<Item, FilesError>;
 
     fn next(&mut self) -> Option<Self::Item> {
         if self.ended {
@@ -183,7 +204,23 @@ impl Iterator for FilesRead<'_> {
 impl FusedIterator for FilesRead<'_> {}
 
 impl Ready {
-    fn error(error: ReadError) -> Self {
+    /// What a block of an open file gives.
+    fn block(
+        gap: Option<Gap>,
+        block: BlockEvents,
+        file: &FileEvents<'_>,
+        read: &ReadState,
+    ) -> Self {
+        let BlockEvents { events, fault } = block;
+        let last = read.last_sequence_number();
+        Self {
+            gap,
+            events: (!events.is_empty()).then_some(events),
+            error: fault.map(|fault| file.unusable(&fault, last).into()),
+        }
+    }
+
+    fn error(error: FilesError) -> Self {
         Self {
             error: Some(error),
             ..Self::default()

@@ -124,7 +124,7 @@ impl CaptureFormatError {
     /// Says which file it is. `name` is a blob's name, a path or a URL that the caller has cleared of secrets. As a second
     /// safeguard, what could hold one is left out here too, or the whole name is.
     pub(crate) fn in_file(mut self, name: &str) -> Self {
-        self.0.file_name = without_secrets(name);
+        self.0.file_name = without_secrets(name).map(str::to_owned);
         self
     }
 
@@ -155,13 +155,13 @@ fn last_event(sequence_number: Option<i64>) -> String {
 
 /// Leaves out everything from the first `?` or `#`. `None` if nothing is left, or if what is left has a sign of a password,
 /// or a control character. It cannot find a secret that has no such sign.
-fn without_secrets(name: &str) -> Option<String> {
+pub(crate) fn without_secrets(name: &str) -> Option<&str> {
     let name = name.split(['?', '#']).next().unwrap_or_default();
     let doubtful = name.is_empty()
         || name.contains('@')
         || has_text_after_colon(name)
         || name.contains(char::is_control);
-    (!doubtful).then(|| name.to_owned())
+    (!doubtful).then_some(name)
 }
 
 /// Whether a colon is followed by anything but the digits 0 to 9 before the next slash, the next backslash or the end. So a
