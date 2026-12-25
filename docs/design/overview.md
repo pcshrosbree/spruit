@@ -30,8 +30,8 @@ serve both. Each language also has adapters of its own.
 Spruit does not depend on being faster ([decision 0034](../decisions/0034-spike-b-does-not-decide-whether-to-build.md)).
 [Performance](performance.md) gives what was measured, and what is still to be tried.
 
-[Why Spruit](why-spruit.md) compares Spruit with Microsoft's client library, and says when that one is
-the better choice.
+[Why Spruit](why-spruit.md) compares Spruit with Microsoft's client library, and says what Spruit does
+not do.
 
 ## In scope
 

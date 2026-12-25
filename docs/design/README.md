@@ -19,7 +19,7 @@ implementation detail. Cite an invariant by its number, which never changes.
 | Page | What it is for |
 | --- | --- |
 | [Overview](overview.md) | The goal, why the library is worth building, and what is in and out of scope |
-| [Why Spruit](why-spruit.md) | What Spruit will add beside Microsoft's client library, what only one of the two offers, and when Microsoft's is the better choice |
+| [Why Spruit](why-spruit.md) | What Spruit will add beside Microsoft's client library, what it does not do, and what only one of the two offers |
 | [The same tasks with both libraries](side-by-side.md) | Two tasks in C#, F# and Rust, with the Azure SDK and with Spruit |
 | [Core model and invariants](invariants.md) | The 14 numbered rules the rest of the design follows from |
 | [Architecture and packages](architecture.md) | The three layers, the planned packages and crates, and the rule on the connector interface |

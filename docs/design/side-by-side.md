@@ -4,7 +4,7 @@
 
 > **Status:** design and set-up. Spruit's reader is stage 3 of the [roadmap](../../ROADMAP.md), and its F# package stage 5. Until then an F# program can use the .NET API. None of the code on this page was run.
 
-[Why Spruit](why-spruit.md) says when to choose which. This page only shows the code.
+[Why Spruit](why-spruit.md) says what Spruit will add, and what it does not do. This page only shows the code.
 
 - **Microsoft's side** uses `Azure.Messaging.EventHubs` and `Azure.Messaging.EventHubs.Processor` 5.12.2, `Azure.Storage.Blobs` 12.30.2 and `Apache.Avro` 1.12.2, and in F# also `FSharp.Control.TaskSeq` 1.1.1.
   In Rust: `azure_messaging_eventhubs` 0.17.1, `azure_messaging_eventhubs_checkpointstore_blob` 0.11.0, `azure_storage_blob` 1.2.0-beta.1, `azure_core` 1.2.0-beta.2 and `apache-avro` 0.23.0. The two betas are what Microsoft's own crates require. The Event Hubs crate requires `azure_core` 1.2.0-beta.2 or later in 1.x, and the crate for the checkpoint store requires `azure_storage_blob` 1.2.0-beta.1 or later in 1.x.
