@@ -154,3 +154,5 @@
   href: ../../../decisions/0079-which-files-stay-settled-at-a-restart.md
 - name: "0080. A Capture file on a local disk is read with a plain call"
   href: ../../../decisions/0080-a-capture-file-is-read-from-a-local-disk.md
+- name: "0081. Several Capture files of one second, and which names belong to a partition"
+  href: ../../../decisions/0081-several-capture-files-of-one-second.md

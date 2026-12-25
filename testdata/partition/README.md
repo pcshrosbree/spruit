@@ -15,7 +15,7 @@ A case has the form of [a stream case](../stream/README.md#a-case), and the same
 | `start` | Where the read starts ([Starts](#starts)) |
 | `until` | `caught-up`: the read ends when it has given what the files hold ([decision 0064](../../docs/decisions/0064-a-read-can-end-when-it-has-caught-up.md)) |
 | `asks_hub` | `false`: the program forbids the question to the hub, so the reader knows of no event but those in the files |
-| `files` | The files that the listing gives, in the order of their windows. The list can be empty |
+| `files` | The files that the listing gives, in the order in which a reader takes them. The list can be empty |
 | `damage` | Also has `file`, the path of the one file that is damaged |
 | `storage` | Present when files are in the archive tier, or change or go away after they were listed ([Files that change or go away](#files-that-change-or-go-away)). Such a case has no `damage` and no `other_header` |
 | `past_unreadable` | `true`: the program has chosen beforehand that a resume goes past a file that cannot be read. Without this key, it has not ([decision 0076](../../docs/decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)) |
@@ -61,7 +61,7 @@ The list is not empty, and names each such file once, in the order of `files`. T
 
 ## Running a case
 
-1. Give the reader the files as the listing of the partition, in the order of `files`. The paths in a case are not in the form of Capture's names, so a test makes a name for each that sorts in this order. If the case has `storage`, the listing still gives those files as they were, and every request for one of them gets the answer that its `state` stands for. A test of the reader's rules alone, with no storage, tells them in place of its bytes that the file has changed, is gone or is in the archive tier. The listing gives the tier too. For an error, the file's name is the one that the test gave it.
+1. Give the reader the files as the listing of the partition, in the order of `files`. The paths in a case are not in the form of Capture's names, so a test makes a name for each, so that the files come in this order ([ITEM-23](../../spec/stream-items.md#the-partitions-blobs)). If the case has `storage`, the listing still gives those files as they were, and every request for one of them gets the answer that its `state` stands for. A test of the reader's rules alone, with no storage, tells them in place of its bytes that the file has changed, is gone or is in the archive tier. The listing gives the tier too. For an error, the file's name is the one that the test gave it.
 2. Open the read with the start and the end that `case.json` asks for, ask for the offsets if `include_offset` says so, and forbid the question to the hub. Choose that a resume goes past files that cannot be read exactly if the case has `past_unreadable`. Hand over the start unchanged: a number as a signed 64-bit integer that was never a floating-point value, a time with all its digits, which the reader rounds, and an offset as text.
 3. Go on as with a stream case, [from step 3](../stream/README.md#running-a-case). Here a case can expect a gap item: compare it like every other line. The last event given, which the error names, can be from an earlier file. Only an event that this read has given counts, and not a checkpoint's event that the reader has merely found. With another start than `earliest`, find the event at fault by its number, `stopped_at`: no other event of the case has it.
 4. If the read ends with the error of a file, check too that the error names the file that failed, which is `failed_file` if the case has it, that its kind is a file that cannot be used, or for the archive tier that somebody has to act, and that it names the number in `new_start`, or none if that is `null`.
@@ -85,7 +85,7 @@ The errors are those of [the stream cases](../stream/README.md#errors). `sequenc
 
 ## What the cases do not cover
 
-- **The listing:** its order, its pages, names of another format, and a listing that fails.
+- **The listing:** its pages, and a listing that fails. Which names count, and in which order, is in [`testdata/names/`](../names/README.md).
 - **Storage:** requests that fail, and a file that changes or goes away after the reader has had a part of it.
 - **What is still open for starts:** a start at a time after a file that cannot be read, and a search by number or time in files whose numbers overlap ([ITEM-19](../../spec/stream-items.md#starts-and-resumes), "Open"). The script refuses such an overlap also where it lies behind the end of the read.
 - **A start by number or a resume, when a file holds a number greater than N and, behind it, one that is N or less.** N is the number at which the read is to start, or that of the checkpoint's event. The rules do not say how far a reader has to look in such a file before it decides that an event is missing. The script refuses every such case, also one whose result is clear, as when the reader has already found the checkpoint's event.

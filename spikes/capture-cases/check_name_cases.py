@@ -1,0 +1,258 @@
+"""Check the cases in testdata/names/ against ITEM-23: which names are Capture files of a partition, in which order, and
+which formats are refused.
+
+Usage: python3 spikes/capture-cases/check_name_cases.py
+
+It needs no storage and no Capture file. It reads names one by one with regular expressions, and is no model for a
+library: a name from storage is untrusted input, and some of these expressions can be slow for a crafted one.
+"""
+
+import json
+import pathlib
+import re
+import string
+import sys
+from collections import deque
+
+NAMES = pathlib.Path(__file__).resolve().parents[2] / "testdata" / "names"
+DEFAULT = "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}"
+TIME = {"Year": 4, "Month": 2, "Day": 2, "Hour": 2, "Minute": 2, "Second": 2}
+FIELDS = {"Namespace", "EventHub", "PartitionId", *TIME}
+ANY_HUB = "[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?"
+ANY_PARTITION = "(?:0|[1-9][0-9]*)"
+ENDING = r"(?:_(?P<ending>[1-9][0-9]*))?\.avro"
+PLAIN = r"(?P<ending>)\.avro"
+# A format can end in one of these fields. If a name goes on with such a character, it is another source's. A format that
+# ends in the hub is refused.
+GOES_ON = {"Namespace": "[A-Za-z0-9-]", "PartitionId": "[0-9]"}
+# The last four are decision 0059's.
+FORBIDDEN = set("{}?&;%")
+FILE_KEYS = {"name", "description", "wrong_reader", "namespace", "hub", "partition", "listed", "files", "almost"}
+FORMAT_KEYS = {"description", "format", "namespace", "hub", "refused"}
+
+
+def pieces(name_format):
+    """The format in parts: a field as its name and None, fixed text as None and the text."""
+    fields = {f"{{{field}}}": field for field in FIELDS}
+    parts = [part for part in re.split("(" + "|".join(fields) + ")", name_format) if part]
+    return [(fields[part], None) if part in fields else (None, part) for part in parts]
+
+
+def is_well_formed(name_format):
+    parts = pieces(name_format)
+    once = sorted(field for field, _ in parts if field) == sorted(FIELDS)
+    return once and not any(FORBIDDEN & set(text) for _, text in parts if text)
+
+
+def pattern(name_format, namespace, hub, partition, behind_second=""):
+    """The format as a regular expression; hub and partition are expressions too."""
+    values = {"Namespace": re.escape(namespace), "EventHub": hub, "PartitionId": partition}
+    out = ""
+    for field, text in pieces(name_format):
+        if field is None:
+            out += re.escape(text)
+        else:
+            out += f"(?P<{field}>{values.get(field) or '[0-9]{%d}' % TIME[field]})"
+            out += behind_second if field == "Second" else ""
+    return out
+
+
+def place(name_format, namespace, hub, partition, listed):
+    """The files of the partition in their order, and the names that almost fit in the order of the listing."""
+    mine = pattern(name_format, namespace, re.escape(hub), partition)
+    anyones = pattern(name_format, namespace, ANY_HUB, ANY_PARTITION)
+    behind_second = pattern(name_format, namespace, re.escape(hub), partition, "_[0-9]+") + ENDING
+    last = pieces(name_format)[-1][0]
+    # No partition's number begins with 0 and goes on.
+    goes_on = GOES_ON.get(last) if (last, partition) != ("PartitionId", "0") else None
+    ending = ENDING if last == "Second" else PLAIN
+    files, almost = [], []
+    for name in listed:
+        if found := re.fullmatch(mine + ending, name):
+            when = [int(found[field]) for field in TIME]
+            files.append(((when, int(found["ending"] or 0)), name))
+        elif re.fullmatch(behind_second, name):
+            almost.append(name)
+        elif re.fullmatch(anyones + ENDING, name) and not re.fullmatch(mine + ENDING, name):
+            continue
+        elif (found := re.match(mine, name)) and not (goes_on and re.match(goes_on, name[found.end() :])):
+            almost.append(name)
+    return [name for _, name in sorted(files)], almost
+
+
+def late(files, read):
+    """The files that the stream has not read, and that come before one from which it has yielded an event."""
+    return [name for name in files if name not in read and files.index(name) < max(map(files.index, read))]
+
+
+# ---- Whether two sources can have one name ----
+
+DIGITS = frozenset(string.digits)
+HUB_ENDS = DIGITS | frozenset(string.ascii_letters)
+HUB = HUB_ENDS | set("._-")
+
+
+def steps(name_format, namespace, hub, ending):
+    """The names of a source as a machine that reads one character at a time, with any hub if hub is None.
+
+    ending is "last" for a name that can have one before .avro, "behind the second" for one that has it there, or None.
+    Gives the steps of each state, as (characters, next state, field that ends with this step or None), and the states
+    in which a name can be whole.
+    """
+    machine = []
+
+    def one(characters, ends=None):
+        machine.append([(characters, len(machine) + 1, ends)])
+
+    def many(first, middle, last, alone, ends):
+        """One character of alone, or one of first, any number of middle and one of last."""
+        start = len(machine)
+        machine.append([(alone, start + 2, ends), (first, start + 1, None)])
+        machine.append([(middle, start + 1, None), (last, start + 2, ends)])
+
+    for field, text in pieces(name_format):
+        if field in TIME:
+            for _ in range(TIME[field]):
+                one(DIGITS)
+            if field == "Second" and ending == "behind the second":
+                one({"_"})
+                many(DIGITS - {"0"}, DIGITS, DIGITS, DIGITS - {"0"}, None)
+        elif field == "PartitionId":
+            many(DIGITS - {"0"}, DIGITS, DIGITS, DIGITS, "partition")
+        elif field == "EventHub" and hub is None:
+            many(HUB_ENDS, HUB, HUB_ENDS, HUB_ENDS, "hub")
+        else:
+            value = {"Namespace": namespace, "EventHub": hub}.get(field, text)
+            for at, character in enumerate(value, 1):
+                one({character}, "hub" if field == "EventHub" and at == len(value) else None)
+    whole = len(machine)
+    if ending != "last":
+        machine.append([])
+        return machine, {whole}
+    machine.append([({"_"}, whole + 1, None)])
+    machine.append([(DIGITS - {"0"}, whole + 2, None)])
+    machine.append([(DIGITS, whole + 2, None)])
+    return machine, {whole, whole + 2}
+
+
+def shared_name(name_format, namespace, hub):
+    """A name that fits a partition of this hub and another source of the namespace, or None if there is none.
+
+    Where the ending goes is known only for a format that ends with the second. For any other, a plain name of this hub
+    may not be one of another source with the ending behind the second either.
+    """
+    name = search(name_format, namespace, hub, "last", "last")
+    if not name and pieces(name_format)[-1][0] != "Second":
+        name = search(name_format, namespace, hub, None, "behind the second")
+    return name
+
+
+def search(name_format, namespace, hub, my_ending, other_ending):
+    """A name of this hub, with the first kind of ending, that is also one of another source, with the second kind.
+
+    It reads the format twice side by side, once with this hub and once with any. Up to the first place at which a
+    hub's name or a partition's number ends in one reading alone, both readings stand for the same source. If one reading
+    alone has an ending, they never do: the same source would have a longer name there.
+    """
+    mine, mine_whole = steps(name_format, namespace, hub, my_ending)
+    other, other_whole = steps(name_format, namespace, None, other_ending)
+    start = (0, 0, my_ending != other_ending)
+    came_from = {start: None}
+    waiting = deque([start])
+    while waiting:
+        state = waiting.popleft()
+        here, there, parted = state
+        if parted and here in mine_whole and there in other_whole:
+            name = ""
+            while came_from[state]:
+                state, character = came_from[state]
+                name = character + name
+            return name + ".avro"
+        for characters, next_here, ends_here in mine[here]:
+            for others, next_there, ends_there in other[there]:
+                following = (next_here, next_there, parted or ends_here != ends_there)
+                if (both := characters & others) and following not in came_from:
+                    came_from[following] = (state, min(both))
+                    waiting.append(following)
+    return None
+
+
+# ---- The cases ----
+
+
+def check_files(case):
+    """What is wrong with a case of files.json."""
+    if not FILE_KEYS <= set(case) <= FILE_KEYS | {"format", "read", "late"} or ("read" in case) != ("late" in case):
+        return "its keys are not the ones that the README names"
+    if len(set(case["listed"])) != len(case["listed"]):
+        return "a name is listed twice"
+    name_format = case.get("format", DEFAULT)
+    if not is_well_formed(name_format) or shared_name(name_format, case["namespace"], case["hub"]):
+        return "its format is one that Spruit refuses"
+    files, almost = place(name_format, case["namespace"], case["hub"], case["partition"], case["listed"])
+    if case["files"] != files:
+        return f"files should be {files}"
+    if sorted(case["almost"]) != sorted(almost):
+        return f"almost should be {almost}"
+    if "read" in case:
+        if not case["read"] or not set(case["read"]) <= set(files):
+            return "read holds a name that is no file of the partition, or none"
+        if case["late"] != late(files, case["read"]):
+            return f"late should be {late(files, case['read'])}"
+    return None
+
+
+def shares(name, name_format, namespace, mine, other):
+    """Whether two sources, each a hub and a partition, share the name in one of the two ways that shared_name looks for."""
+
+    def fits(source, behind_second, ending):
+        hub, partition = source
+        return re.fullmatch(pattern(name_format, namespace, re.escape(hub), partition, behind_second) + ending, name)
+
+    if not all(re.fullmatch(ANY_HUB, hub) and re.fullmatch(ANY_PARTITION, number) for hub, number in (mine, other)):
+        return False
+    if fits(mine, "", ENDING) and fits(other, "", ENDING):
+        return True
+    known = pieces(name_format)[-1][0] == "Second"
+    return bool(not known and fits(mine, "", PLAIN) and fits(other, "_[1-9][0-9]*", PLAIN))
+
+
+def check_format(case):
+    """What is wrong with a case of formats.json."""
+    if not FORMAT_KEYS <= set(case) <= FORMAT_KEYS | {"shared"} or ("shared" in case and not case["refused"]):
+        return "its keys are not the ones that the README names"
+    if not is_well_formed(case["format"]):
+        return None if case["refused"] and "shared" not in case else "it is no format: it is refused, without shared"
+    found = shared_name(case["format"], case["namespace"], case["hub"])
+    if bool(found) != case["refused"]:
+        return f"refused should be {bool(found)}: {found}"
+    if case["refused"]:
+        if "shared" not in case:
+            return "it does not say which name is shared"
+        shared = case["shared"]
+        sources = [(source["hub"], source["partition"]) for source in shared["sources"]]
+        if len(set(sources)) != 2 or sources[0][0] != case["hub"]:
+            return "shared does not name two sources, this hub's first"
+        if not shares(shared["name"], case["format"], case["namespace"], *sources):
+            return "the two sources do not share the name"
+    return None
+
+
+def main():
+    wrong = 0
+    for file, check, title in (("files.json", check_files, "name"), ("formats.json", check_format, "format")):
+        cases = json.loads((NAMES / file).read_text(encoding="utf-8"))
+        titles = [(case[title], case["hub"]) for case in cases]
+        if not cases or len(set(titles)) != len(titles):
+            wrong += 1
+            print(f"{file}: no case, or two with the same {title}")
+        for case in cases:
+            if fault := check(case):
+                wrong += 1
+                print(f"{file}: {case[title]}: {fault}")
+        print(f"{file}: {len(cases)} cases")
+    return 1 if wrong else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
