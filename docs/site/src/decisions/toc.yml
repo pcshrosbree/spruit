@@ -164,3 +164,5 @@
   href: ../../../decisions/0085-how-long-spruit-waits-for-storage.md
 - name: "0086. A program can bring its own retry strategy"
   href: ../../../decisions/0086-a-program-can-bring-its-own-retry-strategy.md
+- name: "0087. When a file read is refused, and how long a success counts"
+  href: ../../../decisions/0087-when-a-file-read-is-refused-and-how-long-a-success-counts.md
