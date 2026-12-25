@@ -23,7 +23,12 @@ public sealed class CaptureBlocksTests
     private static readonly byte[] s_eightFromFour = [0x4B, 0x84, 0x02, 0x00];
 
     private static CaptureBlocks Open(byte[] file, CaptureLimits? limits = null) =>
-        new(file, CaptureHeader.Read(file, CaptureLimits.Default), limits ?? CaptureLimits.Default);
+        new(
+            file,
+            CaptureHeader.Read(file, CaptureLimits.Default),
+            limits ?? CaptureLimits.Default,
+            new CaptureInflater()
+        );
 
     /// <summary>Reads all blocks. Adds each one's count and data to <paramref name="found"/>, up to a fault.</summary>
     private static void ReadAll(byte[] file, CaptureLimits? limits = null, List<string>? found = null)

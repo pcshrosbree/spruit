@@ -33,8 +33,16 @@ internal sealed class CaptureInflater
     /// <summary>The buffer's first size. It doubles from there, up to the limit.</summary>
     private const int FirstBufferBytes = 64 * 1024;
 
+    /// <summary>
+    /// The buffer always stays if no stream has held more than this. It can have up to twice as much room, since it doubles when
+    /// it is full, also if the stream ends there.
+    /// </summary>
+    public const int AlwaysKeptBytes = 1024 * 1024;
+
     private readonly Source _source = new();
     private byte[] _buffer = [];
+    private SpareRoom _spare = new(AlwaysKeptBytes);
+    private bool _isTooMuch;
 
     /// <summary>
     /// Decompresses <paramref name="input"/>, which must be one whole raw deflate stream, into at most
@@ -55,10 +63,30 @@ internal sealed class CaptureInflater
         // One byte more than the limit, so that a stream that writes it is known to be over. The buffer can be larger than
         // that from an earlier block, and must not raise this block's limit.
         int ceiling = limit + 1;
+        if (_isTooMuch)
+        {
+            Release();
+        }
         _source.Start(input);
-        InflateResult result = Read(ceiling, out int written);
-        data = result is InflateResult.Done or InflateResult.OverLimit ? _buffer.AsSpan(0, written) : default;
-        return result;
+        try
+        {
+            InflateResult result = Read(ceiling, out int written);
+            _isTooMuch = _spare.IsTooMuchAfter(written);
+            data = result is InflateResult.Done or InflateResult.OverLimit ? _buffer.AsSpan(0, written) : default;
+            return result;
+        }
+        finally
+        {
+            // This decompressor can outlive the file that the stream is in.
+            _source.Start(default);
+        }
+    }
+
+    /// <summary>Gives the buffer back. The data that came last is no longer valid.</summary>
+    public void Release()
+    {
+        _spare.StartAgain();
+        _buffer = [];
     }
 
     /// <summary>Decompresses what the source holds into the buffer, up to <paramref name="ceiling"/>.</summary>

@@ -46,11 +46,23 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, CaptureLimits
         }
         // It stays so if an exception of any kind ends the read.
         _ended = true;
-        FilesItem item = _eventsWait ? FilesItem.Events : ReadOn();
-        _eventsWait = item is FilesItem.Gap && Events.Count > 0;
-        // The end is final, also if the list grows later.
-        _ended = item is FilesItem.End;
-        return item;
+        try
+        {
+            FilesItem item = _eventsWait ? FilesItem.Events : ReadOn();
+            _eventsWait = item is FilesItem.Gap && Events.Count > 0;
+            // The end is final, also if the list grows later.
+            _ended = item is FilesItem.End;
+            return item;
+        }
+        finally
+        {
+            if (_ended)
+            {
+                // A program can keep this reader for long. After an error, it could hold events that nobody gets.
+                _file = null;
+                _state.Release();
+            }
+        }
     }
 
     /// <summary>Reads up to the next gap, or to the next block with events, in this file or in a later one.</summary>
@@ -123,8 +135,9 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, CaptureLimits
     /// </summary>
     private void Describe(CaptureFormatException fault)
     {
-        // It can hold a large buffer, which the search does not need.
+        // The search needs no memory of this file, and the block that failed can have taken much.
         _file = null;
+        _state.Release();
         fault.SetFile(files[_next - 1].Name);
         fault.SetLast(_state.Resolver.Last?.SequenceNumber);
         // A limit says nothing against the file. Somebody has to act, and the file is not to be left out.

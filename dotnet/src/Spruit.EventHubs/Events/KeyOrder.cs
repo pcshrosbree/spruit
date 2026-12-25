@@ -32,6 +32,9 @@ internal sealed class KeyOrder
         return order;
     }
 
+    /// <summary>Gives the memory back. The order that came last is no longer valid.</summary>
+    public void Release() => _order = [];
+
     private static void Sort(ReadOnlySpan<StoredProperty> entries, Span<int> order)
     {
         for (int root = (order.Length / 2) - 1; root >= 0; root--)

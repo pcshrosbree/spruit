@@ -91,7 +91,7 @@ public sealed class SharedCaseTests
         CaptureLimits limits
     )
     {
-        CaptureBlockReader reader = new(file, header, schema, limits);
+        CaptureBlockReader reader = new(file, header, schema, limits, new CaptureInflater());
         CaptureBatch batch = new();
         List<JsonNode> events = [];
         try

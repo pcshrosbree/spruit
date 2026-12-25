@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Shouldly;
 using Spruit.EventHubs.Capture;
 using Spruit.EventHubs.Reading;
@@ -187,7 +188,7 @@ public sealed class FilesReaderTests
     [Fact]
     public void Read_ALackOfMemory_EndsTheRead()
     {
-        using CaptureFileTests.WatchedMemory lack = new(s_nine, RunOutOfMemory);
+        using CaptureFileTests.WatchedMemory<byte> lack = new(s_nine, RunOutOfMemory);
         FilesReader reader = new(Listed(s_one, lack.Memory, s_nine), CaptureLimits.Default);
         reader.Read().ShouldBe(FilesItem.Events);
 
@@ -200,7 +201,7 @@ public sealed class FilesReaderTests
     [Fact]
     public void Read_ALackOfMemoryBehindABadFile_EndsTheSearchAlone()
     {
-        using CaptureFileTests.WatchedMemory lack = new(s_nine, RunOutOfMemory);
+        using CaptureFileTests.WatchedMemory<byte> lack = new(s_nine, RunOutOfMemory);
 
         CaptureFormatException error = ErrorOf(CaptureLimits.Default, s_one, s_noFile, lack.Memory, s_nine);
 
@@ -208,12 +209,30 @@ public sealed class FilesReaderTests
         error.NewStart.ShouldBeNull();
     }
 
+    /// <summary>A block that failed can have taken much memory, and the search can go through many files.</summary>
+    [Fact]
+    public void Read_TheSearchBehindABadFile_StartsWithoutTheMemoryOfTheRead()
+    {
+        FilesReader? reader = null;
+        int? room = null;
+        using CaptureFileTests.WatchedMemory<byte> behind = new(s_nine, () =>
+            room ??= reader.ShouldNotBeNull().Events.EnsureCapacity(0)
+        );
+        reader = new FilesReader(Listed(s_one, s_noFile, behind.Memory), CaptureLimits.Default);
+        reader.Read().ShouldBe(FilesItem.Events);
+        reader.Events.EnsureCapacity(0).ShouldBeGreaterThan(0);
+
+        Should.Throw<CaptureFormatException>(() => reader.Read()).NewStart.ShouldBe(9);
+
+        room.ShouldBe(0);
+    }
+
     /// <summary>The good events before a fault do not wait for the search behind the file.</summary>
     [Fact]
     public void Read_EventsBeforeAFault_ComeBeforeAnyFileBehindIsLookedAt()
     {
         int asked = 0;
-        using CaptureFileTests.WatchedMemory behind = new(s_nine, () => asked++);
+        using CaptureFileTests.WatchedMemory<byte> behind = new(s_nine, () => asked++);
         FilesReader reader = new(Listed(s_goodThenBad, behind.Memory), CaptureLimits.Default);
 
         reader.Read().ShouldBe(FilesItem.Events);
@@ -270,5 +289,49 @@ public sealed class FilesReaderTests
 
         more.ShouldBeTrue();
         allocated.ShouldBe(byBlock);
+    }
+
+    /// <summary>Not inlined, so that nothing here is still on the caller's stack when it collects.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference FirstEvent(FilesReader reader)
+    {
+        reader.Read().ShouldBe(FilesItem.Events);
+        return new WeakReference(reader.Events[0]);
+    }
+
+    /// <summary>
+    /// A program can keep the reader after the read has ended. In the second case, the search behind the bad file has decoded an
+    /// event that the program never gets; in the last one, memory runs out.
+    /// </summary>
+    [Theory]
+    [InlineData("end")]
+    [InlineData("search")]
+    [InlineData("memory")]
+    public void Read_AfterTheReadHasEnded_HoldsNoEvents(string how)
+    {
+        using CaptureFileTests.WatchedMemory<byte> lack = new(s_nine, RunOutOfMemory);
+        ReadOnlyMemory<byte>[] files = how switch
+        {
+            "end" => [s_one],
+            "search" => [s_one, s_noFile, s_nine],
+            _ => [s_one, lack.Memory],
+        };
+        FilesReader reader = new(Listed(files), CaptureLimits.Default);
+        WeakReference first = FirstEvent(reader);
+
+        Exception? error = Record.Exception(() => reader.Read().ShouldBe(FilesItem.End));
+
+        (error?.GetType()).ShouldBe(
+            how switch
+            {
+                "end" => null,
+                "search" => typeof(CaptureFormatException),
+                _ => typeof(OutOfMemoryException),
+            }
+        );
+        GC.Collect();
+        first.IsAlive.ShouldBeFalse();
+        reader.Events.ShouldBeEmpty();
+        reader.Events.EnsureCapacity(0).ShouldBe(0);
     }
 }

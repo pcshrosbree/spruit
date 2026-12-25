@@ -18,7 +18,12 @@ internal sealed class CaptureFileReader
     {
         _state = state;
         CaptureHeader header = CaptureHeader.Read(file.Span, limits);
-        _reader = new CaptureBlockReader(file, header, CaptureSchemaText.Identify(header), limits);
+        if (header.Codec is CaptureCodec.Null)
+        {
+            // The files behind it are most likely the same, and would never use the buffer again.
+            state.Inflater.Release();
+        }
+        _reader = new CaptureBlockReader(file, header, CaptureSchemaText.Identify(header), limits, state.Inflater);
     }
 
     /// <summary>The events of the block that was read last, up to one that cannot be used.</summary>
@@ -51,7 +56,7 @@ internal sealed class CaptureFileReader
     public bool ReadBlock()
     {
         // First, so that the events of the block before can be collected while this one is decoded.
-        Events.Clear();
+        _state.StartBlock();
         try
         {
             if (!_reader.ReadBlock(_state.Stored))
@@ -64,6 +69,7 @@ internal sealed class CaptureFileReader
             fault.SetLast(Last);
             throw;
         }
+        _state.CountBlock();
         _fault = _state.Resolver.ResolveBlock(_state.Stored.Events, Events);
         return true;
     }

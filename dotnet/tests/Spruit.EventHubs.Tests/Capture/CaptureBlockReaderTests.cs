@@ -30,7 +30,7 @@ public sealed class CaptureBlockReaderTests
     )
     {
         limits ??= CaptureLimits.Default;
-        CaptureBlockReader reader = new(file, CaptureHeader.Read(file, limits), schema, limits);
+        CaptureBlockReader reader = new(file, CaptureHeader.Read(file, limits), schema, limits, new CaptureInflater());
         CaptureBatch batch = new();
         List<string> blocks = [];
         try
@@ -260,7 +260,13 @@ public sealed class CaptureBlockReaderTests
         byte[] block = Block(events, string.Equals(codec, "null", StringComparison.Ordinal) ? data : Deflate(data));
         byte[] file = CaptureFile(codec, [.. Enumerable.Repeat(block, Allocations.Groups * Blocks)]);
         CaptureHeader header = CaptureHeader.Read(file, CaptureLimits.Default);
-        CaptureBlockReader reader = new(file, header, CaptureSchema.Observed, CaptureLimits.Default);
+        CaptureBlockReader reader = new(
+            file,
+            header,
+            CaptureSchema.Observed,
+            CaptureLimits.Default,
+            new CaptureInflater()
+        );
         CaptureBatch batch = new();
         bool read = true;
         long allocated = Allocations.InRounds(Blocks, () => read &= reader.ReadBlock(batch));

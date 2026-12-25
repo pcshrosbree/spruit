@@ -200,4 +200,119 @@ public sealed class CaptureBatchTests
         values.Where(value => value.Value.IsAlive).Select(value => value.Key).ShouldBeEmpty();
         GC.KeepAlive(batch);
     }
+
+    private static CaptureBatch Full()
+    {
+        CaptureBatch batch = Limited(long.MaxValue);
+        Fill(batch);
+        return batch;
+    }
+
+    private static void Fill(CaptureBatch batch)
+    {
+        for (int number = 1; number <= 100; number++)
+        {
+            Add(batch, number);
+        }
+    }
+
+    /// <summary>What it costs to fill each of these batches, which are used once each.</summary>
+    private static long CostOfFilling(IEnumerable<CaptureBatch> batches)
+    {
+        Queue<CaptureBatch> waiting = new(batches);
+        return Allocations.InRounds(1, () => Fill(waiting.Dequeue()));
+    }
+
+    /// <summary>Whoever gives memory back during an error must not run out of it.</summary>
+    [Fact]
+    public void Release_FullBatch_AllocatesNothing()
+    {
+        Queue<CaptureBatch> full = new(Enumerable.Range(0, Allocations.Groups).Select(_ => Full()));
+
+        Allocations.InRounds(1, () => full.Dequeue().Release()).ShouldBe(0);
+    }
+
+    /// <summary>Whatever it still had would make it cheaper to fill than a new one.</summary>
+    [Fact]
+    public void Release_FullBatch_LeavesNoMoreRoomThanANewOneHas()
+    {
+        long ofNew = CostOfFilling(Enumerable.Range(0, Allocations.Groups).Select(_ => Limited(long.MaxValue)));
+        long ofReleased = CostOfFilling(
+            Enumerable
+                .Range(0, Allocations.Groups)
+                .Select(_ =>
+                {
+                    CaptureBatch batch = Full();
+                    batch.Release();
+                    batch.Clear(long.MaxValue);
+                    return batch;
+                })
+        );
+
+        ofReleased.ShouldBe(ofNew);
+    }
+
+    [Fact]
+    public void Release_FullBatch_ForgetsItsEvents()
+    {
+        CaptureBatch batch = Limited(long.MaxValue);
+        Add(batch);
+        StoredEvent first = batch.Events[0];
+
+        batch.Release();
+
+        batch.Events.ShouldBeEmpty();
+        batch.Clear(long.MaxValue);
+        Add(batch);
+        batch.Events.ShouldHaveSingleItem().ShouldNotBeSameAs(first);
+    }
+
+    /// <summary>
+    /// A block of one event with so many system properties, so long a time text and a large body. Gives the arrays that the batch
+    /// has for the first two.
+    /// </summary>
+    private static (StoredProperty[] Properties, byte[] Times) ArraysAfter(
+        CaptureBatch batch,
+        int properties,
+        int timeLength
+    )
+    {
+        batch.Clear(long.MaxValue);
+        batch.StartEvent(0, 1, "100"u8, new byte[timeLength]);
+        for (int property = 0; property < properties; property++)
+        {
+            batch.AddSystemProperty("key"u8, BorrowedValue.OfLong(property));
+        }
+        batch.EndEvent(new byte[1024 * 1024]);
+        batch.CountBlock();
+        StoredEvent stored = batch.Events.ShouldHaveSingleItem();
+        MemoryMarshal.TryGetArray(stored.SystemProperties, out ArraySegment<StoredProperty> entries).ShouldBeTrue();
+        MemoryMarshal.TryGetArray(stored.EnqueuedTimeUtc, out ArraySegment<byte> time).ShouldBeTrue();
+        return (entries.Array.ShouldNotBeNull(), time.Array.ShouldNotBeNull());
+    }
+
+    /// <summary>Each buffer goes by what the blocks put into it. Another one, or the bodies, neither keep it nor take it along.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Clear_BlocksThatNeedLittleOfOneBuffer_GiveBackThatOneAlone(bool littleProperties)
+    {
+        const int Large = 100_000;
+        CaptureBatch batch = new();
+        (StoredProperty[] manyProperties, byte[] longTime) = ArraysAfter(batch, Large, Large);
+        (int properties, int timeLength) = littleProperties ? (1, Large) : (Large, 1);
+        for (int block = 0; block < SpareRoom.Blocks; block++)
+        {
+            (StoredProperty[] sameProperties, byte[] sameTime) = ArraysAfter(batch, properties, timeLength);
+            ReferenceEquals(sameProperties, manyProperties).ShouldBeTrue($"block {block}");
+            ReferenceEquals(sameTime, longTime).ShouldBeTrue($"block {block}");
+        }
+
+        (StoredProperty[] nextProperties, byte[] nextTime) = ArraysAfter(batch, properties, timeLength);
+
+        // The same array, and not one of the same length: that would be new memory for nothing.
+        ReferenceEquals(nextProperties, manyProperties).ShouldBe(!littleProperties);
+        ReferenceEquals(nextTime, longTime).ShouldBe(littleProperties);
+        (littleProperties ? nextProperties.Length : nextTime.Length).ShouldBeLessThan(100);
+    }
 }

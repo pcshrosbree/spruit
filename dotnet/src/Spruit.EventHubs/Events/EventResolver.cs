@@ -21,7 +21,7 @@ internal sealed class EventResolver
     /// <summary>The name under which a dropped partition key is reported (EVENT-17).</summary>
     private const string PartitionKeyField = "partition-key";
 
-    // Lists that are used again for each event. They keep the memory they have.
+    // Lists that are used again for each event. They keep the memory they have until Release.
     private readonly List<StoredProperty> _kept = [];
     private readonly List<DroppedKey> _dropped = [];
 
@@ -54,11 +54,27 @@ internal sealed class EventResolver
     public EventError? ResolveBlock(List<StoredEvent> block, List<EventHubsEvent> events)
     {
         events.Clear();
-        EventError? error = ResolveUpToFault(block, events);
-        // Cleared after the last event too: a resolver that waits for the next block must not keep its values in memory.
-        _dropped.Clear();
-        _kept.Clear();
-        return error;
+        try
+        {
+            return ResolveUpToFault(block, events);
+        }
+        finally
+        {
+            // Cleared after the last event too: a resolver that waits for the next block must not keep its values in memory.
+            _dropped.Clear();
+            _kept.Clear();
+        }
+    }
+
+    /// <summary>
+    /// Gives back all memory that would be used again. The merge time and the last event's position stay. Allocates nothing, since nothing
+    /// is in the lists between blocks.
+    /// </summary>
+    public void Release()
+    {
+        _dropped.TrimExcess();
+        _kept.TrimExcess();
+        _order.Release();
     }
 
     private EventError? ResolveUpToFault(List<StoredEvent> block, List<EventHubsEvent> events)

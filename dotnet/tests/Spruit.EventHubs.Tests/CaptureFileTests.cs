@@ -187,7 +187,7 @@ public sealed class CaptureFileTests
         {
             int asked = 0;
             // No array can be that long, so the runtime itself throws OutOfMemoryException, at once.
-            using WatchedMemory memory = new(file, () => _ = ++asked == step ? new byte[int.MaxValue] : null);
+            using WatchedMemory<byte> memory = new(file, () => _ = ++asked == step ? new byte[int.MaxValue] : null);
             (List<long> numbers, Exception? thrown) = Read(CaptureFile.ReadEvents(memory.Memory));
             if (thrown is null)
             {
@@ -358,7 +358,7 @@ public sealed class CaptureFileTests
     {
         byte[] file = DeflatedFile(blocks: 3, events: 2);
         int steps = 0;
-        using (WatchedMemory counted = new(file, () => steps++))
+        using (WatchedMemory<byte> counted = new(file, () => steps++))
         {
             ReadTexts(CaptureFile.ReadEvents(counted.Memory)).Error.ShouldBeNull();
         }
@@ -366,7 +366,7 @@ public sealed class CaptureFileTests
         for (int step = 1; step <= steps; step++)
         {
             int asked = 0;
-            using WatchedMemory memory = new(file, () => _ = ++asked == step ? new byte[int.MaxValue] : null);
+            using WatchedMemory<byte> memory = new(file, () => _ = ++asked == step ? new byte[int.MaxValue] : null);
             IEnumerable<EventHubsEvent> events = CaptureFile.ReadEvents(memory.Memory);
             ReadTexts(events).Error.ShouldBeOfType<OutOfMemoryException>($"step {step}");
 
@@ -418,7 +418,7 @@ public sealed class CaptureFileTests
     {
         WeakReference? body = null;
         bool? alive = null;
-        using WatchedMemory memory = new(FileOfBlocks(2, 1), () =>
+        using WatchedMemory<byte> memory = new(FileOfBlocks(2, 1), () =>
         {
             if (body is not null)
             {
@@ -704,15 +704,15 @@ public sealed class CaptureFileTests
         );
 
     /// <summary>Bytes that say when the reader asks for them.</summary>
-    internal sealed class WatchedMemory(byte[] bytes, Action asked) : MemoryManager<byte>
+    internal sealed class WatchedMemory<T>(T[] items, Action asked) : MemoryManager<T>
     {
-        // The one of the base class asks for the bytes to learn how many there are.
-        public override Memory<byte> Memory => CreateMemory(bytes.Length);
+        // The one of the base class asks for the items to learn how many there are.
+        public override Memory<T> Memory => CreateMemory(items.Length);
 
-        public override Span<byte> GetSpan()
+        public override Span<T> GetSpan()
         {
             asked();
-            return bytes;
+            return items;
         }
 
         public override MemoryHandle Pin(int elementIndex = 0) => throw new NotSupportedException();

@@ -33,15 +33,16 @@ internal sealed class CaptureBlockReader
     /// <summary>Where the block starts in the file that was read last.</summary>
     public long BlockOffset { get; private set; }
 
-    /// <summary>Reads <paramref name="file"/> after its header, as a file of this schema.</summary>
+    /// <summary>Reads <paramref name="file"/> after its header, as a file of this schema, with this decompressor.</summary>
     public CaptureBlockReader(
         ReadOnlyMemory<byte> file,
         CaptureHeader header,
         CaptureSchema schema,
-        CaptureLimits limits
+        CaptureLimits limits,
+        CaptureInflater inflater
     )
     {
-        _blocks = new CaptureBlocks(file, header, limits);
+        _blocks = new CaptureBlocks(file, header, limits, inflater);
         _propertyBranches = schema == CaptureSchema.Observed ? ObservedBranches : DocumentedBranches;
         _maxMapEntries = limits.MaxMapEntries;
         _maxBatchBytes = limits.MaxBatchBytes;
