@@ -90,10 +90,10 @@ The list is not empty, and names each such file once, in the order of `files`. T
 | Reason | Here |
 | --- | --- |
 | `files-continuity-unproven` | Between two files, if the read goes from one to the other and the numbers rise by more than one |
-| `start-unavailable` | At a start by number that is before every event in the files. `requested` is the number N at which the read is to start. For a start after M, that is M + 1 |
-| `files-position-missing` | At a resume, if the files have gone past the checkpoint's event and do not hold it. A resume after an event does not give it if the next event has the very next number and is the first in its file |
+| `start-unavailable` | At a start at number N, if the reader finds the first event that is due, and no file begins with N or a lower number. `requested` is the number N at which the read is to start. For a start after M, that is M + 1 |
+| `files-position-missing` | At a resume, if the files have gone past the checkpoint's event and do not hold it. An event behind a greater number in its file does not count. A resume after an event does not give it if the next event has the very next number and is the first in its file |
 | `file-unreadable` | At a resume with `past_unreadable`, in place of the error of a file that can hold the checkpoint's event. At a start at the newest event, if the last event can be in a file that cannot be read. Then both bounds are `null` |
-| `position-mismatch` | At a resume, if the files hold another event under the checkpoint's number. The read then ends with the error of the same name. But if a number in that file does not rise before the reader has met the checkpoint's number or a greater one, the read ends with `sequence-number-not-rising` and has no gap item ([ITEM-19](../../spec/stream-items.md#starts-and-resumes)) |
+| `position-mismatch` | At a resume, if the files hold another event under the checkpoint's number, and not behind a greater one in its file. The read then ends with the error of the same name. But if a number in that file does not rise before the reader has met the checkpoint's number or a greater one, the read ends with `sequence-number-not-rising` and has no gap item ([ITEM-19](../../spec/stream-items.md#starts-and-resumes)) |
 
 Each bound has the sequence number and the enqueued time of its event, and not the merge time. If the enqueued time of the later event cannot be used, `next_found` is `null`.
 
@@ -104,7 +104,6 @@ The errors are those of [the stream cases](../stream/README.md#errors). `sequenc
 - **The listing:** its pages, and a listing that fails. Which names count, and in which order, is in [`testdata/names/`](../names/README.md).
 - **Storage:** requests that fail, and a file that changes or goes away after the reader has had a part of it. The result then depends on which bytes had arrived ([ITEM-22](../../spec/stream-items.md#what-is-not-an-item)). The same goes for one that is moved to the archive tier by then. A file that a later listing has in another version is missing too: a case has one list of files.
 - **What is still open for starts:** a start at a time after a file that cannot be read, and a search by number or time in files whose numbers overlap ([ITEM-19](../../spec/stream-items.md#starts-and-resumes), "Open"). The script refuses such an overlap also where it lies behind the end of the read.
-- **A start by number or a resume, when a file holds a number greater than N and, behind it, one that is N or less.** N is the number at which the read is to start, or that of the checkpoint's event. The rules do not say how far a reader has to look in such a file before it decides that an event is missing. The script refuses every such case, also one whose result is clear, as when the reader has already found the checkpoint's event.
 - **An older checkpoint without a merge time** for an event that the program has had (MERGE-4). No version of Spruit has written one.
 - **A start after the greatest sequence number,** which is an error before the read begins.
 - **How a reader is built,** as with the stream cases: a case does not say how the events are divided into batches.

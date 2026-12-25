@@ -1,0 +1,17 @@
+{
+  "about": "The numbers in the file are 9, 12 and 10, and the read is to start at number 10. The search ends at 12, where the read begins without a gap item. The error at 10 follows.",
+  "rules": ["CAP-3", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Goes on looking behind 12, and ends with the error alone",
+    "Finds event 10 behind 12, and begins there"
+  ],
+  "read": "files-only",
+  "start": {"at_sequence_number": 10},
+  "first_checkpoint": {"at_event": {"seq": 12, "offset": "1200", "enqueued": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"],
+  "stopped_at": 10,
+  "new_start": null
+}
