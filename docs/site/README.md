@@ -33,7 +33,7 @@ are relative to the site's root.
 | Path | What it is |
 | --- | --- |
 | `src/` | The pages that exist only on the site, and the navigation. `src/toc.yml` is the top bar; each section's `toc.yml` (`src/concepts/toc.yml` and so on) is its sidebar. |
-| `template/` | Extends DocFX's modern template with Spruit's palette, the IBM Plex typefaces, the light and dark lockups (the logo mark set with the Spruit wordmark), an icon link to the repository, and the link rewriting described below. The fonts are self-hosted in `template/public/fonts/`, with their licence, the SIL Open Font License. `template/public/main.js` adds the dark lockup and sets the layout that Mermaid uses. The stylesheet shows the lockup that matches the theme. |
+| `template/` | Extends DocFX's modern template with Spruit's palette, the IBM Plex typefaces, the light and dark lockups (the logo mark set with the Spruit wordmark), an icon link to the repository, the link rewriting described below, the look of a page's summary and status, and the drawing of the reader's states (`states-lane.js`). The fonts are self-hosted in `template/public/fonts/`, with their licence, the SIL Open Font License. `template/public/main.js` adds the dark lockup, sets the layout that Mermaid uses, remembers the language of the home page's example and adds the drawing's "Next state" button. The stylesheet shows the lockup that matches the theme. |
 | `docfx.json` | The DocFX build: which folders become which section, the .NET API metadata, and the resources. |
 | `.config/dotnet-tools.json` | The DocFX version the build uses, restored with `dotnet tool restore`. It is separate from the repository's own `.config/dotnet-tools.json`, so that the .NET checks do not download DocFX, and an update to DocFX alone does not touch their cache. It is in a `.config/` folder because Dependabot looks for a tool manifest at `.config/dotnet-tools.json`, in the directories it is given and their parents. |
 | `Spruit.Docs.Tests/` | The docs tests (xUnit v3 on Microsoft.Testing.Platform): the navigation, `urls.txt`, and every relative link, anchor and code include. The `Directory.Build.props` and `Directory.Packages.props` in `docs/site/` give the test project the build settings and package versions of `dotnet/`. It is not part of `dotnet/Spruit.slnx`. |
@@ -141,6 +141,7 @@ has that region complete: its opening and closing markers, in order.
 - no file whose name starts with `elk-` is served anywhere on the site, and no page or site
   script asks for mermaid's elk layout or loads an `elk-` file;
 - every DocFX page says that it is in English (`lang="en"`);
+- on the home page and the page of the reader, each choice under the drawing shows the text that has its name, and each language its own example;
 - a flowchart and a state diagram on a page made for the check are drawn, and so is every diagram that
   a page of the site shows;
 - the third-party notices are served, and every DocFX page's footer links to them;

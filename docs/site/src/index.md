@@ -1,44 +1,136 @@
-# Spruit
+---
+title: Spruit
+_layout: landing
+---
 
-**Multiple sources. One continuous stream.**
+<div class="home">
+<section class="hero">
+<div>
+<h1 id="spruit">Spruit</h1>
+<p class="tagline"><span>Multiple sources.</span> <span>One continuous stream.</span></p>
+</div>
+<div>
+<p class="lede">A client library for .NET and Rust. It will read each partition of an Azure event hub as one continuous stream: old events from the files that <a href="https://learn.microsoft.com/azure/event-hubs/event-hubs-capture-overview">Event Hubs Capture</a> writes to storage, as far back as they go, and recent ones live from the hub. The switch between the two will be automatic, with a check each time.</p>
+<p class="stage"><strong>Early development.</strong> Nothing is released yet, and nothing reads from Azure.</p>
+</div>
+</section>
 
-Spruit is a client library for .NET and Rust that will read each Azure Event Hubs partition as one
-continuous stream of events, reaching back as far as the partition's
-[Capture](https://learn.microsoft.com/azure/event-hubs/event-hubs-capture-overview) archive goes.
-Older events will come from the Capture blobs in Azure Storage, recent ones from the hub over AMQP.
-The switch between the two sources will be automatic. Every switch will yield a mode-change item,
-which the consumer may watch for or ignore.
+<!-- The stream model: one drawing, nine ideas to choose from. A border is solid only for what a program can use from main today.
+     ModelTests in docs/site/Spruit.Docs.Tests checks the nine ideas against assets/README.md. -->
+<section class="model" aria-labelledby="model-title">
+<div class="model-head">
+<h2 id="model-title">One partition as one stream</h2>
+<ul class="key">
+<li><span class="sw sw-solid"></span>exists today</li>
+<li><span class="sw sw-dashed"></span>planned</li>
+</ul>
+</div>
+<p class="sr-only">Drawing: a lane of events that runs from left to right. On the left, the old events lie in four Capture files in storage. One of these files is drawn solid: reading one such file, held in memory, is what exists today. On the right, the recent events come live from the hub. Between the two is the seam, where the last event from the files and the first event from the hub must be the same event. Everything but the one file is drawn dashed, because it is planned. The choices below explain nine ideas of the stream model.</p>
+<div class="lane" aria-hidden="true">
+<div class="lbl lbl-archive">
+<img class="glyph only-light" src="../../../assets/docs-icons/archive-24.svg" alt="" width="24" height="24"><img class="glyph only-dark" src="../../../assets/docs-icons/archive-24-dark.svg" alt="" width="24" height="24">
+<span>Capture files in storage</span>
+</div>
+<div class="lbl lbl-seam"><img class="glyph only-light" src="../../../assets/docs-icons/seam-24.svg" alt="" width="24" height="24"><img class="glyph only-dark" src="../../../assets/docs-icons/seam-24-dark.svg" alt="" width="24" height="24"></div>
+<div class="lbl lbl-live">
+<img class="glyph only-light" src="../../../assets/docs-icons/live-stream-24.svg" alt="" width="24" height="24"><img class="glyph only-dark" src="../../../assets/docs-icons/live-stream-24-dark.svg" alt="" width="24" height="24">
+<span>Live from the hub</span>
+</div>
+<div class="ghost ghost-a"></div>
+<div class="trk trk-archive">
+<span class="file"><i class="ev"></i><i class="ev"></i><i class="ev"></i><i class="ev opt"></i></span>
+<span class="file file-cp"><i class="ev"></i><i class="ev"></i><i class="ev cp"></i><span class="note note-up note-cp">a saved position</span></span>
+<span class="file file-today"><i class="ev"></i><i class="ev"></i><i class="ev"></i><i class="ev opt"></i><i class="ev opt"></i><span class="note note-today">one file, held in memory</span></span>
+<span class="file file-last"><i class="ev"></i><i class="ev opt"></i><i class="ev same"></i></span>
+</div>
+<div class="trk trk-seam">
+<span class="gapmark"></span>
+<span class="note note-up note-seam">read twice, delivered once</span>
+<span class="note note-up note-gap">in doubt: a gap item</span>
+</div>
+<div class="trk trk-live">
+<i class="ev same"></i><i class="ev"></i><i class="ev"></i><i class="ev opt"></i><i class="ev"></i><i class="ev opt"></i>
+<span class="wm"><span class="note note-wm">watermark</span></span>
+<span class="note note-others">other partitions</span>
+</div>
+<div class="out"><span class="join"></span></div>
+<div class="ghost ghost-b"></div>
+</div>
+<div class="chips" role="radiogroup" aria-labelledby="choose-idea">
+<span class="sr-only" id="choose-idea">The stream model: choose an idea</span>
+<label class="chip"><input type="radio" name="idea" value="partition"><img class="glyph only-light" src="../../../assets/docs-icons/partition-24.svg" alt="" width="24" height="24"><img class="glyph only-dark" src="../../../assets/docs-icons/partition-24-dark.svg" alt="" width="24" height="24"><span class="chip-name">Partition</span></label>
+<label class="chip"><input type="radio" name="idea" value="archive"><img class="glyph only-light" src="../../../assets/docs-icons/archive-24.svg" alt="" width="24" height="24"><img class="glyph only-dark" src="../../../assets/docs-icons/archive-24-dark.svg" alt="" width="24" height="24"><span class="chip-name">Files</span></label>
+<label class="chip"><input type="radio" name="idea" value="seam" checked><img class="glyph only-light" src="../../../assets/docs-icons/seam-24.svg" alt="" width="24" height="24"><img class="glyph only-dark" src="../../../assets/docs-icons/seam-24-dark.svg" alt="" width="24" height="24"><span class="chip-name">Seam</span></label>
+<label class="chip"><input type="radio" name="idea" value="live"><img class="glyph only-light" src="../../../assets/docs-icons/live-stream-24.svg" alt="" width="24" height="24"><img class="glyph only-dark" src="../../../assets/docs-icons/live-stream-24-dark.svg" alt="" width="24" height="24"><span class="chip-name">Live stream</span></label>
+<label class="chip"><input type="radio" name="idea" value="gap"><img class="glyph only-light" src="../../../assets/docs-icons/gap-24.svg" alt="" width="24" height="24"><img class="glyph only-dark" src="../../../assets/docs-icons/gap-24-dark.svg" alt="" width="24" height="24"><span class="chip-name">Gap</span></label>
+<label class="chip"><input type="radio" name="idea" value="checkpoint"><img class="glyph only-light" src="../../../assets/docs-icons/checkpoint-24.svg" alt="" width="24" height="24"><img class="glyph only-dark" src="../../../assets/docs-icons/checkpoint-24-dark.svg" alt="" width="24" height="24"><span class="chip-name">Checkpoint</span></label>
+<label class="chip"><input type="radio" name="idea" value="group"><img class="glyph only-light" src="../../../assets/docs-icons/group-24.svg" alt="" width="24" height="24"><img class="glyph only-dark" src="../../../assets/docs-icons/group-24-dark.svg" alt="" width="24" height="24"><span class="chip-name">Partition group</span></label>
+<label class="chip"><input type="radio" name="idea" value="merge"><img class="glyph only-light" src="../../../assets/docs-icons/merge-24.svg" alt="" width="24" height="24"><img class="glyph only-dark" src="../../../assets/docs-icons/merge-24-dark.svg" alt="" width="24" height="24"><span class="chip-name">Merge</span></label>
+<label class="chip"><input type="radio" name="idea" value="watermark"><img class="glyph only-light" src="../../../assets/docs-icons/watermark-24.svg" alt="" width="24" height="24"><img class="glyph only-dark" src="../../../assets/docs-icons/watermark-24-dark.svg" alt="" width="24" height="24"><span class="chip-name">Watermark</span></label>
+</div>
+<div class="panels" aria-live="polite">
+<p class="panel" data-idea="partition"><strong>Partition.</strong> An independent lane of events in an event hub. Spruit will read each one as one continuous stream. <span class="pill">Planned</span> <a href="../../design/reader.md">How the reader will work</a></p>
+<p class="panel" data-idea="archive"><strong>Files.</strong> Stored event history: the files that Event Hubs Capture writes to storage. Spruit reads one such file today, held in memory. Reading them from storage is planned. <span class="pill">Planned</span> <a href="../../design/reader.md">How the reader will work</a></p>
+<p class="panel" data-idea="seam"><strong>Seam.</strong> The join between the files and the live stream. At each switch the reader will look for the last event that it delivered. If that event is there, the stream goes on without a break. Each switch also puts an item in the stream, which a program may ignore. <span class="pill">Planned</span> <a href="../../design/reader.md">How the reader will work</a></p>
+<p class="panel" data-idea="live"><strong>Live stream.</strong> The incoming event feed: recent events, which Spruit will read from the hub over AMQP. <span class="pill">Planned</span> <a href="../../design/reader.md">How the reader will work</a></p>
+<p class="panel" data-idea="gap"><strong>Gap.</strong> A known or possible break in continuity. If the reader cannot rule one out, the program will get a gap item in the stream, with the reason. Gaps are never silent. <span class="pill">Planned</span> <a href="../../design/reader.md">How the reader will work</a></p>
+<p class="panel" data-idea="checkpoint"><strong>Checkpoint.</strong> A saved consumer position. It will not record which source the last event came from, so one checkpoint serves the files and the hub. <span class="pill">Planned</span> <a href="../../design/coordination.md">Coordination and checkpoints</a></p>
+<p class="panel" data-idea="group"><strong>Partition group.</strong> A set of partitions merged into one stream. They may come from several hubs, namespaces and subscriptions. <span class="pill">Planned, after the reader</span> <a href="../../design/groups-and-merge.md">Partition groups and merge</a></p>
+<p class="panel" data-idea="merge"><strong>Merge.</strong> Multiple inputs joined into one. A replay of the same events from the same checkpoints will give the same order, unless the group carried on without a stalled partition. <span class="pill">Planned, after the reader</span> <a href="../../design/groups-and-merge.md">Partition groups and merge</a></p>
+<p class="panel" data-idea="watermark"><strong>Watermark.</strong> A progress boundary in event time. In a merged stream, watermarks will decide when an event may be released, never the order, unless the group carried on without a stalled partition. <span class="pill">Planned, after the reader</span> <a href="../../design/groups-and-merge.md">Partition groups and merge</a></p>
+</div>
+</section>
 
-> **Status:** early development. So far, Spruit reads one Capture file that a program holds in
-> memory. Nothing is released yet, and nothing reads from Azure. The first milestones, in order, are
-> spikes (short experiments) against real Capture files, a written specification, and the
-> per-partition reader in both languages.
+<section class="today" aria-labelledby="today-title">
+<div class="today-text">
+<h2 id="today-title">Where Spruit stands</h2>
+<ol class="road">
+<li class="done"><strong>Exists</strong> <span>Spruit reads one Capture file that your program holds in memory. If it finds a fault in the file, the events that it could read before the fault come first, then an error that says what is wrong and which event came out last, if any did.</span></li>
+<li><strong>Next</strong> <span>Reading a partition from its Capture files alone.</span></li>
+<li><strong>Later</strong> <span>The live hub, the switch, merged partitions.</span></li>
+</ol>
+<p class="small">No packages yet: build from <code>main</code>. <a href="../../../ROADMAP.md">Roadmap</a></p>
+</div>
+<div class="code">
+<div class="tabs" role="radiogroup" aria-label="Language of the example">
+<label class="tab"><input type="radio" name="lang" value="csharp" checked><span>C#</span></label>
+<label class="tab"><input type="radio" name="lang" value="fsharp"><span>F#</span></label>
+<label class="tab"><input type="radio" name="lang" value="rust"><span>Rust</span></label>
+</div>
 
-## Sections
+<div class="sample" data-lang="csharp" data-name="C#">
 
-| Section | What it holds |
-| --- | --- |
-| [Guide](guide/index.md) | How to use Spruit, with every example in C#, F# and Rust. It will be published with the reader of a partition. |
-| [Concepts](../../design/README.md) | The design: goals, invariants, architecture, the per-partition reader, merge and coordination |
-| [Specification](../../../spec/README.md) | The exact rules both implementations will follow; being written, page by page |
-| [Decisions](../../decisions/README.md) | Design decisions, accepted and proposed, with the reasoning behind each |
-| [API reference](api/index.md) | The .NET and Rust API reference, built from `main`; so far, the types for reading one Capture file in memory |
+[!code-csharp[](../../../dotnet/samples/Spruit.Samples/ReadFile.cs#print-events)]
 
-## The stream model at a glance
+</div>
 
-These glyphs stand for the ideas Spruit's pages use most.
+<div class="sample" data-lang="fsharp" data-name="F#">
 
-| | Idea | Meaning |
-| --- | --- | --- |
-| <img class="glyph only-light" src="../../../assets/docs-icons/partition-24.svg" alt="" width="24" height="24"><img class="glyph only-dark" src="../../../assets/docs-icons/partition-24-dark.svg" alt="" width="24" height="24"> | Partition | An independent lane of events |
-| <img class="glyph only-light" src="../../../assets/docs-icons/archive-24.svg" alt="" width="24" height="24"><img class="glyph only-dark" src="../../../assets/docs-icons/archive-24-dark.svg" alt="" width="24" height="24"> | Archive | Stored event history |
-| <img class="glyph only-light" src="../../../assets/docs-icons/live-stream-24.svg" alt="" width="24" height="24"><img class="glyph only-dark" src="../../../assets/docs-icons/live-stream-24-dark.svg" alt="" width="24" height="24"> | Live stream | The incoming event feed |
-| <img class="glyph only-light" src="../../../assets/docs-icons/seam-24.svg" alt="" width="24" height="24"><img class="glyph only-dark" src="../../../assets/docs-icons/seam-24-dark.svg" alt="" width="24" height="24"> | Seam | The join between the archive and the live stream |
-| <img class="glyph only-light" src="../../../assets/docs-icons/gap-24.svg" alt="" width="24" height="24"><img class="glyph only-dark" src="../../../assets/docs-icons/gap-24-dark.svg" alt="" width="24" height="24"> | Gap | A known or possible break in continuity |
-| <img class="glyph only-light" src="../../../assets/docs-icons/watermark-24.svg" alt="" width="24" height="24"><img class="glyph only-dark" src="../../../assets/docs-icons/watermark-24-dark.svg" alt="" width="24" height="24"> | Watermark | A progress boundary in event time |
-| <img class="glyph only-light" src="../../../assets/docs-icons/group-24.svg" alt="" width="24" height="24"><img class="glyph only-dark" src="../../../assets/docs-icons/group-24-dark.svg" alt="" width="24" height="24"> | Partition group | A set of partitions merged into one stream |
-| <img class="glyph only-light" src="../../../assets/docs-icons/merge-24.svg" alt="" width="24" height="24"><img class="glyph only-dark" src="../../../assets/docs-icons/merge-24-dark.svg" alt="" width="24" height="24"> | Merge | Multiple inputs joined into one |
-| <img class="glyph only-light" src="../../../assets/docs-icons/checkpoint-24.svg" alt="" width="24" height="24"><img class="glyph only-dark" src="../../../assets/docs-icons/checkpoint-24-dark.svg" alt="" width="24" height="24"> | Checkpoint | A saved consumer position |
+[!code-fsharp[](../../../dotnet/samples/Spruit.Samples.FSharp/ReadFile.fs#print-events)]
 
-The source of every page is in the [Spruit repository](https://github.com/pcshrosbree/spruit) on
-GitHub, where issues and pull requests are welcome.
+</div>
+
+<div class="sample" data-lang="rust" data-name="Rust">
+
+[!code-rust[](../../../rust/crates/spruit-eventhubs/examples/read_file.rs#print-events)]
+
+</div>
+
+</div>
+</section>
+
+<nav class="sections" aria-label="What each section holds">
+<ul>
+<li><a href="guide/index.md">Guide</a><p>To be published with the reader of a partition.</p></li>
+<li><a href="../../design/README.md">Concepts</a><p>The design: goals, invariants, <a href="../../design/reader.md">the reader</a>, merge and coordination.</p></li>
+<li><a href="../../../spec/README.md">Specification</a><p>The exact rules for both implementations; being written.</p></li>
+<li><a href="../../decisions/README.md">Decisions</a><p>Each design decision, with its reasoning.</p></li>
+<li><a href="api/index.md">API reference</a><p>Built from <code>main</code>: so far, reading one Capture file.</p></li>
+</ul>
+</nav>
+
+<div class="closing">
+<p><strong>Spruit is for reading.</strong> It will join a hub's recent events with the older ones in the files, check each join, and merge partitions into one order. It doesn't send events. <a href="../../design/why-spruit.md">Why Spruit</a></p>
+<p>Source, issues and pull requests: <a href="https://github.com/pcshrosbree/spruit">Spruit on GitHub</a></p>
+</div>
+</div>

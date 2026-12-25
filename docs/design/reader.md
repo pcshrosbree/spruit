@@ -10,43 +10,70 @@ The reader presents one partition ([invariant 1](invariants.md)) as one continuo
 reads old events from Capture blobs and recent ones from the hub over AMQP. The point where it
 moves between the two is the *seam*, and at each seam the reader checks continuity.
 
+<div class="aside">
+
 If the program says that a hub has no archive ([decision 0063](../decisions/0063-a-hub-without-capture.md)), the reader has only the hub to look in.
 What this page says about searching or listing blobs, and about moving between the sources, is then void.
 
+</div>
+
 ## States
+
+<!-- states-lane -->
 
 1. **Seeking.** Resolve the requested start to a blob and record, or to a live position. The
    start can be the earliest or newest event, a time, a sequence number or an offset. For a live position,
    go straight to step 4.
-2. **Archive.** Read blobs in time order, which is name order for the default name format (see
+2. **Files.** Read blobs in time order, which is name order for the default name format (see
    [Seeking](#seeking)). Decode and emit their events.
-3. **Seam check.** When the archive is exhausted (see [Archive mode](#archive-mode)), wait for the next
-   blob, unless the consumer needs events sooner or the archive has stalled (see
-   [Switching policy](#switching-policy)). Then open AMQP at the last delivered event, inclusive, and verify the overlap:
-   the first event returned must be that same event ([invariant 4](invariants.md)). Until the first
-   delivery, the event that a checkpoint names takes its place, and on a start after an offset, the event with that offset. Any other start has no such event;
-   [ITEM-19](../../spec/stream-items.md#starts-and-resumes) says what each start promises.
+3. **Seam check.**
+   - *When.* When the files have run out (see [Archive mode](#archive-mode)), wait for the next
+     blob, unless the consumer needs events sooner or Capture has stalled (see
+     [Switching policy](#switching-policy)).
+   - *Check.* Then open AMQP at the last delivered event, inclusive, and verify the overlap:
+     the first event returned must be that same event ([invariant 4](invariants.md)).
+   - *At a start.* Until the first
+     delivery, the event that a checkpoint names takes its place, and on a start after an offset, the event with that offset. Any other start has no such event;
+     [ITEM-19](../../spec/stream-items.md#starts-and-resumes) says what each start promises.
 4. **Live.** Receive over AMQP.
-5. **Back to Archive.** The reader looks for the last delivered event in the blobs, the reverse seam check
-   ([invariant 5](invariants.md)), when lag behind the partition's newest event exceeds a threshold, when the hub reports
-   the position is no longer retained, or when the live link has stalled while Capture holds a later
-   event (see [Switching policy](#switching-policy)). If the reader is only far behind, it returns to step 2 only if the blobs hold that event and a later
-   one; otherwise it stays live ([decision 0054](../decisions/0054-a-chosen-switch-needs-the-position-in-both-sources.md)). In the other two cases it has lost its place, and
-   [decision 0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md) says where it goes on: in the blobs, at step 2, or live. After an archive
-   stall the archive can still trail the last delivered event. While it does, and the hub holds the
-   position, the reader stays live, and that is no failed check.
+5. **Back to the files.** The reader looks for the last delivered event in the blobs, the reverse seam check
+   ([invariant 5](invariants.md)).
+   - *When.* In one of three cases (see [Switching policy](#switching-policy)): lag behind the partition's newest event exceeds
+     a threshold, the hub reports the position is no longer retained, or the live link has stalled while Capture holds a later
+     event.
+   - *Far behind.* If the reader is only far behind, it returns to step 2 only if the blobs hold the last delivered event and a later
+     one; otherwise it stays live ([decision 0054](../decisions/0054-a-chosen-switch-needs-the-position-in-both-sources.md)).
+   - *Place lost.* In the other two cases it has lost its place, and
+     [decision 0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md) says where it goes on: in the blobs, at step 2, or live.
+   - *Capture stall.* After Capture has stalled,
+     the files can still trail the last delivered event. While they do, and the hub holds the
+     position, the reader stays live, and that is no failed check.
+
+<div class="callout callout-gap">
 
 If neither source can establish continuity, the reader emits a *gap item*, the stream item that
 reports a possible break to the consumer ([invariant 7](invariants.md)). [ITEM-18](../../spec/stream-items.md#gap-items)
-has the exact rules, and what is still open. A live reader that has lost its place looks in both
+has the exact rules, and what is still open.
+
+A live reader that has lost its place looks in both
 sources before it reports a gap. If neither holds the place, it goes on with the earliest later event that
 either one holds ([decision 0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md)).
 
+</div>
+
+<div class="callout callout-first">
+
 **One case comes before all these rules:** a source holds another event under the number that the reader looks for. The two
-sources then tell different histories. The reader reports a gap once, and delivers nothing from that source until it finds its place
+sources then tell different histories.
+
+The reader reports a gap once, and delivers nothing from that source until it finds its place
 there. If it cannot go on in the other one, the read ends with an error
-([decision 0062](../decisions/0062-another-event-under-the-same-number.md)). The rules below under [Switching policy](#switching-policy) are for all other cases. Files that disagree are
+([decision 0062](../decisions/0062-another-event-under-the-same-number.md)).
+
+The rules below under [Switching policy](#switching-policy) are for all other cases. Files that disagree are
 no sign of a stalled link either, and a new receiver that returns the last delivered event is then enough.
+
+</div>
 
 ## The rules and the driver
 
