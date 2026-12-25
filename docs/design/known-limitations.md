@@ -10,7 +10,8 @@ Each entry has the same five parts: what triggers it, what happens and what does
 does, its status, and the evidence. The observations were made in December 2026,
 in the experiments (spikes) described in [spike A's results](../../spikes/results/spike-a.md) and
 [spike C's results](../../spikes/results/spike-c.md), all on one namespace; in
-[spike D](../../spikes/results/spike-d.md), in a deployment of its own; and in the runs that
+[spike D](../../spikes/results/spike-d.md) and the
+[capture files run](../../spikes/results/capture-files-run.md), each in a deployment of its own; and in the runs that
 [decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) records. They are
 observations, not documented behaviour or bounds. Where two sources give different figures, the
 entry gives the later one, with its date. The facts that Microsoft documents are on
@@ -305,10 +306,21 @@ load, in the first 106 blobs (about 6,800 events over about 85 minutes):
 - A partition's consecutive names were 300 seconds apart, and each blob was created 300 to 302
   seconds after its name.
 - The windows did not end on a whole second: 18 events enqueued after the time in the next
-  blob's name were in the earlier blob. The largest difference seen was 0.681 seconds. No bound
-  is known.
+  blob's name were in the earlier blob. The largest difference seen was 0.681 seconds.
 - In 97 pairs of consecutive non-empty blobs, none overlapped and none left a gap in sequence
   numbers.
+
+A [later run](../../spikes/results/capture-files-run.md), on a Premium namespace with windows of
+10,485,760 bytes or 60 seconds, adds:
+
+- **The largest difference is now 0.999 seconds,** counting blobs that share a second in their
+  names. No bound is known.
+- **At high load, blobs came late.** Those closed by size were first listed up to 369 seconds after
+  their last event, with a median of 176.
+- **Several blobs of a partition can have the same second in their names.** The further ones then ended
+  in `_1`, `_2` and so on before `.avro`, which the name format doesn't mention.
+- **Within each partition, no sequence numbers overlapped and none was missing,** across 1,001 blobs
+  in all.
 
 **What Spruit does.** The reader design does not rely on the documented statement
 ([Seeking](reader.md#seeking)). When blob names sort by time, as the default format's do, the
@@ -319,8 +331,9 @@ without one. When names do not sort by time, a prefix listing cannot be used, an
 seeks is also open.
 
 **Status.** Not reported to Microsoft. No fix is recorded. Not known: a
-bound on how far a window runs past the next name. A window closed by its size limit, and a custom
-name format, are not yet observed.
+bound on how far a window runs past the next name, or on how late a blob can come. One custom name format was
+observed, at low load only.
 
 **Evidence.** [Spike A, blob names and windows](../../spikes/results/spike-a.md#blob-names-and-windows);
+[Capture files run](../../spikes/results/capture-files-run.md);
 [Platform facts](platform-facts.md), the blob timing row.
