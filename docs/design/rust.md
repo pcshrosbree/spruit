@@ -1,6 +1,6 @@
 # Rust
 
-> **Status:** design; so far, only the read of one Capture file in memory is implemented.
+> **Status:** design; so far, only the read of one Capture file from its bytes is implemented.
 > Coding conventions are in the [contributor guide for Rust](../contributing/rust.md); this page
 > covers design.
 

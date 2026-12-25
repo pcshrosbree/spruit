@@ -1,6 +1,6 @@
 # Roadmap
 
-> *Spruit has a design, and can read one Capture file that a program holds in memory. It has no
+> *Spruit has a design, and can read one Capture file from bytes that a program supplies. It has no
 > reader of a partition yet. The work comes in five stages: spikes
 > against real Capture files and a real hub, a written specification with golden test data, the
 > per-partition reader in .NET and Rust, then groups, merging and coordination, then the
@@ -70,7 +70,7 @@ The first parts, in this order:
 
 1. **The Avro decoder,** by [its own page](spec/capture-file.md) and that page's shared test
    files. Both libraries have its parts.
-2. **Reading one Capture file that a program holds in memory**
+2. **Reading one Capture file from bytes that a program supplies**
    ([decision 0039](docs/decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md)).
    Both libraries have the plain call for it, and not yet the stream of items.
 3. **Reading a partition from its Capture files alone.**

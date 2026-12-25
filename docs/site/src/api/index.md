@@ -1,6 +1,6 @@
 # API reference
 
-> **Status:** the only public types are those for reading one Capture file in memory, in
+> **Status:** the only public types are those for reading one Capture file from its bytes, in
 > `Spruit.EventHubs` and `spruit-eventhubs`. The reference fills in as the API is written; the
 > tables below list what each package and crate will hold.
 
