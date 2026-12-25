@@ -2,11 +2,11 @@
 
 use super::rows::Meaning;
 use super::{text, time};
-use crate::capture::batch::PropertyValue;
+use crate::capture::PropertyValue;
 
 /// A field, by AMQP's name for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Field {
+pub(super) enum Field {
     MessageId,
     UserId,
     To,
@@ -24,7 +24,7 @@ pub(crate) enum Field {
 
 /// A field's value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum FieldValue<'b> {
+pub(super) enum FieldValue<'b> {
     Text(&'b str),
     Bytes(&'b [u8]),
     Number(u32),

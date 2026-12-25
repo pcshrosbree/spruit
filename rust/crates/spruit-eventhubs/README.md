@@ -7,8 +7,25 @@ blobs that Event Hubs Capture writes to Azure Storage, and recent events from
 the hub over AMQP 1.0. The switch between the two is automatic, and each switch
 yields a mode-change item, which the consumer may ignore.
 
-**Status: skeleton.** The only public types are those of the error for a
-Capture file that is refused. No public call gives it yet.
+**Status: early development.** So far the crate reads one Capture file that a
+program holds in memory. Nothing in it reads from Azure Storage or from the hub
+yet.
+
+```rust,no_run
+use spruit_eventhubs::{CaptureFile, ReadError};
+
+fn print_events(file: &[u8]) -> Result<(), ReadError> {
+    for block in CaptureFile::open(file)?.blocks() {
+        // After a fault, this returns the error. The events before it have been printed.
+        let block = block?;
+        for event in block.events() {
+            let time = event.enqueued_time().unix_milliseconds();
+            println!("{} {time}", event.sequence_number());
+        }
+    }
+    Ok(())
+}
+```
 
 ## What it will hold
 

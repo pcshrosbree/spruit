@@ -30,6 +30,9 @@ internal sealed class CaptureBlockReader
     private readonly long _maxMapEntries;
     private readonly long _maxBatchBytes;
 
+    /// <summary>Where the block starts in the file that was read last.</summary>
+    public long BlockOffset { get; private set; }
+
     /// <summary>Reads <paramref name="file"/> after its header, as a file of this schema.</summary>
     public CaptureBlockReader(
         ReadOnlyMemory<byte> file,
@@ -73,6 +76,7 @@ internal sealed class CaptureBlockReader
                 batch.Clear(_maxBatchBytes);
             }
         }
+        BlockOffset = block.Offset;
         _blocks.Pass(block.After);
         return true;
     }
@@ -139,12 +143,13 @@ internal sealed class CaptureBlockReader
 
     /// <exception cref="CaptureFormatException">The value is damaged.</exception>
     private static BorrowedValue ReadValue(ref AvroCursor cursor, int branches) =>
-        (PropertyKind)cursor.ReadUnionIndex(branches, "property union") switch
+        // The order of the union in the schema (CAP-10).
+        cursor.ReadUnionIndex(branches, "property union") switch
         {
-            PropertyKind.Long => BorrowedValue.OfLong(cursor.ReadLong("long property")),
-            PropertyKind.Double => BorrowedValue.OfDouble(cursor.ReadDouble("double property")),
-            PropertyKind.String => BorrowedValue.OfText(cursor.ReadString("string property")),
-            PropertyKind.Bytes => BorrowedValue.OfBytes(cursor.ReadBytes("bytes property")),
+            0 => BorrowedValue.OfLong(cursor.ReadLong("long property")),
+            1 => BorrowedValue.OfDouble(cursor.ReadDouble("double property")),
+            2 => BorrowedValue.OfText(cursor.ReadString("string property")),
+            3 => BorrowedValue.OfBytes(cursor.ReadBytes("bytes property")),
             _ => BorrowedValue.Null,
         };
 }

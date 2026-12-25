@@ -44,7 +44,10 @@ fn the_lists_can_grow() {
         | CaptureErrorKind::DeflateTrailingData
         | CaptureErrorKind::BlockCountExceedsData
         | CaptureErrorKind::BlockTrailingBytes
-        | CaptureErrorKind::LimitExceeded => true,
+        | CaptureErrorKind::LimitExceeded
+        | CaptureErrorKind::SequenceNumberNotRising
+        | CaptureErrorKind::EnqueuedTimeUnusable
+        | CaptureErrorKind::OffsetUnusable => true,
         _ => false,
     };
     assert!(known);

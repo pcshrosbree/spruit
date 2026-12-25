@@ -2,25 +2,6 @@ using System.Runtime.InteropServices;
 
 namespace Spruit.EventHubs.Capture;
 
-/// <summary>The type of a property's value. The numbers are the indexes in the union of the file's schema (CAP-10).</summary>
-internal enum PropertyKind
-{
-    /// <summary>A 64-bit integer.</summary>
-    Long,
-
-    /// <summary>A double.</summary>
-    Double,
-
-    /// <summary>Text.</summary>
-    String,
-
-    /// <summary>Bytes.</summary>
-    Bytes,
-
-    /// <summary>Null, which only the observed schema has.</summary>
-    Null,
-}
-
 /// <summary>One entry of a property map, with memory of its own.</summary>
 [StructLayout(LayoutKind.Auto)]
 internal readonly struct StoredProperty
@@ -51,6 +32,9 @@ internal readonly struct StoredProperty
 
     /// <summary>An entry with the same key and this text, which is not copied.</summary>
     public StoredProperty WithText(string text) => new(Key, text);
+
+    /// <summary>The value alone, as a program gets it.</summary>
+    public PropertyValue Value => new(Kind, _bits, _value);
 
     /// <summary>The key, as stored.</summary>
     public string Key { get; }

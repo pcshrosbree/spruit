@@ -1,0 +1,88 @@
+//! A Capture file that a program holds in memory.
+
+mod blocks;
+
+pub use blocks::{CaptureBlock, CaptureBlocks};
+
+use std::fmt;
+
+use crate::ReadError;
+use crate::capture::header::Header;
+use crate::capture::limits::Limits;
+use crate::capture::reader::BlockReader;
+use crate::capture::records::CaptureSchema;
+use crate::capture::schema;
+
+/// A Capture file that a program holds in memory. The crate's page has an example.
+pub struct CaptureFile<'f> {
+    bytes: &'f [u8],
+    header: Header<'f>,
+    schema: CaptureSchema,
+    limits: Limits,
+}
+
+impl<'f> CaptureFile<'f> {
+    /// Reads the header of a file, given all of its bytes. No event is read yet.
+    ///
+    /// # Errors
+    ///
+    /// [`ReadError::Capture`] if the header is damaged or goes over a limit, or has a schema or a codec that Spruit does not
+    /// read. [`ReadError::OutOfMemory`] if there is not enough memory for it.
+    pub fn open(file: &'f [u8]) -> Result<Self, ReadError> {
+        Self::open_with(file, Limits::default())
+    }
+
+    /// The same with other limits.
+    pub(crate) fn open_with(file: &'f [u8], limits: Limits) -> Result<Self, ReadError> {
+        let header = Header::read(file, &limits)?;
+        let schema = schema::identify(header.schema_json, header.schema_offset)?;
+        Ok(Self {
+            bytes: file,
+            header,
+            schema,
+            limits,
+        })
+    }
+
+    /// The events of the file, in the order stored, in blocks: the file has them in groups that are decoded one by one.
+    /// Each call decodes the blocks again from the first one.
+    ///
+    /// If the file is damaged, or an event in it cannot be used, the good events before the fault come out, then the error, and
+    /// then nothing more. Of a damaged block, no event comes out.
+    /// [`last_sequence_number`](crate::CaptureFormatError::last_sequence_number) names the last event that the program has had.
+    ///
+    /// Collecting the blocks into one `Result` gives the error alone: the good events are lost. To keep them, add each block to
+    /// a list in a loop. Do not use `flatten`, which passes over an error in silence.
+    ///
+    /// One file cannot show whether there are events before its first one or after its last one. A file that was cut off exactly
+    /// between two blocks looks whole.
+    #[must_use]
+    pub fn blocks(&self) -> CaptureBlocks<'f> {
+        CaptureBlocks::new(BlockReader::new(
+            self.bytes,
+            &self.header,
+            self.schema,
+            self.limits,
+        ))
+    }
+}
+
+/// How long it is, and nothing of its contents.
+impl fmt::Debug for CaptureFile<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CaptureFile")
+            .field("len", &self.bytes.len())
+            .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "a test reports failure by panicking"
+)]
+mod tests;

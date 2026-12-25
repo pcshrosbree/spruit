@@ -19,7 +19,7 @@
     <None
       Include="..\..\..\testdata\stream\**\*.avro;..\..\..\testdata\stream\**\*.json;..\..\..\testdata\stream\**\*.jsonl"
       LinkBase="testdata\stream"
-      CopyToOutputDirectory="PreserveNewest"
+      CopyToOutputDirectory="Always"
     />
   </ItemGroup>
 </Project>

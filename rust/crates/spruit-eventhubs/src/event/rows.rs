@@ -1,6 +1,6 @@
 //! What is known of each event beside its stored values: small rows that point at them.
 
-use super::Place;
+use super::DroppedPlace;
 use super::field::Field;
 use crate::capture::batch::Event as StoredEvent;
 
@@ -61,7 +61,7 @@ pub(super) enum Meaning {
 /// A key whose value was dropped.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct DroppedRow {
-    pub(super) place: Place,
+    pub(super) place: DroppedPlace,
     pub(super) key: DroppedKey,
 }
 

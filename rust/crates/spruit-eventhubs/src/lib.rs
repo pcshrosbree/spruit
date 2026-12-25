@@ -4,17 +4,17 @@
 //!
 //! ## In more detail
 //!
-//! This crate reads one Event Hubs partition as a single continuous stream.
-//! Old events come from the blobs that Event Hubs Capture writes to Azure
-//! Storage; recent events come from the hub over AMQP 1.0. The reader moves
+//! This crate will read one Event Hubs partition as a single continuous stream.
+//! Old events will come from the blobs that Event Hubs Capture writes to Azure
+//! Storage, and recent events from the hub over AMQP 1.0. The reader will move
 //! from the archive to the live source and back, any number of times, and the
-//! consumer sees one stream of [`spruit-core`] items.
+//! consumer will see one stream of [`spruit-core`] items.
 //!
 //! [`spruit-core`]: https://github.com/pcshrosbree/spruit/tree/main/rust/crates/spruit-core
 //!
-//! The parts below are planned. Only part of the Avro decoder is written. It is
-//! internal and nothing uses it yet; only its error, [`CaptureFormatError`], and
-//! the error's two enums are public. The .NET and Rust implementations share a
+//! So far the crate reads one Capture file that a program holds in memory, with
+//! [`CaptureFile`]. The parts below are planned, and that read uses the Avro decoder
+//! of the first. The .NET and Rust implementations share a
 //! specification in the repository's `spec/` directory. Some rules are still open.
 //!
 //! - **The archive reader.** Blob listing by date prefix, an index of each
@@ -55,24 +55,17 @@
     clippy::panic_in_result_fn
 )]
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the archive reader, its only user, is not written yet"
-    )
-)]
 mod capture;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the reader of a file, its only user, is not written yet"
-    )
-)]
+mod capture_file;
 mod event;
+mod read_error;
+mod timestamp;
 
-pub use capture::{CaptureErrorKind, CaptureFormatError, CaptureLimitName};
+pub use capture::{CaptureErrorKind, CaptureFormatError, CaptureLimitName, PropertyValue};
+pub use capture_file::{CaptureBlock, CaptureBlocks, CaptureFile};
+pub use event::{DroppedKey, DroppedPlace, EventHubsEvent, EventProperties, MessageFields};
+pub use read_error::ReadError;
+pub use timestamp::Timestamp;
 
 #[cfg(fuzzing)]
 #[doc(hidden)]

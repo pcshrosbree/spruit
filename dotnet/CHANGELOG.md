@@ -13,6 +13,7 @@ each section. The Rust crates keep their own changelogs, beside each crate.
 
 ### Added
 
-- `Spruit.EventHubs`: `CaptureFormatException`, the error for a Capture file that is refused, with
-  `CaptureError` for its kind and `CaptureLimitName` for the name of a limit. No public call
-  throws it yet.
+- `Spruit.EventHubs`: `CaptureFile.ReadEvents`, which gives the events of a Capture file in memory as
+  `EventHubsEvent`, one after the other. If the file has a fault, the good events before it come first.
+- `Spruit.EventHubs`: `CaptureFormatException`, the error for a Capture file that cannot be read, or not
+  to its end, with `CaptureError` for its kind and `CaptureLimitName` for the name of a limit.

@@ -11,5 +11,8 @@ changes come first in each section.
 
 ### Added
 
-- `CaptureFormatError`, the error for a Capture file that is refused, with `CaptureErrorKind` for its
-  kind and `CaptureLimitName` for the name of a limit. No public call returns it yet.
+- `CaptureFile`, which reads a Capture file in memory. `CaptureFile::blocks` gives its events in blocks,
+  and an event is an `EventHubsEvent`. If the file has a fault, the good events before it come first.
+- `ReadError`, why a read gives no more events.
+- `CaptureFormatError`, the error for a Capture file that cannot be read, or not to its end, with
+  `CaptureErrorKind` for its kind and `CaptureLimitName` for the name of a limit.

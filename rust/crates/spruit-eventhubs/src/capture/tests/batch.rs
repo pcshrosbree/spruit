@@ -1,7 +1,8 @@
 //! A batch and its limit.
 
 use super::stored::{MapForm, SMALLEST, Stored, events, sample};
-use crate::capture::batch::{Batch, BatchError, PropertyValue};
+use crate::capture::PropertyValue;
+use crate::capture::batch::{Batch, BatchError};
 use crate::capture::records::{CaptureSchema, read_records};
 
 const NO_LIMIT: usize = usize::MAX;

@@ -1,34 +1,36 @@
 //! An event as a program gets it, by the rules in `spec/event-model.md`, made from what a Capture file stores.
 //!
-//! [`batch::EventBatch`] holds a block's stored events and works out what their values mean. An [`Event`] is a view into it
-//! (decision 0036). Everything here comes from bytes that others wrote. A value that cannot be kept is dropped and named
-//! (EVENT-14), and an event without a usable number, time or offset is an error ([`error::EventError`]).
+//! [`batch::EventBatch`] holds a block's stored events and works out what their values mean. An [`EventHubsEvent`] is a view
+//! into it (decision 0036). Everything here comes from bytes that others wrote. A value that cannot be kept is dropped and
+//! named (EVENT-14), and an event without a usable number, time or offset is an error ([`error::EventError`]).
 
 pub(crate) mod batch;
+mod dropped_key;
 pub(crate) mod error;
-pub(crate) mod field;
+mod field;
+mod message_fields;
+mod properties;
 mod rows;
 mod text;
 mod time;
 
-use crate::capture::batch::{Event as StoredEvent, PropertyValue};
-use field::{Field, FieldValue};
-use rows::{EventRow, Meaning, PartitionKey, SystemRow};
+pub use dropped_key::{DroppedKey, DroppedPlace};
+pub use message_fields::MessageFields;
+pub use properties::EventProperties;
 
-/// Where a dropped key was (EVENT-14).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Place {
-    /// Among the annotations.
-    Annotation,
-    /// A field of the properties section, or the partition key.
-    Field,
-    /// Among the application properties.
-    Property,
-}
+use std::fmt;
 
-/// One event: a view into its [`batch::EventBatch`]. It has no `Debug`, which would print the events around it too.
+use crate::Timestamp;
+use crate::capture::PropertyValue;
+use crate::capture::batch::Event as StoredEvent;
+use rows::{EventRow, PartitionKey, SystemRow};
+
+/// An event of an Event Hubs partition, with the values of the common view, which a Capture file and the hub both have.
+///
+/// It is a view into the block that it came in, and cannot outlive it. To keep an event, keep its block, or copy what you
+/// need from it.
 #[derive(Clone, Copy)]
-pub(crate) struct Event<'b> {
+pub struct EventHubsEvent<'b> {
     stored: StoredEvent<'b>,
     row: &'b EventRow,
     system: &'b [SystemRow],
@@ -36,30 +38,40 @@ pub(crate) struct Event<'b> {
     dropped: &'b [rows::DroppedRow],
 }
 
-impl<'b> Event<'b> {
-    /// The event's place in its partition.
-    pub(crate) fn sequence_number(&self) -> i64 {
+impl<'b> EventHubsEvent<'b> {
+    /// The event's place in its partition. Numbers rise, with holes: never expect the last one plus 1, and never count events
+    /// by subtracting.
+    #[must_use]
+    pub fn sequence_number(&self) -> i64 {
         self.stored.sequence_number()
     }
 
-    /// When the hub took the event, in milliseconds since 1970-01-01T00:00:00Z. Always in the years 1 to 9999.
-    pub(crate) fn enqueued_time(&self) -> i64 {
-        self.row.enqueued_time
+    /// When the hub took the event. It can go backwards within a partition.
+    #[must_use]
+    pub fn enqueued_time(&self) -> Timestamp {
+        Timestamp::new(self.row.enqueued_time)
     }
 
-    /// The greatest enqueued time so far in this read (MERGE-2), in the same form. It travels with the event and is not a
-    /// part of it (EVENT-3).
-    pub(crate) fn merge_time(&self) -> i64 {
-        self.row.merge_time
+    /// The greatest enqueued time so far in this read (MERGE-2). It travels with the event and is not a part of it (EVENT-3).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the merge, its user, is not written yet")
+    )]
+    pub(crate) fn merge_time(&self) -> Timestamp {
+        Timestamp::new(self.row.merge_time)
     }
 
-    /// The offset, never empty. The reader needs it for its checks, also when the program did not ask for it (EVENT-5).
+    /// The offset, never empty. The reader needs it for its checks. A program gets it only if it asks for it (EVENT-5).
+    #[cfg_attr(not(test), expect(dead_code, reason = "no read can ask for it yet"))]
     pub(crate) fn offset(&self) -> &'b str {
         self.stored.offset()
     }
 
-    /// The partition key, if the event has one (EVENT-17).
-    pub(crate) fn partition_key(&self) -> Option<&'b str> {
+    /// The partition key, or `None` if the event has none. For an event sent through Kafka's endpoint with a key, it is that
+    /// key read as UTF-8, or `None` if the key is not text. The key's bytes are among the
+    /// [`annotations`](Self::annotations).
+    #[must_use]
+    pub fn partition_key(&self) -> Option<&'b str> {
         let (PartitionKey::Kafka(index) | PartitionKey::Text(index)) = self.row.partition_key
         else {
             return None;
@@ -72,53 +84,51 @@ impl<'b> Event<'b> {
         }
     }
 
-    /// The body. `None` is no body, which is not the same as an empty one (EVENT-6). It can be an encoded AMQP section, and
-    /// nothing in the file says so (EVENT-7).
-    pub(crate) fn body(&self) -> Option<&'b [u8]> {
+    /// The body. `None` is no body, which is not the same as an empty one. If the sender used another kind of AMQP body than
+    /// plain data, the bytes can be an encoded AMQP section, and nothing in a Capture file says so.
+    #[must_use]
+    pub fn body(&self) -> Option<&'b [u8]> {
         self.stored.body()
     }
 
-    /// The application properties, each key once, in no promised order.
-    pub(crate) fn properties(
-        &self,
-    ) -> impl Iterator<Item = (&'b str, PropertyValue<'b>)> + use<'b> {
-        let stored = self.stored;
-        self.properties
-            .iter()
-            .filter_map(move |index| stored.property(*index))
+    /// The application properties, which the sender gave the event.
+    #[must_use]
+    pub fn properties(&self) -> EventProperties<'b> {
+        EventProperties::of(*self)
     }
 
-    /// The annotations, each key once, in no promised order. None has a null value.
-    pub(crate) fn annotations(
-        &self,
-    ) -> impl Iterator<Item = (&'b str, PropertyValue<'b>)> + use<'b> {
-        let stored = self.stored;
-        self.system
-            .iter()
-            .filter(|row| matches!(row.meaning, Meaning::Annotation))
-            .filter_map(move |row| stored.system_property(row.index))
-            .map(|(key, value)| (key, text::replaced(value)))
+    /// The message annotations that are not the hub's own. None has a null value.
+    #[must_use]
+    pub fn annotations(&self) -> EventProperties<'b> {
+        EventProperties::annotations_of(*self)
     }
 
-    /// The fields of the properties section that are set, in no promised order (EVENT-10).
-    pub(crate) fn fields(&self) -> impl Iterator<Item = (Field, FieldValue<'b>)> + use<'b> {
+    /// The fields of the message, such as its id.
+    #[must_use]
+    pub fn fields(&self) -> MessageFields<'b> {
+        MessageFields::of(*self)
+    }
+
+    /// The keys whose values the event has lost, each pair of place and key once, in no promised order. There are none for
+    /// almost every event.
+    pub fn dropped(&self) -> impl Iterator<Item = DroppedKey<'b>> + use<'b> {
         let stored = self.stored;
-        self.system.iter().filter_map(move |row| match row.meaning {
-            Meaning::Annotation => None,
-            Meaning::Time(field, time) => Some((field, FieldValue::Time(time))),
-            Meaning::Field(field) => {
-                let (_, value) = stored.system_property(row.index)?;
-                Some((field, field.value(value)?))
-            }
+        self.dropped.iter().filter_map(move |row| {
+            Some(DroppedKey {
+                place: row.place,
+                key: row.key(stored)?,
+            })
         })
     }
+}
 
-    /// The keys whose values were dropped, in no promised order. Each pair of place and key is there once.
-    pub(crate) fn dropped(&self) -> impl Iterator<Item = (Place, &'b str)> + use<'b> {
-        let stored = self.stored;
-        self.dropped
-            .iter()
-            .filter_map(move |row| Some((row.place, row.key(stored)?)))
+/// Its number and time. The rest is the event's contents, which a log should not get by accident.
+impl fmt::Debug for EventHubsEvent<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EventHubsEvent")
+            .field("sequence_number", &self.sequence_number())
+            .field("enqueued_time", &self.enqueued_time())
+            .finish_non_exhaustive()
     }
 }
 

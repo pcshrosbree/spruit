@@ -93,6 +93,7 @@ decisions/0069-the-good-events-before-a-bad-one-are-delivered.html
 decisions/0070-a-file-that-cannot-be-read-ends-the-read.html
 decisions/0071-a-step-between-two-files-is-a-possible-gap.html
 decisions/0072-the-storage-library.html
+decisions/0074-the-plain-read-of-a-file-in-memory.html
 decisions/README.html
 guide/index.html
 index.html

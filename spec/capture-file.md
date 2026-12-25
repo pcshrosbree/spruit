@@ -6,8 +6,8 @@
 > defines what it means, and the reader decides what to do after an error. Rules marked open name the issue that settles them.*
 
 > **Status:** specified, with open points ([#20](https://github.com/pcshrosbree/spruit/issues/20),
-> [#114](https://github.com/pcshrosbree/spruit/issues/114)). Both libraries have the parts of a decoder,
-> and no reader uses them yet. The shared [Capture file cases](../testdata/capture/README.md) test them.
+> [#114](https://github.com/pcshrosbree/spruit/issues/114)). Both libraries read a file
+> that is in memory by these rules. No reader of files in storage uses them yet. The shared [Capture file cases](../testdata/capture/README.md) test them.
 
 A Capture file is an [Avro object container
 file](https://avro.apache.org/docs/1.12.0/specification/#object-container-files). Spruit reads it with a decoder of its
@@ -51,7 +51,9 @@ boundary](../docs/design/decoder-boundary.md)).
 - **CAP-3. What comes before a fault.** A normal read, which is any read that this page describes, delivers no event of a
   block that it cannot decode, because of a fault or a limit. The events of earlier blocks that are due in this read are delivered.
   A block has no checksum, so once one thing in it is wrong, nothing shows which of its events are sound. It follows
-  that no event is delivered before its whole block has been read. It is different if the block is decoded without an error, but an event
+  that no event is delivered before its whole block has been read. If there is no memory for a block's data or for its events, the read ends with
+  the language's own error for that, and no event of the block is delivered. The shared cases have no name for that error, since they
+  cannot show it. It is different if the block is decoded without an error, but an event
   in it stops the read: one without a usable enqueued time or offset ([EVENT-4 and EVENT-5](event-model.md#fields)), or one whose sequence number does not rise, in the file or from one file to the next with events ([ITEM-18](stream-items.md#gap-items), "From blob to blob"). Then the events stored before
   that one, those of its own block included, are delivered if they are due in this read. That event and those after it are not ([decision 0069](../docs/decisions/0069-the-good-events-before-a-bad-one-are-delivered.md)). If a file has several faults, the first block that has one decides. If that block cannot be decoded, that error counts. Otherwise its first event at fault does, in the order stored, and in it the sequence number first, then the time, then the offset. While the reader looks for a start, [ITEM-19](stream-items.md#starts-and-resumes) says which of these faults count. *Open* (#20): whether a decoder may decode a block's
   records before it has checked the sync marker after them, which would change CAP-2's order. The cases check the

@@ -3,8 +3,8 @@ using System.Diagnostics.CodeAnalysis;
 namespace Spruit.EventHubs;
 
 /// <summary>
-/// A Capture file is refused. <see cref="Error"/> says why: the file is damaged, or it is sound but goes over a limit, or has a
-/// schema or a codec that Spruit does not read.
+/// A Capture file cannot be read, or not to its end. <see cref="Error"/> says why: the file is damaged, or it is sound but goes
+/// over a limit, has a schema or a codec that Spruit does not read, or has an event that cannot be used.
 /// </summary>
 /// <remarks>
 /// It never holds an event's contents, or a secret such as a signed URL.
@@ -41,7 +41,8 @@ public sealed class CaptureFormatException : Exception
 
     /// <summary>
     /// For a fault in a record, where the faulty value starts in the block's decompressed data, counted from 0. For a map block
-    /// of the record that ends before its size, it is where its entries ended. Otherwise null.
+    /// of the record that ends before its size, it is where its entries ended. Otherwise null, also for an event that cannot be
+    /// used.
     /// </summary>
     public long? DataOffset { get; private set; }
 
@@ -51,6 +52,15 @@ public sealed class CaptureFormatException : Exception
     /// <summary>For <see cref="CaptureError.LimitExceeded"/>, the limit's value. Otherwise null.</summary>
     public long? LimitValue { get; private init; }
 
+    /// <summary>For an event that cannot be used, its sequence number. Otherwise null.</summary>
+    public long? SequenceNumber { get; private init; }
+
+    /// <summary>
+    /// The sequence number of the last event that came out before the fault, or null if none did. The program has had that event
+    /// and the ones before it, and no other.
+    /// </summary>
+    public long? LastSequenceNumber { get; private set; }
+
     /// <summary>What is wrong and where, in English, for a person to read.</summary>
     public override string Message
     {
@@ -59,6 +69,10 @@ public sealed class CaptureFormatException : Exception
             string message = Record is null
                 ? base.Message
                 : $"Record {Record} of the block at byte {Offset}: {base.Message}";
+            if (LastSequenceNumber is not null)
+            {
+                message += $" The last event before it has the sequence number {LastSequenceNumber}.";
+            }
             return FileName is null ? message : $"{FileName}: {message}";
         }
     }
@@ -73,6 +87,9 @@ public sealed class CaptureFormatException : Exception
         Offset = blockOffset;
         Record = record;
     }
+
+    /// <summary>Says which event came out last, if one did.</summary>
+    internal void SetLast(long? sequenceNumber) => LastSequenceNumber = sequenceNumber;
 
     /// <summary>
     /// Says which file it is. <paramref name="name"/> is a blob's name, a path or a URL that the caller has cleared of secrets.
@@ -148,4 +165,28 @@ public sealed class CaptureFormatException : Exception
             Limit = limit,
             LimitValue = value,
         };
+
+    /// <summary>Throws the exception for an event that cannot be used, in a block that was decoded.</summary>
+    /// <param name="error">What is wrong with it.</param>
+    /// <param name="block">Where the block starts in the file.</param>
+    /// <param name="place">The event's place in the block, from 0.</param>
+    /// <param name="sequenceNumber">Its sequence number.</param>
+    /// <param name="last">The sequence number of the last event that came out.</param>
+    /// <exception cref="CaptureFormatException">Always.</exception>
+    [DoesNotReturn]
+    internal static void ThrowEvent(CaptureError error, long block, long place, long sequenceNumber, long? last)
+    {
+        string what = error switch
+        {
+            CaptureError.SequenceNumberNotRising => "does not come after the one before it",
+            CaptureError.EnqueuedTimeUnusable => "has no usable enqueued time",
+            _ => "has no usable offset",
+        };
+        throw new CaptureFormatException(error, block, $"The event with the sequence number {sequenceNumber} {what}.")
+        {
+            Record = place,
+            SequenceNumber = sequenceNumber,
+            LastSequenceNumber = last,
+        };
+    }
 }

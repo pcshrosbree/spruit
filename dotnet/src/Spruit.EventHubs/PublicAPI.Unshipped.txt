@@ -1,5 +1,4 @@
 #nullable enable
-override Spruit.EventHubs.CaptureFormatException.Message.get -> string!
 Spruit.EventHubs.CaptureError
 Spruit.EventHubs.CaptureError.BadMagic = 0 -> Spruit.EventHubs.CaptureError
 Spruit.EventHubs.CaptureError.BadSyncMarker = 16 -> Spruit.EventHubs.CaptureError
@@ -8,6 +7,7 @@ Spruit.EventHubs.CaptureError.BlockTrailingBytes = 20 -> Spruit.EventHubs.Captur
 Spruit.EventHubs.CaptureError.DeflateCorrupt = 17 -> Spruit.EventHubs.CaptureError
 Spruit.EventHubs.CaptureError.DeflateTrailingData = 18 -> Spruit.EventHubs.CaptureError
 Spruit.EventHubs.CaptureError.DuplicateMetadataKey = 6 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.EnqueuedTimeUnusable = 23 -> Spruit.EventHubs.CaptureError
 Spruit.EventHubs.CaptureError.InvalidSchema = 8 -> Spruit.EventHubs.CaptureError
 Spruit.EventHubs.CaptureError.InvalidUtf8 = 5 -> Spruit.EventHubs.CaptureError
 Spruit.EventHubs.CaptureError.LengthExceedsInput = 4 -> Spruit.EventHubs.CaptureError
@@ -18,19 +18,24 @@ Spruit.EventHubs.CaptureError.MapCountOverflow = 11 -> Spruit.EventHubs.CaptureE
 Spruit.EventHubs.CaptureError.MissingSchema = 7 -> Spruit.EventHubs.CaptureError
 Spruit.EventHubs.CaptureError.NegativeBlockCount = 15 -> Spruit.EventHubs.CaptureError
 Spruit.EventHubs.CaptureError.NegativeLength = 3 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.OffsetUnusable = 24 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureError.SequenceNumberNotRising = 22 -> Spruit.EventHubs.CaptureError
 Spruit.EventHubs.CaptureError.Truncated = 1 -> Spruit.EventHubs.CaptureError
 Spruit.EventHubs.CaptureError.UnexpectedSchema = 9 -> Spruit.EventHubs.CaptureError
 Spruit.EventHubs.CaptureError.UnionIndexOutOfRange = 14 -> Spruit.EventHubs.CaptureError
 Spruit.EventHubs.CaptureError.UnsupportedCodec = 10 -> Spruit.EventHubs.CaptureError
 Spruit.EventHubs.CaptureError.VarintOverflow = 2 -> Spruit.EventHubs.CaptureError
+Spruit.EventHubs.CaptureFile
 Spruit.EventHubs.CaptureFormatException
 Spruit.EventHubs.CaptureFormatException.DataOffset.get -> long?
 Spruit.EventHubs.CaptureFormatException.Error.get -> Spruit.EventHubs.CaptureError
 Spruit.EventHubs.CaptureFormatException.FileName.get -> string?
+Spruit.EventHubs.CaptureFormatException.LastSequenceNumber.get -> long?
 Spruit.EventHubs.CaptureFormatException.Limit.get -> Spruit.EventHubs.CaptureLimitName?
 Spruit.EventHubs.CaptureFormatException.LimitValue.get -> long?
 Spruit.EventHubs.CaptureFormatException.Offset.get -> long?
 Spruit.EventHubs.CaptureFormatException.Record.get -> long?
+Spruit.EventHubs.CaptureFormatException.SequenceNumber.get -> long?
 Spruit.EventHubs.CaptureLimitName
 Spruit.EventHubs.CaptureLimitName.BatchBytes = 7 -> Spruit.EventHubs.CaptureLimitName
 Spruit.EventHubs.CaptureLimitName.BlockBytes = 3 -> Spruit.EventHubs.CaptureLimitName
@@ -40,3 +45,71 @@ Spruit.EventHubs.CaptureLimitName.DecompressedFileBytes = 5 -> Spruit.EventHubs.
 Spruit.EventHubs.CaptureLimitName.MapEntries = 6 -> Spruit.EventHubs.CaptureLimitName
 Spruit.EventHubs.CaptureLimitName.MetadataEntries = 0 -> Spruit.EventHubs.CaptureLimitName
 Spruit.EventHubs.CaptureLimitName.MetadataEntryBytes = 1 -> Spruit.EventHubs.CaptureLimitName
+Spruit.EventHubs.DroppedKey
+Spruit.EventHubs.DroppedKey.DroppedKey() -> void
+Spruit.EventHubs.DroppedKey.Equals(Spruit.EventHubs.DroppedKey other) -> bool
+Spruit.EventHubs.DroppedKey.Key.get -> string!
+Spruit.EventHubs.DroppedKey.Place.get -> Spruit.EventHubs.DroppedPlace
+Spruit.EventHubs.DroppedPlace
+Spruit.EventHubs.DroppedPlace.Annotation = 0 -> Spruit.EventHubs.DroppedPlace
+Spruit.EventHubs.DroppedPlace.Field = 1 -> Spruit.EventHubs.DroppedPlace
+Spruit.EventHubs.DroppedPlace.Property = 2 -> Spruit.EventHubs.DroppedPlace
+Spruit.EventHubs.EventHubsEvent
+Spruit.EventHubs.EventHubsEvent.Annotations.get -> Spruit.EventHubs.EventProperties
+Spruit.EventHubs.EventHubsEvent.Body.get -> System.ReadOnlyMemory<byte>
+Spruit.EventHubs.EventHubsEvent.Dropped.get -> System.Collections.Generic.IReadOnlyList<Spruit.EventHubs.DroppedKey>!
+Spruit.EventHubs.EventHubsEvent.EnqueuedTime.get -> System.DateTimeOffset
+Spruit.EventHubs.EventHubsEvent.Fields.get -> Spruit.EventHubs.MessageFields!
+Spruit.EventHubs.EventHubsEvent.HasBody.get -> bool
+Spruit.EventHubs.EventHubsEvent.PartitionKey.get -> string?
+Spruit.EventHubs.EventHubsEvent.Properties.get -> Spruit.EventHubs.EventProperties
+Spruit.EventHubs.EventHubsEvent.SequenceNumber.get -> long
+Spruit.EventHubs.EventProperties
+Spruit.EventHubs.EventProperties.Count.get -> int
+Spruit.EventHubs.EventProperties.Enumerator
+Spruit.EventHubs.EventProperties.Enumerator.Current.get -> System.Collections.Generic.KeyValuePair<string!, Spruit.EventHubs.PropertyValue>
+Spruit.EventHubs.EventProperties.Enumerator.Enumerator() -> void
+Spruit.EventHubs.EventProperties.Enumerator.MoveNext() -> bool
+Spruit.EventHubs.EventProperties.EventProperties() -> void
+Spruit.EventHubs.EventProperties.GetEnumerator() -> Spruit.EventHubs.EventProperties.Enumerator
+Spruit.EventHubs.EventProperties.TryGetValue(string! key, out Spruit.EventHubs.PropertyValue value) -> bool
+Spruit.EventHubs.MessageFields
+Spruit.EventHubs.MessageFields.AbsoluteExpiryTime.get -> System.DateTimeOffset?
+Spruit.EventHubs.MessageFields.ContentEncoding.get -> string?
+Spruit.EventHubs.MessageFields.ContentType.get -> string?
+Spruit.EventHubs.MessageFields.CorrelationId.get -> string?
+Spruit.EventHubs.MessageFields.CreationTime.get -> System.DateTimeOffset?
+Spruit.EventHubs.MessageFields.GroupId.get -> string?
+Spruit.EventHubs.MessageFields.GroupSequence.get -> uint?
+Spruit.EventHubs.MessageFields.MessageId.get -> string?
+Spruit.EventHubs.MessageFields.ReplyTo.get -> string?
+Spruit.EventHubs.MessageFields.ReplyToGroupId.get -> string?
+Spruit.EventHubs.MessageFields.Subject.get -> string?
+Spruit.EventHubs.MessageFields.To.get -> string?
+Spruit.EventHubs.MessageFields.UserId.get -> System.ReadOnlyMemory<byte>?
+Spruit.EventHubs.PropertyKind
+Spruit.EventHubs.PropertyKind.Bytes = 4 -> Spruit.EventHubs.PropertyKind
+Spruit.EventHubs.PropertyKind.Double = 2 -> Spruit.EventHubs.PropertyKind
+Spruit.EventHubs.PropertyKind.Long = 1 -> Spruit.EventHubs.PropertyKind
+Spruit.EventHubs.PropertyKind.Null = 0 -> Spruit.EventHubs.PropertyKind
+Spruit.EventHubs.PropertyKind.String = 3 -> Spruit.EventHubs.PropertyKind
+Spruit.EventHubs.PropertyValue
+Spruit.EventHubs.PropertyValue.Equals(Spruit.EventHubs.PropertyValue other) -> bool
+Spruit.EventHubs.PropertyValue.Kind.get -> Spruit.EventHubs.PropertyKind
+Spruit.EventHubs.PropertyValue.PropertyValue() -> void
+Spruit.EventHubs.PropertyValue.TryGetBytes(out System.ReadOnlyMemory<byte> value) -> bool
+Spruit.EventHubs.PropertyValue.TryGetDouble(out double value) -> bool
+Spruit.EventHubs.PropertyValue.TryGetLong(out long value) -> bool
+Spruit.EventHubs.PropertyValue.TryGetString(out string? value) -> bool
+override Spruit.EventHubs.CaptureFormatException.Message.get -> string!
+override Spruit.EventHubs.DroppedKey.GetHashCode() -> int
+override Spruit.EventHubs.PropertyValue.Equals(object? obj) -> bool
+override Spruit.EventHubs.PropertyValue.GetHashCode() -> int
+override Spruit.EventHubs.PropertyValue.ToString() -> string!
+static Spruit.EventHubs.CaptureFile.ReadEvents(System.ReadOnlyMemory<byte> file) -> System.Collections.Generic.IEnumerable<Spruit.EventHubs.EventHubsEvent!>!
+static Spruit.EventHubs.DroppedKey.operator !=(Spruit.EventHubs.DroppedKey left, Spruit.EventHubs.DroppedKey right) -> bool
+static Spruit.EventHubs.DroppedKey.operator ==(Spruit.EventHubs.DroppedKey left, Spruit.EventHubs.DroppedKey right) -> bool
+static Spruit.EventHubs.PropertyValue.operator !=(Spruit.EventHubs.PropertyValue left, Spruit.EventHubs.PropertyValue right) -> bool
+static Spruit.EventHubs.PropertyValue.operator ==(Spruit.EventHubs.PropertyValue left, Spruit.EventHubs.PropertyValue right) -> bool
+~override Spruit.EventHubs.DroppedKey.Equals(object obj) -> bool
+~override Spruit.EventHubs.DroppedKey.ToString() -> string

@@ -6,7 +6,22 @@ the Capture archive in Azure Storage, recent ones from the hub over AMQP. It swi
 two sources as often as it needs to. Each switch is called a seam. At each seam, it checks for
 continuity; if it cannot prove continuity there, it reports a gap.
 
-**Status: early development.** The only public types are those of
-the error for a Capture file that is refused. No public call gives it yet.
+**Status: early development.** So far the package reads one Capture file that a program holds in
+memory. Nothing in it reads from Azure Storage or from the hub yet.
+
+```csharp
+try
+{
+    foreach (EventHubsEvent found in CaptureFile.ReadEvents(File.ReadAllBytes(path)))
+    {
+        Console.WriteLine($"{found.SequenceNumber} {found.EnqueuedTime:O}");
+    }
+}
+catch (CaptureFormatException error)
+{
+    // The events before the fault have been printed.
+    Console.Error.WriteLine(error.Message);
+}
+```
 
 Spruit's .NET packages are licensed under the [MIT licence](https://github.com/pcshrosbree/spruit/blob/main/dotnet/LICENSE).
