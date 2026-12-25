@@ -44,9 +44,9 @@ Such a read can also list the files once when it starts, and [end by itself](../
 
 ### One Capture file, without Azure
 
-A program that has a Capture file's bytes, from a local file, a download or a test, can [read its events](../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md) with a plain call. The whole file is in memory while it is read. In Rust, a plain read can also take a file from [a local disk](../decisions/0080-a-capture-file-is-read-from-a-local-disk.md) and decode one block at a time. Reading the events as a stream like a partition's is planned. Both serve a tool, a test, or a function that starts for each new file, like the one in [Microsoft's tutorial](https://learn.microsoft.com/azure/event-grid/event-hubs-integration).
+A program that has a Capture file's bytes, from a local file, a download or a test, can [read its events](../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md) with a plain call. The whole file is in memory while it is read. In Rust, a plain read can also take a file from [a local disk](../decisions/0080-a-capture-file-is-read-from-a-local-disk.md) and decode one block at a time. The same plain call is planned for .NET. Both languages are also to read a file block by block from an open stream, and in .NET a program will be able to read a path or a stream asynchronously ([decision 0082](../decisions/0082-more-ways-to-read-one-capture-file.md)). Reading the events as a stream like a partition's is planned too. All of them serve a tool, a test, or a function that starts for each new file, like the one in [Microsoft's tutorial](https://learn.microsoft.com/azure/event-grid/event-hubs-integration).
 
-- **When:** the plain call exists in both languages, in no release yet. The stream is planned for stage 3.
+- **When:** both languages have the plain call for bytes in memory, and Rust also has the one for a local disk. Neither library has a release yet. The other calls are planned for stage 3.
 - **The limit:** one file cannot show whether events are missing before or after it. And a partition's read cannot go on from a file's checkpoint.
 
 ### Tests that can stage a gap, a switch or a restart
@@ -87,7 +87,7 @@ A replay of the same events from the same checkpoints gives the same order, unle
 Both languages follow [one specification](../../spec/README.md) and are to be tested with the same data. From the same inputs, the two readers are to give the same events and gaps in the same order.
 
 - **When:** stage 3 for one partition, stage 4 for groups.
-- **The limit:** the two APIs have the same shape, but each follows the habits of its language.
+- **The limit:** the two APIs are alike, but each follows the habits of its language, and one can have a call that the other lacks.
 
 ## What Spruit does not do
 
@@ -117,7 +117,7 @@ Both languages follow [one specification](../../spec/README.md) and are to be te
 | Packages for F#, Reactive Extensions and [Trill](https://github.com/pcshrosbree/Trill) in .NET, and for Arrow record batches in Rust. Microsoft's .NET library works from F# too, and its Java client gives [a reactive stream](https://learn.microsoft.com/java/api/com.azure.messaging.eventhubs.eventhubconsumerasyncclient) | 5 | [Roadmap](../../ROADMAP.md#5-adapters) |
 | Recover what can still be read from a damaged Capture file, with doubtful events kept apart. Apache's Avro Tools, to which Microsoft points, have [a repair command](https://avro.apache.org/docs/1.11.1/api/java/org/apache/avro/tool/DataFileRepairTool.html) for Avro files | None named; after the first release, or sooner if someone needs it | [Issue 147](https://github.com/pcshrosbree/spruit/issues/147) |
 
-**Being looked into, and not promised:** a way to move from Microsoft's Event Processor for .NET ([#99](https://github.com/pcshrosbree/spruit/issues/99)), notices about what the reader is doing ([#109](https://github.com/pcshrosbree/spruit/issues/109)), Capture files without a hub to name ([#112](https://github.com/pcshrosbree/spruit/issues/112)) or in several copies ([#113](https://github.com/pcshrosbree/spruit/issues/113)), small messages packed into events ([#116](https://github.com/pcshrosbree/spruit/issues/116)), reading a folder of Capture files, or writing such files, for tests ([#119](https://github.com/pcshrosbree/spruit/issues/119)), and a server that lets Kafka clients read a Spruit stream ([#121](https://github.com/pcshrosbree/spruit/issues/121)).
+**Being looked into, and not promised:** a way to move from Microsoft's Event Processor for .NET ([#99](https://github.com/pcshrosbree/spruit/issues/99)), notices about what the reader is doing ([#109](https://github.com/pcshrosbree/spruit/issues/109)), a partition read from its Capture files without a hub to name ([#112](https://github.com/pcshrosbree/spruit/issues/112)) or in several copies ([#113](https://github.com/pcshrosbree/spruit/issues/113)), small messages packed into events ([#116](https://github.com/pcshrosbree/spruit/issues/116)), reading a folder of Capture files, or writing such files, for tests ([#119](https://github.com/pcshrosbree/spruit/issues/119)), and a server that lets Kafka clients read a Spruit stream ([#121](https://github.com/pcshrosbree/spruit/issues/121)).
 
 **In Microsoft's library today, and not in Spruit:**
 

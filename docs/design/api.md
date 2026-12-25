@@ -28,7 +28,7 @@ need not know which it is reading. The types for Event Hubs come from `Spruit.Ev
 The program asks for each batch or item, and the reader works ahead only as far as its bounded buffers allow. So a slow program slows the reader, and needs to do nothing for it
 ([invariant 13](invariants.md)).
 
-**Reading from the hub and from storage is always asynchronous,** because each of them can make the program wait. A Capture file on a local disk has a plain call, which blocks the thread while it reads ([decision 0080](../decisions/0080-a-capture-file-is-read-from-a-local-disk.md)). It is not built yet in .NET, and whether there will be an asynchronous one too is open.
+**Spruit's own reads from the hub and from storage are always asynchronous,** because each of them can make the program wait. A Capture file on a local disk has a plain call, which blocks the thread while it reads ([decision 0080](../decisions/0080-a-capture-file-is-read-from-a-local-disk.md)). It is not built yet in .NET. There, an asynchronous one is to come too ([decision 0082](../decisions/0082-more-ways-to-read-one-capture-file.md)).
 
 **A read of a hub ends normally by itself only if the program asks for that.** Otherwise, a read that has caught up waits for new events. It goes on until the program stops it or it fails. For a read of files only, the program can ask for the end ["caught up"](#end-when-caught-up).
 
@@ -459,14 +459,14 @@ holds, and yields the mode changes and gaps that are left. So a gap's `LastKnown
 A .NET program can also meet the exception inside another one. On a task that has failed, `Wait()` throws an `AggregateException` and `Exception` holds one. On a channel whose writer completed it with an error, `ReadAsync`
 first returns the items that are still queued, and then throws a `ChannelClosedException` with the error inside.
 
-**A program has to be able to name every type that reaches it.** So no exception whose type is internal to a package may come out of it: a program could catch that only by a base type, in the worst case `Exception`. Where a
+**A program has to be able to name every type that Spruit throws.** So no exception of Spruit's or of a library that it uses may come out of it with a type that is internal to a package: a program could catch that only by a base type, in the worst case `Exception`. Where a
 standard .NET type says what went wrong, such as `IOException`, Spruit uses it. In Rust the stream's error type is part of its signature.
 
 **Open:**
 
 - **Which other types there are, and exactly what they carry,** among them those for [a file that cannot be read](#a-file-that-cannot-be-read). What those have to say is settled there. An event that cannot be used gives [the error for a refused Capture file](#read-a-file-that-is-in-memory), with kinds of its own. The other types, and their fields, are not settled. Settled are the two above, but for their names, and the error for a refused Capture file. That one says what is wrong, which file if known, and where the fault is if it has a position
-  ([decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md)). No error holds an event's contents or a secret, even in an error it wraps
-  ([CAP-33](../../spec/capture-file.md#errors) says so for this one).
+  ([decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md)). No error of Spruit's holds an event's contents or a secret, even in an error it wraps
+  ([CAP-33](../../spec/capture-file.md#errors) says so for this one). The exception is an error of a stream of the program's own: if Spruit reports it, it comes out unchanged, in Rust inside `ReadError::Io` ([decision 0082](../decisions/0082-more-ways-to-read-one-capture-file.md), point 10).
 - **How a program tells a failure of the reader from one of its own.** A type that both can throw, such as `IOException`, does not say which failed.
 
 To settle before the reader first throws one to a program.
@@ -627,7 +627,7 @@ A consumer group belongs to the hub. A receiver on the hub is always in one, and
 - **A program with a coordinator has to name the group,** for each hub that it does not read as files only, or Spruit refuses to start. Its reader is exclusive: it can disconnect other readers of its partitions in that group. The program may name `$Default`, if that is what it wants. All its instances use the same group.
 - **Spruit creates no consumer group.** The one that a program names has to exist.
 
-**Which reads never need to set one?** (A program that has the right for one group alone may have to, if it lets the reader ask the hub.) A read of [files only](#which-source-a-read-uses), also with a coordinator, and the read of [a file in memory](#read-a-file-that-is-in-memory). A program that reads files first and accepts a long lag normally reads files alone, but if Capture stalls, the reader tries to go live.
+**Which reads never need to set one?** (A program that has the right for one group alone may have to, if it lets the reader ask the hub.) A read of [files only](#which-source-a-read-uses), also with a coordinator, and every read of [one Capture file](#read-a-file-that-is-in-memory) by itself. A program that reads files first and accepts a long lag normally reads files alone, but if Capture stalls, the reader tries to go live.
 
 ## Read a file that is in memory
 
@@ -699,7 +699,7 @@ for block in CaptureFile::open(&bytes)?.blocks() {
 ```
 
 - **In these examples, Rust gives the file's blocks and .NET its events,** for the reason that holds for batches: a .NET event owns its memory, and a Rust event is a view into the block that does.
-- **The error is the public one for a refused Capture file** ([decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md)): `CaptureFormatException` in .NET, `CaptureFormatError` in Rust, where it is a case of `ReadError`. The other cases there are a lack of memory and, for a file on a local disk, an I/O error. For an event that cannot be used it gets three more kinds: `SequenceNumberNotRising`, `EnqueuedTimeUnusable` and `OffsetUnusable`. It also gives the sequence number of the last event that came out, if there was one.
+- **The error is the public one for a refused Capture file** ([decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md)): `CaptureFormatException` in .NET, `CaptureFormatError` in Rust, where it is a case of `ReadError`. The other cases there are `OutOfMemory` and `Io`. A read from a local disk can give `Io`, and the planned read from a `std::io::Read` will use the same case. For an event that cannot be used it gets three more kinds: `SequenceNumberNotRising`, `EnqueuedTimeUnusable` and `OffsetUnusable`. It also gives the sequence number of the last event that came out, if there was one.
 - **Collecting the whole file at once loses the good events of a bad one.** In .NET, `ToList()` throws at the fault, and the events that it had are lost with the list. So are those that a Rust program collects into one `Result`. A program that wants them uses the loop.
 - **A damaged header shows itself** at the first step of the loop in .NET, and at `open` in Rust. A second loop over the same result in .NET decodes the file again.
 - **A block in Rust can be the good first part of a stored one,** if an event in it cannot be used. The error is then the next item.
@@ -716,7 +716,9 @@ for block in CaptureFile::open(&bytes)?.blocks() {
 
 **A file on a local disk has a plain call too** ([decision 0080](../decisions/0080-a-capture-file-is-read-from-a-local-disk.md)). The program gives its path, and Spruit decodes one block of the file at a time. The decision has the rules for errors. Those under [A file that cannot be read](#a-file-that-cannot-be-read) are for files in storage: an ordinary I/O error of the disk need not name a place in the file, and does not name the last event. In Rust the call is `LocalCaptureFile::open(path)?.blocks()`. In .NET it is not built yet.
 
-**There is no plain call that reads from a hub or from storage.** It would have to block a thread while it waits. A program that can afford that has the means already: `ToBlockingEnumerable()` in .NET, or a tokio runtime's
+**More ways are to come** ([decision 0082](../decisions/0082-more-ways-to-read-one-capture-file.md)): in .NET an asynchronous call for a path, and a plain and an asynchronous one for an open `System.IO.Stream`; in Rust a plain call for anything that implements `std::io::Read`. Such a stream only has to go forward, so an entry of a zip archive can be read as it is. It has to end where the file ends. None of them is built yet.
+
+**Spruit has no plain call that fetches from a hub or from storage itself.** It would have to block a thread while it waits. A program that can afford that has the means already: `ToBlockingEnumerable()` in .NET, or a tokio runtime's
 `block_on` in Rust. Neither belongs inside asynchronous code, where blocking can hang or panic.
 
 ## Several workers
