@@ -166,6 +166,8 @@
   href: ../../../decisions/0086-a-program-can-bring-its-own-retry-strategy.md
 - name: "0087. When a file read is refused, and how long a success counts"
   href: ../../../decisions/0087-when-a-file-read-is-refused-and-how-long-a-success-counts.md
+- name: "0088. Retry policies of the Azure SDK can be plugged in"
+  href: ../../../decisions/0088-retry-policies-of-the-azure-sdk-can-be-plugged-in.md
 - name: "0089. Further files of one second count in every name format"
   href: ../../../decisions/0089-further-files-of-one-second-count-in-every-name-format.md
 - name: "0090. Corrections to how Spruit waits and tries again"
