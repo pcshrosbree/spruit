@@ -44,6 +44,7 @@ are relative to the site's root.
 | Section | Built from | Published at |
 | --- | --- | --- |
 | Guide | `src/guide/` | `guide/` |
+| Samples | `src/samples/`, with code from `dotnet/samples/` and `rust/`, and outputs from `testdata/samples/expected/` | `samples/` |
 | Concepts | `docs/design/` | `concepts/` |
 | Specification | `spec/` | `specification/` |
 | Decisions | `docs/decisions/`, except the template | `decisions/` |
@@ -153,7 +154,8 @@ has that region complete: its opening and closing markers, in order.
 - a flowchart and a state diagram on a page made for the check are drawn, and so is every diagram that
   a page of the site shows;
 - the third-party notices are served, and every DocFX page's footer links to them;
-- the top bar lists the five sections in the order of `toc.json`, and each link is visible;
+- the top bar lists the six sections in the order of `toc.json`, and each link is visible;
+- in windows from 768 pixels on, each name in the top bar stands on one line, and nothing goes beyond the edge;
 - the palette, the logo and the home page's nine documentation glyphs follow the reader's light
   or dark preference. IBM Plex Sans, the logo and the glyphs load;
 - in both themes, each kind of word in code that the template's styles name has a contrast of at least 4.5 to its ground,

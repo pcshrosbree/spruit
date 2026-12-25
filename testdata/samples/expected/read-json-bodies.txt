@@ -1,0 +1,6 @@
+101 north: 21.5 degrees
+102 south: 19.25 degrees
+103 an empty body
+104 no body
+107 north: 22 degrees
+108 south: 18.75 degrees

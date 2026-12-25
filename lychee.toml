@@ -40,6 +40,8 @@ exclude = [
     # The rustdoc output the site's API page links to exists only after `just docs-build`.
     # The docs tests (LinkTests) check those links against the crates instead.
     "/docs/site/obj/cargo/doc/",
+    # DocFX's tab markers have the form of links and are none. LinkTests leaves them out too.
+    "#tab/(csharp|fsharp|rust)$",
     # gnu.org answers late or not at all at times, and these two pages, which decision 0044 links
     # to, timed out in the daily run. Every other link to gnu.org is still checked.
     "^https://www\\.gnu\\.org/licenses/l?gpl-3\\.0\\.html$",

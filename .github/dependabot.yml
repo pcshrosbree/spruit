@@ -7,7 +7,10 @@ version: 2
 
 updates:
   - package-ecosystem: cargo
-    directory: /rust
+    directories:
+      - /rust
+      # The comparisons with Apache's Avro library, a workspace of their own.
+      - /rust/samples/apache-avro
     schedule:
       interval: weekly
     cooldown:

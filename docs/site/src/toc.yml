@@ -1,6 +1,9 @@
 - name: "Guide"
   href: guide/
   topicHref: guide/index.md
+- name: "Samples"
+  href: samples/
+  topicHref: samples/index.md
 - name: "Concepts"
   href: concepts/
   topicHref: ../../design/README.md

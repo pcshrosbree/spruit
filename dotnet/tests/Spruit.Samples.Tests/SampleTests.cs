@@ -1,0 +1,105 @@
+using System.Diagnostics;
+using Shouldly;
+using Xunit;
+
+namespace Spruit.Samples.Tests;
+
+/// <summary>
+/// Runs samples as the documentation site tells a reader to, each as a program of its own, and compares what it prints with the
+/// output on its page. The comparisons with Apache's Avro library have to give the same events. There is a class for each
+/// project, so that they run side by side.
+/// </summary>
+/// <param name="program">The project's name.</param>
+/// <param name="fault">The file with what it prints about the cut file.</param>
+public abstract class ProgramTests(string program, string fault)
+{
+    private const string Sound = "readings.avro";
+    protected const string Cut = "readings-cut.avro";
+
+    private static readonly string s_files = Path.Combine(AppContext.BaseDirectory, "testdata", "samples");
+
+    [Fact]
+    public async Task ReadFile_SoundFile_PrintsWhatThePageShows() =>
+        (await RunAsync("read-file", Sound)).ShouldBe(Expected("read-file.dotnet"));
+
+    [Fact]
+    public async Task ReadProperties_SoundFile_PrintsWhatThePageShows() =>
+        (await RunAsync("read-properties", Sound)).ShouldBe(Expected("read-properties.dotnet"));
+
+    [Fact]
+    public async Task KeepGoodEvents_CutFile_PrintsWhatThePageShows() =>
+        (await RunAsync("keep-good-events", Cut)).ShouldBe(Expected(fault));
+
+    [Fact]
+    public async Task KeepGoodEvents_SoundFile_ReportsNoFault() =>
+        (await RunAsync("keep-good-events", Sound)).ShouldBe("6 good events\n");
+
+    /// <summary>What the page shows as the output: one file for both.</summary>
+    protected static string Expected(string name) =>
+        File.ReadAllText(Path.Combine(s_files, "expected", $"{name}.txt")).ReplaceLineEndings("\n");
+
+    /// <summary>Runs a sample, which must report no error, and gives what it printed.</summary>
+    protected async Task<string> RunAsync(string sample, string file = Sound)
+    {
+        (string output, string errors) = await RunBothAsync(sample, file);
+        errors.ShouldBeEmpty();
+        return output;
+    }
+
+    /// <summary>Runs a sample, which must end by itself, and gives what it wrote to its output and to its error stream.</summary>
+    protected async Task<(string Output, string Errors)> RunBothAsync(string sample, string file)
+    {
+        ProcessStartInfo start = new("dotnet")
+        {
+            ArgumentList =
+            {
+                Path.Combine(AppContext.BaseDirectory, $"{program}.dll"),
+                sample,
+                Path.Combine(s_files, file),
+            },
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        using Process? started = Process.Start(start);
+        Process process = started.ShouldNotBeNull();
+        Task<string> output = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
+        Task<string> errors = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+
+        process.ExitCode.ShouldBe(0);
+        return ((await output).ReplaceLineEndings("\n"), (await errors).ReplaceLineEndings("\n"));
+    }
+}
+
+/// <summary>The samples that have no comparison, or behave in a way of their own.</summary>
+/// <param name="program">The project's name.</param>
+public abstract class SpruitProgramTests(string program) : ProgramTests(program, "keep-good-events")
+{
+    [Fact]
+    public async Task ReadJsonBodies_SoundFile_PrintsWhatThePageShows() =>
+        (await RunAsync("read-json-bodies")).ShouldBe(Expected("read-json-bodies"));
+
+    [Fact]
+    public async Task ReadFile_CutFile_PrintsTheEventsBeforeTheFaultAndThenTheFault()
+    {
+        (string output, string errors) = await RunBothAsync("read-file", Cut);
+
+        output.ShouldBe(string.Join('\n', Expected("read-file.dotnet").Split('\n')[..4]) + "\n");
+        // The path before the text can be left out, for example if it has a '#'.
+        errors.ShouldEndWith(
+            "The block's data at byte 1120 claims 328 bytes, but 97 are left. The last event before it has the sequence number 104.\n"
+        );
+        errors.Count(c => c == '\n').ShouldBe(1);
+    }
+}
+
+public sealed class CSharpTests() : SpruitProgramTests("Spruit.Samples");
+
+public sealed class FSharpTests() : SpruitProgramTests("Spruit.Samples.FSharp");
+
+public sealed class CSharpAvroTests()
+    : ProgramTests("Spruit.Samples.ApacheAvro", "keep-good-events.apache-avro.dotnet");
+
+public sealed class FSharpAvroTests()
+    : ProgramTests("Spruit.Samples.FSharp.ApacheAvro", "keep-good-events.apache-avro.dotnet");

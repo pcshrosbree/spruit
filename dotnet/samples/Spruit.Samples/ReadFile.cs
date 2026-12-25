@@ -1,18 +1,24 @@
-// Reads one Capture file from a local disk: dotnet run --framework net10.0 -- PATH
-
-#region print-events
 using Spruit.EventHubs;
 
-try
+namespace Spruit.Samples;
+
+internal static class ReadFile
 {
-    foreach (EventHubsEvent found in CaptureFile.ReadEventsFromFile(args[0]))
+    #region print-events
+    internal static void Run(string path)
     {
-        Console.WriteLine($"{found.SequenceNumber} {found.EnqueuedTime:O}");
+        try
+        {
+            foreach (EventHubsEvent found in CaptureFile.ReadEventsFromFile(path))
+            {
+                Console.WriteLine($"{found.SequenceNumber} {found.EnqueuedTime:O}");
+            }
+        }
+        catch (CaptureFormatException error)
+        {
+            // The events before the fault have been printed.
+            Console.Error.WriteLine(error.Message);
+        }
     }
+    #endregion
 }
-catch (CaptureFormatException error)
-{
-    // The events before the fault have been printed.
-    Console.Error.WriteLine(error.Message);
-}
-#endregion

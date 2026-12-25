@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The same tasks as in Spruit.Samples.FSharp, with Apache's Avro library and without Spruit, for the comparisons on the
+       documentation site. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <!-- Numbers print the same in every country. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="ReadFile.fs" />
+    <Compile Include="ReadProperties.fs" />
+    <Compile Include="KeepGoodEvents.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Apache.Avro" />
+  </ItemGroup>
+</Project>

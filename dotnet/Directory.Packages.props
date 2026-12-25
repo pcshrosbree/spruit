@@ -28,6 +28,11 @@
     <PackageVersion Include="FSharp.Core" Version="11.0.102" />
   </ItemGroup>
 
+  <ItemGroup Label="Samples">
+    <!-- Only the comparisons in samples/ use it: they show a task without Spruit. No package of Spruit depends on it. -->
+    <PackageVersion Include="Apache.Avro" Version="1.12.2" />
+  </ItemGroup>
+
   <ItemGroup Label="Tests">
     <!-- xunit.v3.mtp-v2 is xUnit v3 on Microsoft.Testing.Platform 2.x, which coverlet.MTP
          also targets. -->

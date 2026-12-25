@@ -1,0 +1,59 @@
+# Samples
+
+> *Each sample is a small, complete program for one task, in C#, F# and Rust. You can run them now: they read a Capture file from a local disk, and two such files are in the repository. CI runs every sample and compares its output with the one on its page. A list at the end names the samples that are planned, and what each waits for.*
+
+## Samples that you can run
+
+| Task | What it shows | Compared with |
+| --- | --- | --- |
+| [Print the events of a file](read-file.md) | The shortest program that reads a Capture file | Apache Avro |
+| [Read bodies as JSON](read-json-bodies.md) | A body, an empty body, and no body at all | |
+| [Read properties and fields](read-properties.md) | The sender's properties with their types, and the fields of the message | Apache Avro |
+| [Keep the good events of a damaged file](keep-good-events.md) | The events before the first fault, and what the fault is | Apache Avro |
+
+A Capture file is an [Avro](https://avro.apache.org/) file, so three pages also show the task without Spruit, with Apache's Avro library.
+
+## The files that they read
+
+Both are in [`testdata/samples/`](../../../../testdata/samples/README.md), with invented events of a greenhouse:
+
+- **`readings.avro`** has six events, in two blocks. An Avro file stores its records in blocks.
+- **`readings-cut.avro`** is the same file, cut off in its second block, as after a download that stopped too early.
+
+You can also give the samples a Capture file of your own. The one with JSON expects bodies like those of the greenhouse.
+
+## Run a sample
+
+No packages are published yet, so build from the source. Clone [the repository](https://github.com/pcshrosbree/spruit), and use the command on the sample's page in its root folder. For .NET, install the SDK that `global.json` names and the .NET 10 runtime; for Rust, `rustup` installs the right toolchain by itself.
+
+F# uses the .NET library as C# does.
+
+## Planned samples
+
+These three need nothing new from Spruit:
+
+- read a file in an asynchronous program, on another thread
+- tell errors apart: a damaged file, a sound file over a limit, a fault of the disk
+- test your own handler in CI with a small Capture file
+
+Each of the others waits for a part of Spruit. The [roadmap](../../../../ROADMAP.md) has the order of the parts.
+
+| Task | Waits for |
+| --- | --- |
+| Read a partition from its oldest event, from a number or from a time | A public reader of a partition |
+| Ask how far back the history goes | A public reader of a partition |
+| Decide what to do at a gap, and see why a missing number is not always one | A public reader of a partition |
+| Go on with a partition where a program stopped | A public reader of a partition, and checkpoints |
+| Sign in with an identity | Reading from storage |
+| Go from the files to live events | The live reader and the checked switch |
+| Handle a Capture that stalls, or a hub that has dropped events | The live reader and the checked switch |
+| Run a service in several copies, event by event or in batches | Coordination and a checkpoint store |
+| Merge partitions of several hubs, one of which goes quiet | Partition groups and the merge |
+| Watch a reader with metrics and traces | Telemetry |
+| Test a gap, a switch or an outage without Azure | The testing packages |
+| Use mocks in a unit test | The public types of the reader |
+| Process a stream with Reactive Extensions (.NET) | The adapter for Reactive Extensions |
+| Process a stream with Trill (.NET) | The adapter for Trill |
+| Turn events into Arrow record batches (Rust) | The Arrow adapter |
+
+Two more depend on packages that are only being considered: test events made with AutoFixture, and dependency injection, both for .NET.

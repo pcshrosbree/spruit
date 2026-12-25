@@ -98,6 +98,8 @@ your machine, and nothing else. CI also runs:
 - the coverage reports and CodeQL code scanning;
 - the Rust unit and integration tests in an optimised build with overflow checks too
   (`just rust-test-release`), on Linux;
+- the samples that the documentation compares with Apache's Avro library (`just rust-samples-check` and
+  `just rust-samples-deny`), when a change touches Rust, `spec/` or `testdata/`;
 - the Rust and .NET jobs, the repository checks with `just links`, and the documentation site's
   tests and build, on Windows and macOS as well as Linux; on Windows, also the `pre-commit` hook;
 - the spikes' C# checks (`just spikes-check`), when a change touches `spikes/`;

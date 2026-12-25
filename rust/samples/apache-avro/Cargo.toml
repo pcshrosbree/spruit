@@ -1,0 +1,76 @@
+# The same tasks as in the examples of spruit-eventhubs, with Apache's Avro library and without Spruit, for the
+# comparisons on the documentation site. It is a workspace of its own, with its own Cargo.lock, so that Spruit's build and
+# lock file do not get the library and what it brings along. `just rust-samples-check` checks it.
+[package]
+name = "spruit-samples-apache-avro"
+description = "Comparisons for Spruit's documentation: a Capture file read with Apache's Avro library."
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[[bin]]
+name = "read_file"
+path = "src/read_file.rs"
+
+[[bin]]
+name = "read_properties"
+path = "src/read_properties.rs"
+
+[[bin]]
+name = "keep_good_events"
+path = "src/keep_good_events.rs"
+
+[dependencies]
+# Apache-2.0. It brings along many crates that Spruit itself does not use.
+apache-avro = { version = "0.23.0", default-features = false }
+
+[workspace]
+
+# The rules of ../../Cargo.toml, which a crate outside that workspace cannot inherit. The reasons are there. A test
+# compares the two (tests/output.rs).
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)', 'cfg(fuzzing)', 'cfg(kani)'] }
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unsafe_code = "deny"
+
+[lints.rustdoc]
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "warn"
+
+[lints.clippy]
+allow_attributes_without_reason = "warn"
+undocumented_unsafe_blocks = "warn"
+multiple_unsafe_ops_per_block = "warn"
+unwrap_used = "warn"
+redundant_clone = "warn"
+implicit_clone = "warn"
+clone_on_ref_ptr = "warn"
+assigning_clones = "warn"
+needless_pass_by_value = "warn"
+large_types_passed_by_value = "warn"
+unnecessary_to_owned = "warn"
+inefficient_to_string = "warn"
+let_underscore_must_use = "warn"
+unused_result_ok = "warn"
+wildcard_enum_match_arm = "warn"
+significant_drop_in_scrutinee = "warn"
+iter_over_hash_type = "warn"
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+todo = "warn"
+unimplemented = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+ignore_without_reason = "warn"
+should_panic_without_expect = "warn"
+too_many_lines = "warn"
+excessive_nesting = "warn"
+wildcard_imports = "warn"
+mod_module_files = "warn"
+redundant_allocation = "warn"
+box_collection = "warn"
+vec_box = "warn"
+rc_buffer = "warn"

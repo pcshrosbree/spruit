@@ -89,7 +89,7 @@ _layout: landing
 <li><strong>Next</strong> <span>Reading a partition from its Capture files alone.</span></li>
 <li><strong>Later</strong> <span>The live hub, the switch, merged partitions.</span></li>
 </ol>
-<p class="small">No packages yet: build from <code>main</code>. <a href="../../../ROADMAP.md">Roadmap</a></p>
+<p class="small">No packages yet: build from <code>main</code>. <a href="samples/read-file.md">Run this example</a> · <a href="../../../ROADMAP.md">Roadmap</a></p>
 </div>
 <div class="code">
 <div class="tabs" role="radiogroup" aria-label="Language of the example">
@@ -122,6 +122,7 @@ _layout: landing
 <nav class="sections" aria-label="What each section holds">
 <ul>
 <li><a href="guide/index.md">Guide</a><p>To be published with the reader of a partition.</p></li>
+<li><a href="samples/index.md">Samples</a><p>Small programs in C#, F# and Rust that read a Capture file.</p></li>
 <li><a href="../../design/README.md">Concepts</a><p>The design: goals, invariants, <a href="../../design/reader.md">the reader</a>, merge and coordination.</p></li>
 <li><a href="../../../spec/README.md">Specification</a><p>The exact rules for both implementations; being written.</p></li>
 <li><a href="../../decisions/README.md">Decisions</a><p>Each design decision, with its reasoning.</p></li>

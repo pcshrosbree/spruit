@@ -1,0 +1,14 @@
+101 id: north-1, content type: application/json
+  battery (Double): 0.75
+  checksum (Bytes): 3 bytes
+  firmware (String): 2.4
+  uptime-hours (Long): 1200
+  the battery is 75 % full
+102 id: -, content type: application/json
+103 id: -, content type: -
+  kind (String): heartbeat
+104 id: -, content type: -
+  kind (String): heartbeat
+107 id: -, content type: application/json
+  calibrated (Null): null
+108 id: -, content type: application/json

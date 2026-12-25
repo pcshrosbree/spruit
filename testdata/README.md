@@ -21,6 +21,7 @@ Planned contents:
 | [`partition/`](partition/) | The Capture files of one partition, each case with the stream that a read of files only has to give for them ([their format](partition/README.md)) | As in `stream/`, and by the same script |
 | [`names/`](names/) | Names as a listing gives them, each case with the files of one partition in their order, and formats of names, each with whether Spruit refuses it ([their form](names/README.md)). No files | Written by hand from ITEM-23. [`check_name_cases.py`](../spikes/capture-cases/check_name_cases.py) checks them against the rule |
 | [`merge/`](merge/) | Golden merge cases: each source's item stream as input, and the merged stream expected from them ([the merge rules](../spec/merge.md#golden-merge-cases)) | Written by hand from the rules each case's `case.json` names. No Azure was used, and the events are invented |
+| [`samples/`](samples/) | The Capture files that the samples of the documentation site read, and what each sample prints ([what is in them](samples/README.md)). No shared cases: no decoder test reads them | Invented events; [`make_sample_files.py`](../spikes/capture-cases/make_sample_files.py) makes the Capture files. The outputs are written by hand |
 
 Expected item streams use the canonical form in [Stream items](../spec/stream-items.md#canonical-form).
 In a merged stream, each event, mode change, gap item and `end` line also carries its source

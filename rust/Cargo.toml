@@ -6,7 +6,8 @@ members = [
 ]
 # Built with cargo-fuzz, by hand (docs/contributing/rust.md, "Fuzzing").
 # forbidden-uses breaks the rules of clippy.toml on purpose (`just rust-forbidden-uses`).
-exclude = ["crates/spruit-eventhubs/fuzz", "forbidden-uses"]
+# samples/apache-avro has dependencies that Spruit does not want in its own lock file (`just rust-samples-check`).
+exclude = ["crates/spruit-eventhubs/fuzz", "forbidden-uses", "samples/apache-avro"]
 
 [workspace.package]
 version = "0.1.0"

@@ -102,6 +102,28 @@ h6 {
   width: auto;
 }
 
+/* The bar shows every section's name on one line, also in a window that is only a little wider than the one where the
+   template puts the bar behind a button (768px). The search box gives way. */
+@media (min-width: 768px) and (max-width: 1160px) {
+  .navbar #navbar .nav-link {
+    padding-right: 0.35rem;
+    padding-left: 0.35rem;
+    font-size: 0.9375rem;
+    white-space: nowrap;
+  }
+  .navbar #navbar form.search {
+    flex: 0 1 12rem;
+    min-width: 0;
+  }
+}
+@media (min-width: 768px) and (max-width: 860px) {
+  .navbar #navbar .nav-link {
+    padding-right: 0.25rem;
+    padding-left: 0.25rem;
+    font-size: 0.875rem;
+  }
+}
+
 /* Each theme shows its own lockup (main.js adds the dark one), and each its own documentation
    glyphs: a page gives a glyph as two images, the light one with class "only-light" and the
    dark one with class "only-dark". */
@@ -417,14 +439,14 @@ article > h4 {
   }
 }
 
-/* ---------- The five sections, and the closing lines ---------- */
+/* ---------- The six sections, and the closing lines ---------- */
 
 :where(.home) .sections {
   margin-top: 44px;
 }
 :where(.home) .sections ul {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 0 24px;
   margin: 0;
   padding: 0;
