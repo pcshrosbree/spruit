@@ -3,11 +3,11 @@
 use proptest::prelude::*;
 
 use super::stored::{MapForm, SMALLEST, Stored, Value, any_event, any_map_form, events, sample};
-use super::{block, count, deflate, file};
+use super::{block, count, deflate, file, same, sources};
 use crate::capture::batch::Batch;
 use crate::capture::error::{BlockError, DecodeError};
-use crate::capture::header::Header;
 use crate::capture::limits::{CaptureLimitName, Limits};
+use crate::capture::pieces::Pieces;
 use crate::capture::reader::BlockReader;
 use crate::capture::records::CaptureSchema;
 
@@ -15,12 +15,20 @@ use crate::capture::records::CaptureSchema;
 type Blocks = Vec<Vec<Stored>>;
 
 fn read_as(input: &[u8], schema: CaptureSchema, limits: Limits) -> (Blocks, Option<BlockError>) {
-    let header = Header::read(input, &limits).unwrap();
-    let mut reader = BlockReader::new(input, &header, schema, limits);
+    same(sources(input).map(|source| read_from(source, schema, limits)))
+}
+
+fn read_from(
+    mut source: Pieces<'_>,
+    schema: CaptureSchema,
+    limits: Limits,
+) -> (Blocks, Option<BlockError>) {
+    let header = source.read_header(&limits).unwrap();
+    let mut reader = BlockReader::new(&header, schema, limits);
     let mut batch = Batch::new();
     let mut blocks = Vec::new();
     loop {
-        let read = reader.read_block(&mut batch);
+        let read = source.read_block(&mut reader, &mut batch);
         if read == Ok(false) {
             assert_eq!(batch.len(), 0, "at the end");
             return (blocks, None);
@@ -28,7 +36,8 @@ fn read_as(input: &[u8], schema: CaptureSchema, limits: Limits) -> (Blocks, Opti
         blocks.push(events(&batch));
         if let Err(fault) = read {
             // Asked again, it has to give the same, and never the end of the file.
-            let again = reader.read_block(&mut batch).expect_err("the same fault");
+            let again = source.read_block(&mut reader, &mut batch);
+            let again = again.expect_err("the same fault");
             assert_eq!(again, fault);
             assert_eq!(blocks.last(), Some(&events(&batch)));
             return (blocks, Some(fault));

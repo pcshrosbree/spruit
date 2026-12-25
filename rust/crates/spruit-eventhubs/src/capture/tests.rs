@@ -8,15 +8,19 @@ mod header;
 mod inflate;
 mod json;
 mod map_blocks;
+mod pieces;
 mod reader;
 mod schema;
 mod shared_cases;
 mod stored;
 mod values;
 
+use std::fmt::Debug;
+
 use miniz_oxide::deflate::compress_to_vec;
 
 use super::header::SYNC_BYTES;
+use super::pieces::Pieces;
 
 const MAGIC: &[u8] = b"Obj\x01";
 const SYNC: [u8; SYNC_BYTES] = *b"spruit-sync-mark";
@@ -29,6 +33,24 @@ const END: u8 = 0;
 const VALUE_BITS: u32 = 7;
 const VALUE: u64 = 0x7f;
 const MORE: u8 = 0x80;
+
+/// The three sources of `testdata/capture/README.md`: memory, one that brings only what it is asked for, and one that
+/// reads ahead.
+fn sources(file: &[u8]) -> [Pieces<'_>; 3] {
+    const AHEAD: usize = 100;
+    [
+        Pieces::whole(file),
+        Pieces::arriving(file, 0),
+        Pieces::arriving(file, AHEAD),
+    ]
+}
+
+/// What all three sources gave.
+fn same<T: PartialEq + Debug>([memory, exact, ahead]: [T; 3]) -> T {
+    assert_eq!(exact, memory, "only what was asked for");
+    assert_eq!(ahead, memory, "read ahead");
+    memory
+}
 
 /// Zigzag-encodes a `long` in as few bytes as it takes.
 fn long(value: i64) -> Vec<u8> {

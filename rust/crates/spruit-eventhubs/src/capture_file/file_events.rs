@@ -2,6 +2,7 @@
 
 use crate::capture::error::BlockError;
 use crate::capture::reader::BlockReader;
+use crate::capture::window::Window;
 use crate::event::batch::{EventBatch, ReadState};
 use crate::event::error::{EventError, EventFault, ResolveError};
 use crate::event::position::EventPosition;
@@ -10,7 +11,8 @@ use crate::{CaptureErrorKind, CaptureFormatError, ReadError};
 /// The blocks of one file that are still to be read. What a read keeps from block to block is not here, since it goes on in
 /// the next file.
 pub(crate) struct FileEvents<'f> {
-    reader: BlockReader<'f>,
+    file: Window<'f>,
+    reader: BlockReader,
 }
 
 /// What a block with events gave: the good ones up to one that cannot be used, and what is wrong with that one. There is
@@ -37,8 +39,8 @@ impl BlockEvents {
 }
 
 impl<'f> FileEvents<'f> {
-    pub(super) fn new(reader: BlockReader<'f>) -> Self {
-        Self { reader }
+    pub(super) fn new(file: Window<'f>, reader: BlockReader) -> Self {
+        Self { file, reader }
     }
 
     /// Decodes blocks up to the next one with events. A block without any is passed over. `None` is the end of the file.
@@ -51,7 +53,7 @@ impl<'f> FileEvents<'f> {
         loop {
             // Each block has memory of its own, since the program can keep it.
             let mut events = EventBatch::new();
-            let more = self.reader.read_block(events.stored_mut());
+            let more = self.reader.read_block(self.file, events.stored_mut());
             if !more.map_err(|error| refused(error, read))? {
                 return Ok(None);
             }
@@ -64,7 +66,7 @@ impl<'f> FileEvents<'f> {
     /// Decodes the next block and leaves its events as they are stored, for a search. It can have none. `false` is the end of
     /// the file.
     pub(crate) fn read_stored(&mut self, events: &mut EventBatch) -> Result<bool, ReadError> {
-        Ok(self.reader.read_block(events.stored_mut())?)
+        Ok(self.reader.read_block(self.file, events.stored_mut())?)
     }
 
     /// What the stored events of a block give from the one at `first` on, or `None` if there is none.

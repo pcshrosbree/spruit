@@ -2,7 +2,7 @@
 
 use proptest::prelude::*;
 
-use super::{CODEC_KEY, MAGIC, SCHEMA_KEY, SYNC, entry, header, long};
+use super::{CODEC_KEY, MAGIC, SCHEMA_KEY, SYNC, entry, header, long, same, sources};
 use crate::capture::error::DecodeError;
 use crate::capture::header::{Codec, Header, SYNC_BYTES};
 use crate::capture::limits::{CaptureLimitName, DecompressedBlockBytes, Limits};
@@ -18,7 +18,11 @@ fn codec(name: &[u8]) -> Vec<u8> {
 }
 
 fn read(input: &[u8]) -> Result<Header<'_>, DecodeError> {
-    Header::read(input, &Limits::default())
+    read_with(input, &Limits::default())
+}
+
+fn read_with<'f>(input: &'f [u8], limits: &Limits) -> Result<Header<'f>, DecodeError> {
+    same(sources(input).map(|mut source| source.read_header(limits)))
 }
 
 #[test]
@@ -108,7 +112,7 @@ fn eleven_bytes() -> Limits {
 #[test]
 fn a_metadata_entry_may_be_as_long_as_its_limit() {
     let input = header(&[entry(SCHEMA_KEY, &[b' '; 11])]);
-    assert!(Header::read(&input, &eleven_bytes()).is_ok());
+    assert!(read_with(&input, &eleven_bytes()).is_ok());
 }
 
 #[test]
@@ -124,7 +128,7 @@ fn a_metadata_key_or_value_over_its_limit_is_refused() {
             limit: CaptureLimitName::MetadataEntryBytes,
             value: 11,
         });
-        assert_eq!(Header::read(&header(&entries), &eleven_bytes()), refused);
+        assert_eq!(read_with(&header(&entries), &eleven_bytes()), refused);
     }
 }
 
@@ -138,13 +142,13 @@ fn a_length_past_the_end_comes_before_its_limit() {
         available: 3,
         what: "header metadata entry",
     });
-    assert_eq!(Header::read(&input, &eleven_bytes()), refused);
+    assert_eq!(read_with(&input, &eleven_bytes()), refused);
 }
 
 #[test]
 fn metadata_may_have_as_many_entries_as_its_limit() {
     let input = header(&[schema(), entry(b"k", b"v")]);
-    assert!(Header::read(&input, &eleven_bytes()).is_ok());
+    assert!(read_with(&input, &eleven_bytes()).is_ok());
 }
 
 #[test]
@@ -155,7 +159,7 @@ fn metadata_over_its_limit_is_refused() {
         limit: CaptureLimitName::MetadataEntries,
         value: 2,
     });
-    assert_eq!(Header::read(&input, &eleven_bytes()), refused);
+    assert_eq!(read_with(&input, &eleven_bytes()), refused);
 }
 
 /// The .NET decoder has the same ones.

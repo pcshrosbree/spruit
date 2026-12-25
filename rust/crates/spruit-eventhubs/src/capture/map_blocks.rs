@@ -5,13 +5,13 @@
 //! block of count zero. A negative count means its absolute value, followed by the block's size
 //! in bytes.
 
-use super::cursor::Cursor;
+use super::cursor::{Cursor, Outer};
 use super::error::DecodeError;
 use super::limits::CaptureLimitName;
 
 /// The fewest bytes one map entry can take: a one-byte key length and a one-byte value (a union
 /// index or a byte-string length).
-const MIN_ENTRY_BYTES: usize = 2;
+pub(super) const MIN_ENTRY_BYTES: usize = 2;
 
 /// Walks a map's block headers, so that the caller reads only keys and values.
 ///
@@ -22,7 +22,7 @@ const MIN_ENTRY_BYTES: usize = 2;
 pub(crate) struct MapBlocks<'a> {
     entries_left_in_block: u64,
     /// For a block with a declared size: where it ends, and the cursor's input outside it.
-    sized: Option<(usize, &'a [u8])>,
+    sized: Option<(usize, Outer<'a>)>,
     total: u64,
     limit: CaptureLimitName,
     max_entries: u64,

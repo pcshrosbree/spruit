@@ -87,6 +87,10 @@ pub use capture::FuzzDecompressor;
 
 /// Reads a Capture file's header for the fuzz target, and returns where the header ends. cargo-fuzz sets
 /// `cfg(fuzzing)`; no other build has this function.
+///
+/// # Panics
+///
+/// If the same header in pieces gives another result.
 #[cfg(fuzzing)]
 #[doc(hidden)]
 #[must_use]
@@ -99,7 +103,8 @@ pub fn fuzz_capture_header(input: &[u8]) -> Option<usize> {
 ///
 /// # Panics
 ///
-/// If a fault comes with events of its own block, or does not come again when the reader is asked again. So a run that
+/// If a fault comes with events of its own block, or does not come again when the reader is asked again. Or if the same file
+/// in pieces gives another result for a block, or another number of events. So a run that
 /// is short of memory can panic too.
 #[cfg(fuzzing)]
 #[doc(hidden)]

@@ -6,13 +6,13 @@ use super::error::DecodeError;
 use super::header::{Codec, Header, SYNC_BYTES};
 use super::inflate::{InflateError, Inflater};
 use super::limits::{self, CaptureLimitName, Limits};
+use super::window::{Stop, Window};
 
 /// The fewest bytes a record takes with either expected schema: one for each of its six fields.
 const MIN_RECORD_BYTES: usize = 6;
 
-/// Reads a file's blocks one at a time, after its header.
-pub(crate) struct Blocks<'f> {
-    file: &'f [u8],
+/// Reads a file's blocks one at a time, after its header. It holds none of the file's bytes: it is given them for each block.
+pub(crate) struct Blocks {
     first: usize,
     at: Position,
     codec: Codec,
@@ -44,10 +44,9 @@ pub(crate) struct Block<'b> {
     pub(crate) after: Position,
 }
 
-impl<'f> Blocks<'f> {
-    pub(crate) fn new(file: &'f [u8], header: &Header<'f>, limits: Limits) -> Self {
+impl Blocks {
+    pub(crate) fn new(header: &Header<'_>, limits: Limits) -> Self {
         Self {
-            file,
             first: header.end,
             at: Position {
                 offset: header.end,
@@ -60,18 +59,76 @@ impl<'f> Blocks<'f> {
         }
     }
 
+    /// Where the next block starts, or the file ends. The bytes before it are not needed again.
+    #[cfg_attr(
+        not(any(test, fuzzing)),
+        expect(
+            dead_code,
+            reason = "for the read of a file on a local disk (docs/decisions/0080), which is not written yet"
+        )
+    )]
+    pub(crate) fn offset(&self) -> usize {
+        self.at.offset
+    }
+
+    /// Up to where the file's bytes are needed next, or `None` if [`Blocks::read`] can be called. The window has to start at
+    /// the next block or before it.
+    ///
+    /// It refuses nothing. If `read` will refuse one of the block's two numbers, or finds the end of the file, the bytes are
+    /// enough. So the block's data is asked for only after the checks of its size (CAP-35).
+    #[cfg_attr(
+        not(any(test, fuzzing)),
+        expect(
+            dead_code,
+            reason = "for the read of a file on a local disk (docs/decisions/0080), which is not written yet"
+        )
+    )]
+    pub(crate) fn needs(&self, file: Window<'_>) -> Option<usize> {
+        if self.at_end(&file) {
+            return None;
+        }
+        match self.look(&file) {
+            Err(Stop::Needs(end)) => Some(end),
+            Ok(()) | Err(Stop::Enough) => None,
+        }
+    }
+
+    /// Whether all blocks have been passed. A file has at least one, so where the first one is missing, this is not the end:
+    /// reading it fails.
+    fn at_end(&self, file: &Window<'_>) -> bool {
+        self.at.offset >= file.file_length() && self.at.offset != self.first
+    }
+
+    fn look(&self, file: &Window<'_>) -> Result<(), Stop> {
+        let end = file.file_length();
+        let (count, size_offset) = file.long(self.at.offset, end)?;
+        if u64::try_from(count).map_or(true, |count| count > self.limits.max_block_records) {
+            return Err(Stop::Enough);
+        }
+        let (size, data_offset) = file.length(size_offset, end)?;
+        if size > self.limits.max_block_bytes {
+            return Err(Stop::Enough);
+        }
+        file.bytes(data_offset, size.saturating_add(SYNC_BYTES), end)?;
+        Ok(())
+    }
+
     /// Reads the next block, or returns `None` at the end of the file. It does not move on: until
     /// [`Blocks::pass`] is called, it gives the same block or the same error again.
-    pub(crate) fn read(&mut self) -> Result<Option<Block<'_>>, DecodeError> {
+    ///
+    /// If the window is not the whole file, it has to hold what [`Blocks::needs`] asked for.
+    pub(crate) fn read<'b>(
+        &'b mut self,
+        file: Window<'b>,
+    ) -> Result<Option<Block<'b>>, DecodeError> {
         let Position {
             offset,
             decompressed,
         } = self.at;
-        // A file has at least one block. Where the first one is missing, the read below fails.
-        if offset >= self.file.len() && offset != self.first {
+        if self.at_end(&file) {
             return Ok(None);
         }
-        let mut cursor = Cursor::at(self.file, offset);
+        let mut cursor = file.cursor(offset);
         let count = self.read_count(&mut cursor)?;
         let size = self.read_size(&mut cursor)?;
         let data_offset = cursor.pos();
@@ -108,7 +165,7 @@ impl<'f> Blocks<'f> {
         self.at = after;
     }
 
-    fn read_count(&self, cursor: &mut Cursor<'f>) -> Result<u64, DecodeError> {
+    fn read_count(&self, cursor: &mut Cursor<'_>) -> Result<u64, DecodeError> {
         let offset = cursor.pos();
         let count = cursor.read_long("block record count")?;
         if count < 0 {
@@ -126,7 +183,7 @@ impl<'f> Blocks<'f> {
         Ok(count)
     }
 
-    fn read_size(&self, cursor: &mut Cursor<'f>) -> Result<usize, DecodeError> {
+    fn read_size(&self, cursor: &mut Cursor<'_>) -> Result<usize, DecodeError> {
         let offset = cursor.pos();
         let size = cursor.read_len("block data")?;
         let limit = self.limits.max_block_bytes;
