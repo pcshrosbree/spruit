@@ -1,0 +1,16 @@
+{
+  "about": "The read gives 4 and 5. The second file begins with 3, so the read stops there. The error names 8, the first number of the third file.",
+  "rules": ["ITEM-18", "ITEM-22"],
+  "wrong_reader": [
+    "Names no number, because every event of the second file can be used by itself",
+    "Goes on with the third file"
+  ],
+  "stopped_at": 3,
+  "new_start": 8,
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

@@ -1,0 +1,15 @@
+{
+  "about": "The read gives 1 and stops at 2, which has an empty offset. The third file holds 5 and 6 in one block. Event 6 has an empty offset too, and the error still names 5.",
+  "rules": ["EVENT-5", "ITEM-22"],
+  "wrong_reader": [
+    "Names no number, because an event of that block cannot be used"
+  ],
+  "stopped_at": 2,
+  "new_start": 5,
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

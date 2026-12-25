@@ -164,7 +164,7 @@ hands over a record.
 
   **Three texts are special,** in a record and in a live string after its conversion. The comparison is exact, and a sender's own string with such a text is treated in the same way:
 
-  | Text | In an application property | In an annotation, or a string field of the properties section |
+  | Text | In an application property | In an annotation, or a field of the properties section that a record holds as a string, the two times included |
   | --- | --- | --- |
   | Ends in a space and `cannot be converted to an Avro type` | Dropped | Dropped |
   | `9999-12-31T23:59:59.9999999` | Dropped | Dropped |
@@ -256,13 +256,13 @@ These keys join `seq`, `enqueued`, `merge_time` and `origin` inside each `event`
 | `offset` | string, or `null` when the output leaves it out |
 | `body` | the bytes in base64, or `null` when there is no body. An empty body is `""` |
 | `properties`, `annotations` | an object from key to value |
-| `fields` | an object from a field's hyphenated name to its value |
+| `fields` | an object from a field's hyphenated name to its value. The names are `message-id`, `user-id`, `to`, `subject`, `reply-to`, `correlation-id`, `content-type`, `content-encoding`, `absolute-expiry-time`, `creation-time`, `group-id`, `group-sequence` and `reply-to-group-id` |
 | `dropped` | an array of the dropped keys, each an object such as `{"place": "property", "key": "price"}`. The place is `property`, `annotation` or `field`; a dropped partition key (EVENT-17) is the field `partition-key`. Each pair of place and key is there once. Sorted by the UTF-8 bytes of the place, then of the key; empty when nothing was dropped |
 
 - **Names are kept as they are:** the names in `properties` and `annotations` exactly, and those in `fields` with AMQP's hyphens. The rule that keys are `snake_case` is for the names that the form itself defines.
 - **A `long`** is a JSON integer in the range of a signed 64-bit integer, with no fraction or exponent, and is never read through a floating-point number.
 - **A value names its kind,** so that `1` and `"1"` cannot be confused: `{"long": 1}`, `{"string": "1"}`, `{"bytes": "AQI="}`, `{"null": null}`. A `double` is written as its 64 bits in
-  hexadecimal, `{"double": "3fb99999a0000000"}`, because JSON has no NaN, no infinity and no dependable negative zero. A creation or expiry time is `{"time": "2026-12-20T10:00:00.000Z"}`, in the form that
+  hexadecimal, `{"double": "3fb99999a0000000"}`, because JSON has no NaN, no infinity and no dependable negative zero. A user id is `bytes` and a group sequence is a `long` (EVENT-10). A creation or expiry time is `{"time": "2026-12-20T10:00:00.000Z"}`, in the form that
   [Stream items](stream-items.md#canonical-form) gives for times. A timestamp in a property or an annotation is a `string`, with its seven digits (EVENT-9).
 - A golden merge case may leave these keys out, since the merge does not look at them. The rule: a case states all of them for an event or none of them, and none means that the case says nothing about them, not that they are empty. The comparison then leaves them out of the actual event as well. Examples on other pages may leave them out too.
 
