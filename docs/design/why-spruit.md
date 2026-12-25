@@ -44,7 +44,7 @@ Such a read can also list the files once when it starts, and [end by itself](../
 
 ### One Capture file, without Azure
 
-A program that holds a Capture file in memory can [read its events](../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md) with a plain call. Reading them as a stream like a partition's is planned. Both serve a tool, a test, or a function that starts for each new file, like the one in [Microsoft's tutorial](https://learn.microsoft.com/azure/event-grid/event-hubs-integration).
+A program that has a Capture file's bytes, from a local file, a download or a test, can [read its events](../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md) with a plain call. The whole file is in memory while it is read. Reading the events as a stream like a partition's is planned. Both serve a tool, a test, or a function that starts for each new file, like the one in [Microsoft's tutorial](https://learn.microsoft.com/azure/event-grid/event-hubs-integration).
 
 - **When:** the plain call exists in both languages, in no release yet. The stream is planned for stage 3.
 - **The limit:** one file cannot show whether events are missing before or after it. And a partition's read cannot go on from a file's checkpoint.

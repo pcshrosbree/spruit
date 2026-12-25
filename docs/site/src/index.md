@@ -85,7 +85,7 @@ _layout: landing
 <div class="today-text">
 <h2 id="today-title">Where Spruit stands</h2>
 <ol class="road">
-<li class="done"><strong>Exists</strong> <span>Spruit reads one Capture file that your program holds in memory. If it finds a fault in the file, the events that it could read before the fault come first, then an error that says what is wrong and which event came out last, if any did.</span></li>
+<li class="done"><strong>Exists</strong> <span>Your program passes the bytes of one Capture file, from a local file, a download or a test, and Spruit reads its events. The whole file is in memory while it is read. If Spruit finds a fault in the file, the events that it could read before the fault come first, then an error that says what is wrong and which event came out last, if any did.</span></li>
 <li><strong>Next</strong> <span>Reading a partition from its Capture files alone.</span></li>
 <li><strong>Later</strong> <span>The live hub, the switch, merged partitions.</span></li>
 </ol>
