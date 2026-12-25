@@ -152,3 +152,5 @@
   href: ../../../decisions/0078-files-in-place-of-archive.md
 - name: "0079. Which files stay settled at a restart, and three smaller points"
   href: ../../../decisions/0079-which-files-stay-settled-at-a-restart.md
+- name: "0080. A Capture file on a local disk is read with a plain call"
+  href: ../../../decisions/0080-a-capture-file-is-read-from-a-local-disk.md
