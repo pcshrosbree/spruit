@@ -156,6 +156,8 @@ has that region complete: its opening and closing markers, in order.
 - the top bar lists the five sections in the order of `toc.json`, and each link is visible;
 - the palette, the logo and the home page's nine documentation glyphs follow the reader's light
   or dark preference. IBM Plex Sans, the logo and the glyphs load;
+- in both themes, each kind of word in code that the template's styles name has a contrast of at least 4.5 to its ground,
+  and keywords, strings, comments and plain code differ in colour. Two pages are measured, with every kind put into a block;
 - once the search index is ready, a search for "invariants" lists the invariants page;
 - at a nested missing address, the 404 page is served with status 404, and its styles,
   scripts, fonts, logo and top bar all load.

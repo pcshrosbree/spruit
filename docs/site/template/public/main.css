@@ -166,6 +166,36 @@ article :focus-visible {
   --bs-secondary-rgb: 169, 193, 188;
 }
 
+/* Code, on every DocFX page. Some of the highlighter's own colours are too weak on our grounds, so its kinds of words get the
+   palette's: Sandstone for the language's own words, Water for strings, numbers and the names of types and functions, and
+   Muted for comments. A kind that is not named here has the colour of what is around it. Code inside a string starts
+   again with the colour of the text. The theme's attribute stands in each rule because the
+   template's rules have it too, and would win without it. A block in a language that the highlighter does not know has
+   no class hljs, but the same ground. */
+[data-bs-theme] pre > code,
+[data-bs-theme] pre > code.hljs {
+  display: block;
+  padding: 1em;
+  color: var(--text);
+  background: var(--surface);
+}
+[data-bs-theme] code.hljs [class*="hljs-"] {
+  color: inherit;
+}
+[data-bs-theme] code.hljs :is(.hljs-keyword, .hljs-built_in, .hljs-literal, .hljs-meta, .hljs-attr, .hljs-name) {
+  color: var(--sand);
+}
+[data-bs-theme] code.hljs :is(.hljs-string, .hljs-number, .hljs-regexp, .hljs-symbol, .hljs-title, .hljs-type) {
+  color: var(--water);
+}
+[data-bs-theme] code.hljs .hljs-subst {
+  color: var(--text);
+}
+[data-bs-theme] code.hljs :is(.hljs-comment, .hljs-comment *) {
+  color: var(--muted);
+  font-style: italic;
+}
+
 /* The headings of a page: a line above each section, and sizes that go down in even steps. */
 article > h1 {
   margin-bottom: 18px;
@@ -432,7 +462,7 @@ article > h4 {
   margin: 0;
 }
 
-/* An example keeps the page's own colours: the highlighter's are too weak on this ground in the dark theme. */
+/* An example lies on the ground of its box. */
 .home .sample pre {
   margin: 0;
   overflow-x: auto;
@@ -441,14 +471,7 @@ article > h4 {
   padding: 0;
   font-size: 0.78125rem;
   line-height: 1.6;
-  color: var(--text);
   background: transparent;
-}
-.home .sample code span {
-  color: inherit;
-}
-.home .sample code .hljs-comment {
-  color: var(--muted);
 }
 
 /* ---------- The lane: one partition, drawn with boxes and lines ----------
