@@ -1,6 +1,6 @@
 # Rust
 
-> **Status:** design; so far, only the read of one Capture file from its bytes is implemented.
+> **Status:** design, built in part. The [roadmap](../../ROADMAP.md#where-to-start) says what exists.
 > Coding conventions are in the [contributor guide for Rust](../contributing/rust.md); this page
 > covers design.
 

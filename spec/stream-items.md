@@ -7,9 +7,13 @@
 > Rust readers can be checked against the same expected output. Rules marked open name the issue
 > that settles them.*
 
-> **Status:** specified, with open points; its golden data comes with
-> [#19](https://github.com/pcshrosbree/spruit/issues/19)
-> ([#17](https://github.com/pcshrosbree/spruit/issues/17)). No implementation exists yet.
+> **Status:** specified, with open points ([#17](https://github.com/pcshrosbree/spruit/issues/17)).
+> Both libraries have an internal reader of a partition's Capture files, for files that are in memory
+> and a read that ends with them. No program can call it yet, and there is no reader of files in
+> storage or of the live hub. Golden data for a read of files only is in
+> [`testdata/stream/`](../testdata/stream/README.md) and [`testdata/partition/`](../testdata/partition/README.md).
+> [`testdata/names/`](../testdata/names/README.md) has cases for file names. Neither library runs those yet.
+> More golden data is to come ([#19](https://github.com/pcshrosbree/spruit/issues/19)).
 
 This page covers the stream of one Event Hubs partition source
 ([invariant 1](../docs/design/invariants.md)). Positions here are Event Hubs sequence numbers.

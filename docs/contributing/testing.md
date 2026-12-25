@@ -102,11 +102,13 @@ In C# and F#, put the same three paragraphs in the test's XML doc comment, insid
 
 ## Shared golden data and cross-implementation tests
 
-> **Status:** mostly planned. Both libraries already share
+> **Status:** in part planned. Both libraries already share
 > [a specification](../../spec/capture-file.md) of Capture files, and the made-up files in
-> [`testdata/capture/`](../../testdata/capture/README.md) and
-> [`testdata/stream/`](../../testdata/stream/README.md). The rest of this section describes
-> tests to write.
+> [`testdata/capture/`](../../testdata/capture/README.md),
+> [`testdata/stream/`](../../testdata/stream/README.md) and
+> [`testdata/partition/`](../../testdata/partition/README.md). Their tests compare the results
+> with what those files expect. The tests with real Capture files and recorded AMQP messages, and those
+> of the live hub, the switches and the merge, are still to be written.
 
 The .NET and Rust implementations share one specification, in
 [`spec/`](../../spec/README.md), as far as it is written. The shared tests check that both follow the same rules.

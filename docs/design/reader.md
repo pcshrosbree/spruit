@@ -2,9 +2,9 @@
 
 > *The reader reads one partition from Capture blobs until they run out. Then, if Capture has stalled, or if the consumer needs events sooner than Capture writes them and the hub still holds its position, it reads from the live hub; otherwise it waits for the next blob. It can also start on the hub. It returns to the blobs when it falls far behind and they hold its position and a later event. It can also return when the hub no longer retains its position, or when the live link stalls while Capture keeps writing. At each switch it checks that no event was lost or repeated. If it cannot confirm this, it reports a gap, and goes on where the fewest events are skipped.*
 
-> **Status:** design; not implemented yet. The exact rules go into [`spec/`](../../spec/README.md)
-> once the spikes have been run. Spikes are early experiments against real Capture files and a
-> real hub.
+> **Status:** design, built in part. The [roadmap](../../ROADMAP.md#where-to-start) says what exists. The exact rules
+> are in [`spec/`](../../spec/README.md). Some of those for the live hub and the switches are still open and wait for
+> the spikes, early experiments against real Capture files and a real hub.
 
 The reader presents one partition ([invariant 1](invariants.md)) as one continuous stream. It
 reads old events from Capture blobs and recent ones from the hub over AMQP. The point where it
