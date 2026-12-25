@@ -7,7 +7,7 @@
 
 > **Status:** specified, with open points ([#20](https://github.com/pcshrosbree/spruit/issues/20),
 > [#114](https://github.com/pcshrosbree/spruit/issues/114)). Both libraries read a file
-> that is in memory by these rules, and Rust also reads one on a local disk (CAP-37). In .NET, the read from a local disk is not built yet. No reader of files in storage uses the rules yet. The shared [Capture file cases](../testdata/capture/README.md) test them.
+> that is in memory or on a local disk by these rules. No reader of files in storage uses the rules yet. The shared [Capture file cases](../testdata/capture/README.md) test them.
 
 A Capture file is an [Avro object container
 file](https://avro.apache.org/docs/1.12.0/specification/#object-container-files). Spruit reads it with a decoder of its

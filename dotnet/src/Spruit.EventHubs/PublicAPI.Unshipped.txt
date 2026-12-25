@@ -107,6 +107,7 @@ override Spruit.EventHubs.PropertyValue.Equals(object? obj) -> bool
 override Spruit.EventHubs.PropertyValue.GetHashCode() -> int
 override Spruit.EventHubs.PropertyValue.ToString() -> string!
 static Spruit.EventHubs.CaptureFile.ReadEvents(System.ReadOnlyMemory<byte> file) -> System.Collections.Generic.IEnumerable<Spruit.EventHubs.EventHubsEvent!>!
+static Spruit.EventHubs.CaptureFile.ReadEventsFromFile(string! path) -> System.Collections.Generic.IEnumerable<Spruit.EventHubs.EventHubsEvent!>!
 static Spruit.EventHubs.DroppedKey.operator !=(Spruit.EventHubs.DroppedKey left, Spruit.EventHubs.DroppedKey right) -> bool
 static Spruit.EventHubs.DroppedKey.operator ==(Spruit.EventHubs.DroppedKey left, Spruit.EventHubs.DroppedKey right) -> bool
 static Spruit.EventHubs.PropertyValue.operator !=(Spruit.EventHubs.PropertyValue left, Spruit.EventHubs.PropertyValue right) -> bool

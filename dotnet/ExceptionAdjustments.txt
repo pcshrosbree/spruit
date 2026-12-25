@@ -10,3 +10,15 @@ M:System.Array.CopyTo(System.Array,System.Int32) -T:System.ArrayTypeMismatchExce
 M:System.Array.CopyTo(System.Array,System.Int32) -T:System.RankException
 M:System.MemoryExtensions.AsSpan``1(``0[],System.Int32,System.Int32) -T:System.ArrayTypeMismatchException
 M:System.ReadOnlyMemory`1.#ctor(`0[]) -T:System.ArrayTypeMismatchException
+
+# Only .NET Framework throws these for a path. .NET itself documents them still.
+M:System.IO.Path.GetFullPath(System.String) -T:System.Security.SecurityException
+M:System.IO.Path.GetFullPath(System.String) -T:System.NotSupportedException
+M:System.IO.File.GetAttributes(System.String) -T:System.Security.SecurityException
+M:System.IO.File.GetAttributes(System.String) -T:System.NotSupportedException
+M:System.IO.File.ResolveLinkTarget(System.String,System.Boolean) -T:System.Security.SecurityException
+M:System.IO.FileInfo.#ctor(System.String) -T:System.Security.SecurityException
+P:System.IO.FileSystemInfo.FullName get -T:System.Security.SecurityException
+M:System.IO.FileInfo.#ctor(System.String) -T:System.NotSupportedException
+M:System.IO.File.OpenHandle(System.String,System.IO.FileMode,System.IO.FileAccess,System.IO.FileShare,System.IO.FileOptions,System.Int64) -T:System.Security.SecurityException
+M:System.IO.File.OpenHandle(System.String,System.IO.FileMode,System.IO.FileAccess,System.IO.FileShare,System.IO.FileOptions,System.Int64) -T:System.NotSupportedException

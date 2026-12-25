@@ -2,7 +2,7 @@
 
 > *How a program would use Spruit, in .NET and in Rust side by side. There are two layers. In the first, the program loops over a partition or a group itself, as batches of events or as every kind of item. In the second, it describes the job in a plan, and Spruit runs it and stops it in order. **No name on this page is final, except where a decision record settles it.***
 
-> **Status:** a sketch for discussion, and no specification. Only [the plain read of a file in memory](#read-a-file-that-is-in-memory) exists so far, with its event and its error, and in Rust the same for a file on a local disk. The [decision records](../decisions/README.md) and the
+> **Status:** a sketch for discussion, and no specification. Only [the plain read of a file in memory](#read-a-file-that-is-in-memory) exists so far, with its event and its error, and the same for a file on a local disk. The [decision records](../decisions/README.md) and the
 > [specification](../../spec/README.md) win over it. The names follow the rules of [decision 0023](../decisions/0023-naming-rules-for-the-public-interface.md).
 > Where the page says ***record to come***, the shape is agreed and its decision record is still missing. [A list](#what-waits-for-a-record) is near the end.
 
@@ -28,7 +28,7 @@ need not know which it is reading. The types for Event Hubs come from `Spruit.Ev
 The program asks for each batch or item, and the reader works ahead only as far as its bounded buffers allow. So a slow program slows the reader, and needs to do nothing for it
 ([invariant 13](invariants.md)).
 
-**Spruit's own reads from the hub and from storage are always asynchronous,** because each of them can make the program wait. A Capture file on a local disk has a plain call, which blocks the thread while it reads ([decision 0080](../decisions/0080-a-capture-file-is-read-from-a-local-disk.md)). It is not built yet in .NET. There, an asynchronous one is to come too ([decision 0082](../decisions/0082-more-ways-to-read-one-capture-file.md)).
+**Spruit's own reads from the hub and from storage are always asynchronous,** because each of them can make the program wait. A Capture file on a local disk has a plain call, which blocks the thread while it reads ([decision 0080](../decisions/0080-a-capture-file-is-read-from-a-local-disk.md)). In .NET, an asynchronous one is to come too ([decision 0082](../decisions/0082-more-ways-to-read-one-capture-file.md)).
 
 **A read of a hub ends normally by itself only if the program asks for that.** Otherwise, a read that has caught up waits for new events. It goes on until the program stops it or it fails. For a read of files only, the program can ask for the end ["caught up"](#end-when-caught-up).
 
@@ -772,7 +772,7 @@ for block in CaptureFile::open(&bytes)?.blocks() {
   In Rust the stream need not give way to other tasks between batches. For a large file, open it and go through its blocks inside tokio's `spawn_blocking`.
 - **The boundary for another decoder stays internal** ([decision 0037](../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)).
 
-**A file on a local disk has a plain call too** ([decision 0080](../decisions/0080-a-capture-file-is-read-from-a-local-disk.md)). The program gives its path, and Spruit decodes one block of the file at a time. The decision has the rules for errors. Those under [A file that cannot be read](#a-file-that-cannot-be-read) are for files in storage: an ordinary I/O error of the disk need not name a place in the file, and does not name the last event. In Rust the call is `LocalCaptureFile::open(path)?.blocks()`. In .NET it is not built yet.
+**A file on a local disk has a plain call too** ([decision 0080](../decisions/0080-a-capture-file-is-read-from-a-local-disk.md)). The program gives its path, and Spruit decodes one block of the file at a time. The decision has the rules for errors. Those under [A file that cannot be read](#a-file-that-cannot-be-read) are for files in storage: an ordinary I/O error of the disk need not name a place in the file, and does not name the last event. The call is `CaptureFile.ReadEventsFromFile(path)` in .NET and `LocalCaptureFile::open(path)?.blocks()` in Rust.
 
 **More ways are to come** ([decision 0082](../decisions/0082-more-ways-to-read-one-capture-file.md)): in .NET an asynchronous call for a path, and a plain and an asynchronous one for an open `System.IO.Stream`; in Rust a plain call for anything that implements `std::io::Read`. Such a stream only has to go forward, so an entry of a zip archive can be read as it is. It has to end where the file ends. None of them is built yet.
 

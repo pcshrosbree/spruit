@@ -6,15 +6,15 @@ the Capture files in Azure Storage, recent ones from the hub over AMQP. It switc
 two sources as often as it needs to. Each switch is called a seam. At each seam, it checks for
 continuity; if it cannot prove continuity there, it reports a gap.
 
-**Status: early development.** So far the package reads one Capture file from bytes that a program
-supplies. Nothing in it reads from Azure Storage or from the hub yet.
+**Status: early development.** So far the package reads one Capture file, from a local disk
+or from bytes that a program supplies. Nothing in it reads from Azure Storage or from the hub yet.
 
 ```csharp
 using Spruit.EventHubs;
 
 try
 {
-    foreach (EventHubsEvent found in CaptureFile.ReadEvents(File.ReadAllBytes(path)))
+    foreach (EventHubsEvent found in CaptureFile.ReadEventsFromFile(path))
     {
         Console.WriteLine($"{found.SequenceNumber} {found.EnqueuedTime:O}");
     }
@@ -26,10 +26,16 @@ catch (CaptureFormatException error)
 }
 ```
 
-From F#, the same call works: `for found in CaptureFile.ReadEvents(File.ReadAllBytes path) do`.
+From F#, the same call works: `for found in CaptureFile.ReadEventsFromFile path do`.
 
-Decoding keeps its thread busy and never waits. In an asynchronous program, run the whole loop on
-another thread if the file is large, for example inside `Task.Run`.
+This call decodes one block of the file at a time, so the file can be larger than the memory. It
+must not change while the loop runs: Spruit notices only some changes. If the disk fails at bytes
+that the loop needs, it throws an `IOException` or an `UnauthorizedAccessException`, after the events
+of the blocks before them.
+`CaptureFile.ReadEvents(bytes)` reads a file whose bytes are all in memory, in the same way.
+
+Reading a local file blocks its thread, and decoding keeps it busy. In an asynchronous program, run
+the whole loop on another thread, for example inside `Task.Run`.
 
 The decoder has limits, so the memory that a damaged or hostile file can make it use is bounded.
 The bound is not tight: a crafted file of less than 1 MB can need almost 2 GB. If memory runs out,
