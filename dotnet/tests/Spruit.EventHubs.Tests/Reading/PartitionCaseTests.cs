@@ -11,18 +11,12 @@ using Xunit;
 namespace Spruit.EventHubs.Tests.Reading;
 
 /// <summary>
-/// The partition cases in <c>testdata/partition/</c> with a fresh start, which the Rust implementation reads too.
+/// The partition cases in <c>testdata/partition/</c>, which the Rust implementation reads too.
 /// </summary>
 public sealed class PartitionCaseTests
 {
-    /// <summary>So that cases cannot get lost. There can be more, and each with a fresh start is read.</summary>
-    private const int AtLeast = 114;
-
-    /// <summary>
-    /// The cases that resume from a checkpoint, which no reader does yet. The number is exact, so a new case of this kind has to
-    /// change it.
-    /// </summary>
-    private const int Resumes = 54;
+    /// <summary>So that cases cannot get lost. There can be more, and each is read.</summary>
+    private const int AtLeast = 168;
 
     private static readonly string s_root = Path.Combine(AppContext.BaseDirectory, "testdata", "partition");
 
@@ -30,7 +24,6 @@ public sealed class PartitionCaseTests
         [
             .. Directory
                 .EnumerateDirectories(s_root)
-                .Where(folder => StartOf(JsonOf(folder, "case.json")) is not null)
                 .Select(folder => Path.GetFileName(folder))
                 .Order(StringComparer.Ordinal),
         ];
@@ -41,8 +34,8 @@ public sealed class PartitionCaseTests
         return document.RootElement.Clone();
     }
 
-    /// <summary>The start of a case, or null for a resume.</summary>
-    private static Start? StartOf(JsonElement question)
+    /// <summary>The start of a case.</summary>
+    private static Start StartOf(JsonElement question)
     {
         JsonElement start = question.GetProperty("start");
         if (start.ValueKind is JsonValueKind.String)
@@ -52,7 +45,7 @@ public sealed class PartitionCaseTests
                 "earliest" => new Start.Earliest(),
                 "newest" => new Start.Newest(),
                 string other => throw new InvalidDataException(other),
-                null => null,
+                null => throw new InvalidDataException("no start"),
             };
         }
         using JsonElement.ObjectEnumerator properties = start.EnumerateObject();
@@ -65,10 +58,23 @@ public sealed class PartitionCaseTests
             "at_time" => new Start.AtTime(TimeOf($"{value}")),
             "at_offset" => new Start.AtOffset($"{value}"),
             "after_offset" => new Start.AfterOffset($"{value}"),
-            "after_event" or "after_undelivered_event" or "at_event" => null,
+            // Only an event that the program has had gives a merge time.
+            "after_event" => ResumeOf(question, value, TimeOf($"{value.GetProperty("merge_time")}")),
+            "after_undelivered_event" => ResumeOf(question, value, mergeTime: null),
+            "at_event" => ResumeOf(question, value, mergeTime: null) with { IsDue = true },
             _ => throw new InvalidDataException(property.Name),
         };
     }
+
+    private static Start.Resume ResumeOf(JsonElement question, JsonElement start, DateTimeOffset? mergeTime) =>
+        new(ReferenceOf(start), IsDue: false, mergeTime, question.TryGetProperty("past_unreadable", out _));
+
+    /// <summary>The event that a case gives with all three fields.</summary>
+    private static Reference ReferenceOf(JsonElement found) =>
+        new(
+            new EventPosition(found.GetProperty("seq").GetInt64(), TimeOf($"{found.GetProperty("enqueued")}")),
+            $"{found.GetProperty("offset")}"
+        );
 
     /// <summary>A time with three or seven digits after the second.</summary>
     private static DateTimeOffset TimeOf(string text) =>
@@ -119,15 +125,9 @@ public sealed class PartitionCaseTests
         [.. ItemsOf(question.GetProperty("files")).Select(path => $"{path}")];
 
     [Fact]
-    public void Cases_WithAFreshStart_AreNotFewerThanExpected()
+    public void Cases_Shared_AreNotFewerThanExpected()
     {
         Cases().Count.ShouldBeGreaterThanOrEqualTo(AtLeast);
-    }
-
-    [Fact]
-    public void Cases_LeftOut_AreTheResumes()
-    {
-        (Directory.EnumerateDirectories(s_root).Count() - Cases().Count).ShouldBe(Resumes);
     }
 
     [Theory]
@@ -141,7 +141,7 @@ public sealed class PartitionCaseTests
         question.GetProperty("asks_hub").GetBoolean().ShouldBeFalse();
         ListedFile[] files = FilesOf(folder, question);
 
-        Seen seen = ReadAll(files, StartOf(question).ShouldNotBeNull(), IncludesOffset(question));
+        Seen seen = ReadAll(files, StartOf(question), IncludesOffset(question));
 
         string[] expected = File.ReadAllLines(Path.Combine(folder, "expected.jsonl"));
         seen.Lines.Count.ShouldBe(expected.Length);
@@ -267,6 +267,12 @@ public sealed class PartitionCaseTests
     private static void CheckFailure(FilesFailure error, JsonElement question, ListedFile[] files)
     {
         string[] paths = PathsOf(question);
+        if (error.Mismatch is Mismatch mismatch)
+        {
+            mismatch.Expected.ShouldBe(StartOf(question).ShouldBeOfType<Start.Resume>().Event);
+            mismatch.Found.ShouldBe(ReferenceOf(question.GetProperty("other_event")));
+            return;
+        }
         if (error.Why is null)
         {
             error.FileName.ShouldBeNull();
@@ -374,6 +380,7 @@ public sealed class PartitionCaseTests
             { Why: Unavailable.Changed } => "file-changed",
             { Why: Unavailable.Gone } => "file-gone",
             { Why: Unavailable.InArchiveTier } => "file-in-archive-tier",
+            { Mismatch: not null } => "position-mismatch",
             _ => "offset-not-found",
         };
 
@@ -388,7 +395,10 @@ public sealed class PartitionCaseTests
                 {
                     GapReason.FilesContinuityUnproven => "files-continuity-unproven",
                     GapReason.StartUnavailable => "start-unavailable",
-                    _ => "file-unreadable",
+                    GapReason.FileUnreadable => "file-unreadable",
+                    GapReason.FilesPositionMissing => "files-position-missing",
+                    GapReason.PositionMismatch => "position-mismatch",
+                    _ => throw new InvalidDataException($"{gap.Reason}"),
                 },
                 ["requested"] = gap.Requested,
             },

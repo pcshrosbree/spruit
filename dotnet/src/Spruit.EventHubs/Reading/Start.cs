@@ -1,6 +1,8 @@
+using Spruit.EventHubs.Events;
+
 namespace Spruit.EventHubs.Reading;
 
-/// <summary>Where a fresh read starts (ITEM-19).</summary>
+/// <summary>Where a read starts (ITEM-19).</summary>
 internal abstract record Start
 {
     // Private, so that there are no others.
@@ -25,4 +27,27 @@ internal abstract record Start
 
     /// <summary>Right after the event with exactly this offset.</summary>
     public sealed record AfterOffset(string Offset) : Start;
+
+    /// <summary>At a checkpoint that names an event.</summary>
+    /// <param name="Event">The event.</param>
+    /// <param name="IsDue">Whether the event is still to come. Otherwise the read goes on after it.</param>
+    /// <param name="MergeTime">
+    /// The merge time of the checkpoint, or null if the program has not had the event (MERGE-3, MERGE-4).
+    /// </param>
+    /// <param name="PastUnreadable">
+    /// Whether the program has chosen that the read goes past files that cannot be read and can hold the event, with a gap item
+    /// (decision 0076).
+    /// </param>
+    public sealed record Resume(Reference Event, bool IsDue, DateTimeOffset? MergeTime, bool PastUnreadable) : Start
+    {
+        /// <summary>The last event that is known to have come before a break. One that is still to come is none.</summary>
+        public EventPosition? LastKnown => IsDue ? null : Event.Position;
+
+        /// <summary>
+        /// Whether nothing can be missing between the checkpoint and an event with this number. If the checkpoint's event is
+        /// still to come, it is missing itself.
+        /// </summary>
+        public bool IsFollowedBy(long number) =>
+            !IsDue && Event.Position.SequenceNumber < long.MaxValue && number == Event.Position.SequenceNumber + 1;
+    }
 }

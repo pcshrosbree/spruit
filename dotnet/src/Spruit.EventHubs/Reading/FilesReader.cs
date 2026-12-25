@@ -42,7 +42,7 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
     /// <summary>The gap, after <see cref="FilesItem.Gap"/>.</summary>
     public Gap Gap { get; private set; }
 
-    /// <summary>Why the read ended, after <see cref="FilesItem.Failed"/>.</summary>
+    /// <summary>Why the read ended, after <see cref="FilesItem.Failed"/>. It can be there one item earlier.</summary>
     public FilesFailure? Failure { get; private set; }
 
     /// <summary>
@@ -84,6 +84,11 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
     {
         try
         {
+            if (Failure is not null)
+            {
+                // The gap item before it has come out.
+                return FilesItem.Failed;
+            }
             if (Begin() is FilesItem item)
             {
                 return item;
@@ -163,6 +168,10 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
         {
             Failure = FilesFailure.OffsetNotFound(unread);
             return FilesItem.Failed;
+        }
+        if (search.Mismatch is Mismatch mismatch)
+        {
+            Failure = FilesFailure.Of(mismatch);
         }
         if (search.File is CaptureFileReader file)
         {

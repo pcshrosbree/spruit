@@ -108,7 +108,10 @@ internal sealed class CaptureFileReader
     /// <summary>Ends the read because of the stored event at <paramref name="place"/> in the block.</summary>
     /// <exception cref="CaptureFormatException">Always.</exception>
     [DoesNotReturn]
-    public void ThrowUnusable(EventFault fault, int place)
+    public void ThrowUnusable(EventFault fault, int place) => throw Unusable(fault, place);
+
+    /// <summary>The error for the stored event at <paramref name="place"/> in the block.</summary>
+    public CaptureFormatException Unusable(EventFault fault, int place)
     {
         CaptureError error = fault switch
         {
@@ -117,6 +120,6 @@ internal sealed class CaptureFileReader
             _ => CaptureError.OffsetUnusable,
         };
         long number = _state.Stored.Events[place].SequenceNumber;
-        CaptureFormatException.ThrowEvent(error, _reader.BlockOffset, place, number, Last);
+        return CaptureFormatException.OfEvent(error, _reader.BlockOffset, place, number, Last);
     }
 }

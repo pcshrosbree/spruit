@@ -657,6 +657,10 @@ public sealed class CaptureFileTests
         ]);
     }
 
+    /// <summary>A file with these blocks of events, each given as its number. All have the same offset and the same time.</summary>
+    internal static byte[] FileOfNumbers(params long[][] blocks) =>
+        FileOf([.. blocks.Select(numbers => (byte[][])[.. numbers.Select(RecordOf)])]);
+
     /// <summary>A file with these blocks of records, and the header of a file of the shared cases.</summary>
     private static byte[] FileOf(byte[][][] blocks)
     {

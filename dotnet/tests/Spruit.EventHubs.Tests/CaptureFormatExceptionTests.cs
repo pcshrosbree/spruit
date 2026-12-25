@@ -197,9 +197,7 @@ public sealed class CaptureFormatExceptionTests
                 "decoder" => Should.Throw<CaptureFormatException>(() =>
                     _ = new AvroCursor(AvroBytes.Long(Negative)).ReadLength("field")
                 ),
-                "event" => Should.Throw<CaptureFormatException>(() =>
-                    CaptureFormatException.ThrowEvent(CaptureError.OffsetUnusable, 500, 3, Negative, last: null)
-                ),
+                "event" => CaptureFormatException.OfEvent(CaptureError.OffsetUnusable, 500, 3, Negative, last: null),
                 "limit" => Should.Throw<CaptureFormatException>(() =>
                     CaptureFormatException.ThrowLimit(CaptureLimitName.BlockBytes, Negative, 7, "The size")
                 ),

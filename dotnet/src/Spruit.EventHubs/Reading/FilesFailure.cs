@@ -1,17 +1,17 @@
 namespace Spruit.EventHubs.Reading;
 
 /// <summary>
-/// Why a read of a partition's files ended, if it is not for what the bytes of a file hold: a file cannot be had, or the
-/// offset at which the read is to start was not found.
+/// Why a read of a partition's files ended, if no file is at fault for what its bytes hold: a file cannot be had, the offset
+/// at which the read is to start was not found, or the files disagree with a checkpoint.
 /// </summary>
 internal sealed record FilesFailure
 {
     private FilesFailure() { }
 
-    /// <summary>Why a file's bytes cannot be had, or null if the offset was not found (ITEM-19).</summary>
+    /// <summary>Why a file's bytes cannot be had. Null for the other two reasons.</summary>
     public Unavailable? Why { get; private init; }
 
-    /// <summary>The file. Null if the offset was not found, or if the name could hold a secret.</summary>
+    /// <summary>The file, if it cannot be had. Null too if the name could hold a secret.</summary>
     public string? FileName { get; private init; }
 
     /// <summary>The sequence number of the last event that the read has given, or null if there is none.</summary>
@@ -26,6 +26,12 @@ internal sealed record FilesFailure
     /// If the offset was not found, the files that could not be read to their end. The event can be in any of them.
     /// </summary>
     public IReadOnlyList<string> UnreadFiles { get; private init; } = [];
+
+    /// <summary>If the files hold another event under the number of a checkpoint's, both of them (ITEM-18).</summary>
+    public Mismatch? Mismatch { get; private init; }
+
+    /// <summary>For a checkpoint with which the files disagree.</summary>
+    public static FilesFailure Of(Mismatch mismatch) => new() { Mismatch = mismatch };
 
     /// <summary>For a file that cannot be had. As a second safeguard, its name is made safe.</summary>
     public static FilesFailure OfFile(string name, Unavailable why, long? last) =>
