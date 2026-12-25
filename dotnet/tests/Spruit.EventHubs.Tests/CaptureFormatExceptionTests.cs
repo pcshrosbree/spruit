@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Reflection;
 using CsCheck;
 using Shouldly;
 using Spruit.EventHubs.Capture;
+using Spruit.EventHubs.Tests.Capture;
 using Xunit;
 
 namespace Spruit.EventHubs.Tests;
@@ -31,7 +33,7 @@ public sealed class CaptureFormatExceptionTests
 
     private static CaptureFormatException Fault() =>
         Should.Throw<CaptureFormatException>(() =>
-            CaptureFormatException.Throw(CaptureError.BadSyncMarker, 7, "The marker is wrong.")
+            CaptureFormatException.Throw(CaptureError.BadSyncMarker, 7, $"The marker is wrong.")
         );
 
     [Fact]
@@ -165,5 +167,62 @@ public sealed class CaptureFormatExceptionTests
                 .Select(limit => limit.Name["Max".Length..]),
         ];
         Enum.GetNames<CaptureLimitName>().ShouldBe(limits, ignoreOrder: true);
+    }
+
+    /// <summary>
+    /// Some cultures have another minus sign, and a log is often read elsewhere. Each case has one negative number, in another
+    /// part of the text. Not all of them can be negative in a file.
+    /// </summary>
+    [Theory]
+    [InlineData("decoder", "The field at byte 0 has the negative length -5.")]
+    [InlineData(
+        "event",
+        "Record 3 of the block at byte 500: The event with the sequence number -5 has no usable offset."
+    )]
+    [InlineData("last", "The marker is wrong. The last event before it has the sequence number -5.")]
+    [InlineData("limit", "The size at byte 7 goes over the limit BlockBytes of -5.")]
+    [InlineData("record", "Record -5 of the block at byte 500: The marker is wrong.")]
+    [InlineData("block", "Record 3 of the block at byte -5: The marker is wrong.")]
+    public void Message_InACultureWithAnotherMinusSign_IsTheSame(string part, string expected)
+    {
+        CultureInfo before = CultureInfo.CurrentCulture;
+        CultureInfo other = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+        other.NumberFormat.NegativeSign = "minus ";
+        const long Negative = -5;
+        try
+        {
+            CultureInfo.CurrentCulture = other;
+            CaptureFormatException fault = part switch
+            {
+                "decoder" => Should.Throw<CaptureFormatException>(() =>
+                    _ = new AvroCursor(AvroBytes.Long(Negative)).ReadLength("field")
+                ),
+                "event" => Should.Throw<CaptureFormatException>(() =>
+                    CaptureFormatException.ThrowEvent(CaptureError.OffsetUnusable, 500, 3, Negative, last: null)
+                ),
+                "limit" => Should.Throw<CaptureFormatException>(() =>
+                    CaptureFormatException.ThrowLimit(CaptureLimitName.BlockBytes, Negative, 7, "The size")
+                ),
+                _ => Fault(),
+            };
+            if (string.Equals(part, "last", StringComparison.Ordinal))
+            {
+                fault.SetLast(Negative);
+            }
+            if (string.Equals(part, "record", StringComparison.Ordinal))
+            {
+                fault.SetRecord(500, Negative);
+            }
+            if (string.Equals(part, "block", StringComparison.Ordinal))
+            {
+                fault.SetRecord(Negative, 3);
+            }
+
+            fault.Message.ShouldBe(expected);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = before;
+        }
     }
 }

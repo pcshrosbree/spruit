@@ -41,12 +41,12 @@ internal readonly record struct CaptureHeader(string Schema, int SchemaStart, Ca
         AvroCursor cursor = new(file);
         if (!cursor.Take(4, "magic number").SequenceEqual("Obj\u0001"u8))
         {
-            CaptureFormatException.Throw(CaptureError.BadMagic, 0, "The file is not an Avro object container file.");
+            CaptureFormatException.Throw(CaptureError.BadMagic, 0, $"The file is not an Avro object container file.");
         }
         ReadMetadata(ref cursor, limits, out Entry schema, out Entry codec);
         if (!schema.IsPresent)
         {
-            CaptureFormatException.Throw(CaptureError.MissingSchema, null, "The header has no avro.schema.");
+            CaptureFormatException.Throw(CaptureError.MissingSchema, null, $"The header has no avro.schema.");
         }
         ReadOnlySpan<byte> text = file.Slice(schema.Start, schema.Length);
         if (!Utf8.IsValid(text))
