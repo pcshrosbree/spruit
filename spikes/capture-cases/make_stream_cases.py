@@ -2,9 +2,9 @@
 that they are up to date. Both also check the form of each case's other files.
 
 The files are built from each case's events.json. What a case expects is written by hand from the
-specification. This script checks its form, the numbers and enqueued times of its events, the error of
-an event that stops the read, the gap items, and the number for a new start. It says nothing about
-whether the other values are right. Each of the two folders describes its cases in its README.md.
+specification. This script checks its form, the numbers and times of its events, the gap items, and how
+the read ends, with the keys of case.json that describe the error. It says nothing about whether the
+other values are right. Each of the two folders describes its cases in its README.md.
 
 Usage: python3 make_stream_cases.py [--check]
 """
@@ -58,7 +58,10 @@ BLOCK_DAMAGE = {
     "other-sync-marker": "bad-sync-marker",
     "extra-byte": "block-trailing-bytes",
     "cut-before-sync-marker": "truncated",
+    "bad-union-index": "union-index-out-of-range",
 }
+# What can happen to a file between the listing and the first request for it, each with its error (ITEM-22).
+STORAGE_ERRORS = {"changed": "file-changed", "gone": "file-gone"}
 # The fields of the properties section (EVENT-10), each with the type of its value.
 FIELDS = {
     **dict.fromkeys(["message-id", "to", "subject", "reply-to", "correlation-id"], "string"),
@@ -70,7 +73,7 @@ FIELDS = {
 
 
 # The keys of case.json that go with how the read ends.
-END_ONLY = {"stopped_at", "new_start"}.union(*END_KEYS.values())
+END_ONLY = {"stopped_at", "new_start", "failed_file"}.union(*END_KEYS.values())
 
 
 class Wrong(Exception):
@@ -153,12 +156,14 @@ def stored_map(pairs, union):
     return long(len(pairs)) + b"".join(stored_entry(pair, union) for pair in pairs) + long(0)
 
 
-def stored_event(event, union=FIVE):
+def stored_event(event, union=FIVE, bad_index=False):
+    """`bad_index` gives the body a type that its union does not have."""
     need(isinstance(event, dict) and list(event) == STORED_KEYS, f"an event has the keys {STORED_KEYS}, in this order")
     need(is_long(event["seq"]), "seq is a signed 64-bit integer")
     for key in ("note", "offset", "enqueued_time_utc"):
         need(isinstance(event[key], str), f"{key} is a string")
     body = event["body"]
+    stored_body = long(0) if body is None else long(1) + raw(unhex(body))
     return b"".join(
         [
             long(event["seq"]),
@@ -166,7 +171,7 @@ def stored_event(event, union=FIVE):
             text(event["enqueued_time_utc"]),
             stored_map(event["system_properties"], FOUR),
             stored_map(event["properties"], union),
-            long(0) if body is None else long(1) + raw(unhex(body)),
+            long(2) if bad_index else stored_body,
         ]
     )
 
@@ -198,8 +203,11 @@ def capture_file(blocks, damage):
         head = b"Obj\x02" + head[4:]
     made = [head]
     for n, events in enumerate(blocks):
-        data = b"".join(map(stored_event, events))
         here = kind if damage and damage.get("block") == n else None
+        need(here != "bad-union-index" or events, "the block with a bad index has an event")
+        data = b"".join(map(stored_event, events[:-1]))
+        if events:
+            data += stored_event(events[-1], bad_index=here == "bad-union-index")
         if here == "extra-byte":
             data += b"\x00"
         made.append(block(len(events), data, sync=OTHER_SYNC if here == "other-sync-marker" else SYNC))
@@ -315,11 +323,11 @@ def gaps_due(events, placed, error):
     return due
 
 
-def new_start_due(files, failed, given, damage):
+def new_start_due(files, failed, given, failing):
     """The number at which a new read can start behind the file that failed, or None (ITEM-22)."""
     for n, file in enumerate(files[failed + 1 :], failed + 1):
         for place, events in enumerate(file):
-            if damage and damage["file"] == n and place >= damage.get("block", 0):
+            if n in failing and place >= failing[n][0]:
                 return None
             if events:
                 usable = fault_of((*events[0], n), given[-1] if given else None) is None
@@ -337,9 +345,19 @@ def same(one, other):
     return json.dumps(one, sort_keys=True) == json.dumps(other, sort_keys=True)
 
 
+def files_that_fail(case):
+    """The files that cannot be read to their end, by their place in the list: the sound blocks before the fault, and the error."""
+    if damage := case.get("damage"):
+        return {damage["file"]: (damage.get("block", 0), {**HEADER_DAMAGE, **BLOCK_DAMAGE}[damage["kind"]])}
+    return {case["files"].index(one["file"]): (0, STORAGE_ERRORS[one["state"]]) for one in case.get("storage", [])}
+
+
 def check_expected(data, case, files):
     """`files` has the number, time and offset of each event, in the blocks of each file."""
-    stopped_at, damage = case.get("stopped_at"), case.get("damage")
+    stopped_at, failing = case.get("stopped_at"), files_that_fail(case)
+    # From the earliest event, the first of these files is the only one that the read comes to.
+    first = min(failing, default=None)
+    sound_blocks, of_file = failing.get(first, (0, None))
     blocks = [[(*event, n) for event in block] for n, file in enumerate(files) for block in file]
     stored = [event[0] for block in blocks for event in block]
     need(data.endswith(b"\n") and b"\r" not in data, "each line ends in a line feed")
@@ -352,16 +370,15 @@ def check_expected(data, case, files):
     end = lines[-1]["end"]
     need(isinstance(end, dict) and set(end) == {"error"}, "end has the key error")
     error = end["error"]
-    of_damage = damage and {**HEADER_DAMAGE, **BLOCK_DAMAGE}[damage["kind"]]
     events = [line["event"] for line in lines if "event" in line]
     for event in events:
         check_event(event, case["include_offset"])
     if case.get("start", "earliest") != "earliest":
-        check_from_start(lines, error, case, files, {damage["file"]: of_damage} if damage else {})
+        check_from_start(lines, error, case, files, {n: name for n, (_, name) in failing.items()})
         return
-    known = error is None or isinstance(error, str) and (error in EVENT_ERRORS or error == of_damage)
-    need(known, "error is null, the name of a fault in an event, or that of the case's damage")
-    need(error is not None or damage is None, "a read of a damaged file does not end normally")
+    known = error is None or isinstance(error, str) and (error in EVENT_ERRORS or error == of_file)
+    need(known, "error is null, the name of a fault in an event, or that of the first file that fails")
+    need(error is not None or not failing, "a read that needs a file that fails does not end normally")
     given = [event["seq"] for event in events]
     need(
         all(a < b for a, b in zip(given, given[1:], strict=False)),
@@ -370,19 +387,19 @@ def check_expected(data, case, files):
     need(given == stored[: len(given)], "the events are the first ones of the files, in order")
     need(error is not None or len(given) == len(stored), "a read that ends normally gives every event of the files")
     need((error in EVENT_ERRORS) == (stopped_at is not None), "stopped_at is there exactly if an event stops the read")
-    # Only these events can come out or stop the read: the blocks before the damage, or all if there is none.
+    # Only these events can come out or stop the read: the blocks before the first fault of a file, or all if there is none.
     sound = blocks
-    if damage:
-        sound = blocks[: sum(map(len, files[: damage["file"]])) + damage.get("block", 0)]
+    if failing:
+        sound = blocks[: sum(map(len, files[:first])) + sound_blocks]
     placed = [event for block in sound for event in block]
     due = [event[0] for event in placed]
-    need(given == due[: len(given)], "no event of a damaged block or after it is given")
-    if error is not None and error == of_damage:
-        need(given == due, "the events of the blocks before the damage are all given")
+    need(given == due[: len(given)], "no event of a block that cannot be read or after it is given")
+    if error is not None and error == of_file:
+        need(given == due, "the events of the blocks before the fault are all given")
     if stopped_at is not None:
         need(
             due[len(given) :][:1] == [stopped_at],
-            "stopped_at is the event stored after the ones that are given, in a block before any damage",
+            "stopped_at is the event stored after the ones that are given, in a block before any fault of a file",
         )
     before = [None, *given]
     faults = [fault_of(event, last) for event, last in zip(placed, before, strict=False)]
@@ -396,10 +413,13 @@ def check_expected(data, case, files):
     gaps = [(kinds[:n].count("event"), line["gap"]) for n, line in enumerate(lines) if "gap" in line]
     wanted = gaps_due(events, placed, error)
     need(same(gaps, wanted), f"the gap items, each with the number of events before it, are {json.dumps(wanted)}")
+    of_storage = error in STORAGE_ERRORS.values()
+    need(("failed_file" in case) == of_storage, "failed_file is there with an error of storage")
+    need(not of_storage or case["failed_file"] == case["files"][first], "failed_file is the first file that fails")
     need(("new_start" in case) == (case["read"] != "file" and error is not None), "new_start is there with an error")
     if "new_start" in case:
-        failed = damage["file"] if error == of_damage else placed[len(given)][-1]
-        wanted = new_start_due(files, failed, given, damage)
+        failed = first if error == of_file else placed[len(given)][-1]
+        wanted = new_start_due(files, failed, given, failing)
         need(same(case["new_start"], wanted), f"new_start is {json.dumps(wanted)}")
 
 
@@ -440,10 +460,19 @@ def check_damage(damage, read, files):
         )
 
 
+def check_storage(storage, files):
+    need(isinstance(storage, list) and storage, "storage is a list, and not empty")
+    for one in storage:
+        need(isinstance(one, dict) and set(one) == {"file", "state"}, "an entry of storage has a file and a state")
+        need(isinstance(one["state"], str) and one["state"] in STORAGE_ERRORS, "a state is one of the README's")
+    named = [one["file"] for one in storage]
+    need(named == [name for name in files if name in named], "storage names files of the case once, in their order")
+
+
 def check_case(case, rules, read):
     keys = CASE_KEYS if read == "file" else CASE_KEYS | PARTITION_KEYS
     need(
-        isinstance(case, dict) and set(case) - {"open", "damage", "other_header"} - END_ONLY == keys,
+        isinstance(case, dict) and set(case) - {"open", "damage", "other_header", "storage"} - END_ONLY == keys,
         f"case.json has the keys {sorted(keys)}",
     )
     for key in ("rules", "wrong_reader"):
@@ -455,6 +484,12 @@ def check_case(case, rules, read):
     need("stopped_at" not in case or is_long(case["stopped_at"]), "stopped_at is a sequence number")
     if "damage" in case:
         check_damage(case["damage"], read, case["files"])
+    if "storage" in case:
+        need(
+            read != "file" and not {"damage", "other_header"} & set(case),
+            "storage goes with a partition case, without damage or other_header",
+        )
+        check_storage(case["storage"], case["files"])
     need(case["read"] == read, f"a case in this folder has the read {read}")
     need(read != "file" or len(case["files"]) == 1, "a read of one file has one file")
     if read != "file":

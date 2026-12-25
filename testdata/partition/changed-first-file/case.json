@@ -1,0 +1,18 @@
+{
+  "about": "The first file changes after it was listed. The read ends with the error and gives nothing, so the error names no last event.",
+  "rules": ["ITEM-22"],
+  "wrong_reader": [
+    "Begins with the second file"
+  ],
+  "storage": [
+    {"file": "blobs/1.avro", "state": "changed"}
+  ],
+  "failed_file": "blobs/1.avro",
+  "new_start": 2,
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

@@ -1,0 +1,18 @@
+{
+  "about": "The second file begins after a larger step, and the third is no longer there. The gap item between the first two files has come out before the read reaches the third.",
+  "rules": ["ITEM-18", "ITEM-22"],
+  "wrong_reader": [
+    "Leaves out the gap item that it has found, because the read ends with an error"
+  ],
+  "storage": [
+    {"file": "blobs/3.avro", "state": "gone"}
+  ],
+  "failed_file": "blobs/3.avro",
+  "new_start": null,
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

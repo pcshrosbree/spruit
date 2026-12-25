@@ -13,8 +13,12 @@ use crate::capture::limits::Limits;
 use crate::event::position::EventPosition;
 use crate::{CaptureErrorKind, CaptureFile, CaptureFormatError, CaptureLimitName, ReadError};
 
-/// So that cases cannot get lost. There can be more, and each with this start is read.
+/// So that cases cannot get lost. There can be more, and each with this start is read, but for those below.
 const AT_LEAST: usize = 33;
+
+/// The cases with this start in which a file changes or goes away. No reader of files in storage exists yet, so nothing
+/// here can do that. The number is exact, so a new case of this kind has to change it.
+const WITH_STORAGE: usize = 11;
 
 /// What a read of a list gave.
 struct Seen {
@@ -157,10 +161,14 @@ fn check_error(
 
 #[test]
 fn every_case_from_the_earliest_event_gives_its_expected_stream() {
-    let mut count = 0;
+    let (mut count, mut with_storage) = (0, 0);
     for case in cases("partition") {
         let asked = json_of(&case.join("case.json"));
         if asked["start"] != "earliest" {
+            continue;
+        }
+        if asked.get("storage").is_some() {
+            with_storage += 1;
             continue;
         }
         count += 1;
@@ -206,6 +214,7 @@ fn every_case_from_the_earliest_event_gives_its_expected_stream() {
         assert_eq!(seen.lines, expected, "{name}");
     }
     assert!(count >= AT_LEAST, "{count} cases");
+    assert_eq!(with_storage, WITH_STORAGE);
 }
 
 /// One file of a partition case.

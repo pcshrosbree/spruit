@@ -22,7 +22,7 @@ Each folder is a case:
 
 After a change to an `events.json`, or to the `damage` in a `case.json`, run `python3 spikes/capture-cases/make_stream_cases.py`, and commit the Capture file too.
 With `--check` it reports a Capture file that is out of date. Either way it also checks the form of the other files. Of an
-expected stream, it checks the numbers and enqueued times of the events, and the error of an event that stops the read. It does not check that the other values are right.
+expected stream, it checks the numbers, enqueued times and merge times of the events, the gap items, and how the read ends. Of the other values it checks only the form.
 
 `expected.jsonl` is stricter than the canonical form in how it is written. Each line, the last one
 included, ends in a line feed alone. Hex digits are lowercase, and base64 has its padding.
@@ -59,6 +59,7 @@ order `seq`, `offset`, `enqueued_time_utc`, `system_properties`, `properties`, `
 | `other-sync-marker` | Another sync marker follows the block | `bad-sync-marker` |
 | `extra-byte` | A byte of zeros follows the block's last event, inside the block | `block-trailing-bytes` |
 | `cut-before-sync-marker` | The file ends before the sync marker of this block, which is the last one | `truncated` |
+| `bad-union-index` | The body of the block's last event has the type number 2. The schema has only 0, for `null`, and 1, for `bytes` | `union-index-out-of-range` |
 
 Every other kind of damage is a decoder's matter, and has its case in [`testdata/capture/`](../capture/README.md).
 
@@ -86,7 +87,7 @@ The error itself gives no gap item, and none of these cases has a gap.
 | `enqueued-time-unusable` | An event has no usable enqueued time ([EVENT-4](../../spec/event-model.md#fields)) |
 | `offset-unusable` | An event has no usable offset ([EVENT-5](../../spec/event-model.md#fields)) |
 | `sequence-number-not-rising` | An event's sequence number is not greater than that of the event before it in the file ([decision 0039](../../docs/decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md), point 4) |
-| `bad-magic`, `truncated`, `bad-sync-marker`, `block-trailing-bytes` | The file is damaged ([CAP-33](../../spec/capture-file.md#errors)) |
+| `bad-magic`, `truncated`, `bad-sync-marker`, `block-trailing-bytes`, `union-index-out-of-range` | The file is damaged ([CAP-33](../../spec/capture-file.md#errors)) |
 
 The first block with a fault decides. If it cannot be decoded, the decoder's error counts, and no event of that block comes out. If it can, the first event in it that cannot be used gives the error. The good events before that one come out first,
 also those of its own block. Nothing at or after the fault comes out ([CAP-3](../../spec/capture-file.md#reading), [decision 0069](../../docs/decisions/0069-the-good-events-before-a-bad-one-are-delivered.md)).
