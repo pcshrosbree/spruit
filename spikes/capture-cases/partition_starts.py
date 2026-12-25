@@ -250,20 +250,13 @@ class Read:
 
     def first_needed(self, number):
         """The last file that begins with this number or a lower one: it rules out the files before it (ITEM-19)."""
-        for events in self.files:
-            above = False
-            for event in events:
-                # Such a number falls, so it is a fault as well as a sign that the file holds what is looked for.
-                if above and event[0] <= number:
-                    raise Unsettled("a file that rises above the wanted number and falls to it or below")
-                above = above or event[0] > number
         return max((n for n, events in enumerate(self.files) if events and events[0][0] <= number), default=0)
 
     def from_sequence_number(self, number, at):
         number += not at
         first = self.first_needed(number)
-        # Such an event, wherever it is, shows that the number is not before the earliest event (ITEM-19).
-        lower = any(event[0] <= number for events in self.files for event in events)
+        # Such a file shows that the number is not before the earliest event. An event behind a greater number does not (ITEM-19).
+        lower = any(events and events[0][0] <= number for events in self.files)
         for n in range(first, len(self.files)):
             before = None
             for place, event in enumerate(self.files[n]):

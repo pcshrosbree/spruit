@@ -68,7 +68,7 @@ impl<'f> FilesRead<'f> {
 
     fn begin_at_number(&mut self, number: i64) -> Result<Ready, FilesError> {
         let known = self.last_file_that_begins_up_to(number)?;
-        // An event with that number or a lower one shows that the start is not before the earliest event.
+        // A file that begins with that number or a lower one shows that the start is not before the earliest event.
         let is_before_all = known.is_none();
         let from = match known {
             Some(place) => Some(place),

@@ -1,0 +1,17 @@
+{
+  "about": "The numbers in the file are 9, 12 and 10, and the checkpoint is after event 10. The search ends at 12, so event 10 further on does not count. A gap item and event 12 come out, and then the error at 10.",
+  "rules": ["CAP-3", "ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Goes on looking behind 12, and ends with the error alone",
+    "Finds event 10 behind 12, and ends normally after it"
+  ],
+  "read": "files-only",
+  "start": {"after_event": {"seq": 10, "offset": "1000", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "first_checkpoint": {"after_event": {"seq": 10, "offset": "1000", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"],
+  "stopped_at": 10,
+  "new_start": null
+}

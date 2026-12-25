@@ -80,7 +80,7 @@ internal sealed partial class StartSearch(IReadOnlyList<ListedFile> files, Captu
     /// <exception cref="CaptureFormatException">A file that the start needs cannot be read.</exception>
     private void FindNumber(long number)
     {
-        // An event with that number or a lower one shows that the start is not before the earliest event.
+        // A file that begins with that number or a lower one shows that the start is not before the earliest event.
         bool isBeforeAll = !FindLastFileThatBeginsUpTo(number);
         if (isBeforeAll && !GoToNextBlock())
         {
