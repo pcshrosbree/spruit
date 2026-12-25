@@ -39,7 +39,9 @@ A program that wants everything from a time on can ask for one millisecond earli
 | `begin_sequence_number_epoch`, `last_enqueued_sequence_number_epoch` | −1 | −1 |
 | `name`, `partition`, `type` | The hub, the partition, `com.microsoft:partition` | The same |
 
-- **Rights:** it was answered with a policy that may only listen, and with Azure Event Hubs Data Receiver as the identity's only data role.
+- **Rights:** it was answered with a policy that may only listen, and for an identity to which we had given one data role on Event Hubs, Azure Event Hubs Data Receiver.
+- **HTTPS worked with the same rights.** All 314 HTTPS questions of this run used the policy that may only listen, and all were answered. In the [renewal run](renewal-run.md#how-far-back-does-a-partition-go), an identity to which we had given the same role asked 38 times, and was always answered.
+- **Not looked at:** a weaker right, and whether the identity had further rights on Event Hubs from elsewhere, such as from the subscription or a group.
 - **The same answer in all ways:** HTTPS, the .NET library and our request were asked side by side, 20 times for each of three partitions. That makes 180 pairs of answers, and none differed in a number, an offset or a time, also where events were arriving. We took two ways of writing "no time" as the same: HTTPS gives the year 1 for a partition that never had an event, the other two give 0. HTTPS has no field for "empty". The median time, a new connection included, was 58 ms for HTTPS and 86 ms for each of the other two, from a workstation outside Azure.
 - **It took no receiver's place.** Five receivers on one partition, in one consumer group, stayed open beside ten questions. A sixth receiver was refused. When one had left, another could open.
 - **One pair of links went on for 12 minutes:** 25 questions, each with a fresh token, 15 of them after the first token had ended.

@@ -33,7 +33,7 @@ About every two minutes for almost an hour and a half (75 minutes for the second
 | Asked with | Comparisons | The first event had the oldest number | Time for the answer, median |
 | --- | --- | --- | --- |
 | The documented HTTPS request, with SAS | 44 | 43; once the answer was −1, "no event yet", and then event 0 came | 62 ms |
-| The same, as an identity that holds only Azure Event Hubs Data Receiver | 38 | 38 | 87 ms |
+| The same, as an identity to which we had given one data role on Event Hubs, Azure Event Hubs Data Receiver | 38 | 38 | 87 ms |
 | `Azure.Messaging.EventHubs` 5.12.2 for .NET | 43 | 43 | 174 ms |
 | `azure-eventhub` 5.15.1 for Python | 43 | 43 | 489 ms |
 
