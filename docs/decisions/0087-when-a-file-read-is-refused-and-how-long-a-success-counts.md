@@ -2,7 +2,7 @@
 
 > *In .NET, a step that hangs on a dead drive can stay behind after its loop has ended. While 16 or more of them hang in a process, Spruit starts no new asynchronous read of a path. And once a hub has had a token for storage, or has found its storage account, a later failure of that kind can be tried again, as long as the hub is open.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0090](0090-corrections-to-how-spruit-waits-and-tries-again.md)
 - **Date:** 2026-12-25
 - **Deciders:** Peter Shrosbree
 - **Adds to:** [0085](0085-how-long-spruit-waits-for-storage.md), which left both points open

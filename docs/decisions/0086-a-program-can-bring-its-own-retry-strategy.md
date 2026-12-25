@@ -2,7 +2,7 @@
 
 > *A program can replace Spruit's waits between tries with a strategy of its own: a class that implements an interface in .NET, and a type or a closure that implements a trait in Rust. Spruit asks it before every try, tells it how each one ended, and reports every retry itself. Each hub has its own strategy for storage. A program that is content with the default does nothing.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0090](0090-corrections-to-how-spruit-waits-and-tries-again.md)
 - **Date:** 2026-12-25
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part:** [0072](0072-the-storage-library.md) (point 3, when Spruit asks the rule for retries)
