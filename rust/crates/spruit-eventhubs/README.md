@@ -19,13 +19,14 @@ fn print_events(file: &[u8]) -> Result<(), ReadError> {
         // After a fault, this returns the error. The events before it have been printed.
         let block = block?;
         for event in block.events() {
-            let time = event.enqueued_time().unix_milliseconds();
-            println!("{} {time}", event.sequence_number());
+            println!("{} {}", event.sequence_number(), event.enqueued_time());
         }
     }
     Ok(())
 }
 ```
+
+A time prints as a date and time in UTC, such as `2026-12-17T22:21:14.123Z`.
 
 The decoder has limits, so that a damaged or hostile file cannot make it use memory
 without bound. A sound file can go over one too, for instance with a very large
