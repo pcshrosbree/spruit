@@ -14,8 +14,14 @@ namespace Spruit.EventHubs.Tests.Reading;
 /// </summary>
 public sealed class PartitionCaseTests
 {
-    /// <summary>So that cases cannot get lost. There can be more, and each with this start is read.</summary>
+    /// <summary>So that cases cannot get lost. There can be more, and each with this start is read, but for those below.</summary>
     private const int AtLeast = 33;
+
+    /// <summary>
+    /// The cases with this start in which a file changes or goes away. No reader of files in storage exists yet, so nothing
+    /// here can do that. The number is exact, so a new case of this kind has to change it.
+    /// </summary>
+    private const int WithStorage = 11;
 
     private static readonly string s_root = Path.Combine(AppContext.BaseDirectory, "testdata", "partition");
 
@@ -23,7 +29,7 @@ public sealed class PartitionCaseTests
         [
             .. Directory
                 .EnumerateDirectories(s_root)
-                .Where(StartsAtTheEarliestEvent)
+                .Where(folder => StartsAtTheEarliestEvent(folder) && !HasStorage(folder))
                 .Select(folder => Path.GetFileName(folder))
                 .Order(StringComparer.Ordinal),
         ];
@@ -40,10 +46,20 @@ public sealed class PartitionCaseTests
         return start.ValueKind is JsonValueKind.String && start.ValueEquals("earliest");
     }
 
+    private static bool HasStorage(string folder) => JsonOf(folder, "case.json").TryGetProperty("storage", out _);
+
     [Fact]
     public void Cases_FromTheEarliestEvent_AreNotFewerThanExpected()
     {
         Cases().Count.ShouldBeGreaterThanOrEqualTo(AtLeast);
+    }
+
+    [Fact]
+    public void Cases_LeftOut_AreThoseWithStorage()
+    {
+        string[] fromTheEarliest = [.. Directory.EnumerateDirectories(s_root).Where(StartsAtTheEarliestEvent)];
+
+        (fromTheEarliest.Length - Cases().Count).ShouldBe(WithStorage);
     }
 
     [Theory]

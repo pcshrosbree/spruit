@@ -1,0 +1,18 @@
+{
+  "about": "The first file is no longer there, and the second begins with 3, right after the checkpoint's event. That event can have been in the first file, so the read ends with the error.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Gives event 3 without a word, although the missing file can have held the checkpoint's event, 2"
+  ],
+  "storage": [
+    {"file": "blobs/1.avro", "state": "gone"}
+  ],
+  "failed_file": "blobs/1.avro",
+  "new_start": 3,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

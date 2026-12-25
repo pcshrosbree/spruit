@@ -1,0 +1,12 @@
+{
+  "about": "One block has a good event, one with an empty offset, and then a damaged record: its body names a type that the schema does not have. The error is about the damage, and nothing of the block comes out, the good event before the bad one included.",
+  "rules": ["CAP-3", "CAP-25", "ITEM-22"],
+  "wrong_reader": [
+    "Stops decoding the block at the event that it cannot use, and reports that event after the good one before it"
+  ],
+  "damage": {"kind": "bad-union-index", "block": 1},
+  "read": "file",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/events.avro"]
+}

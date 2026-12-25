@@ -97,7 +97,7 @@ class Ended(Exception):
 
 
 class Read:
-    """One read. `files` has the blocks of each file, and `errors` the error of the file that is damaged, by its place
+    """One read. `files` has the blocks of each file, and `errors` the error of each file that cannot be read, by its place
     in the list. An event is its number, its time or None, and its offset."""
 
     def __init__(self, case, files, errors):
@@ -108,7 +108,11 @@ class Read:
             sound = blocks[: damage.get("block", 0)] if n in errors else blocks
             self.files.append([event for block in sound for event in block])
         self.items, self.top, self.given = [], None, []
-        numbers = [[event[0] for event in events] for events in self.files if events]
+        # What the files held when they were listed counts, also in a file that changed or went away. A file that ends
+        # after its header holds nothing.
+        cut = damage.get("file") if damage.get("kind") == "cut-after-header" else None
+        listed = [[] if n == cut else [event[0] for block in file for event in block] for n, file in enumerate(files)]
+        numbers = [file for file in listed if file]
         overlap = any(max(one) >= min(following) for one, following in zip(numbers, numbers[1:], strict=False))
         # A search for an offset goes through the files in their order, whatever their numbers are, and the newest event
         # needs no search.
@@ -138,6 +142,8 @@ class Read:
     def fail(self, error, file, event=None):
         """An error of a file. It names a number for a new start, if it can (ITEM-22)."""
         keys = {"new_start": self.new_start(file)}
+        if error.startswith("file-"):
+            keys["failed_file"] = self.names[file]
         if event:
             keys["stopped_at"] = event[0]
         raise Ended(error, **keys)

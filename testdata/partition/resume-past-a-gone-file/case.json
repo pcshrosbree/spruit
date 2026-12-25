@@ -1,0 +1,16 @@
+{
+  "about": "The first file is no longer there, and the second holds the checkpoint's event. The first is not needed.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Ends with the error of a file that it does not need"
+  ],
+  "storage": [
+    {"file": "blobs/1.avro", "state": "gone"}
+  ],
+  "read": "files-only",
+  "start": {"after_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

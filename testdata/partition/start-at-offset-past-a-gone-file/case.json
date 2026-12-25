@@ -1,0 +1,17 @@
+{
+  "about": "The first file is no longer there. The search goes on, and the second file holds the offset.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Ends with the error of the file that is gone",
+    "Gives a gap item for the file that is gone"
+  ],
+  "storage": [
+    {"file": "blobs/1.avro", "state": "gone"}
+  ],
+  "read": "files-only",
+  "start": {"at_offset": "300"},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

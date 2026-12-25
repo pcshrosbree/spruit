@@ -120,8 +120,8 @@ Arrow adapter ([decision 0036](docs/decisions/0036-who-owns-an-events-memory.md)
 ## Where to start
 
 The next part is reading a partition from its Capture files alone. The
-[golden data](testdata/partition/README.md) covers going from file to file, starts and resumes. Cases for
-files that change or go away during a read, among others, are still to come
+[golden data](testdata/partition/README.md) covers going from file to file, starts, resumes, and
+files that change or go away after they were listed and before the reader first asks for them. Cases for files in the archive tier, among others, are still to come
 ([#19](https://github.com/pcshrosbree/spruit/issues/19)).
 
 The spikes go on beside it. What they have still to find out decides the rules for the live

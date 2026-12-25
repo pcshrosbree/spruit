@@ -1,0 +1,16 @@
+{
+  "about": "The first file is no longer there. The last one holds an event, so the end of the files is known. The read ends normally and gives nothing.",
+  "rules": ["ITEM-19", "ITEM-21"],
+  "wrong_reader": [
+    "Ends with the error of a file that it does not need"
+  ],
+  "storage": [
+    {"file": "blobs/1.avro", "state": "gone"}
+  ],
+  "read": "files-only",
+  "start": "newest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

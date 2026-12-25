@@ -1,0 +1,19 @@
+{
+  "about": "The last file changes after it was listed. No file comes after it, so the error names no number for a new start.",
+  "rules": ["ITEM-22"],
+  "wrong_reader": [
+    "Ends normally after the file before it",
+    "Names the number after the last event as a new start"
+  ],
+  "storage": [
+    {"file": "blobs/2.avro", "state": "changed"}
+  ],
+  "failed_file": "blobs/2.avro",
+  "new_start": null,
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

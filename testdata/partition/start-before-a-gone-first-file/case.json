@@ -1,0 +1,18 @@
+{
+  "about": "The first file is no longer there, and the second begins with 5. The reader cannot tell which event is the earliest, so there is no gap item, only the error.",
+  "rules": ["ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Compares the number with the earliest event that it can read, and gives a gap item"
+  ],
+  "storage": [
+    {"file": "blobs/1.avro", "state": "gone"}
+  ],
+  "failed_file": "blobs/1.avro",
+  "new_start": 5,
+  "read": "files-only",
+  "start": {"at_sequence_number": 1},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

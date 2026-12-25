@@ -1,0 +1,18 @@
+{
+  "about": "The second file held no events, and is no longer there. The reader cannot know that it was empty, although the third file begins with the next number. The read ends with the error.",
+  "rules": ["ITEM-22"],
+  "wrong_reader": [
+    "Goes on without a word, since the numbers of the files around it differ by one"
+  ],
+  "storage": [
+    {"file": "blobs/2.avro", "state": "gone"}
+  ],
+  "failed_file": "blobs/2.avro",
+  "new_start": 2,
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

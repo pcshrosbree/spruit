@@ -1,0 +1,18 @@
+{
+  "about": "The last file is no longer there. That is an error, and no normal end. No file comes after it, so the error names no number for a new start.",
+  "rules": ["ITEM-21", "ITEM-22"],
+  "wrong_reader": [
+    "Ends normally, since no other file is left"
+  ],
+  "storage": [
+    {"file": "blobs/2.avro", "state": "gone"}
+  ],
+  "failed_file": "blobs/2.avro",
+  "new_start": null,
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}
