@@ -1,8 +1,10 @@
 //! A Capture file that a program holds in memory.
 
 mod blocks;
+mod file_events;
 
 pub use blocks::{CaptureBlock, CaptureBlocks};
+pub(crate) use file_events::{BlockEvents, FileEvents};
 
 use std::fmt;
 
@@ -63,7 +65,12 @@ impl<'f> CaptureFile<'f> {
     /// between two blocks looks whole.
     #[must_use]
     pub fn blocks(&self) -> CaptureBlocks<'f> {
-        CaptureBlocks::new(BlockReader::new(
+        CaptureBlocks::new(self.events())
+    }
+
+    /// The same for a read that goes on in other files, and so keeps its state itself.
+    pub(crate) fn events(&self) -> FileEvents<'f> {
+        FileEvents::new(BlockReader::new(
             self.bytes,
             &self.header,
             self.schema,

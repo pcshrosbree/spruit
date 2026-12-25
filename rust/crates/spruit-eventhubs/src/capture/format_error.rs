@@ -25,6 +25,7 @@ struct Contents {
     limit: Option<(CaptureLimitName, u64)>,
     sequence_number: Option<i64>,
     last_sequence_number: Option<i64>,
+    new_start: Option<i64>,
     message: String,
 }
 
@@ -109,6 +110,7 @@ impl CaptureFormatError {
             limit: None,
             sequence_number: Some(sequence_number),
             last_sequence_number: None,
+            new_start: None,
             message,
         }))
     }
@@ -121,15 +123,22 @@ impl CaptureFormatError {
 
     /// Says which file it is. `name` is a blob's name, a path or a URL that the caller has cleared of secrets. As a second
     /// safeguard, what could hold one is left out here too, or the whole name is.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "for the reader of a partition's files, which is not written yet"
-        )
-    )]
     pub(crate) fn in_file(mut self, name: &str) -> Self {
         self.0.file_name = without_secrets(name);
+        self
+    }
+
+    /// The sequence number at which a new read can start behind the file that cannot be used, if the reader found one (ITEM-22).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "no public read goes over several files yet")
+    )]
+    pub(crate) fn new_start(&self) -> Option<i64> {
+        self.0.new_start
+    }
+
+    pub(crate) fn with_new_start(mut self, sequence_number: Option<i64>) -> Self {
+        self.0.new_start = sequence_number;
         self
     }
 }
@@ -246,6 +255,7 @@ fn judge(fault: &DecodeError, in_record: Option<(usize, u64)>, words: &impl Disp
         limit: exceeded,
         sequence_number: None,
         last_sequence_number: None,
+        new_start: None,
         message: words.to_string(),
     })))
 }

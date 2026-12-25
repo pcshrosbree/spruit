@@ -55,9 +55,23 @@
     clippy::panic_in_result_fn
 )]
 
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "a test reports failure by panicking"
+)]
+mod canonical_form;
 mod capture;
 mod capture_file;
 mod event;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no public read goes over several files yet")
+)]
+mod partition;
 mod read_error;
 mod timestamp;
 
