@@ -2,7 +2,7 @@
 
 > *This page lists the Event Hubs and Capture behaviours that the project's experiments against the real service observed, and that limit what Spruit can deliver, with what Spruit's design proposes for each. The first is the Capture stall: in the experiments, one value of each of three AMQP types stopped Capture for its partition, although the hub had accepted the event that held it. The page offers no workaround.*
 
-> **Status:** as of 23 December 2026. No program can read a partition with Spruit yet, so "What Spruit
+> **Status:** as of 25 December 2026. No program can read a partition with Spruit yet, so "What Spruit
 > does" describes the design. Where that rule is in a decision record that is still Proposed,
 > the entry says so.
 
@@ -10,10 +10,11 @@ Each entry has the same five parts: what triggers it, what happens and what does
 does, its status, and the evidence. The observations were made in December 2026,
 in the experiments (spikes) described in [spike A's results](../../spikes/results/spike-a.md) and
 [spike C's results](../../spikes/results/spike-c.md), all on one namespace; in
-[spike D](../../spikes/results/spike-d.md) and the
-[capture files run](../../spikes/results/capture-files-run.md), each in a deployment of its own; and in the runs that
+[spike D](../../spikes/results/spike-d.md), the
+[capture files run](../../spikes/results/capture-files-run.md) and the
+[Data Lake run](../../spikes/results/data-lake-run.md), each in a deployment of its own; and in the runs that
 [decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) records. They are
-observations, not documented behaviour or bounds. Where two sources give different figures, the
+observations, not documented behaviour or bounds. The entry on compacted hubs rests on Microsoft's page alone, and the one on the archive tier mostly on Microsoft's pages. Both say so. Where two sources give different figures, the
 entry gives the later one, with its date. The facts that Microsoft documents are on
 [Platform facts](platform-facts.md).
 
@@ -234,7 +235,8 @@ wait behind an earlier event ([invariant 7](invariants.md)).
 What the hub returned for such a start in two later runs is in [the reader design](reader.md#what-the-hub-does-at-a-start).
 
 **Status.** Not reported to Microsoft. No fix is recorded. Not known: the
-filter the client sent and the hub's exact answer, and what other clients receive.
+filter the client sent and the hub's exact answer in that run. For a start at a removed sequence number, other clients, both .NET AMQP libraries among them, were tried later and got the oldest event left too
+([hub run](../../spikes/results/hub-run.md#when-the-hub-has-removed-events)).
 
 **Evidence.** [Spike C, a start at a position the hub no longer keeps](../../spikes/results/spike-c.md#a-start-at-a-position-the-hub-no-longer-keeps);
 [Platform facts, observed in the spikes](platform-facts.md#observed-in-the-spikes).
@@ -262,7 +264,34 @@ do not set a policy to move blobs to the archive tier." The cool and cold tiers 
 
 **Status.** Documented by Microsoft. Not a fault.
 
-**Evidence.** The pages of Microsoft's that are linked above, read on 24 December 2026.
+**Evidence.** The pages of Microsoft's that are linked above, read on 24 December 2026. In the [Data Lake run](../../spikes/results/data-lake-run.md#how-bringing-a-file-back-from-the-archive-tier-ends), reads of two such files were refused, and both could
+be read 50 minutes after they had been asked back with high priority.
+
+## A compacted hub (not tested)
+
+**What triggers it.** Reading a hub whose cleanup policy is *compact*. From time to time, such a hub removes older events
+if a later one has the same key ([Microsoft's description](https://learn.microsoft.com/azure/event-hubs/log-compaction)).
+This entry does not come from an experiment: we have never read such a hub.
+
+**What happens, and what does not.** Microsoft says that the order of the events stays, and that an event keeps its
+sequence number and offset. So the numbers that are left have holes, and those can be large. Microsoft doesn't say
+whether Capture writes its files before or after events are removed.
+
+**What Spruit does.** Nothing specific. By its rules, it can report a possible gap where compaction has removed
+events and nothing else is missing:
+
+- **From one Capture file to the next,** if the files lack the removed events. A step of more than one, from the last number in one file to the first in the next one with events, gives a gap item,
+  unless another one covers it already ([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)). If the files have all events, compaction causes none.
+- **When a read has to change from the files to the hub,** because Capture has stopped, and the hub has removed the last event that the program got. The reader looks for that
+  event there to show that nothing is missing, and finds a later one ([Stream items](../../spec/stream-items.md#gap-items), ITEM-18).
+- **When a live read has to open the hub again,** and neither the hub nor the files hold the event that it goes on from (ITEM-18 too). After a lost connection, that is normally the last event that the program got;
+  after a restart, the one that its checkpoint names. If only the files hold that event, the read goes on there without a gap item.
+
+Inside one file, and in a live read whose connection holds, a hole in the numbers gives no gap item.
+
+**Status.** Not tested. Not known: what Capture's files hold for such a hub, and how often gap items would come.
+
+**Evidence.** None of our own. Microsoft's page, as read on 25 December 2026.
 
 ## Retention is not an exact age
 
@@ -282,7 +311,7 @@ do not set a policy to move blobs to the archive tier." The cool and cold tiers 
 
 **What Spruit does.** Nothing specific. Decision 0019 notes that the reader cannot tell
 from the retention setting how long the hub holds an event. A position the hub no longer holds is
-handled as in the entry above.
+handled as in [A start at an expired position](#a-start-at-an-expired-position).
 
 **Status.** Not reported to Microsoft. No fix is recorded. The readings do
 not show whether retention is a strict minimum: whether an event can go a little before the
@@ -328,7 +357,8 @@ A name that almost fits is passed over with a warning. A name format is refused 
 That looks at one format and one namespace. Spruit does not notice two more cases in which files can have the same names. For several namespaces
 in one container, put `{Namespace}` alone in the first part of the path. For files written by different formats, also by an old and a new one of the same
 hub, use containers or folders of their own.
-Where the ending goes in a format that does not end with the second has not been seen. There, a name with an ending is one that almost fits.
+In a format that does not end with the second, a name with an ending is one that almost fits, so Spruit passes over such files with a warning. In the one such format that we tried, which ends with the partition,
+the ending also stood right before `.avro` ([Data Lake run](../../spikes/results/data-lake-run.md#several-files-with-the-same-second-in-another-format)). Spruit's rule does not use that yet.
 
 The reader design does not rely on the documented statement
 ([Seeking](reader.md#seeking)). When blob names sort by time, as the default format's do, the
@@ -339,9 +369,10 @@ without one. When names do not sort by time, a prefix listing cannot be used, an
 seeks is also open.
 
 **Status.** Not reported to Microsoft. No fix is recorded. Not known: a
-bound on how far a window runs past the next name, or on how late a blob can come. One custom name format was
-observed, at low load only.
+bound on how far a window runs past the next name, or on how late a blob can come. Two custom name formats were
+observed, one of them at low load only.
 
 **Evidence.** [Spike A, blob names and windows](../../spikes/results/spike-a.md#blob-names-and-windows);
 [Capture files run](../../spikes/results/capture-files-run.md);
+[Data Lake run](../../spikes/results/data-lake-run.md);
 [Platform facts](platform-facts.md), the blob timing row.

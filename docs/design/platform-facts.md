@@ -103,7 +103,9 @@ experiments. Decision 0019 records the later Capture stall experiments.
   happened in 89 of the 107 seconds that had a file. Microsoft's pages on Capture and on the name format, as we read
   them on 25 December 2026, don't mention it. If Capture goes on counting that way, a listing's order is no longer the order of the events from an
   eleventh file on ([capture files run](../../spikes/results/capture-files-run.md#several-files-with-the-same-second)).
-- **Files that come late.** In the same run, the delay grew during 90 seconds of high load, and files were first
+  In a name format that ends with the partition, the number stood right before `.avro` too, behind the partition's number: `51_0_1.avro` was partition 0's second file
+  ([Data Lake run](../../spikes/results/data-lake-run.md#several-files-with-the-same-second-in-another-format)).
+- **Files that come late.** In the capture files run, the delay grew during 90 seconds of high load, and files were first
   listed up to 369 seconds after their last event. No file was seen before an earlier one of its partition
   ([capture files run](../../spikes/results/capture-files-run.md#files-that-come-late)).
 - **One enqueued time in two files.** In the same run, all 947 windows that were closed by size
@@ -127,6 +129,15 @@ experiments. Decision 0019 records the later Capture stall experiments.
   [spike A's results](../../spikes/results/spike-a.md).
 - **Parts not stored.** The message header, the footer and delivery annotations are not in the
   record.
+- **Data Lake Storage Gen2.** Capture wrote files with the usual names and schema there. Asked in the Blob service's form, a listing without a delimiter also has
+  folders, with `ResourceType` `directory` and a length of 0. In the names that we tried, `/` sorted before a space, a hyphen and `0`. The role Storage Blob Data Reader was enough to list and to read
+  ([Data Lake run](../../spikes/results/data-lake-run.md#captures-files-in-data-lake-storage-gen2)).
+- **`AvroDeflate`.** One hub was set to it, and Azure showed the setting. None of its 37 files was compressed: their headers name the codec `null`. We don't know why
+  ([Data Lake run](../../spikes/results/data-lake-run.md#a-hub-set-to-avrodeflate)).
+- **A network rule and a missing role.** An account whose default is to refuse answered 403 `AuthorizationFailure`, with and without a role. An identity without a role
+  got 403 `AuthorizationPermissionMismatch` when the account was open ([Data Lake run](../../spikes/results/data-lake-run.md#what-a-network-rule-answers)).
+- **A file brought back from the archive tier.** Two small files, asked back with high priority, could be read after 50 minutes, with the same ETag and content
+  ([Data Lake run](../../spikes/results/data-lake-run.md#how-bringing-a-file-back-from-the-archive-tier-ends)).
 - **Values that stopped Capture.** In separate runs, with Capture windows of 60 seconds and empty
   windows written, that
   [decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) records: one
@@ -139,7 +150,8 @@ experiments. Decision 0019 records the later Capture stall experiments.
   See [Known limitations and platform issues](known-limitations.md#the-capture-stall).
 - **Retention.** On a hub with 1-hour retention, events were removed in steps about an hour
   apart, and the oldest retained event was up to about 1 hour 55 minutes old. Retention is not
-  an exact age; readings every 10 minutes cannot show whether it is a strict minimum.
+  an exact age; readings every 10 minutes cannot show whether it is a strict minimum. In a later run the .NET library called a partition empty from 60 minutes after its last
+  event on, and a receiver from the beginning still got the first event at 98 minutes ([Data Lake run](../../spikes/results/data-lake-run.md#a-partition-past-its-retention-time)).
 - **Read speed.** On one partition, decoding included, a simple blob reader gave about 1.9 times
   the events per second of a tuned receiver from the .NET Event Hubs SDK on a Premium namespace,
   and about 25 times on a Standard one. The cause of Standard's larger ratio was not investigated
