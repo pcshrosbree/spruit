@@ -1,0 +1,14 @@
+{
+  "about": "The file holds another event under the checkpoint's number, and behind it the number falls to 3. The mismatch comes first. The read ends there and does not judge what follows.",
+  "rules": ["ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Judges the numbers of the whole file first, and gives the error for the one that falls"
+  ],
+  "other_event": {"seq": 5, "offset": "999", "enqueued": "2026-12-17T22:21:14.123Z"},
+  "read": "files-only",
+  "start": {"after_event": {"seq": 5, "offset": "500", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

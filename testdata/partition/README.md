@@ -77,7 +77,7 @@ The list is not empty, and names each such file once, in the order of `files`. T
 | `start-unavailable` | At a start by number that is before every event in the files. `requested` is the number N at which the read is to start. For a start after M, that is M + 1 |
 | `files-position-missing` | At a resume, if the files have gone past the checkpoint's event and do not hold it. A resume after an event does not give it if the next event has the very next number and is the first in its file |
 | `file-unreadable` | At a resume with `past_unreadable`, in place of the error of a file that can hold the checkpoint's event. At a start at the newest event, if the last event can be in a file that cannot be read. Then both bounds are `null` |
-| `position-mismatch` | At a resume, if the files hold another event under the checkpoint's number. The read then ends with the error of the same name |
+| `position-mismatch` | At a resume, if the files hold another event under the checkpoint's number. The read then ends with the error of the same name. But if a number in that file does not rise before the reader has met the checkpoint's number or a greater one, the read ends with `sequence-number-not-rising` and has no gap item ([ITEM-19](../../spec/stream-items.md#starts-and-resumes)) |
 
 Each bound has the sequence number and the enqueued time of its event, and not the merge time. If the enqueued time of the later event cannot be used, `next_found` is `null`.
 

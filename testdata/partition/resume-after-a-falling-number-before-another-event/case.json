@@ -1,0 +1,16 @@
+{
+  "about": "The number falls from 4 to 3, and another event under the checkpoint's number follows. The read ends with the error for the number that falls. There is no mismatch, and no gap item.",
+  "rules": ["ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Looks for the checkpoint's number first, and gives the mismatch",
+    "Gives a gap item for the mismatch before the error"
+  ],
+  "stopped_at": 3,
+  "new_start": null,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 5, "offset": "500", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

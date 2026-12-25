@@ -1,0 +1,2 @@
+{"gap": {"last_known": {"seq": 5, "enqueued": "2026-12-17T22:21:14.123Z"}, "next_found": null, "reason": "position-mismatch", "requested": null}}
+{"end": {"error": "position-mismatch"}}
