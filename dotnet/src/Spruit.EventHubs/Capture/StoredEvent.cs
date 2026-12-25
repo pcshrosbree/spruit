@@ -95,25 +95,40 @@ internal readonly ref struct BorrowedValue
 }
 
 /// <summary>
-/// An event as a Capture file stores it (CAP-28), with memory of its own: whoever has it can keep it (decision 0036).
+/// An event as a Capture file stores it (CAP-28). The batch that it is in fills the same object again for another block.
 /// </summary>
 internal sealed class StoredEvent
 {
     /// <summary><c>SequenceNumber</c>.</summary>
-    public required long SequenceNumber { get; init; }
+    public long SequenceNumber { get; set; }
 
     /// <summary><c>Offset</c>, as stored.</summary>
-    public required string Offset { get; init; }
+    public string Offset { get; set; } = "";
 
-    /// <summary><c>EnqueuedTimeUtc</c>, as stored.</summary>
-    public required string EnqueuedTimeUtc { get; init; }
+    /// <summary>
+    /// <c>EnqueuedTimeUtc</c>, as stored, in UTF-8. No text is made of it, since a program gets the exact time that is in the
+    /// system properties. Valid until the batch is cleared.
+    /// </summary>
+    public ReadOnlyMemory<byte> EnqueuedTimeUtc { get; set; }
 
-    /// <summary><c>SystemProperties</c>, in the order stored, with every repeated key.</summary>
-    public required StoredProperty[] SystemProperties { get; init; }
+    /// <summary>
+    /// <c>SystemProperties</c>, in the order stored, with every repeated key. Valid until the batch is cleared.
+    /// </summary>
+    public ReadOnlyMemory<StoredProperty> SystemProperties { get; set; }
 
     /// <summary><c>Properties</c>, in the order stored, with every repeated key.</summary>
-    public required StoredProperty[] Properties { get; init; }
+    public StoredProperty[] Properties { get; set; } = [];
 
     /// <summary><c>Body</c>. Null is a null body, which is not the same as an empty one.</summary>
-    public required ReadOnlyMemory<byte>? Body { get; init; }
+    public ReadOnlyMemory<byte>? Body { get; set; }
+
+    /// <summary>Lets go of all values, so that an object that waits for its next use keeps none of them in memory.</summary>
+    public void Forget()
+    {
+        Offset = "";
+        EnqueuedTimeUtc = default;
+        SystemProperties = default;
+        Properties = [];
+        Body = null;
+    }
 }

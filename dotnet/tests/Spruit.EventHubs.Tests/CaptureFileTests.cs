@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
 using Shouldly;
 using Spruit.EventHubs.Capture;
 using Spruit.EventHubs.Tests.Capture;
@@ -245,6 +246,145 @@ public sealed class CaptureFileTests
         events.Current.SequenceNumber.ShouldBe(1 + Steps);
     }
 
+    /// <summary>
+    /// Whoever keeps an event can go on using it: neither the file nor what the reader uses again holds any of its memory
+    /// (decision 0036).
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReadEvents_KeptAfterTheFileIsReadAndOverwritten_StayAsTheyWere(bool allPropertiesKept)
+    {
+        byte[] file = FileOf([
+            [StoredEvents.Record(EventOf(1, "one", allPropertiesKept))],
+            [StoredEvents.Record(EventOf(2, "two", allPropertiesKept))],
+        ]);
+        List<EventHubsEvent> kept = [.. CaptureFile.ReadEvents(file)];
+        Array.Fill(file, (byte)0xFF);
+
+        kept.Select(found => found.SequenceNumber).ShouldBe([1, 2]);
+        foreach ((EventHubsEvent found, string word) in kept.Zip(["one", "two"]))
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(word);
+            found.Offset.ShouldBe(word);
+            found.Body.ToArray().ShouldBe(bytes);
+            BytesOf(found.Properties, "own bytes").ShouldBe(bytes);
+            BytesOf(found.Annotations, "annotation of bytes").ShouldBe(bytes);
+            found.Dropped.ShouldBe(allPropertiesKept ? [] : [new DroppedKey(DroppedPlace.Property, word)]);
+            found.PartitionKey.ShouldBe(word);
+            TextOf(found.Annotations, "annotation").ShouldBe(word);
+            TextOf(found.Properties, "own").ShouldBe(word);
+            MessageFields fields = found.Fields;
+            fields.Subject.ShouldBe(word);
+            fields.UserId.ShouldNotBeNull().ToArray().ShouldBe(bytes);
+        }
+    }
+
+    private static StoredProperty[] SystemOf(string word) =>
+        [
+            StoredEvents.Long("x-opt-enqueued-time", 0),
+            new("x-opt-partition-key", BorrowedValue.OfText(Encoding.UTF8.GetBytes(word))),
+            new("annotation", BorrowedValue.OfText(Encoding.UTF8.GetBytes(word))),
+            new("subject", BorrowedValue.OfText(Encoding.UTF8.GetBytes(word))),
+            new("user-id", BorrowedValue.OfBytes(Encoding.UTF8.GetBytes(word))),
+        ];
+
+    /// <summary>
+    /// An event with this word in every value. Its last two properties are dropped if their keys are the same. If all are kept,
+    /// the program gets the very array that the decoder made.
+    /// </summary>
+    private static StoredEvent EventOf(long number, string word, bool allPropertiesKept)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(word);
+        return new StoredEvent
+        {
+            SequenceNumber = number,
+            Offset = word,
+            SystemProperties = (StoredProperty[])
+                [.. SystemOf(word), new("annotation of bytes", BorrowedValue.OfBytes(bytes))],
+            Properties =
+            [
+                new("own", BorrowedValue.OfText(bytes)),
+                new("own bytes", BorrowedValue.OfBytes(bytes)),
+                StoredEvents.Long(word, 1),
+                StoredEvents.Long(allPropertiesKept ? word + "2" : word, 2),
+            ],
+            Body = bytes,
+        };
+    }
+
+    private static byte[] BytesOf(EventProperties entries, string key)
+    {
+        entries.TryGetValue(key, out PropertyValue value).ShouldBeTrue();
+        value.TryGetBytes(out ReadOnlyMemory<byte> bytes).ShouldBeTrue();
+        return bytes.ToArray();
+    }
+
+    private static string? TextOf(EventProperties entries, string key)
+    {
+        entries.TryGetValue(key, out PropertyValue value).ShouldBeTrue();
+        value.TryGetString(out string? text).ShouldBeTrue();
+        return text;
+    }
+
+    /// <summary>
+    /// Once the reader's memory has grown, an event of which nothing is dropped costs its record and what a program can get of
+    /// it, and nothing else (decision 0036). The event has no time among its fields: such a time is read from a text.
+    /// </summary>
+    [Fact]
+    public void ReadBlock_EverythingKeptOnceWarm_AllocatesOnlyTheEventAndWhatItHolds()
+    {
+        const int Rounds = 10;
+        StoredProperty[] system = SystemOf("word");
+        byte[] file = FileOf([
+            .. Enumerable
+                .Range(1, Rounds * Allocations.Groups)
+                .Select(number => (byte[][])[StoredEvents.Record(StoredEvents.Sample(number, system))]),
+        ]);
+        CaptureFileReader reader = new(file, CaptureLimits.Default);
+        bool read = true;
+        long allocated = Allocations.InRounds(Rounds, () => read &= reader.ReadBlock());
+        read.ShouldBeTrue();
+        reader.Events.ShouldHaveSingleItem().Properties.Count.ShouldBe(3);
+
+        EventHubsEvent? kept = null;
+        long byHand = Allocations.InRounds(Rounds, () => kept = AllocateByHand());
+        GC.KeepAlive(kept);
+        allocated.ShouldBe(byHand);
+    }
+
+    /// <summary>
+    /// The objects of the event of <see cref="ReadBlock_EverythingKeptOnceWarm_AllocatesOnlyTheEventAndWhatItHolds"/>, without the reader's
+    /// own code.
+    /// </summary>
+    private static EventHubsEvent AllocateByHand()
+    {
+        // The annotation's key, its value, the subject, and the user id.
+        GC.KeepAlive(new string('x', "annotation".Length));
+        GC.KeepAlive(new string('x', "word".Length));
+        GC.KeepAlive(new string('x', "word".Length));
+        GC.KeepAlive(new byte["word".Length]);
+        // The application properties: three keys, a text and two bytes.
+        GC.KeepAlive(new string('x', "text".Length));
+        GC.KeepAlive(new string('x', 1));
+        GC.KeepAlive(new string('x', "bytes".Length));
+        GC.KeepAlive(new byte[2]);
+        GC.KeepAlive(new string('x', "double".Length));
+        return new EventHubsEvent
+        {
+            SequenceNumber = 1,
+            Offset = new string('x', "100".Length),
+            StoredBody = new byte["hello".Length],
+            EnqueuedTime = default,
+            MergeTime = default,
+            PartitionKey = new string('x', "word".Length),
+            Properties = new EventProperties(new StoredProperty[3]),
+            Annotations = new EventProperties(new StoredProperty[1]),
+            Fields = new MessageFields(),
+            Dropped = [],
+        };
+    }
+
     /// <summary>A program can only catch the public type.</summary>
     [Fact]
     public void ReadEvents_AnyByteChanged_ThrowsThePublicErrorOrNone()
@@ -270,21 +410,24 @@ public sealed class CaptureFileTests
     /// <summary>A file with blocks of this many events each, numbered from 1.</summary>
     private static byte[] FileOfBlocks(params int[] counts)
     {
+        long number = 0;
+        return FileOf([
+            .. counts.Select(count => (byte[][])[.. Enumerable.Range(0, count).Select(_ => RecordOf(++number))]),
+        ]);
+    }
+
+    /// <summary>A file with these blocks of records, and the header of a file of the shared cases.</summary>
+    private static byte[] FileOf(byte[][][] blocks)
+    {
         const int MarkerLength = 16;
         byte[] file = Case(TwoBlocks);
         ReadOnlySpan<byte> marker = file.AsSpan(file.Length - MarkerLength);
         byte[] header = file[..(file.AsSpan().IndexOf(marker) + MarkerLength)];
         List<byte> bytes = [.. header];
-        long number = 0;
-        foreach (int count in counts)
+        foreach (byte[][] records in blocks)
         {
-            List<byte> records = [];
-            for (int index = 0; index < count; index++)
-            {
-                records.AddRange(RecordOf(++number));
-            }
-            bytes.AddRange(AvroBytes.Long(count));
-            bytes.AddRange(AvroBytes.Sized([.. records]));
+            bytes.AddRange(AvroBytes.Long(records.Length));
+            bytes.AddRange(AvroBytes.Sized([.. records.SelectMany(record => record)]));
             bytes.AddRange(marker);
         }
         return [.. bytes];

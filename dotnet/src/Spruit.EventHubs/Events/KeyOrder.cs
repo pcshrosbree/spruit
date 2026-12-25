@@ -15,7 +15,7 @@ internal sealed class KeyOrder
     private int[] _order = [];
 
     /// <summary>The indexes of the entries, in the order of their keys. Valid until the next call.</summary>
-    public ReadOnlySpan<int> Of(StoredProperty[] entries)
+    public ReadOnlySpan<int> Of(scoped ReadOnlySpan<StoredProperty> entries)
     {
         if (_order.Length < entries.Length)
         {
@@ -32,7 +32,7 @@ internal sealed class KeyOrder
         return order;
     }
 
-    private static void Sort(StoredProperty[] entries, Span<int> order)
+    private static void Sort(ReadOnlySpan<StoredProperty> entries, Span<int> order)
     {
         for (int root = (order.Length / 2) - 1; root >= 0; root--)
         {
@@ -46,7 +46,7 @@ internal sealed class KeyOrder
     }
 
     /// <summary>Moves the entry at <paramref name="root"/> down until no entry below it has a greater key.</summary>
-    private static void SiftDown(StoredProperty[] entries, Span<int> heap, int root)
+    private static void SiftDown(ReadOnlySpan<StoredProperty> entries, Span<int> heap, int root)
     {
         int moving = heap[root];
         string key = entries[moving].Key;

@@ -43,7 +43,6 @@ public sealed class EventResolverTests
         {
             SequenceNumber = sequenceNumber,
             Offset = "100",
-            EnqueuedTimeUtc = "",
             SystemProperties = system,
             Properties = own,
             Body = null,
@@ -247,8 +246,7 @@ public sealed class EventResolverTests
         {
             SequenceNumber = 6,
             Offset = "",
-            EnqueuedTimeUtc = "",
-            SystemProperties = [Long("x-opt-enqueued-time", 200)],
+            SystemProperties = new[] { Long("x-opt-enqueued-time", 200) },
             Properties = [],
             Body = null,
         };

@@ -78,7 +78,7 @@ internal sealed class EventResolver
             return EventFault.SequenceNumberNotRising;
         }
         _dropped.Clear();
-        SystemValues system = ResolveSystemProperties(stored.SystemProperties);
+        SystemValues system = ResolveSystemProperties(stored.SystemProperties.Span);
         if (system.EnqueuedTime is not DateTimeOffset enqueuedTime)
         {
             return EventFault.EnqueuedTimeUnusable;
@@ -127,7 +127,7 @@ internal sealed class EventResolver
     }
 
     /// <summary>Goes through <c>SystemProperties</c> (EVENT-10, EVENT-12, EVENT-15).</summary>
-    private SystemValues ResolveSystemProperties(StoredProperty[] entries)
+    private SystemValues ResolveSystemProperties(ReadOnlySpan<StoredProperty> entries)
     {
         SystemValues values = default;
         _kept.Clear();
@@ -235,7 +235,7 @@ internal sealed class EventResolver
     }
 
     /// <summary>Where, in the sorted order, the entries end that have the same key as the one at <paramref name="start"/>.</summary>
-    private static int EndOfSameKey(StoredProperty[] entries, ReadOnlySpan<int> order, int start)
+    private static int EndOfSameKey(ReadOnlySpan<StoredProperty> entries, ReadOnlySpan<int> order, int start)
     {
         string key = entries[order[start]].Key;
         int end = start + 1;
