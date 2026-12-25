@@ -2,7 +2,7 @@
 
 > *Spruit will read a partition of an event hub as one stream: older events from the files that Event Hubs Capture has written to storage, recent ones from the hub. At each switch it will check that the two fit together, and report a possible gap if the check fails and it cannot stay where it is. It will also merge several partitions into one order, and let a test stage a gap or a restart. It has no release yet, and it will only read: it does not send events.*
 
-> **Status:** early development, with no release yet. So far, a program can only read one Capture file: from its bytes, and in Rust also from a local disk. The rest of what this page says about Spruit is planned or not usable yet, and each part names its stage of the [roadmap](../../ROADMAP.md) if it has one. [What Spruit does not do](#what-spruit-does-not-do) has the limits, also for a program that needs only the events in the hub. What the page says about Microsoft's library was read in its documentation in December 2026.
+> **Status:** early development, with no release yet. So far, a program can only read one Capture file, from its bytes or from a local disk. The rest of what this page says about Spruit is planned or not usable yet, and each part names its stage of the [roadmap](../../ROADMAP.md) if it has one. [What Spruit does not do](#what-spruit-does-not-do) has the limits, also for a program that needs only the events in the hub. What the page says about Microsoft's library was read in its documentation in December 2026.
 
 ## What Spruit is for
 
@@ -44,9 +44,9 @@ Such a read can also list the files once when it starts, and [end by itself](../
 
 ### One Capture file, without Azure
 
-A program that has a Capture file's bytes, from a local file, a download or a test, can [read its events](../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md) with a plain call. The whole file is in memory while it is read. In Rust, a plain read can also take a file from [a local disk](../decisions/0080-a-capture-file-is-read-from-a-local-disk.md) and decode one block at a time. The same plain call is planned for .NET. Both languages are also to read a file block by block from an open stream, and in .NET a program will be able to read a path or a stream asynchronously ([decision 0082](../decisions/0082-more-ways-to-read-one-capture-file.md)). Reading the events as a stream like a partition's is planned too. All of them serve a tool, a test, or a function that starts for each new file, like the one in [Microsoft's tutorial](https://learn.microsoft.com/azure/event-grid/event-hubs-integration).
+A program that has a Capture file's bytes, from a local file, a download or a test, can [read its events](../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md) with a plain call. The whole file is in memory while it is read. Another plain call takes a file's path on [a local disk](../decisions/0080-a-capture-file-is-read-from-a-local-disk.md), and Spruit decodes one block at a time. Both languages are also to read a file block by block from an open stream, and in .NET a program will be able to read a path or a stream asynchronously ([decision 0082](../decisions/0082-more-ways-to-read-one-capture-file.md)). Reading the events as a stream like a partition's is planned too. All of them serve a tool, a test, or a function that starts for each new file, like the one in [Microsoft's tutorial](https://learn.microsoft.com/azure/event-grid/event-hubs-integration).
 
-- **When:** both languages have the plain call for bytes in memory, and Rust also has the one for a local disk. Neither library has a release yet. The other calls are planned for stage 3.
+- **When:** both languages have the plain calls for bytes in memory and for a local disk. Neither library has a release yet. The other calls are planned for stage 3.
 - **The limit:** one file cannot show whether events are missing before or after it. And a partition's read cannot go on from a file's checkpoint.
 
 ### Tests that can stage a gap, a switch or a restart

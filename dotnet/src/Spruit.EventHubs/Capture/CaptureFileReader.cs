@@ -7,6 +7,7 @@ namespace Spruit.EventHubs.Capture;
 /// <summary>Reads the events of one file, block after block, from its first byte. For one caller at a time.</summary>
 internal sealed class CaptureFileReader
 {
+    /// <summary>The whole file, if it is in memory. The bytes of one that arrives in pieces belong to whoever brings them.</summary>
     private readonly CaptureWindow _file;
     private readonly CaptureBlockReader _reader;
     private readonly ReadState _state;
@@ -17,10 +18,19 @@ internal sealed class CaptureFileReader
     /// The header is damaged or goes over a limit, or has a schema or a codec that Spruit does not read.
     /// </exception>
     public CaptureFileReader(ReadOnlyMemory<byte> file, CaptureLimits limits, ReadState state)
+        : this(CaptureWindow.Whole(file), limits, state) => _file = CaptureWindow.Whole(file);
+
+    /// <summary>
+    /// The same for a file that arrives in pieces. The window holds the header, and <see cref="ReadBlock(in CaptureWindow)"/> is
+    /// given another one for each block.
+    /// </summary>
+    /// <exception cref="CaptureFormatException">
+    /// The header is damaged or goes over a limit, or has a schema or a codec that Spruit does not read.
+    /// </exception>
+    public CaptureFileReader(in CaptureWindow file, CaptureLimits limits, ReadState state)
     {
         _state = state;
-        _file = CaptureWindow.Whole(file);
-        CaptureHeader header = CaptureHeader.Read(_file, limits);
+        CaptureHeader header = CaptureHeader.Read(file, limits);
         if (header.Codec is CaptureCodec.Null)
         {
             // The files behind it are most likely the same, and would never use the buffer again.
@@ -28,6 +38,9 @@ internal sealed class CaptureFileReader
         }
         _reader = new CaptureBlockReader(header, CaptureSchemaText.Identify(header), limits, state.Inflater);
     }
+
+    /// <summary>The framing of the blocks, to ask what it needs of a file that arrives in pieces.</summary>
+    public CaptureBlocks Blocks => _reader.Blocks;
 
     /// <summary>The events of the block that was read last, up to one that cannot be used.</summary>
     public List<EventHubsEvent> Events => _state.Events;
@@ -56,9 +69,13 @@ internal sealed class CaptureFileReader
     /// caller has given the events out, it asks <see cref="ThrowIfAtFault"/> before it goes on.
     /// </summary>
     /// <exception cref="CaptureFormatException">The block is damaged or goes over a limit. None of its events comes out.</exception>
-    public bool ReadBlock()
+    public bool ReadBlock() => ReadBlock(_file);
+
+    /// <summary>The same with a window that holds what <see cref="Blocks"/> asked for.</summary>
+    /// <exception cref="CaptureFormatException">As above.</exception>
+    public bool ReadBlock(in CaptureWindow file)
     {
-        if (!ReadStored())
+        if (!ReadStored(file))
         {
             return false;
         }
@@ -71,13 +88,16 @@ internal sealed class CaptureFileReader
     /// the end of the file.
     /// </summary>
     /// <exception cref="CaptureFormatException">The block is damaged or goes over a limit.</exception>
-    public bool ReadStored()
+    public bool ReadStored() => ReadStored(_file);
+
+    /// <exception cref="CaptureFormatException">The block is damaged or goes over a limit.</exception>
+    private bool ReadStored(in CaptureWindow file)
     {
         // First, so that the events of the block before can be collected while this one is decoded.
         _state.StartBlock();
         try
         {
-            if (!_reader.ReadBlock(_file, _state.Stored))
+            if (!_reader.ReadBlock(file, _state.Stored))
             {
                 return false;
             }

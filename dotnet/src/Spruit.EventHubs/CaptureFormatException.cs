@@ -24,7 +24,7 @@ public sealed class CaptureFormatException : Exception
 
     /// <summary>
     /// The file: a blob's name, a path, or a URL without the user part, the query and the fragment. Null if it is not known,
-    /// for example for bytes in memory, so it is always null for now. The name is cut at the first <c>?</c> or <c>#</c>. The
+    /// for example for bytes in memory. The name is cut at the first <c>?</c> or <c>#</c>. The
     /// result is null if nothing remains, or if what remains contains a sign of a password or a control character.
     /// </summary>
     public string? FileName { get; private set; }
