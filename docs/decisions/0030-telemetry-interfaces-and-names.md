@@ -5,7 +5,7 @@
 > the core defines, which an optional package connects to `opentelemetry`. No telemetry ever holds a property key, a property value or
 > an event body. [Telemetry](../design/telemetry.md) lists what is reported.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0091](0091-what-spruit-does-for-traces.md)
 - **Date:** 2026-12-21
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#35](https://github.com/pcshrosbree/spruit/issues/35)

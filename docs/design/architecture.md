@@ -61,7 +61,7 @@ so that a partition group can hold partitions from different brokers.
 | `Spruit.Trill` | none | Feeds events into [a fork of Trill](https://github.com/pcshrosbree/Trill), a .NET stream-processing engine |
 | none | `spruit-arrow` | Arrow record batches for a columnar Rust stream-processing engine built on Arrow |
 | to be named | none | Passes Spruit's log events on to `ILogger` ([Telemetry](telemetry.md)) |
-| none | to be named | Passes the Rust core's metrics on to `opentelemetry` ([Telemetry](telemetry.md)) |
+| none | to be named | Connects Spruit to `opentelemetry`: metrics, an event's trace context, and links between spans ([Telemetry](telemetry.md)) |
 | to be named | none | Registers Spruit with `Microsoft.Extensions.DependencyInjection`, whose registrations other containers, such as Autofac, can take over. Considered for later |
 | to be named | none | Makes valid events and histories for AutoFixture. Considered for later |
 | to be named | none | Helpers for Moq, NSubstitute and FakeItEasy, if the testing packages leave a need for them. Considered for later |
