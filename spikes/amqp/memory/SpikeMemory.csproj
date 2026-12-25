@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The recorders for checks 2 and 3 of decision 0018, and a fake hub to try them on (README.md). It
+       compiles in the client types and the fake peer beside it, which have no project of their own.
+       Linux with glibc only: the native reading is glibc's mallinfo2. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <AssemblyName>spike-memory</AssemblyName>
+    <RootNamespace>Spruit.Spikes.Amqp.Memory</RootNamespace>
+    <StartupObject>Spruit.Spikes.Amqp.Memory.MemoryProgram</StartupObject>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <IsPackable>false</IsPackable>
+    <!-- One heap and no background collection: a reading follows a blocking collection anyway. -->
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <!-- Less recompilation, and so less memory of the runtime's own, in the middle of a run. -->
+    <TieredPGO>false</TieredPGO>
+    <NoWarn>$(NoWarn);CA2007</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="tests/**" />
+    <Compile Include="../client/*.cs" LinkBase="Client" />
+    <Compile Include="../peer/*.cs" LinkBase="Peer" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SpikeMemory.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Azure.Amqp" Version="2.7.5" />
+    <PackageReference Include="AMQPNetLite.Core" Version="2.5.5" />
+    <PackageReference Include="Azure.Identity" Version="1.21.0" />
+  </ItemGroup>
+</Project>

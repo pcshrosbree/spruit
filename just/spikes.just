@@ -1,8 +1,8 @@
 # Spike recipes: the lighter checks of spikes/README.md. The root justfile imports this file, and
 # every recipe runs from the repository root unless it names another folder. The Python under
 # spikes/ is linted by `just lint-python`, part of `just repo-check`; these recipes cover the C#,
-# the Rust prototype, the shared Capture file cases, the tests of spike D's judge, the load generator's
-# tests, and the set-up template's offline checks.
+# the Rust prototype, the shared Capture file cases, the tests of spike D's judge and recorders, the
+# load generator's tests, and the set-up templates' offline checks.
 
 # The interpreter for the template's checks: `python` on Windows, `python3` elsewhere.
 spikes_python := if os_family() == "windows" { "python" } else { "python3" }
@@ -17,10 +17,12 @@ spikes-format-check: dotnet-tool-restore
 spikes-build:
     dotnet build spikes/dotnet-probe/probe.cs -c Release
 
-# Check the set-up template's structure and its Capture settings; it calls no Azure.
+# Check the set-up template's structure and its Capture settings, and what matters in the template for spike D's
+# checks 2 and 3; it calls no Azure.
 [group('spikes')]
 spikes-setup-check:
     {{ spikes_python }} spikes/setup/checks/check_template.py
+    {{ spikes_python }} spikes/setup/checks/check_checks_2_and_3.py
 
 # Check that the shared cases' Capture files, in testdata/capture/, testdata/stream/ and testdata/partition/, and those of
 # the samples, in testdata/samples/, are what their scripts make, that the stream cases have the right form, that the cases in testdata/names/ follow ITEM-23,
@@ -54,6 +56,12 @@ spikes-aot-check:
 spikes-judge-test:
     {{ spikes_python }} -m unittest discover -s spikes/amqp/judge
 
+# Test the recorders for decision 0018's checks 2 and 3 against a fake hub on loopback; no Azure. Linux with glibc
+# only. The tests wait for real timeouts, so they take about three minutes.
+[group('spikes')]
+spikes-recorders-test:
+    dotnet test --project spikes/amqp/memory/tests -c Release --minimum-expected-tests 135
+
 # Build the load generator, a project outside the .NET solution, and run its tests, which use no network.
 [group('spikes')]
 spikes-load-generator-check:
@@ -61,4 +69,4 @@ spikes-load-generator-check:
 
 # Every spike check that is not in repo-check: what CI's spikes job runs.
 [group('spikes')]
-spikes-check: spikes-format-check spikes-build spikes-setup-check spikes-cases-check spikes-rust-check spikes-judge-test spikes-load-generator-check
+spikes-check: spikes-format-check spikes-build spikes-setup-check spikes-cases-check spikes-rust-check spikes-judge-test spikes-load-generator-check spikes-recorders-test

@@ -19,7 +19,8 @@ the .NET solution and is in none of its packages.
 | [`live/`](live/) | Spikes A and C: read the hubs live and compare with what was sent and what Capture stored |
 | [`dotnet-probe/`](dotnet-probe/) | The same probes in .NET, for a second client's view of the exact AMQP types |
 | [`aot-receive/`](aot-receive/) | Spike D, check 1: a receive loop for each .NET AMQP library, and [`check_aot.py`](aot-receive/check_aot.py), which publishes them with native AOT and reads the warnings ([issue #13](https://github.com/pcshrosbree/spruit/issues/13)) |
-| [`amqp/judge/`](amqp/judge/) | Spike D, checks 2 and 3: [the rules](amqp/judge/RULES.md) for memory, credit and takeover, and `judge.py`, which applies them to a run's records, as was done for [the run of 24 and 25 December](results/memory-credit-takeover-run.md). The programs that write the records are not here yet ([issue #13](https://github.com/pcshrosbree/spruit/issues/13)) |
+| [`amqp/judge/`](amqp/judge/) | Spike D, checks 2 and 3: [the rules](amqp/judge/RULES.md) for memory, credit and takeover, and `judge.py`, which applies them to a run's records, as was done for [the run of 24 and 25 December](results/memory-credit-takeover-run.md) ([issue #13](https://github.com/pcshrosbree/spruit/issues/13)) |
+| [`amqp/memory/`](amqp/memory/README.md) | Spike D, checks 2 and 3: the program that receives with either .NET AMQP library and writes those records. [`amqp/client/`](amqp/client/) holds what it uses to connect and sign in, and [`amqp/peer/`](amqp/peer/) a fake hub to try it on. [`setup/checks-2-and-3.json`](setup/checks-2-and-3.json) is the template that set up its run, which costs much more than the spikes' own: [see below](#the-set-up-for-checks-2-and-3) |
 | [`load-generator/`](load-generator/) | Sends a seeded run of events to one partition, for a speed test, and records what it sent. It sent the events of [spike B](results/spike-b.md) and of [the run with large and small events](results/large-bodies.md) |
 | [`avro-decoder-rust/`](avro-decoder-rust/) | A prototype Avro container decoder in Rust, specialised to the Capture schema, tested against files that `apache-avro` writes ([issue #20](https://github.com/pcshrosbree/spruit/issues/20)) |
 | [`capture-cases/`](capture-cases/) | The scripts that make the shared Capture file cases in [`testdata/capture/`](../testdata/capture/README.md) and the Capture files of the cases in [`testdata/stream/`](../testdata/stream/README.md) and [`testdata/partition/`](../testdata/partition/README.md), and check that they are up to date |
@@ -32,9 +33,12 @@ the .NET solution and is in none of its packages.
 Spike code must be formatted, build and lint clean, and pass the repository checks:
 `just lint-python` (ruff, with [`ruff.toml`](ruff.toml)) and `just spikes-check` (the C#
 format check and build, the Rust prototype's format check, Clippy and tests, the check that the
-shared Capture file cases are up to date, the tests of spike D's judge, the load generator's tests, and the set-up template's offline checks). CI runs both on Linux. For the template's checks alone, run
+shared Capture file cases are up to date, the tests of spike D's judge and recorders, the load generator's tests, and the set-up templates' offline checks). CI runs both on Linux. For the templates' checks alone, run
 `just spikes-setup-check`; for the Rust prototype alone, `just spikes-rust-check`; for the
 shared Capture file cases alone, `just spikes-cases-check`; for the judge alone, `just spikes-judge-test`; for the load generator alone, `just spikes-load-generator-check`.
+
+`just spikes-recorders-test` tests spike D's recorders against the fake hub. It needs Linux with glibc, and so does
+`just spikes-check`, which includes it. It waits for real timeouts and takes about three minutes.
 
 `just spikes-aot-check` publishes the receive loops in [`aot-receive/`](aot-receive/) with native AOT
 on the system it runs on. It needs that system's C++ build tools
@@ -288,6 +292,24 @@ Expect at least one `spikes` or `seam` row with `recs` above 0 whose `enq min` a
 fall within your producer run: those hubs skip empty windows, so their files hold events. A
 set-up used before can hold files from earlier runs, which do not count. Rows for `quiet` may
 show 0, because `quiet` keeps empty windows on purpose.
+
+### The set-up for checks 2 and 3
+
+[`setup/checks-2-and-3.json`](setup/checks-2-and-3.json) set up [the run of 24 and 25 December](results/memory-credit-takeover-run.md)
+of spike D's checks 2 and 3. It is here as the record of that run, and there is no guide to repeating it. The
+[load generator](load-generator/README.md) filled its hubs; the script that started everything is not published.
+
+- **What it creates:** a Standard namespace with 40 throughput units and three hubs without Capture, and a Linux
+  virtual machine with its network. Each unit and the machine are billed by the hour, so it costs far more than the set-up
+  above. The `expires` tag deletes nothing.
+- **Who may do what:** the machine's own identity may only send, and a second identity may only receive. The recorders sign in
+  as the second. Whoever deploys gets no data role.
+- **What `just spikes-setup-check` looks at:** the hubs and their partitions, that Capture and keys are off, those two roles, and
+  that the template's one rule for incoming traffic lets in SSH from the addresses you give. Azure's own default rules stay
+  beside it. It doesn't ask Azure.
+
+[The recorders' page](amqp/memory/README.md) says how the program takes its hub and its sign-in, which is not the way of the tools above: it never
+uses the Azure CLI's account.
 
 ## Known limits
 

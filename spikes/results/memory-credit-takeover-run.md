@@ -3,7 +3,7 @@
 > *On 24 and 25 December 2026 (UTC) we ran both .NET AMQP libraries against one Standard namespace, from a machine in the same Azure region. **Microsoft.Azure.Amqp and AMQP Lite both clear checks 2 and 3 of [decision 0018](../../docs/decisions/0018-dotnet-amqp-transport-microsoft-azure-amqp.md).** Over 2 million events of 1 KB and 1 million of 64 KB, managed and native memory didn't grow by more than the limits set beforehand. No event came beyond the credit given. Every takeover ended the first link with `amqp:link:stolen`, and no network failure did.
 > **Two findings for a live reader:** with `Dispose` alone, `Microsoft.Azure.Amqp` received 5,000 of 6,000 events. For the next minute it received nothing, and neither the link nor the connection gave notice of an ending. In a separate run with `DisposeDelivery` for each message, it received all 6,000. And AMQP Lite gave no notice within five minutes that its connection had gone silent.*
 
-For each library we ran two memory checks, one credit check and one takeover check. The rules were written before the run. None of the eight results called for a repeat. The programs that made this run are not in the repository yet, and its raw logs are not published.
+For each library we ran two memory checks, one credit check and one takeover check. The rules were written before the run. None of the eight results called for a repeat. The program that made the readings is, in a later version, in [`spikes/amqp/memory/`](../amqp/memory/README.md), with [the rules and the judge](../amqp/judge/RULES.md) beside it. The [load generator](../load-generator/README.md) filled the hubs. The raw logs are not published.
 
 | Check | Microsoft.Azure.Amqp 2.7.5 | AMQPNetLite.Core 2.5.5 |
 | --- | --- | --- |
