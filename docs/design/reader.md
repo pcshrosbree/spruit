@@ -60,6 +60,14 @@ This holds for the reader's code in both languages:
   wait for. Each case can give the rules what arrived and what time it is, and check what they say to do next.
 - **This leaves room for another driver,** but promises none.
 
+### What the .NET AMQP libraries did in one run
+
+One [run](../../spikes/results/memory-credit-takeover-run.md) on a Standard namespace showed what the two libraries reported when deliveries stopped or the connection went silent. These are observations, not promises of the libraries.
+
+- **With `Microsoft.Azure.Amqp`, `Dispose` alone [brought 5,000 of 6,000 events](../../spikes/results/memory-credit-takeover-run.md#more-than-5000-events-on-one-link).** Then none came for a minute, and neither the link nor the connection gave notice of an ending. This fits the session's window of 5,000 transfers.
+  In a separate run with `DisposeDelivery` and `Dispose` for each message, all 6,000 came. The results page therefore advises a reader on this library to call `DisposeDelivery` for every message.
+- **When the connection [went silent](../../spikes/results/memory-credit-takeover-run.md#takeover),** a relay stopped traffic in both directions for five minutes. With `Microsoft.Azure.Amqp`, the receiver's link ended after 120 seconds with `amqp:connection:forced`. AMQP Lite gave no notice of an ending within five minutes.
+
 ## Attaching
 
 - The program gives the container's address and, if it is not the default, the name format, as plain data
