@@ -4,7 +4,7 @@ use proptest::prelude::*;
 
 use super::{CODEC_KEY, MAGIC, SCHEMA_KEY, SYNC, entry, header, long, same, sources};
 use crate::capture::error::DecodeError;
-use crate::capture::header::{Codec, Header, SYNC_BYTES};
+use crate::capture::header::{Codec, Framing, Header, SYNC_BYTES};
 use crate::capture::limits::{CaptureLimitName, DecompressedBlockBytes, Limits};
 
 const SCHEMA: &str = "\"long\"";
@@ -31,9 +31,11 @@ fn a_header_gives_its_schema_codec_marker_and_end() {
     let expected = Header {
         schema_json: "\"é\"",
         schema_offset: 18,
-        codec: Codec::Deflate,
-        sync: SYNC,
-        end: input.len(),
+        framing: Framing {
+            codec: Codec::Deflate,
+            sync: SYNC,
+            end: input.len(),
+        },
     };
     assert_eq!(read(&[input, b"rest".to_vec()].concat()), Ok(expected));
 }
@@ -41,7 +43,10 @@ fn a_header_gives_its_schema_codec_marker_and_end() {
 #[test]
 fn no_codec_and_the_codec_null_mean_the_same() {
     for entries in [vec![schema()], vec![schema(), codec(b"null")]] {
-        assert_eq!(read(&header(&entries)).map(|h| h.codec), Ok(Codec::Null));
+        assert_eq!(
+            read(&header(&entries)).map(|h| h.framing.codec),
+            Ok(Codec::Null)
+        );
     }
 }
 
@@ -404,7 +409,7 @@ proptest! {
         }
         input.truncate(cut.index(input.len() + 1));
         if let Ok(header) = read(&input) {
-            prop_assert!(header.end <= input.len());
+            prop_assert!(header.framing.end <= input.len());
         }
     }
 }

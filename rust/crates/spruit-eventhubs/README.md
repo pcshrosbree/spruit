@@ -7,15 +7,17 @@ blobs that Event Hubs Capture writes to Azure Storage, and recent events from
 the hub over AMQP 1.0. The switch between the two is automatic, and each switch
 yields a mode-change item, which the consumer may ignore.
 
-**Status: early development.** So far the crate reads one Capture file from
-bytes that a program supplies. Nothing in it reads from Azure Storage or from the
-hub yet.
+**Status: early development.** So far the crate reads one Capture file, from a
+local disk or from bytes that a program supplies. Nothing in it reads from Azure
+Storage or from the hub yet.
 
 ```rust,no_run
-use spruit_eventhubs::{CaptureFile, ReadError};
+use std::path::Path;
 
-fn print_events(file: &[u8]) -> Result<(), ReadError> {
-    for block in CaptureFile::open(file)?.blocks() {
+use spruit_eventhubs::{LocalCaptureFile, ReadError};
+
+fn print_events(path: &Path) -> Result<(), ReadError> {
+    for block in LocalCaptureFile::open(path)?.blocks() {
         // After a fault, this returns the error. The events before it have been printed.
         let block = block?;
         for event in block.events() {
@@ -28,10 +30,15 @@ fn print_events(file: &[u8]) -> Result<(), ReadError> {
 
 A time prints as a date and time in UTC, such as `2026-12-17T22:21:14.123Z`.
 
-Decoding keeps its thread busy and never waits. In an asynchronous program, do it
-on another thread if the file is large, for example inside tokio's
-`spawn_blocking`: move the bytes in there, open the file there, and go through its
-blocks there.
+`LocalCaptureFile` decodes one block of the file at a time, so the file can be
+larger than the memory. It must not change while the program uses it: Spruit
+notices only some changes. If the disk fails where the next block is, the read ends
+with `ReadError::Io`, after the events before it. `CaptureFile::open` reads a file
+whose bytes are all in memory, in the same way.
+
+Reading a local file blocks its thread, and decoding keeps it busy. In an
+asynchronous program, do both on another thread, for example inside tokio's
+`spawn_blocking`: open the file there, and go through its blocks there.
 
 The decoder has limits, so the memory that a damaged or hostile file can make it
 use is bounded. The bound is not tight: a crafted file of less than 1 MB can need

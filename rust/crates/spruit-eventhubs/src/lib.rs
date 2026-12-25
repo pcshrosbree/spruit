@@ -12,9 +12,9 @@
 //!
 //! [`spruit-core`]: https://github.com/pcshrosbree/spruit/tree/main/rust/crates/spruit-core
 //!
-//! So far the crate reads one Capture file from bytes that a program supplies, with
-//! [`CaptureFile`]. The parts below are planned, and that read uses the Avro decoder
-//! of the first. The .NET and Rust implementations share a
+//! So far the crate reads one Capture file, from a local disk with [`LocalCaptureFile`]
+//! or from bytes that a program supplies with [`CaptureFile`]. The parts below are
+//! planned, and these reads use the Avro decoder of the first. The .NET and Rust implementations share a
 //! specification in the repository's `spec/` directory. Some rules are still open.
 //!
 //! - **The file reader.** Blob listing by date prefix, an index of each
@@ -67,6 +67,7 @@ mod canonical_form;
 mod capture;
 mod capture_file;
 mod event;
+mod local_capture_file;
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "no public read goes over several files yet")
@@ -78,6 +79,7 @@ mod timestamp;
 pub use capture::{CaptureErrorKind, CaptureFormatError, CaptureLimitName, PropertyValue};
 pub use capture_file::{CaptureBlock, CaptureBlocks, CaptureFile};
 pub use event::{DroppedKey, DroppedPlace, EventHubsEvent, EventProperties, MessageFields};
+pub use local_capture_file::LocalCaptureFile;
 pub use read_error::ReadError;
 pub use timestamp::Timestamp;
 

@@ -62,7 +62,7 @@ fn written_gap(gap: &Gap) -> Value {
 fn written_error(error: &FilesError) -> String {
     match error {
         FilesError::Read(ReadError::Capture(error)) => error_name(error.kind()),
-        FilesError::Read(error @ ReadError::OutOfMemory) => panic!("{error}"),
+        FilesError::Read(error @ (ReadError::OutOfMemory | ReadError::Io(_))) => panic!("{error}"),
         FilesError::Unavailable(file) => match file.why {
             Unavailable::Changed => "file-changed",
             Unavailable::Gone => "file-gone",
@@ -693,6 +693,15 @@ fn a_lack_of_memory_ends_a_search_and_the_fault_of_a_file_does_not() {
 
     assert!(lack.passed_over().is_err());
     assert!(gone.passed_over().is_ok());
+}
+
+/// Nor is an I/O error a fault of the file: another try can succeed.
+#[test]
+fn an_io_error_ends_a_search() {
+    let failed = FilesError::from(ReadError::Io(std::io::Error::other("the disk fails")));
+
+    assert!(!failed.makes_the_file_useless());
+    assert!(failed.passed_over().is_err());
 }
 
 /// A sound file over a limit is never passed over at the newest event: another limit would show what it holds.

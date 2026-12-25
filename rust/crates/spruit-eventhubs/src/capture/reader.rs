@@ -3,7 +3,7 @@
 use super::batch::Batch;
 use super::blocks::Blocks;
 use super::error::{BlockError, DecodeError};
-use super::header::Header;
+use super::header::Framing;
 use super::limits::Limits;
 use super::records::{self, CaptureSchema};
 use super::window::Window;
@@ -19,9 +19,9 @@ pub(crate) struct BlockReader {
 }
 
 impl BlockReader {
-    pub(crate) fn new(header: &Header<'_>, schema: CaptureSchema, limits: Limits) -> Self {
+    pub(crate) fn new(framing: Framing, schema: CaptureSchema, limits: Limits) -> Self {
         Self {
-            blocks: Blocks::new(header, limits),
+            blocks: Blocks::new(framing, limits),
             schema,
             max_map_entries: limits.max_map_entries,
             max_batch_bytes: limits.max_batch_bytes,
@@ -35,13 +35,6 @@ impl BlockReader {
     }
 
     /// The framing of the blocks, to ask what it needs of a file that arrives in pieces.
-    #[cfg_attr(
-        not(any(test, fuzzing)),
-        expect(
-            dead_code,
-            reason = "for the read of a file on a local disk (docs/decisions/0080), which is not written yet"
-        )
-    )]
     pub(crate) fn blocks(&self) -> &Blocks {
         &self.blocks
     }

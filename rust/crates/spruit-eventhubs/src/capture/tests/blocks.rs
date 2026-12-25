@@ -17,7 +17,7 @@ type Found = Vec<(u64, Vec<u8>)>;
 fn read(input: &[u8], limits: Limits) -> (Found, Result<(), DecodeError>) {
     let input = Window::whole(input);
     let header = Header::read(input, &limits).unwrap();
-    let mut blocks = Blocks::new(&header, limits);
+    let mut blocks = Blocks::new(header.framing, limits);
     let mut found = Vec::new();
     loop {
         let after = match blocks.read(input) {
@@ -67,7 +67,7 @@ fn a_block_that_is_not_passed_comes_again() {
     let input = file(b"null", &[block(2, DATA), block(1, b"sevenby")]);
     let limits = Limits::default();
     let input = Window::whole(&input);
-    let mut blocks = Blocks::new(&Header::read(input, &limits).unwrap(), limits);
+    let mut blocks = Blocks::new(Header::read(input, &limits).unwrap().framing, limits);
     for _ in 0..2 {
         assert_eq!(blocks.read(input).unwrap().unwrap().data, DATA);
     }
@@ -78,7 +78,7 @@ fn a_block_starts_where_the_one_before_it_ends() {
     let input = file(b"null", &[block(2, DATA), block(1, b"sevenby")]);
     let limits = Limits::default();
     let input = Window::whole(&input);
-    let mut blocks = Blocks::new(&Header::read(input, &limits).unwrap(), limits);
+    let mut blocks = Blocks::new(Header::read(input, &limits).unwrap().framing, limits);
     let first = blocks.read(input).unwrap().unwrap();
     assert_eq!(first.offset, first_block(b"null"));
     let after = first.after;

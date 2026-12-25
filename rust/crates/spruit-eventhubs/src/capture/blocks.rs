@@ -3,7 +3,7 @@
 
 use super::cursor::Cursor;
 use super::error::DecodeError;
-use super::header::{Codec, Header, SYNC_BYTES};
+use super::header::{Codec, Framing, SYNC_BYTES};
 use super::inflate::{InflateError, Inflater};
 use super::limits::{self, CaptureLimitName, Limits};
 use super::window::{Stop, Window};
@@ -45,28 +45,21 @@ pub(crate) struct Block<'b> {
 }
 
 impl Blocks {
-    pub(crate) fn new(header: &Header<'_>, limits: Limits) -> Self {
+    pub(crate) fn new(framing: Framing, limits: Limits) -> Self {
         Self {
-            first: header.end,
+            first: framing.end,
             at: Position {
-                offset: header.end,
+                offset: framing.end,
                 decompressed: 0,
             },
-            codec: header.codec,
-            sync: header.sync,
+            codec: framing.codec,
+            sync: framing.sync,
             limits,
             inflater: Inflater::new(),
         }
     }
 
     /// Where the next block starts, or the file ends. The bytes before it are not needed again.
-    #[cfg_attr(
-        not(any(test, fuzzing)),
-        expect(
-            dead_code,
-            reason = "for the read of a file on a local disk (docs/decisions/0080), which is not written yet"
-        )
-    )]
     pub(crate) fn offset(&self) -> usize {
         self.at.offset
     }
@@ -76,13 +69,6 @@ impl Blocks {
     ///
     /// It refuses nothing. If `read` will refuse one of the block's two numbers, or finds the end of the file, the bytes are
     /// enough. So the block's data is asked for only after the checks of its size (CAP-35).
-    #[cfg_attr(
-        not(any(test, fuzzing)),
-        expect(
-            dead_code,
-            reason = "for the read of a file on a local disk (docs/decisions/0080), which is not written yet"
-        )
-    )]
     pub(crate) fn needs(&self, file: Window<'_>) -> Option<usize> {
         if self.at_end(&file) {
             return None;

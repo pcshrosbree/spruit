@@ -24,7 +24,7 @@ fn read_from(
     limits: Limits,
 ) -> (Blocks, Option<BlockError>) {
     let header = source.read_header(&limits).unwrap();
-    let mut reader = BlockReader::new(&header, schema, limits);
+    let mut reader = BlockReader::new(header.framing, schema, limits);
     let mut batch = Batch::new();
     let mut blocks = Vec::new();
     loop {

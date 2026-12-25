@@ -13,20 +13,13 @@
 //! [`BlockError`]: error::BlockError
 
 pub(crate) mod batch;
-mod blocks;
+pub(crate) mod blocks;
 mod cursor;
 pub(crate) mod error;
 mod error_kind;
 pub(crate) mod format_error;
 pub(crate) mod header;
-#[cfg_attr(
-    not(any(test, fuzzing)),
-    expect(
-        dead_code,
-        reason = "for the read of a file on a local disk (docs/decisions/0080), which is not written yet"
-    )
-)]
-mod header_needs;
+pub(crate) mod header_needs;
 mod inflate;
 mod json;
 pub(crate) mod limits;
@@ -90,7 +83,7 @@ pub(crate) fn header_end(input: &[u8]) -> Option<usize> {
         reason = "either answer is right for some input: what is tested is that nothing panics"
     )]
     let _ = schema::identify(header.schema_json, header.schema_offset);
-    Some(header.end)
+    Some(header.framing.end)
 }
 
 /// Reads `input` as a whole file, once with each expected schema, and returns how many events each gave. The same file in
@@ -111,14 +104,14 @@ pub(crate) fn count_events(input: &[u8]) -> [usize; 2] {
         let Ok(header) = header::Header::read(file, &limits) else {
             return 0;
         };
-        let mut reader = reader::BlockReader::new(&header, schema, limits);
+        let mut reader = reader::BlockReader::new(header.framing, schema, limits);
         let mut batch = batch::Batch::new();
         let mut events: usize = 0;
         let mut pieces = pieces::Pieces::arriving(input, 0);
         let Ok(other_header) = pieces.read_header(&limits) else {
             panic!("the header in pieces is refused");
         };
-        let mut other = reader::BlockReader::new(&other_header, schema, limits);
+        let mut other = reader::BlockReader::new(other_header.framing, schema, limits);
         let mut other_batch = batch::Batch::new();
         loop {
             let read = reader.read_block(file, &mut batch);
@@ -185,4 +178,4 @@ mod proofs;
     clippy::arithmetic_side_effects,
     reason = "a test reports failure by panicking"
 )]
-mod tests;
+pub(crate) mod tests;

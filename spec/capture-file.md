@@ -7,7 +7,7 @@
 
 > **Status:** specified, with open points ([#20](https://github.com/pcshrosbree/spruit/issues/20),
 > [#114](https://github.com/pcshrosbree/spruit/issues/114)). Both libraries read a file
-> that is in memory by these rules. The read from a local disk (CAP-37) is not built yet, and no reader of files in storage uses the rules yet. The shared [Capture file cases](../testdata/capture/README.md) test them.
+> that is in memory by these rules, and Rust also reads one on a local disk (CAP-37). In .NET, the read from a local disk is not built yet. No reader of files in storage uses the rules yet. The shared [Capture file cases](../testdata/capture/README.md) test them.
 
 A Capture file is an [Avro object container
 file](https://avro.apache.org/docs/1.12.0/specification/#object-container-files). Spruit reads it with a decoder of its
@@ -83,7 +83,7 @@ Every source on this page knows the file's length before it brings the first byt
   - **Checks come before bytes.** Before the decoder asks for the bytes of a value or for memory to hold them, it compares the value's length with the bytes left in what holds it, and then with the limit, if there is one (CAP-23, CAP-32).
   - **Spruit's own memory does not grow with a file that it reads piece by piece.** Each loop holds what it needs for the header and for one block, and in .NET the event that came out last. What it reads ahead beyond that is never more than `block-bytes`, the limit for one stored block. What a program keeps is its own.
 - **CAP-36. When a source fails,** that is no error about the file, and has no name in [the table of errors](#errors). From a local disk it is an I/O error, in the language's own form. The reader does not try that read again, and the error ends the loop. For files in storage, [ITEM-22](stream-items.md#what-is-not-an-item) says which errors there are. Whether a failed request is tried again there is for Spruit's retry rule to decide ([decision 0072](../docs/decisions/0072-the-storage-library.md), point 3).
-  - **A failure in reading ahead waits** until the decoder needs the bytes that are missing. A block that has arrived in full is decoded and checked as from memory, and the events that are due from it by CAP-3 come out first. If a fault in it ends the read, the later failure is never reported.
+  - **A failure in reading ahead waits** until the decoder needs the bytes that are missing. From a local disk, if a read that also asked for bytes ahead fails, the reader asks once more for the needed bytes alone. That is not the same read again. From then on, that loop reads nothing ahead. For files in storage, Spruit's retry rule decides whether such a request is tried again, and how. A block that has arrived in full is decoded and checked as from memory, and the events that are due from it by CAP-3 come out first. If a fault in it ends the read, the later failure is never reported.
   - **A block that has not arrived in full** gives no event.
   - **An I/O error** need not say where in the file it happened, and does not name the last event that came out.
 - **CAP-37. A file on a local disk** (decision 0080, points 3, 5, 6 and 7).

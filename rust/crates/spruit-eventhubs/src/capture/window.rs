@@ -34,13 +34,6 @@ impl<'w> Window<'w> {
     }
 
     /// The bytes from `start` on of a file that is `file_length` long.
-    #[cfg_attr(
-        not(any(test, fuzzing)),
-        expect(
-            dead_code,
-            reason = "for the read of a file on a local disk (docs/decisions/0080), which is not written yet"
-        )
-    )]
     pub(crate) fn part(bytes: &'w [u8], start: usize, file_length: usize) -> Self {
         Self {
             bytes,
@@ -65,7 +58,7 @@ impl<'w> Window<'w> {
     }
 
     /// The bytes from `from` to `to`, if they are there.
-    pub(super) fn get(&self, from: usize, to: usize) -> Option<&'w [u8]> {
+    pub(crate) fn get(&self, from: usize, to: usize) -> Option<&'w [u8]> {
         self.bytes
             .get(from.checked_sub(self.start)?..to.checked_sub(self.start)?)
     }
