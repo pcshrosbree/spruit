@@ -1,7 +1,8 @@
 # Rust
 
-> **Status:** design; not implemented yet. Coding conventions are in the
-> [contributor guide for Rust](../contributing/rust.md); this page covers design.
+> **Status:** design; so far, only the read of one Capture file in memory is implemented.
+> Coding conventions are in the [contributor guide for Rust](../contributing/rust.md); this page
+> covers design.
 
 ## Runtime and transport
 

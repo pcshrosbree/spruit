@@ -2,14 +2,15 @@
 
 **Multiple sources. One continuous stream.**
 
-Spruit is a client library for .NET and Rust that reads each Azure Event Hubs partition as one
+Spruit is a client library for .NET and Rust that will read each Azure Event Hubs partition as one
 continuous stream of events, reaching back as far as the partition's
 [Capture](https://learn.microsoft.com/azure/event-hubs/event-hubs-capture-overview) archive goes.
-Older events come from the Capture blobs in Azure Storage. Recent events come from the hub over
-AMQP. The switch between the two sources is automatic. Every switch yields a mode-change item,
+Older events will come from the Capture blobs in Azure Storage, recent ones from the hub over AMQP.
+The switch between the two sources will be automatic. Every switch will yield a mode-change item,
 which the consumer may watch for or ignore.
 
-> **Status:** design and set-up. Nothing is usable yet. The first milestones, in order, are
+> **Status:** early development. So far, Spruit reads one Capture file that a program holds in
+> memory. Nothing is released yet, and nothing reads from Azure. The first milestones, in order, are
 > spikes (short experiments) against real Capture files, a written specification, and the
 > per-partition reader in both languages.
 
@@ -17,11 +18,11 @@ which the consumer may watch for or ignore.
 
 | Section | What it holds |
 | --- | --- |
-| [Guide](guide/index.md) | How to use Spruit, with every example in C#, F# and Rust. It will be published with Spruit's first API. |
+| [Guide](guide/index.md) | How to use Spruit, with every example in C#, F# and Rust. It will be published with the reader of a partition. |
 | [Concepts](../../design/README.md) | The design: goals, invariants, architecture, the per-partition reader, merge and coordination |
 | [Specification](../../../spec/README.md) | The exact rules both implementations will follow; being written, page by page |
 | [Decisions](../../decisions/README.md) | Design decisions, accepted and proposed, with the reasoning behind each |
-| [API reference](api/index.md) | The .NET and Rust API reference, built from `main`; empty until Spruit has a public API |
+| [API reference](api/index.md) | The .NET and Rust API reference, built from `main`; so far, the types for reading one Capture file in memory |
 
 ## The stream model at a glance
 

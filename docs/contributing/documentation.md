@@ -115,8 +115,8 @@ and published from `main` by the Docs workflow, [`pages.yml`](../../.github/work
 
 ### Examples in C#, F# and Rust
 
-> **Status:** there is no public call yet, so there are no samples yet; the guide's landing page
-> says so.
+> **Status:** the guide has no samples yet, because it is not written yet; its landing page says
+> so.
 
 For each example on a page in the site's Guide section, show C#, F# and Rust in DocFX tabs, in
 that order. Pull each snippet with DocFX's code include from a file that CI compiles; never

@@ -2,7 +2,7 @@
 
 > *In Rust, unit tests sit beside the code and integration tests in each crate's
 > `tests/`; in .NET, both go in each library's `.Tests` project. Golden inputs and expected
-> outputs in `testdata/` will be shared, and both implementations must produce identical results
+> outputs in `testdata/` are shared, and both implementations must produce identical results
 > from them. Every new test must be seen to fail when the code it guards is broken. Coverage is measured and reported, with no threshold. On Windows and macOS the .NET tests run
 > through the coverage task, so there a failure to collect coverage fails CI.*
 
@@ -102,9 +102,10 @@ In C# and F#, put the same three paragraphs in the test's XML doc comment, insid
 
 ## Shared golden data and cross-implementation tests
 
-> **Status:** mostly planned. Both decoders of Capture files already share
-> [a specification](../../spec/capture-file.md) and the made-up files in
-> [`testdata/capture/`](../../testdata/capture/README.md). The rest of this section describes
+> **Status:** mostly planned. Both libraries already share
+> [a specification](../../spec/capture-file.md) of Capture files, and the made-up files in
+> [`testdata/capture/`](../../testdata/capture/README.md) and
+> [`testdata/stream/`](../../testdata/stream/README.md). The rest of this section describes
 > tests to write.
 
 The .NET and Rust implementations share one specification, in
