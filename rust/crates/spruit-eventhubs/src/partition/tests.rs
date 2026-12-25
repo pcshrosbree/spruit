@@ -18,7 +18,7 @@ const AT_LEAST: usize = 33;
 
 /// The cases with this start in which a file changes, goes away or is in the archive tier. No reader of files in storage exists yet, so nothing
 /// here can show that. The number is exact, so a new case of this kind has to change it.
-const WITH_STORAGE: usize = 12;
+const WITH_STORAGE: usize = 13;
 
 /// What a read of a list gave.
 struct Seen {

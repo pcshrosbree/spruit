@@ -1,0 +1,19 @@
+{
+  "about": "The second file is no longer there, and the third changes. The checkpoint's event can be in either. The first of them in the order of the files gives the error. The search for a new start gives up at the third.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Searches from the end, and gives the error of the third file"
+  ],
+  "storage": [
+    {"file": "blobs/2.avro", "state": "gone"},
+    {"file": "blobs/3.avro", "state": "changed"}
+  ],
+  "failed_file": "blobs/2.avro",
+  "new_start": null,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 4, "offset": "400", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro", "blobs/4.avro"]
+}

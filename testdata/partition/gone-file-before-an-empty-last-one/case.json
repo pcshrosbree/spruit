@@ -1,0 +1,18 @@
+{
+  "about": "The second file is no longer there, and the third and last has no events. The search for a new start comes to the end of the list, so the error names no number for one.",
+  "rules": ["ITEM-22"],
+  "wrong_reader": [
+    "Names a number behind the last event, although no event is there"
+  ],
+  "storage": [
+    {"file": "blobs/2.avro", "state": "gone"}
+  ],
+  "failed_file": "blobs/2.avro",
+  "new_start": null,
+  "read": "files-only",
+  "start": "earliest",
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}
