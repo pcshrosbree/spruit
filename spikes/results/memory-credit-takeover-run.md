@@ -52,6 +52,16 @@ Managed bytes allocated for each event after the warm-up, by the whole process. 
 
 With AMQP Lite, the process allocated about five times the body at 1 KB, and three times at 64 KB. Decision 0018 doesn't call that a blocker, but asks for it to be raised with the library's authors.
 
+**Our program ran without AMQP Lite's own buffer pool,** which its documentation [describes as a way to reduce allocation](https://github.com/Azure/amqpnetlite/blob/master/docs/articles/buffer_management.md). A program switches it on with `ConnectionFactory.BufferManager`. On 25 December we made a separate test without a hub: a listener and a receiver, both on AMQP Lite 2.5.5, in processes of their own on one computer, without TLS. The receiver looked only at each body's length in the library's buffer, and didn't copy the body. After 20,000 messages of warm-up, the receiving process allocated in managed memory, in bytes for each message:
+
+| Body | Without the pool | With the pool |
+| --- | --- | --- |
+| 1,024 | 2,750 | 1,630 |
+| 65,536, in two frames | 198,800 | **2,100** |
+| 65,536, in one frame | 67,300 | Not measured |
+
+AMQP Lite adds the later frames of a message to the buffer of the first. If there is no room, it allocates a buffer of at least twice the size and copies the first frame into it. That accounts for the extra allocation with two frames in this test, and could explain the hub's result at 64 KB. We don't know why the hub run allocated more at 1 KB. We haven't tried the pool against a hub, or looked for growth of the memory with it. A program that uses the pool has to call `Dispose` on every message, or the buffer doesn't go back.
+
 ### What the limits let pass
 
 At 1,000 events a second, 0.5 bytes for each event are 43 MB a day. Native memory also goes up and down by itself, which can hide a leak somewhat larger than the limit. We planted native leaks of known sizes in trials against a fake AMQP peer. All that were missed were with `Microsoft.Azure.Amqp`:
