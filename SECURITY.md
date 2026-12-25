@@ -34,7 +34,9 @@ Please include:
 
 ## Using Spruit safely
 
-Spruit reads from Azure Event Hubs and Azure Storage with credentials you supply.
+Spruit is designed to read from Azure Event Hubs and Azure Storage with credentials you supply.
+The [security model](docs/design/security-model.md) says what it trusts, what it promises and what
+is left to you.
 
 - Prefer Microsoft Entra ID with a managed identity over connection strings or SAS keys.
 - Grant read access only: the *Azure Event Hubs Data Receiver* role on the hub, and *Storage
