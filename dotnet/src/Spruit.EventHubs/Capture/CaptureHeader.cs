@@ -26,7 +26,13 @@ internal enum CaptureCodec
 /// <param name="Sync">The 16 bytes that end the header and every block, as one number, to compare without a copy.</param>
 /// <param name="End">Where the first block starts.</param>
 [StructLayout(LayoutKind.Auto)]
-internal readonly record struct CaptureHeader(string Schema, int SchemaStart, CaptureCodec Codec, UInt128 Sync, int End)
+internal readonly record struct CaptureHeader(
+    string Schema,
+    long SchemaStart,
+    CaptureCodec Codec,
+    UInt128 Sync,
+    long End
+)
 {
     /// <summary>The length of a sync marker.</summary>
     public const int SyncBytes = 16;
@@ -34,12 +40,24 @@ internal readonly record struct CaptureHeader(string Schema, int SchemaStart, Ca
     /// <summary>How much of the name of an unknown codec an error keeps. The names that Avro defines are shorter.</summary>
     private const int CodecNameBytes = 32;
 
-    /// <summary>Reads the header at the start of <paramref name="file"/>.</summary>
+    /// <summary>The bytes that a file starts with.</summary>
+    public static ReadOnlySpan<byte> Magic => "Obj\u0001"u8;
+
+    /// <summary>The key of the schema in the metadata.</summary>
+    public static ReadOnlySpan<byte> SchemaKey => "avro.schema"u8;
+
+    /// <summary>The key of the codec in the metadata.</summary>
+    public static ReadOnlySpan<byte> CodecKey => "avro.codec"u8;
+
+    /// <summary>
+    /// Reads the header at the start of <paramref name="file"/>. The window starts with the file. If it is not the whole file,
+    /// it has to hold what <see cref="CaptureHeaderNeeds"/> asked for.
+    /// </summary>
     /// <exception cref="CaptureFormatException">The header is damaged, goes over a limit or names another codec.</exception>
-    public static CaptureHeader Read(ReadOnlySpan<byte> file, CaptureLimits limits)
+    public static CaptureHeader Read(in CaptureWindow file, CaptureLimits limits)
     {
-        AvroCursor cursor = new(file);
-        if (!cursor.Take(4, "magic number").SequenceEqual("Obj\u0001"u8))
+        AvroCursor cursor = new(file, 0);
+        if (!cursor.Take(Magic.Length, "magic number").SequenceEqual(Magic))
         {
             CaptureFormatException.Throw(CaptureError.BadMagic, 0, $"The file is not an Avro object container file.");
         }
@@ -48,13 +66,13 @@ internal readonly record struct CaptureHeader(string Schema, int SchemaStart, Ca
         {
             CaptureFormatException.Throw(CaptureError.MissingSchema, null, $"The header has no avro.schema.");
         }
-        ReadOnlySpan<byte> text = file.Slice(schema.Start, schema.Length);
+        ReadOnlySpan<byte> text = cursor.TakenAt(schema.Start, schema.Length);
         if (!Utf8.IsValid(text))
         {
             AvroCursor.ThrowNotUtf8(schema.Start, "avro.schema");
         }
         CaptureCodec parsed = codec.IsPresent
-            ? ParseCodec(file.Slice(codec.Start, codec.Length), codec.Start)
+            ? ParseCodec(cursor.TakenAt(codec.Start, codec.Length), codec.Start)
             : CaptureCodec.Null;
         UInt128 sync = BinaryPrimitives.ReadUInt128LittleEndian(cursor.Take(SyncBytes, "header's sync marker"));
         return new CaptureHeader(Encoding.UTF8.GetString(text), schema.Start, parsed, sync, cursor.Position);
@@ -78,11 +96,11 @@ internal readonly record struct CaptureHeader(string Schema, int SchemaStart, Ca
                 AvroCursor.ThrowNotUtf8(keyPlace.Start, "metadata key");
             }
             ReadEntry(ref cursor, limits, out Entry value);
-            if (key.SequenceEqual("avro.schema"u8))
+            if (key.SequenceEqual(SchemaKey))
             {
                 Keep(ref schema, value, "avro.schema", keyPlace.Start);
             }
-            else if (key.SequenceEqual("avro.codec"u8))
+            else if (key.SequenceEqual(CodecKey))
             {
                 Keep(ref codec, value, "avro.codec", keyPlace.Start);
             }
@@ -90,7 +108,7 @@ internal readonly record struct CaptureHeader(string Schema, int SchemaStart, Ca
     }
 
     /// <exception cref="CaptureFormatException">The slot is taken: the header has the key twice.</exception>
-    private static void Keep(ref Entry slot, Entry value, string key, int keyStart)
+    private static void Keep(ref Entry slot, Entry value, string key, long keyStart)
     {
         if (slot.IsPresent)
         {
@@ -107,8 +125,8 @@ internal readonly record struct CaptureHeader(string Schema, int SchemaStart, Ca
     /// <exception cref="CaptureFormatException">The length is damaged, negative, more than the bytes left or over its limit.</exception>
     private static ReadOnlySpan<byte> ReadEntry(ref AvroCursor cursor, CaptureLimits limits, out Entry place)
     {
-        int start = cursor.Position;
-        int length = cursor.ReadLength("metadata entry");
+        long start = cursor.Position;
+        long length = cursor.ReadLength("metadata entry");
         if (length > limits.MaxMetadataEntryBytes)
         {
             CaptureFormatException.ThrowLimit(
@@ -118,18 +136,14 @@ internal readonly record struct CaptureHeader(string Schema, int SchemaStart, Ca
                 "The metadata entry"
             );
         }
-        place = new Entry(cursor.Position, length, IsPresent: true);
-        return cursor.Take(length, "metadata entry");
+        place = new Entry(cursor.Position, (int)length, IsPresent: true); // At most the limit, which is an int.
+        return cursor.Take(place.Length, "metadata entry");
     }
 
     /// <exception cref="CaptureFormatException">Spruit does not read this codec.</exception>
-    private static CaptureCodec ParseCodec(ReadOnlySpan<byte> name, int start)
+    private static CaptureCodec ParseCodec(ReadOnlySpan<byte> name, long start)
     {
-        if (name.SequenceEqual("null"u8))
-        {
-            return CaptureCodec.Null;
-        }
-        if (!name.SequenceEqual("deflate"u8))
+        if (!TryParseCodec(name, out CaptureCodec codec))
         {
             CaptureFormatException.Throw(
                 CaptureError.UnsupportedCodec,
@@ -137,7 +151,14 @@ internal readonly record struct CaptureHeader(string Schema, int SchemaStart, Ca
                 $"The codec \"{Escape(name[..Math.Min(name.Length, CodecNameBytes)])}\" at byte {start} is not supported."
             );
         }
-        return CaptureCodec.Deflate;
+        return codec;
+    }
+
+    /// <summary>The codec of this name, if Spruit reads it.</summary>
+    public static bool TryParseCodec(ReadOnlySpan<byte> name, out CaptureCodec codec)
+    {
+        codec = name.SequenceEqual("deflate"u8) ? CaptureCodec.Deflate : CaptureCodec.Null;
+        return codec == CaptureCodec.Deflate || name.SequenceEqual("null"u8);
     }
 
     /// <summary>
@@ -164,5 +185,5 @@ internal readonly record struct CaptureHeader(string Schema, int SchemaStart, Ca
 
     /// <summary>Where a metadata key's or value's bytes are in the file.</summary>
     [StructLayout(LayoutKind.Auto)]
-    private readonly record struct Entry(int Start, int Length, bool IsPresent);
+    private readonly record struct Entry(long Start, int Length, bool IsPresent);
 }

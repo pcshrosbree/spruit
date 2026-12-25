@@ -252,7 +252,7 @@ public sealed class ReadStateTests
     public void ReadBlock_InTheNextDeflatedFile_NeedsNoNewBuffer()
     {
         const int Files = 10;
-        CaptureHeader.Read(s_deflated, CaptureLimits.Default).Codec.ShouldBe(CaptureCodec.Deflate);
+        CaptureHeader.Read(CaptureWindow.Whole(s_deflated), CaptureLimits.Default).Codec.ShouldBe(CaptureCodec.Deflate);
         ReadState state = new();
 
         long allocated = Allocations.InRounds(Files, () => ReadAll(state, s_deflated));

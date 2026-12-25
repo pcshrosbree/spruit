@@ -198,8 +198,8 @@ public sealed class CaptureFileTests
             thrown.ShouldBeOfType<OutOfMemoryException>();
             seen.Add(string.Join(' ', numbers));
         }
-        // The last one is a lack of memory at the end of the file, after all blocks.
-        seen.ShouldBe(["", "1", "1 2 3", "1 2 3 4"], ignoreOrder: true);
+        // After the last block, the reader compares the file's length and asks for no bytes. So nothing can fail there.
+        seen.ShouldBe(["", "1", "1 2 3"], ignoreOrder: true);
     }
 
     /// <summary>
@@ -361,7 +361,7 @@ public sealed class CaptureFileTests
 
     private static byte[] DeflatedFileOf(IEnumerable<byte[][]> blocks)
     {
-        string schema = CaptureHeader.Read(Case(TwoBlocks), CaptureLimits.Default).Schema;
+        string schema = CaptureHeader.Read(CaptureWindow.Whole(Case(TwoBlocks)), CaptureLimits.Default).Schema;
         return
         [
             .. AvroBytes.Header(

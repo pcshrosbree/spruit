@@ -24,8 +24,7 @@ public sealed class CaptureBlocksTests
 
     private static CaptureBlocks Open(byte[] file, CaptureLimits? limits = null) =>
         new(
-            file,
-            CaptureHeader.Read(file, CaptureLimits.Default),
+            CaptureHeader.Read(CaptureWindow.Whole(file), CaptureLimits.Default),
             limits ?? CaptureLimits.Default,
             new CaptureInflater()
         );
@@ -34,7 +33,7 @@ public sealed class CaptureBlocksTests
     private static void ReadAll(byte[] file, CaptureLimits? limits = null, List<string>? found = null)
     {
         CaptureBlocks blocks = Open(file, limits);
-        while (blocks.TryRead(out CaptureBlock block))
+        while (blocks.TryRead(CaptureWindow.Whole(file), out CaptureBlock block))
         {
             found?.Add($"{block.Count}: {Encoding.UTF8.GetString(block.Data)}");
             blocks.Pass(block.After);
@@ -60,10 +59,11 @@ public sealed class CaptureBlocksTests
     [Fact]
     public void TryRead_BlockThatWasNotPassed_ComesAgain()
     {
-        CaptureBlocks blocks = Open(CaptureFile("null", Block(2, s_data), Block(1, s_seven)));
+        byte[] file = CaptureFile("null", Block(2, s_data), Block(1, s_seven));
+        CaptureBlocks blocks = Open(file);
         for (int i = 0; i < 2; i++)
         {
-            blocks.TryRead(out CaptureBlock block).ShouldBeTrue();
+            blocks.TryRead(CaptureWindow.Whole(file), out CaptureBlock block).ShouldBeTrue();
             block.Data.ToArray().ShouldBe(s_data);
         }
     }
@@ -71,11 +71,12 @@ public sealed class CaptureBlocksTests
     [Fact]
     public void TryRead_SecondBlock_StartsWhereTheFirstEnds()
     {
-        CaptureBlocks blocks = Open(CaptureFile("null", Block(2, s_data), Block(1, s_seven)));
-        blocks.TryRead(out CaptureBlock block).ShouldBeTrue();
+        byte[] file = CaptureFile("null", Block(2, s_data), Block(1, s_seven));
+        CaptureBlocks blocks = Open(file);
+        blocks.TryRead(CaptureWindow.Whole(file), out CaptureBlock block).ShouldBeTrue();
         block.Offset.ShouldBe(FirstBlock("null"));
         blocks.Pass(block.After);
-        blocks.TryRead(out block).ShouldBeTrue();
+        blocks.TryRead(CaptureWindow.Whole(file), out block).ShouldBeTrue();
         block.Offset.ShouldBe(FirstBlock("null") + Block(2, s_data).Length);
     }
 

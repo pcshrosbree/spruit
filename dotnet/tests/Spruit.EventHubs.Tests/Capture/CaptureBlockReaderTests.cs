@@ -32,12 +32,25 @@ public sealed class CaptureBlockReaderTests
     )
     {
         limits ??= CaptureLimits.Default;
-        CaptureBlockReader reader = new(file, CaptureHeader.Read(file, limits), schema, limits, new CaptureInflater());
+        return Pieces.FromEach(
+            file,
+            source => ReadFrom(source, schema, limits),
+            read => $"{string.Join('\n', read.Blocks)}\n{Pieces.Written(read.Fault)}"
+        );
+    }
+
+    private static (List<string> Blocks, CaptureFormatException? Fault) ReadFrom(
+        Pieces source,
+        CaptureSchema schema,
+        CaptureLimits limits
+    )
+    {
+        CaptureBlockReader reader = new(source.ReadHeader(limits), schema, limits, new CaptureInflater());
         CaptureBatch batch = new();
         List<string> blocks = [];
         try
         {
-            while (reader.ReadBlock(batch))
+            while (source.ReadBlock(reader, batch))
             {
                 blocks.Add(Written(batch.Events));
             }
@@ -48,7 +61,7 @@ public sealed class CaptureBlockReaderTests
         {
             blocks.Add(Written(batch.Events));
             // Asked again, it has to give the same, and never the end of the file.
-            CaptureFormatException again = Should.Throw<CaptureFormatException>(() => reader.ReadBlock(batch));
+            CaptureFormatException again = Should.Throw<CaptureFormatException>(() => source.ReadBlock(reader, batch));
             again.ShouldNotBeSameAs(fault);
             again.Message.ShouldBe(fault.Message);
             (again.Error, again.Offset, again.DataOffset, again.Record).ShouldBe(
@@ -267,17 +280,12 @@ public sealed class CaptureBlockReaderTests
         byte[] data = Records([.. Enumerable.Repeat(stored ?? Sample(1), events)]);
         byte[] block = Block(events, string.Equals(codec, "null", StringComparison.Ordinal) ? data : Deflate(data));
         byte[] file = CaptureFile(codec, [.. Enumerable.Repeat(block, Allocations.Groups * Blocks)]);
-        CaptureHeader header = CaptureHeader.Read(file, CaptureLimits.Default);
-        CaptureBlockReader reader = new(
-            file,
-            header,
-            CaptureSchema.Observed,
-            CaptureLimits.Default,
-            new CaptureInflater()
-        );
+        CaptureWindow window = CaptureWindow.Whole(file);
+        CaptureHeader header = CaptureHeader.Read(window, CaptureLimits.Default);
+        CaptureBlockReader reader = new(header, CaptureSchema.Observed, CaptureLimits.Default, new CaptureInflater());
         CaptureBatch batch = new();
         bool read = true;
-        long allocated = Allocations.InRounds(Blocks, () => read &= reader.ReadBlock(batch));
+        long allocated = Allocations.InRounds(Blocks, () => read &= reader.ReadBlock(window, batch));
         read.ShouldBeTrue();
         return allocated;
     }

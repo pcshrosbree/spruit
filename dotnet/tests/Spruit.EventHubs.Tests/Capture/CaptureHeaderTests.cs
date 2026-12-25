@@ -23,7 +23,7 @@ public sealed class CaptureHeaderTests
     private static readonly CaptureLimits s_elevenBytes = new() { MaxMetadataEntries = 2, MaxMetadataEntryBytes = 11 };
 
     private static CaptureHeader Read(byte[] file, CaptureLimits? limits = null) =>
-        CaptureHeader.Read(file, limits ?? CaptureLimits.Default);
+        Pieces.FromEach(file, source => source.ReadHeader(limits ?? CaptureLimits.Default), header => $"{header}");
 
     [Fact]
     public void Read_SoundHeader_GivesSchemaCodecMarkerAndEnd()
