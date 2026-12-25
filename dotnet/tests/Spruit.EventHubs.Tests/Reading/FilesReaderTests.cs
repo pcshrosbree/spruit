@@ -44,7 +44,9 @@ public sealed class FilesReaderTests
     }
 
     private static CaptureFormatException ErrorOf(CaptureLimits limits, params ReadOnlyMemory<byte>[] files) =>
-        Should.Throw<CaptureFormatException>(() => ReadAll(new FilesReader(Listed(files), limits)));
+        Should.Throw<CaptureFormatException>(() =>
+            ReadAll(new FilesReader(Listed(files), new Start.Earliest(), limits))
+        );
 
     /// <summary>Somebody has to act, and the program is not told how to leave the file out (ITEM-22).</summary>
     [Fact]
@@ -80,7 +82,7 @@ public sealed class FilesReaderTests
     [Fact]
     public void Read_AGoodEventBeforeABadOneInABlock_ComesBeforeTheError()
     {
-        FilesReader reader = new(Listed(s_goodThenBad, s_nine), CaptureLimits.Default);
+        FilesReader reader = new(Listed(s_goodThenBad, s_nine), new Start.Earliest(), CaptureLimits.Default);
 
         reader.Read().ShouldBe(FilesItem.Events);
         reader.Events.ShouldHaveSingleItem().SequenceNumber.ShouldBe(1);
@@ -102,13 +104,14 @@ public sealed class FilesReaderTests
     {
         FilesReader reader = new(
             Listed(s_one, FileOfCase("new-start-before-a-later-bad-event", "3.avro"), s_nine),
+            new Start.Earliest(),
             CaptureLimits.Default
         );
 
         reader.Read().ShouldBe(FilesItem.Events);
         reader.Events.ShouldHaveSingleItem().SequenceNumber.ShouldBe(1);
         reader.Read().ShouldBe(FilesItem.Gap);
-        reader.Gap.LastKnown.SequenceNumber.ShouldBe(1);
+        reader.Gap.LastKnown.ShouldNotBeNull().SequenceNumber.ShouldBe(1);
         reader.Gap.NextFound.ShouldNotBeNull().SequenceNumber.ShouldBe(5);
         reader.Read().ShouldBe(FilesItem.Events);
         reader.Events.ShouldHaveSingleItem().SequenceNumber.ShouldBe(5);
@@ -126,7 +129,7 @@ public sealed class FilesReaderTests
     public void Read_AnyNumberAfterTheGreatest_IsAnErrorAlone()
     {
         byte[] greatest = FileOfCase("greatest-number-then-least", "1.avro");
-        FilesReader reader = new(Listed(greatest, s_one), CaptureLimits.Default);
+        FilesReader reader = new(Listed(greatest, s_one), new Start.Earliest(), CaptureLimits.Default);
         reader.Read().ShouldBe(FilesItem.Events);
 
         CaptureFormatException error = Should.Throw<CaptureFormatException>(() => reader.Read());
@@ -143,7 +146,9 @@ public sealed class FilesReaderTests
         CaptureLimits justEnough = Enumerable
             .Range(1, 10_000)
             .Select(bytes => CaptureLimits.Default with { MaxDecompressedFileBytes = bytes })
-            .First(limits => Record.Exception(() => ReadAll(new FilesReader(Listed(deflated), limits))) is null);
+            .First(limits =>
+                Record.Exception(() => ReadAll(new FilesReader(Listed(deflated), new Start.Earliest(), limits))) is null
+            );
 
         CaptureLimits oneLess = justEnough with { MaxDecompressedFileBytes = justEnough.MaxDecompressedFileBytes - 1 };
         ErrorOf(oneLess, deflated).Limit.ShouldBe(CaptureLimitName.DecompressedFileBytes);
@@ -174,7 +179,7 @@ public sealed class FilesReaderTests
     public void Read_AFileAddedAfterTheEnd_IsNotRead()
     {
         List<ListedFile> files = [.. Listed(s_one)];
-        FilesReader reader = new(files, CaptureLimits.Default);
+        FilesReader reader = new(files, new Start.Earliest(), CaptureLimits.Default);
         reader.Read().ShouldBe(FilesItem.Events);
         reader.Read().ShouldBe(FilesItem.End);
 
@@ -190,7 +195,7 @@ public sealed class FilesReaderTests
     public void Read_ALackOfMemory_EndsTheRead()
     {
         using CaptureFileTests.WatchedMemory<byte> lack = new(s_nine, RunOutOfMemory);
-        FilesReader reader = new(Listed(s_one, lack.Memory, s_nine), CaptureLimits.Default);
+        FilesReader reader = new(Listed(s_one, lack.Memory, s_nine), new Start.Earliest(), CaptureLimits.Default);
         reader.Read().ShouldBe(FilesItem.Events);
 
         Should.Throw<OutOfMemoryException>(() => reader.Read());
@@ -219,7 +224,7 @@ public sealed class FilesReaderTests
         using CaptureFileTests.WatchedMemory<byte> behind = new(s_nine, () =>
             room ??= reader.ShouldNotBeNull().Events.EnsureCapacity(0)
         );
-        reader = new FilesReader(Listed(s_one, s_noFile, behind.Memory), CaptureLimits.Default);
+        reader = new FilesReader(Listed(s_one, s_noFile, behind.Memory), new Start.Earliest(), CaptureLimits.Default);
         reader.Read().ShouldBe(FilesItem.Events);
         reader.Events.EnsureCapacity(0).ShouldBeGreaterThan(0);
 
@@ -234,7 +239,7 @@ public sealed class FilesReaderTests
     {
         int asked = 0;
         using CaptureFileTests.WatchedMemory<byte> behind = new(s_nine, () => asked++);
-        FilesReader reader = new(Listed(s_goodThenBad, behind.Memory), CaptureLimits.Default);
+        FilesReader reader = new(Listed(s_goodThenBad, behind.Memory), new Start.Earliest(), CaptureLimits.Default);
 
         reader.Read().ShouldBe(FilesItem.Events);
         asked.ShouldBe(0);
@@ -263,9 +268,9 @@ public sealed class FilesReaderTests
                 .Range(0, Allocations.Groups)
                 .Select(index => new ReadOnlyMemory<byte>(CaptureFileTests.FileFrom(1 + (index * events), events))),
         ];
-        FilesReader many = new(Listed(files), CaptureLimits.Default);
+        FilesReader many = new(Listed(files), new Start.Earliest(), CaptureLimits.Default);
         byte[] blocks = CaptureFileTests.FileOfBlocks([.. Enumerable.Repeat(events, Allocations.Groups)]);
-        FilesReader one = new(Listed(blocks), CaptureLimits.Default);
+        FilesReader one = new(Listed(blocks), new Start.Earliest(), CaptureLimits.Default);
         bool more = true;
 
         long inFiles = Allocations.InRounds(1, () => more &= many.Read() is FilesItem.Events);
@@ -282,7 +287,7 @@ public sealed class FilesReaderTests
         const int Rounds = 10;
         byte[] file = CaptureFileTests.FileOfBlocks([.. Enumerable.Repeat(1, Rounds * Allocations.Groups)]);
         CaptureFileReader blocks = new(file, CaptureLimits.Default, new ReadState());
-        FilesReader reader = new(Listed(file), CaptureLimits.Default);
+        FilesReader reader = new(Listed(file), new Start.Earliest(), CaptureLimits.Default);
         bool more = true;
 
         long byBlock = Allocations.InRounds(Rounds, () => more &= blocks.ReadBlock());
@@ -317,7 +322,7 @@ public sealed class FilesReaderTests
             "search" => [s_one, s_noFile, s_nine],
             _ => [s_one, lack.Memory],
         };
-        FilesReader reader = new(Listed(files), CaptureLimits.Default);
+        FilesReader reader = new(Listed(files), new Start.Earliest(), CaptureLimits.Default);
         WeakReference first = FirstEvent(reader);
 
         Exception? error = Record.Exception(() => reader.Read().ShouldBe(FilesItem.End));
@@ -334,5 +339,271 @@ public sealed class FilesReaderTests
         first.IsAlive.ShouldBeFalse();
         reader.Events.ShouldBeEmpty();
         reader.Events.EnsureCapacity(0).ShouldBe(0);
+    }
+
+    /// <summary>What a read gave: the numbers of its events, the gaps, and what ended it.</summary>
+    private sealed record Seen(
+        List<long> Numbers,
+        List<Gap> Gaps,
+        CaptureFormatException? Error,
+        FilesFailure? Failure
+    );
+
+    private static Seen ReadFrom(Start start, CaptureLimits limits, params ListedFile[] files)
+    {
+        (List<long> numbers, List<Gap> gaps) = ([], []);
+        FilesReader reader = new(files, start, limits);
+        try
+        {
+            FilesItem item;
+            while ((item = reader.Read()) is FilesItem.Events or FilesItem.Gap)
+            {
+                if (item is FilesItem.Gap)
+                {
+                    gaps.Add(reader.Gap);
+                }
+                else
+                {
+                    numbers.AddRange(reader.Events.Select(found => found.SequenceNumber));
+                }
+            }
+            item.ShouldBe(reader.Failure is null ? FilesItem.End : FilesItem.Failed);
+        }
+        catch (CaptureFormatException error)
+        {
+            return new Seen(numbers, gaps, error, null);
+        }
+        return new Seen(numbers, gaps, null, reader.Failure);
+    }
+
+    private static readonly string s_thirdName = "namespace/hub/0/02.avro";
+
+    /// <summary>
+    /// A sound file over a limit is never passed over at the newest event: another limit would show what it holds. It decides
+    /// before a file that can be passed over, though that one is behind it.
+    /// </summary>
+    [Fact]
+    public void Read_AFileOverALimitAtTheNewestEvent_EndsTheRead()
+    {
+        ListedFile[] files = [.. Listed(s_one, s_two), new ListedFile(s_thirdName, Unavailable.InArchiveTier)];
+
+        CaptureFormatException error = ReadFrom(new Start.Newest(), s_oneRecord, files).Error.ShouldNotBeNull();
+        error.Limit.ShouldBe(CaptureLimitName.BlockRecords);
+        error.FileName.ShouldBe("namespace/hub/0/01.avro");
+
+        // With the usual limits, the archived file alone counts, and it can be passed over.
+        Seen passed = ReadFrom(new Start.Newest(), CaptureLimits.Default, files);
+        (passed.Error, passed.Failure).ShouldBe((null, null));
+        passed.Gaps.ShouldHaveSingleItem().Reason.ShouldBe(GapReason.FileUnreadable);
+    }
+
+    [Fact]
+    public void Read_AGoneFileBehindOneOverALimitAtTheNewestEvent_Decides()
+    {
+        ListedFile[] files = [.. Listed(s_one, s_two), new ListedFile(s_thirdName, Unavailable.Gone)];
+
+        FilesFailure failure = ReadFrom(new Start.Newest(), s_oneRecord, files).Failure.ShouldNotBeNull();
+
+        failure.Why.ShouldBe(Unavailable.Gone);
+        failure.FileName.ShouldBe(s_thirdName);
+    }
+
+    /// <summary>The files of a group are taken in the order of the list, though the search goes backwards.</summary>
+    [Fact]
+    public void Read_TwoFilesOverALimitAtTheNewestEvent_GivesTheErrorOfTheFirst()
+    {
+        CaptureFormatException? error = ReadFrom(new Start.Newest(), s_oneRecord, Listed(s_two, s_two)).Error;
+
+        error.ShouldNotBeNull().FileName.ShouldBe("namespace/hub/0/00.avro");
+    }
+
+    /// <summary>Such a file can be sound, and hold events that this reader cannot see.</summary>
+    [Fact]
+    public void Read_AnotherSchemaOrCodecAtTheNewestEvent_EndsTheRead()
+    {
+        byte[] schema = File.ReadAllBytes(
+            Path.Combine(AppContext.BaseDirectory, "testdata/capture/departures/schema-field-renamed.avro")
+        );
+        byte[] codec = FileOfCase("resume-not-past-a-file-with-another-codec", "1.avro");
+
+        CaptureError? ErrorBehindOne(byte[] file) =>
+            ReadFrom(new Start.Newest(), CaptureLimits.Default, Listed(s_one, file)).Error?.Error;
+
+        ErrorBehindOne(schema).ShouldBe(CaptureError.UnexpectedSchema);
+        ErrorBehindOne(codec).ShouldBe(CaptureError.UnsupportedCodec);
+    }
+
+    /// <summary>The search for a number meets the limit only in a file that can hold it.</summary>
+    [Fact]
+    public void Read_AFileOverALimitAtANumber_EndsTheReadUnlessItIsRuledOut()
+    {
+        ListedFile[] files = Listed(s_one, s_two, s_nine);
+
+        ReadFrom(new Start.AtNumber(2), s_oneRecord, files).Error.ShouldNotBeNull().Limit.ShouldNotBeNull();
+
+        Seen seen = ReadFrom(new Start.AtNumber(9), s_oneRecord, files);
+        seen.Error.ShouldBeNull();
+        seen.Numbers.ShouldBe([9]);
+    }
+
+    /// <summary>
+    /// The event with the offset has not been given, so it says nothing of where a new read can start, and the error does not
+    /// name it.
+    /// </summary>
+    [Fact]
+    public void Read_ABadFileBehindTheEventOfAnOffset_DoesNotCountThatEventAsGiven()
+    {
+        FilesReader reader = new(Listed(s_one), new Start.Earliest(), CaptureLimits.Default);
+        reader.Read().ShouldBe(FilesItem.Events);
+        string offset = reader.Events.ShouldHaveSingleItem().Offset;
+
+        Seen seen = ReadFrom(new Start.AfterOffset(offset), CaptureLimits.Default, Listed(s_one, s_noFile, s_one));
+
+        seen.Numbers.ShouldBeEmpty();
+        CaptureFormatException error = seen.Error.ShouldNotBeNull();
+        error.LastSequenceNumber.ShouldBeNull();
+        error.NewStart.ShouldBe(1);
+    }
+
+    /// <summary>The numbers 1 and 2 in a block, and 2 and 3 in the next. Each event has a hundred times its number as offset.</summary>
+    private static readonly byte[] s_twice = File.ReadAllBytes(
+        Path.Combine(AppContext.BaseDirectory, "testdata/stream/sequence-number-twice/blobs/events.avro")
+    );
+
+    [Fact]
+    public void Read_TheSameNumberAgainBeforeTheStart_EndsTheRead()
+    {
+        Seen seen = ReadFrom(new Start.AtNumber(3), CaptureLimits.Default, Listed(s_twice));
+
+        seen.Numbers.ShouldBeEmpty();
+        CaptureFormatException error = seen.Error.ShouldNotBeNull();
+        error.Error.ShouldBe(CaptureError.SequenceNumberNotRising);
+        (error.SequenceNumber, error.Record).ShouldBe((2, 0));
+    }
+
+    /// <summary>The first 2 was not given, and yet the second one has to be greater.</summary>
+    [Fact]
+    public void Read_TheEventBehindAnOffset_IsComparedWithTheOneThatHasIt()
+    {
+        Seen seen = ReadFrom(new Start.AfterOffset("200"), CaptureLimits.Default, Listed(s_twice));
+
+        seen.Numbers.ShouldBeEmpty();
+        CaptureFormatException error = seen.Error.ShouldNotBeNull();
+        error.Error.ShouldBe(CaptureError.SequenceNumberNotRising);
+        (error.SequenceNumber, error.LastSequenceNumber).ShouldBe((2, null));
+    }
+
+    [Fact]
+    public void Read_AnOffsetThatAnotherOneBeginsWith_IsNotFound()
+    {
+        ListedFile[] files = Listed(FileOfCase("holes-inside-the-files", "1.avro"));
+
+        ReadFrom(new Start.AtOffset("300"), CaptureLimits.Default, files).Numbers.ShouldBe([3]);
+        FilesFailure failure = ReadFrom(new Start.AtOffset("30"), CaptureLimits.Default, files)
+            .Failure.ShouldNotBeNull();
+        failure.Why.ShouldBeNull();
+        failure.UnreadFiles.ShouldBeEmpty();
+    }
+
+    /// <summary>The file has the number 4 in a block and 6 in the next.</summary>
+    [Fact]
+    public void Read_AHoleBehindTheStartInTheSameFile_IsNoGap()
+    {
+        ListedFile[] files = Listed(FileOfCase("holes-inside-the-files", "2.avro"));
+
+        Seen seen = ReadFrom(new Start.AtNumber(4), CaptureLimits.Default, files);
+
+        seen.Numbers.ShouldBe([4, 6]);
+        seen.Gaps.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Read_AnEmptyList_HasNoOffsetAndEndsAtOnceForEveryOtherStart()
+    {
+        Start[] starts =
+        [
+            new Start.Earliest(),
+            new Start.Newest(),
+            new Start.AtNumber(1),
+            new Start.AtTime(DateTimeOffset.UnixEpoch),
+        ];
+        foreach (Start start in starts)
+        {
+            new FilesReader([], start, CaptureLimits.Default).Read().ShouldBe(FilesItem.End);
+        }
+
+        new FilesReader([], new Start.AtOffset("1"), CaptureLimits.Default).Read().ShouldBe(FilesItem.Failed);
+    }
+
+    [Fact]
+    public void Read_ANameThatCanHoldASecret_IsInNoFailure()
+    {
+        ListedFile gone = new("https://example.com:secret/00.avro?sig=secret", Unavailable.Gone);
+        foreach (Start start in new Start[] { new Start.Earliest(), new Start.AtOffset("1") })
+        {
+            FilesFailure failure = ReadFrom(start, CaptureLimits.Default, gone).Failure.ShouldNotBeNull();
+
+            string text = $"{failure.FileName} {string.Join(' ', failure.UnreadFiles)}";
+            text.ShouldNotContain("secret");
+        }
+    }
+
+    /// <summary>The file that could not be read for lack of memory could be the one that rules out the others.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Read_ALackOfMemoryInASearch_EndsTheRead(int kind)
+    {
+        using CaptureFileTests.WatchedMemory<byte> lack = new(s_nine, RunOutOfMemory);
+        Start start = kind switch
+        {
+            0 => new Start.AtNumber(1),
+            1 => new Start.Newest(),
+            _ => new Start.AtOffset("none"),
+        };
+        FilesReader reader = new(Listed(s_one, lack.Memory), start, CaptureLimits.Default);
+
+        Should.Throw<OutOfMemoryException>(() => reader.Read());
+
+        reader.Read().ShouldBe(FilesItem.End);
+    }
+
+    /// <summary>What a search looks at is let go of, and so is the file.</summary>
+    [Fact]
+    public void Read_FromTheNewestEvent_HoldsNoEventAtTheEnd()
+    {
+        FilesReader reader = new(Listed(s_two), new Start.Newest(), CaptureLimits.Default);
+
+        reader.Read().ShouldBe(FilesItem.End);
+
+        reader.Events.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// The number 2 has no offset, which does not count before the start. So the read ends at the damaged block behind it.
+    /// </summary>
+    [Fact]
+    public void Read_ABadEventBeforeTheStart_DoesNotHideTheDamageBehindIt()
+    {
+        CaptureFormatException? error = ReadFrom(
+            new Start.AtNumber(3),
+            CaptureLimits.Default,
+            Listed(s_goodThenBad)
+        ).Error;
+
+        error.ShouldNotBeNull().Error.ShouldBe(CaptureError.BadSyncMarker);
+    }
+
+    /// <summary>The file has an empty block first, and then one with the number 3. It rules out the bad one before it.</summary>
+    [Fact]
+    public void Read_AnEmptyFirstBlock_DoesNotHideTheNumberThatAFileBeginsWith()
+    {
+        ListedFile[] files = Listed(s_noFile, FileOfCase("empty-blocks-at-the-step", "2.avro"));
+
+        Seen seen = ReadFrom(new Start.AtNumber(3), CaptureLimits.Default, files);
+
+        seen.Error.ShouldBeNull();
+        seen.Numbers[0].ShouldBe(3);
     }
 }

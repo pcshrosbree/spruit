@@ -200,20 +200,31 @@ public sealed class ReadStateTests
     }
 
     /// <summary>
-    /// The two have nothing to do with each other: small events can become large ones, and then a block of few events has as many
-    /// decompressed bytes as before.
+    /// Compressed blocks of few events can have as many bytes as one of many events, and blocks of many events can have few. So
+    /// the memory for events goes or stays without the decompressor's, and the other way round.
     /// </summary>
-    [Fact]
-    public void ReadBlock_WhereTheEventsMemoryIsGivenBack_KeepsTheDecompressorsBuffer()
+    [Theory]
+    [InlineData(1, 6_000_000)]
+    [InlineData(Many, 0)]
+    public void ReadBlock_CompressedBlocksThatNeedLittleOfOneKind_GiveBackThatKindAlone(int events, int body)
     {
-        ReadState state = AfterALargeBlock();
-        CaptureFileReader reader = NextFile(state, [.. Enumerable.Repeat(1, SpareRoom.Blocks + 1)]);
+        bool fewEvents = events < Many;
+        (int, int)[] blocks = [(Many, 300), .. Enumerable.Repeat((events, body), SpareRoom.Blocks + 1)];
+        ReadState state = new();
+        CaptureFileReader reader = new(CaptureFileTests.DeflatedFile(blocks), CaptureLimits.Default, state);
+        reader.ReadBlock().ShouldBeTrue();
+        StoredEvent first = state.Stored.Events[0];
         ReadOnlySpan<byte> before = CaptureInflaterTests.InflateAShortStream(state.Inflater);
 
-        while (reader.ReadBlock()) { }
+        for (int block = 1; block < blocks.Length; block++)
+        {
+            reader.ReadBlock().ShouldBeTrue();
+            reader.ThrowIfAtFault();
+        }
 
-        HasRoomForMany(state).ShouldBeFalse();
-        CaptureInflaterTests.InflateAShortStream(state.Inflater).Overlaps(before).ShouldBeTrue();
+        HasRoomForMany(state).ShouldBe(!fewEvents);
+        ReferenceEquals(state.Stored.Events[0], first).ShouldBe(!fewEvents);
+        CaptureInflaterTests.InflateAShortStream(state.Inflater).Overlaps(before).ShouldBe(fewEvents);
     }
 
     /// <summary>The events that come out are the same, whether memory is given back between their blocks or not.</summary>

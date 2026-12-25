@@ -336,20 +336,41 @@ public sealed class CaptureFileTests
     }
 
     /// <summary>A file of compressed blocks, with the records of <see cref="FullRecordOf"/>.</summary>
-    private static byte[] DeflatedFile(int blocks, int events)
+    private static byte[] DeflatedFile(int blocks, int events) =>
+        DeflatedFileOf(
+            Enumerable
+                .Range(0, blocks)
+                .Select(block => Enumerable.Range(1 + (block * events), events).Select(FullRecordOf).ToArray())
+        );
+
+    /// <summary>A file of compressed blocks with so many events each, whose bodies have so many bytes.</summary>
+    internal static byte[] DeflatedFile(params (int Events, int Body)[] blocks)
+    {
+        long number = 1;
+        return DeflatedFileOf(
+            blocks.Select(block =>
+            {
+                string body = new('x', block.Body);
+                return Enumerable
+                    .Range(0, block.Events)
+                    .Select(_ => RecordOf(number++, body, time: 1, annotations: [], properties: []))
+                    .ToArray();
+            })
+        );
+    }
+
+    private static byte[] DeflatedFileOf(IEnumerable<byte[][]> blocks)
     {
         string schema = CaptureHeader.Read(Case(TwoBlocks), CaptureLimits.Default).Schema;
-        IEnumerable<byte[]> stored = Enumerable
-            .Range(0, blocks)
-            .Select(block => Enumerable.Range(1 + (block * events), events))
-            .Select(numbers => AvroBytes.Block(events, AvroBytes.Deflate([.. numbers.SelectMany(FullRecordOf)])));
         return
         [
             .. AvroBytes.Header(
                 AvroBytes.Entry(AvroBytes.SchemaKey, schema),
                 AvroBytes.Entry(AvroBytes.CodecKey, "deflate")
             ),
-            .. stored.SelectMany(block => block),
+            .. blocks.SelectMany(records =>
+                AvroBytes.Block(records.Length, AvroBytes.Deflate([.. records.SelectMany(record => record)]))
+            ),
         ];
     }
 

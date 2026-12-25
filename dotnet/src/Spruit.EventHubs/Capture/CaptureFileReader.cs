@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Spruit.EventHubs.Events;
 using Spruit.EventHubs.Reading;
 
@@ -46,7 +47,7 @@ internal sealed class CaptureFileReader
         }
     }
 
-    private long? Last => _state.Resolver.Last?.SequenceNumber;
+    private long? Last => _state.Resolver.LastGiven;
 
     /// <summary>
     /// Reads the next block into <see cref="Events"/>, in place of what was there. False means the end of the file. After the
@@ -54,6 +55,21 @@ internal sealed class CaptureFileReader
     /// </summary>
     /// <exception cref="CaptureFormatException">The block is damaged or goes over a limit. None of its events comes out.</exception>
     public bool ReadBlock()
+    {
+        if (!ReadStored())
+        {
+            return false;
+        }
+        Resolve(first: 0);
+        return true;
+    }
+
+    /// <summary>
+    /// Reads the next block and leaves its events in the state as they are stored, for a search. It can have none. False means
+    /// the end of the file.
+    /// </summary>
+    /// <exception cref="CaptureFormatException">The block is damaged or goes over a limit.</exception>
+    public bool ReadStored()
     {
         // First, so that the events of the block before can be collected while this one is decoded.
         _state.StartBlock();
@@ -70,24 +86,37 @@ internal sealed class CaptureFileReader
             throw;
         }
         _state.CountBlock();
-        _fault = _state.Resolver.ResolveBlock(_state.Stored.Events, Events);
         return true;
     }
+
+    /// <summary>
+    /// Works out what the stored events of the block mean, from the one at <paramref name="first"/> on, and puts them into
+    /// <see cref="Events"/>.
+    /// </summary>
+    public void Resolve(int first) => _fault = _state.Resolver.ResolveBlock(_state.Stored.Events, Events, first);
 
     /// <summary>Ends the read if the block has an event that cannot be used. The good ones before it have come out.</summary>
     /// <exception cref="CaptureFormatException">It has one.</exception>
     public void ThrowIfAtFault()
     {
-        if (_fault is not EventError fault)
+        if (_fault is EventError fault)
         {
-            return;
+            ThrowUnusable(fault.Fault, fault.Place);
         }
-        CaptureError error = fault.Fault switch
+    }
+
+    /// <summary>Ends the read because of the stored event at <paramref name="place"/> in the block.</summary>
+    /// <exception cref="CaptureFormatException">Always.</exception>
+    [DoesNotReturn]
+    public void ThrowUnusable(EventFault fault, int place)
+    {
+        CaptureError error = fault switch
         {
             EventFault.SequenceNumberNotRising => CaptureError.SequenceNumberNotRising,
             EventFault.EnqueuedTimeUnusable => CaptureError.EnqueuedTimeUnusable,
             _ => CaptureError.OffsetUnusable,
         };
-        CaptureFormatException.ThrowEvent(error, _reader.BlockOffset, fault.Place, fault.SequenceNumber, Last);
+        long number = _state.Stored.Events[place].SequenceNumber;
+        CaptureFormatException.ThrowEvent(error, _reader.BlockOffset, place, number, Last);
     }
 }

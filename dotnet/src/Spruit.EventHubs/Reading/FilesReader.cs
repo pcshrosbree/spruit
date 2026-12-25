@@ -4,22 +4,30 @@ using Spruit.EventHubs.Events;
 namespace Spruit.EventHubs.Reading;
 
 /// <summary>
-/// Reads the Capture files of one partition, one after the other, from the earliest event to the end of the list. For one
-/// caller at a time.
+/// Reads the Capture files of one partition, one after the other, from a start to the end of the list. For one caller at a
+/// time.
 /// </summary>
 /// <remarks>
-/// The merge time goes on from file to file (MERGE-2), and so does the last event, against which the first one of the next
-/// file with events is compared (ITEM-18, "From blob to blob"). The decoder's limits start anew with each file.
+/// The merge time goes on from file to file (MERGE-2). The first event of the next file with events is compared with the last
+/// one given (ITEM-18, "From blob to blob"), or, before any is given, with the one after which the read starts, if there is
+/// one. The decoder's limits start anew with each file.
 /// </remarks>
 /// <param name="files">The files, in the order of their windows.</param>
+/// <param name="start">Where the read starts.</param>
 /// <param name="limits">The limits for each file.</param>
-internal sealed class FilesReader(IReadOnlyList<ListedFile> files, CaptureLimits limits)
+internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, CaptureLimits limits)
 {
     private readonly ReadState _state = new();
+
+    /// <summary>Until the read has begun.</summary>
+    private Start? _start = start;
 
     /// <summary>The place in the list of the file behind the one that was opened last, or could not be.</summary>
     private int _next;
     private CaptureFileReader? _file;
+
+    /// <summary>Why the file that was to be opened last cannot be had.</summary>
+    private Unavailable? _unavailable;
 
     /// <summary>Whether an event of the open file has been found. The first one is compared with the last event before.</summary>
     private bool _begun;
@@ -34,7 +42,12 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, CaptureLimits
     /// <summary>The gap, after <see cref="FilesItem.Gap"/>.</summary>
     public Gap Gap { get; private set; }
 
-    /// <summary>Goes on to the next item. After an exception, the read is at its end.</summary>
+    /// <summary>Why the read ended, after <see cref="FilesItem.Failed"/>.</summary>
+    public FilesFailure? Failure { get; private set; }
+
+    /// <summary>
+    /// Goes on to the next item. After an exception or <see cref="FilesItem.Failed"/>, the read is at its end.
+    /// </summary>
     /// <exception cref="CaptureFormatException">
     /// A file cannot be read, or not to its end. The good events before the fault have come out.
     /// </exception>
@@ -51,7 +64,7 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, CaptureLimits
             FilesItem item = _eventsWait ? FilesItem.Events : ReadOn();
             _eventsWait = item is FilesItem.Gap && Events.Count > 0;
             // The end is final, also if the list grows later.
-            _ended = item is FilesItem.End;
+            _ended = item is FilesItem.End or FilesItem.Failed;
             return item;
         }
         finally
@@ -71,6 +84,10 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, CaptureLimits
     {
         try
         {
+            if (Begin() is FilesItem item)
+            {
+                return item;
+            }
             // First, since the events before the fault have come out by now.
             _file?.ThrowIfAtFault();
             while (OpenFile() is CaptureFileReader file)
@@ -96,23 +113,84 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, CaptureLimits
                     file.ThrowIfAtFault();
                 }
             }
-            return FilesItem.End;
+            return _unavailable is Unavailable why ? Fail(why) : FilesItem.End;
         }
         catch (CaptureFormatException fault)
         {
-            Describe(fault);
+            fault.SetFile(files[_next - 1].Name);
+            fault.SetLast(_state.Resolver.LastGiven);
+            // A limit says nothing against the file. Somebody has to act, and the file is not to be left out.
+            fault.NewStart = FindNewStart(isUseless: fault.Error is not CaptureError.LimitExceeded);
             throw;
         }
     }
 
-    /// <summary>The open file, or the next one of the list, or null at its end.</summary>
+    /// <summary>Ends the read at the file that was to be opened last.</summary>
+    private FilesItem Fail(Unavailable why)
+    {
+        // Before the search, which changes the last event.
+        FilesFailure failure = FilesFailure.OfFile(files[_next - 1].Name, why, _state.Resolver.LastGiven);
+        Failure = failure with { NewStart = FindNewStart(isUseless: why is not Unavailable.InArchiveTier) };
+        return FilesItem.Failed;
+    }
+
+    /// <summary>
+    /// Goes to the start, once. Gives what comes first there, or null if the read goes on with the open file, or with the next
+    /// one of the list.
+    /// </summary>
+    /// <exception cref="CaptureFormatException">A file that the start needs cannot be read.</exception>
+    private FilesItem? Begin()
+    {
+        if (_start is not Start start)
+        {
+            return null;
+        }
+        _start = null;
+        StartSearch search = new(files, limits, _state);
+        try
+        {
+            search.Find(start);
+        }
+        finally
+        {
+            _next = search.Next;
+        }
+        if (search.Unavailable is Unavailable why)
+        {
+            return Fail(why);
+        }
+        if (search.Unread is List<string> unread)
+        {
+            Failure = FilesFailure.OffsetNotFound(unread);
+            return FilesItem.Failed;
+        }
+        if (search.File is CaptureFileReader file)
+        {
+            _file = file;
+            _begun = true;
+            file.Resolve(search.Place);
+        }
+        if (search.Gap is Gap gap)
+        {
+            Gap = gap;
+            return FilesItem.Gap;
+        }
+        return Events.Count > 0 ? FilesItem.Events : null;
+    }
+
+    /// <summary>
+    /// The open file, or the next one of the list. Null at its end, or if the next one cannot be had, which
+    /// <see cref="_unavailable"/> then says.
+    /// </summary>
     /// <exception cref="CaptureFormatException">The header of the next one cannot be read.</exception>
     private CaptureFileReader? OpenFile()
     {
         if (_file is null && _next < files.Count)
         {
             _begun = false;
-            _file = new CaptureFileReader(files[_next++].Bytes, limits, _state);
+            ListedFile next = files[_next++];
+            _unavailable = next.Why;
+            _file = next.Open(limits, _state);
         }
         return _file;
     }
@@ -126,40 +204,34 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, CaptureLimits
         last is EventPosition known
         && known.SequenceNumber < long.MaxValue
         && first > known.SequenceNumber + 1
-            ? new Gap(known, position)
+            ? new Gap(GapReason.FilesContinuityUnproven, known, position)
             : null;
 
     /// <summary>
-    /// Says what the program needs to go on (ITEM-22): the file, the last event it has had and, if the file cannot be used,
-    /// where a new read can start behind it.
+    /// The number of the first event behind the failed file, if a new read can start there (ITEM-22). The search passes over files
+    /// without events, and gives up at the first thing that goes wrong. The read is over, so its state can judge that event: a
+    /// number that is not greater than that of the last event given is refused. If its block can be decoded, a fault in an event
+    /// behind it does not count.
     /// </summary>
-    private void Describe(CaptureFormatException fault)
+    /// <param name="isUseless">Whether the file cannot be used. Otherwise nothing is looked for.</param>
+    private long? FindNewStart(bool isUseless)
     {
         // The search needs no memory of this file, and the block that failed can have taken much.
         _file = null;
         _state.Release();
-        fault.SetFile(files[_next - 1].Name);
-        fault.SetLast(_state.Resolver.Last?.SequenceNumber);
-        // A limit says nothing against the file. Somebody has to act, and the file is not to be left out.
-        if (fault.Error is not CaptureError.LimitExceeded)
+        if (!isUseless)
         {
-            fault.NewStart = FindNewStart();
+            return null;
         }
-    }
-
-    /// <summary>
-    /// The number of the first event behind the failed file, if a new read can start there. The search passes over files without
-    /// events, and gives up at the first thing that goes wrong. The read is over, so its state can judge that event: a number
-    /// that is not greater than the last one is refused. If its
-    /// block can be decoded, a fault in an event behind it does not count.
-    /// </summary>
-    private long? FindNewStart()
-    {
+        _state.Resolver.ForgetWhatWasNotGiven();
         try
         {
             for (int index = _next; index < files.Count; index++)
             {
-                CaptureFileReader file = new(files[index].Bytes, limits, _state);
+                if (files[index].Open(limits, _state) is not CaptureFileReader file)
+                {
+                    return null;
+                }
                 while (file.ReadBlock())
                 {
                     if (file.First is { } first)
