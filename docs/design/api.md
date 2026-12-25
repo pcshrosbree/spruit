@@ -28,7 +28,7 @@ need not know which it is reading. The types for Event Hubs come from `Spruit.Ev
 The program asks for each batch or item, and the reader works ahead only as far as its bounded buffers allow. So a slow program slows the reader, and needs to do nothing for it
 ([invariant 13](invariants.md)).
 
-**Reading is always asynchronous,** from the hub, from storage and from a file on disk, because each of them can make the program wait. (A call for files on disk is not designed yet: [#119](https://github.com/pcshrosbree/spruit/issues/119).)
+**Reading from the hub and from storage is always asynchronous,** because each of them can make the program wait. A Capture file on a local disk is to have a plain call, which blocks the thread while it reads ([decision 0080](../decisions/0080-a-capture-file-is-read-from-a-local-disk.md)). It is not built yet, and whether there will be an asynchronous one too is open.
 
 **A read of a hub ends normally by itself only if the program asks for that.** Otherwise, a read that has caught up waits for new events. It goes on until the program stops it or it fails. For a read of files only, the program can ask for the end ["caught up"](#end-when-caught-up).
 
@@ -714,7 +714,9 @@ for block in CaptureFile::open(&bytes)?.blocks() {
   In Rust the stream need not give way to other tasks between batches. For a large file, open it and go through its blocks inside tokio's `spawn_blocking`.
 - **The boundary for another decoder stays internal** ([decision 0037](../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)).
 
-**There is no plain call that reads from a hub, storage or disk.** It would have to block a thread while it waits. A program that can afford that has the means already: `ToBlockingEnumerable()` in .NET, or a tokio runtime's
+**A file on a local disk is to have a plain call too** ([decision 0080](../decisions/0080-a-capture-file-is-read-from-a-local-disk.md)). The program gives its path, and Spruit decodes one block of the file at a time. The decision has the rules for errors. Those under [A file that cannot be read](#a-file-that-cannot-be-read) are for files in storage: an ordinary I/O error of the disk need not name a place in the file, and does not name the last event. The call is not built yet.
+
+**There is no plain call that reads from a hub or from storage.** It would have to block a thread while it waits. A program that can afford that has the means already: `ToBlockingEnumerable()` in .NET, or a tokio runtime's
 `block_on` in Rust. Neither belongs inside asynchronous code, where blocking can hang or panic.
 
 ## Several workers
