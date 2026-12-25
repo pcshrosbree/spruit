@@ -1,10 +1,10 @@
-# Why Spruit, and when Microsoft's library is the better choice
+# Why Spruit
 
-> *Microsoft's client library sends events to an event hub and reads them from it. Spruit will only read, and it will join the hub with the older events that Event Hubs Capture has written to storage. Choose Spruit when you need that history, a check of the join between the two, or several partitions in one order. Choose Microsoft's library when you send, when you need something today, or when the events in the hub are enough and nothing else that Spruit plans matters to you.*
+> *Spruit will read a partition of an event hub as one stream: older events from the files that Event Hubs Capture has written to storage, recent ones from the hub. At each switch it will check that the two fit together, and report a possible gap if the check fails and it cannot stay where it is. It will also merge several partitions into one order, and let a test stage a gap or a restart. It has no release yet, and it will only read: it does not send events.*
 
-> **Status:** early development. Only the read of one Capture file in memory exists so far. The rest of what this page says about Spruit is planned. Each part says when, by the stages of the [roadmap](../../ROADMAP.md). What the page says about Microsoft's library was read in its documentation in December 2026.
+> **Status:** early development, with no release yet. Only the read of one Capture file in memory exists so far. The rest of what this page says about Spruit is planned, and each part names its stage of the [roadmap](../../ROADMAP.md) if it has one. [What Spruit does not do](#what-spruit-does-not-do) has the limits, also for a program that needs only the events in the hub. What the page says about Microsoft's library was read in its documentation in December 2026.
 
-## What each one is for
+## What Spruit is for
 
 "Microsoft's library" here means the Event Hubs clients of the Azure SDK. Microsoft describes their core focus as to
 ["send and receive messages from an event hub"](https://learn.microsoft.com/azure/event-hubs/sdks).
@@ -15,13 +15,6 @@
 Spruit is designed to be that join: one stream for each partition, from the oldest event that either source holds to the newest.
 
 **To see the difference in code,** read [the same tasks with both libraries](side-by-side.md), in C#, F# and Rust.
-
-## When Microsoft's library is the better choice
-
-- **You need something today.** Spruit has no release.
-- **You send events.** Spruit [will not send](overview.md#out-of-scope-for-now). A program can send with Microsoft's library and read with Spruit.
-- **The events in the hub are enough,** and you need nothing else from the list of [what only Spruit plans](#what-only-one-of-them-offers). If you tell Spruit that there is no archive, it will [read only from the hub](../decisions/0063-a-hub-without-capture.md), as far back as the hub keeps events. Gap reporting, partition merging, the testing packages, recordings and the adapters still apply then.
-- **You use a language or platform that Spruit won't have.** [Both lists](#what-only-one-of-them-offers) are below.
 
 ## What Spruit will add
 
@@ -96,6 +89,14 @@ Both languages follow [one specification](../../spec/README.md) and are to be te
 - **When:** stage 3 for one partition, stage 4 for groups.
 - **The limit:** the two APIs have the same shape, but each follows the habits of its language.
 
+## What Spruit does not do
+
+- **It has no release yet.** The note at the top says what exists so far, and each part above names its stage of the roadmap if it has one.
+- **It does not send events.** Sending is [out of scope](overview.md#out-of-scope-for-now). A program can send with Microsoft's library and read with Spruit.
+- **It adds little if the events in the hub are enough** and a program needs nothing else from the list of [what only Spruit plans](#what-only-one-of-them-offers). If you tell Spruit that a hub has no Capture files, it will [read only from the hub](../decisions/0063-a-hub-without-capture.md), as far back as the hub keeps events. Gap reporting, partition merging, the testing packages, recordings and the adapters still apply then.
+- **It is for .NET and Rust only,** and in .NET at first for .NET 10 and .NET 11. The [second list below](#what-only-one-of-them-offers) names the languages and platforms that Microsoft's clients have and Spruit won't.
+- **Speed is no reason to use it.** The design [does not depend on being faster](../decisions/0034-spike-b-does-not-decide-whether-to-build.md). [Performance](performance.md) has what was measured.
+
 ## What only one of them offers
 
 "Not in Microsoft's library" means that we found nothing for it in the documentation. A program can always write the missing part itself, as [the first task](side-by-side.md#read-a-partition-from-its-oldest-stored-event-on) shows.
@@ -142,5 +143,3 @@ Microsoft also has [a client for Rust](https://docs.rs/azure_messaging_eventhubs
 - **In .NET it uses what lies beneath.** The live reader is to use `Microsoft.Azure.Amqp`, the AMQP library that Microsoft's client uses too. In Rust it is to use `fe2o3-amqp`, which is not Microsoft's. Microsoft's own Rust client is to be looked at again when it reaches version 1.0 ([decision 0010](../decisions/0010-amqp-transport.md)).
 - **You sign in with the same types.** Spruit takes [the Azure SDK's `TokenCredential`](../decisions/0059-a-hubs-settings-are-plain-data.md), so one credential will do for both.
 - **Spruit is an independent open source project.** Microsoft neither makes nor supports it.
-
-**Speed is no reason to choose Spruit.** The design [does not depend on being faster](../decisions/0034-spike-b-does-not-decide-whether-to-build.md). [Performance](performance.md) has what was measured.
