@@ -2,6 +2,7 @@
 module internal Spruit.Samples.FSharp.TellErrorsApart
 
 // <tell-errors-apart>
+// Before you use this in production: https://pcshrosbree.github.io/spruit/samples/tell-errors-apart.html
 open System
 open System.IO
 open Spruit.EventHubs
@@ -28,8 +29,11 @@ let printWhatHelps (path: string) =
         | _ ->
             printfn $"damaged: {error.Error}"
             printfn "Get another copy. The same bytes fail again."
+
+        Environment.ExitCode <- 1
     | :? IOException
     | :? UnauthorizedAccessException as error ->
         printfn $"the disk or the path: {error.GetType().Name}"
         printfn "Look at the path and the rights. Another try can succeed."
+        Environment.ExitCode <- 1
 // </tell-errors-apart>

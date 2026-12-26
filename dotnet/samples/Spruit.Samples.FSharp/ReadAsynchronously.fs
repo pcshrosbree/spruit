@@ -2,6 +2,7 @@
 module internal Spruit.Samples.FSharp.ReadAsynchronously
 
 // <read-asynchronously>
+// Before you use this in production: https://pcshrosbree.github.io/spruit/samples/read-on-another-thread.html
 open System.Threading
 open System.Threading.Tasks
 open Spruit.EventHubs

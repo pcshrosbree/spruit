@@ -2,6 +2,7 @@
 module internal Spruit.Samples.FSharp.ReadProperties
 
 // <properties>
+// Before you use this in production: https://pcshrosbree.github.io/spruit/samples/read-properties.html
 open Spruit.EventHubs
 
 let printProperties (path: string) =

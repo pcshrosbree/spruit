@@ -7,6 +7,7 @@ internal static class ReadProperties
     internal static void Run(string path)
     {
         #region properties
+        // Before you use this in production: https://pcshrosbree.github.io/spruit/samples/read-properties.html
         foreach (EventHubsEvent found in CaptureFile.ReadEventsFromFile(path))
         {
             // Fields of the message have a name and a type of their own. One that the sender left out is null.

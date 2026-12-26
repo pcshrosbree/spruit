@@ -46,6 +46,14 @@ fn printed_well(sample: &str, name: &str) -> String {
     printed(&output).to_owned()
 }
 
+/// What a sample prints that must report a fault in its output, and fail.
+fn printed_and_failed(sample: &str, name: &str) -> String {
+    let output = run(sample, name);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    printed(&output).to_owned()
+}
+
 /// What the page shows as the output: one file for both.
 fn expected(name: &str) -> String {
     fs::read_to_string(file(&format!("expected/{name}.txt"))).unwrap()
@@ -84,9 +92,9 @@ fn read_properties_prints_what_the_page_shows() {
 }
 
 #[test]
-fn keep_good_events_prints_what_the_page_shows() {
+fn keep_good_events_prints_what_the_page_shows_and_fails() {
     assert_eq!(
-        printed_well("keep_good_events", CUT),
+        printed_and_failed("keep_good_events", CUT),
         expected("keep-good-events")
     );
 }
@@ -97,14 +105,14 @@ fn keep_good_events_reports_no_fault_in_a_sound_file() {
 }
 
 #[test]
-fn tell_errors_apart_prints_what_the_page_shows() {
+fn tell_errors_apart_prints_what_the_page_shows_and_fails() {
     for (name, output) in [
         (CUT, "damaged"),
         ("readings-many-notes.avro", "limit"),
         ("no-such-file.avro", "no-file.rust"),
     ] {
         assert_eq!(
-            printed_well("tell_errors_apart", name),
+            printed_and_failed("tell_errors_apart", name),
             expected(&format!("tell-errors-apart.{output}")),
             "{name}"
         );
@@ -157,7 +165,7 @@ fn tell_errors_apart_does_not_call_every_refusal_damage() {
         ),
     ] {
         assert_eq!(
-            printed_well("tell_errors_apart", &format!("../{name}")),
+            printed_and_failed("tell_errors_apart", &format!("../{name}")),
             format!("{what}: {kind}\n{advice}\n")
         );
     }

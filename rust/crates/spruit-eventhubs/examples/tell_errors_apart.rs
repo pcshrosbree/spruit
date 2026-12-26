@@ -12,7 +12,9 @@
 use std::error::Error;
 
 // <tell-errors-apart>
+// Before you use this in production: https://pcshrosbree.github.io/spruit/samples/tell-errors-apart.html
 use std::path::Path;
+use std::process::ExitCode;
 
 use spruit_eventhubs::{CaptureErrorKind, LocalCaptureFile, ReadError};
 
@@ -21,9 +23,12 @@ fn count_events(path: &Path) -> Result<usize, ReadError> {
     file.blocks().map(|block| Ok(block?.events().count())).sum()
 }
 
-fn print_what_helps(path: &Path) {
+fn print_what_helps(path: &Path) -> ExitCode {
     match count_events(path) {
-        Ok(count) => println!("{count} events"),
+        Ok(count) => {
+            println!("{count} events");
+            return ExitCode::SUCCESS;
+        }
         Err(ReadError::Capture(error)) => match error.kind() {
             CaptureErrorKind::LimitExceeded => {
                 if let Some((limit, value)) = error.limit() {
@@ -54,13 +59,13 @@ fn print_what_helps(path: &Path) {
         }
         Err(error) => println!("{error}"),
     }
+    ExitCode::FAILURE
 }
 // </tell-errors-apart>
 
-fn main() -> Result<(), Box<dyn Error>> {
+fn main() -> Result<ExitCode, Box<dyn Error>> {
     let path = std::env::args_os()
         .nth(1)
         .ok_or("give the path of a Capture file")?;
-    print_what_helps(Path::new(&path));
-    Ok(())
+    Ok(print_what_helps(Path::new(&path)))
 }

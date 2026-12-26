@@ -15,10 +15,10 @@ fn file(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// What a comparison prints that must end without an error.
-fn printed(program: &str, name: &str) -> String {
+/// What a comparison prints that must end with this exit code, and without an error.
+fn printed(program: &str, name: &str, code: i32) -> String {
     let output: Output = Command::new(program).arg(file(name)).output().unwrap();
-    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.status.code(), Some(code), "{output:?}");
     assert!(output.stderr.is_empty(), "{output:?}");
     String::from_utf8(output.stdout).unwrap()
 }
@@ -54,7 +54,7 @@ fn the_lints_are_those_of_the_shared_workspace() {
 fn read_file_prints_what_the_page_shows() {
     let program = env!("CARGO_BIN_EXE_read_file");
     assert_eq!(
-        printed(program, SOUND),
+        printed(program, SOUND, 0),
         expected("read-file.apache-avro.rust")
     );
 }
@@ -62,14 +62,14 @@ fn read_file_prints_what_the_page_shows() {
 #[test]
 fn read_properties_prints_what_the_page_shows() {
     let program = env!("CARGO_BIN_EXE_read_properties");
-    assert_eq!(printed(program, SOUND), expected("read-properties.rust"));
+    assert_eq!(printed(program, SOUND, 0), expected("read-properties.rust"));
 }
 
 #[test]
-fn keep_good_events_prints_what_the_page_shows() {
+fn keep_good_events_prints_what_the_page_shows_and_fails() {
     let program = env!("CARGO_BIN_EXE_keep_good_events");
     assert_eq!(
-        printed(program, CUT),
+        printed(program, CUT, 1),
         expected("keep-good-events.apache-avro.rust")
     );
 }
@@ -77,5 +77,5 @@ fn keep_good_events_prints_what_the_page_shows() {
 #[test]
 fn keep_good_events_reports_no_fault_in_a_sound_file() {
     let program = env!("CARGO_BIN_EXE_keep_good_events");
-    assert_eq!(printed(program, SOUND), "6 good events\n");
+    assert_eq!(printed(program, SOUND, 0), "6 good events\n");
 }

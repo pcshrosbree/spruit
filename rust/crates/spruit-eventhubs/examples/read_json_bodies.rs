@@ -7,6 +7,7 @@
 use std::error::Error;
 
 // <json-bodies>
+// Before you use this in production: https://pcshrosbree.github.io/spruit/samples/read-json-bodies.html
 use std::path::Path;
 
 use serde_json::Value;

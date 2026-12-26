@@ -1,6 +1,7 @@
 //! A handler with its test. The documentation site shows the region below.
 
 // <test-your-handler>
+// Before you use this in production: https://pcshrosbree.github.io/spruit/samples/test-your-handler.html
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::Path;

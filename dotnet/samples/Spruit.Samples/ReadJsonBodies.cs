@@ -8,6 +8,7 @@ internal static class ReadJsonBodies
     internal static void Run(string path)
     {
         #region json-bodies
+        // Before you use this in production: https://pcshrosbree.github.io/spruit/samples/read-json-bodies.html
         foreach (EventHubsEvent found in CaptureFile.ReadEventsFromFile(path))
         {
             if (!found.HasBody)
@@ -21,7 +22,8 @@ internal static class ReadJsonBodies
             else
             {
                 using JsonDocument body = JsonDocument.Parse(found.Body);
-                string? sensor = body.RootElement.GetProperty("sensor").GetString();
+                string sensor = body.RootElement.GetProperty("sensor").GetString()
+                    ?? throw new JsonException("no sensor");
                 double celsius = body.RootElement.GetProperty("celsius").GetDouble();
                 Console.WriteLine($"{found.SequenceNumber} {sensor}: {celsius} degrees");
             }

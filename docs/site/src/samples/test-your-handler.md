@@ -56,3 +56,12 @@ cargo test --manifest-path rust/Cargo.toml -p spruit-eventhubs --test test_your_
 ---
 
 One test runs, and it passes. To see it fail, take the check for heartbeats out of the handler.
+
+## Before you use this in production
+
+The handler and its test leave these out. [From a sample to production](production.md) has more on each, and what else to think of.
+
+- **A test with an event that the handler can't process.** A body that isn't empty and isn't JSON makes the handler fail, and the loop with it. Decide what your program does then, and test it. [First save the event and report it, then go on](production.md#faults-and-files). If saving fails, stop.
+- **Tests with a damaged file and with a stop in the middle.** Check that your program [reports the file as incomplete](production.md#faults-and-files). After a stop, it has to [finish the current event](production.md#stopping-load-and-several-copies), and must not take the file for finished.
+- **A test with repeated events.** After a restart, events come again. This handler keeps a maximum, so that does no harm. One that counts or adds up would be wrong. Give the file twice to the same handler, without a new start in between, and [check that the result stays the same](production.md#restarts-and-repeated-events).
+- **A place for the result.** The handler keeps it in memory, so it is gone when the program ends. [Save it when the file is finished](production.md#restarts-and-repeated-events).

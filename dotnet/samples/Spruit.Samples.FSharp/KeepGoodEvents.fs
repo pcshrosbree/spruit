@@ -2,6 +2,8 @@
 module internal Spruit.Samples.FSharp.KeepGoodEvents
 
 // <keep-good-events>
+// Before you use this in production: https://pcshrosbree.github.io/spruit/samples/keep-good-events.html
+open System
 open Spruit.EventHubs
 
 let printGoodEvents (path: string) =
@@ -21,6 +23,7 @@ let printGoodEvents (path: string) =
 
     match fault with
     | Some error ->
+        Environment.ExitCode <- 1 // Events are missing.
         printfn $"fault: {error.Error}"
 
         if error.LastSequenceNumber.HasValue then

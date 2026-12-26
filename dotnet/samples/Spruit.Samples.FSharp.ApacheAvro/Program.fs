@@ -14,7 +14,8 @@ let main (args: string array) : int =
     match args with
     | [| name; path |] when samples.ContainsKey name ->
         samples[name] path
-        0
+        // A sample that could not do its whole task has set it.
+        System.Environment.ExitCode
     | _ ->
         let names = samples.Keys |> String.concat ", "
         eprintfn $"Give the name of a sample and the path of a Capture file. Samples: {names}"

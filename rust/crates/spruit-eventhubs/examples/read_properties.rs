@@ -7,6 +7,7 @@
 use std::error::Error;
 
 // <properties>
+// Before you use this in production: https://pcshrosbree.github.io/spruit/samples/read-properties.html
 use std::path::Path;
 
 use spruit_eventhubs::{LocalCaptureFile, PropertyValue, ReadError};

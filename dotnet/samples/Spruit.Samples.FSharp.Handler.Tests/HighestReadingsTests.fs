@@ -1,6 +1,7 @@
 module Spruit.Samples.FSharp.Handler.Tests.HighestReadingsTests
 
 // <test-your-handler>
+// Before you use this in production: https://pcshrosbree.github.io/spruit/samples/test-your-handler.html
 open System
 open System.IO
 open System.Text.Json

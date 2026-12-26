@@ -27,8 +27,8 @@ public abstract class ProgramTests(string program, string fault)
         (await RunAsync("read-properties", Sound)).ShouldBe(Expected("read-properties.dotnet"));
 
     [Fact]
-    public async Task KeepGoodEvents_CutFile_PrintsWhatThePageShows() =>
-        (await RunAsync("keep-good-events", Cut)).ShouldBe(Expected(fault));
+    public async Task KeepGoodEvents_CutFile_PrintsWhatThePageShowsAndFails() =>
+        (await RunAsync("keep-good-events", Cut, exitCode: 1)).ShouldBe(Expected(fault));
 
     [Fact]
     public async Task KeepGoodEvents_SoundFile_ReportsNoFault() =>
@@ -39,9 +39,9 @@ public abstract class ProgramTests(string program, string fault)
         File.ReadAllText(Path.Combine(s_files, "expected", $"{name}.txt")).ReplaceLineEndings("\n");
 
     /// <summary>Runs a sample, which must report no error, and gives what it printed.</summary>
-    protected async Task<string> RunAsync(string sample, string file = Sound)
+    protected async Task<string> RunAsync(string sample, string file = Sound, int exitCode = 0)
     {
-        (string output, string errors) = await RunBothAsync(sample, file);
+        (string output, string errors) = await RunBothAsync(sample, file, exitCode);
         errors.ShouldBeEmpty();
         return output;
     }
@@ -69,8 +69,11 @@ public abstract class ProgramTests(string program, string fault)
         }
     }
 
-    /// <summary>Runs a sample on a path as it is, which may name no file.</summary>
-    protected async Task<(string Output, string Errors)> RunProgramAsync(string sample, string path, int exitCode = 0)
+    /// <summary>
+    /// Runs a sample on a path as it is, which may name no file. Without an exit code, it has to end with any other than 0: that of
+    /// an exception that nothing catches depends on the system.
+    /// </summary>
+    protected async Task<(string Output, string Errors)> RunProgramAsync(string sample, string path, int? exitCode = 0)
     {
         ProcessStartInfo start = new("dotnet")
         {
@@ -97,7 +100,15 @@ public abstract class ProgramTests(string program, string fault)
             }
         }
 
-        process.ExitCode.ShouldBe(exitCode, await errors);
+        if (exitCode is int code)
+        {
+            process.ExitCode.ShouldBe(code, await errors);
+        }
+        else
+        {
+            process.ExitCode.ShouldNotBe(0);
+        }
+
         return ((await output).ReplaceLineEndings("\n"), (await errors).ReplaceLineEndings("\n"));
     }
 }
@@ -109,6 +120,33 @@ public abstract class SpruitProgramTests(string program) : ProgramTests(program,
     [Fact]
     public async Task ReadJsonBodies_SoundFile_PrintsWhatThePageShows() =>
         (await RunAsync("read-json-bodies")).ShouldBe(Expected("read-json-bodies"));
+
+    [Fact]
+    public async Task ReadJsonBodies_SensorIsNull_Fails()
+    {
+        DirectoryInfo folder = Directory.CreateTempSubdirectory("spruit-samples-");
+        try
+        {
+            // The file holds the bodies as they are, so a value of the same length can take the place of another.
+            byte[] bytes = await File.ReadAllBytesAsync(
+                Path.Combine(s_files, "readings.avro"),
+                TestContext.Current.CancellationToken
+            );
+            int at = bytes.AsSpan().IndexOf("\"north\""u8);
+            at.ShouldBeGreaterThan(0);
+            "null   "u8.CopyTo(bytes.AsSpan(at));
+            string changed = Path.Combine(folder.FullName, "no-sensor.avro");
+            await File.WriteAllBytesAsync(changed, bytes, TestContext.Current.CancellationToken);
+
+            (string output, _) = await RunProgramAsync("read-json-bodies", changed, exitCode: null);
+
+            output.ShouldBeEmpty();
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
 
     [Fact]
     public async Task ReadFile_CutFile_PrintsTheEventsBeforeTheFaultAndFails()
@@ -130,12 +168,12 @@ public abstract class SpruitProgramTests(string program) : ProgramTests(program,
     [Theory]
     [InlineData(Cut, "damaged")]
     [InlineData("readings-many-notes.avro", "limit")]
-    public async Task TellErrorsApart_FaultInTheFile_PrintsWhatThePageShows(string file, string output) =>
-        (await RunAsync("tell-errors-apart", file)).ShouldBe(Expected($"tell-errors-apart.{output}"));
+    public async Task TellErrorsApart_FaultInTheFile_PrintsWhatThePageShowsAndFails(string file, string output) =>
+        (await RunAsync("tell-errors-apart", file, exitCode: 1)).ShouldBe(Expected($"tell-errors-apart.{output}"));
 
     [Fact]
-    public async Task TellErrorsApart_NoFile_PrintsWhatThePageShows() =>
-        (await RunProgramAsync("tell-errors-apart", Path.Combine(s_files, "no-such-file.avro"))).ShouldBe(
+    public async Task TellErrorsApart_NoFile_PrintsWhatThePageShowsAndFails() =>
+        (await RunProgramAsync("tell-errors-apart", Path.Combine(s_files, "no-such-file.avro"), exitCode: 1)).ShouldBe(
             (Expected("tell-errors-apart.no-file.dotnet"), "")
         );
 
@@ -156,7 +194,7 @@ public abstract class SpruitProgramTests(string program) : ProgramTests(program,
                 File.SetUnixFileMode(copy, UnixFileMode.None);
             }
 
-            (await RunProgramAsync("tell-errors-apart", copy)).Output.ShouldStartWith(
+            (await RunProgramAsync("tell-errors-apart", copy, exitCode: 1)).Output.ShouldStartWith(
                 "the disk or the path: UnauthorizedAccessException\n"
             );
         }
@@ -171,7 +209,7 @@ public abstract class SpruitProgramTests(string program) : ProgramTests(program,
     [InlineData("codec-snappy.avro", "UnsupportedCodec")]
     [InlineData("schema-field-added.avro", "UnexpectedSchema")]
     public async Task TellErrorsApart_KindOfFileNotRead_DoesNotCallItDamaged(string file, string error) =>
-        (await RunAsync("tell-errors-apart", file)).ShouldBe(
+        (await RunAsync("tell-errors-apart", file, exitCode: 1)).ShouldBe(
             $"not a kind of file that Spruit reads: {error}\nLook at where the file comes from. It can be sound.\n"
         );
 
@@ -180,7 +218,7 @@ public abstract class SpruitProgramTests(string program) : ProgramTests(program,
     [InlineData("enqueued-time-missing.avro", "EnqueuedTimeUnusable")]
     [InlineData("offset-empty.avro", "OffsetUnusable")]
     public async Task TellErrorsApart_EventNotUsable_DoesNotCallItDamaged(string file, string error) =>
-        (await RunAsync("tell-errors-apart", file)).ShouldBe(
+        (await RunAsync("tell-errors-apart", file, exitCode: 1)).ShouldBe(
             $"an event that Spruit cannot use: {error}\nLook at where the file comes from. The events before this one are good.\n"
         );
 

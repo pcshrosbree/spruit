@@ -29,7 +29,7 @@ using CancellationTokenSource limit = new(TimeSpan.FromMinutes(1), TimeProvider.
 #pragma warning restore RS0030
 await run(path, limit.Token).ConfigureAwait(false);
 
-// A sample that could not do its task has set it.
+// A sample that could not do its whole task has set it.
 return Environment.ExitCode;
 
 static Func<string, CancellationToken, Task> Plain(Action<string> sample) =>

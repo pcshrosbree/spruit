@@ -26,8 +26,9 @@ The whole files: [C#](../../../../dotnet/samples/Spruit.Samples/TellErrorsApart.
 - **An event that Spruit can't use:** the block could be decoded, but an event's number isn't greater than the one before it, or its time or offset can't be used.
 - **The disk or the path:** the file isn't there, the program may not read it, or the disk has a fault. Another try with the same file can succeed when the cause is gone. It begins again at the first event.
 
-Two things to know before you copy it:
+Three things to know before you copy it:
 
+- **After each fault that it names, it ends with exit code 1,** so whatever started it learns of the failure.
 - **The program calls every kind that it doesn't name "damaged".** That is right today, but a later version of Spruit can add kinds. In your own program, name the kinds that you act on.
 - **It has no advice for a lack of memory.** In .NET, the program then ends with an `OutOfMemoryException`. In Rust, it prints the error.
 
@@ -80,3 +81,11 @@ With `no-such-file.avro`, which isn't there, it prints:
 [!code-text[](../../../../testdata/samples/expected/tell-errors-apart.no-file.rust.txt)]
 
 ---
+
+## Before you use this in production
+
+The program leaves these out. [From a sample to production](production.md) has more on each, and what else to think of.
+
+- **An action for each case.** The program prints advice for a person. Yours has to act on it: get another copy of a damaged file, try again after a fault of the disk or the path, and set aside a file that Spruit doesn't read. Report whatever you can't mend. Otherwise [the missing events go unnoticed](production.md#faults-and-files).
+- **A limit on new tries.** Only a fault of the disk or the path can pass: a drive can come back, and a missing file can arrive. Wait before each new try, and [stop after a few](production.md#faults-and-files). A new try begins at the first event, so your code has to be [safe to repeat](production.md#restarts-and-repeated-events).
+- **Details for whoever looks into it.** The program prints the kind of the fault, but not which file it is, where in the file the fault is, or which good event came last. The error of a damaged file has the place and the event, if they are known. Log them, with a name for the file that [holds no secret](production.md#security).

@@ -6,6 +6,7 @@ using Xunit;
 namespace Spruit.Samples.Handler.Tests;
 
 #region test-your-handler
+// Before you use this in production: https://pcshrosbree.github.io/spruit/samples/test-your-handler.html
 /// <summary>The handler: it keeps the highest temperature of each sensor.</summary>
 internal sealed class HighestReadings
 {

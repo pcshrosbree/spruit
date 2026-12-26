@@ -23,6 +23,7 @@ The whole files: [C#](../../../../dotnet/samples/Spruit.Samples/KeepGoodEvents.c
 - **The events before the fault are good.** Of a damaged block, no event comes out, and nothing after the fault does.
 - **The error is for your program, not only for a person.** It has the kind of the fault as a value. If they are known, it also has the place in the file and the number of the last event that came out.
 - **Not every such error means damage.** A sound file can go over one of Spruit's limits, or use a schema that Spruit doesn't read. The kind tells them apart.
+- **After a fault in the file, the program ends with exit code 1.** Whatever started it then learns that the read has failed.
 - **Reading the same bytes again gives the same fault.** Another copy of the file can be sound. A fault of the disk is another error, which this program doesn't catch.
 - **In Rust, a fault in the file's header comes from `open`.** This program then ends with that error, and there are no good events.
 - **A file cut off exactly between two blocks looks whole.** No reader can see from the file alone that something is missing at its end.
@@ -54,6 +55,15 @@ cargo run --manifest-path rust/Cargo.toml -p spruit-eventhubs --example keep_goo
 It prints:
 
 [!code-text[](../../../../testdata/samples/expected/keep-good-events.txt)]
+
+## Before you use this in production
+
+The program leaves these out. [From a sample to production](production.md) has more on each, and what else to think of.
+
+- **Another copy of the file.** The program only reports the fault. If the file is damaged, yours has to get another copy, or the events from the fault on stay missing. That copy gives the good events again, so [make your code safe to repeat](production.md#restarts-and-repeated-events).
+- **A check that the file is complete.** If it was cut off exactly between two blocks, the program finds no fault, and says nothing of the missing events. [Compare its length](production.md#faults-and-files) with that of the original before you read it.
+- **A limit on memory.** The program keeps all good events until the end. A large file then needs much memory. [Handle each event in the loop](production.md#stopping-load-and-several-copies) if you can.
+- **Faults of the disk.** If one comes in the middle, the program ends with that error and prints no count. The good events that it has kept are lost. See [Tell errors apart](tell-errors-apart.md).
 
 ## Without Spruit
 

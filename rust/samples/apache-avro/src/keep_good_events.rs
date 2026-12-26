@@ -10,6 +10,7 @@ use std::error::Error;
 use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
+use std::process::ExitCode;
 
 use apache_avro::Reader;
 use apache_avro::types::Value;
@@ -22,7 +23,7 @@ fn field<'r>(record: &'r [(String, Value)], name: &str) -> Option<&'r Value> {
         .map(|(_, value)| value)
 }
 
-fn print_good_events(path: &Path) -> Result<(), Box<dyn Error>> {
+fn print_good_events(path: &Path) -> Result<ExitCode, Box<dyn Error>> {
     let mut good = Vec::new();
     let mut fault = None;
     for record in Reader::new(BufReader::new(File::open(path)?))? {
@@ -43,15 +44,15 @@ fn print_good_events(path: &Path) -> Result<(), Box<dyn Error>> {
         {
             println!("last good event: {number}");
         }
+        return Ok(ExitCode::FAILURE); // Events are missing.
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 // </keep-good-events>
 
-fn main() -> Result<(), Box<dyn Error>> {
+fn main() -> Result<ExitCode, Box<dyn Error>> {
     let path = std::env::args_os()
         .nth(1)
         .ok_or("give the path of a Capture file")?;
-    print_good_events(Path::new(&path))?;
-    Ok(())
+    print_good_events(Path::new(&path))
 }

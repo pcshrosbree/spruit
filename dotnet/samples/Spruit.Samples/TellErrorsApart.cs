@@ -7,6 +7,7 @@ internal static class TellErrorsApart
     internal static void Run(string path)
     {
         #region tell-errors-apart
+        // Before you use this in production: https://pcshrosbree.github.io/spruit/samples/tell-errors-apart.html
         try
         {
             Console.WriteLine($"{CaptureFile.ReadEventsFromFile(path).Count()} events");
@@ -34,11 +35,14 @@ internal static class TellErrorsApart
                     Console.WriteLine("Get another copy. The same bytes fail again.");
                     break;
             }
+
+            Environment.ExitCode = 1;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             Console.WriteLine($"the disk or the path: {error.GetType().Name}");
             Console.WriteLine("Look at the path and the rights. Another try can succeed.");
+            Environment.ExitCode = 1;
         }
         #endregion
     }

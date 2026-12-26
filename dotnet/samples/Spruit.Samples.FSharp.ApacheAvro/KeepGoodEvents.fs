@@ -26,6 +26,7 @@ let printGoodEvents (path: string) =
 
     match fault with
     | Some error ->
+        Environment.ExitCode <- 1 // Events are missing.
         // The message goes on with a stack trace.
         let message = error.Message.Split(Environment.NewLine)[0]
         printfn $"fault: {message}"

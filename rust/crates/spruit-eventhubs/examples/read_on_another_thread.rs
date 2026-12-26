@@ -5,6 +5,7 @@
 #![expect(clippy::print_stdout, reason = "a sample shows its result")]
 
 // <read-on-another-thread>
+// Before you use this in production: https://pcshrosbree.github.io/spruit/samples/read-on-another-thread.html
 use std::error::Error;
 use std::path::PathBuf;
 use std::sync::Arc;

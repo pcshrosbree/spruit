@@ -2,6 +2,7 @@
 module internal Spruit.Samples.FSharp.ReadJsonBodies
 
 // <json-bodies>
+// Before you use this in production: https://pcshrosbree.github.io/spruit/samples/read-json-bodies.html
 open System.Text.Json
 open Spruit.EventHubs
 
@@ -13,7 +14,7 @@ let printBodies (path: string) =
             printfn $"{found.SequenceNumber} an empty body"
         else
             use body = JsonDocument.Parse found.Body
-            let sensor = body.RootElement.GetProperty("sensor").GetString()
+            let sensor = nonNull (body.RootElement.GetProperty("sensor").GetString())
             let celsius = body.RootElement.GetProperty("celsius").GetDouble()
             printfn $"{found.SequenceNumber} {sensor}: {celsius} degrees"
 // </json-bodies>

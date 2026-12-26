@@ -65,6 +65,14 @@ It prints:
 
 The order of the properties differs between .NET and Rust. Don't rely on it.
 
+## Before you use this in production
+
+The program leaves these out. [From a sample to production](production.md) has more on each, and what else to think of.
+
+- **A report if a property is not as expected.** If `battery` is missing or isn't a floating-point number, the program leaves out the line about the battery, without a warning. It doesn't check that the value is between 0 and 1 either. If yours needs the property, treat such an event as [one that it can't process](production.md#faults-and-files).
+- **Care with what the sender wrote.** The sender chooses the properties and the fields, so none of them proves who sent the event. A text can hold line breaks that look like another line of output. It can also hold private data, and the program prints it. [Check them, and keep private data out of logs](production.md#security).
+- **Faults of the file or the disk.** The program catches none. It ends with the error, after it has printed the events before it. See [Tell errors apart](tell-errors-apart.md).
+
 ## Without Spruit
 
 Spruit keeps the message's fields apart from what the hub wrote. In the file, a message's id stands in one map with the event's time and its partition key. Spruit gives each field a name and a type, and each property one of the five types.

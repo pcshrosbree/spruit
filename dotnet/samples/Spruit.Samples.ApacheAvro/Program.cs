@@ -16,4 +16,6 @@ if (args is not [string name, string path] || !samples.TryGetValue(name, out Act
     return 2;
 }
 run(path);
-return 0;
+
+// A sample that could not do its whole task has set it.
+return Environment.ExitCode;

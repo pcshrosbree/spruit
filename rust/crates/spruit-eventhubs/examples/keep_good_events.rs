@@ -7,11 +7,13 @@
 use std::error::Error;
 
 // <keep-good-events>
+// Before you use this in production: https://pcshrosbree.github.io/spruit/samples/keep-good-events.html
 use std::path::Path;
+use std::process::ExitCode;
 
 use spruit_eventhubs::{LocalCaptureFile, ReadError};
 
-fn print_good_events(path: &Path) -> Result<(), ReadError> {
+fn print_good_events(path: &Path) -> Result<ExitCode, ReadError> {
     // The events borrow from their block, so the program keeps the blocks.
     let mut good = Vec::new();
     let mut fault = None;
@@ -31,15 +33,15 @@ fn print_good_events(path: &Path) -> Result<(), ReadError> {
         if let Some(last) = error.last_sequence_number() {
             println!("last good event: {last}");
         }
+        return Ok(ExitCode::FAILURE); // Events are missing.
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 // </keep-good-events>
 
-fn main() -> Result<(), Box<dyn Error>> {
+fn main() -> Result<ExitCode, Box<dyn Error>> {
     let path = std::env::args_os()
         .nth(1)
         .ok_or("give the path of a Capture file")?;
-    print_good_events(Path::new(&path))?;
-    Ok(())
+    Ok(print_good_events(Path::new(&path))?)
 }

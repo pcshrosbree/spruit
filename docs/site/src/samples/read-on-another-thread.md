@@ -66,3 +66,11 @@ cargo run --manifest-path rust/Cargo.toml -p spruit-eventhubs --example read_on_
 It prints:
 
 [!code-text[](../../../../testdata/samples/expected/read-on-another-thread.txt)]
+
+## Before you use this in production
+
+The program leaves these out. [From a sample to production](production.md) has more on each, and what else to think of.
+
+- **A stop that belongs to your program.** The whole .NET programs ask for a stop after a minute. If the read isn't finished then, they normally end with an exception that they don't catch. In Rust, nothing sets the flag. Connect the token or the flag to the way in which your program is told to end, and [check it before each event](production.md#stopping-load-and-several-copies).
+- **A decision about faults.** At any error, the program ends and prints no count. See [Tell errors apart](tell-errors-apart.md).
+- **A limit on files read side by side.** In .NET, each loop has a thread of its own. In Rust, each read holds a thread that tokio also needs for other blocking work. A disk that hangs holds them for a long time. [Limit how many files are read at once](production.md#stopping-load-and-several-copies).

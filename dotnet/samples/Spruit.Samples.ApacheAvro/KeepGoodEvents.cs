@@ -28,6 +28,7 @@ internal static class KeepGoodEvents
         Console.WriteLine($"{good.Count} good events");
         if (fault is not null)
         {
+            Environment.ExitCode = 1; // Events are missing.
             // The message goes on with a stack trace.
             Console.WriteLine($"fault: {fault.Message.Split(Environment.NewLine)[0]}");
             if (good.Count > 0)

@@ -2,28 +2,30 @@
 
 > *A sample shows one thing and leaves out the rest. This page says what else a program needs when people rely on it: what to do about faults, restarts, load, security and operations. Where Spruit doesn't help with something yet, the page says so.*
 
-> **Status:** as of 26 December 2026. Spruit has no release, and its API can still change. It reads one Capture file, from a local disk or from bytes that the program has, so this page covers no more than that.
+> **Status:** Spruit has no release, and its API can still change. It reads one Capture file, from a local disk or from bytes that the program has, so this page covers no more than that.
 
-Each sample's page is to have a short list, "Before you use this in production", with what matters most for that sample. What several samples have in common is explained here. Unless a point names a language, it holds for C#, F# and Rust.
+Each sample's page has a short list, "Before you use this in production", with what matters most for that sample. What several samples have in common is explained here. Unless a point names a language, it holds for C#, F# and Rust.
 
 ## Faults and files
 
 - **Decide what a damaged file means for you.** Spruit gives the good events before the first fault, and the read ends there. Of a block that can't be decoded, no event comes out. A program can stop, get another copy, or set the file aside and go on with the next. It has to report the fault in any case. Otherwise the missing events go unnoticed. [Keep the good events of a damaged file](keep-good-events.md) shows what the error tells you.
 - **Try again only if something can have changed.** A fault in the file's bytes comes back each time. A fault of the disk or of a network drive can pass. Spruit doesn't try again by itself when it reads a file from a disk, and a new try begins at the first event. Limit the number of tries. [Tell errors apart](tell-errors-apart.md) shows which case is which.
 - **Check that the file is complete before you read it.** A file that was cut off exactly between two blocks looks whole, and no error comes. Compare its length with that of the original. Then keep it unchanged while it is read, and in Rust as long as the `LocalCaptureFile` is used.
-- **Plan for an event that your own code can't process.** Catch the exception, or look at the result, inside the loop. To go on with the next event, first save this one in a place that lasts, and report it. If saving fails, stop. Spruit has no store for such events.
+- **Plan for an event that your own code can't process.** Catch the error that such an event causes, or look at the result, inside the loop. Let every other error through, such as a stop or a database that fails. To go on with the next event, first save this one in a place that lasts, and report it. If saving fails, stop. Spruit has no store for such events.
 - **Limit the time.** In .NET, the asynchronous call waits at most five minutes for each step of the disk, unless you set another limit. The plain call in .NET and the call in Rust wait as long as the disk does. Nothing limits the time for a whole file. See [Read in an asynchronous program](read-on-another-thread.md).
 
 ## Restarts and repeated events
 
 - **After a restart, the events of the file come again, from the first one.** Spruit has no saved position for a single file. The planned [checkpoints](../../../design/coordination.md#checkpoints) that let a program resume are for reading a partition. If you need one, save in your program which files it has finished.
 - **So make your code safe to repeat.** Write a result so that writing it again leaves it unchanged. For example, write it under an id that belongs to one event only and stays the same if the event is sent again. If two senders can use the same id, the second event would replace the first. Code that adds to a sum counts a repeated event twice.
+- **Save the result of a file together with a note that the file is finished.** Do it in one step, for example in one transaction, and only after the file has been read to its end without a fault. After a restart, skip the files that have such a note. Then none is counted twice, and none is left out. Every copy of a file needs the same name in the note, and no other file may have it.
 
 ## Stopping, load and several copies
 
 - **Stop between two events.** Finish the current event. In .NET, give the asynchronous call a `CancellationToken`, and check it before you handle each event too: the call can still give events from a block that it has read. With the plain call, and in Rust, check a flag of your own before each event. It can't interrupt a wait for the disk. Stopping early leaves later faults in the file unseen.
 - **Don't collect all events of a file.** Spruit decodes one block at a time, and a loop that is slow only makes the reading slower. A list of all events needs memory for all of them.
 - **Limit the memory of the process,** if files can come from somebody else. A small file can be made so that it needs far more memory than its size, and the program can't set Spruit's own limits yet. The [security model](../../../design/security-model.md#capture-files) has measurements.
+- **Limit how many files are read at once.** Each read holds a thread, and the memory for one block and its events. In .NET, `Parallel.ForEachAsync` takes such a limit. In Rust, a tokio semaphore does it.
 - **Share the files out yourself.** Two copies of a program that read the same file both get all its events. The planned [coordinator](../../../design/coordination.md) shares out groups of partitions, and not files.
 
 ## Security
