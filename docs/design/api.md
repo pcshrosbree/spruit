@@ -4,7 +4,7 @@
 
 > **Status:** a sketch for discussion, and no specification. Only [the plain calls that read one Capture file](#read-a-file-that-is-in-memory) exist so far, from a local disk or from its bytes, with their event and their errors. The [decision records](../decisions/README.md) and the
 > [specification](../../spec/README.md) win over it. The names follow the rules of [decision 0023](../decisions/0023-naming-rules-for-the-public-interface.md).
-> The names for opening a hub and reading it are those of [decision 0092](../decisions/0092-names-for-opening-a-hub-and-reading-it.md), and can still change until the first release. Where the page says ***record to come***, the shape is agreed and its decision record is still missing. [A list](#what-waits-for-a-record) is near the end.
+> The names for opening a hub and reading it are those of [decision 0092](../decisions/0092-names-for-opening-a-hub-and-reading-it.md), and those for retries of [decision 0094](../decisions/0094-names-for-retries-and-the-waits-that-spruit-brings-along.md). They can still change until the first release. Where the page says ***record to come***, the shape is agreed and its decision record is still missing. [A list](#what-waits-for-a-record) is near the end.
 
 Spruit reads a partition's older events from the *files* that Event Hubs Capture writes to Azure Storage, and its recent ones *live* from the hub. A program sees one stream and
 need not know which it is reading. The types for Event Hubs come from `Spruit.EventHubs` or `spruit-eventhubs`, and the rest from `Spruit.Core` or `spruit-core`
@@ -207,7 +207,7 @@ The program always says it. There is no default, because a wrong guess either re
 | `Start.Resume(checkpoint)` | The event after the saved one, which the reader first looks for again. If neither the files nor the hub can show that nothing was lost since, a gap item comes first. A checkpoint from before the first event can also say *at* an event: if the reader finds that one, it gives it first. Or it holds a start, which is made again | From a checkpoint |
 | `PartitionStart.AtSequenceNumber(n)` | The first event numbered N or greater. If N is older than anything still held, a gap item comes first | `AtSequenceNumber` |
 | `PartitionStart.AfterSequenceNumber(n)` | The same as at N + 1, with the same gap if that is older than anything still held. A start after the highest possible number is refused | `AfterSequenceNumber` |
-| `PartitionStart.AtOffset(text)`, `AfterOffset(text)` | The event with that offset, or the one after it. If the reader does not find it, the read ends with an error. The reader looks in the hub first, so it opens a receiver for the search, unless it reads files only. On files it can be slow, since the reader has to look through them | `AtOffset`, `AfterOffset` |
+| `PartitionStart.AtOffset(text)`, `AfterOffset(text)` | The event with that offset, or the one after it. If the reader does not find it, or [a request to storage](#when-storage-does-not-answer) that the search needs fails, the read ends with an error. The reader looks in the hub first, so it opens a receiver for the search, unless it reads files only. On files it can be slow, since the reader has to look through them | `AtOffset`, `AfterOffset` |
 
 - **The name says whether the given event is included,** so there is no flag.
 - **A start is no filter.** From the first event on, every later one follows, even one with an earlier enqueued time.
@@ -452,7 +452,7 @@ plan.run_each(stop, |mut assignment| async move {
 
 ## When a read fails
 
-**An error is not a gap.** After an error nothing more comes; after a gap the stream can go on. A Capture file that the reader needs and cannot read [ends the read](#a-file-that-cannot-be-read). So does a live message whose sequence number, enqueued time or offset cannot be used ([decision 0069](../decisions/0069-the-good-events-before-a-bad-one-are-delivered.md)). Which other failures end a stream is open
+**An error is not a gap.** After an error nothing more comes; after a gap the stream can go on. A Capture file that the reader needs and cannot read [ends the read](#a-file-that-cannot-be-read). So does a live message whose sequence number, enqueued time or offset cannot be used ([decision 0069](../decisions/0069-the-good-events-before-a-bad-one-are-delivered.md)). So does [a request to storage](#when-storage-does-not-answer) that the read needs, if it fails. Which other failures end a stream is open
 ([#27](https://github.com/pcshrosbree/spruit/issues/27)).
 
 **A read that stops at a gap by the program's own rule ends with an error of its own type** ([decision 0058](../decisions/0058-a-run-and-how-it-saves-stops-and-fails.md)), which carries the gap: `ReadStoppedAtGapException` in .NET, `ReadError::StoppedAtGap` in Rust. It comes in the place of the next batch.
@@ -491,7 +491,7 @@ If the reader needs a Capture file and cannot read it, the read ends with an err
 
 **Two starts can do without a file that is in the archive tier or damaged.** A resume after an event goes on if something else shows that no event is missing. If nothing does, `ResumePastUnreadableFiles` (`resume_past_unreadable_files` in Rust), a setting of the hub that is off by default, lets the resume go on with a gap item. Sound events in that file can then be lost. On a resume at an event, that event itself can be among them ([decision 0076](../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)). A start at the newest event of a read of files only begins with a gap item, with or without the setting ([decision 0075](../decisions/0075-a-start-at-the-newest-event-when-the-last-file-cannot-be-read.md)).
 
-Not every such file is needed. A search for an offset goes on in the next file, and a start at a sequence number can rule out earlier files ([ITEM-22](../../spec/stream-items.md#what-is-not-an-item)). If storage does not answer in time in a check that the reader makes by choice, the read goes on. What another failure of a file means there is open.
+Not every such file is needed. A start at a sequence number can rule out earlier files ([ITEM-22](../../spec/stream-items.md#what-is-not-an-item)). A search for an offset passes over a file that is damaged, gone, in the archive tier or forbidden, and goes on in the next one. But the read ends if [a request to storage](#when-storage-does-not-answer) that the search needs fails, for example because the request has run out of time ([decision 0093](../decisions/0093-more-exact-rules-for-waiting-and-trying-again.md)). If storage does not answer in time in a check that the reader makes by choice, the read goes on. What another failure of a file means there is open.
 
 The error is of one of three kinds, so that a program can tell what helps:
 
@@ -635,60 +635,67 @@ These are not among them: the accepted lag and the limit of live first, how long
 
 ### When storage does not answer
 
-Spruit tries again if storage is busy, does not answer or breaks off, for five minutes by default. [Decision 0085](../decisions/0085-how-long-spruit-waits-for-storage.md) has the rules, and [ITEM-24](../../spec/stream-items.md#requests-to-storage) their exact form. A program can set another time, which has to be longer than zero, or say that it wants no limit:
+Spruit tries again if storage is busy, does not answer or breaks off, for five minutes by default. [Decision 0085](../decisions/0085-how-long-spruit-waits-for-storage.md) has the rules, and [ITEM-24](../../spec/stream-items.md#requests-to-storage) their exact form. A program can set another time, or say that it wants no limit. The time has to be longer than zero and, in .NET, at most about 49 days. Spruit checks it when the program sets it:
 
 ```csharp
 StorageTimeout = TimeSpan.FromMinutes(2),   // Timeout.InfiniteTimeSpan for no limit
 ```
 
 ```rust
-.storage_timeout(Some(Duration::from_secs(120)))   // None for no limit
+.storage_timeout(Some(Duration::from_secs(120)))?   // None for no limit
 ```
 
-- **It holds for each request to storage.** The [answer time](#the-readers-set-times) limits a check or a search as a whole. Where both count, the one that ends first decides.
+- **It holds for each request to storage.** The [answer time](#the-readers-set-times) limits a check, or a search in the hub, as a whole. Where both count, the one that ends first decides.
 - **It is no limit for a read.** Waiting for a new event or a new file has none: a quiet hub is no outage. A program that has something to do meanwhile sets a [wait limit](#when-nothing-comes).
-- **The time begins when the program asks for an item that needs the answer,** or when that shows later, and then runs on, whatever the program does. A part that Spruit fetches ahead has a time of its own, and a failure there is no error.
-- **The default waits** double from at most one second up to 30, each with a random part. If storage names a longer wait, Spruit waits that long and up to a fifth more, as far as the time allows. If a wait would go beyond the time, Spruit can shorten it once, so that one more try goes out ten seconds before the time is up, but it never waits for less than storage asks for ([decision 0090](../decisions/0090-corrections-to-how-spruit-waits-and-tries-again.md)).
-- **When the time is up,** the request has failed. If the read cannot do without the answer, it ends with [an error](#a-file-that-cannot-be-read), after the events that are due before it. The error says how long and how often Spruit tried, and is never an `OperationCanceledException`. If only a check by choice needed the answer, the read goes on.
+- **The time begins when the program asks for an item that needs the answer,** or when that shows later, and then runs on, whatever the program does. A part that Spruit fetches ahead has a time of its own, which begins when there is room for it, and a failure there is no error. If the program comes to need that part, the full time begins.
+- **A try has failed after 30 seconds without a byte.** The time to connect and to wait for the first byte counts too. Fetching a token has no such time, since a person may be signing in. So a sign-in that hangs can use up the whole limit, and no warning comes as long as no try has failed ([decision 0093](../decisions/0093-more-exact-rules-for-waiting-and-trying-again.md)).
+- **The default waits** double from at most one second up to 30, each with a random part.
+- **If storage asks for a longer wait,** Spruit waits that long and a random time more. The random part is at most a fifth of storage's wait and has to leave ten seconds. If storage's wait leaves less than that, Spruit adds nothing.
+- **Near the end of the time,** with 10.5 seconds or more left, Spruit shortens a wait that would leave less than ten, so that ten seconds are left for another try. Spruit never waits for less than storage asks for: if the shortened wait would be less, Spruit waits exactly as long as storage named. If the wait would then end at the limit or after it, the request fails at once ([decision 0093](../decisions/0093-more-exact-rules-for-waiting-and-trying-again.md)).
+- **When the time is up,** the request has failed. An answer that has arrived whole still counts if Spruit has not yet acted on the end of the time or on a cancellation. A cancellation goes before the end of the time, as long as the error has not come out ([decision 0093](../decisions/0093-more-exact-rules-for-waiting-and-trying-again.md)). If the read cannot do without the answer, it ends with [an error](#a-file-that-cannot-be-read), after the events that are due before it. The error says how long and how often Spruit tried, and is never an `OperationCanceledException`. If only a check by choice needed the answer, the read goes on.
 - **Spruit does not try again to get a token until it has got one once.** The same holds for finding the storage account's name. So a missing sign-in or a mistyped name shows at once. A name server that does not answer is another matter: Spruit tries again, where the system tells it from a name that does not exist. Spruit remembers for each of the two that it has worked, for all reads of the hub and as long as that is open. A token for the live hub counts for neither ([decision 0087](../decisions/0087-when-a-file-read-is-refused-and-how-long-a-success-counts.md)).
-- **An operator hears of it:** a warning for each partition after 30 seconds, and an entry when its requests work again ([Telemetry](telemetry.md#log-events)).
+- **An operator hears of it:** a warning for each partition 30 seconds after a first failed try, if the trouble lasts, and an entry when its requests work again ([Telemetry](telemetry.md#log-events)).
 - **The limits of the live hub** are open.
 
-#### A retry strategy of the program's own
+#### Other waits between the tries
 
-A program can choose other waits between the tries, or hold requests back while storage is down ([decision 0086](../decisions/0086-a-program-can-bring-its-own-retry-strategy.md)). It gives a strategy where the hub is made, and not in the settings, which stay plain data ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md)). All names here are placeholders. Fibonacci waits, of at most 30 seconds:
+A program can choose other waits between the tries, or hold requests back while storage is down ([decision 0086](../decisions/0086-a-program-can-bring-its-own-retry-strategy.md)). It gives a strategy where the hub is made, and not in the settings, which stay plain data ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md)). The names are those of [decision 0094](../decisions/0094-names-for-retries-and-the-waits-that-spruit-brings-along.md), which lists them in its tables.
 
-```csharp
-sealed class Fibonacci : IRetryStrategy
-{
-    private static readonly int[] s_seconds = [0, 1, 1, 2, 3, 5, 8, 13, 21, 30];
-
-    public TimeSpan? WaitBefore(RetryContext next) =>
-        TimeSpan.FromSeconds(s_seconds[Math.Min(next.FailedTries, 9)]);
-}
-```
+Spruit brings along one strategy, `Backoff`. It can follow the Fibonacci numbers, here times 0.2 seconds, with a ceiling of at most 20:
 
 ```csharp
-await using var hub = new EventHub(settings, credential, storageRetry: new Fibonacci());
+var retry = Backoff.Fibonacci(unit: TimeSpan.FromSeconds(0.2), longest: TimeSpan.FromSeconds(20));
+
+await using var hub = new EventHub(settings, credential, storageRetry: retry);
 ```
 
 ```rust
-const SECONDS: [u64; 10] = [0, 1, 1, 2, 3, 5, 8, 13, 21, 30];
+let retry = Backoff::fibonacci(Duration::from_millis(200), Duration::from_secs(20));
 
-let hub = EventHub::new(settings, credential)?
-    .storage_retry(|next: &RetryContext| {
-        Some(Duration::from_secs(SECONDS[next.failed_tries.min(9) as usize]))
-    });
+let hub = EventHub::new(settings, credential)?.storage_retry(retry);
 ```
 
-- **Spruit asks before every try, the first one too.** So a strategy that only spaces retries answers zero when no try has failed. `null`, or `None` in Rust, gives up. All methods have to return promptly, since Spruit cannot interrupt them. In .NET, a method that throws ends the read with its error, if the read needs the request. In Rust, `ended` must not panic. There, the requests and `ended` need a runtime that keeps running: a program that blocks its only thread stops both.
+`Backoff.Exponential` doubles its values, and is the default with 1 and 30 seconds. `Backoff.From`, or `Backoff::from_fn` in Rust, takes them from a function of the program's own. This one gives a ceiling of 2 seconds for a listing, and of 10 for all else:
+
+```csharp
+var byKind = Backoff.From(next => TimeSpan.FromSeconds(next.Kind == RequestKind.ListFiles ? 2 : 10), longest: TimeSpan.FromSeconds(30));
+```
+
+- **For all three, the value is a ceiling,** and never more than `longest`. Spruit waits a random time between half of it and the whole. Before the first try it does not wait, and does not call the function. A longer wait that storage asks for goes first, also beyond `longest`, and the rules near the limit hold as above.
+- **A value of zero is allowed, and then Spruit does not wait** unless storage asks for it. While storage fails at once in a way that allows another try, many tries can follow each other until the limit is over, or without an end if the program has set none. In .NET, a time below zero is refused when the `Backoff` is made; one that the function gives counts as zero.
+- **`Backoff` cannot be derived from.** For more than a function can do, a program writes a strategy: a class with the interface `IRetryStrategy`, or in Rust the trait `RetryStrategy`, which closures implement too. It can pass calls on to a `Backoff`, and then passes on all three methods.
+
+For a strategy of the program's own, these rules hold:
+
+- **Spruit asks before every try, the first one too.** So a strategy that only spaces retries answers zero when no try has failed. `null`, or `None` in Rust, gives up: the request fails at once, and if the read needs it, the read ends. To hold a request back for a while, a strategy says no in `MaySend`. All methods have to return promptly, since Spruit cannot interrupt them. In .NET, a method that throws ends the read with its error, if the read needs the request. In Rust, a panic in `wait_before` or `may_send` comes out in the program's next call to the stream. If the call was for a token that several requests wait for, one of their streams passes on the panic, and the others fail with "no token" ([decision 0093](../decisions/0093-more-exact-rules-for-waiting-and-trying-again.md)). `ended` must not panic. In Rust, the requests and `ended` also need a runtime that keeps running: a program that blocks its only thread stops both.
 - **For every wait that the strategy grants, also one of zero, Spruit calls `Ended` once** to tell it how the try ended. A strategy need not write this method, but a circuit breaker needs it. "Not found" counts as an answer, since storage is alive.
 - **After the wait, Spruit asks `MaySend`, or `may_send` in Rust,** if the request has not ended meanwhile ([decision 0090](../decisions/0090-corrections-to-how-spruit-waits-and-tries-again.md)). If the strategy says no, nothing goes out, and Spruit soon asks `WaitBefore` again. So a circuit breaker can choose one request here, let it through and hold the others back until that one has ended. It knows its `Ended` by the number of the request and the count of failed tries together. Nobody has to write the method: without it, the answer is yes.
-- **Spruit tells the strategy what the request is for:** listing files, reading a file or getting a token. A strategy can pass all calls on to another one for one kind, and use Spruit's default for the rest.
+- **Spruit tells the strategy how much time is left,** or that there is no limit, **what the request is for, and why the last try failed.** A request lists files, reads a file or gets a token. Asking for a file's properties counts as reading a file. If that failure was `Busy` or `ServerError`, the strategy gets the HTTP status too, such as 503. `Ended` gets the same values as the question before it, and its `TryResult` says how the try ended ([decision 0094](../decisions/0094-names-for-retries-and-the-waits-that-spruit-brings-along.md)). A strategy can pass all calls on to another one for one kind, and use Spruit's default for the rest.
+- **Requests of a hub that need a token before they are sent share one fetch.** The strategy sees it as one request, and the time left that it is told is the longest that any of them has. A wait that is too long for one of them fails only that one ([decision 0093](../decisions/0093-more-exact-rules-for-waiting-and-trying-again.md)).
 - **The limit above holds for every strategy,** and Spruit decides which failures allow another try.
 - **One object serves all partitions of a hub, from several threads at once.** Another hub can have another one. The live hub is to have a strategy of its own.
 - **Spruit reports every retry itself,** whatever the strategy is ([Telemetry](telemetry.md)).
-- **A retry policy for the Azure SDK can be used through a bridge** ([decision 0088](../decisions/0088-retry-policies-of-the-azure-sdk-can-be-plugged-in.md)). For storage that is in .NET a `DelayStrategy` with the number of retries, or the `RetryOptions` of a client, and in Rust an `Arc<P>`, where `P` implements `azure_core`'s `RetryPolicy`. For the live hub in .NET it is an `EventHubsRetryPolicy`, with a package of its own that comes with the live reader. In .NET, Azure.Core's class `RetryPolicy` cannot be used. If a client has one set, it ignores its own `Retry` settings, and a bridge from those gives Spruit settings that are not in use. A policy behind a bridge is asked only after a failure, so a circuit breaker needs Spruit's own interface.
+- **A retry policy for the Azure SDK can be used through a bridge** ([decision 0088](../decisions/0088-retry-policies-of-the-azure-sdk-can-be-plugged-in.md)). For storage, `AzureRetry.From(…)` in .NET takes a `DelayStrategy` and the greatest number of retries, or the `RetryOptions` of a client, and `AzureRetry::from(…)` in Rust takes an `Arc<P>`, where `P` implements `azure_core`'s `RetryPolicy`. For the live hub in .NET it is an `EventHubsRetryPolicy`, with a package of its own that comes with the live reader. In .NET, Azure.Core's class `RetryPolicy` cannot be used. If a client has one set, it ignores its own `Retry` settings, and a bridge from those gives Spruit settings that are not in use. A policy behind a bridge is asked only after a failure, so a circuit breaker needs Spruit's own interface.
 
 ### The consumer group
 
@@ -792,11 +799,12 @@ for block in CaptureFile::open(&bytes)?.blocks() {
 
 **More ways are to come** ([decision 0082](../decisions/0082-more-ways-to-read-one-capture-file.md)): in .NET an asynchronous call for a path, and a plain and an asynchronous one for an open `System.IO.Stream`; in Rust a plain call for anything that implements `std::io::Read`. Such a stream only has to go forward, so an entry of a zip archive can be read as it is. It has to end where the file ends. None of them is built yet.
 
-**The asynchronous calls have a limit** ([decision 0085](../decisions/0085-how-long-spruit-waits-for-storage.md)): five minutes for each step, so for opening, for checking, for each read, and for a path also for closing. `ReadEventsFromFileAsync(path, timeout, cancellationToken)` and `ReadEventsFromStreamAsync(stream, timeout, cancellationToken)` take another time, longer than zero and up to about 49 days, or none with `Timeout.InfiniteTimeSpan`. When it is over for any step but closing, the loop ends with a `TimeoutException`, which names the step, the limit, and the file if its name can be shown. For a path it ends at once. If the block that the reader is working on has fully arrived, the events that are due from it come first, and if a fault in it ends the loop, that is the only error.
+**The asynchronous calls have a limit** ([decision 0085](../decisions/0085-how-long-spruit-waits-for-storage.md)): five minutes for each step, so for opening, for checking, for each read, and for a path also for closing and for the look at the length below. `ReadEventsFromFileAsync(path, timeout, cancellationToken)` and `ReadEventsFromStreamAsync(stream, timeout, cancellationToken)` take another time, longer than zero and up to about 49 days, or none with `Timeout.InfiniteTimeSpan`. When it is over for any step but closing, the loop ends with a `TimeoutException`, which names the step, the limit, and the file if its name can be shown. For a path it ends at once. If the block that the reader is working on has fully arrived, the events that are due from it come first. For a stream, a fault in that block is then the only error.
 
-- **A step that hangs,** on a network drive for example, can go on behind the loop, also after the program has cancelled. While 16 or more loops that have ended still have a step that hangs or a file that is not closed, a new loop over a path fails with a `TooManyPendingReadsException`, a kind of `IOException`, when it is asked for its first item, before it opens the file ([decision 0087](../decisions/0087-when-a-file-read-is-refused-and-how-long-a-success-counts.md)). If the program has cancelled already, the loop ends with that instead.
+- **A step that hangs,** on a network drive for example, can go on behind the loop, also after the program has cancelled. While 16 or more loops that have ended still have a step that hangs, closing the file included, a new loop over a path fails with a `TooManyPendingReadsException`, a kind of `IOException`, when it is asked for its first item, before it opens the file ([decision 0087](../decisions/0087-when-a-file-read-is-refused-and-how-long-a-success-counts.md)). If the program has cancelled already, the loop ends with that instead.
+- **Before Spruit reports a fault in a file that it reads by its path, it looks at the file's length again,** since the file could have changed. The good events come out before that. If the length is another one, or cannot be had, the loop ends with an I/O error instead of the fault. If the program cancels, or the limit runs out, before the answer is there, the loop ends with that, and the program does not hear of the fault ([decision 0093](../decisions/0093-more-exact-rules-for-waiting-and-trying-again.md)).
 - **Each loop over a path has a thread of its own,** so 200 files that are read side by side take 200 threads.
-- **At its end, such a loop waits until the file is closed,** also after a fault or if the program leaves it early. So the program can then delete or move the file. The loop does not wait after a cancellation, or if another step took too long. If the program cancels during the closing, only the wait ends: the loop ends normally, or with the error that it had already. If closing takes longer than the limit, that is no error, and the file may still be open ([decision 0090](../decisions/0090-corrections-to-how-spruit-waits-and-tries-again.md)).
+- **At its end, such a loop waits until the file is closed,** also after a fault or if the program leaves it early. If closing worked, the program can then delete or move the file. The loop does not wait after a cancellation, or if another step took too long. If the program cancels during the closing, only the wait ends: the loop ends normally, or with the error that it had already. If closing fails or takes longer than the limit, that is no error, and the file may still be open ([decision 0093](../decisions/0093-more-exact-rules-for-waiting-and-trying-again.md), [decision 0090](../decisions/0090-corrections-to-how-spruit-waits-and-tries-again.md)).
 - **For a stream of the program's own,** the loop waits until the stream returns, so a stream that does not listen to the token can hold it.
 
 Nothing can stop a plain call.
@@ -924,7 +932,7 @@ The shape of these parts is agreed. Until the record is accepted, today's record
 
 ## What is still open
 
-- **All names that no record settles:** those for groups, plans and runs, for the wait limit, for a retry strategy, for the other settings, and for what each item holds, such as the two sides of a gap. [Decision 0092](../decisions/0092-names-for-opening-a-hub-and-reading-it.md) settles those for opening a hub and reading it, and [decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md) those of the error for a refused Capture file. Those of the plain read exist. All of them can change until the first release.
+- **All names that no record settles:** those for groups, plans and runs, for the wait limit, for the bridge from a retry policy to the live hub, for the further arguments of `AzureRetry.From`, for the other settings, and for what each item holds, such as the two sides of a gap. [Decision 0092](../decisions/0092-names-for-opening-a-hub-and-reading-it.md) settles those for opening a hub and reading it, [decision 0094](../decisions/0094-names-for-retries-and-the-waits-that-spruit-brings-along.md) those for retries, and [decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md) those of the error for a refused Capture file. Those of the plain read exist. All of them can change until the first release.
 - **What the event's type is in a group with several brokers.** Its events share only a position, a time and a body ([EVENT-18](../../spec/event-model.md#the-cores-event)). It waits for the connector interface.
 - **How a partition's reads in Rust take both kinds of start,** and when a program has to call `storage_credential`.
 - **What a Rust reader promises about its types:** whether it is `Send` and needs no `pin!`, as this page assumes, and the same for batches and checkpoints. `tokio::spawn` requires a `Send + 'static` future. To settle when the Rust reader's public types are written.
