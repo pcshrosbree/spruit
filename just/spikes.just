@@ -1,8 +1,8 @@
 # Spike recipes: the lighter checks of spikes/README.md. The root justfile imports this file, and
 # every recipe runs from the repository root unless it names another folder. The Python under
 # spikes/ is linted by `just lint-python`, part of `just repo-check`; these recipes cover the C#,
-# the Rust prototype, the shared Capture file cases, the tests of spike D's judge, and the set-up
-# template's offline checks.
+# the Rust prototype, the shared Capture file cases, the tests of spike D's judge, the load generator's
+# tests, and the set-up template's offline checks.
 
 # The interpreter for the template's checks: `python` on Windows, `python3` elsewhere.
 spikes_python := if os_family() == "windows" { "python" } else { "python3" }
@@ -51,6 +51,11 @@ spikes-aot-check:
 spikes-judge-test:
     {{ spikes_python }} -m unittest discover -s spikes/amqp/judge
 
+# Build the load generator, a project outside the .NET solution, and run its tests, which use no network.
+[group('spikes')]
+spikes-load-generator-check:
+    dotnet test --project spikes/load-generator/LoadGenerator.Tests -c Release --minimum-expected-tests 1
+
 # Every spike check that is not in repo-check: what CI's spikes job runs.
 [group('spikes')]
-spikes-check: spikes-format-check spikes-build spikes-setup-check spikes-cases-check spikes-rust-check spikes-judge-test
+spikes-check: spikes-format-check spikes-build spikes-setup-check spikes-cases-check spikes-rust-check spikes-judge-test spikes-load-generator-check
