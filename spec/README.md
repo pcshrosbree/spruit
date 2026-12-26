@@ -35,6 +35,7 @@ in small examples. A model is no part of the specification: if the two differ, t
 
 | Model | Covers |
 | --- | --- |
+| [The merge rules](models/merge.md) | How several sources become one stream: order, watermarks, memory, passing over a quiet source, and endings |
 | [The retry rules](models/retry.md) | The calls to a retry strategy, shared tokens, limits and cancellations, and Spruit's own waits |
 
 ## How to read a rule

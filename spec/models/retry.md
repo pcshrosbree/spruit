@@ -192,19 +192,20 @@ of your own. It runs only when somebody starts it, and no pull request waits for
 
    | Choice | What runs | Time on the computer above |
    | --- | --- | --- |
-   | short cases of both lists | The 105 cases that the lists don't mark as slow. Each took about 15 seconds or less | about 10 minutes |
-   | `waits.json` | All 37 cases of the default waits | about 6 minutes |
-   | `calls.json` | All 100 cases of the calls | about 35 minutes |
-   | all cases of both lists | All 137 | about 40 minutes |
+   | short cases of all lists | The 231 cases that the lists don't mark as slow. Each took about 15 seconds or less | about 25 minutes |
+   | `merge/cases.json` | All 152 cases of [the merge model](merge.md) | about an hour, while the computer had other work to do |
+   | `retry/waits.json` | All 37 cases of the default waits | about 6 minutes |
+   | `retry/calls.json` | All 100 cases of the calls | about 35 minutes |
+   | all cases of all lists | All 289 | about 1 hour and 45 minutes |
 
-   With `calls.json` or `waits.json`, you can also give the beginning of a name. For example, `break-P14` with `calls.json` runs four cases, and
+   With one list, you can also give the beginning of a name. For example, `break-P14` with `retry/calls.json` runs four cases, and
    `break-P14-joinInTry` only the one described above. Capital and small letters count. If no case begins like that, the run fails. With the other two choices, leave this field empty.
 4. **Click the green "Run workflow" button,** and open the new run in the list. It can take a few seconds to appear.
-5. **Read the result** under "Summary": the same lines as above. If two lists ran, each has its own last line, and both have to say 0. The run is green
+5. **Read the result** under "Summary": the same lines as above. If several lists ran, each has its own last line, and all have to say 0. The run is green
    if every case came out as expected, and red otherwise. "Summary" shows the last 200 lines. If a last line is
    missing from "Summary", open the job "Models" and look in the step "Run the cases" for the full result or an error message.
 
-GitHub's computers can take longer than the times in the table.
+GitHub's computers can be slower or faster. In December 2026, the 105 short cases of the retry model took less than four minutes there.
 
 ## Use it for a strategy of your own
 

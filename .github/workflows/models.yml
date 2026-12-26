@@ -10,13 +10,14 @@ on:
         description: Which cases to run
         type: choice
         options:
-          - short cases of both lists
-          - waits.json
-          - calls.json
-          - all cases of both lists
-        default: short cases of both lists
+          - short cases of all lists
+          - merge/cases.json
+          - retry/waits.json
+          - retry/calls.json
+          - all cases of all lists
+        default: short cases of all lists
       prefix:
-        description: Only the cases whose names begin like this (with waits.json or calls.json)
+        description: Only the cases whose names begin like this (with one list)
         type: string
         required: false
 
@@ -59,16 +60,17 @@ jobs:
               *) echo "No case begins like that."; return 1 ;;
             esac
             case "$CASES" in
-              waits.json | calls.json) check -- "spec/models/retry/$CASES" ${PREFIX:+"$PREFIX"} ;;
+              *.json) check -- "spec/models/$CASES" ${PREFIX:+"$PREFIX"} ;;
               *)
                 if [ -n "$PREFIX" ]; then
-                  echo "A prefix goes with waits.json or calls.json."
+                  echo "A prefix goes with one list."
                   return 1
                 fi
                 short=()
-                if [ "$CASES" != "all cases of both lists" ]; then short=(--short); fi
-                check "${short[@]}" -- spec/models/retry/waits.json
-                check "${short[@]}" -- spec/models/retry/calls.json
+                if [ "$CASES" != "all cases of all lists" ]; then short=(--short); fi
+                for list in merge/cases.json retry/waits.json retry/calls.json; do
+                  check "${short[@]}" -- "spec/models/$list"
+                done
                 ;;
             esac
             return "$failed"
