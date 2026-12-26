@@ -1,0 +1,305 @@
+"""Check the cases in testdata/retry/ against the rules for one request to storage and its tries (ITEM-24).
+
+Usage: python3 spikes/capture-cases/check_retry_cases.py
+
+It works out the calls to the strategy, the tries and the end from the events of each case, and compares them with what
+the case expects. It needs no storage and waits for nothing. It is no model for a library: it knows all events in
+advance.
+"""
+
+import json
+import pathlib
+import sys
+
+CASES = pathlib.Path(__file__).resolve().parents[2] / "testdata" / "retry" / "cases.json"
+SILENCE = 30_000
+# No case may depend on how long the pause after a "no" is, so each one is worked out with several.
+PAUSES = (2, 100, 999)
+STATUS = {408: "server_error", 429: "busy", 500: "server_error", 502: "server_error", 503: "busy", 504: "server_error"}
+VALUES = ("elapsed", "time_left", "failed_tries", "last_failure", "http_status", "requested_wait")
+GIVEN = {"limit", "strategy", "tries"}
+MAY_BE_GIVEN = {"kind", "had_token", "found_name", "ready_at", "cancel_at", "taken_at", "ended_throws"}
+KINDS = {"list_files", "read_file", "get_token"}
+# A cancellation goes before these, as long as the program has not taken the error.
+BEFORE_IT_IS_OUT = {"refused", "gave_up", "not_tried_again", "time_up", "no_token"}
+FAULTS = {"no_connection", "host_not_found", "no_token", "broken_off"}
+TRY_KEYS = {"after", "status", "token", "fault", "hangs", "requested_wait", "bytes_at", "sign_in", "name_found"}
+
+
+class Open(Exception):
+    """The decisions do not say what follows here, so no case may ask for it."""
+
+
+class Over(Exception):
+    """The request is over: the outcome and what goes with it."""
+
+    def __init__(self, outcome, **more):
+        super().__init__(outcome)
+        self.end = {"outcome": outcome, **more}
+
+
+class Request:
+    def __init__(self, given, pause):
+        self.given, self.pause = given, pause
+        self.limit = given["limit"]
+        self.cancel = given.get("cancel_at")
+        self.is_token = given.get("kind") == "get_token"
+        self.had_token, self.found_name = given.get("had_token", True), given.get("found_name", True)
+        self.answers, self.events = list(given["strategy"]), list(given["tries"])
+        self.now = 0
+        self.failed, self.failure, self.status, self.storage_until = 0, None, None, None
+        self.calls, self.sent, self.told = [], [], 0
+
+    # ---- Time ----
+
+    def stopped(self):
+        """The error if the program has cancelled or the time is up. A cancellation goes first (0093, point 9)."""
+        if self.cancel is not None and self.now >= self.cancel:
+            return Over("cancelled")
+        if self.limit is not None and self.now >= self.limit:
+            return Over("time_up")
+        return None
+
+    def next_stop(self):
+        return min((stop for stop in (self.cancel, self.limit) if stop is not None), default=None)
+
+    def pass_until(self, end):
+        """Let the time go on until end, or for ever if it is None; the error if the request is stopped before."""
+        stop = self.next_stop()
+        if stop is not None and (end is None or stop <= end):
+            self.now = max(self.now, stop)
+            return self.stopped()
+        self.now = end
+        return None
+
+    # ---- The strategy ----
+
+    def ask(self, call):
+        left = None if self.limit is None else self.limit - self.now
+        asked = self.storage_until - self.now if self.storage_until and self.storage_until > self.now else None
+        self.values = dict(zip(VALUES, (self.now, left, self.failed, self.failure, self.status, asked), strict=True))
+        self.calls.append({"call": call, "at": self.now, **self.values})
+        answer = self.answers.pop(0)
+        self.now += answer.get("takes", 0)
+        if answer.get("cancelled_inside"):
+            self.cancel = self.now
+        stop = self.stopped()
+        if stop and "give_up" in answer and stop.end["outcome"] == "cancelled":
+            raise stop
+        if stop and ("give_up" in answer or "throws" in answer):
+            raise Open("the strategy gives up or throws when the request is over already")
+        if "throws" in answer:
+            raise Over("threw", exception=answer["throws"])
+        return answer
+
+    def tell(self, result):
+        """Tell the strategy how a granted wait ended; the error if it throws."""
+        self.calls.append({"call": "ended", "at": self.now, "result": result, **self.values})
+        self.told += 1
+        thrown = self.given.get("ended_throws", {}).get(str(self.told))
+        return Over("threw", exception=thrown) if thrown else None
+
+    # ---- The request ----
+
+    def run(self):
+        try:
+            if stop := self.pass_until(self.given.get("ready_at", 0)):
+                raise stop
+            while True:
+                self.one_round()
+        except Over as over:
+            end = over.end
+        taken = self.given.get("taken_at")
+        cancelled = taken is not None and self.cancel is not None and self.cancel < taken
+        if cancelled and end["outcome"] in BEFORE_IT_IS_OUT:
+            end = {"outcome": "cancelled"}
+        return {"calls": self.calls, "tries": self.sent, "end": {"at": self.now, "tries": len(self.sent), **end}}
+
+    def one_round(self):
+        """One granted wait and what follows from it."""
+        answer = self.ask("wait_before")
+        if "give_up" in answer:
+            raise Over("gave_up", last_failure=self.failure) if self.failed else Over("refused")
+        try:
+            allowed = self.wait_and_ask(answer)
+            result, over = self.send() if allowed else ("abandoned", None)
+        except Over as stop:
+            # The first exception stays (0093, point 21).
+            if self.tell("abandoned") and stop.end["outcome"] != "threw":
+                raise Open("ended throws when the request is over already") from None
+            raise
+        thrown = self.tell(result)
+        answered = over and over.end["outcome"] == "answered"
+        if over and thrown or (over or thrown) and self.stopped() and not answered:
+            raise Open("two things end the request at once")
+        if over or thrown:
+            raise over or thrown
+        if stop := self.stopped() if allowed else self.pass_until(self.now + self.pause):
+            raise stop
+
+    def wait_and_ask(self, answer):
+        end = self.now + max(answer["wait"], 0)
+        if stop := self.stopped():
+            raise stop
+        if self.limit is not None and end >= self.limit:
+            raise Over("time_up")
+        if stop := self.pass_until(end):
+            raise stop
+        if renewal := answer.get("token_runs_out"):
+            if stop := self.pass_until(None if renewal["takes"] is None else self.now + renewal["takes"]):
+                raise stop
+            if renewal.get("fails"):
+                raise Over("no_token")
+        allowed = self.ask("may_send")["may_send"]
+        if allowed and (stop := self.stopped()):
+            raise stop
+        return allowed
+
+    def send(self):
+        """One try: its result, and the end of the request if this try brings it."""
+        event, start = self.events.pop(0), self.now
+        end, failure, given_up = self.outcome(event, start)
+        stop = self.next_stop()
+        if stop is not None and stop <= end and not event.get("before_stop"):
+            self.now = stop
+            self.sent.append({"from": start, "to": stop, "given_up": True})
+            raise self.stopped()
+        self.now = end
+        self.sent.append({"from": start, "to": end, "given_up": given_up})
+        # The name server has given an address, unless the try says otherwise.
+        self.found_name = self.found_name or event.get("name_found", "status" in event)
+        if failure is None:
+            return "answered", Over("answered", http_status=event.get("status"))
+        self.failed, self.failure = self.failed + 1, failure
+        self.status = event.get("status") if failure in ("busy", "server_error") else None
+        self.storage_until = end + event["requested_wait"] if "requested_wait" in event else None
+        worked = {"no_token": self.had_token, "host_not_found": self.found_name}.get(failure, True)
+        return "failed", None if worked else Over("not_tried_again", last_failure=failure)
+
+    def outcome(self, event, start):
+        """When a try would end if nobody stopped it, its failure or None, and whether Spruit gave it up."""
+        silent_from = start
+        sign_in = event.get("sign_in")
+        moments = [(start + at, None) for at in event.get("bytes_at", [])]
+        if sign_in:
+            back = start + sign_in["at"] + sign_in["takes"]
+            moments += [(start + sign_in["at"], back)]
+        for at, back in sorted(moments, key=lambda moment: moment[0]):
+            if at >= silent_from + SILENCE:
+                break
+            if back is not None and sign_in.get("fails"):
+                return back, "no_token", False
+            silent_from = at if back is None else back
+            self.had_token = self.had_token or back is not None
+        silent = float("inf") if self.is_token else silent_from + SILENCE
+        end = float("inf") if event.get("hangs") else start + event["after"]
+        if silent <= end:
+            return silent, "no_answer", True
+        return end, event.get("fault") or STATUS.get(event.get("status")), False
+
+
+def with_pauses(expected, pause):
+    """What the case expects, with the pauses after a "no" added to its times."""
+
+    def add(entry):
+        entry = dict(entry)
+        shift = entry.pop("pauses", 0) * pause
+        for key in ("at", "from", "to", "elapsed"):
+            if key in entry:
+                entry[key] += shift
+        for key in ("time_left", "requested_wait"):
+            if entry.get(key) is not None:
+                entry[key] -= shift
+        return entry
+
+    return {
+        "calls": [add(call) for call in expected["calls"]],
+        "tries": [add(sent) for sent in expected["tries"]],
+        "end": add(expected["end"]),
+    }
+
+
+def form(case):
+    """What is wrong with the form of a case, or None."""
+    given = case["given"]
+    if case.get("only", ".NET") != ".NET" or given.get("kind", "read_file") not in KINDS:
+        return "only or kind has a value that the README does not name"
+    for answer in given["strategy"]:
+        more = set(answer) - {"takes", "cancelled_inside"} - ({"token_runs_out"} if "wait" in answer else set())
+        if more not in ({"wait"}, {"give_up"}, {"may_send"}, {"throws"}):
+            return f"an answer of the strategy has the wrong keys: {answer}"
+        if not set(answer.get("token_runs_out", {"takes": 0})) - {"fails"} == {"takes"}:
+            return f"token_runs_out has the wrong keys: {answer}"
+    for event in given["tries"]:
+        token = given.get("kind") == "get_token"
+        whole = {"token"} if token else {"status"}
+        outcome = set(event) & {"status", "token", "fault"}
+        if not set(event) <= TRY_KEYS | {"before_stop"} or ("after" in event) == ("hangs" in event):
+            return f"a try has the wrong keys: {event}"
+        if "hangs" in event and outcome or "after" in event and outcome not in (whole, {"fault"}, {"status", "fault"}):
+            return f"a try has no outcome, or a wrong one: {event}"
+        if (
+            event.get("fault", "no_token") not in FAULTS
+            or "status" in event
+            and event.get("fault") not in (None, "broken_off")
+        ):
+            return f"a try has a fault that does not fit: {event}"
+        if token and {"bytes_at", "sign_in", "requested_wait", "status"} & set(event):
+            return f"a try for a token has keys that only storage's answers have: {event}"
+        if "sign_in" in event and not {"at", "takes"} <= set(event["sign_in"]) <= {"at", "takes", "fails"}:
+            return f"sign_in has the wrong keys: {event}"
+    return None
+
+
+def check(case):
+    """What is wrong with a case, or None."""
+    given = case["given"]
+    if (
+        not {"name", "description", "given", "expected"}
+        <= set(case)
+        <= {"name", "description", "only", "given", "expected"}
+    ):
+        return "its keys are not the ones that the README names"
+    if not GIVEN <= set(given) <= GIVEN | MAY_BE_GIVEN:
+        return "the keys of given are not the ones that the README names"
+    if fault := form(case):
+        return fault
+    for pause in PAUSES:
+        request = Request(given, pause)
+        try:
+            found = request.run()
+        except (IndexError, KeyError) as error:
+            return f"its events do not suffice: {error!r}"
+        except Open as error:
+            return f"the decisions leave this open: {error}"
+        if request.answers or request.events or any(int(n) > request.told for n in given.get("ended_throws", {})):
+            return "not all of its events are used"
+        expected = with_pauses(case["expected"], pause)
+        for part in ("calls", "tries"):
+            for number, (want, have) in enumerate(zip(expected[part], found[part], strict=False), 1):
+                if want != have:
+                    return f"with a pause of {pause} ms, {part} {number} should be {have}"
+            if len(expected[part]) != len(found[part]):
+                return f"with a pause of {pause} ms, there should be {len(found[part])} {part}"
+        if expected["end"] != found["end"]:
+            return f"with a pause of {pause} ms, end should be {found['end']}"
+    return None
+
+
+def main():
+    cases = json.loads(CASES.read_text(encoding="utf-8"))
+    names = [case["name"] for case in cases]
+    wrong = 0
+    if not cases or len(set(names)) != len(names):
+        wrong += 1
+        print("no case, or two with the same name")
+    for case in cases:
+        if fault := check(case):
+            wrong += 1
+            print(f"{case['name']}: {fault}")
+    print(f"{len(cases)} cases of one request to storage, {wrong} wrong")
+    return 1 if wrong else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

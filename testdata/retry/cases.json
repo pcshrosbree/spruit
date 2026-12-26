@@ -1,0 +1,1688 @@
+[
+  {
+    "name": "answer-at-once",
+    "description": "Two questions, one try, one answer. The strategy is asked before the first try as before every other.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 2000, "status": 200}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 2000, "result": "answered", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 2000, "given_up": false}
+      ],
+      "end": {"at": 2000, "outcome": "answered", "tries": 1, "http_status": 200}
+    }
+  },
+  {
+    "name": "a-page-of-a-listing",
+    "description": "The same for a listing. The strategy hears that kind in each call.",
+    "given": {
+      "limit": 300000,
+      "kind": "list_files",
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 1000, "status": 200}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 1000, "result": "answered", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 1000, "given_up": false}
+      ],
+      "end": {"at": 1000, "outcome": "answered", "tries": 1, "http_status": 200}
+    }
+  },
+  {
+    "name": "two-failures-then-an-answer",
+    "description": "The count goes up by one after each failed try. What the strategy hears is about the last failure alone, so the status goes away with a failure that has none.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 1000},
+        {"may_send": true},
+        {"wait": 2000},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 1000, "status": 503},
+        {"after": 1000, "fault": "broken_off"},
+        {"after": 1000, "status": 200}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 1000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 1000, "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": null},
+        {"call": "may_send", "at": 2000, "elapsed": 2000, "time_left": 298000, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": null},
+        {"call": "ended", "at": 3000, "result": "failed", "elapsed": 2000, "time_left": 298000, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": null},
+        {"call": "wait_before", "at": 3000, "elapsed": 3000, "time_left": 297000, "failed_tries": 2, "last_failure": "broken_off", "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 5000, "elapsed": 5000, "time_left": 295000, "failed_tries": 2, "last_failure": "broken_off", "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 6000, "result": "answered", "elapsed": 5000, "time_left": 295000, "failed_tries": 2, "last_failure": "broken_off", "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 1000, "given_up": false},
+        {"from": 2000, "to": 3000, "given_up": false},
+        {"from": 5000, "to": 6000, "given_up": false}
+      ],
+      "end": {"at": 6000, "outcome": "answered", "tries": 3, "http_status": 200}
+    }
+  },
+  {
+    "name": "not-found-is-an-answer",
+    "description": "A 404 shows that the service is alive. There is no other try.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 1000, "status": 404}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 1000, "result": "answered", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 1000, "given_up": false}
+      ],
+      "end": {"at": 1000, "outcome": "answered", "tries": 1, "http_status": 404}
+    }
+  },
+  {
+    "name": "every-status-that-is-tried-again",
+    "description": "The six answers after which there is another try, and which failure each of them is. Then a 403, which is an answer.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 1000, "status": 408},
+        {"after": 1000, "status": 429},
+        {"after": 1000, "status": 500},
+        {"after": 1000, "status": 502},
+        {"after": 1000, "status": 503},
+        {"after": 1000, "status": 504},
+        {"after": 1000, "status": 403}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 1000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 1000, "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "server_error", "http_status": 408, "requested_wait": null},
+        {"call": "may_send", "at": 1000, "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "server_error", "http_status": 408, "requested_wait": null},
+        {"call": "ended", "at": 2000, "result": "failed", "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "server_error", "http_status": 408, "requested_wait": null},
+        {"call": "wait_before", "at": 2000, "elapsed": 2000, "time_left": 298000, "failed_tries": 2, "last_failure": "busy", "http_status": 429, "requested_wait": null},
+        {"call": "may_send", "at": 2000, "elapsed": 2000, "time_left": 298000, "failed_tries": 2, "last_failure": "busy", "http_status": 429, "requested_wait": null},
+        {"call": "ended", "at": 3000, "result": "failed", "elapsed": 2000, "time_left": 298000, "failed_tries": 2, "last_failure": "busy", "http_status": 429, "requested_wait": null},
+        {"call": "wait_before", "at": 3000, "elapsed": 3000, "time_left": 297000, "failed_tries": 3, "last_failure": "server_error", "http_status": 500, "requested_wait": null},
+        {"call": "may_send", "at": 3000, "elapsed": 3000, "time_left": 297000, "failed_tries": 3, "last_failure": "server_error", "http_status": 500, "requested_wait": null},
+        {"call": "ended", "at": 4000, "result": "failed", "elapsed": 3000, "time_left": 297000, "failed_tries": 3, "last_failure": "server_error", "http_status": 500, "requested_wait": null},
+        {"call": "wait_before", "at": 4000, "elapsed": 4000, "time_left": 296000, "failed_tries": 4, "last_failure": "server_error", "http_status": 502, "requested_wait": null},
+        {"call": "may_send", "at": 4000, "elapsed": 4000, "time_left": 296000, "failed_tries": 4, "last_failure": "server_error", "http_status": 502, "requested_wait": null},
+        {"call": "ended", "at": 5000, "result": "failed", "elapsed": 4000, "time_left": 296000, "failed_tries": 4, "last_failure": "server_error", "http_status": 502, "requested_wait": null},
+        {"call": "wait_before", "at": 5000, "elapsed": 5000, "time_left": 295000, "failed_tries": 5, "last_failure": "busy", "http_status": 503, "requested_wait": null},
+        {"call": "may_send", "at": 5000, "elapsed": 5000, "time_left": 295000, "failed_tries": 5, "last_failure": "busy", "http_status": 503, "requested_wait": null},
+        {"call": "ended", "at": 6000, "result": "failed", "elapsed": 5000, "time_left": 295000, "failed_tries": 5, "last_failure": "busy", "http_status": 503, "requested_wait": null},
+        {"call": "wait_before", "at": 6000, "elapsed": 6000, "time_left": 294000, "failed_tries": 6, "last_failure": "server_error", "http_status": 504, "requested_wait": null},
+        {"call": "may_send", "at": 6000, "elapsed": 6000, "time_left": 294000, "failed_tries": 6, "last_failure": "server_error", "http_status": 504, "requested_wait": null},
+        {"call": "ended", "at": 7000, "result": "answered", "elapsed": 6000, "time_left": 294000, "failed_tries": 6, "last_failure": "server_error", "http_status": 504, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 1000, "given_up": false},
+        {"from": 1000, "to": 2000, "given_up": false},
+        {"from": 2000, "to": 3000, "given_up": false},
+        {"from": 3000, "to": 4000, "given_up": false},
+        {"from": 4000, "to": 5000, "given_up": false},
+        {"from": 5000, "to": 6000, "given_up": false},
+        {"from": 6000, "to": 7000, "given_up": false}
+      ],
+      "end": {"at": 7000, "outcome": "answered", "tries": 7, "http_status": 403}
+    }
+  },
+  {
+    "name": "failures-without-a-status",
+    "description": "The other failures that end a try before 30 seconds. The answer that breaks off had begun with a 200, and the strategy does not hear of that status. The hub has had a token and has found the name before, so all of them are tried again. The missing token is one that storage demands in the middle of the try.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 1000, "fault": "no_connection"},
+        {"after": 1000, "status": 200, "fault": "broken_off"},
+        {"after": 1000, "fault": "host_not_found"},
+        {"sign_in": {"at": 400, "takes": 600, "fails": true}, "hangs": true},
+        {"after": 1000, "status": 200}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 1000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 1000, "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "no_connection", "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 1000, "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "no_connection", "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 2000, "result": "failed", "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "no_connection", "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 2000, "elapsed": 2000, "time_left": 298000, "failed_tries": 2, "last_failure": "broken_off", "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 2000, "elapsed": 2000, "time_left": 298000, "failed_tries": 2, "last_failure": "broken_off", "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 3000, "result": "failed", "elapsed": 2000, "time_left": 298000, "failed_tries": 2, "last_failure": "broken_off", "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 3000, "elapsed": 3000, "time_left": 297000, "failed_tries": 3, "last_failure": "host_not_found", "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 3000, "elapsed": 3000, "time_left": 297000, "failed_tries": 3, "last_failure": "host_not_found", "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 4000, "result": "failed", "elapsed": 3000, "time_left": 297000, "failed_tries": 3, "last_failure": "host_not_found", "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 4000, "elapsed": 4000, "time_left": 296000, "failed_tries": 4, "last_failure": "no_token", "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 4000, "elapsed": 4000, "time_left": 296000, "failed_tries": 4, "last_failure": "no_token", "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 5000, "result": "answered", "elapsed": 4000, "time_left": 296000, "failed_tries": 4, "last_failure": "no_token", "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 1000, "given_up": false},
+        {"from": 1000, "to": 2000, "given_up": false},
+        {"from": 2000, "to": 3000, "given_up": false},
+        {"from": 3000, "to": 4000, "given_up": false},
+        {"from": 4000, "to": 5000, "given_up": false}
+      ],
+      "end": {"at": 5000, "outcome": "answered", "tries": 5, "http_status": 200}
+    }
+  },
+  {
+    "name": "refused-before-any-try",
+    "description": "The strategy gives up at the first question. No try goes out. No wait was granted, so there is no call of `ended`.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"give_up": true}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 0, "outcome": "refused", "tries": 0}
+    }
+  },
+  {
+    "name": "given-up-after-two-failures",
+    "description": "The same after failed tries. The error has the last failure, and not the first, and the count.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 0},
+        {"may_send": true},
+        {"give_up": true}
+      ],
+      "tries": [
+        {"after": 1000, "status": 503},
+        {"after": 1000, "status": 502}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 1000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 1000, "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": null},
+        {"call": "may_send", "at": 1000, "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": null},
+        {"call": "ended", "at": 2000, "result": "failed", "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": null},
+        {"call": "wait_before", "at": 2000, "elapsed": 2000, "time_left": 298000, "failed_tries": 2, "last_failure": "server_error", "http_status": 502, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 1000, "given_up": false},
+        {"from": 1000, "to": 2000, "given_up": false}
+      ],
+      "end": {"at": 2000, "outcome": "gave_up", "tries": 2, "last_failure": "server_error"}
+    }
+  },
+  {
+    "name": "no-then-yes",
+    "description": "After a no, the wait has ended as abandoned. Spruit pauses, and asks how long to wait again.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": false},
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 1000, "status": 200}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 0, "result": "abandoned", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 0, "pauses": 1, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "pauses": 1, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 1000, "pauses": 1, "result": "answered", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 1000, "pauses": 1, "given_up": false}
+      ],
+      "end": {"at": 1000, "pauses": 1, "outcome": "answered", "tries": 1, "http_status": 200}
+    }
+  },
+  {
+    "name": "two-noes-after-a-failure",
+    "description": "A no is no failed try: the count and the last failure stay. Each round has its own wait. What is left of the wait that storage asked for goes down during the pause too.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 500},
+        {"may_send": false},
+        {"wait": 0},
+        {"may_send": false},
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 1000, "status": 503, "requested_wait": 10000},
+        {"after": 1000, "status": 200}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 1000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 1000, "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": 10000},
+        {"call": "may_send", "at": 1500, "elapsed": 1500, "time_left": 298500, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": 9500},
+        {"call": "ended", "at": 1500, "result": "abandoned", "elapsed": 1500, "time_left": 298500, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": 9500},
+        {"call": "wait_before", "at": 1500, "pauses": 1, "elapsed": 1500, "time_left": 298500, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": 9500},
+        {"call": "may_send", "at": 1500, "pauses": 1, "elapsed": 1500, "time_left": 298500, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": 9500},
+        {"call": "ended", "at": 1500, "pauses": 1, "result": "abandoned", "elapsed": 1500, "time_left": 298500, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": 9500},
+        {"call": "wait_before", "at": 1500, "pauses": 2, "elapsed": 1500, "time_left": 298500, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": 9500},
+        {"call": "may_send", "at": 1500, "pauses": 2, "elapsed": 1500, "time_left": 298500, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": 9500},
+        {"call": "ended", "at": 2500, "pauses": 2, "result": "answered", "elapsed": 1500, "time_left": 298500, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": 9500}
+      ],
+      "tries": [
+        {"from": 0, "to": 1000, "given_up": false},
+        {"from": 1500, "to": 2500, "pauses": 2, "given_up": false}
+      ],
+      "end": {"at": 2500, "pauses": 2, "outcome": "answered", "tries": 2, "http_status": 200}
+    }
+  },
+  {
+    "name": "the-limit-after-a-no",
+    "description": "The limit is over during the pause. The pause is no granted wait, so `ended` is not called again.",
+    "given": {
+      "limit": 1,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": false}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 1, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 1, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 0, "result": "abandoned", "elapsed": 0, "time_left": 1, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 1, "outcome": "time_up", "tries": 0}
+    }
+  },
+  {
+    "name": "a-wait-that-ends-at-the-limit",
+    "description": "Exactly at the limit is too long. The request ends at once, and not only when the time is up.",
+    "given": {
+      "limit": 10000,
+      "strategy": [
+        {"wait": 10000}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 10000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 0, "result": "abandoned", "elapsed": 0, "time_left": 10000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 0, "outcome": "time_up", "tries": 0}
+    }
+  },
+  {
+    "name": "a-wait-that-just-fits",
+    "description": "A millisecond less is not too long. The try goes out, and the limit ends it.",
+    "given": {
+      "limit": 10000,
+      "strategy": [
+        {"wait": 9999},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"hangs": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 10000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 9999, "elapsed": 9999, "time_left": 1, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 10000, "result": "abandoned", "elapsed": 9999, "time_left": 1, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 9999, "to": 10000, "given_up": true}
+      ],
+      "end": {"at": 10000, "outcome": "time_up", "tries": 1}
+    }
+  },
+  {
+    "name": "a-wait-that-leaves-little-time",
+    "description": "A strategy of the program's own keeps its word: Spruit does not shorten its wait, although only five seconds are left for the try.",
+    "given": {
+      "limit": 20000,
+      "strategy": [
+        {"wait": 15000},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 1000, "status": 200}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 20000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 15000, "elapsed": 15000, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 16000, "result": "answered", "elapsed": 15000, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 15000, "to": 16000, "given_up": false}
+      ],
+      "end": {"at": 16000, "outcome": "answered", "tries": 1, "http_status": 200}
+    }
+  },
+  {
+    "name": "a-wait-below-zero",
+    "description": "It counts as zero. Rust has no such value.",
+    "only": ".NET",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"wait": -1},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 1000, "status": 200}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 1000, "result": "answered", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 1000, "given_up": false}
+      ],
+      "end": {"at": 1000, "outcome": "answered", "tries": 1, "http_status": 200}
+    }
+  },
+  {
+    "name": "no-limit",
+    "description": "Without a limit, `time_left` is empty. A wait of 60 days is kept, although it is longer than a timer of .NET allows.",
+    "given": {
+      "limit": null,
+      "strategy": [
+        {"wait": 5184000000},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 1000, "status": 200}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": null, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 5184000000, "elapsed": 5184000000, "time_left": null, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 5184001000, "result": "answered", "elapsed": 5184000000, "time_left": null, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 5184000000, "to": 5184001000, "given_up": false}
+      ],
+      "end": {"at": 5184001000, "outcome": "answered", "tries": 1, "http_status": 200}
+    }
+  },
+  {
+    "name": "the-limit-during-a-try",
+    "description": "Spruit gives the try up, and its wait has ended as abandoned.",
+    "given": {
+      "limit": 5000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"hangs": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 5000, "result": "abandoned", "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 5000, "given_up": true}
+      ],
+      "end": {"at": 5000, "outcome": "time_up", "tries": 1}
+    }
+  },
+  {
+    "name": "an-answer-before-spruit-acts-on-the-limit",
+    "description": "The time is up, but the whole answer is there when Spruit acts on that. The answer counts.",
+    "given": {
+      "limit": 5000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 5000, "status": 200, "before_stop": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 5000, "result": "answered", "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 5000, "given_up": false}
+      ],
+      "end": {"at": 5000, "outcome": "answered", "tries": 1, "http_status": 200}
+    }
+  },
+  {
+    "name": "an-answer-a-moment-after-the-limit",
+    "description": "The whole answer comes a millisecond too late, but Spruit has not acted on the limit yet. It does not compare the times, so the answer counts.",
+    "given": {
+      "limit": 5000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 5001, "status": 200, "before_stop": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 5001, "result": "answered", "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 5001, "given_up": false}
+      ],
+      "end": {"at": 5001, "outcome": "answered", "tries": 1, "http_status": 200}
+    }
+  },
+  {
+    "name": "a-failure-before-spruit-acts-on-the-limit",
+    "description": "The same with a 503. The try has failed, no time is left, and the strategy is not asked again.",
+    "given": {
+      "limit": 5000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 5000, "status": 503, "before_stop": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 5000, "result": "failed", "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 5000, "given_up": false}
+      ],
+      "end": {"at": 5000, "outcome": "time_up", "tries": 1}
+    }
+  },
+  {
+    "name": "the-limit-inside-wait-before",
+    "description": "The call takes longer than the time that is left. The wait that it grants does not end before the limit, and is reported as abandoned.",
+    "given": {
+      "limit": 5000,
+      "strategy": [
+        {"wait": 0, "takes": 6000}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 6000, "result": "abandoned", "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 6000, "outcome": "time_up", "tries": 0}
+    }
+  },
+  {
+    "name": "the-limit-inside-may-send",
+    "description": "The yes comes too late: no try goes out.",
+    "given": {
+      "limit": 5000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true, "takes": 6000}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 6000, "result": "abandoned", "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 6000, "outcome": "time_up", "tries": 0}
+    }
+  },
+  {
+    "name": "cancelled-during-a-wait",
+    "description": "The wait ends at once.",
+    "given": {
+      "limit": 300000,
+      "cancel_at": 3000,
+      "strategy": [
+        {"wait": 20000}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 3000, "result": "abandoned", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 3000, "outcome": "cancelled", "tries": 0}
+    }
+  },
+  {
+    "name": "cancelled-during-a-try",
+    "description": "Spruit gives the try up at once.",
+    "given": {
+      "limit": 300000,
+      "cancel_at": 3000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"hangs": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 3000, "result": "abandoned", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 3000, "given_up": true}
+      ],
+      "end": {"at": 3000, "outcome": "cancelled", "tries": 1}
+    }
+  },
+  {
+    "name": "cancelled-during-a-sign-in",
+    "description": "Storage has demanded a token in the middle of the try, and the credential is still busy. Spruit does not wait for it.",
+    "given": {
+      "limit": 300000,
+      "cancel_at": 3000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"sign_in": {"at": 1000, "takes": 45000}, "hangs": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 3000, "result": "abandoned", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 3000, "given_up": true}
+      ],
+      "end": {"at": 3000, "outcome": "cancelled", "tries": 1}
+    }
+  },
+  {
+    "name": "cancelled-while-a-token-is-renewed",
+    "description": "The token ran out during the wait, and the program cancels before the new one has come. There is no question whether the try may go out.",
+    "given": {
+      "limit": 300000,
+      "cancel_at": 6000,
+      "strategy": [
+        {"wait": 5000, "token_runs_out": {"takes": 3000}}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 6000, "result": "abandoned", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 6000, "outcome": "cancelled", "tries": 0}
+    }
+  },
+  {
+    "name": "cancelled-after-a-no",
+    "description": "The program cancels during the pause, and `ended` is not called again.",
+    "given": {
+      "limit": 300000,
+      "cancel_at": 1,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": false}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 0, "result": "abandoned", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 1, "outcome": "cancelled", "tries": 0}
+    }
+  },
+  {
+    "name": "cancelled-inside-wait-before",
+    "description": "Spruit cannot interrupt the call. It reports the granted wait as abandoned, and asks no other question.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"wait": 0, "cancelled_inside": true}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 0, "result": "abandoned", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 0, "outcome": "cancelled", "tries": 0}
+    }
+  },
+  {
+    "name": "cancelled-inside-may-send",
+    "description": "The yes comes too late: no try goes out.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true, "cancelled_inside": true}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 0, "result": "abandoned", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 0, "outcome": "cancelled", "tries": 0}
+    }
+  },
+  {
+    "name": "an-answer-before-spruit-acts-on-the-cancellation",
+    "description": "The whole answer is there first, so it counts.",
+    "given": {
+      "limit": 300000,
+      "cancel_at": 3000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 3000, "status": 200, "before_stop": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 3000, "result": "answered", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 3000, "given_up": false}
+      ],
+      "end": {"at": 3000, "outcome": "answered", "tries": 1, "http_status": 200}
+    }
+  },
+  {
+    "name": "a-failure-before-spruit-acts-on-the-cancellation",
+    "description": "The strategy hears that the try has failed. There is no other try: the request ends as cancelled.",
+    "given": {
+      "limit": 300000,
+      "cancel_at": 3000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 3000, "status": 503, "before_stop": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 3000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 3000, "given_up": false}
+      ],
+      "end": {"at": 3000, "outcome": "cancelled", "tries": 1}
+    }
+  },
+  {
+    "name": "cancelled-after-the-limit",
+    "description": "The limit has ended the request. The program cancels before it takes the error, so the cancellation counts.",
+    "given": {
+      "limit": 5000,
+      "cancel_at": 7000,
+      "taken_at": 8000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"hangs": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 5000, "result": "abandoned", "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 5000, "given_up": true}
+      ],
+      "end": {"at": 5000, "outcome": "cancelled", "tries": 1}
+    }
+  },
+  {
+    "name": "cancelled-after-a-wait-that-is-too-long",
+    "description": "The same after a wait that did not fit, which counts as the end of the limit.",
+    "given": {
+      "limit": 5000,
+      "cancel_at": 2000,
+      "taken_at": 3000,
+      "strategy": [
+        {"wait": 6000}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 0, "result": "abandoned", "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 0, "outcome": "cancelled", "tries": 0}
+    }
+  },
+  {
+    "name": "cancelled-and-the-limit-inside-may-send",
+    "description": "The time is up and the program has cancelled when the call comes back. The cancellation goes first.",
+    "given": {
+      "limit": 5000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true, "takes": 6000, "cancelled_inside": true}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 6000, "result": "abandoned", "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 6000, "outcome": "cancelled", "tries": 0}
+    }
+  },
+  {
+    "name": "cancelled-while-the-strategy-gives-up",
+    "description": "The program cancels while the call runs in which the strategy gives up. No error has come out yet, so the cancellation counts.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"give_up": true, "cancelled_inside": true}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 0, "outcome": "cancelled", "tries": 0}
+    }
+  },
+  {
+    "name": "cancelled-after-the-strategy-gave-up",
+    "description": "The strategy has given up after a failed try, and the program cancels before it takes the error. The cancellation counts.",
+    "given": {
+      "limit": 300000,
+      "cancel_at": 2000,
+      "taken_at": 3000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"give_up": true}
+      ],
+      "tries": [
+        {"after": 1000, "status": 503}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 1000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 1000, "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 1000, "given_up": false}
+      ],
+      "end": {"at": 1000, "outcome": "cancelled", "tries": 1}
+    }
+  },
+  {
+    "name": "cancelled-after-a-failure-that-is-not-tried-again",
+    "description": "The try has failed, and the rules allow no other. The program cancels before it takes that error, so the cancellation counts.",
+    "given": {
+      "limit": 300000,
+      "found_name": false,
+      "cancel_at": 4000,
+      "taken_at": 5000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 3000, "fault": "host_not_found"}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 3000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 3000, "given_up": false}
+      ],
+      "end": {"at": 3000, "outcome": "cancelled", "tries": 1}
+    }
+  },
+  {
+    "name": "cancelled-after-a-token-could-not-be-renewed",
+    "description": "No new token came, and the program cancels before it takes the error. The cancellation counts.",
+    "given": {
+      "limit": 300000,
+      "cancel_at": 9000,
+      "taken_at": 10000,
+      "strategy": [
+        {"wait": 5000, "token_runs_out": {"takes": 3000, "fails": true}}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 8000, "result": "abandoned", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 8000, "outcome": "cancelled", "tries": 0}
+    }
+  },
+  {
+    "name": "storage-asks-for-a-wait",
+    "description": "The strategy hears what is left of it, so less after its own wait. A failure without such a wait clears it.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 4000},
+        {"may_send": true},
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 1000, "status": 503, "requested_wait": 10000},
+        {"after": 2000, "fault": "broken_off"},
+        {"after": 1000, "status": 200}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 1000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 1000, "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": 10000},
+        {"call": "may_send", "at": 5000, "elapsed": 5000, "time_left": 295000, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": 6000},
+        {"call": "ended", "at": 7000, "result": "failed", "elapsed": 5000, "time_left": 295000, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": 6000},
+        {"call": "wait_before", "at": 7000, "elapsed": 7000, "time_left": 293000, "failed_tries": 2, "last_failure": "broken_off", "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 7000, "elapsed": 7000, "time_left": 293000, "failed_tries": 2, "last_failure": "broken_off", "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 8000, "result": "answered", "elapsed": 7000, "time_left": 293000, "failed_tries": 2, "last_failure": "broken_off", "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 1000, "given_up": false},
+        {"from": 5000, "to": 7000, "given_up": false},
+        {"from": 7000, "to": 8000, "given_up": false}
+      ],
+      "end": {"at": 8000, "outcome": "answered", "tries": 3, "http_status": 200}
+    }
+  },
+  {
+    "name": "a-longer-wait-than-storage-asks-for",
+    "description": "Once the wait that storage asked for has passed, there is none.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 5000},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 1000, "status": 503, "requested_wait": 3000},
+        {"after": 1000, "status": 200}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 1000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 1000, "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": 3000},
+        {"call": "may_send", "at": 6000, "elapsed": 6000, "time_left": 294000, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": null},
+        {"call": "ended", "at": 7000, "result": "answered", "elapsed": 6000, "time_left": 294000, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 1000, "given_up": false},
+        {"from": 6000, "to": 7000, "given_up": false}
+      ],
+      "end": {"at": 7000, "outcome": "answered", "tries": 2, "http_status": 200}
+    }
+  },
+  {
+    "name": "a-shorter-wait-than-storage-asks-for",
+    "description": "A strategy of the program's own keeps its word: Spruit does not lengthen its wait.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 1000},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 1000, "status": 503, "requested_wait": 30000},
+        {"after": 1000, "status": 200}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 1000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 1000, "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": 30000},
+        {"call": "may_send", "at": 2000, "elapsed": 2000, "time_left": 298000, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": 29000},
+        {"call": "ended", "at": 3000, "result": "answered", "elapsed": 2000, "time_left": 298000, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": 29000}
+      ],
+      "tries": [
+        {"from": 0, "to": 1000, "given_up": false},
+        {"from": 2000, "to": 3000, "given_up": false}
+      ],
+      "end": {"at": 3000, "outcome": "answered", "tries": 2, "http_status": 200}
+    }
+  },
+  {
+    "name": "silent-for-thirty-seconds",
+    "description": "No byte has come in 30 seconds. Spruit gives the try up, and it has failed.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"hangs": true},
+        {"after": 1000, "status": 200}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 30000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 30000, "elapsed": 30000, "time_left": 270000, "failed_tries": 1, "last_failure": "no_answer", "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 30000, "elapsed": 30000, "time_left": 270000, "failed_tries": 1, "last_failure": "no_answer", "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 31000, "result": "answered", "elapsed": 30000, "time_left": 270000, "failed_tries": 1, "last_failure": "no_answer", "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 30000, "given_up": true},
+        {"from": 30000, "to": 31000, "given_up": false}
+      ],
+      "end": {"at": 31000, "outcome": "answered", "tries": 2, "http_status": 200}
+    }
+  },
+  {
+    "name": "silent-after-a-byte",
+    "description": "The 30 seconds begin again with each byte, and count in the middle of an answer too.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"give_up": true}
+      ],
+      "tries": [
+        {"bytes_at": [20000], "hangs": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 50000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 50000, "elapsed": 50000, "time_left": 250000, "failed_tries": 1, "last_failure": "no_answer", "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 50000, "given_up": true}
+      ],
+      "end": {"at": 50000, "outcome": "gave_up", "tries": 1, "last_failure": "no_answer"}
+    }
+  },
+  {
+    "name": "a-byte-every-twenty-nine-seconds",
+    "description": "Such a try never fails by itself. The limit ends it.",
+    "given": {
+      "limit": 100000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"bytes_at": [29000, 58000, 87000], "hangs": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 100000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 100000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 100000, "result": "abandoned", "elapsed": 0, "time_left": 100000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 100000, "given_up": true}
+      ],
+      "end": {"at": 100000, "outcome": "time_up", "tries": 1}
+    }
+  },
+  {
+    "name": "a-sign-in-in-the-middle-of-a-try",
+    "description": "Storage demands a token after one second, and the credential takes 45. The 30 seconds do not run meanwhile, and begin anew when the request goes out again. All of it is one try, and the strategy is not asked about the token.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"sign_in": {"at": 1000, "takes": 45000}, "after": 75000, "status": 200}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 75000, "result": "answered", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 75000, "given_up": false}
+      ],
+      "end": {"at": 75000, "outcome": "answered", "tries": 1, "http_status": 200}
+    }
+  },
+  {
+    "name": "silent-after-a-sign-in-in-the-middle-of-a-try",
+    "description": "The request goes out again with its token after 46 seconds, and then no byte comes. The 30 seconds count from there.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"give_up": true}
+      ],
+      "tries": [
+        {"sign_in": {"at": 1000, "takes": 45000}, "hangs": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 76000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 76000, "elapsed": 76000, "time_left": 224000, "failed_tries": 1, "last_failure": "no_answer", "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 76000, "given_up": true}
+      ],
+      "end": {"at": 76000, "outcome": "gave_up", "tries": 1, "last_failure": "no_answer"}
+    }
+  },
+  {
+    "name": "a-token-that-takes-two-minutes",
+    "description": "The request is one for a token. The 30 seconds without a byte do not count for it: a person may be signing in.",
+    "given": {
+      "limit": 300000,
+      "kind": "get_token",
+      "had_token": false,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 120000, "token": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 120000, "result": "answered", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 120000, "given_up": false}
+      ],
+      "end": {"at": 120000, "outcome": "answered", "tries": 1, "http_status": null}
+    }
+  },
+  {
+    "name": "no-token-and-never-had-one",
+    "description": "The try has failed, and there is no other.",
+    "given": {
+      "limit": 300000,
+      "kind": "get_token",
+      "had_token": false,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 1000, "fault": "no_token"}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 1000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 1000, "given_up": false}
+      ],
+      "end": {"at": 1000, "outcome": "not_tried_again", "tries": 1, "last_failure": "no_token"}
+    }
+  },
+  {
+    "name": "no-token-after-one-had-come",
+    "description": "The hub has had a token for storage before, so there is another try.",
+    "given": {
+      "limit": 300000,
+      "kind": "get_token",
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 1000, "fault": "no_token"},
+        {"after": 1000, "token": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 1000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 1000, "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "no_token", "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 1000, "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "no_token", "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 2000, "result": "answered", "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "no_token", "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 1000, "given_up": false},
+        {"from": 1000, "to": 2000, "given_up": false}
+      ],
+      "end": {"at": 2000, "outcome": "answered", "tries": 2, "http_status": null}
+    }
+  },
+  {
+    "name": "no-token-in-the-middle-of-a-try-and-never-had-one",
+    "description": "Storage demands a token, and the credential gives none. The hub has found the name of the account before, but never had a token. Each of the two counts by itself, so there is no other try.",
+    "given": {
+      "limit": 300000,
+      "had_token": false,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"sign_in": {"at": 400, "takes": 600, "fails": true}, "hangs": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 1000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 1000, "given_up": false}
+      ],
+      "end": {"at": 1000, "outcome": "not_tried_again", "tries": 1, "last_failure": "no_token"}
+    }
+  },
+  {
+    "name": "a-first-token-in-the-middle-of-a-try",
+    "description": "The hub's first token comes in the middle of the first try, which then fails with a 503. So the hub has had one, and when none comes in the second try, there is a third.",
+    "given": {
+      "limit": 300000,
+      "had_token": false,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"sign_in": {"at": 400, "takes": 600}, "after": 2000, "status": 503},
+        {"sign_in": {"at": 400, "takes": 600, "fails": true}, "hangs": true},
+        {"after": 1000, "status": 200}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 2000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 2000, "elapsed": 2000, "time_left": 298000, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": null},
+        {"call": "may_send", "at": 2000, "elapsed": 2000, "time_left": 298000, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": null},
+        {"call": "ended", "at": 3000, "result": "failed", "elapsed": 2000, "time_left": 298000, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": null},
+        {"call": "wait_before", "at": 3000, "elapsed": 3000, "time_left": 297000, "failed_tries": 2, "last_failure": "no_token", "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 3000, "elapsed": 3000, "time_left": 297000, "failed_tries": 2, "last_failure": "no_token", "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 4000, "result": "answered", "elapsed": 3000, "time_left": 297000, "failed_tries": 2, "last_failure": "no_token", "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 2000, "given_up": false},
+        {"from": 2000, "to": 3000, "given_up": false},
+        {"from": 3000, "to": 4000, "given_up": false}
+      ],
+      "end": {"at": 4000, "outcome": "answered", "tries": 3, "http_status": 200}
+    }
+  },
+  {
+    "name": "name-not-found-and-never-was",
+    "description": "The try has failed, and there is no other.",
+    "given": {
+      "limit": 300000,
+      "found_name": false,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 1000, "fault": "host_not_found"}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 1000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 1000, "given_up": false}
+      ],
+      "end": {"at": 1000, "outcome": "not_tried_again", "tries": 1, "last_failure": "host_not_found"}
+    }
+  },
+  {
+    "name": "name-found-by-a-try-that-failed",
+    "description": "The first try gets an address for the name, and the connection is refused. So the name counts as found, and when it is missing in the second try, there is a third.",
+    "given": {
+      "limit": 300000,
+      "found_name": false,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 1000, "fault": "no_connection", "name_found": true},
+        {"after": 1000, "fault": "host_not_found"},
+        {"after": 1000, "status": 200}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 1000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 1000, "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "no_connection", "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 1000, "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "no_connection", "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 2000, "result": "failed", "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "no_connection", "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 2000, "elapsed": 2000, "time_left": 298000, "failed_tries": 2, "last_failure": "host_not_found", "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 2000, "elapsed": 2000, "time_left": 298000, "failed_tries": 2, "last_failure": "host_not_found", "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 3000, "result": "answered", "elapsed": 2000, "time_left": 298000, "failed_tries": 2, "last_failure": "host_not_found", "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 1000, "given_up": false},
+        {"from": 1000, "to": 2000, "given_up": false},
+        {"from": 2000, "to": 3000, "given_up": false}
+      ],
+      "end": {"at": 3000, "outcome": "answered", "tries": 3, "http_status": 200}
+    }
+  },
+  {
+    "name": "slow-room-and-token",
+    "description": "Waiting for room in memory and for a token is part of the time.",
+    "given": {
+      "limit": 300000,
+      "ready_at": 290000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"hangs": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 290000, "elapsed": 290000, "time_left": 10000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 290000, "elapsed": 290000, "time_left": 10000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 300000, "result": "abandoned", "elapsed": 290000, "time_left": 10000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 290000, "to": 300000, "given_up": true}
+      ],
+      "end": {"at": 300000, "outcome": "time_up", "tries": 1}
+    }
+  },
+  {
+    "name": "no-room-before-the-limit",
+    "description": "The strategy is never asked.",
+    "given": {
+      "limit": 5000,
+      "ready_at": null,
+      "strategy": [],
+      "tries": []
+    },
+    "expected": {
+      "calls": [],
+      "tries": [],
+      "end": {"at": 5000, "outcome": "time_up", "tries": 0}
+    }
+  },
+  {
+    "name": "cancelled-before-the-first-question",
+    "description": "The strategy is never asked.",
+    "given": {
+      "limit": 300000,
+      "ready_at": 10000,
+      "cancel_at": 3000,
+      "strategy": [],
+      "tries": []
+    },
+    "expected": {
+      "calls": [],
+      "tries": [],
+      "end": {"at": 3000, "outcome": "cancelled", "tries": 0}
+    }
+  },
+  {
+    "name": "the-token-runs-out-during-a-wait",
+    "description": "Spruit gets a new one before it asks whether the try may go out.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"wait": 5000, "token_runs_out": {"takes": 3000}},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 1000, "status": 200}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 8000, "elapsed": 8000, "time_left": 292000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 9000, "result": "answered", "elapsed": 8000, "time_left": 292000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 8000, "to": 9000, "given_up": false}
+      ],
+      "end": {"at": 9000, "outcome": "answered", "tries": 1, "http_status": 200}
+    }
+  },
+  {
+    "name": "the-token-cannot-be-renewed",
+    "description": "The request fails without that question. Its second wait has ended as abandoned, since no try went out after it. Only the request's own try counts.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 5000, "token_runs_out": {"takes": 3000, "fails": true}}
+      ],
+      "tries": [
+        {"after": 1000, "status": 503}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 1000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 1000, "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": null},
+        {"call": "ended", "at": 9000, "result": "abandoned", "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 1000, "given_up": false}
+      ],
+      "end": {"at": 9000, "outcome": "no_token", "tries": 1}
+    }
+  },
+  {
+    "name": "the-limit-while-a-token-is-renewed",
+    "description": "The new token has to come within the same limit.",
+    "given": {
+      "limit": 10000,
+      "strategy": [
+        {"wait": 5000, "token_runs_out": {"takes": null}}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 10000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 10000, "result": "abandoned", "elapsed": 0, "time_left": 10000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 10000, "outcome": "time_up", "tries": 0}
+    }
+  },
+  {
+    "name": "wait-before-throws",
+    "description": "The request ends with the exception. No wait was granted, so there is no call of `ended`.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"throws": "A"}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 0, "outcome": "threw", "tries": 0, "exception": "A"}
+    }
+  },
+  {
+    "name": "may-send-throws",
+    "description": "The wait was granted, so Spruit reports it as abandoned.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"wait": 0},
+        {"throws": "A"}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 0, "result": "abandoned", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 0, "outcome": "threw", "tries": 0, "exception": "A"}
+    }
+  },
+  {
+    "name": "may-send-and-ended-throw",
+    "description": "The first exception stays, and `ended` is called once.",
+    "given": {
+      "limit": 300000,
+      "ended_throws": {"1": "B"},
+      "strategy": [
+        {"wait": 0},
+        {"throws": "A"}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 0, "result": "abandoned", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 0, "outcome": "threw", "tries": 0, "exception": "A"}
+    }
+  },
+  {
+    "name": "ended-throws-after-a-failure",
+    "description": "The request ends with the exception, and there is no other try. In Rust, `ended` must not panic.",
+    "only": ".NET",
+    "given": {
+      "limit": 300000,
+      "ended_throws": {"1": "B"},
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 1000, "status": 503}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 1000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 1000, "given_up": false}
+      ],
+      "end": {"at": 1000, "outcome": "threw", "tries": 1, "exception": "B"}
+    }
+  }
+]

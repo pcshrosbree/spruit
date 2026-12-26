@@ -13,6 +13,7 @@
 > storage or of the live hub. Golden data for a read of files only is in
 > [`testdata/stream/`](../testdata/stream/README.md) and [`testdata/partition/`](../testdata/partition/README.md).
 > [`testdata/names/`](../testdata/names/README.md) has cases for file names. The tests of both libraries run those.
+> [`testdata/retry/`](../testdata/retry/README.md) has cases for one request to storage with its tries. No library runs those yet.
 > More golden data is to come ([#19](https://github.com/pcshrosbree/spruit/issues/19)).
 
 This page covers the stream of one Event Hubs partition source
@@ -523,6 +524,8 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   - *Another time that ends first,* such as the answer time (ITEM-18), has the outcome that its own rule gives it.
   - *Cancelling* ends a wait for storage at once.
   - *A warning* goes to the log once a partition's requests have been in trouble for 30 seconds. Trouble begins with a failed try: a strategy that only holds a request back is none, and neither is a token that has not come yet. An entry follows when all of them work again. If the stream ends first, there is no such entry.
+
+  The cases in [`testdata/retry/`](../testdata/retry/README.md) show these points for one request. They leave out a token that several requests share, a part that is fetched ahead, the default strategy's waits, the warning, and what the stream does once a request has failed.
 
 ## Canonical form
 

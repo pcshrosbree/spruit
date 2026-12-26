@@ -1,0 +1,97 @@
+# Retry cases
+
+> *What Spruit asks and tells a retry strategy during one request to storage, which tries go out, and how the request ends. Each case has events with their times, and what has to come. Nothing here is a file or a real answer. A test needs no storage, and with a clock of its own it does not have to wait. No library runs the cases yet.*
+
+They show [ITEM-24](../../spec/stream-items.md#requests-to-storage) and the decisions behind it, above all [0086](../../docs/decisions/0086-a-program-can-bring-its-own-retry-strategy.md), [0090](../../docs/decisions/0090-corrections-to-how-spruit-waits-and-tries-again.md) and [0093](../../docs/decisions/0093-more-exact-rules-for-waiting-and-trying-again.md). The names of the calls and values are those of [0094](../../docs/decisions/0094-names-for-retries-and-the-waits-that-spruit-brings-along.md), in Rust's form.
+
+The calls, tries and ends were worked out by hand from the decisions. [`check_retry_cases.py`](../../spikes/capture-cases/check_retry_cases.py) works them out again from the events and compares the two, and `just spikes-cases-check` runs it.
+
+## The form
+
+`cases.json` is a list of cases, each with a `name`, a `description`, what is `given` and what is `expected`. With `"only": ".NET"`, a case is for that library alone.
+
+All times are whole milliseconds. `at` in `expected`, `from`, `to`, `ready_at`, `cancel_at` and `taken_at` are moments. They count from when the request is needed, which is when its limit begins. The times in `bytes_at`, and `at` in `sign_in`, count from the start of their try. All others are lengths of time.
+
+### What is given
+
+| Key | Meaning |
+| --- | --- |
+| `limit` | The limit, or `null` for none |
+| `kind` | The kind of the request: `list_files`, `read_file` or `get_token`. Without this key, it is `read_file` |
+| `had_token`, `found_name` | Whether the hub has had a token for storage before, and has found the name of the account. Without the key, it has |
+| `ready_at` | When the room in memory is there, and the token if one is needed before a try. If `had_token` is `false`, none is needed then: storage demands one in the middle of a try, or the request is itself one for a token. Without this key, at once. `null` is never |
+| `strategy` | What the strategy answers, in the order of the questions |
+| `tries` | How each try goes that is sent, in their order |
+| `cancel_at` | When the program cancels. In Rust, that is when it drops the stream |
+| `taken_at` | When the program takes the result. Without this key, at once |
+| `ended_throws` | Which call of `ended` throws, and which exception. `{"1": "B"}` means that the first call throws `B` |
+
+An answer of the strategy has one of these keys: `wait` (`wait_before` grants a wait), `give_up` (`true`: `wait_before` gives `None`, or `null` in .NET), `may_send` (what `may_send` answers, `true` or `false`), or `throws`, with a name for the exception. In Rust, the strategy panics, and the test needs a build in which a panic unwinds. An answer can have more:
+
+| Key | Meaning |
+| --- | --- |
+| `takes` | How long the call takes. Without this key, no time |
+| `cancelled_inside` | The program cancels while the call runs, just before it returns |
+| `token_runs_out` | With `wait`: the token runs out at the moment when this wait ends, and Spruit begins to get a new one then. That `takes` so long, or never ends if it is `null`. With `fails`, none comes |
+
+A try has these keys:
+
+| Key | Meaning |
+| --- | --- |
+| `after` | How long after its start the try has its outcome, which is one of the next three |
+| `status` | A whole answer with this HTTP status. With the fault `broken_off`, the answer began with it and did not become whole |
+| `token` | `true`: the credential has given a token. Only for the kind `get_token` |
+| `fault` | A failure without a whole answer: `no_connection`, `host_not_found`, `no_token` or `broken_off` |
+| `hangs` | `true`, in place of `after`: storage gives no outcome. Spruit gives the try up, or it ends with a `sign_in` that fails |
+| `requested_wait` | How long storage asks to wait before another try |
+| `bytes_at` | When single bytes come that do not make the answer whole. If a try has an outcome and not this key, no byte comes before the outcome |
+| `sign_in` | Storage demands a token `at` this time after the start of the try. The credential `takes` so long from then on, and the request goes out again at once. With `fails`, it gives none, and the try has failed at that moment |
+| `name_found` | The name server has given an address, although the try fails |
+| `before_stop` | The outcome comes at the moment of the limit or the cancellation, or later, and is there before Spruit acts on that. So the test lets Spruit see the outcome first |
+
+### What is expected
+
+**`calls`** has every call to the strategy, in order. `call` is `wait_before`, `may_send` or `ended`, and `at` is when it begins. `ended` has a `result`: `answered`, `failed` or `abandoned`. The other keys are what the strategy is told, each `null` if it is empty:
+
+| Key | Meaning |
+| --- | --- |
+| `elapsed` | The time since the request was needed |
+| `time_left` | The time until the limit. Empty if there is none |
+| `failed_tries` | How many tries have failed |
+| `last_failure` | How the last of them failed: `no_connection`, `host_not_found`, `no_token`, `no_answer`, `broken_off`, `busy` or `server_error` |
+| `http_status` | The status of that failure, if it was `busy` or `server_error` |
+| `requested_wait` | What is left of the wait that storage asked for with that failure. Empty once it has passed |
+
+`ended` gets the same values as the question before it, and not those of its own moment. Two more values are not written down, and a test checks them too: the request's number, which is the same in all calls of a case, and its kind, which is the one that is given.
+
+A cancellation or a limit has its effect at its own moment. Spruit cannot interrupt a call of the strategy, though, and looks at both when the call returns. A test with a clock of its own first lets everything run that can run, and only then moves the clock on. In Rust, this includes a call of `ended` after the stream has been dropped. With `before_stop`, the test holds the limit or the cancellation back until Spruit has seen the outcome.
+
+**`tries`** has every try that went out, with its start and its end. A sign-in in its middle is part of it. `given_up` says whether Spruit stopped it, because of the limit, a cancellation or 30 seconds without a byte.
+
+**`end`** says when the request was over, how many `tries` went out, and how it ended, the `outcome`. That is about the request and not about the stream: what a program still gets after it has cancelled is no matter of these cases. `at` does not depend on `taken_at`.
+
+| Outcome | Meaning |
+| --- | --- |
+| `answered` | A whole answer, with its `http_status`. It can be one such as 403 or 404, for which the request has failed all the same. For a token, `http_status` is `null` |
+| `refused` | The strategy gave up before the first try |
+| `gave_up` | The strategy gave up after failed tries. `last_failure` has the last one |
+| `not_tried_again` | The try failed, and the rules allow no other. `last_failure` says how |
+| `time_up` | The limit is over, or a wait did not end before it |
+| `no_token` | The token ran out, and there was no new one |
+| `cancelled` | The program cancelled before the request had an answer. It also counts if the request had already failed in another way, but the program had not taken the error yet, unless that error is an exception of the strategy. In Rust, nothing comes out then |
+| `threw` | The strategy threw this `exception` |
+
+**The pause after a "no".** How long Spruit pauses after `may_send` has said no is its own matter. A test adds it: `pauses` says how many have passed since the request began, and each one is added to `at`, `from`, `to` and `elapsed`, and taken from `time_left` and `requested_wait`. Without this key, there was none. In the cases, every pause that is taken from `requested_wait` comes after the failure with which storage asked for that wait. The cases hold for every pause of more than a millisecond and less than a second, if all pauses of one request are equally long. No decision sets these bounds. With a shorter pause, `the-limit-after-a-no` and `cancelled-after-a-no` would need one more answer of the strategy. The script tries 2, 100 and 999 milliseconds.
+
+**A cancellation and another error.** Decision 0093 says that a cancellation goes before the end of a limit as long as that error has not come out, and leaves the other errors open. The cases go further: a cancellation also goes before the errors of `refused`, `gave_up`, `not_tried_again` and `no_token`. A decision record that says so is to come with the first code for storage. What holds for an exception of the strategy stays open.
+
+## What the cases do not cover
+
+- **A token that several requests share.** The calls for a new token, which is a request of its own, are not listed either, and neither is why none came.
+- **That Spruit has the room in memory before it starts to fetch a token.** `ready_at` is the moment when it has both.
+- **A part of a file that is fetched ahead** of being needed.
+- **The waits that Spruit's own strategy chooses.** The strategy here gives fixed answers.
+- **A request for a file's properties.** Its kind is `read_file`, and nothing else is different.
+- **Which fault it is** when a name server does not answer, a certificate is refused, or bytes come that are not HTTP. A case gives the fault by its name.
+- **The texts of errors, the log and the metrics.**
+- **What the stream does** when a request that it needs has failed.
