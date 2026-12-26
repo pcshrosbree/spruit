@@ -2,22 +2,23 @@
 
 > *How a program's author tests it without Azure. The test states what one partition holds, how Capture writes its files, and when the program starts. The real reader then reads a simulated service, in memory and on simulated time. Whatever is to go wrong has a name in the test, and a fault that is planned and never met fails it.*
 
-> **Status:** design; nothing of it is built, and every name is open. [Decision 0060](../decisions/0060-the-testing-packages-and-their-reach.md) settles the packages and how they reach the reader. This page is about what a test says and what it may rely on. How Spruit itself
+> **Status:** design; nothing of it is built, and every name of the testing packages is open. [Decision 0060](../decisions/0060-the-testing-packages-and-their-reach.md) settles the packages and how they reach the reader, and [decision 0092](../decisions/0092-names-for-opening-a-hub-and-reading-it.md) the names of what a program opens and reads. This page is about what a test says and what it may rely on. How Spruit itself
 > is tested is in the [testing strategy](testing-strategy.md), except for [the part that concerns the simulation](#how-spruit-tests-itself-with-it).
 
-## Three kinds of test
+## Four kinds of test
 
 | Kind | What runs | What it shows | What it cannot show |
 | --- | --- | --- | --- |
 | The handler alone | The program's handler, on a batch made from a history | The program's own rules, such as what a second cancellation does | Anything about reading |
+| A stand-in for the reader, in .NET only | A class of the program, on items that the test gives it | What that class does with what it reads | Whether a real read gives that. None of Spruit's rules run |
 | One Capture file | [The file's own read](api.md#read-a-file-that-is-in-memory), through the real decoder | The handler on real events | The switch, live reading, time, going on from a checkpoint |
 | A simulation | The real reader over a simulated service | Order, the switch, gaps, restarts, waits | The AMQP library, sign-in, the network |
 
-**There is no stream that a test fills item by item.** It could hold what no reader gives, such as a switch without its check, and the program would be tested against something that cannot happen.
+**What happens at a gap, a switch or a restart is for the simulation to show.** A read that a test fills by itself can hold what no reader gives, such as a switch without its check. So .NET has one only for [a stand-in](#a-stand-in-for-the-reader), and Rust has none: there, a program tests its handler with a batch, uses the simulation, or writes a trait of its own.
 
 ## A program that can be tested
 
-A test has to be able to give the program its hub, its checkpoint store and, if it needs one, its clock. The samples on this page use this service. It refunds an order that is cancelled after it was paid, and writes a report when it has waited 30 seconds for a batch:
+A test has to be able to give the program its hub, its checkpoint store and, if it needs one, its clock. Most samples on this page use this service. It refunds an order that is cancelled after it was paid, and writes a report when it has waited 30 seconds for a batch:
 
 ```csharp
 public sealed class RefundService(EventHub hub, Progress progress, Ledger ledger, TimeProvider clock)
@@ -78,6 +79,55 @@ public void An_order_that_is_cancelled_twice_is_refunded_once()
     ledger.Refunds.ShouldBe(["O-7"]);
 }
 ```
+
+## A stand-in for the reader
+
+Some code reads by itself, without a plan, and a test only wants to give it two events. In .NET, such a class takes an [`IEventReader<EventHubsEvent>`](api.md#test-a-program) in place of a partition ([decision 0092](../decisions/0092-names-for-opening-a-hub-and-reading-it.md)):
+
+```csharp
+public sealed class OrderExport(IEventReader<EventHubsEvent> orders, Ledger ledger)
+{
+    public async Task RunAsync(CancellationToken cancellationToken)
+    {
+        await foreach (var batch in orders.ReadBatchesAsync(Start.EarliestAvailable, Gaps.Stop, cancellationToken).Until(End.CaughtUp))
+        {
+            ledger.Apply(batch);
+        }
+    }
+}
+```
+
+In production, it gets `hub.Partition("0")` or a group. Because of `Until`, the settings of each hub then have to say files only, as in `ReadFrom.FilesOnly(askHub: false)`. A test gives it a class of its own, or an object from a mocking library:
+
+```csharp
+private sealed class OneBatch(EventBatch<EventHubsEvent> batch) : IEventReader<EventHubsEvent>
+{
+    public StreamRead<EventBatch<EventHubsEvent>> ReadBatchesAsync(
+        Start start, Func<Gap<EventHubsEvent>, GapAction> onGap, CancellationToken cancellationToken = default) => TestRead.Of(batch);
+
+    public StreamRead<StreamItem<EventHubsEvent>> ReadItemsAsync(
+        Start start, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+}
+
+[Fact]
+public async Task The_export_refunds_a_cancelled_order()
+{
+    var batch = PartitionHistory.Of<OrderEvent>(OrderJson.Write, firstSequenceNumber: 41)
+        .Event(new OrderEvent("O-7", "Paid"), enqueued: At("09:59:59"))
+        .Event(new OrderEvent("O-7", "Cancelled"), enqueued: At("10:01:31"))
+        .ToBatch(Origin.Files);
+    var ledger = new Ledger();
+
+    await new OrderExport(new OneBatch(batch), ledger).RunAsync(CancellationToken.None);
+
+    ledger.Refunds.ShouldBe(["O-7"]);
+}
+```
+
+- **What the stand-in returns comes from the testing package,** since only Spruit can make a read, a batch or a gap. `TestRead.Of` stands for the call that makes a read from batches, or from items of every kind.
+- **Such a read gives its items and then ends.** `Until` and a [wait limit](api.md#when-nothing-comes) can be called on it, so the program's code stays as it is, but they change nothing: the read ends anyway, and never waits.
+- **It tests the program, and not Spruit.** Nobody calls the function for gaps, for example, unless the stand-in or the test does. And if a hub's settings don't fit `Until`, only a real read says so. The package can also make a gap, to test that function by itself.
+- **It fits a class that is given its reader.** One that takes the whole hub and picks its partitions, like the service above, needs the simulation. So does a plan, which takes only Spruit's own types.
 
 ## A simulation
 
@@ -445,7 +495,7 @@ Two of the planned faults are in the first release because every program has to 
 
 ## What is still open
 
-- **All names.**
+- **All names of the testing packages,** also of the read and the gap for a stand-in, and in which release those two come.
 - **How the simulation learns that everything is idle,** above all in Rust, and the rule for the end of a history (rule 2).
 - **How a run call gives both the log and what the program returned,** in each language, and the log of a run that failed.
 - **The default values, range and precision of [the reader's set times](api.md#the-readers-set-times).** They are settings of the hub, which a test can read, so that it can move the clock past them ([decision 0067](../decisions/0067-the-readers-set-times.md)).

@@ -4,7 +4,7 @@
 
 > **Status:** a sketch for discussion, and no specification. Only [the plain calls that read one Capture file](#read-a-file-that-is-in-memory) exist so far, from a local disk or from its bytes, with their event and their errors. The [decision records](../decisions/README.md) and the
 > [specification](../../spec/README.md) win over it. The names follow the rules of [decision 0023](../decisions/0023-naming-rules-for-the-public-interface.md).
-> Where the page says ***record to come***, the shape is agreed and its decision record is still missing. [A list](#what-waits-for-a-record) is near the end.
+> The names for opening a hub and reading it are those of [decision 0092](../decisions/0092-names-for-opening-a-hub-and-reading-it.md), and can still change until the first release. Where the page says ***record to come***, the shape is agreed and its decision record is still missing. [A list](#what-waits-for-a-record) is near the end.
 
 Spruit reads a partition's older events from the *files* that Event Hubs Capture writes to Azure Storage, and its recent ones *live* from the hub. A program sees one stream and
 need not know which it is reading. The types for Event Hubs come from `Spruit.EventHubs` or `spruit-eventhubs`, and the rest from `Spruit.Core` or `spruit-core`
@@ -16,6 +16,7 @@ need not know which it is reading. The types for Event Hubs come from `Spruit.Ev
 | --- | --- | --- |
 | Read the events, with a rule for gaps | `source.ReadBatchesAsync(start, onGap)` | `source.read_batches(start, on_gap)` |
 | Read every kind of item | `source.ReadItemsAsync(start)` | `source.read_items(start)` |
+| Give a read of files only an end | `read.Until(End.CaughtUp)` | `read.until(End::CaughtUp)` |
 | Hand over the whole job | `plan.RunAsync(handler)` | `plan.run(stop, handler)` |
 | Hand over the job, and keep a loop of its own | `plan.RunEachAsync(loop)` | `plan.run_each(stop, run_loop)` |
 | Keep an event | Keep it: by default it owns its memory | Copy it, or keep its batch |
@@ -44,11 +45,13 @@ EventHubPartition partition = hub.Partition("0");
 In Rust:
 
 ```rust
-let hub = EventHub::new(settings, credential);
+let hub = EventHub::new(settings, credential)?;
 let partition = hub.partition("0");
 ```
 
-**The type of a read names the event's type,** here `EventHubsEvent`, so the compiler knows every field of an event ([decision 0045](../decisions/0045-the-event-model.md)). In Rust, where the batch owns the data and an event is a view of it, the parameter says whose events they are; its exact form is open.
+**The type of a read names the event's type,** here `EventHubsEvent`, so the compiler knows every field of an event ([decision 0045](../decisions/0045-the-event-model.md)). In Rust, where the batch owns the data and an event is a view of it, the parameter says whose events they are; its exact form is open. In .NET, both reads return a `StreamRead<TItem>`, in Rust a `BatchReader` or an `ItemReader`.
+
+**Until Spruit can read the live hub,** opening a hub fails unless its settings say files only, with `askHub` off ([below](#which-source-a-read-uses)).
 
 **The Rust samples** run inside a tokio runtime, with `std::time::Duration`, `futures::Stream` and `futures::TryStreamExt` in scope.
 
@@ -194,9 +197,9 @@ So no watermark says that a day by *enqueued* time is complete. In a group that 
 ## Say where to start
 
 The program always says it. There is no default, because a wrong guess either reads years of events or silently leaves them out.
-[Decision 0055](../decisions/0055-where-a-read-can-start.md) and [ITEM-19](../../spec/stream-items.md#starts-and-resumes) have the rules. The decision leaves the spelling open; this page uses these names:
+[Decision 0055](../decisions/0055-where-a-read-can-start.md) and [ITEM-19](../../spec/stream-items.md#starts-and-resumes) have the rules. The names are those of [decision 0092](../decisions/0092-names-for-opening-a-hub-and-reading-it.md). The older decision and the specification have others for the same starts:
 
-| Start | Meaning | In the decision |
+| Start | Meaning | In decision 0055 |
 | --- | --- | --- |
 | `Start.EarliestAvailable` | The oldest event that the files or the hub holds. That can be years back | `Earliest` |
 | `Start.FromNow` | The first event after the end that the hub reports for this start. With files only, the first after the end of the files | `Newest` |
@@ -209,8 +212,8 @@ The program always says it. There is no default, because a wrong guess either re
 - **The name says whether the given event is included,** so there is no flag.
 - **A start is no filter.** From the first event on, every later one follows, even one with an earlier enqueued time.
 - **A sequence number or an offset is for one partition,** since it means something else in each. Those starts have a type of their own, which only a partition's reads take. A group or a plan that is given one does not compile. Both are Event Hubs' own terms, so the type is in the Event Hubs package.
-- **A program that may have no checkpoint yet** says what to do then: `Start.Resume(saved, ifNone: Start.EarliestAvailable)`.
-- **For a read of [files only](#which-source-a-read-uses),** every row takes its events from the files alone, whatever the hub holds. If a file cannot be read, a resume may ask the hub whether its event is still the newest (below, [decision 0076](../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)). On a resume from a checkpoint that names an event, it waits while the files have not reached that event, unless the read [ends when caught up](#end-when-caught-up). If the files have passed it without holding it, a gap item comes first, unless one already covers that break. On a resume *after* an event, there is none either if the next event has exactly the next number and is the first in its file ([decision 0076](../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)).
+- **A program that may have no checkpoint yet** chooses its start itself, for example `saved is null ? Start.EarliestAvailable : Start.Resume(saved)` in C#.
+- **For a read of [files only](#which-source-a-read-uses),** every row takes its events from the files alone, whatever the hub holds. On a resume *after* an event, if the file that may hold it cannot be read and the files show no later event, the reader asks the hub whether the checkpoint's event is still the newest, provided `askHub` is on (below, [decision 0076](../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)). On a resume from a checkpoint that names an event, it waits while the files have not reached that event, unless the read [ends when caught up](#end-when-caught-up). If the files have passed it without holding it, a gap item comes first, unless one already covers that break. On a resume *after* an event, there is none either if the next event has exactly the next number and is the first in its file ([decision 0076](../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)).
 - **A start at the oldest event that the hub itself still holds,** `HubStart.EarliestInHub`, is planned for people who leave Microsoft's Event Processor (*record to come*).
 
 ## Read a group
@@ -254,7 +257,7 @@ while let Some(batch) = batches.next_batch().await? {
   ([#34](https://github.com/pcshrosbree/spruit/issues/34)). One batch can hold events of several partitions.
 - **One rule for gaps serves the whole group.** A gap names its partition's source.
 - **The order goes by the hubs' clocks.** Two hubs' clocks can disagree, so the order of their events need not be the one in which things happened ([invariant 12](invariants.md)).
-- **Nobody outside Spruit can write a source.** A program can name the type of a partition, a group, and what a plan reads, but not implement it. What a source does inside is the connector interface, which stays internal
+- **Nobody outside Spruit can write a source.** A program can name the type of a partition, a group, and what a plan reads. But Spruit's classes are closed, and a group and a plan take only those. For tests in .NET there is an interface with the two reads, which a program can implement ([Test a program](#test-a-program)). What a source does inside is the connector interface, which stays internal
   ([decision 0007](../decisions/0007-connector-interface-stays-internal.md)).
 - **A partition group is not an Event Hubs consumer group.** The first names the partitions to merge. The second belongs to the hub, which limits how many can read one partition live in it at once
   ([The consumer group](#the-consumer-group)). Reading files takes no such place.
@@ -306,7 +309,18 @@ loop {
 
 ## End when caught up
 
-A job that fills a table once, or takes what is new each night, should finish by itself. A read of [files only](#which-source-a-read-uses) can be given an end for that, `End.CaughtUp` ([decision 0064](../decisions/0064-a-read-can-end-when-it-has-caught-up.md)). In a [plan](#run-a-plan) it is the field `Until`. How a read outside a plan asks for it is open.
+A job that fills a table once, or takes what is new each night, should finish by itself. A read of [files only](#which-source-a-read-uses) can be given an end for that, `End.CaughtUp` ([decision 0064](../decisions/0064-a-read-can-end-when-it-has-caught-up.md)). In a [plan](#run-a-plan) it is the field `Until`. Outside a plan, a program calls `Until` on the read, before the loop starts ([decision 0092](../decisions/0092-names-for-opening-a-hub-and-reading-it.md)):
+
+```csharp
+var batches = partition.ReadBatchesAsync(Start.EarliestAvailable, Gaps.Stop, cancellationToken).Until(End.CaughtUp);
+```
+
+```rust
+let mut batches = partition.read_batches(Start::EarliestAvailable, gaps::stop).until(End::CaughtUp);
+```
+
+- **Both kinds of read have it,** for a partition and for a group. Without it, a read of files only waits for the next file.
+- **Once the loop has begun, it is too late,** even if no batch has come yet. In .NET, it begins with the call of `GetAsyncEnumerator`, which `await foreach` makes first. `Until` then throws an `InvalidOperationException`, and the loop goes on unchanged. In Rust, it begins when the reader is first polled for a batch or an item. `until` returns the reader itself, so the error comes with the next request, and after it nothing more.
 
 - **The reader lists each partition's files once, when the read starts.** For this read, those are all the files there are. Where another read would wait for a later file, this one ends normally: the loop finishes in .NET, and the next batch is `None` in Rust.
 - **A list that the reader can't get in full is an error,** and so is one that takes too long. That limit is open ([#28](https://github.com/pcshrosbree/spruit/issues/28)). A long list comes in pages, so it need not show the files of one single moment.
@@ -441,7 +455,7 @@ plan.run_each(stop, |mut assignment| async move {
 **An error is not a gap.** After an error nothing more comes; after a gap the stream can go on. A Capture file that the reader needs and cannot read [ends the read](#a-file-that-cannot-be-read). So does a live message whose sequence number, enqueued time or offset cannot be used ([decision 0069](../decisions/0069-the-good-events-before-a-bad-one-are-delivered.md)). Which other failures end a stream is open
 ([#27](https://github.com/pcshrosbree/spruit/issues/27)).
 
-**A read that stops at a gap by the program's own rule ends with an error of its own type** ([decision 0058](../decisions/0058-a-run-and-how-it-saves-stops-and-fails.md)), which carries the gap: `ReadStoppedAtGapException` in .NET. It comes in the place of the next batch.
+**A read that stops at a gap by the program's own rule ends with an error of its own type** ([decision 0058](../decisions/0058-a-run-and-how-it-saves-stops-and-fails.md)), which carries the gap: `ReadStoppedAtGapException` in .NET, `ReadError::StoppedAtGap` in Rust. It comes in the place of the next batch.
 
 **A read also ends with an error of its own type if two events share one number and the reader cannot tell where to go on** ([decision 0062](../decisions/0062-another-event-under-the-same-number.md)). For each such disagreement that still stands, the error names the source and gives the event that the reader knew and the other one, by sequence number, offset and enqueued time, without their contents. If the reader knew neither, it gives both and their sources. The gap item with the reason `position-mismatch` comes when the disagreement is found. That can be long before the error, and no second one comes with it.
 
@@ -454,7 +468,7 @@ holds, and yields the mode changes and gaps that are left. So a gap's `LastKnown
 | .NET, through Rx (`Spruit.Reactive`) | `OnError`, with the reader's exception |
 | .NET, `await Parallel.ForEachAsync` ([below](#several-workers)) | The reader's exception. If a handler failed as well, `await` gives one of them, and the task's `Exception` can hold both |
 | .NET, a plan | The reader's exception, from the run call |
-| Rust | An `Err` with the reader's error type, called `ReadError` here, and then nothing more. A plan's run call returns an `Err` too |
+| Rust | An `Err` with a `ReadError`, and then nothing more. A plan's run call returns an `Err` too |
 
 A .NET program can also meet the exception inside another one. On a task that has failed, `Wait()` throws an `AggregateException` and `Exception` holds one. On a channel whose writer completed it with an error, `ReadAsync`
 first returns the items that are still queued, and then throws a `ChannelClosedException` with the error inside.
@@ -464,7 +478,7 @@ standard .NET type says what went wrong, such as `IOException`, Spruit uses it. 
 
 **Open:**
 
-- **Which other types there are, and exactly what they carry,** among them those for [a file that cannot be read](#a-file-that-cannot-be-read). What those have to say is settled there. An event that cannot be used gives [the error for a refused Capture file](#read-a-file-that-is-in-memory), with kinds of its own. The other types, and their fields, are not settled. Settled are the two above, but for their names, and the error for a refused Capture file. That one says what is wrong, which file if known, and where the fault is if it has a position
+- **Which other types there are, and exactly what they carry,** among them those for [a file that cannot be read](#a-file-that-cannot-be-read). What those have to say is settled there. An event that cannot be used gives [the error for a refused Capture file](#read-a-file-that-is-in-memory), with kinds of its own. The other types, and their fields, are not settled. Settled are the two above, though the second has no name yet, and the error for a refused Capture file. That one says what is wrong, which file if known, and where the fault is if it has a position
   ([decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md)). No error of Spruit's holds an event's contents or a secret, even in an error it wraps
   ([CAP-33](../../spec/capture-file.md#errors) says so for this one). The exception is an error of a stream of the program's own: if Spruit reports it, it comes out unchanged, in Rust inside `ReadError::Io` ([decision 0082](../decisions/0082-more-ways-to-read-one-capture-file.md), point 10).
 - **How a program tells a failure of the reader from one of its own.** A type that both can throw, such as `IOException`, does not say which failed.
@@ -509,7 +523,7 @@ handle_all(&batch).await?;
 save(batch.checkpoint()).await?;
 ```
 
-And at the next start, `Start.Resume(saved, ifNone: ...)`.
+And at the next start, `Start.Resume(saved)`.
 
 - **A checkpoint is more than a number:** it holds what the reader needs to find the event again, or to make the start again, and to keep the merge's order ([Coordination and checkpoints](coordination.md#checkpoints)). A program stores it whole. The samples here save a partition's; a file's
   [cannot resume one](#read-a-file-that-is-in-memory).
@@ -545,8 +559,8 @@ let settings = EventHubSettings::new(
 .include_offset(true);
 ```
 
-- **The settings always say where Capture writes, or that the hub has no Capture.** `Files.Capture` takes the address of the container that Capture writes to, and the format of the blob names if it is not Capture's default. `Files.None` is for [a hub without Capture](#a-hub-without-capture). A program that says neither gets an error.
-- **The credential is given where the hub is made.** It serves the hub and its storage, whichever of them the read uses. If storage needs another identity, the program gives a second one, and Spruit then never uses the first for storage. Hubs of one namespace share an AMQP connection only if they were given the same object as their first credential. The one for storage plays no part in that.
+- **The settings always say where Capture writes, or that the hub has no Capture.** `Files.Capture` takes the address of the container that Capture writes to, and the format of the blob names if it is not Capture's default (in Rust with the method `name_format`). `Files.None` is for [a hub without Capture](#a-hub-without-capture), and does not mean that there are no files yet. A program that says neither gets an error.
+- **The credential is given where the hub is made.** It serves the hub and its storage, whichever of them the read uses. If storage needs another identity, the program gives a second one, as `storageCredential` in .NET and with the method `storage_credential` in Rust, and Spruit then never uses the first for storage. Hubs of one namespace share an AMQP connection only if they were given the same object as their first credential. The one for storage plays no part in that.
 - **The namespace and the container's address decide who receives the tokens,** so take neither from somebody whom you do not trust. The address has to begin with `https://` and holds no signature, user name or password.
 
 | Option | What it sets | From |
@@ -557,7 +571,7 @@ let settings = EventHubSettings::new(
 | Return to the files | For files first only. By how much time a live read may fall behind the partition's newest event before the reader checks whether it can go back to files | [Switching policy](reader.md#switching-policy) |
 | Set times | How long the reader waits for an answer, and how long a source may be silent ([below](#the-readers-set-times)) | [Decision 0067](../decisions/0067-the-readers-set-times.md) |
 | Limit for storage: `StorageTimeout`, `storage_timeout` | How long Spruit tries to get something from storage. Five minutes by default ([below](#when-storage-does-not-answer)) | [Decision 0085](../decisions/0085-how-long-spruit-waits-for-storage.md) |
-| Include the offset | Off by default. The reader keeps it for its own checks in any case | [Decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) |
+| The offset: `IncludeOffset`, `include_offset` | Whether an event has its offset. Off by default. The reader keeps it for its own checks in any case | [Decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) |
 | Native view | A live event as AMQP delivered it, beside the common view. Off by default, and built later | [Decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) |
 | Decoder limits | How large a file's parts may be, also for [a file in memory](#read-a-file-that-is-in-memory) | [Decision 0037](../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md) |
 | Read-ahead memory | How much may be held for a program that is slow, or for a merge | [Invariant 13](invariants.md) |
@@ -577,17 +591,19 @@ The two languages differ in form: properties in .NET, methods in Rust. Both let 
 
 - **Files first** is the default, except for [a hub without Capture](#a-hub-without-capture). The reader takes files wherever they hold what the program asked for. When they run out, it waits for the next one if that keeps it within the accepted lag, and otherwise tries to go live. It also tries to go live if Capture has stalled, whatever the lag, with one exception below. The lag is a target and not a bound.
 - **Live first** is for a program that wants the hub's own history rather than the files. The reader tries to go live at once. With `within`, it reads files until it is within that time of the partition's newest event, or until they run out. If only the hub holds the event or the checkpoint to start at, it begins live in any case. If a check by choice finds that the hub does not hold its position, it goes on with the files and tries again later. If it loses its place while it is live, [decision 0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md) says where it goes on. While it is live, it holds a receiver and takes its share of the hub's egress. If Capture has stalled, it tries to go live whatever the limit, with the same exception.
-- **Files only** never opens a receiver, so it joins no [consumer group](#the-consumer-group). It waits for new files for as long as the program lets it, unless it has an [end](#end-when-caught-up), and misses what never reaches a file. *Earliest* is the first event in the files, even if the hub holds older ones. In a read without an end and with `askHub` on, a later event in the hub can show that Capture has stalled, and a gap item says so. Without that, missing events can go unnoticed. Spruit asks the hub over HTTPS which event is the partition's newest, because Microsoft documents that request, and because a read of files only then needs no AMQP connection. The request is old: Microsoft lists it on a page marked "(classic)", and does not say how long it will stay. For now, Spruit has no other way to ask ([decision 0077](../decisions/0077-how-the-reader-asks-the-hub.md)).
+- **Files only** never opens a receiver, so it joins no [consumer group](#the-consumer-group). It waits for new files for as long as the program lets it, unless it has an [end](#end-when-caught-up), and misses what never reaches a file. `Start.EarliestAvailable` is the first event in the files, even if the hub holds older ones. In a read without an end and with `askHub` on, a later event in the hub can show that Capture has stalled, and a gap item says so. Without that, missing events can go unnoticed. Spruit asks the hub over HTTPS which event is the partition's newest, because Microsoft documents that request, and because a read of files only then needs no AMQP connection. The request is old: Microsoft lists it on a page marked "(classic)", and does not say how long it will stay. For now, Spruit has no other way to ask ([decision 0077](../decisions/0077-how-the-reader-asks-the-hub.md)).
 - **The exception is a hub that disagrees.** Once a check has found another event there under the reader's number, the reader delivers no events of the hub until a check finds its place there. If Capture stalls, it checks the hub again. If the hub disagrees then, the read ends with an error ([When a read fails](#when-a-read-fails)).
 - **Both times are measured against the partition's newest event,** not against the clock.
 - **To change the choice,** stop, and start again from the last checkpoint. It cannot be changed during a read.
+
+**The first builds can read files only.** As long as that is so, opening a hub whose reads would need the live hub is an error ([decision 0092](../decisions/0092-names-for-opening-a-hub-and-reading-it.md)): with files first, with live first, with files only and `askHub` on, and without a choice, since each default needs the live hub. The error names the setting, and says to choose files only with `askHub` off. For `Files.None` that would not help, so the error says that such a hub cannot be read yet. The examples on this page that choose files first have to wait for the live reader.
 
 ### A hub without Capture
 
 With `Files.None`, the hub is the only source ([decision 0063](../decisions/0063-a-hub-without-capture.md)):
 
 - **Every read is live.** Live first is the default and the only choice, and its limit `within` has no effect. With files first or files only, opening the hub fails.
-- **History reaches back only as far as the hub keeps its events.** *Earliest* is the oldest event that the hub still holds.
+- **History reaches back only as far as the hub keeps its events.** `Start.EarliestAvailable` is the oldest event that the hub still holds.
 - **The reader asks storage for nothing,** and needs no access to it.
 - **Gaps are reported here too:** if the event of a checkpoint has expired in the hub, a gap item comes first. If the hub has another event under its number, the read ends with an error after the gap item, since there is no other source to go on in.
 - **It can be in a group** with hubs that have Capture.
@@ -659,7 +675,7 @@ await using var hub = new EventHub(settings, credential, storageRetry: new Fibon
 ```rust
 const SECONDS: [u64; 10] = [0, 1, 1, 2, 3, 5, 8, 13, 21, 30];
 
-let hub = EventHub::new(settings, credential)
+let hub = EventHub::new(settings, credential)?
     .storage_retry(|next: &RetryContext| {
         Some(Duration::from_secs(SECONDS[next.failed_tries.min(9) as usize]))
     });
@@ -862,12 +878,26 @@ let runOrders (hub: EventHub) store cancellationToken =
 
 - **`Read.run` calls the handler for each batch,** and the handler says whether to go on or to stop. An `Error` holds a failure of the read that the package recognises. A cancellation, an exception of the handler and any other failure come out as exceptions.
 - **`ReadPlan.run` is to keep the handler's own `Result`** (*record to come*) and give it back beside the failures of the read and of a save. Which of these are an `Error` is open.
+- **The settings and the hub are the same objects as in C#.** The package has functions over them, such as `EventHub.partition`, and `Partition.readBatches` for a partition.
+- **`Read.until`** gives a read of files only [its end](#end-when-caught-up).
 - **`Read.withWaitLimit`** puts a wait limit on a read. The handler then matches on `Ready batch` or `TimedOut`.
 - **The items are a union of the package's own,** which the compiler checks today ([decision 0015](../decisions/0015-fsharp-package-priorities.md)). The computation expression that decision 0015 gives to settings and groups is not sketched here.
 
 ## Test a program
 
 Spruit is to ship a testing package for each language, `Spruit.EventHubs.Testing` and `spruit-eventhubs-testing`, and F# functions for the first in `Spruit.FSharp.Testing` ([decision 0060](../decisions/0060-the-testing-packages-and-their-reach.md)). A test states which events a partition holds, how Capture writes its files, and when the program starts. The real reader then runs over that, in memory and on simulated time, and the program uses the settings that it has in production, without a credential. None of it is built. [Testing a program that uses Spruit](testing-programs.md) describes it.
+
+**In .NET, a test can also put something else in the place of the reader** ([decision 0092](../decisions/0092-names-for-opening-a-hub-and-reading-it.md)). A partition and a group implement a small interface, which has the two reads and nothing else:
+
+```csharp
+public interface IEventReader<TEvent>
+{
+    StreamRead<EventBatch<TEvent>> ReadBatchesAsync(Start start, Func<Gap<TEvent>, GapAction> onGap, CancellationToken cancellationToken = default);
+    StreamRead<StreamItem<TEvent>> ReadItemsAsync(Start start, CancellationToken cancellationToken = default);
+}
+```
+
+A class that takes an `IEventReader<EventHubsEvent>` can read either of them, and a test can give it [a stand-in](testing-programs.md#a-stand-in-for-the-reader). The interface is no way to attach another source. It leaves out the starts of `PartitionStart`, because a group cannot take them.
 
 ## If you know Microsoft's clients
 
@@ -894,13 +924,14 @@ The shape of these parts is agreed. Until the record is accepted, today's record
 
 ## What is still open
 
-- **All names,** the two sides of a gap among them, but for those of the error for a refused Capture file ([decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md)). Those of the plain read exist, and can change until the first release.
+- **All names that no record settles:** those for groups, plans and runs, for the wait limit, for a retry strategy, for the other settings, and for what each item holds, such as the two sides of a gap. [Decision 0092](../decisions/0092-names-for-opening-a-hub-and-reading-it.md) settles those for opening a hub and reading it, and [decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md) those of the error for a refused Capture file. Those of the plain read exist. All of them can change until the first release.
 - **What the event's type is in a group with several brokers.** Its events share only a position, a time and a body ([EVENT-18](../../spec/event-model.md#the-cores-event)). It waits for the connector interface.
+- **How a partition's reads in Rust take both kinds of start,** and when a program has to call `storage_credential`.
 - **What a Rust reader promises about its types:** whether it is `Send` and needs no `pin!`, as this page assumes, and the same for batches and checkpoints. `tokio::spawn` requires a `Send + 'static` future. To settle when the Rust reader's public types are written.
 - **How a checkpoint is stored,** by a program and by a store. To settle when the reader can first resume.
-- **The other public exception types** ([When a read fails](#when-a-read-fails)), and how a program sees whether another try is worth it.
+- **The other public exception types** ([When a read fails](#when-a-read-fails)), among them those for settings that are refused and for a hub that cannot be opened, and how a program sees whether another try is worth it.
 - **How a program finds out which partitions a hub has,** and learns of a new one.
-- **An end for a read that uses the live hub,** and how a read outside a plan asks for [an end](#end-when-caught-up) ([#144](https://github.com/pcshrosbree/spruit/issues/144)). Decision 0064 has no end at a time, such as "yesterday, and then stop": enqueued times can go backwards, and a quiet partition may never show that the time has passed.
+- **[An end](#end-when-caught-up) for a read that uses the live hub** ([#144](https://github.com/pcshrosbree/spruit/issues/144)). Decision 0064 has no end at a time, such as "yesterday, and then stop": enqueued times can go backwards, and a quiet partition may never show that the time has passed.
 - **The default values of the [set times](#the-readers-set-times),** their range and their precision, and the limit for a list of files ([#28](https://github.com/pcshrosbree/spruit/issues/28)). [Decision 0067](../decisions/0067-the-readers-set-times.md) lists more that is open, such as what the reader does when the hub does not answer in time.
 - **Whether and how the reader notices a silent live link on [a hub without Capture](#a-hub-without-capture)** ([#40](https://github.com/pcshrosbree/spruit/issues/40)).
 - **How a group's checkpoint is looked at,** partition by partition. It has one place for each.
