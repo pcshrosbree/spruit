@@ -70,6 +70,11 @@ mod event;
 mod local_capture_file;
 #[cfg_attr(
     not(test),
+    expect(dead_code, reason = "nothing lists the files in storage yet")
+)]
+mod names;
+#[cfg_attr(
+    not(test),
     expect(dead_code, reason = "no public read goes over several files yet")
 )]
 mod partition;
