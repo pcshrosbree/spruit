@@ -1,6 +1,6 @@
 # Testing strategy
 
-> **Status:** design, built in part: both libraries are tested with the same invented Capture files. This page explains what the design needs tested,
+> **Status:** design, built in part: both libraries are tested with the same Capture files, almost all of them invented. This page explains what the design needs tested,
 > and why. How to write and run tests (layout, commands, golden-data rules, coverage) is in the
 > contributor guide, [Testing](../contributing/testing.md). How the author of a program tests it is in [Testing a program that uses Spruit](testing-programs.md).
 
@@ -15,10 +15,9 @@ its mode-change item ([invariant 9](invariants.md)), and any gap the reader repo
 
 ## Golden data
 
-Invented Capture files with their expected results are in [`testdata/`](../../testdata/README.md), and the
-tests of both implementations read them. Still to come are small real Capture blobs and recorded AMQP messages covering
-the same range of events. They will be checked in with their expected outputs under
-[`testdata/`](../../testdata/README.md) once the spikes have produced them.
+Capture files with their expected results are in [`testdata/`](../../testdata/README.md), and the
+tests of both implementations read them. Two small ones are real, and the others are made up. Still to come are recorded AMQP messages,
+and Capture blobs with the same events. They will be checked in with their expected outputs once the spikes have produced them.
 
 ## Differential fidelity
 

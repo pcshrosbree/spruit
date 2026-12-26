@@ -1,0 +1,23 @@
+{
+  "about": "A real file: what Capture wrote for a window with a single event, whose body is one byte.",
+  "schema": "observed",
+  "codec": "null",
+  "events": [
+    {
+      "seq": 1800,
+      "offset": "2351408",
+      "enqueued_time_utc": "12/25/2026 5:31:31 AM",
+      "system_properties": [
+        [
+          "x-opt-enqueued-time",
+          {
+            "long": 1798176691447
+          }
+        ]
+      ],
+      "properties": [],
+      "body": "78"
+    }
+  ],
+  "error": null
+}

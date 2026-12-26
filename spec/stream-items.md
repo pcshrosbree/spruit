@@ -438,7 +438,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   - **What a fresh start does without the hub's answer,** where the points above do not say it, as they do for an offset. If the reader needs that answer to know which event the start selects, it waits for the answer time ([decision 0067](../docs/decisions/0067-the-readers-set-times.md)). What follows if none comes is open
     ([#28](https://github.com/pcshrosbree/spruit/issues/28)), and how it finds a time in the files
     ([Seeking](../docs/design/reader.md#seeking), [#10](https://github.com/pcshrosbree/spruit/issues/10)). With that, it is open which blobs a start at a time can do without: the first event at T or later could be in an earlier blob that cannot be read.
-  - **Blobs whose sequence numbers overlap,** against the assumption above ([#21](https://github.com/pcshrosbree/spruit/issues/21)). A start can then pass over an event that the files hold, and say nothing. Suppose that a blob holds 100 to 110 and the next one 50 to 60. For a start at 105, the second rules out the first, and the reader finds no event.
+  - **Blobs out of order, or whose sequence numbers overlap,** against the assumption above ([#18](https://github.com/pcshrosbree/spruit/issues/18)). A start can then pass over an event that the files hold, and say nothing. Suppose that a blob holds 100 to 110 and the next one 50 to 60. For a start at 105, the second rules out the first, and the reader finds no event.
   - **A checkpoint that names an event without its enqueued time,** such as one imported from the Event Hubs SDK's
     processor. Invariant 4's check compares the sequence number, offset and enqueued time, so
     such a reference cannot be confirmed on the first resume; what the reader does then is
