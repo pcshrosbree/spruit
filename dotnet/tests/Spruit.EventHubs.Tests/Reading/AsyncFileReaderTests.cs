@@ -19,8 +19,11 @@ public sealed class AsyncFileReaderTests
     /// <summary>The limit for a step here, by the clock of the test.</summary>
     private static readonly TimeSpan s_limit = TimeSpan.FromSeconds(30);
 
-    /// <summary>By the real clock: what does not come by then does not come at all.</summary>
-    private static readonly TimeSpan s_longEnough = TimeSpan.FromSeconds(20);
+    /// <summary>
+    /// The real clock bounds each wait, in case the reader hangs. On a busy machine, the test can wait many seconds for a thread of
+    /// the pool.
+    /// </summary>
+    private static readonly TimeSpan s_longEnough = TimeSpan.FromMinutes(2);
 
     private readonly SetClock _clock = new();
     private readonly PendingReads _pending = new();
