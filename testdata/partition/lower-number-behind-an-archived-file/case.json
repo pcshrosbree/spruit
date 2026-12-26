@@ -1,0 +1,18 @@
+{
+  "about": "The first file is in the archive tier. The second one begins with event 5, five seconds later than the checkpoint's event 6, and goes on with 7. Since event 5 is later, its file does not rule out the first one, which could hold event 6. And 7 is not the first event in its file.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Rules out the first file by the number of event 5, and gives a gap item with the reason files-position-missing",
+    "Goes on with 7, since it is the checkpoint's number plus one"
+  ],
+  "storage": [{"file": "blobs/1.avro", "state": "archived"}],
+  "failed_file": "blobs/1.avro",
+  "new_start": null,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "first_checkpoint": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

@@ -1,0 +1,16 @@
+{
+  "about": "The reader does not support the codec of the first file, which could hold the checkpoint's event, and in the next file a number does not rise. Neither fault can be passed over. The first one in the order of the files gives the error.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Ends with the error for the number that does not rise"
+  ],
+  "damage": {"file": "blobs/1.avro", "kind": "other-codec"},
+  "new_start": 0,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:20.123Z", "merge_time": "2026-12-17T22:21:20.123Z"}},
+  "first_checkpoint": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:20.123Z", "merge_time": "2026-12-17T22:21:20.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

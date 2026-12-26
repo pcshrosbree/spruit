@@ -50,7 +50,8 @@ pub(crate) enum GapReason {
     FileUnreadable,
     /// `files-position-missing`: the files have gone past the event of a checkpoint and do not hold it.
     FilesPositionMissing,
-    /// `position-mismatch`: the files hold another event under the number of a checkpoint's. The error for it follows.
+    /// `position-mismatch`: the files hold another event under the number of a checkpoint's, or another history of the partition
+    /// (decision 0097). The error for it follows.
     PositionMismatch,
 }
 
@@ -64,6 +65,8 @@ pub(crate) struct FilesRead<'f> {
     open: Option<OpenFile<'f>>,
     limits: Limits,
     read: ReadState,
+    /// The number of a file's first event, if the numbers begin again there. The error for it is ready then.
+    begins_again: Option<i64>,
     ready: Ready,
     ended: bool,
 }
@@ -92,6 +95,7 @@ impl<'f> FilesRead<'f> {
             open: None,
             limits,
             read: ReadState::default(),
+            begins_again: None,
             ready: Ready::default(),
             ended: false,
         }
@@ -122,18 +126,26 @@ impl<'f> FilesRead<'f> {
                 self.open = None;
                 continue;
             };
-            let gap = if file.begun { None } else { gap(last, &block) };
-            file.begun = true;
-            return Ok(Ready::block(gap, block, &file.events, &self.read));
+            let mut gap_before = None;
+            if !file.begun {
+                file.begun = true;
+                gap_before = gap(last, &block);
+                self.begins_again = new_beginning(last, &block);
+            }
+            return Ok(Ready::block(gap_before, block, &file.events, &self.read));
         }
     }
 
     /// Says what the program needs to go on (ITEM-22): the file, the last event it has had and, if the file cannot be used,
-    /// where a new read can start behind it.
+    /// where a new read can start: behind it, or at its own first event if the numbers begin again there.
     fn described(&mut self, error: FilesError) -> FilesError {
         let last = self.read.last_sequence_number();
         let useless = error.makes_the_file_useless();
-        let new_start = if useless { self.new_start() } else { None };
+        let new_start = if useless {
+            self.begins_again.or_else(|| self.new_start())
+        } else {
+            None
+        };
         // The file at fault is the one that was opened last.
         let file = self.next.checked_sub(1).and_then(|at| self.files.get(at));
         let name = file.map_or("", |file| file.name);
@@ -181,6 +193,16 @@ fn gap(last: Option<EventPosition>, block: &BlockEvents) -> Option<Gap> {
         last_known: Some(last_known),
         next_found,
     })
+}
+
+/// The number of the later file's first event, if the numbers seem to begin again there (ITEM-22): it is not greater than that of the
+/// event before it, but the event is later, by any time.
+fn new_beginning(last: Option<EventPosition>, block: &BlockEvents) -> Option<i64> {
+    let last = last?;
+    let first = EventPosition::of(block.events.stored().events().next()?).ok()?;
+    let begins_again =
+        first.sequence_number <= last.sequence_number && first.enqueued_time > last.enqueued_time;
+    begins_again.then_some(first.sequence_number)
 }
 
 impl Iterator for FilesRead<'_> {

@@ -1,0 +1,16 @@
+{
+  "about": "Event 6 is missing. The search ends at event 7, the first one with a greater number. Event 0 lies behind it, so it does not count for the search. The read goes on after a gap item, until the numbers fall.",
+  "rules": ["ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Searches all files, and reports another history before the first event"
+  ],
+  "stopped_at": 0,
+  "new_start": 0,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "first_checkpoint": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

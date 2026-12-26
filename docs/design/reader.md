@@ -111,7 +111,7 @@ One [run](../../spikes/results/memory-credit-takeover-run.md) on a Standard name
 ## Seeking
 
 These rules rest on two assumptions about Capture: how a blob's name relates to the enqueued
-times of its events, and that consecutive blobs do not overlap. Spike A in the
+times of its events, and that consecutive blobs of one history of the partition do not overlap. Spike A in the
 [roadmap](../../ROADMAP.md) checks both; until then they are assumptions, not facts. Its first
 look contradicts the first: a blob's name is the start of its window, and events enqueued a
 little after the next blob's name were found in the earlier blob
@@ -124,15 +124,17 @@ little after the next blob's name were found in the earlier blob
   events at or after it, so the answer needs either a bound on how far a window runs past the
   next blob's name, or a rule that is safe without one. Spike A settles which. A name format that does not sort by time cannot use a prefix listing; how the
   reader seeks then is an open question for the spikes.
-- **By sequence number.** Blob names do not carry sequence ranges. Binary-search the blob list, in the order of ITEM-23,
-  by each blob's first sequence number, leaving out blobs with no records. For each blob the
+- **By sequence number.** Blob names do not carry sequence ranges. The reader wants the last blob, in the order of ITEM-23, whose first sequence number isn't greater, leaving out blobs with no records. It looks from the last blob backwards.
+  After a start, a read normally comes to the blobs that it has passed anyway. A binary search can find the wrong blob, because the first numbers don't rise throughout if the files hold two histories of the partition, as when a hub was deleted and made again under the same name. For each blob the
   search examines, read only as far as its first record, with ranged GETs. That is usually in the
   first Avro block, but a block with no records does not show that the blob has none.
+  A start at a sequence number doesn't look at an earlier history if a blob of the later one begins with that number or a lower one, and doesn't say that there is another. A resume looks at the enqueued times too if it doesn't find its event by the numbers
+  ([decision 0097](../decisions/0097-capture-files-can-hold-two-histories.md), [ITEM-19](../../spec/stream-items.md#starts-and-resumes)).
 - **By offset.** Offsets are compared for equality only, and the index holds none. The reader asks the hub first, unless it reads files only, then
   reads the blobs in order until it finds the event ([decision 0055](../decisions/0055-where-a-read-can-start.md)).
 - **Index.** Cache one entry per blob: name, first sequence number, first enqueued time, size
   and ETag. A blob with no records has no first sequence number or time, and its entry says so.
-  Avro has no footer, so the index does not hold a blob's last sequence number; it is lower than
+  Avro has no footer, so the index does not hold a blob's last sequence number. Within one history of the partition, it is lower than
   the first sequence number of the next blob that holds events. The index may be persisted in a
   sidecar file. See [Files mode](#files-mode) for when blobs with no records appear.
 

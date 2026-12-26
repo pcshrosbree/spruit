@@ -27,7 +27,9 @@ internal sealed record FilesFailure
     /// </summary>
     public IReadOnlyList<string> UnreadFiles { get; private init; } = [];
 
-    /// <summary>If the files hold another event under the number of a checkpoint's, both of them (ITEM-18).</summary>
+    /// <summary>
+    /// If the files disagree with a checkpoint, its event and theirs (ITEM-18, "A mismatch" and "Another history").
+    /// </summary>
     public Mismatch? Mismatch { get; private init; }
 
     /// <summary>For a checkpoint with which the files disagree.</summary>

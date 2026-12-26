@@ -32,6 +32,9 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
     /// <summary>Whether an event of the open file has been found. The first one is compared with the last event before.</summary>
     private bool _begun;
 
+    /// <summary>The number of a file's first event, if the numbers begin again there. That event ends the read.</summary>
+    private long? _beginsAgain;
+
     /// <summary>Whether a gap came first, and the events after it have not been given yet.</summary>
     private bool _eventsWait;
     private bool _ended;
@@ -106,6 +109,7 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
                 {
                     bool compare = !_begun;
                     _begun = true;
+                    _beginsAgain = compare ? NewBeginning(last, _state.Stored.Events[0]) : null;
                     if (compare && GapBetween(last, first.Number, first.Position) is Gap gap)
                     {
                         Gap = gap;
@@ -125,7 +129,7 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
             fault.SetFile(files[_next - 1].Name);
             fault.SetLast(_state.Resolver.LastGiven);
             // A limit says nothing against the file. Somebody has to act, and the file is not to be left out.
-            fault.NewStart = FindNewStart(isUseless: fault.Error is not CaptureError.LimitExceeded);
+            fault.NewStart = _beginsAgain ?? FindNewStart(isUseless: fault.Error is not CaptureError.LimitExceeded);
             throw;
         }
     }
@@ -214,6 +218,18 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
         && known.SequenceNumber < long.MaxValue
         && first > known.SequenceNumber + 1
             ? new Gap(GapReason.FilesContinuityUnproven, known, position)
+            : null;
+
+    /// <summary>
+    /// The number of a later file's first event, if the numbers seem to begin again there (ITEM-22): it is not greater than that of
+    /// the event before it, but the event is later, by any time.
+    /// </summary>
+    private static long? NewBeginning(EventPosition? last, StoredEvent first) =>
+        last is EventPosition known
+        && first.SequenceNumber <= known.SequenceNumber
+        && EventResolver.EnqueuedTimeOf(first) > known.EnqueuedTime
+        && first.Offset.Length > 0
+            ? first.SequenceNumber
             : null;
 
     /// <summary>

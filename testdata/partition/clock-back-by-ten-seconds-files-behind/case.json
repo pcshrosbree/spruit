@@ -1,0 +1,14 @@
+{
+  "about": "One history. Event 3 is exactly ten seconds later than the checkpoint's event 5, which the files have not come to yet. Ten seconds are no sign of another history.",
+  "rules": ["ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Takes any later time for another history"
+  ],
+  "read": "files-only",
+  "start": {"after_event": {"seq": 5, "offset": "500", "enqueued": "2026-12-17T22:21:17.123Z", "merge_time": "2026-12-17T22:21:17.123Z"}},
+  "first_checkpoint": {"after_event": {"seq": 5, "offset": "500", "enqueued": "2026-12-17T22:21:17.123Z", "merge_time": "2026-12-17T22:21:17.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

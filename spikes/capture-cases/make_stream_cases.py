@@ -19,7 +19,7 @@ import sys
 
 from make_cases import DOCUMENTED, FIVE, FOUR, INT64_MAX, INT64_MIN, OTHER_SYNC, SYNC
 from make_cases import block, entry, header, long, raw, stored, text
-from partition_starts import ARCHIVED, END_KEYS, RESUMES, Read, Unsettled, is_start, named
+from partition_starts import ARCHIVED, END_KEYS, RESUMES, Read, Unsettled, begins_again, is_start, named
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 # Each folder of cases, with what a case there asks: the read of one file, or of a partition's files.
@@ -326,7 +326,7 @@ def gaps_due(events, placed, error):
 
 
 def new_start_due(files, failed, given, failing):
-    """The number at which a new read can start behind the file that failed, or None (ITEM-22)."""
+    """The number at which a new read can start behind the file that failed, or None (ITEM-22). `given` has the numbers."""
     for n, file in enumerate(files[failed + 1 :], failed + 1):
         for place, events in enumerate(file):
             if n in failing and place >= failing[n][0]:
@@ -426,6 +426,10 @@ def check_expected(data, case, files):
         failed = first if error == of_file else placed[len(given)][-1]
         # An error of the archive tier names no new start: the file is sound (ITEM-22).
         wanted = None if error == ARCHIVED else new_start_due(files, failed, given, failing)
+        if stopped_at is not None and given:
+            last, fault = placed[len(given) - 1], placed[len(given)]
+            if last[-1] != fault[-1] and begins_again(last, fault):
+                wanted = fault[0]
         need(same(case["new_start"], wanted), f"new_start is {json.dumps(wanted)}")
 
 

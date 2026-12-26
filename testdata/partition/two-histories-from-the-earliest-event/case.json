@@ -1,0 +1,17 @@
+{
+  "about": "The numbers fall at the first event of the second file, and that event is later than the last one before it. So the error names its number for a new start, though events with greater numbers have come out.",
+  "rules": ["ITEM-18", "ITEM-22"],
+  "wrong_reader": [
+    "Names no new start, or one behind the file",
+    "Goes on with the second file"
+  ],
+  "stopped_at": 0,
+  "new_start": 0,
+  "read": "files-only",
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "100", "enqueued": "2026-12-17T22:21:15.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro", "blobs/4.avro"]
+}

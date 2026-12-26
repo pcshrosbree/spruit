@@ -24,7 +24,7 @@ use crate::{
 };
 
 /// So that cases cannot get lost. There can be more, and each is read.
-const AT_LEAST: usize = 168;
+const AT_LEAST: usize = 231;
 
 /// What a read of a list gave.
 struct Seen {
@@ -409,6 +409,10 @@ fn check_events(seen: &Seen, asked: &Value, files: &Files, events: &Value) {
         assert!(seen.batches.is_empty());
         return;
     };
+    // Two histories can have an event with the same number and offset. Only the time tells those apart.
+    let mut lines = seen.lines.iter();
+    let first_event = lines.find_map(|line| line.get("event")).unwrap();
+    let time = json!(["x-opt-enqueued-time", { "long": milliseconds(&first_event["enqueued"]) }]);
     let paths = asked["files"].as_array().unwrap().iter().zip(&files.0);
     // A file that cannot be had gives no event, whatever the folder of the case has for it.
     let there = paths.filter(|(_, (_, content))| content.is_ok());
@@ -419,7 +423,9 @@ fn check_events(seen: &Seen, asked: &Value, files: &Files, events: &Value) {
     let blocks: Value = blocks
         .map(|block| {
             let due = block.as_array().unwrap().iter().filter(|event| {
-                let is_first = event["seq"] == *first && event["offset"] == **offset;
+                let stored = event["system_properties"].as_array().unwrap();
+                let is_first =
+                    event["seq"] == *first && event["offset"] == **offset && stored.contains(&time);
                 started |= is_first && (found || after.is_none());
                 found |= after == Some(&event["offset"]);
                 started
@@ -1193,4 +1199,38 @@ fn a_mismatch_shows_no_offset() {
 
     assert!(text.contains("sequence number 5"), "{text}");
     assert!(!text.contains("sig="), "{text}");
+}
+
+/// Its two events have different numbers, so the words must not say that they share one.
+#[test]
+fn another_history_is_told_with_both_events_and_no_offset() {
+    let expected = checkpoint_after(5).event.position;
+    let later = expected.enqueued_time.unix_milliseconds() + 10_001;
+    let found = EventPosition {
+        sequence_number: 0,
+        enqueued_time: Timestamp::new(later),
+    };
+    let error = Mismatch {
+        expected: Reference {
+            position: expected,
+            offset: "https://example.com/?sig=first".to_owned(),
+        },
+        found: Reference {
+            position: found,
+            offset: "https://example.com/?sig=second".to_owned(),
+        },
+    };
+
+    let text = error.to_string();
+
+    for part in [
+        "another history",
+        "event 0 ",
+        "event 5 ",
+        &found.enqueued_time.to_string(),
+        &expected.enqueued_time.to_string(),
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    assert!(!format!("{text} {error:?}").contains("sig="), "{text}");
 }

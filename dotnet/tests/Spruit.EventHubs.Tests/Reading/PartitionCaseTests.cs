@@ -16,7 +16,7 @@ namespace Spruit.EventHubs.Tests.Reading;
 public sealed class PartitionCaseTests
 {
     /// <summary>So that cases cannot get lost. There can be more, and each is read.</summary>
-    private const int AtLeast = 168;
+    private const int AtLeast = 231;
 
     private static readonly string s_root = Path.Combine(AppContext.BaseDirectory, "testdata", "partition");
 
@@ -178,11 +178,15 @@ public sealed class PartitionCaseTests
             seen.Batches.ShouldBeEmpty();
             return;
         }
-        // From the event on at which the read starts.
-        (long, string) first = (seen.Numbers[0], seen.Offsets[0]);
+        // From the event on at which the read starts. Two histories can have an event with the same number and offset. Only the
+        // time tells those apart.
+        string? time = seen
+            .Lines.Select(line => line["event"]?["enqueued"]?.GetValue<string>())
+            .First(time => time is not null);
+        (long, string?, string?) first = (seen.Numbers[0], seen.Offsets[0], time);
         int skipped = stored
             .SelectMany(NumbersOf)
-            .Zip(stored.SelectMany(CanonicalForm.OffsetsOf))
+            .Zip(stored.SelectMany(CanonicalForm.OffsetsOf), stored.SelectMany(TimesOf))
             .TakeWhile(found => found != first)
             .Count();
         int given = seen.Offsets.Count;
@@ -290,6 +294,18 @@ public sealed class PartitionCaseTests
 
     private static IEnumerable<long> NumbersOf(JsonElement stored) =>
         ItemsOf(stored).SelectMany(ItemsOf).Select(found => found.GetProperty("seq").GetInt64());
+
+    /// <summary>The time of each event in the canonical form, or null for one without a time.</summary>
+    private static IEnumerable<string?> TimesOf(JsonElement stored) =>
+        ItemsOf(stored)
+            .SelectMany(ItemsOf)
+            .Select(found =>
+                ItemsOf(found.GetProperty("system_properties"))
+                    .Where(entry => entry[0].ValueEquals("x-opt-enqueued-time"))
+                    .Select(entry => DateTimeOffset.FromUnixTimeMilliseconds(entry[1].GetProperty("long").GetInt64()))
+                    .Select(CanonicalForm.WrittenTime)
+                    .SingleOrDefault()
+            );
 
     private static IEnumerable<JsonElement> ItemsOf(JsonElement list) =>
         Enumerable.Range(0, list.GetArrayLength()).Select(index => list[index]);

@@ -81,7 +81,7 @@ internal sealed partial class StartSearch(IReadOnlyList<ListedFile> files, Captu
     private void FindNumber(long number)
     {
         // A file that begins with that number or a lower one shows that the start is not before the earliest event.
-        bool isBeforeAll = !FindLastFileThatBeginsUpTo(number);
+        bool isBeforeAll = !FindLastFileThatBeginsUpTo(files.Count, number);
         if (isBeforeAll && !GoToNextBlock())
         {
             return;
@@ -216,12 +216,16 @@ internal sealed partial class StartSearch(IReadOnlyList<ListedFile> files, Captu
             : null;
 
     /// <summary>
-    /// Opens the last file whose first event has this number or a lower one, at that event's block. It rules out every file
-    /// before it. A fault in a file does not count here: if the file is needed, the read meets it again. False if there is no such file.
+    /// Opens the last file that begins up to this number and time, at the block of its first event. It rules out every file before
+    /// it. A fault in a file does not count here: if the file is needed, the read meets it again. False if there is no such file.
+    /// Then the search is at the first one.
     /// </summary>
-    private bool FindLastFileThatBeginsUpTo(long number)
+    /// <param name="among">So many files from the first one on are looked at.</param>
+    /// <param name="number">The first event has this number or a lower one.</param>
+    /// <param name="time">It is not later than this, if that is given.</param>
+    private bool FindLastFileThatBeginsUpTo(int among, long number, DateTimeOffset? time = null)
     {
-        for (int index = files.Count - 1; index >= 0; index--)
+        for (int index = among - 1; index >= 0; index--)
         {
             try
             {
@@ -232,7 +236,7 @@ internal sealed partial class StartSearch(IReadOnlyList<ListedFile> files, Captu
                     {
                         continue;
                     }
-                    if (Block[0].SequenceNumber <= number)
+                    if (CanFollow(Block[0], number, time))
                     {
                         return true;
                     }
@@ -248,6 +252,14 @@ internal sealed partial class StartSearch(IReadOnlyList<ListedFile> files, Captu
         Next = 0;
         return false;
     }
+
+    /// <summary>
+    /// Whether an event with this number and time can come after <paramref name="first"/>. One without a usable time counts by its
+    /// number alone.
+    /// </summary>
+    private static bool CanFollow(StoredEvent first, long number, DateTimeOffset? time) =>
+        first.SequenceNumber <= number
+        && (time is null || EventResolver.EnqueuedTimeOf(first) is not DateTimeOffset begins || begins <= time);
 
     /// <summary>
     /// Goes forward to the first event that is due, from the first one of this block to the end of the list. In each file, the

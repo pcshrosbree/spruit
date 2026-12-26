@@ -63,8 +63,8 @@ public sealed class CaptureFormatException : Exception
     public long? LastSequenceNumber { get; private set; }
 
     /// <summary>
-    /// The sequence number at which a new read can start behind the file that cannot be used, or null if the reader found none
-    /// (ITEM-22).
+    /// The sequence number at which a new read can start, or null if the reader found none (ITEM-22). It is behind the file that
+    /// cannot be used, or that of the file's own first event, if the numbers begin again there.
     /// </summary>
     internal long? NewStart { get; set; }
 

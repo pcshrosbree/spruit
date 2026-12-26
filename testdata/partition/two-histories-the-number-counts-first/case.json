@@ -1,0 +1,15 @@
+{
+  "about": "The file has event 0, which shows another history, and another event under the checkpoint's number. The error names the one with the same number.",
+  "rules": ["ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Names event 0"
+  ],
+  "other_event": {"seq": 6, "offset": "9600", "enqueued": "2026-12-17T22:31:20.123Z"},
+  "read": "files-only",
+  "start": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:20.123Z", "merge_time": "2026-12-17T22:21:20.123Z"}},
+  "first_checkpoint": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:20.123Z", "merge_time": "2026-12-17T22:21:20.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

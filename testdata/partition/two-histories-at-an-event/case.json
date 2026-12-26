@@ -1,0 +1,15 @@
+{
+  "about": "A resume at an event that the stream has not yielded. The gap item has no last known event.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Gives the checkpoint's event as the last known one"
+  ],
+  "other_event": {"seq": 0, "offset": "9000", "enqueued": "2026-12-17T22:31:14.123Z"},
+  "read": "files-only",
+  "start": {"at_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:20.123Z"}},
+  "first_checkpoint": {"at_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:20.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

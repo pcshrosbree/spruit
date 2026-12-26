@@ -129,7 +129,8 @@ impl CaptureFormatError {
         self
     }
 
-    /// The sequence number at which a new read can start behind the file that cannot be used, if the reader found one (ITEM-22).
+    /// The sequence number at which a new read can start, if the reader found one (ITEM-22). It is behind the file that cannot be used,
+    /// or that of the file's own first event, if the numbers begin again there.
     #[cfg_attr(
         not(test),
         expect(dead_code, reason = "no public read goes over several files yet")

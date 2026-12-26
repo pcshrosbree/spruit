@@ -1,0 +1,17 @@
+{
+  "about": "In the first file a number does not rise, and the second one has gone since it was listed. It could hold the checkpoint's event. A new read lists the files again, so the error of the file that has gone comes first.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Ends with the error for the number that does not rise, since the search ends there"
+  ],
+  "storage": [{"file": "blobs/2.avro", "state": "gone"}],
+  "failed_file": "blobs/2.avro",
+  "new_start": null,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:20.123Z", "merge_time": "2026-12-17T22:21:20.123Z"}},
+  "first_checkpoint": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:20.123Z", "merge_time": "2026-12-17T22:21:20.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

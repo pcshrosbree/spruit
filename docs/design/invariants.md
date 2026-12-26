@@ -17,14 +17,16 @@ The numbers are stable. Cite an invariant by its number, for example "invariant 
    interpreting them. For Event Hubs it is the event's sequence number. It does not record
    whether the event came from a Capture blob or from the hub over AMQP, so the same checkpoint
    works with either ([decision 0029](../decisions/0029-positions-are-opaque-and-both-seam-checks-compare-three-fields.md)).
-3. **Sequence numbers increase within a partition but may have holes.** Never require
+3. **Sequence numbers increase within one history of a partition but may have holes.** Never require
    `last + 1`. Use sequence numbers as positions, and compare them by order or equality.
    Never use the size of a jump to count events, to decide continuity or to change what
    the reader does. It may only inform a warning or telemetry, where an invariant or an
    accepted decision record allows that
    ([decision 0028](../decisions/0028-what-sequence-numbers-may-be-used-for.md)). There are two exceptions, where the question is only whether a step is
    exactly one, or larger: between two Capture blobs that follow each other (invariant 6), and from the event that a checkpoint is after to the next one,
-   when the first is in no blob that can be read (invariant 5).
+   when the first is in no blob that can be read (invariant 5). A partition has more than one history if its numbers begin again, as when a hub was deleted and made again under the same name.
+   Between two histories, a greater number does not mean a later event. A run still delivers rising numbers only: it ends where they do not rise
+   ([decision 0097](../decisions/0097-capture-files-can-hold-two-histories.md)).
 4. **Continuity is proven by overlap.** When moving from blob to AMQP, open the receiver at the
    last delivered sequence number, inclusive. If the first event returned is that same event
    (sequence number, offset and enqueued time all match), the stream is continuous. Drop the
@@ -38,11 +40,11 @@ The numbers are stable. Cite an invariant by its number, for example "invariant 
    two things shows that no event is missing. Either the next event has exactly the next number, or no blob has a later event and the hub confirms the
    checkpoint's event as its newest, with all three fields the same. In the first case, nothing confirms that the checkpoint belongs to this history of the partition.
    Otherwise the read ends with the blob's error, unless the program has chosen beforehand to go past such a blob, with a gap item. On a resume *after* an event,
-   a read of files only also goes on without a gap item if it has passed the event's place without finding the event and without a fault in a blob that it needs, and the next event has exactly the next number and is the first in its blob. In all other cases the usual rules hold.
+   a read of files only also goes on without a gap item if it has passed the event's place without finding the event and without a fault in a blob that it needs, and the next event has exactly the next number and is the first in its blob. In a read of files only, none of this applies if the files show another history: the read ends ([decision 0097](../decisions/0097-capture-files-can-hold-two-histories.md)). There, an event with exactly the next number always has to be the first in its blob. In all other cases the usual rules hold.
 6. **Blob to blob is checked by the step in the numbers.** There is nothing to overlap between consecutive blobs. If the first
    event of the next blob that holds events has exactly the last number plus one, no event is missing between them, since numbers
    rise. If it has a higher number, the reader cannot rule out that events are missing, and the stream has a gap item for it (invariant 7). It does not matter
-   how much higher. What is missing before the event with which the comparison begins, or after the last blob, does not show
+   how much higher. What is missing before the event with which the comparison begins, or after the last blob, does not show. All this is for one history of the partition: the step can't show whether the next blob belongs to the same one
    ([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)).
 7. **Gaps are never silent.** If the reader cannot rule out a break in continuity, the
    consumer receives a gap item. The item carries the known bounds of the break and the reason.

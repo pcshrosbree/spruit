@@ -1,0 +1,14 @@
+{
+  "about": "The first file begins with 100 and the second with 50. A start at 55 begins in the second one. It has begun with a lower number, so nothing is reported missing before 55.",
+  "rules": ["ITEM-19"],
+  "wrong_reader": [
+    "Gives a gap item with the reason start-unavailable, since the first file begins with 100"
+  ],
+  "read": "files-only",
+  "start": {"at_sequence_number": 55},
+  "first_checkpoint": {"at_event": {"seq": 55, "offset": "9055", "enqueued": "2026-12-17T22:31:15.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

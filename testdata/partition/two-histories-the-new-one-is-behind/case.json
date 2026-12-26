@@ -1,0 +1,17 @@
+{
+  "about": "The partition's numbers begin again at 0, almost ten minutes later. The checkpoint is old event 6, and the new events have only come to 5. The reader finds old 6 in the first file. The numbers fall in the second one, and the error names 0 for a new start.",
+  "rules": ["ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Looks from the last file that begins with no greater number, and nowhere else",
+    "Ends normally or goes on, and says nothing of the new history"
+  ],
+  "stopped_at": 0,
+  "new_start": 0,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:20.123Z", "merge_time": "2026-12-17T22:21:20.123Z"}},
+  "first_checkpoint": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:20.123Z", "merge_time": "2026-12-17T22:21:20.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

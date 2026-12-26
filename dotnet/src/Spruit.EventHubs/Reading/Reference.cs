@@ -11,7 +11,10 @@ internal sealed record Reference(EventPosition Position, string Offset)
     public override string ToString() => $"{Position}";
 }
 
-/// <summary>Two events under one sequence number (ITEM-18, "A mismatch"). It has nothing of their contents.</summary>
+/// <summary>
+/// Two events that do not fit together (ITEM-18). Under one number, they are two different events. If the one in the files has a lower
+/// number, it is so much later that the files seem to hold another history (decision 0097). It has nothing of their contents.
+/// </summary>
 /// <param name="Expected">The event of the checkpoint.</param>
 /// <param name="Found">The one in the files.</param>
 internal sealed record Mismatch(Reference Expected, Reference Found);

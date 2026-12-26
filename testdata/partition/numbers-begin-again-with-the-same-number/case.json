@@ -1,0 +1,16 @@
+{
+  "about": "The second file begins with another event 2, which is later. A number that is the same does not rise either.",
+  "rules": ["ITEM-18", "ITEM-22"],
+  "wrong_reader": [
+    "Names no new start, since 2 is not lower than 2"
+  ],
+  "stopped_at": 2,
+  "new_start": 2,
+  "read": "files-only",
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "100", "enqueued": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

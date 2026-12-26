@@ -1,0 +1,17 @@
+{
+  "about": "The first file has the checkpoint's event, old 6. The new history has the events 0 to 5, 7 and 8, and no 6. Event 7 has the number after the checkpoint's, and is still another history.",
+  "rules": ["ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Looks from the last file that begins with no greater number, and nowhere else",
+    "Finds old 6, passes over the events that do not rise, and goes on with 7"
+  ],
+  "stopped_at": 0,
+  "new_start": 0,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:20.123Z", "merge_time": "2026-12-17T22:21:20.123Z"}},
+  "first_checkpoint": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:20.123Z", "merge_time": "2026-12-17T22:21:20.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro", "blobs/4.avro"]
+}

@@ -19,7 +19,7 @@ internal abstract record Start
     /// </summary>
     public sealed record AtNumber(long Number) : Start;
 
-    /// <summary>At the first event, in the order of the numbers, that was enqueued at this time or later.</summary>
+    /// <summary>At the first event, in the order of the files, that was enqueued at this time or later.</summary>
     public sealed record AtTime(DateTimeOffset Time) : Start;
 
     /// <summary>At the event with exactly this offset.</summary>

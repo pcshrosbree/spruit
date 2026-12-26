@@ -1,0 +1,114 @@
+{
+  "blobs/1.avro": [
+    [
+      {
+        "note": "the old history",
+        "seq": 1,
+        "offset": "100",
+        "enqueued_time_utc": "12/17/2026 10:21:15 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546075123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the old history",
+        "seq": 2,
+        "offset": "200",
+        "enqueued_time_utc": "12/17/2026 10:21:16 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546076123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the old history",
+        "seq": 3,
+        "offset": "300",
+        "enqueued_time_utc": "12/17/2026 10:21:17 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546077123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the old history",
+        "seq": 4,
+        "offset": "400",
+        "enqueued_time_utc": "12/17/2026 10:21:18 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546078123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the old history",
+        "seq": 5,
+        "offset": "500",
+        "enqueued_time_utc": "12/17/2026 10:21:19 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546079123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the old history",
+        "seq": 6,
+        "offset": "600",
+        "enqueued_time_utc": "12/17/2026 10:21:20 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546080123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      }
+    ]
+  ],
+  "blobs/2.avro": [
+    [
+      {
+        "note": "the new history",
+        "seq": 0,
+        "offset": "9000",
+        "enqueued_time_utc": "12/17/2026 10:31:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546674123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "the new history",
+        "seq": 7,
+        "offset": "9700",
+        "enqueued_time_utc": "12/17/2026 10:31:21 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546681123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      }
+    ]
+  ]
+}

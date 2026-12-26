@@ -1,0 +1,17 @@
+{
+  "about": "The second file begins with event 0, almost ten minutes later, and its second block is damaged. The checkpoint's event, old 5, is in the first file. The search looks in the second file first, and does not find the event there. The damage it has met on the way does not count then. The read goes on with old 6, until the numbers fall.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Ends with the error of the damaged block before the first event"
+  ],
+  "damage": {"file": "blobs/2.avro", "block": 1, "kind": "extra-byte"},
+  "stopped_at": 0,
+  "new_start": 0,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 5, "offset": "500", "enqueued": "2026-12-17T22:21:19.123Z", "merge_time": "2026-12-17T22:21:19.123Z"}},
+  "first_checkpoint": {"after_event": {"seq": 5, "offset": "500", "enqueued": "2026-12-17T22:21:19.123Z", "merge_time": "2026-12-17T22:21:19.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

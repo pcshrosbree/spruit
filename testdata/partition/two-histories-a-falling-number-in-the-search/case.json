@@ -1,0 +1,16 @@
+{
+  "about": "The file with the old events is not in the list any more, and in a file of the new history a number does not rise. The search has met event 0 before, which would show another history. But it cannot go past that fault, so the fault gives the error.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Reports another history"
+  ],
+  "stopped_at": 1,
+  "new_start": null,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:20.123Z", "merge_time": "2026-12-17T22:21:20.123Z"}},
+  "first_checkpoint": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:20.123Z", "merge_time": "2026-12-17T22:21:20.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

@@ -26,7 +26,7 @@ pub(crate) enum Start {
     Newest,
     /// At the first event with this sequence number or a greater one. A start after a number is one at the next number.
     AtNumber(i64),
-    /// At the first event, in the order of the numbers, that was enqueued at this time or later. The time is rounded up to a
+    /// At the first event, in the order of the files, that was enqueued at this time or later. The time is rounded up to a
     /// whole millisecond.
     AtTime(SystemTime),
     /// At the event with exactly this offset.
@@ -62,12 +62,13 @@ impl<'f> FilesRead<'f> {
                 let place = self.find_offset(&offset)?;
                 self.begin_after(place)
             }
-            Start::Resume(resume) => self.resume(resume),
+            Start::Resume(resume) => self.resume(&resume),
         }
     }
 
     fn begin_at_number(&mut self, number: i64) -> Result<Ready, FilesError> {
-        let known = self.last_file_that_begins_up_to(number)?;
+        let is_lower = |first: StoredEvent<'_>| first.sequence_number() <= number;
+        let known = self.last_file_that_begins(self.files.len(), is_lower)?;
         // A file that begins with that number or a lower one shows that the start is not before the earliest event.
         let is_before_all = known.is_none();
         let from = match known {
@@ -178,17 +179,19 @@ impl<'f> FilesRead<'f> {
         })
     }
 
-    /// The last file whose first event has this number or a lower one, open at that event. It rules out every file before it.
-    /// A fault in a file does not count here: if the file is needed, the read meets it again.
-    pub(super) fn last_file_that_begins_up_to(
+    /// The last of the first `among` files with a first event that is `early` enough, open at that event. It rules out every file
+    /// before it. If there is none, the read is at the first file. A fault in a file does not count here: if the file is needed, the
+    /// read meets it again.
+    pub(super) fn last_file_that_begins(
         &mut self,
-        number: i64,
+        among: usize,
+        early: impl Fn(StoredEvent<'_>) -> bool,
     ) -> Result<Option<Place<'f>>, FilesError> {
-        for (index, file) in self.files.iter().enumerate().rev() {
+        for (index, file) in self.files.iter().enumerate().take(among).rev() {
             let found = self.open(index, file).and_then(|mut place| {
                 while place.read_block()? {
-                    if let Some(first) = place.first().map(|event| event.sequence_number()) {
-                        return Ok((first <= number).then_some(place));
+                    if let Some(is_early) = place.first().map(&early) {
+                        return Ok(is_early.then_some(place));
                     }
                 }
                 Ok(None)

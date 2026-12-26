@@ -23,7 +23,8 @@ internal enum GapReason
     FilesPositionMissing,
 
     /// <summary>
-    /// <c>position-mismatch</c>: the files hold another event under the number of a checkpoint's. The read ends with it.
+    /// <c>position-mismatch</c>: the files hold another event under the number of a checkpoint's, or another history of the
+    /// partition (decision 0097). The read ends with it.
     /// </summary>
     PositionMismatch,
 }

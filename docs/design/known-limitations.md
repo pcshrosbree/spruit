@@ -14,7 +14,7 @@ in the experiments (spikes) described in [spike A's results](../../spikes/result
 [capture files run](../../spikes/results/capture-files-run.md) and the
 [Data Lake run](../../spikes/results/data-lake-run.md), each in a deployment of its own; and in the runs that
 [decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md) records. They are
-observations, not documented behaviour or bounds. The entry on compacted hubs rests on Microsoft's page alone, and the one on the archive tier mostly on Microsoft's pages. Both say so. Where two sources give different figures, the
+observations, not documented behaviour or bounds. The entry on compacted hubs rests on Microsoft's page alone, the one on the archive tier mostly on Microsoft's pages, and the one on two histories on a page of Microsoft's and two runs. All three say so. Where two sources give different figures, the
 entry gives the later one, with its date. The facts that Microsoft documents are on
 [Platform facts](platform-facts.md).
 
@@ -254,9 +254,9 @@ example](https://learn.microsoft.com/azure/storage/blobs/lifecycle-management-po
   which one that is. The list of files gives each one's size, also in the archive tier. In our runs, all files without events had the same size ([508 bytes in spike A](../../spikes/results/spike-a.md)), and every
   file with an event was larger. That can help a person to choose which file to bring back. It is no guarantee.
 
-**What Spruit does.** It is designed so that a program that starts again goes on without the file if the next event has exactly the next number, or if
+**What Spruit does.** It is designed so that a program that starts again *after* an event goes on without the file if the next event has exactly the next number (and, in a read of files only, is also the first in its file), or if
 the hub confirms that nothing has come since the program's last event. Otherwise the read ends with an error that names the file, unless the program has chosen to go
-past such files. Then a gap item says that events may be missing, and sound events in those files can be lost ([decision 0076](../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)). A read of files only that starts at the newest event
+past such files. If the files seem to hold another history of the partition, a read of files only ends in any case ([below](#two-histories-in-the-files-not-tested)). If the program has chosen to go past the file, a gap item says that events may be missing, and sound events in those files can be lost ([decision 0076](../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)). A read of files only that starts at the newest event
 begins with a gap item ([decision 0075](../decisions/0075-a-start-at-the-newest-event-when-the-last-file-cannot-be-read.md)). Any other read that needs the file ends with the error ([decision 0070](../decisions/0070-a-file-that-cannot-be-read-ends-the-read.md)).
 
 **What you can do.** Keep Capture's files out of such a rule for as long as a program may have to read them. Microsoft's page says the same: "If a data set needs to be readable,
@@ -292,6 +292,25 @@ Inside one file, and in a live read whose connection holds, a hole in the number
 **Status.** Not tested. Not known: what Capture's files hold for such a hub, and how often gap items would come.
 
 **Evidence.** None of our own. Microsoft's page, as read on 25 December 2026.
+
+## Two histories in the files (not tested)
+
+**What triggers it.** A hub that is deleted and made again under the same name, while Capture writes to the same place as before. We have never done that. But in [one run](../../spikes/results/geo-replication-run.md), a forced promotion in geo-replication left two histories in Capture's files too.
+
+**What happens, and what does not.** Microsoft says that deleting a hub [also removes all associated state](https://learn.microsoft.com/rest/api/eventhub/delete-event-hub), and a new hub's first events had [the numbers from 0 on](../../spikes/results/data-lake-run.md) in one of our runs.
+So a partition's numbers can begin again, and the old files and the new ones then lie side by side. Two different events can have the same number.
+
+**What Spruit does.** It is designed so that a read of files only ends with an error where the numbers don't rise from one file to the next, or when it does not find its checkpoint's event and sees by the times that the files hold another history ([decision 0097](../decisions/0097-capture-files-can-hold-two-histories.md)). When it notices another history, it stops, and the program chooses where to start again. There are limits:
+
+- **It can miss a new beginning,** for example if the times of the two histories differ by ten seconds or less, or if the files that show it are gone. Then a read can go from one history to the other and say nothing.
+- **It can report one that did not happen.** That takes a clock of the hub that went back by more than ten seconds, and a checkpoint whose event the reader cannot find: Capture has not written it yet, or its file was deleted, is damaged or is in the archive tier.
+- **A start at a sequence number does not look at the old history** if a file of the new one begins with that number or a lower one. It does not say that there is another.
+
+**What you can do.** If you make a hub again, give Capture a new place for its files, and start without the old checkpoints. If a read ends with this error, and you are sure that both events in it belong to the same history, start it at a sequence number or a time of your own choice.
+
+**Status.** The rule is not tested with files of a real hub.
+
+**Evidence.** Microsoft's page, as read on 25 December 2026; the [Data Lake run](../../spikes/results/data-lake-run.md) for a new hub's numbers from 0 on; and the [geo-replication run](../../spikes/results/geo-replication-run.md) for two histories in the files.
 
 ## Retention is not an exact age
 

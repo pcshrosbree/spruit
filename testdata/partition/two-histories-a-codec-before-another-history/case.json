@@ -1,0 +1,16 @@
+{
+  "about": "The reader does not support the codec of the first file, which could hold the checkpoint's event. The second file has event 0, which would show another history, and then event 7. The codec cannot be passed over, so its error comes before the sign of another history.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Reports another history"
+  ],
+  "damage": {"file": "blobs/1.avro", "kind": "other-codec"},
+  "new_start": 0,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:20.123Z", "merge_time": "2026-12-17T22:21:20.123Z"}},
+  "first_checkpoint": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:20.123Z", "merge_time": "2026-12-17T22:21:20.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

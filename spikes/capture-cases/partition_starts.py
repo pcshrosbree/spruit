@@ -16,6 +16,9 @@ POSITION = ("seq", "offset", "enqueued")
 ARCHIVED = "file-in-archive-tier"
 # Files with these errors end the read at every start that needs them. The first set counts first: a new read lists the files again.
 ENDS_THE_READ = ({"file-changed", "file-gone"}, {"unsupported-codec"})
+# An event with a lower number has to be later than the checkpoint's by more than this, in milliseconds, to show that the
+# files hold another history (decision 0097).
+ANOTHER_HISTORY = 10_000
 RESUMES = {"at_event", "after_event", "after_undelivered_event"}
 # The keys that a case has only with one of these ends.
 END_KEYS = {"offset-not-found": {"unread"}, "position-mismatch": {"other_event"}}
@@ -94,6 +97,12 @@ def named(event):
     return {"seq": seq, "offset": offset, "enqueued": written(time)} if has_time(event) and offset else None
 
 
+def begins_again(last, first):
+    """Whether the first event of a file shows that the numbers have begun again, after the last event of an earlier file. Then
+    a new read can start at it (ITEM-22)."""
+    return first[0] <= last[0] and has_time(first) and first[2] and has_time(last) and first[1] > last[1]
+
+
 class Unsettled(Exception):
     """The specification leaves open what this read gives (ITEM-19), so no case can expect anything."""
 
@@ -121,16 +130,6 @@ class Read:
         # The checkpoint right before the first event (decision 0066). A start as it was given, until the reader has found the
         # event for another one. A start at the newest event has none until its end is known.
         self.first_checkpoint = None if self.start == "newest" else self.start
-        # What the files held when they were listed counts, also in a file that changed or went away. A file that ends
-        # after its header holds nothing.
-        cut = damage.get("file") if damage.get("kind") == "cut-after-header" else None
-        listed = [[] if n == cut else [event[0] for block in file for event in block] for n, file in enumerate(files)]
-        numbers = [file for file in listed if file]
-        overlap = any(max(one) >= min(following) for one, following in zip(numbers, numbers[1:], strict=False))
-        # A search for an offset goes through the files in their order, whatever their numbers are, and the newest event
-        # needs no search.
-        if overlap and self.start != "newest" and not {"at_offset", "after_offset"} & set(self.start):
-            raise Unsettled("a search by number or time in files whose numbers overlap")
         self.past = case.get("past_unreadable", False)
 
     def run(self):
@@ -151,9 +150,9 @@ class Read:
         item = {"last_known": last_known, "next_found": next_found, "reason": reason, "requested": requested}
         self.items.append({"gap": item})
 
-    def fail(self, error, file, event=None):
-        """An error of a file. It names a number for a new start, if it can (ITEM-22)."""
-        keys = {"new_start": None if error == ARCHIVED else self.new_start(file)}
+    def fail(self, error, file, event=None, again=None):
+        """An error of a file. It names a number for a new start, if it can: `again`, or one behind the file (ITEM-22)."""
+        keys = {"new_start": None if error == ARCHIVED else self.new_start(file) if again is None else again}
         if error.startswith("file-"):
             keys["failed_file"] = self.names[file]
         if event:
@@ -170,9 +169,9 @@ class Read:
                 return None
         return None
 
-    def rises(self, before, event, file):
+    def rises(self, before, event, file, again=None):
         if before is not None and event[0] <= before:
-            self.fail("sequence-number-not-rising", file, event)
+            self.fail("sequence-number-not-rising", file, event, again)
 
     def usable(self, event, file):
         if not has_time(event):
@@ -189,7 +188,8 @@ class Read:
                     self.first_checkpoint = {"at_event": named(event)}
                 if before:
                     last, last_file = before
-                    self.rises(last[0], event, n)
+                    again = event[0] if n != last_file and begins_again(last, event) else None
+                    self.rises(last[0], event, n, again)
                     if n != last_file and event[0] > last[0] + 1:
                         self.gap("files-continuity-unproven", bound(last), bound(event))
                 self.usable(event, n)
@@ -233,24 +233,53 @@ class Read:
             if self.errors.get(n) in ENDS_THE_READ[0]:
                 self.fail(self.errors[n], n)
 
-    def without(self, file, number, known, at):
-        """A resume whose event can be in this file, which cannot be read (decision 0076)."""
-        following = next((n for n in range(file + 1, len(self.files)) if self.files[n]), None)
-        behind = len(self.files) if following is None else following
-        self.none_ends_the_read([n for n in sorted(self.errors) if file <= n < behind])
-        event = None if following is None else self.files[following][0]
-        if event and event[0] == number + 1 and not at:
-            self.go_on(following, 0)
-        if not self.past:
-            self.fail(self.errors[file], file)
-        self.gap("file-unreadable", known, event and bound(event))
-        if event:
-            self.go_on(following, 0)
-        raise Ended
+    def first_needed(self, number, time=None):
+        """The last file that begins with this number or a lower one, and not later than at this time, if there is one: it rules
+        out the files before it (ITEM-19). A first event without a usable time counts by its number alone."""
 
-    def first_needed(self, number):
-        """The last file that begins with this number or a lower one: it rules out the files before it (ITEM-19)."""
-        return max((n for n, events in enumerate(self.files) if events and events[0][0] <= number), default=0)
+        def begins_before(event):
+            return event[0] <= number and (time is None or not has_time(event) or event[1] <= time)
+
+        return max((n for n, events in enumerate(self.files) if events and begins_before(events[0])), default=0)
+
+    def holds(self, file, reference):
+        """Whether the search for a checkpoint's event finds it in this file."""
+        before = None
+        for event in self.files[file] if self.files else []:
+            if before is not None and event[0] <= before:
+                return False
+            before = event[0]
+            if before >= reference[0]:
+                return event == reference
+        return False
+
+    def changed_or_gone(self, files):
+        for n in files:
+            if self.errors[n] in ENDS_THE_READ[0]:
+                self.fail(self.errors[n], n)
+
+    def mismatch(self, known, event):
+        self.gap("position-mismatch", known, None)
+        other = dict(zip(POSITION, (event[0], event[2], written(event[1])), strict=True))
+        raise Ended("position-mismatch", other_event=other)
+
+    def not_found(self, number, known, at, seen, following):
+        """A resume whose event is in no file that can be read. `seen` is an event of another history, if the search has met one,
+        and `following` the file and place of the first greater number, if there is one."""
+        event = following and self.files[following[0]][following[1]]
+        self.none_ends_the_read(self.passed)
+        if seen:
+            self.mismatch(known, seen)
+        nothing_missing = event and following[1] == 0 and event[0] == number + 1 and not at
+        if self.passed and not nothing_missing:
+            if not self.past:
+                self.fail(self.errors[self.passed[0]], self.passed[0])
+            self.gap("file-unreadable", known, event and bound(event))
+        elif event and not nothing_missing:
+            self.gap("files-position-missing", known, bound(event))
+        if event:
+            self.go_on(*following)
+        raise Ended
 
     def from_sequence_number(self, number, at):
         number += not at
@@ -301,23 +330,30 @@ class Read:
         known = None if at else bound(reference)
         if "merge_time" in position:
             self.top = milliseconds(position["merge_time"])
-        for n in range(self.first_needed(number), len(self.files)):
+        # The numbers alone say where to look first. If the event is not there, the times count too (decision 0097).
+        first = self.first_needed(number)
+        if not self.holds(first, reference):
+            first = self.first_needed(number, reference[1])
+        self.passed, seen = [], None
+        for n in range(first, len(self.files)):
             before = None
             for place, event in enumerate(self.files[n]):
                 if before is not None and event[0] <= before:
+                    self.changed_or_gone(self.passed)
                     self.gone_first(n, number)
+                    self.none_ends_the_read(self.passed)
                 self.rises(before, event, n)
                 before = event[0]
                 if before == number:
-                    self.usable(event, n)
                     if event != reference:
-                        self.gap("position-mismatch", known, None)
-                        other = dict(zip(POSITION, (event[0], event[2], written(event[1])), strict=True))
-                        raise Ended("position-mismatch", other_event=other)
+                        self.none_ends_the_read(self.passed)
+                        self.usable(event, n)
+                        self.mismatch(known, event)
                     self.go_on(n, place + (not at), None if at else (event, n))
                 if before > number:
-                    if at or place or before > number + 1:
-                        self.gap("files-position-missing", known, bound(event))
-                    self.go_on(n, place)
+                    self.not_found(number, known, at, seen, (n, place))
+                if not seen and named(event) and event[1] > reference[1] + ANOTHER_HISTORY:
+                    seen = event
             if n in self.errors:
-                self.without(n, number, known, at)
+                self.passed.append(n)
+        self.not_found(number, known, at, seen, None)

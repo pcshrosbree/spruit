@@ -1,0 +1,15 @@
+{
+  "about": "The files with the old events are not in the list any more, and the new history goes on with 9. The gap item has the reason for another history, and not the one for a missing place.",
+  "rules": ["ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Gives a gap item with the reason files-position-missing, and goes on"
+  ],
+  "other_event": {"seq": 0, "offset": "9000", "enqueued": "2026-12-17T22:31:14.123Z"},
+  "read": "files-only",
+  "start": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:20.123Z", "merge_time": "2026-12-17T22:21:20.123Z"}},
+  "first_checkpoint": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:20.123Z", "merge_time": "2026-12-17T22:21:20.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

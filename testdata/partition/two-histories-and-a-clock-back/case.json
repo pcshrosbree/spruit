@@ -1,0 +1,14 @@
+{
+  "about": "The new history begins at 4, and its clock went back: event 4 is later than new event 5, which is the checkpoint's. The numbers alone lead to that one, so the reader does not go back to old event 5.",
+  "rules": ["ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Goes by the times first, and reports old event 5 as another one"
+  ],
+  "read": "files-only",
+  "start": {"after_event": {"seq": 5, "offset": "9500", "enqueued": "2026-12-17T22:31:19.123Z", "merge_time": "2026-12-17T22:31:19.123Z"}},
+  "first_checkpoint": {"after_event": {"seq": 5, "offset": "9500", "enqueued": "2026-12-17T22:31:19.123Z", "merge_time": "2026-12-17T22:31:19.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

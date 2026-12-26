@@ -1,0 +1,18 @@
+{
+  "about": "The file with the old events has gone since it was listed, and in the next file a number does not rise. The third file has gone too. A new read lists the files again, so the error of a file that has gone comes first, and of the two it is the one of the first file.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Ends with the error for the number that does not rise",
+    "Names the third file"
+  ],
+  "storage": [{"file": "blobs/1.avro", "state": "gone"}, {"file": "blobs/3.avro", "state": "gone"}],
+  "failed_file": "blobs/1.avro",
+  "new_start": 0,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:20.123Z", "merge_time": "2026-12-17T22:21:20.123Z"}},
+  "first_checkpoint": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:20.123Z", "merge_time": "2026-12-17T22:21:20.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

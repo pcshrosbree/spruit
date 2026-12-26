@@ -1,0 +1,16 @@
+{
+  "about": "The only file has the checkpoint's event 4 behind a number that does not rise. The read ends at that number.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Finds event 4 behind the number that does not rise, and ends normally"
+  ],
+  "stopped_at": 2,
+  "new_start": null,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 4, "offset": "400", "enqueued": "2026-12-17T22:21:17.123Z", "merge_time": "2026-12-17T22:21:17.123Z"}},
+  "first_checkpoint": {"after_event": {"seq": 4, "offset": "400", "enqueued": "2026-12-17T22:21:17.123Z", "merge_time": "2026-12-17T22:21:17.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

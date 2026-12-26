@@ -22,10 +22,10 @@ A case has the form of [a stream case](../stream/README.md#a-case), and the same
 | `past_unreadable` | `true`: the program has chosen beforehand that a resume goes past a file that cannot be read. Without this key, it has not ([decision 0076](../../docs/decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)) |
 | `other_header` | Present when one file has a header of its own: its path. This file has the documented schema, the `deflate` codec and another sync marker. All other files have the `observed` schema, the `null` codec and one sync marker. Such a case has no `damage` |
 | `stopped_at` | As in a stream case, but the event at fault need not be the one after the last that came out. It can be before the start, where the reader only looks at it |
-| `new_start` | Present when the read ends with the error of a file: the sequence number at which a new read can start behind the file that failed, which the error has to name, or `null` if it names none, as for a file in the archive tier ([ITEM-22](../../spec/stream-items.md#what-is-not-an-item)) |
+| `new_start` | Present when the read ends with the error of a file: the sequence number at which a new read can start, which the error has to name: one behind the file that failed, or the first one of that file if the numbers begin again there, or `null` if it names none, as for a file in the archive tier ([ITEM-22](../../spec/stream-items.md#what-is-not-an-item)) |
 | `failed_file` | Present when the read ends with `file-changed`, `file-gone` or `file-in-archive-tier`: the path of the file that the error has to name |
 | `unread` | Present when the error is `offset-not-found`: the files that could not be read to their end, which the error has to name, in any order. The case has them in the order of `files`. The list can be empty |
-| `other_event` | Present when the error is `position-mismatch`: the `seq`, `offset` and `enqueued` of the event that the files hold under the checkpoint's number. The error has to give it, and the checkpoint's event |
+| `other_event` | Present when the error is `position-mismatch`: the `seq`, `offset` and `enqueued` of the event that the files hold under the checkpoint's number, or of the first one that shows another history ([ITEM-18](../../spec/stream-items.md#gap-items)). The error has to give it, and the checkpoint's event |
 
 `events.json` has an entry for each file, in the same order.
 
@@ -93,7 +93,7 @@ The list is not empty, and names each such file once, in the order of `files`. T
 | `start-unavailable` | At a start at number N, if the reader finds the first event that is due, and no file begins with N or a lower number. `requested` is the number N at which the read is to start. For a start after M, that is M + 1 |
 | `files-position-missing` | At a resume, if the files have gone past the checkpoint's event and do not hold it. An event behind a greater number in its file does not count. A resume after an event does not give it if the next event has the very next number and is the first in its file |
 | `file-unreadable` | At a resume with `past_unreadable`, in place of the error of a file that can hold the checkpoint's event. At a start at the newest event, if the last event can be in a file that cannot be read. Then both bounds are `null` |
-| `position-mismatch` | At a resume, if the files hold another event under the checkpoint's number, and not behind a greater one in its file. The read then ends with the error of the same name. But if a number in that file does not rise before the reader has met the checkpoint's number or a greater one, the read ends with `sequence-number-not-rising` and has no gap item ([ITEM-19](../../spec/stream-items.md#starts-and-resumes)) |
+| `position-mismatch` | At a resume that does not find the checkpoint's event, if the files hold another event under its number, and not behind a greater one in its file, or if they show another history: an event with a lower number, a usable offset and a usable time more than ten seconds after the checkpoint's event. The read then ends with the error of the same name. But if a number in that file does not rise before the reader has met the checkpoint's number or a greater one, the read ends with `sequence-number-not-rising` and has no gap item ([ITEM-19](../../spec/stream-items.md#starts-and-resumes)) |
 
 Each bound has the sequence number and the enqueued time of its event, and not the merge time. If the enqueued time of the later event cannot be used, `next_found` is `null`.
 
@@ -103,7 +103,8 @@ The errors are those of [the stream cases](../stream/README.md#errors). `sequenc
 
 - **The listing:** its pages, and a listing that fails. Which names count, and in which order, is in [`testdata/names/`](../names/README.md).
 - **Storage:** requests that fail, and a file that changes or goes away after the reader has had a part of it. The result then depends on which bytes had arrived ([ITEM-22](../../spec/stream-items.md#what-is-not-an-item)). The same goes for one that is moved to the archive tier by then. A file that a later listing has in another version is missing too: a case has one list of files.
-- **What is still open for starts:** a start at a time after a file that cannot be read, and a search by number or time in files whose numbers overlap ([ITEM-19](../../spec/stream-items.md#starts-and-resumes), "Open"). The script refuses such an overlap also where it lies behind the end of the read.
+- **That another history stops the question to the hub,** and what a later listing changes: every case forbids the question and has one listing.
+- **What is still open for starts:** a start at a time after a file that cannot be read ([ITEM-19](../../spec/stream-items.md#starts-and-resumes), "Open").
 - **An older checkpoint without a merge time** for an event that the program has had (MERGE-4). No version of Spruit has written one.
 - **A start after the greatest sequence number,** which is an error before the read begins.
 - **How a reader is built,** as with the stream cases: a case does not say how the events are divided into batches.

@@ -1,0 +1,15 @@
+{
+  "about": "Event 0 is much later than the checkpoint's enqueued time, and earlier than its merge time. Only the enqueued time counts here.",
+  "rules": ["ITEM-18"],
+  "wrong_reader": [
+    "Compares event 0 with the checkpoint's merge time"
+  ],
+  "other_event": {"seq": 0, "offset": "9000", "enqueued": "2026-12-17T22:31:14.123Z"},
+  "read": "files-only",
+  "start": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:20.123Z", "merge_time": "2026-12-17T23:21:14.123Z"}},
+  "first_checkpoint": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:20.123Z", "merge_time": "2026-12-17T23:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

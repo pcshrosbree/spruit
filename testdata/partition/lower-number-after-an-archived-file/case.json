@@ -1,0 +1,16 @@
+{
+  "about": "The first file could hold event 6, and is in the archive tier. Event 5 has a lower number, and is not late enough to show another history. It is not the next event after the checkpoint's: that is 7, which has the very next number.",
+  "rules": ["ITEM-19"],
+  "wrong_reader": [
+    "Ends with the error of the archive tier, since event 5 comes next in the files",
+    "Goes on with event 5"
+  ],
+  "storage": [{"file": "blobs/1.avro", "state": "archived"}],
+  "read": "files-only",
+  "start": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "first_checkpoint": {"after_event": {"seq": 6, "offset": "600", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

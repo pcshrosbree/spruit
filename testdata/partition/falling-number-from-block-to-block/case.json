@@ -1,0 +1,16 @@
+{
+  "about": "The second file has two blocks, and the second block begins with a lower number and a later time. The numbers begin again only from one file to the next, so the error names a number behind the file. The read begins at the earliest event.",
+  "rules": ["ITEM-22"],
+  "wrong_reader": [
+    "Names 4, as if a file began there"
+  ],
+  "stopped_at": 4,
+  "new_start": 6,
+  "read": "files-only",
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "100", "enqueued": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

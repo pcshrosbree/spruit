@@ -1,0 +1,14 @@
+{
+  "about": "The first file begins with 100 and the second with 50. A start at 105 goes by the second file, which has no such number yet. The read ends with no event, though the first file has 105.",
+  "rules": ["ITEM-19"],
+  "wrong_reader": [
+    "Begins with old event 105"
+  ],
+  "read": "files-only",
+  "start": {"at_sequence_number": 105},
+  "first_checkpoint": {"at_sequence_number": 105},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}
