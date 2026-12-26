@@ -74,6 +74,11 @@ mod local_capture_file;
 )]
 mod partition;
 mod read_error;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "nothing sends a request to storage yet")
+)]
+mod retry;
 mod timestamp;
 
 pub use capture::{CaptureErrorKind, CaptureFormatError, CaptureLimitName, PropertyValue};
