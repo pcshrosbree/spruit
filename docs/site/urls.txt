@@ -111,6 +111,7 @@ decisions/0088-retry-policies-of-the-azure-sdk-can-be-plugged-in.html
 decisions/0089-further-files-of-one-second-count-in-every-name-format.html
 decisions/0090-corrections-to-how-spruit-waits-and-tries-again.html
 decisions/0091-what-spruit-does-for-traces.html
+decisions/0092-names-for-opening-a-hub-and-reading-it.html
 decisions/README.html
 guide/index.html
 index.html
