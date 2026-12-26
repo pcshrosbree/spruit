@@ -1,16 +1,16 @@
 # Read in an asynchronous program
 
-> *Reading a file waits for the disk, and decoding keeps a thread busy. This program does both on another thread, so that the asynchronous part stays free.*
+> *Reading a file waits for the disk. An asynchronous program must not wait with it. In .NET, Spruit has an asynchronous call for that. In Rust, the program does the reading on another thread.*
 
 <!-- markdownlint-disable MD024 -->
 
 # [C#](#tab/csharp)
 
-[!code-csharp[](../../../../dotnet/samples/Spruit.Samples/ReadOnAnotherThread.cs#read-on-another-thread)]
+[!code-csharp[](../../../../dotnet/samples/Spruit.Samples/ReadAsynchronously.cs#read-asynchronously)]
 
 # [F#](#tab/fsharp)
 
-[!code-fsharp[](../../../../dotnet/samples/Spruit.Samples.FSharp/ReadOnAnotherThread.fs#read-on-another-thread)]
+[!code-fsharp[](../../../../dotnet/samples/Spruit.Samples.FSharp/ReadAsynchronously.fs#read-asynchronously)]
 
 # [Rust](#tab/rust)
 
@@ -18,12 +18,26 @@
 
 ---
 
-The whole files: [C#](../../../../dotnet/samples/Spruit.Samples/ReadOnAnotherThread.cs), [F#](../../../../dotnet/samples/Spruit.Samples.FSharp/ReadOnAnotherThread.fs), [Rust](../../../../rust/crates/spruit-eventhubs/examples/read_on_another_thread.rs). The Rust function has to run inside a [tokio](https://tokio.rs/) runtime, as `main` in the whole file shows, and needs tokio's feature `rt`. Spruit itself doesn't need tokio to read a file.
+The whole files: [C#](../../../../dotnet/samples/Spruit.Samples/ReadAsynchronously.cs), [F#](../../../../dotnet/samples/Spruit.Samples.FSharp/ReadAsynchronously.fs), [Rust](../../../../rust/crates/spruit-eventhubs/examples/read_on_another_thread.rs). The Rust function has to run inside a [tokio](https://tokio.rs/) runtime, as `main` in the whole file shows, and needs tokio's feature `rt`. Spruit itself doesn't need tokio to read a file.
 
-- **The whole loop is on the other thread.** In .NET, `ReadEventsFromFile` alone reads nothing: the file is opened when the loop begins. In Rust, `open` already reads, so it is in there too.
-- **The caller can stop it, but only between two steps.** In .NET, `stop` is the caller's `CancellationToken`, and the loop looks at it before it counts an event. The whole .NET programs cancel it after a minute. In Rust, `stop` is a flag, because tokio can't end a closure in `spawn_blocking` that has begun. The loop looks at it before it counts a block, and another task of your program can set it. Nothing interrupts a wait for the disk, so a slow network drive can hold the thread for longer. A stop that comes after the last step is not noticed, and the count comes out.
-- **An error comes out where the program waits for the result.** That holds for a damaged file, and also for a stop. The count is then lost.
-- **It suits work that needs no waiting of its own.** If you want to await something for each event, let the other thread put the events into a bounded channel (in Rust, the blocks, which own their memory), and take them out in the asynchronous part while the reading goes on. Use a way to put them in that waits while the channel is full. If the asynchronous part ends early, end that wait too, or the reading hangs: cancel the write in .NET, or drop the receiver in Rust.
+The two libraries differ here. .NET has an asynchronous call for a file on a disk, `ReadEventsFromFileAsync`. Rust has none, so the program itself puts the reading on another thread.
+
+| | .NET | Rust |
+| --- | --- | --- |
+| Who waits for the disk | A thread of Spruit's own, one for each loop | The thread of `spawn_blocking`, with the opening and the whole loop |
+| Where blocks are decoded | On the thread the loop runs on after any wait for the disk | On the same other thread |
+| How the caller stops it | A `CancellationToken`. The loop doesn't wait for the disk any longer, and throws an `OperationCanceledException` | A flag of your own. The loop looks at it before it counts a block, and nothing interrupts a wait for the disk |
+| A limit on time | Five minutes for each step of the disk, such as opening the file or one read. Then the loop throws a `TimeoutException`. If closing takes too long, or you cancel while it closes, the loop ends as it would have. The file may still be open. Another overload takes another limit, or none | None |
+| To await something for each event | Await it in the loop | Send the blocks through a channel, as below |
+
+- **In .NET, decoding still keeps a thread busy,** for one block at a time. In a program with a window, or if the blocks are large, run the whole loop in `Task.Run`: the `await foreach`, or in F# the `while!`.
+- **In .NET, some events can still come after a stop:** the rest of a block that has been read. If your program has to stop between two events, look at the token in the loop too, and pass it to what you await there.
+- **In .NET, the enumerator has to be disposed,** or its thread and the open file stay. `await foreach` does that, and so does `use` in F#. If you manage the enumerator yourself, await `DisposeAsync` in a `finally` block, also after a stop.
+- **In .NET, a step that hangs can stay behind** when the loop has ended. It keeps its thread, and the file if that is open, until the system gives it back. While 16 or more loops of the process have left something behind, a new one fails with a `TooManyPendingReadsException`, also for a file on another disk.
+- **In Rust, `open` already reads,** so it is on the other thread too. tokio can't end a closure in `spawn_blocking` that has begun, so the loop needs the flag. A stop that comes after the last block is not noticed.
+- **In Rust, a channel lets you await something for each event.** Send the blocks, which own their memory, through a bounded channel, and take them out in the asynchronous part while the reading goes on. Use a way to send that waits while the channel is full. If the asynchronous part ends early, drop the receiver: the send then fails, and the loop has to end there. Otherwise the reader can hang when the channel fills.
+
+The whole .NET programs ask for a stop after a minute. In Rust, the program shows where the flag goes, and sets it nowhere.
 
 ## Run it
 
@@ -32,13 +46,13 @@ From the root of the repository:
 # [C#](#tab/csharp)
 
 ```sh
-dotnet run --project dotnet/samples/Spruit.Samples --framework net10.0 -- read-on-another-thread testdata/samples/readings.avro
+dotnet run --project dotnet/samples/Spruit.Samples --framework net10.0 -- read-asynchronously testdata/samples/readings.avro
 ```
 
 # [F#](#tab/fsharp)
 
 ```sh
-dotnet run --project dotnet/samples/Spruit.Samples.FSharp --framework net10.0 -- read-on-another-thread testdata/samples/readings.avro
+dotnet run --project dotnet/samples/Spruit.Samples.FSharp --framework net10.0 -- read-asynchronously testdata/samples/readings.avro
 ```
 
 # [Rust](#tab/rust)

@@ -7,7 +7,7 @@ Dictionary<string, Func<string, CancellationToken, Task>> samples = new(StringCo
     ["read-json-bodies"] = Plain(ReadJsonBodies.Run),
     ["read-properties"] = Plain(ReadProperties.Run),
     ["keep-good-events"] = Plain(KeepGoodEvents.Run),
-    ["read-on-another-thread"] = ReadOnAnotherThread.RunAsync,
+    ["read-asynchronously"] = ReadAsynchronously.RunAsync,
     ["tell-errors-apart"] = Plain(TellErrorsApart.Run),
 };
 
