@@ -431,19 +431,26 @@ try {
   await shot('home');
 
   // In a narrower window, down to the width at which the template puts the bar behind a button, every name still stands on one
-  // line and nothing goes beyond the window's edge.
+  // line and nothing goes beyond the window's edge. The search box shows its hint whole, or not at all.
   const narrow = [];
-  for (const width of [768, 860, 861, 1160, 1161]) {
+  for (const width of [768, 800, 830, 860, 861, 1160, 1161]) {
     await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
-    const seen = await evaluate(`(() => { const links = [...document.querySelectorAll('#navbar .nav-link')].filter(a => a.textContent.trim());
+    const seen = await evaluate(`(async () => { await document.fonts.ready; const links = [...document.querySelectorAll('#navbar .nav-link')].filter(a => a.textContent.trim());
       const parts = links.map(a => { const r = document.createRange(); r.selectNodeContents(a);
         return [a.textContent.trim(), a.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ? [...r.getClientRects()].filter(x => x.width > 0) : []]; });
       const inside = x => x.left >= 0 && x.right <= innerWidth && x.top >= 0;
       const shown = parts.filter(([, rects]) => rects.length && rects.every(inside)).map(([name]) => name).join(', ');
       const over = document.documentElement.scrollWidth - innerWidth, box = document.querySelector('#search').getBoundingClientRect();
+      const query = document.querySelector('#search-query'), look = getComputedStyle(query), hint = getComputedStyle(query, '::placeholder'), pen = document.createElement('canvas').getContext('2d');
+      pen.font = hint.font;
+      const cut = pen.measureText(query.placeholder).width > query.getBoundingClientRect().width - ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((sum, side) => sum + parseFloat(look[side]), 0);
+      const hidden = hint.color === 'rgba(0, 0, 0, 0)' || hint.opacity === '0';
+      const drawn = [query, document.querySelector('#search i')].every(e => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
       return [...parts.filter(([, rects]) => new Set(rects.map(x => Math.round(x.top))).size > 1).map(([name]) => name + ' wraps'),
         ...(shown !== ${JSON.stringify(SECTIONS.join(', '))} ? ['the names that show are ' + shown] : []), ...(over > 0 ? ['the page is ' + over + 'px too wide'] : []),
-        ...(box.width < 40 || !inside(box) ? ['the search box is ' + Math.round(box.width) + 'px wide and ends at ' + Math.round(box.right) + 'px'] : [])]; })()`);
+        ...(box.width < 40 || !inside(box) ? ['the search box is ' + Math.round(box.width) + 'px wide and ends at ' + Math.round(box.right) + 'px'] : []),
+        ...(drawn ? [] : ['the search box or its magnifying glass is not drawn']),
+        ...(!query.placeholder || cut !== hidden ? ['the search box is ' + Math.round(box.width) + 'px wide, its hint "' + query.placeholder + '" is ' + (cut ? 'cut' : 'whole') + ' and ' + (hidden ? 'hidden' : 'shown')] : [])]; })()`);
     narrow.push(...(seen ?? ['nothing measured']).map(x => `at ${width}px, ${x}`));
   }
   await cdp('Emulation.clearDeviceMetricsOverride');

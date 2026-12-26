@@ -242,3 +242,7 @@ dotnet_diagnostic.MA0004.severity = none
 # Ex0100: an exception that the documentation comment does not name. A sample's page says what it can throw, and a
 # comment in the part that the page shows would hide the few lines that matter.
 dotnet_diagnostic.Ex0100.severity = none
+
+# A sample that is a test: its names are Method_Scenario_Expected too.
+[dotnet/samples/*.Tests/**.cs]
+dotnet_diagnostic.CA1707.severity = none

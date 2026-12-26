@@ -114,6 +114,7 @@ h6 {
   .navbar #navbar form.search {
     flex: 0 1 12rem;
     min-width: 0;
+    container-type: inline-size;
   }
 }
 @media (min-width: 768px) and (max-width: 860px) {
@@ -121,6 +122,13 @@ h6 {
     padding-right: 0.25rem;
     padding-left: 0.25rem;
     font-size: 0.875rem;
+  }
+}
+
+/* Where the box is too narrow for its hint, only the magnifying glass shows. The hint stays as the box's name. */
+@container (max-width: 6.5rem) {
+  .navbar #navbar #search-query::placeholder {
+    color: transparent;
   }
 }
 

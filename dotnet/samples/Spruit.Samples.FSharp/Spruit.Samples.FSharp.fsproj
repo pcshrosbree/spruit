@@ -13,6 +13,7 @@
     <Compile Include="ReadJsonBodies.fs" />
     <Compile Include="ReadProperties.fs" />
     <Compile Include="KeepGoodEvents.fs" />
+    <Compile Include="TellErrorsApart.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
 

@@ -8,6 +8,7 @@ let private samples: Map<string, string -> unit> =
             "read-json-bodies", ReadJsonBodies.printBodies
             "read-properties", ReadProperties.printProperties
             "keep-good-events", KeepGoodEvents.printGoodEvents
+            "tell-errors-apart", TellErrorsApart.printWhatHelps
         ]
 
 [<EntryPoint>]

@@ -7,6 +7,7 @@ Dictionary<string, Action<string>> samples = new(StringComparer.Ordinal)
     ["read-json-bodies"] = ReadJsonBodies.Run,
     ["read-properties"] = ReadProperties.Run,
     ["keep-good-events"] = KeepGoodEvents.Run,
+    ["tell-errors-apart"] = TellErrorsApart.Run,
 };
 
 if (args is not [string name, string path] || !samples.TryGetValue(name, out Action<string>? run))

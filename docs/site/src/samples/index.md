@@ -1,6 +1,6 @@
 # Samples
 
-> *Each sample is a small, complete program for one task, in C#, F# and Rust. You can run them now: they read a Capture file from a local disk, and two such files are in the repository. CI runs every sample and compares its output with the one on its page. A list at the end names the samples that are planned, and what each waits for.*
+> *Each sample is a small program, or a test, for one task, in C#, F# and Rust. You can run them now: they read a Capture file from a local disk, and three such files are in the repository. CI runs them all, and compares what a program prints with its page. A list at the end names the samples that are planned, and what each waits for.*
 
 ## Samples that you can run
 
@@ -10,17 +10,20 @@
 | [Read bodies as JSON](read-json-bodies.md) | A body, an empty body, and no body at all | |
 | [Read properties and fields](read-properties.md) | The sender's properties with their types, and the fields of the message | Apache Avro |
 | [Keep the good events of a damaged file](keep-good-events.md) | The events before the first fault, and what the fault is | Apache Avro |
+| [Tell errors apart](tell-errors-apart.md) | A damaged file, one that Spruit doesn't read, an event that it can't use, and a fault of the disk | |
+| [Test your own handler](test-your-handler.md) | A test that gives your code the events of a small file, without Azure | |
 
 A Capture file is an [Avro](https://avro.apache.org/) file, so three pages also show the task without Spruit, with Apache's Avro library.
 
 ## The files that they read
 
-Both are in [`testdata/samples/`](../../../../testdata/samples/README.md), with invented events of a greenhouse:
+They are in [`testdata/samples/`](../../../../testdata/samples/README.md), with invented events of a greenhouse:
 
 - **`readings.avro`** has six events, in two blocks. An Avro file stores its records in blocks.
 - **`readings-cut.avro`** is the same file, cut off in its second block, as after a download that stopped too early.
+- **`readings-many-notes.avro`** has the same events, and more entries in its header than Spruit takes.
 
-You can also give the samples a Capture file of your own. The one with JSON expects bodies like those of the greenhouse.
+You can also give the programs a Capture file of your own. The one that reads JSON expects bodies like those of the greenhouse. The test always reads `readings.avro`.
 
 ## Run a sample
 
@@ -30,11 +33,7 @@ F# uses the .NET library as C# does.
 
 ## Planned samples
 
-These three need nothing new from Spruit:
-
-- read a file in an asynchronous program, on another thread
-- tell errors apart: a damaged file, a sound file over a limit, a fault of the disk
-- test your own handler in CI with a small Capture file
+One needs nothing new from Spruit: read a file in an asynchronous program, on another thread.
 
 Each of the others waits for a part of Spruit. The [roadmap](../../../../ROADMAP.md) has the order of the parts.
 

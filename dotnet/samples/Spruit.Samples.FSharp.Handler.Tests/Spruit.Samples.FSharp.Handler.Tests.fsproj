@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The F# sample of a handler with its test. The documentation site shows both, and `just dotnet-test` runs the test. -->
+  <ItemGroup>
+    <Compile Include="HighestReadingsTests.fs" />
+    <PackageReference Include="Unquote" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Spruit.EventHubs/Spruit.EventHubs.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None
+      Include="../../../testdata/samples/readings.avro"
+      Link="readings.avro"
+      CopyToOutputDirectory="PreserveNewest"
+    />
+  </ItemGroup>
+</Project>
