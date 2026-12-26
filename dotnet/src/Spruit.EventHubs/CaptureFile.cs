@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Spruit.EventHubs.Capture;
 using Spruit.EventHubs.Reading;
 
@@ -6,6 +7,12 @@ namespace Spruit.EventHubs;
 /// <summary>Reads a Capture file, from a local disk or from bytes that a program supplies.</summary>
 public static class CaptureFile
 {
+    /// <summary>What each step of an asynchronous read may take, unless the program says otherwise (decision 0085).</summary>
+    internal static readonly TimeSpan s_stepLimit = TimeSpan.FromMinutes(5);
+
+    /// <summary>The longest time that .NET's timers take.</summary>
+    private static readonly TimeSpan s_longestLimit = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
+
     /// <summary>
     /// Gives the events of a whole Capture file, one after the other, in the order in which they are stored.
     /// </summary>
@@ -147,6 +154,171 @@ public static class CaptureFile
                 yield return found;
             }
             reader.ThrowIfAtFault();
+        }
+    }
+
+#pragma warning disable RS0026 // Both forms leave the token out if the program has none. A later form gets no optional parameter.
+    /// <summary>
+    /// Gives the events of a Capture file on a local disk, one after the other, and keeps the caller's thread free while it waits for
+    /// the disk. Each step of the disk may take five minutes.
+    /// </summary>
+    /// <remarks><inheritdoc cref="ReadEventsFromFileAsync(string, TimeSpan, CancellationToken)" path="/remarks/node()"/></remarks>
+    /// <param name="path">The path of a regular file, or of a link to one.</param>
+    /// <param name="cancellationToken">Ends the loop. One that comes with <c>WithCancellation</c> counts too.</param>
+    /// <returns>The events.</returns>
+    /// <exception cref="ArgumentNullException">There is no path.</exception>
+    /// <exception cref="ArgumentException">The path is empty, or cannot be one on this system.</exception>
+    /// <exception cref="CaptureFormatException">As for <see cref="ReadEventsFromFile(string)"/>. It comes from the loop.</exception>
+    /// <exception cref="IOException">As for <see cref="ReadEventsFromFile(string)"/>.</exception>
+    /// <exception cref="TooManyPendingReadsException">Sixteen or more earlier loops have left a step of the disk behind. It comes from the loop.</exception>
+    /// <exception cref="UnauthorizedAccessException">As for <see cref="ReadEventsFromFile(string)"/>.</exception>
+    /// <exception cref="TimeoutException">A step of the disk, other than closing, took longer than five minutes. It comes from the loop.</exception>
+    /// <exception cref="OperationCanceledException">The program has cancelled. It comes from the loop.</exception>
+    /// <exception cref="OutOfMemoryException">As for <see cref="ReadEventsFromFile(string)"/>.</exception>
+    public static IAsyncEnumerable<EventHubsEvent> ReadEventsFromFileAsync(
+        string path,
+        CancellationToken cancellationToken = default
+    ) => ReadEventsFromFileAsync(path, s_stepLimit, cancellationToken);
+
+    /// <summary>
+    /// Gives the events of a Capture file on a local disk, one after the other, keeps the caller's thread free while it waits for the
+    /// disk, and has a limit of the program's own for each step of the disk.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The events, their order and the errors about the file are those of <see cref="ReadEventsFromFile(string)"/>, and so is
+    /// what it says about paths, about files that change and about secrets in a path. Nothing is opened before the loop begins, and
+    /// each loop opens the file and closes it.
+    /// </para>
+    /// <para>
+    /// Each loop has a thread of its own for the disk, so 200 files that are read side by side have 200 threads. Decoding a block keeps
+    /// the thread busy on which the loop goes on, and never waits.
+    /// </para>
+    /// <para>
+    /// The thread and the open file stay until the enumerator is disposed. <c>await foreach</c> does that, however it ends. A program that calls
+    /// <c>GetAsyncEnumerator</c> itself has to call <c>DisposeAsync</c>, also after a cancellation.
+    /// </para>
+    /// <para>
+    /// Opening the file, asking for its length, each read and closing it are steps, and each may take as long as the limit. If one takes
+    /// longer, the loop ends with a <see cref="TimeoutException"/> (but for closing), and nothing is tried again. If the program cancels, the
+    /// loop ends with an <see cref="OperationCanceledException"/>. In both cases it does not wait for the disk. The events of the
+    /// block that is being decoded are given out before, if its bytes have all come. After a fault in the file, asking for its length
+    /// once more is such a step too, and if it does not come back, the fault is not reported.
+    /// </para>
+    /// <para>
+    /// The system cannot always take a step back. One that is left behind keeps its thread, its memory and the open file until the
+    /// system gives it back. While sixteen or more loops have left something behind, a new one fails with a
+    /// <see cref="TooManyPendingReadsException"/>, before it opens its file.
+    /// </para>
+    /// <para>
+    /// Otherwise the loop ends only when closing the file has come back, so a program can then mostly delete or move it. If closing
+    /// fails, takes longer than the limit, or the program cancels meanwhile, the loop ends as it would have, and the file can still be
+    /// open. So the end of a loop, also of one that the program leaves early, can take as long as the limit.
+    /// </para>
+    /// </remarks>
+    /// <param name="path">The path of a regular file, or of a link to one.</param>
+    /// <param name="timeout">
+    /// The most that each step of the disk may take, longer than zero and no longer than about 49 days.
+    /// <see cref="Timeout.InfiniteTimeSpan"/> means no limit. It is counted in whole milliseconds, rounded up.
+    /// </param>
+    /// <param name="cancellationToken">Ends the loop. One that comes with <c>WithCancellation</c> counts too.</param>
+    /// <returns>The events.</returns>
+    /// <exception cref="ArgumentNullException">There is no path.</exception>
+    /// <exception cref="ArgumentException">The path is empty, or cannot be one on this system.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The limit is zero or less, and not <see cref="Timeout.InfiniteTimeSpan"/>, or it is too long.</exception>
+    /// <exception cref="CaptureFormatException">As for <see cref="ReadEventsFromFile(string)"/>. It comes from the loop.</exception>
+    /// <exception cref="IOException">As for <see cref="ReadEventsFromFile(string)"/>.</exception>
+    /// <exception cref="TooManyPendingReadsException">Sixteen or more earlier loops have left a step of the disk behind. It comes from the loop.</exception>
+    /// <exception cref="UnauthorizedAccessException">As for <see cref="ReadEventsFromFile(string)"/>.</exception>
+    /// <exception cref="TimeoutException">A step of the disk, other than closing, took longer than <paramref name="timeout"/>. It comes from the loop.</exception>
+    /// <exception cref="OperationCanceledException">The program has cancelled. It comes from the loop.</exception>
+    /// <exception cref="OutOfMemoryException">As for <see cref="ReadEventsFromFile(string)"/>.</exception>
+    public static IAsyncEnumerable<EventHubsEvent> ReadEventsFromFileAsync(
+        string path,
+        TimeSpan timeout,
+        CancellationToken cancellationToken = default
+    )
+    {
+#pragma warning disable RS0030 // The place that sets the default clock.
+        return ReadEventsFromFileAsync(path, timeout, TimeProvider.System, cancellationToken);
+#pragma warning restore RS0030
+    }
+#pragma warning restore RS0026
+
+    /// <summary>The same by any clock.</summary>
+    /// <exception cref="ArgumentNullException">As above.</exception>
+    /// <exception cref="ArgumentException">As above.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">As above.</exception>
+    /// <exception cref="IOException">As above, from the loop, and if the current folder cannot be had.</exception>
+    /// <exception cref="UnauthorizedAccessException">The same.</exception>
+    /// <exception cref="CaptureFormatException">As above, from the loop.</exception>
+    /// <exception cref="TimeoutException">As above, from the loop.</exception>
+    /// <exception cref="OperationCanceledException">As above, from the loop.</exception>
+    internal static IAsyncEnumerable<EventHubsEvent> ReadEventsFromFileAsync(
+        string path,
+        TimeSpan timeout,
+        TimeProvider clock,
+        CancellationToken cancellationToken
+    )
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        if (timeout != Timeout.InfiniteTimeSpan && (timeout <= TimeSpan.Zero || timeout > s_longestLimit))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(timeout),
+                timeout,
+                "The limit has to be longer than zero and no longer than about 49 days, or Timeout.InfiniteTimeSpan for none."
+            );
+        }
+        LocalDisk disk = new(path);
+        StepLimit limit = new(timeout, clock);
+        return ReadEventsFromFileAsync(
+            disk,
+            disk.Name,
+            CaptureLimits.Default,
+            limit,
+            PendingReads.OfProcess,
+            cancellationToken,
+            CancellationToken.None
+        );
+    }
+
+    /// <summary>
+    /// The same with other limits, from any disk, by any clock and with a count of its own. The last argument is for the loop alone to
+    /// give: what a caller gave here, .NET would link with it.
+    /// </summary>
+    /// <exception cref="CaptureFormatException">As above, from the loop.</exception>
+    /// <exception cref="IOException">As above, from the loop.</exception>
+    /// <exception cref="UnauthorizedAccessException">As above, from the loop.</exception>
+    /// <exception cref="TimeoutException">As above, from the loop.</exception>
+    /// <exception cref="OperationCanceledException">As above, from the loop.</exception>
+    internal static async IAsyncEnumerable<EventHubsEvent> ReadEventsFromFileAsync<TDisk>(
+        TDisk disk,
+        string? name,
+        CaptureLimits limits,
+        StepLimit limit,
+        PendingReads pending,
+        CancellationToken ofCall,
+        [EnumeratorCancellation] CancellationToken ofLoop
+    )
+        where TDisk : struct, IDisk
+    {
+        AsyncFileReader<TDisk> reader = new(disk, name, limits, limit, pending, new LoopTokens(ofCall, ofLoop));
+        try
+        {
+            await reader.OpenAsync().ConfigureAwait(false);
+            while (await reader.ReadBlockAsync().ConfigureAwait(false))
+            {
+                foreach (EventHubsEvent found in reader.Events)
+                {
+                    yield return found;
+                }
+                await reader.ThrowIfAtFaultAsync().ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            await reader.CloseAsync().ConfigureAwait(false);
         }
     }
 }

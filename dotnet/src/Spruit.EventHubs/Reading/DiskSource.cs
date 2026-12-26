@@ -75,7 +75,7 @@ internal sealed class DiskSource<TDisk> : IDisposable
         int read;
         try
         {
-            read = _disk.Read(_file, _window.Room, _window.Place);
+            read = _disk.Read(_file, _window.Room.Span, _window.Place);
         }
         catch (Exception fault) when (_window.IsAhead && fault is IOException or UnauthorizedAccessException)
         {

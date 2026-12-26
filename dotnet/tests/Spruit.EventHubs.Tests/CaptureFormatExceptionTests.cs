@@ -165,7 +165,7 @@ public sealed class CaptureFormatExceptionTests
             );
 
     /// <summary>
-    /// A program can only catch what it can name, and only Spruit makes this exception. A type that is internal or a
+    /// A program can only catch what it can name, and only Spruit makes these exceptions. A type that is internal or a
     /// constructor that is public shows here, whichever file it is in.
     /// </summary>
     [Fact]
@@ -175,9 +175,11 @@ public sealed class CaptureFormatExceptionTests
         [
             .. typeof(CaptureFormatException).Assembly.GetTypes().Where(type => type.IsAssignableTo(typeof(Exception))),
         ];
-        exceptions.ShouldBe([typeof(CaptureFormatException)]);
+        exceptions.ShouldBe([typeof(CaptureFormatException), typeof(TooManyPendingReadsException)], ignoreOrder: true);
         exceptions.ShouldAllBe(type => type.IsPublic);
-        typeof(CaptureFormatException).GetConstructors(BindingFlags.Public | BindingFlags.Instance).ShouldBeEmpty();
+        exceptions
+            .SelectMany(type => type.GetConstructors(BindingFlags.Public | BindingFlags.Instance))
+            .ShouldBeEmpty();
     }
 
     /// <summary>The limits' names and the limits themselves are two lists of the same thing.</summary>

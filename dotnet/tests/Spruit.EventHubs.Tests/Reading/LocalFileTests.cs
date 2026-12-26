@@ -688,7 +688,7 @@ public sealed class LocalFileTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ReadEventsFromFile_AnOpenFileThatWasDeleted_IsRead(bool isPipe)
+    public async Task ReadEventsFromFile_AnOpenFileThatWasDeleted_IsRead(bool isPipe)
     {
 #pragma warning disable RS0030 // A precondition of the test: the kind of system.
         Assert.SkipUnless(OperatingSystem.IsLinux(), "Only Linux has such paths.");
@@ -711,7 +711,9 @@ public sealed class LocalFileTests : IDisposable
             Directory.CreateDirectory(another);
         }
 
-        NumbersOf($"/proc/self/fd/{file.DangerousGetHandle()}").ShouldBe(s_numbers);
+        // Opening the pipe by mistake would wait for a writer, and none comes.
+        string open = $"/proc/self/fd/{file.DangerousGetHandle()}";
+        (await InTimeAsync(() => NumbersOf(open))).ShouldBe(s_numbers);
     }
 
     /// <summary>

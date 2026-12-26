@@ -34,8 +34,20 @@ that the loop needs, it throws an `IOException` or an `UnauthorizedAccessExcepti
 of the blocks before them.
 `CaptureFile.ReadEvents(bytes)` reads a file whose bytes are all in memory, in the same way.
 
-Reading a local file blocks its thread, and decoding keeps it busy. In an asynchronous program, run
-the whole loop on another thread, for example inside `Task.Run`.
+`ReadEventsFromFile` blocks its thread while it reads. An asynchronous program uses another call, which
+gives the same events and errors about the file and leaves the thread free while it waits for the disk:
+
+```csharp
+await foreach (EventHubsEvent found in CaptureFile.ReadEventsFromFileAsync(path, cancellationToken))
+{
+    Console.WriteLine($"{found.SequenceNumber} {found.EnqueuedTime:O}");
+}
+```
+
+Each such loop has a thread of its own for the disk. If opening the file, asking for its length or one
+read takes longer than five minutes, the loop throws a `TimeoutException`. If closing it takes longer,
+the loop just ends, and the file may still be open. Another overload takes another limit.
+Decoding keeps a thread busy in both calls, for one block at a time.
 
 The decoder has limits, so the memory that a damaged or hostile file can make it use is bounded.
 The bound is not tight: a crafted file of less than 1 MB can need almost 2 GB. If memory runs out,
