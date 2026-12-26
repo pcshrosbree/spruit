@@ -1,4 +1,4 @@
 {"event": {"seq": 1, "enqueued": "2026-12-17T22:21:10.000Z", "origin": "files", "merge_time": "2026-12-17T22:21:10.000Z"}}
 {"event": {"seq": 2, "enqueued": "2026-12-17T22:21:30.000Z", "origin": "files", "merge_time": "2026-12-17T22:21:30.000Z"}}
-{"gap": {"last_known": {"seq": 2, "enqueued": "2026-12-17T22:21:30.000Z"}, "next_found": {"seq": 7, "enqueued": "2026-12-17T22:21:40.000Z"}, "reason": "file-unreadable", "requested": null}}
+{"gap": {"last_known": {"seq": 2, "enqueued": "2026-12-17T22:21:30.000Z"}, "next_found": {"seq": 7, "enqueued": "2026-12-17T22:21:40.000Z"}, "reason": "files-continuity-unproven", "requested": null}}
 {"event": {"seq": 7, "enqueued": "2026-12-17T22:21:40.000Z", "origin": "files", "merge_time": "2026-12-17T22:21:40.000Z"}}

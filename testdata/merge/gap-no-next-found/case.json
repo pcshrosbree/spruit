@@ -3,7 +3,7 @@
     "MERGE-16",
     "ITEM-17"
   ],
-  "about": "A cannot read its next blob, and no later blob is listed, so its gap item has no upper bound. Its preceding event is released, so it is yielded at once; B's event at 20 stays held behind A's watermark, 10.",
+  "about": "A reads files only. The hub has named a later event, and no blob has brought one for the silence time of the files. So A yields a gap item with no upper bound. The event before it is released, so the merge yields the gap item at once; B's event at 20 stays held behind A's watermark, 10.",
   "sources": {
     "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
     "eventhubs/ns/hub/1": "inputs/source-1.jsonl"

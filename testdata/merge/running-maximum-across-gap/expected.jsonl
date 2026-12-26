@@ -1,5 +1,5 @@
 {"event": {"source": "eventhubs/ns/hub/1", "seq": 1, "enqueued": "2026-12-17T22:21:09.000Z", "origin": "files", "merge_time": "2026-12-17T22:21:09.000Z"}}
 {"event": {"source": "eventhubs/ns/hub/0", "seq": 1, "enqueued": "2026-12-17T22:21:10.000Z", "origin": "files", "merge_time": "2026-12-17T22:21:10.000Z"}}
-{"gap": {"source": "eventhubs/ns/hub/0", "last_known": {"seq": 1, "enqueued": "2026-12-17T22:21:10.000Z"}, "next_found": {"seq": 5, "enqueued": "2026-12-17T22:21:08.000Z"}, "reason": "file-unreadable", "requested": null}}
+{"gap": {"source": "eventhubs/ns/hub/0", "last_known": {"seq": 1, "enqueued": "2026-12-17T22:21:10.000Z"}, "next_found": {"seq": 5, "enqueued": "2026-12-17T22:21:08.000Z"}, "reason": "files-continuity-unproven", "requested": null}}
 {"event": {"source": "eventhubs/ns/hub/0", "seq": 5, "enqueued": "2026-12-17T22:21:08.000Z", "origin": "files", "merge_time": "2026-12-17T22:21:10.000Z"}}
 {"event": {"source": "eventhubs/ns/hub/0", "seq": 6, "enqueued": "2026-12-17T22:21:11.000Z", "origin": "files", "merge_time": "2026-12-17T22:21:11.000Z"}}
