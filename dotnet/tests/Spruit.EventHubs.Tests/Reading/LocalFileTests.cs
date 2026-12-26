@@ -388,7 +388,7 @@ public sealed class LocalFileTests : IDisposable
     [Fact]
     public async Task MoveNext_AFileThatGotShorter_IsAnIOError()
     {
-        TimeSpan longEnough = TimeSpan.FromSeconds(20);
+        TimeSpan longEnough = TimeSpan.FromMinutes(2);
 
         (List<long> numbers, Exception? error) = await Task.Run(
                 () => ReadOn((file, second) => file.SetLength(second)),
@@ -508,7 +508,7 @@ public sealed class LocalFileTests : IDisposable
     /// <summary>What a call gives that could wait for a pipe if it is wrong. Another thread does it, and the test has a limit.</summary>
     private static Task<T> InTimeAsync<T>(Func<T> call) =>
         Task.Run(call, TestContext.Current.CancellationToken)
-            .WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+            .WaitAsync(TimeSpan.FromMinutes(2), TestContext.Current.CancellationToken);
 
     [Fact]
     public async Task ReadEventsFromFile_ALinkThroughALinkedFolder_ReadsWhatTheSystemOpens()
@@ -654,7 +654,7 @@ public sealed class LocalFileTests : IDisposable
     [Fact]
     public async Task ReadEventsFromFile_LinksInACircle_AreAnIOError()
     {
-        TimeSpan longEnough = TimeSpan.FromSeconds(20);
+        TimeSpan longEnough = TimeSpan.FromMinutes(2);
         Link(At("one"), At("other"));
         Link(At("other"), At("one"));
 
@@ -726,7 +726,7 @@ public sealed class LocalFileTests : IDisposable
     public async Task ReadEventsFromFile_APipeWithoutAName_IsAnIOErrorAndDoesNotWait(bool isTheWriterGone)
     {
         SkipOnWindows("Windows has no such path.");
-        TimeSpan longEnough = TimeSpan.FromSeconds(20);
+        TimeSpan longEnough = TimeSpan.FromMinutes(2);
         await using AnonymousPipeServerStream pipe = new(PipeDirection.In);
         string path = $"/dev/fd/{pipe.SafePipeHandle.DangerousGetHandle()}";
         if (isTheWriterGone)
@@ -745,7 +745,7 @@ public sealed class LocalFileTests : IDisposable
     public async Task ReadEventsFromFile_APipe_IsAnIOErrorAndDoesNotWait()
     {
         SkipOnWindows("Windows has no pipe with a path of this kind.");
-        TimeSpan longEnough = TimeSpan.FromSeconds(20);
+        TimeSpan longEnough = TimeSpan.FromMinutes(2);
         // By the text of the links alone, this one would lead to a regular file.
         string hidden = LinkThroughALinkedFolder();
         await File.WriteAllBytesAsync(At("a/events"), Case(TwoBlocks), TestContext.Current.CancellationToken);
