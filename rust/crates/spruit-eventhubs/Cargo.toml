@@ -19,6 +19,7 @@ thiserror.workspace = true
 miniz_oxide.workspace = true
 proptest.workspace = true
 serde_json.workspace = true
+tokio.workspace = true
 
 # docs.rs builds the documentation with every feature, and with `--cfg docsrs` so that code can
 # mark feature-gated items for the docs.

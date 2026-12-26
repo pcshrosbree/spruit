@@ -1,21 +1,31 @@
 /// Runs one sample by its name: dotnet run --framework net10.0 -- read-file PATH
 module internal Spruit.Samples.FSharp.Program
 
-let private samples: Map<string, string -> unit> =
+open System
+open System.Threading
+open System.Threading.Tasks
+
+let private plain (sample: string -> unit) (path: string) (_: CancellationToken) : Task<unit> = task { sample path }
+
+let private samples: Map<string, string -> CancellationToken -> Task<unit>> =
     Map
         [
-            "read-file", ReadFile.printEvents
-            "read-json-bodies", ReadJsonBodies.printBodies
-            "read-properties", ReadProperties.printProperties
-            "keep-good-events", KeepGoodEvents.printGoodEvents
-            "tell-errors-apart", TellErrorsApart.printWhatHelps
+            "read-file", plain ReadFile.printEvents
+            "read-json-bodies", plain ReadJsonBodies.printBodies
+            "read-properties", plain ReadProperties.printProperties
+            "keep-good-events", plain KeepGoodEvents.printGoodEvents
+            "read-on-another-thread", ReadOnAnotherThread.printCount
+            "tell-errors-apart", plain TellErrorsApart.printWhatHelps
         ]
 
 [<EntryPoint>]
 let main (args: string array) : int =
     match args with
     | [| name; path |] when samples.ContainsKey name ->
-        samples[name] path
+        use limit =
+            new CancellationTokenSource(TimeSpan.FromMinutes 1.0, TimeProvider.System)
+
+        (samples[name] path limit.Token).GetAwaiter().GetResult()
         0
     | _ ->
         let names = samples.Keys |> String.concat ", "

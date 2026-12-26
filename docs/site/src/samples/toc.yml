@@ -8,6 +8,8 @@
   href: read-properties.md
 - name: "Keep the good events of a damaged file"
   href: keep-good-events.md
+- name: "Read in an asynchronous program"
+  href: read-on-another-thread.md
 - name: "Tell errors apart"
   href: tell-errors-apart.md
 - name: "Test your own handler"
