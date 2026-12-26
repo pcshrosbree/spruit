@@ -16,7 +16,7 @@ public abstract class ProgramTests(string program, string fault)
     private const string Sound = "readings.avro";
     protected const string Cut = "readings-cut.avro";
 
-    private static readonly string s_files = Path.Combine(AppContext.BaseDirectory, "testdata", "samples");
+    protected static readonly string s_files = Path.Combine(AppContext.BaseDirectory, "testdata", "samples");
 
     [Fact]
     public async Task ReadFile_SoundFile_PrintsWhatThePageShows() =>
@@ -69,7 +69,8 @@ public abstract class ProgramTests(string program, string fault)
         }
     }
 
-    private async Task<(string Output, string Errors)> RunProgramAsync(string sample, string path)
+    /// <summary>Runs a sample on a path as it is, which may name no file.</summary>
+    protected async Task<(string Output, string Errors)> RunProgramAsync(string sample, string path)
     {
         ProcessStartInfo start = new("dotnet")
         {
@@ -121,6 +122,67 @@ public abstract class SpruitProgramTests(string program) : ProgramTests(program,
         );
         errors.Count(c => c == '\n').ShouldBe(1);
     }
+
+    [Theory]
+    [InlineData(Cut, "damaged")]
+    [InlineData("readings-many-notes.avro", "limit")]
+    public async Task TellErrorsApart_FaultInTheFile_PrintsWhatThePageShows(string file, string output) =>
+        (await RunAsync("tell-errors-apart", file)).ShouldBe(Expected($"tell-errors-apart.{output}"));
+
+    [Fact]
+    public async Task TellErrorsApart_NoFile_PrintsWhatThePageShows() =>
+        (await RunProgramAsync("tell-errors-apart", Path.Combine(s_files, "no-such-file.avro"))).ShouldBe(
+            (Expected("tell-errors-apart.no-file.dotnet"), "")
+        );
+
+    [Fact]
+    public async Task TellErrorsApart_NoRightToRead_NamesTheDiskOrThePath()
+    {
+#pragma warning disable RS0030 // The preconditions of the test: the kind of system, and the rights of its user.
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has no such file mode.");
+        Assert.SkipWhen(Environment.IsPrivilegedProcess, "An administrator can read every file.");
+#pragma warning restore RS0030
+        DirectoryInfo folder = Directory.CreateTempSubdirectory("spruit-samples-");
+        try
+        {
+            string copy = Path.Combine(folder.FullName, Cut);
+            File.Copy(Path.Combine(s_files, Cut), copy);
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(copy, UnixFileMode.None);
+            }
+
+            (await RunProgramAsync("tell-errors-apart", copy)).Output.ShouldStartWith(
+                "the disk or the path: UnauthorizedAccessException\n"
+            );
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("bad-magic.avro", "BadMagic")]
+    [InlineData("codec-snappy.avro", "UnsupportedCodec")]
+    [InlineData("schema-field-added.avro", "UnexpectedSchema")]
+    public async Task TellErrorsApart_KindOfFileNotRead_DoesNotCallItDamaged(string file, string error) =>
+        (await RunAsync("tell-errors-apart", file)).ShouldBe(
+            $"not a kind of file that Spruit reads: {error}\nLook at where the file comes from. It can be sound.\n"
+        );
+
+    [Theory]
+    [InlineData("sequence-number-twice.avro", "SequenceNumberNotRising")]
+    [InlineData("enqueued-time-missing.avro", "EnqueuedTimeUnusable")]
+    [InlineData("offset-empty.avro", "OffsetUnusable")]
+    public async Task TellErrorsApart_EventNotUsable_DoesNotCallItDamaged(string file, string error) =>
+        (await RunAsync("tell-errors-apart", file)).ShouldBe(
+            $"an event that Spruit cannot use: {error}\nLook at where the file comes from. The events before this one are good.\n"
+        );
+
+    [Fact]
+    public async Task TellErrorsApart_SoundFile_ReportsNoFault() =>
+        (await RunAsync("tell-errors-apart")).ShouldBe("6 events\n");
 }
 
 public sealed class CSharpTests() : SpruitProgramTests("Spruit.Samples");

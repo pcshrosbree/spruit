@@ -164,7 +164,7 @@ markers, not page headings; DocFX turns them into tabs:
   Markdownlint takes the markers for headings. A page with more than one group therefore has the line
   `<!-- markdownlint-disable MD024 -->` before its first one.
 - **Regions.** Mark each snippet in its source file: `#region name` and `#endregion` in C#, inside the method;
-  `// <name>` and `// </name>` in F# and Rust. Names are lower case with hyphens, and unique
+  `// <name>` and `// </name>` in F# and Rust. Where the page shows a test, the C# region holds the whole types. Names are lower case with hyphens, and unique
   within a file.
 - **Where the code lives.** C# samples go in `dotnet/samples/Spruit.Samples`, and F# samples in
   `dotnet/samples/Spruit.Samples.FSharp`. Both projects are in `dotnet/Spruit.slnx`, so `just dotnet-build` compiles them with
@@ -175,6 +175,8 @@ markers, not page headings; DocFX turns them into tabs:
 - **What a sample prints is tested.** The expected output is a file in `testdata/samples/expected/`. The tests run the sample
   and compare, and the page includes the same file. They are `Spruit.Samples.Tests` in .NET, and in Rust `tests/samples.rs`,
   and `tests/output.rs` for the comparisons.
+- **A sample that is a test** runs as itself, with the other tests: `Spruit.Samples.Handler.Tests` and `Spruit.Samples.FSharp.Handler.Tests`
+  in `dotnet/samples/`, and `tests/test_your_handler.rs` in Rust.
 - **Comparisons without Spruit** have projects of their own, so that no package of Spruit depends on what they use:
   `Spruit.Samples.ApacheAvro` and `Spruit.Samples.FSharp.ApacheAvro` in `dotnet/samples/`, and `rust/samples/apache-avro/`. They are tested in the same way.
   The Rust one is a workspace with a `Cargo.lock` of its own, which `just rust-samples-check` lints and tests.

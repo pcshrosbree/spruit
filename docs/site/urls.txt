@@ -122,6 +122,8 @@ samples/keep-good-events.html
 samples/read-file.html
 samples/read-json-bodies.html
 samples/read-properties.html
+samples/tell-errors-apart.html
+samples/test-your-handler.html
 specification/capture-file.html
 specification/README.html
 specification/event-model.html

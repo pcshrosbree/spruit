@@ -1,0 +1,2 @@
+damaged: LengthExceedsInput
+Get another copy. The same bytes fail again.

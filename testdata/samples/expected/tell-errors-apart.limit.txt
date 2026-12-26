@@ -1,0 +1,2 @@
+over a limit: MetadataEntries, 64
+The file can be sound. Spruit does not read it.

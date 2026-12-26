@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The C# sample of a handler with its test. The documentation site shows both, and `just dotnet-test` runs the test. -->
+  <ItemGroup>
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Spruit.EventHubs/Spruit.EventHubs.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None
+      Include="../../../testdata/samples/readings.avro"
+      Link="readings.avro"
+      CopyToOutputDirectory="PreserveNewest"
+    />
+  </ItemGroup>
+</Project>

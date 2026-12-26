@@ -12,7 +12,9 @@
   <Folder Name="/samples/">
     <Project Path="samples/Spruit.Samples.ApacheAvro/Spruit.Samples.ApacheAvro.csproj" />
     <Project Path="samples/Spruit.Samples.FSharp.ApacheAvro/Spruit.Samples.FSharp.ApacheAvro.fsproj" />
+    <Project Path="samples/Spruit.Samples.FSharp.Handler.Tests/Spruit.Samples.FSharp.Handler.Tests.fsproj" />
     <Project Path="samples/Spruit.Samples.FSharp/Spruit.Samples.FSharp.fsproj" />
+    <Project Path="samples/Spruit.Samples.Handler.Tests/Spruit.Samples.Handler.Tests.csproj" />
     <Project Path="samples/Spruit.Samples/Spruit.Samples.csproj" />
   </Folder>
   <Folder Name="/src/">

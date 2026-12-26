@@ -95,3 +95,75 @@ fn keep_good_events_prints_what_the_page_shows() {
 fn keep_good_events_reports_no_fault_in_a_sound_file() {
     assert_eq!(printed_well("keep_good_events", SOUND), "6 good events\n");
 }
+
+#[test]
+fn tell_errors_apart_prints_what_the_page_shows() {
+    for (name, output) in [
+        (CUT, "damaged"),
+        ("readings-many-notes.avro", "limit"),
+        ("no-such-file.avro", "no-file.rust"),
+    ] {
+        assert_eq!(
+            printed_well("tell_errors_apart", name),
+            expected(&format!("tell-errors-apart.{output}")),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn tell_errors_apart_does_not_call_every_refusal_damage() {
+    const HEADER: &str = "not a kind of file that Spruit reads";
+    const SOUND_FILE: &str = "Look at where the file comes from. It can be sound.";
+    const EVENT: &str = "an event that Spruit cannot use";
+    const GOOD_EVENTS: &str =
+        "Look at where the file comes from. The events before this one are good.";
+    for (name, what, kind, advice) in [
+        (
+            "capture/malformed/bad-magic.avro",
+            HEADER,
+            "BadMagic",
+            SOUND_FILE,
+        ),
+        (
+            "capture/departures/codec-snappy.avro",
+            HEADER,
+            "UnsupportedCodec",
+            SOUND_FILE,
+        ),
+        (
+            "capture/departures/schema-field-added.avro",
+            HEADER,
+            "UnexpectedSchema",
+            SOUND_FILE,
+        ),
+        (
+            "stream/sequence-number-twice/blobs/events.avro",
+            EVENT,
+            "SequenceNumberNotRising",
+            GOOD_EVENTS,
+        ),
+        (
+            "stream/enqueued-time-missing/blobs/events.avro",
+            EVENT,
+            "EnqueuedTimeUnusable",
+            GOOD_EVENTS,
+        ),
+        (
+            "stream/offset-empty/blobs/events.avro",
+            EVENT,
+            "OffsetUnusable",
+            GOOD_EVENTS,
+        ),
+    ] {
+        assert_eq!(
+            printed_well("tell_errors_apart", &format!("../{name}")),
+            format!("{what}: {kind}\n{advice}\n")
+        );
+    }
+}
+
+#[test]
+fn tell_errors_apart_reports_no_fault_in_a_sound_file() {
+    assert_eq!(printed_well("tell_errors_apart", SOUND), "6 events\n");
+}

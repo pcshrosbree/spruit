@@ -61,8 +61,12 @@ SECOND_BLOCK = [
 def files():
     first = header() + events_block(*FIRST_BLOCK)
     whole = first + events_block(*SECOND_BLOCK)
+    # Avro lets a writer put entries of its own into the header. With the schema and the codec these are 70, and Spruit takes 64.
+    notes = [(f"note-{number}".encode(), b"greenhouse") for number in range(1, 69)]
+    many = header(extra=notes) + events_block(*FIRST_BLOCK) + events_block(*SECOND_BLOCK)
     # As after a download that stopped too early: the second block has its first 100 bytes and no more.
-    return {"readings.avro": whole, "readings-cut.avro": whole[: len(first) + 100]}
+    cut = whole[: len(first) + 100]
+    return {"readings.avro": whole, "readings-cut.avro": cut, "readings-many-notes.avro": many}
 
 
 def main():

@@ -17,5 +17,27 @@
       LinkBase="testdata/samples"
       CopyToOutputDirectory="PreserveNewest"
     />
+    <!-- Files that Capture does not write: no Avro file, another codec, and another schema. -->
+    <None
+      Include="../../../testdata/capture/malformed/bad-magic.avro;../../../testdata/capture/departures/codec-snappy.avro;../../../testdata/capture/departures/schema-field-added.avro"
+      LinkBase="testdata/samples"
+      CopyToOutputDirectory="PreserveNewest"
+    />
+    <!-- Files with an event that cannot be used. -->
+    <None
+      Include="../../../testdata/stream/sequence-number-twice/blobs/events.avro"
+      Link="testdata/samples/sequence-number-twice.avro"
+      CopyToOutputDirectory="PreserveNewest"
+    />
+    <None
+      Include="../../../testdata/stream/enqueued-time-missing/blobs/events.avro"
+      Link="testdata/samples/enqueued-time-missing.avro"
+      CopyToOutputDirectory="PreserveNewest"
+    />
+    <None
+      Include="../../../testdata/stream/offset-empty/blobs/events.avro"
+      Link="testdata/samples/offset-empty.avro"
+      CopyToOutputDirectory="PreserveNewest"
+    />
   </ItemGroup>
 </Project>
