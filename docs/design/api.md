@@ -2,7 +2,7 @@
 
 > *How a program would use Spruit, in .NET and in Rust side by side. There are two layers. In the first, the program loops over a partition or a group itself, as batches of events or as every kind of item. In the second, it describes the job in a plan, and Spruit runs it and stops it in order. **No name on this page is final, except where a decision record settles it.***
 
-> **Status:** a sketch for discussion, and no specification. Only [the plain read of a file in memory](#read-a-file-that-is-in-memory) exists so far, with its event and its error, and the same for a file on a local disk. The [decision records](../decisions/README.md) and the
+> **Status:** a sketch for discussion, and no specification. Only [the plain calls that read one Capture file](#read-a-file-that-is-in-memory) exist so far, from a local disk or from its bytes, with their event and their errors. The [decision records](../decisions/README.md) and the
 > [specification](../../spec/README.md) win over it. The names follow the rules of [decision 0023](../decisions/0023-naming-rules-for-the-public-interface.md).
 > Where the page says ***record to come***, the shape is agreed and its decision record is still missing. [A list](#what-waits-for-a-record) is near the end.
 
@@ -689,7 +689,7 @@ A consumer group belongs to the hub. A receiver on the hub is always in one, and
 
 ## Read a file that is in memory
 
-A tool, a test, or a function that a storage event starts can hold a whole Capture file in memory. The bytes can come from a local file or a download. The Event Hubs package has two ways to read the file ([decision 0039](../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md)).
+For a Capture file on a local disk, a program gives the path, and Spruit decodes one block at a time. That call is near the end of this section. A tool, a test, or a function that a storage event starts can also have the file's bytes already, for example from a download. For those the Event Hubs package is to have two ways ([decision 0039](../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md)). The plain call exists. The asynchronous read, which comes first here, is planned.
 
 **With the handler for a partition.** The asynchronous read gives the same type of item, so one handler serves both. A program opens one source or the other:
 
