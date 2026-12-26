@@ -131,7 +131,7 @@ gone or archived, and the read ends with that list. It asks no storage for files
 
 **The next part is reading files in parts from storage,** so that this reader no longer needs them whole.
 
-What the partition cases leave out is listed on their page. Real Capture files and recorded AMQP
+What the partition cases leave out is listed on their page. Recorded AMQP
 messages are still to come ([#19](https://github.com/pcshrosbree/spruit/issues/19)).
 
 The spikes go on beside it. What they have still to find out decides the rules for the live

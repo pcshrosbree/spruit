@@ -1,12 +1,12 @@
 # Capture file cases
 
 > *Small Capture-shaped files, each with the result a decoder is expected to give, shared by the
-> .NET and Rust decoders. Every file is generated from invented events: none is a real Capture
-> file.*
+> .NET and Rust decoders. A script makes almost all of them from invented events. Two are real files
+> that Capture wrote.*
 
 [`spikes/capture-cases/make_cases.py`](../../spikes/capture-cases/make_cases.py) writes every file
-in the five folders below. Do not edit them by hand: change the script, run it, and commit both.
-`python3 spikes/capture-cases/make_cases.py --check` reports a file that is out of date.
+in the first five folders below. Do not edit them by hand: change the script, run it, and commit both.
+`python3 spikes/capture-cases/make_cases.py --check` reports a file that is out of date. It also makes the two files in `real/` again, from the events that they should give and each file's own sync marker, and compares every byte. It knows the two by their hashes, so nothing else can take their place.
 
 | Folder | What it holds |
 | --- | --- |
@@ -15,6 +15,7 @@ in the five folders below. Do not edit them by hand: change the script, run it, 
 | [`departures/`](departures/) | Files that are not in the form seen in real Capture files so far: another schema or codec, another form of time, offset or number, another layout of a file with no events. A decoder refuses some of them. `empty-header-only` and `empty-deflate-no-bytes` are not valid Avro; the rest are |
 | [`schemas/`](schemas/) | Files whose schema is not JSON that every program reads in the same way, says something else than the two Capture schemas, or says the same in other words. A decoder refuses most of them. Those whose names start with `order-` have two faults, and show which is found first. The prototypes do not read these cases: they leave schemas to general Avro libraries, which judge some of them in another way |
 | [`limits/`](limits/) | Files that reach a limit or go over it, each with the limits that it is read with. Those whose names start with `order-` have two faults, and show which is found first |
+| [`real/`](real/) | Two files that Capture wrote for a test hub of this project, as they were: one for a window without events, and one with a single event, whose body is one byte. They come from the [capture files run](../../spikes/results/capture-files-run.md) of 25 December 2026. The second holds the time of its event. Neither names a person or a resource |
 
 ## A case
 

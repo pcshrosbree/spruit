@@ -1,7 +1,7 @@
 """Makes the shared Capture file cases in testdata/capture/, or checks that they are up to date.
 
-Every file is built here byte by byte from invented events, so no Avro library and no Azure is
-needed. What a case expects is written from the events and the fault put into the file, never read
+Every file outside real/ is built here byte by byte from invented events, so no Avro library and no
+Azure is needed. The two in real/ were written by Capture, and --check only compares them. What a case expects is written from the events and the fault put into the file, never read
 back through a decoder. The format of a case is described in testdata/capture/README.md.
 
 Usage: python3 make_cases.py [--check]
@@ -9,6 +9,7 @@ Usage: python3 make_cases.py [--check]
 
 import base64
 import copy
+import hashlib
 import json
 import pathlib
 import struct
@@ -16,6 +17,12 @@ import sys
 import zlib
 
 OUT = pathlib.Path(__file__).resolve().parents[2] / "testdata" / "capture"
+REAL = OUT / "real"
+# The files that Capture wrote itself: the number of events in each, and its SHA-256.
+REAL_FILES = {
+    "empty-window": (0, "507bb0023d974af88a787802fccc47a143f88cb865a5e0ed13a6c6bf92c02847"),
+    "one-event": (1, "8b4021d3af5b0a381ef6d332c7b94ef125b1d421b43d1eba8474e7ea6b449902"),
+}
 SYNC = b"spruit-test-sync"
 OTHER_SYNC = b"another-sync-16b"
 FOUR = ["long", "double", "string", "bytes"]
@@ -1562,6 +1569,44 @@ def batch_order_cases():
     )
 
 
+def real_problems():
+    """What is wrong in the folder of the real files. Each has its hash, so that no made file can take its place."""
+    wanted = {f"{name}.{kind}" for name in REAL_FILES for kind in ("avro", "json")}
+    present = {p.name for p in REAL.iterdir()}
+    problems = [f"missing real case: real/{name}" for name in sorted(wanted - present)]
+    problems += [f"unexpected file: real/{name}" for name in sorted(present - wanted)]
+    if problems:
+        return problems
+    for name, (count, sha256) in REAL_FILES.items():
+        path = REAL / f"{name}.avro"
+        expected = json.loads(path.with_suffix(".json").read_text())
+        result = (expected["schema"], expected["codec"], expected["error"], len(expected["events"]))
+        if result != ("observed", "null", None, count):
+            problems.append(f"another schema, codec, error or number of events: real/{name}.json")
+        if hashlib.sha256(path.read_bytes()).hexdigest() != sha256:
+            problems.append(f"not the file that Capture wrote: real/{name}.avro")
+        elif made_again(path, expected["events"]) != path.read_bytes():
+            problems.append(f"the events of real/{name}.json give other bytes than real/{name}.avro has")
+    return problems
+
+
+def made_again(path, events):
+    """A real file, made by this script from the events that it should give, with the file's own sync marker."""
+    blocks = [events_block(*(made_event(e) for e in events))] if events else [block(0, b"")]
+    return (header() + b"".join(blocks)).replace(SYNC, path.read_bytes()[-len(SYNC) :])
+
+
+def made_event(stored):
+    def pairs(key):
+        return [(name, kind, value) for name, typed in stored[key] for kind, value in typed.items()]
+
+    return stored | {
+        "system_properties": pairs("system_properties"),
+        "properties": pairs("properties"),
+        "body": bytes.fromhex(stored["body"]),
+    }
+
+
 def main():
     valid_cases()
     malformed_cases()
@@ -1574,13 +1619,16 @@ def main():
     for name, (data, expected) in CASES.items():
         wanted[OUT / f"{name}.avro"] = data
         wanted[OUT / f"{name}.json"] = (json.dumps(expected, indent=2, ensure_ascii=False) + "\n").encode()
-    present = {p for p in OUT.rglob("*") if p.suffix in (".avro", ".json")}
+    present = {p for p in OUT.rglob("*") if p.suffix in (".avro", ".json") and p.parent != REAL}
     if sys.argv[1:] == ["--check"]:
         stale = [p for p, data in wanted.items() if p not in present or p.read_bytes() != data]
         problems = sorted({*stale, *(present - set(wanted))})
         for path in problems:
             print(f"out of date: {path.relative_to(OUT)}")
-        return 1 if problems else 0
+        real = real_problems()
+        for problem in real:
+            print(problem)
+        return 1 if problems or real else 0
     if sys.argv[1:]:
         print(__doc__)
         return 2

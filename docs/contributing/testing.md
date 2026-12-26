@@ -103,18 +103,18 @@ In C# and F#, put the same three paragraphs in the test's XML doc comment, insid
 ## Shared golden data and cross-implementation tests
 
 > **Status:** in part planned. Both libraries already share
-> [a specification](../../spec/capture-file.md) of Capture files, and the made-up files in
+> [a specification](../../spec/capture-file.md) of Capture files, and the files in
 > [`testdata/capture/`](../../testdata/capture/README.md),
 > [`testdata/stream/`](../../testdata/stream/README.md) and
 > [`testdata/partition/`](../../testdata/partition/README.md). Their tests compare the results
-> with what those files expect. The tests with real Capture files and recorded AMQP messages, and those
+> with what those files expect. Almost all of these files are made up. The tests with recorded AMQP messages, and those
 > of the live hub, the switches and the merge, are still to be written.
 
 The .NET and Rust implementations share one specification, in
 [`spec/`](../../spec/README.md), as far as it is written. The shared tests check that both follow the same rules.
 
-- **Golden data.** `testdata/` will hold small, real Capture blobs and recorded AMQP messages
-  for the same ranges, with the expected output for each range. These files are the source of
+- **Golden data.** `testdata/` holds small Capture blobs, two real ones among them, and will hold recorded AMQP messages
+  and blobs with the same events, with the expected output for each. These files are the source of
   truth for both implementations. When you add a file, record in the
   [testdata README](../../testdata/README.md) where it came from and how it was made.
 - **Cross-implementation tests.** The .NET and Rust implementations must produce identical item

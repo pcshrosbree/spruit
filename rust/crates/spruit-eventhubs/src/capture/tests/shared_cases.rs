@@ -22,11 +22,18 @@ use crate::capture::reader::BlockReader;
 use crate::capture::records::CaptureSchema;
 use crate::capture::schema;
 
-const FOLDERS: [&str; 5] = ["valid", "malformed", "departures", "schemas", "limits"];
+const FOLDERS: [&str; 6] = [
+    "valid",
+    "malformed",
+    "departures",
+    "schemas",
+    "limits",
+    "real",
+];
 /// So that a case cannot get lost: a change in the number of cases has to be made here too.
 const HEADER_FAULTS: usize = 19;
 const SCHEMA_FAULTS: usize = 35;
-const READ_TO_THEIR_END: usize = 148;
+const READ_TO_THEIR_END: usize = 150;
 
 fn cases() -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../testdata/capture");
