@@ -243,7 +243,7 @@ let settings = EventHubSettings::new(
     Files::capture("https://example.blob.core.windows.net/orders-capture")?,
 )?
 .read_from(ReadFrom::FilesFirst { accepted_lag: Duration::from_secs(60) });
-let hub = EventHub::new(settings, credential);
+let hub = EventHub::new(settings, credential)?;
 let mut batches = hub.partition("0").read_batches(Start::EarliestAvailable, gaps::stop);
 
 while let Some(batch) = batches.next_batch().await? {
@@ -460,7 +460,7 @@ let settings = EventHubSettings::new(
 )?
 .consumer_group("order-reports")?
 .read_from(ReadFrom::FilesFirst { accepted_lag: Duration::from_secs(60) });
-let hub = EventHub::new(settings, credential);
+let hub = EventHub::new(settings, credential)?;
 
 let plan = ReadPlan {
     source: hub.each_partition(),
