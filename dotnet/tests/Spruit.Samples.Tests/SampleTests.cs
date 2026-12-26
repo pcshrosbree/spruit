@@ -123,6 +123,10 @@ public abstract class SpruitProgramTests(string program) : ProgramTests(program,
         errors.Count(c => c == '\n').ShouldBe(1);
     }
 
+    [Fact]
+    public async Task ReadOnAnotherThread_SoundFile_PrintsWhatThePageShows() =>
+        (await RunAsync("read-on-another-thread")).ShouldBe(Expected("read-on-another-thread"));
+
     [Theory]
     [InlineData(Cut, "damaged")]
     [InlineData("readings-many-notes.avro", "limit")]

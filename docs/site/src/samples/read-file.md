@@ -22,7 +22,7 @@ The whole files: [C#](../../../../dotnet/samples/Spruit.Samples/ReadFile.cs), [F
 
 - **One block at a time.** Spruit doesn't load the whole file into memory. Your loop gets the events of one block, then Spruit decodes the next.
 - **The numbers rise, but not always by one.** Here, 105 and 106 are missing. A missing number alone does not mean that an event was lost.
-- **The loop waits for the disk.** In an asynchronous program, run it on another thread.
+- **The loop waits for the disk.** In an asynchronous program, [run it on another thread](read-on-another-thread.md).
 
 ## Run it
 

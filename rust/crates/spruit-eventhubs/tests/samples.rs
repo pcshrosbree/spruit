@@ -167,3 +167,11 @@ fn tell_errors_apart_does_not_call_every_refusal_damage() {
 fn tell_errors_apart_reports_no_fault_in_a_sound_file() {
     assert_eq!(printed_well("tell_errors_apart", SOUND), "6 events\n");
 }
+
+#[test]
+fn read_on_another_thread_prints_what_the_page_shows() {
+    assert_eq!(
+        printed_well("read_on_another_thread", SOUND),
+        expected("read-on-another-thread")
+    );
+}
