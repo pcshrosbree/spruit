@@ -4,7 +4,6 @@
   "wrong_reader": [
     "Gives each event as soon as it has decoded it"
   ],
-  "open": "Whether a decoder refuses bytes after the last record of a block (#20).",
   "damage": {"kind": "extra-byte", "block": 1},
   "read": "file",
   "include_offset": false,

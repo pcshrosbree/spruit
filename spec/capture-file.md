@@ -197,13 +197,13 @@ Every source on this page, but for a stream in CAP-38, knows the file's length b
   bytes: anything but these two names is `unsupported-codec`. No real file with `deflate` has been seen.
 - **CAP-16. A `deflate` block** holds one whole stream. If its bytes are not valid deflate, or end before the stream
   does, that is `deflate-corrupt`. That includes a copy from before the start of the data, where some decompressors
-  fill in zeros. *Proposed* (#20): bytes after the stream's end are refused, with `deflate-trailing-data`.
+  fill in zeros. Bytes after the stream's end are refused, with `deflate-trailing-data` ([decision 0096](../docs/decisions/0096-five-faults-for-which-spruit-refuses-a-capture-file.md)).
 
 ## Blocks
 
 - **CAP-17. A file holds one or more blocks,** each of any number of records, within the [limits](#limits). An empty
   window's file, as seen so far, is a header and one block of no records. Files written under load held dozens of
-  blocks. *Proposed* (#20): a header with no block after it is refused with `truncated`, as in the cases. Avro does not
+  blocks. A header with no block after it is refused with `truncated` ([decision 0096](../docs/decisions/0096-five-faults-for-which-spruit-refuses-a-capture-file.md)). Avro does not
   allow it, though some general libraries write it for a file of no records. A file cut just after its header looks the
   same: read as a file with no events, it would pass for proof that Capture had nothing to store.
 - **CAP-18. A block's framing** is its record count, its size in bytes, that many bytes of data, and the file's sync
@@ -213,12 +213,12 @@ Every source on this page, but for a stream in CAP-38, knows the file's length b
   larger than the number of whole six-byte pieces in the decompressed data is `block-count-exceeds-data`. A block that
   passes can still hold fewer records than it claims. Reading the first missing one then fails, by the rule for the
   value that is not there.
-- **CAP-20. The records must fill the block.** *Proposed* (#20): bytes left after the last record are refused, with
-  `block-trailing-bytes`. They can mean that the count is wrong and that records would be lost.
-- **CAP-21. A block of no records** is no fault, and the decoder reads on after it: later blocks count. *Proposed*
-  (#20), all of the rest: its data, once decompressed, is empty, and anything in it is `block-trailing-bytes`, by
-  CAP-20. With `deflate`, its data is a stream that decompresses to nothing. No bytes at all is not a deflate stream,
-  and is `deflate-corrupt`.
+- **CAP-20. The records must fill the block.** If a block says that it has records, bytes left after the last record are refused, with
+  `block-trailing-bytes` ([decision 0096](../docs/decisions/0096-five-faults-for-which-spruit-refuses-a-capture-file.md)). They can mean that the count is wrong and that records would be lost.
+- **CAP-21. A block of no records** is no fault, and the decoder reads on after it: later blocks count. Its data,
+  once decompressed, is empty. If any bytes are there, the block is refused with `block-trailing-bytes`.
+  With `deflate`, its data is a stream that decompresses to nothing. No bytes at all is not a deflate stream,
+  and is `deflate-corrupt` ([decision 0096](../docs/decisions/0096-five-faults-for-which-spruit-refuses-a-capture-file.md)).
 
 ## Values
 
@@ -243,9 +243,9 @@ Every source on this page, but for a stream in CAP-38, knows the file's length b
   1. A count of −2⁶³ is `map-count-overflow`, since its absolute value does not fit in a signed 64-bit integer.
   2. The size, if there is one, is a length, by CAP-23.
   3. A count of more entries than the bytes left can hold, at two bytes an entry, is `map-count-exceeds-data`. For a
-     block with a size, those are the bytes of the size, as CAP-27 proposes.
-- **CAP-27. A map block with a size** ends where its size says. *Proposed* (#20): the size bounds the count check of
-  CAP-26 and every read of an entry, and the entries fill it exactly.
+     block with a size, use that size as the number of bytes left (CAP-27).
+- **CAP-27. A map block with a size** ends where its size says. The size bounds the count check of
+  CAP-26 and every read of an entry, and the entries fill it exactly ([decision 0096](../docs/decisions/0096-five-faults-for-which-spruit-refuses-a-capture-file.md)).
 
   | The size | Result |
   | --- | --- |

@@ -1,6 +1,5 @@
 {
   "about": "A header and no block, which Avro does not allow. A file cut after its header looks the same. No real file seen so far has this layout.",
-  "open": "Whether a decoder refuses it (#20).",
   "schema": "observed",
   "codec": "null",
   "events": [],

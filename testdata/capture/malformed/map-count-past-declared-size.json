@@ -1,6 +1,5 @@
 {
   "about": "A map block holds the 8 entries it claims, but declares 13 bytes, too few for any 8 entries.",
-  "open": "Whether a decoder is strict enough to refuse this (#20).",
   "schema": "observed",
   "codec": "null",
   "events": [],

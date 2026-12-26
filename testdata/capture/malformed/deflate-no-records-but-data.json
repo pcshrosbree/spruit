@@ -1,6 +1,5 @@
 {
   "about": "The second block claims no records, but its stream holds one.",
-  "open": "Whether a decoder is strict enough to refuse this (#20).",
   "schema": "observed",
   "codec": "deflate",
   "events": [

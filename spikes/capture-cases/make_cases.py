@@ -215,7 +215,6 @@ EMPTY = block(0, b"")
 KIND = entry("kind", "string", "sample", FIVE)
 TEXT = "Whether a property key or value that is not UTF-8 is refused (#20, #16)."
 FRAMING = "Whether a block's records may be decoded before the sync marker after it has been checked."
-STRICT = "Whether a decoder is strict enough to refuse this (#20)."
 
 
 def valid_cases():
@@ -612,7 +611,6 @@ def block_faults(bad):
         "The second block claims no records but holds data.",
         block(0, data),
         "block-trailing-bytes",
-        STRICT,
     )
     bad(
         "count-one-more-than-records",
@@ -632,7 +630,6 @@ def block_faults(bad):
         "Three bytes follow the block's last record.",
         H + block(2, record(ONE) + data + b"\x00\x00\x00"),
         "block-trailing-bytes",
-        open_question=STRICT,
     )
     after_one(
         "varint-too-long",
@@ -772,7 +769,6 @@ def map_faults(bad):
         "A map block holds the 8 entries it claims, but declares 13 bytes, too few for any 8 entries.",
         long(-8) + long(13) + nulls + long(0),
         "map-count-exceeds-data",
-        open_question=STRICT,
     )
     after_one(
         "map-count-lowest-long",
@@ -785,14 +781,12 @@ def map_faults(bad):
         "A map block's size is one byte more than its entries take.",
         long(-1) + long(len(KIND) + 1) + KIND + long(0),
         "map-block-size-mismatch",
-        open_question=STRICT,
     )
     after_one(
         "map-block-size-too-small",
         "A map block's size is one byte less than its entries take.",
         long(-1) + long(len(KIND) - 1) + KIND + long(0),
         "length-exceeds-input",
-        open_question=STRICT,
     )
     after_one(
         "map-block-size-negative", "A map block's size is -1.", long(-1) + long(-1) + KIND + long(0), "negative-length"
@@ -823,7 +817,6 @@ def deflate_faults(bad):
         "block-trailing-bytes",
         [ONE],
         codec="deflate",
-        open_question=STRICT,
     )
     zeros = event(2, body=b"zeros" + bytes(10))
     after_one(
@@ -862,7 +855,6 @@ def deflate_faults(bad):
         "Three bytes follow the end of the second block's stream.",
         stream + b"\x00\x00\x00",
         "deflate-trailing-data",
-        STRICT,
     )
 
 
@@ -1034,14 +1026,13 @@ def departure_cases():
         [ONE],
     )
 
-    empty = " What an empty window's file looks like with deflate is not known (#20)."
+    empty = " What an empty window's file looks like with deflate is not known."
     d = header(codec=b"deflate")
     departs(
         "empty-header-only",
         "A header and no block, which Avro does not allow. A file cut after its header looks the same. No real file seen "
         "so far has this layout.",
         H,
-        "Whether a decoder refuses it (#20).",
         error="truncated",
     )
     departs(
@@ -1066,7 +1057,6 @@ def departure_cases():
         "empty-deflate-no-bytes",
         "Deflate: a block of no records and no stored bytes, so not even a deflate stream. Not valid Avro." + empty,
         d + EMPTY,
-        "Whether a decoder takes a block of no records and no stored bytes as empty (#20).",
         codec="deflate",
         error="deflate-corrupt",
     )
