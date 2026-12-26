@@ -7,6 +7,7 @@
 use std::error::Error;
 
 // <print-events>
+// Before you use this in production: https://pcshrosbree.github.io/spruit/samples/read-file.html
 use std::path::Path;
 
 use spruit_eventhubs::{LocalCaptureFile, ReadError};

@@ -64,6 +64,17 @@ It prints:
 
 ---
 
+## Before you use this in production
+
+The program leaves these out. [From a sample to production](production.md) has more on each, and what else to think of.
+
+- **A decision about damaged files.** At the first fault, the program reports it and ends, so all events from there on are missing. Your program may need to get another copy, or to go on with the next file. See [Keep the good events of a damaged file](keep-good-events.md) and [Tell errors apart](tell-errors-apart.md).
+- **A check that the file is complete.** If it was cut off exactly between two blocks, it looks whole, and events are missing without an error. [Compare its length](production.md#faults-and-files) with that of the original before you read it.
+- **Other errors.** If the file is missing or the disk fails, the program in .NET ends with an exception that it doesn't catch. In Rust, `print_events` returns that error too. See [Tell errors apart](tell-errors-apart.md).
+- **A saved position.** If the program is started again, it prints all events again. Spruit doesn't save a position in a single file, so [make your code safe to repeat](production.md#restarts-and-repeated-events).
+- **Care with files and paths from others.** The program opens any path that it is given, and follows links. A small file can be made so that it needs very much memory. [Check the path](production.md#security), and [limit the memory of the process](production.md#stopping-load-and-several-copies).
+- **Numbers to watch.** The program says that it failed, but not how many events it read, or that it still waits for the disk. Spruit gives no logs or metrics yet, so [count and log it yourself](production.md#operations).
+
 ## Without Spruit
 
 Spruit gives the program events, with names and types. It also checks them: the numbers have to rise, and each event needs a usable time. If one doesn't fit, Spruit reports a fault.

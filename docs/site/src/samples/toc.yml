@@ -1,5 +1,7 @@
 - name: "Samples"
   href: index.md
+- name: "From a sample to production"
+  href: production.md
 - name: "Print the events of a file"
   href: read-file.md
 - name: "Read bodies as JSON"

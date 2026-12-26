@@ -28,7 +28,9 @@ if (
 using CancellationTokenSource limit = new(TimeSpan.FromMinutes(1), TimeProvider.System);
 #pragma warning restore RS0030
 await run(path, limit.Token).ConfigureAwait(false);
-return 0;
+
+// A sample that could not do its task has set it.
+return Environment.ExitCode;
 
 static Func<string, CancellationToken, Task> Plain(Action<string> sample) =>
     (path, _) =>

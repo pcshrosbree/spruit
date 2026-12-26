@@ -2,6 +2,8 @@
 module internal Spruit.Samples.FSharp.ReadFile
 
 // <print-events>
+// Before you use this in production: https://pcshrosbree.github.io/spruit/samples/read-file.html
+open System
 open Spruit.EventHubs
 
 let printEvents (path: string) =
@@ -11,4 +13,5 @@ let printEvents (path: string) =
     with :? CaptureFormatException as error ->
         // The events before the fault have been printed.
         eprintfn "%s" error.Message
+        Environment.ExitCode <- 1
 // </print-events>

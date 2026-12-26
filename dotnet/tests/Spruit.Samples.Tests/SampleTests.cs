@@ -52,14 +52,14 @@ public abstract class ProgramTests(string program, string fault)
     /// on Linux and macOS. With one file for all, only Windows would show that, and only if two such programs ran at the same
     /// moment.
     /// </summary>
-    protected async Task<(string Output, string Errors)> RunBothAsync(string sample, string file)
+    protected async Task<(string Output, string Errors)> RunBothAsync(string sample, string file, int exitCode = 0)
     {
         DirectoryInfo folder = Directory.CreateTempSubdirectory("spruit-samples-");
         FileInfo copy = new FileInfo(Path.Combine(s_files, file)).CopyTo(Path.Combine(folder.FullName, file));
         try
         {
             copy.IsReadOnly = true;
-            return await RunProgramAsync(sample, copy.FullName);
+            return await RunProgramAsync(sample, copy.FullName, exitCode);
         }
         finally
         {
@@ -70,7 +70,7 @@ public abstract class ProgramTests(string program, string fault)
     }
 
     /// <summary>Runs a sample on a path as it is, which may name no file.</summary>
-    protected async Task<(string Output, string Errors)> RunProgramAsync(string sample, string path)
+    protected async Task<(string Output, string Errors)> RunProgramAsync(string sample, string path, int exitCode = 0)
     {
         ProcessStartInfo start = new("dotnet")
         {
@@ -97,7 +97,7 @@ public abstract class ProgramTests(string program, string fault)
             }
         }
 
-        process.ExitCode.ShouldBe(0, await errors);
+        process.ExitCode.ShouldBe(exitCode, await errors);
         return ((await output).ReplaceLineEndings("\n"), (await errors).ReplaceLineEndings("\n"));
     }
 }
@@ -111,9 +111,9 @@ public abstract class SpruitProgramTests(string program) : ProgramTests(program,
         (await RunAsync("read-json-bodies")).ShouldBe(Expected("read-json-bodies"));
 
     [Fact]
-    public async Task ReadFile_CutFile_PrintsTheEventsBeforeTheFaultAndThenTheFault()
+    public async Task ReadFile_CutFile_PrintsTheEventsBeforeTheFaultAndFails()
     {
-        (string output, string errors) = await RunBothAsync("read-file", Cut);
+        (string output, string errors) = await RunBothAsync("read-file", Cut, exitCode: 1);
 
         output.ShouldBe(string.Join('\n', Expected("read-file.dotnet").Split('\n')[..4]) + "\n");
         // The path before the text can be left out, for example if it has a '#'.

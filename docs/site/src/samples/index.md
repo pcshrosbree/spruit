@@ -16,6 +16,8 @@
 
 A Capture file is an [Avro](https://avro.apache.org/) file, so three pages also show the task without Spruit, with Apache's Avro library.
 
+Each sample is kept short, and leaves out what a program needs when people rely on it. [From a sample to production](production.md) says what that is.
+
 ## The files that they read
 
 They are in [`testdata/samples/`](../../../../testdata/samples/README.md), with invented events of a greenhouse:

@@ -122,6 +122,7 @@ guide/index.html
 index.html
 samples/index.html
 samples/keep-good-events.html
+samples/production.html
 samples/read-file.html
 samples/read-json-bodies.html
 samples/read-on-another-thread.html

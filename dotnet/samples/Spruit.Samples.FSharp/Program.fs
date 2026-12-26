@@ -26,7 +26,8 @@ let main (args: string array) : int =
             new CancellationTokenSource(TimeSpan.FromMinutes 1.0, TimeProvider.System)
 
         (samples[name] path limit.Token).GetAwaiter().GetResult()
-        0
+        // A sample that could not do its task has set it.
+        Environment.ExitCode
     | _ ->
         let names = samples.Keys |> String.concat ", "
         eprintfn $"Give the name of a sample and the path of a Capture file. Samples: {names}"
