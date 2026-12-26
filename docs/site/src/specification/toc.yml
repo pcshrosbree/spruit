@@ -8,3 +8,5 @@
   href: ../../../../spec/stream-items.md
 - name: "The merge rules"
   href: ../../../../spec/merge.md
+- name: "A model of the retry rules"
+  href: ../../../../spec/models/retry.md

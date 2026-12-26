@@ -28,6 +28,15 @@ parts:
 | [Stream items](stream-items.md) | The four kinds of item, their fields and order, and the canonical form golden data uses | [#17](https://github.com/pcshrosbree/spruit/issues/17) |
 | [The merge rules](merge.md) | The merge key, source ids, the release rule, the merged stream's items and the stall policy | [#61](https://github.com/pcshrosbree/spruit/issues/61) |
 
+## Models
+
+A model describes some of the rules in a language that a tool can search. The tool tries every order of steps
+in small examples. A model is no part of the specification: if the two differ, the rule is right.
+
+| Model | Covers |
+| --- | --- |
+| [The retry rules](models/retry.md) | The calls to a retry strategy, shared tokens, limits and cancellations, and Spruit's own waits |
+
 ## How to read a rule
 
 - Each numbered rule has a stable id, such as `ITEM-3` or `MERGE-11`. Cite a rule by its id. An

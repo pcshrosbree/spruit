@@ -1,6 +1,6 @@
 # Tools
 
-Developer tools for working on Spruit. Seven exist today:
+Developer tools for working on Spruit. Eight exist today:
 
 - [`tasks.cs`](tasks.cs), the tasks that the `just` recipes run when one command is not enough:
   `coverage` (for `just dotnet-coverage`), `docs-build` (for `just docs-build`) and
@@ -42,6 +42,10 @@ Developer tools for working on Spruit. Seven exist today:
   checksum for each package; CI installs it with `npm ci --ignore-scripts`, and Dependabot keeps
   `markdownlint-cli` current. On your own machine, `just repo-check` uses whichever `markdownlint` is on your
   `PATH`.
+- [`models/check.py`](models/check.py), which runs the cases of a model in `spec/models/` with TLC, the
+  model checker of TLA+, and compares each result with what the case expects. It needs Java, and it is run by hand
+  ([how to](../spec/models/retry.md#run-it-yourself)). Its tests are in
+  [`models/test_check.py`](models/test_check.py).
 
 Three more are planned:
 

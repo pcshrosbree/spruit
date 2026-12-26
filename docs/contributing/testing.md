@@ -209,4 +209,5 @@ no retries, and CI retries nothing.
   tests. They do not run in CI, and a result quoted in a pull request names the machine and the
   command.
 - The seam protocol and the ownership and fencing protocol are small enough to model, for
-  example in TLA+. A model, once added, lives beside the specification it checks.
+  example in TLA+. A model lives beside the specification it checks, in `spec/models/`. The first is
+  [the model of the retry rules](../../spec/models/retry.md), which also says how to run it.
