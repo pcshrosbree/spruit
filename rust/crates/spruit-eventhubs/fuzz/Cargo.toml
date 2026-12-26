@@ -37,6 +37,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "fuzz_deflate_limits"
+path = "fuzz_targets/fuzz_deflate_limits.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "fuzz_deflate_decompress"
 path = "fuzz_targets/fuzz_deflate_decompress.rs"
 test = false

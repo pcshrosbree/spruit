@@ -85,7 +85,7 @@ pub use timestamp::Timestamp;
 
 #[cfg(fuzzing)]
 #[doc(hidden)]
-pub use capture::FuzzDecompressor;
+pub use capture::{FuzzDecompressor, fuzz_inflate_flags};
 
 /// Reads a Capture file's header for the fuzz target, and returns where the header ends. cargo-fuzz sets
 /// `cfg(fuzzing)`; no other build has this function.

@@ -16,8 +16,8 @@ dotnet_packages := "dotnet/artifacts/packages"
 # serves no advisory data. %3B is MSBuild's escape for the semicolon that separates the codes.
 dotnet_audit_restore := "--force --no-http-cache -p:NuGetAudit=true -p:NuGetAuditMode=all -p:NuGetAuditLevel=low -p:WarningsAsErrors=NU1900%3BNU1901%3BNU1902%3BNU1903%3BNU1904%3BNU1905"
 
-# Restore the local .NET tools: CSharpier, Fantomas, ReportGenerator, and FSharpLint, which no
-# recipe runs yet: it is for the F# packages to come.
+# Restore the local .NET tools: CSharpier, Fantomas, ReportGenerator and SharpFuzz. And FSharpLint,
+# which no recipe runs yet: it is for the F# packages to come.
 dotnet-tool-restore:
     dotnet tool restore
 
@@ -34,6 +34,7 @@ dotnet-build: dotnet-restore
 dotnet-tasks-build:
     dotnet build tools/tasks.cs -c Release
     dotnet build tools/tool-advisories.cs -c Release
+    dotnet build tools/fuzz-dotnet.cs -c Release
 
 # Check that the build reports a use of each entry of the two BannedSymbols.txt lists, and of each
 # rule in the list in tools/tasks.cs, which .editorconfig raises to errors for this code. The uses are in two projects that must not build.
@@ -65,6 +66,14 @@ dotnet-test: dotnet-build
 [doc('Run the .NET tests with coverage; write an HTML report and a summary')]
 dotnet-coverage: dotnet-build
     @dotnet run --file tools/tasks.cs -c Release -- coverage '{{ dotnet_solution }}' '{{ dotnet_results }}'
+
+# Fuzz the .NET decoder of Capture files for SECONDS with one target, blocks or header. Linux only, and needs clang
+# (docs/contributing/dotnet.md, "Fuzzing"). No other recipe runs it, and CI does not.
+# Example: just dotnet-fuzz blocks 300
+[doc('Fuzz the .NET decoder for SECONDS with one TARGET: blocks or header')]
+dotnet-fuzz target seconds: dotnet-tool-restore
+    dotnet run --file tools/fuzz-dotnet.cs -c Release -- build
+    dotnet run --file tools/fuzz-dotnet.cs -c Release -- run '{{ target }}' '{{ seconds }}'
 
 # Check .NET formatting, build and test, compile the programs in tools/, and check that each
 # forbidden use is reported: what CI runs for .NET.

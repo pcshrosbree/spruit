@@ -228,7 +228,9 @@ A function that decodes untrusted bytes gets a [cargo-fuzz](https://rust-fuzz.gi
 - Targets live in `rust/crates/<crate>/fuzz/`, a cargo-fuzz package excluded from the workspace, one file per target in `fuzz_targets/`, named `fuzz_<domain>_<operation>.rs`.
 - Each target's header doc comment states its crash contract: no panic, a round-trip invariant, idempotency, or a graceful error.
 - Seed inputs have descriptive names, not hashes.
-- A crash found by fuzzing is minimised and becomes a regression test.
+- `fuzz_deflate_decompress` compares our decompressor with `miniz_oxide` and `zlib-rs`. Run it when our copy changes. No other target runs a decompressor but Spruit's.
+- **An input that breaks a target can show a fault that nobody has mended yet.** Report it as [SECURITY.md](../../SECURITY.md) says, not in an issue or a pull request. If the fault may be in somebody else's code, stop there and say so in the report.
+- A crash found by fuzzing is minimised and becomes a regression test, which comes with the fix.
 
 ### Miri and Loom
 

@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Fuzz targets for the decoder of Capture files. Never packed, and run on Linux only
+       (docs/contributing/dotnet.md, "Fuzzing"). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SharpFuzz" />
+    <PackageReference Include="Shouldly" />
+    <!-- Nobody calls a fuzz target, so its exceptions need no tags. The tests' own source, below, has none. -->
+    <PackageReference Remove="Tetractic.CodeAnalysis.ExceptionAnalyzers" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Spruit.EventHubs\Spruit.EventHubs.csproj" />
+  </ItemGroup>
+
+  <!-- The tests' own source that brings a file in pieces, and the two sound files whose headers are fixed. -->
+  <ItemGroup>
+    <Compile Include="..\..\tests\Spruit.EventHubs.Tests\Capture\Pieces.cs" LinkBase="Tests" />
+    <None
+      Include="..\..\..\testdata\capture\valid\documented-schema.avro;..\..\..\testdata\capture\valid\two-blocks.avro"
+      LinkBase="headers"
+      CopyToOutputDirectory="PreserveNewest"
+    />
+  </ItemGroup>
+</Project>
