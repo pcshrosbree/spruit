@@ -13,7 +13,8 @@ internal static class KeepGoodEvents
         AvroException? fault = null;
         try
         {
-            using IFileReader<GenericRecord> file = DataFileReader<GenericRecord>.OpenReader(path);
+            using FileStream stream = File.OpenRead(path);
+            using IFileReader<GenericRecord> file = DataFileReader<GenericRecord>.OpenReader(stream);
             foreach (GenericRecord record in file.NextEntries)
             {
                 good.Add(record);

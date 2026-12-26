@@ -7,7 +7,8 @@ open Avro.File
 open Avro.Generic
 
 let printProperties (path: string) =
-    use file = DataFileReader<GenericRecord>.OpenReader path
+    use stream = System.IO.File.OpenRead path
+    use file = DataFileReader<GenericRecord>.OpenReader stream
 
     for record in file.NextEntries do
         // Fields of the message are among the system properties, by the names that AMQP gives them.

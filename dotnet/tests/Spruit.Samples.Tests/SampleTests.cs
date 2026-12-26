@@ -46,17 +46,34 @@ public abstract class ProgramTests(string program, string fault)
         return output;
     }
 
-    /// <summary>Runs a sample, which must end by itself, and gives what it wrote to its output and to its error stream.</summary>
+    /// <summary>
+    /// Runs a sample, which must end by itself, and gives what it wrote to its output and to its error stream. It gets a copy of
+    /// the file that may only be read. A sample that asks for the right to write too then fails on every system, but not for root
+    /// on Linux and macOS. With one file for all, only Windows would show that, and only if two such programs ran at the same
+    /// moment.
+    /// </summary>
     protected async Task<(string Output, string Errors)> RunBothAsync(string sample, string file)
+    {
+        DirectoryInfo folder = Directory.CreateTempSubdirectory("spruit-samples-");
+        FileInfo copy = new FileInfo(Path.Combine(s_files, file)).CopyTo(Path.Combine(folder.FullName, file));
+        try
+        {
+            copy.IsReadOnly = true;
+            return await RunProgramAsync(sample, copy.FullName);
+        }
+        finally
+        {
+            // Windows deletes no file that is read-only.
+            copy.IsReadOnly = false;
+            folder.Delete(recursive: true);
+        }
+    }
+
+    private async Task<(string Output, string Errors)> RunProgramAsync(string sample, string path)
     {
         ProcessStartInfo start = new("dotnet")
         {
-            ArgumentList =
-            {
-                Path.Combine(AppContext.BaseDirectory, $"{program}.dll"),
-                sample,
-                Path.Combine(s_files, file),
-            },
+            ArgumentList = { Path.Combine(AppContext.BaseDirectory, $"{program}.dll"), sample, path },
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -65,9 +82,21 @@ public abstract class ProgramTests(string program, string fault)
         Process process = started.ShouldNotBeNull();
         Task<string> output = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
         Task<string> errors = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
-        await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+        try
+        {
+            await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            // After a cancellation, the program would go on with the file open.
+            if (!process.HasExited)
+            {
+                process.Kill();
+                await process.WaitForExitAsync(CancellationToken.None);
+            }
+        }
 
-        process.ExitCode.ShouldBe(0);
+        process.ExitCode.ShouldBe(0, await errors);
         return ((await output).ReplaceLineEndings("\n"), (await errors).ReplaceLineEndings("\n"));
     }
 }

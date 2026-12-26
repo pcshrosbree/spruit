@@ -8,7 +8,8 @@ internal static class ReadProperties
     #region properties
     internal static void Run(string path)
     {
-        using IFileReader<GenericRecord> file = DataFileReader<GenericRecord>.OpenReader(path);
+        using FileStream stream = File.OpenRead(path);
+        using IFileReader<GenericRecord> file = DataFileReader<GenericRecord>.OpenReader(stream);
         foreach (GenericRecord record in file.NextEntries)
         {
             // Fields of the message are among the system properties, by the names that AMQP gives them.

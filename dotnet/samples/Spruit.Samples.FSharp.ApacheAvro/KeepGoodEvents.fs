@@ -12,7 +12,8 @@ let printGoodEvents (path: string) =
 
     let fault =
         try
-            use file = DataFileReader<GenericRecord>.OpenReader path
+            use stream = System.IO.File.OpenRead path
+            use file = DataFileReader<GenericRecord>.OpenReader stream
 
             for record in file.NextEntries do
                 good.Add record

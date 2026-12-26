@@ -8,7 +8,8 @@ internal static class ReadFile
     #region print-events
     internal static void Run(string path)
     {
-        using IFileReader<GenericRecord> file = DataFileReader<GenericRecord>.OpenReader(path);
+        using FileStream stream = File.OpenRead(path);
+        using IFileReader<GenericRecord> file = DataFileReader<GenericRecord>.OpenReader(stream);
         foreach (GenericRecord record in file.NextEntries)
         {
             long number = (long)record["SequenceNumber"];

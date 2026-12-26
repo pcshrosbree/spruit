@@ -8,7 +8,8 @@ open Avro.File
 open Avro.Generic
 
 let printEvents (path: string) =
-    use file = DataFileReader<GenericRecord>.OpenReader path
+    use stream = System.IO.File.OpenRead path
+    use file = DataFileReader<GenericRecord>.OpenReader stream
 
     for record in file.NextEntries do
         let number = record["SequenceNumber"] :?> int64
