@@ -4,9 +4,9 @@ namespace Spruit.Samples;
 
 internal static class KeepGoodEvents
 {
-    #region keep-good-events
     internal static void Run(string path)
     {
+        #region keep-good-events
         // Not ToList(): it would throw at the fault, and the good events would be lost with it.
         List<EventHubsEvent> good = [];
         CaptureFormatException? fault = null;
@@ -31,6 +31,6 @@ internal static class KeepGoodEvents
                 Console.WriteLine($"last good event: {last}");
             }
         }
+        #endregion
     }
-    #endregion
 }

@@ -5,9 +5,9 @@ namespace Spruit.Samples.ApacheAvro;
 
 internal static class ReadProperties
 {
-    #region properties
     internal static void Run(string path)
     {
+        #region properties
         using FileStream stream = File.OpenRead(path);
         using IFileReader<GenericRecord> file = DataFileReader<GenericRecord>.OpenReader(stream);
         foreach (GenericRecord record in file.NextEntries)
@@ -38,6 +38,6 @@ internal static class ReadProperties
                 Console.WriteLine($"  the battery is {charge:P0} full");
             }
         }
+        #endregion
     }
-    #endregion
 }

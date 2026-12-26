@@ -4,9 +4,9 @@ namespace Spruit.Samples;
 
 internal static class ReadFile
 {
-    #region print-events
     internal static void Run(string path)
     {
+        #region print-events
         try
         {
             foreach (EventHubsEvent found in CaptureFile.ReadEventsFromFile(path))
@@ -19,6 +19,6 @@ internal static class ReadFile
             // The events before the fault have been printed.
             Console.Error.WriteLine(error.Message);
         }
+        #endregion
     }
-    #endregion
 }

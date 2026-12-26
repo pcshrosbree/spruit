@@ -5,9 +5,9 @@ namespace Spruit.Samples.ApacheAvro;
 
 internal static class ReadFile
 {
-    #region print-events
     internal static void Run(string path)
     {
+        #region print-events
         using FileStream stream = File.OpenRead(path);
         using IFileReader<GenericRecord> file = DataFileReader<GenericRecord>.OpenReader(stream);
         foreach (GenericRecord record in file.NextEntries)
@@ -18,6 +18,6 @@ internal static class ReadFile
             var enqueued = DateTimeOffset.FromUnixTimeMilliseconds((long)system["x-opt-enqueued-time"]);
             Console.WriteLine($"{number} {enqueued:O}");
         }
+        #endregion
     }
-    #endregion
 }
