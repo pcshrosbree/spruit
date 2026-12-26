@@ -1,11 +1,12 @@
 """Check a model in spec/models/ with TLC, the model checker of TLA+.
 
-usage: check.py --jar TLA2TOOLS.JAR LIST.json [name-prefix ...]
+usage: check.py --jar TLA2TOOLS.JAR [--short] LIST.json [name-prefix ...]
 
 A list names the cases of a model. Each case has a name, a module, the values of its
 constants, and the promises to check, and it says what has to come out: "pass", or the name of
 the promise that has to be reported as broken. A case that is broken on purpose shows that the
-promise can fail at all.
+promise can fail at all. A case that takes longer than about 15 seconds is marked "slow", and
+--short leaves it out.
 
 The cases run one after another. The exit code is 0 if each came out as expected, 1 if one did
 not, and 2 if a run could not be judged.
@@ -86,6 +87,7 @@ def main(arguments=None):
     parser.add_argument("--jar", type=Path, required=True, help=f"TLC 1.7.4, from {JAR_URL}")
     parser.add_argument("--memory", default="4g", help="the most memory for Java's heap (default: 4g)")
     parser.add_argument("--workers", type=int, default=4, help="threads of TLC (default: 4)")
+    parser.add_argument("--short", action="store_true", help="leave out the cases that the list marks as slow")
     parser.add_argument("--log", action="store_true", help="show TLC's own report, with the steps to a broken promise")
     parser.add_argument("list", type=Path, help="the list of cases, such as spec/models/retry/waits.json")
     parser.add_argument("prefix", nargs="*", help="run only the cases whose names begin like this")
@@ -95,14 +97,19 @@ def main(arguments=None):
         print(f"{chosen.jar} is not TLC 1.7.4 from {JAR_URL}")
         return 2
     cases = json.loads(chosen.list.read_text(encoding="utf-8"))
-    names = [case["name"] for case in cases["cases"]]
+    if any(case.get("slow", True) is not True for case in cases["cases"]):
+        print("a case is marked slow with true, or not at all")
+        return 2
+    chosen_cases = [case for case in cases["cases"] if not (chosen.short and case.get("slow"))]
+    names = [case["name"] for case in chosen_cases]
     unknown = [p for p in chosen.prefix if not any(name.startswith(p) for name in names)]
     if unknown or not names:
-        print(f"no case begins with {', '.join(unknown)}" if unknown else "the list has no cases")
+        kind = "short case" if chosen.short else "case"
+        print(f"no {kind} begins with {', '.join(unknown)}" if unknown else f"the list has no {kind}s")
         return 2
 
     different = 0
-    for case in cases["cases"]:
+    for case in chosen_cases:
         if chosen.prefix and not case["name"].startswith(tuple(chosen.prefix)):
             continue
         promises = case["invariants"] + case["properties"]

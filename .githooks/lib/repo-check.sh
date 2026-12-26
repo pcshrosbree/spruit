@@ -4,7 +4,7 @@
 # every platform, so the checks need no Bash on Windows. They need a git clone, because the file
 # lists come from git.
 #
-#   sh .githooks/lib/repo-check.sh lint            all seven below
+#   sh .githooks/lib/repo-check.sh lint            all eight below
 #   sh .githooks/lib/repo-check.sh typos           spelling
 #   sh .githooks/lib/repo-check.sh markdown        Markdown style
 #   sh .githooks/lib/repo-check.sh shell           shell scripts
@@ -12,6 +12,7 @@
 #   sh .githooks/lib/repo-check.sh suppressions    each suppression in C# names its rule and a reason
 #   sh .githooks/lib/repo-check.sh actions         GitHub workflows
 #   sh .githooks/lib/repo-check.sh brand           assets/ against its manifest and the brand rules
+#   sh .githooks/lib/repo-check.sh models          the tests of tools/models/check.py, which need no Java
 #   sh .githooks/lib/repo-check.sh links [online]  local links and anchors; online fetches URLs too
 #
 # The file lists come from git, so every ignore source applies. A missing tool is skipped with a
@@ -164,6 +165,12 @@ brand() {
     return "$brand_failed"
 }
 
+# models: the tests of the program that runs the models in spec/models/. They run no model.
+models() {
+    echo "== models"
+    python3 -I tools/models/test_check.py
+}
+
 # links MODE: lychee on every Markdown file git does not ignore; offline checks local files and
 # anchors only, online fetches URLs too.
 links() {
@@ -197,12 +204,17 @@ run_shell() { if have shellcheck "$SHELLCHECK_INSTALL"; then shell || failed=1; 
 run_python() { if have ruff "$RUFF_INSTALL"; then python_lint || failed=1; fi; }
 run_suppressions() { suppressions || failed=1; }
 run_brand() {
-    if have python3 "$PYTHON_INSTALL" && python3_supported; then
+    if have python3 "$PYTHON_INSTALL" && python3_supported "the brand check"; then
         brand || failed=1
     fi
 }
+run_models() {
+    if have python3 "$PYTHON_INSTALL" && python3_supported "the tests of tools/models/check.py"; then
+        models || failed=1
+    fi
+}
 
-# python3_supported: succeed if python3 runs and is 3.9 or later, which the brand check needs;
+# python3_supported WHAT: succeed if python3 runs and is 3.9 or later, which WHAT needs;
 # otherwise warn, or fail in CI, as have does for a missing tool. The probe runs isolated (-I), as
 # the check does, and exits 3 for an old version, so that a python3 that does not start at all is
 # reported as that.
@@ -218,7 +230,7 @@ python3_supported() {
         echo "ERROR: $reason; CI requires Python 3.9 or later." >&2
         failed=1
     else
-        echo "WARN: $reason; skipping the brand check. Install: $PYTHON_INSTALL" >&2
+        echo "WARN: $reason; skipping $1. Install: $PYTHON_INSTALL" >&2
     fi
     return 1
 }
@@ -237,6 +249,7 @@ case "${1:-}" in
         run_suppressions
         run_actions
         run_brand
+        run_models
         if [ "$failed" -ne 0 ]; then
             echo "lint: FAILED" >&2
             exit 1
@@ -250,6 +263,7 @@ case "${1:-}" in
     suppressions) run_suppressions; exit "$failed" ;;
     actions) run_actions; exit "$failed" ;;
     brand) run_brand; exit "$failed" ;;
+    models) run_models; exit "$failed" ;;
     links)
         mode=${2:-offline}
         case "$mode" in
@@ -262,7 +276,7 @@ case "${1:-}" in
         exit "$failed"
         ;;
     *)
-        echo "usage: sh .githooks/lib/repo-check.sh lint|typos|markdown|shell|python|suppressions|actions|brand|links [offline|online]" >&2
+        echo "usage: sh .githooks/lib/repo-check.sh lint|typos|markdown|shell|python|suppressions|actions|brand|models|links [offline|online]" >&2
         exit 2
         ;;
 esac

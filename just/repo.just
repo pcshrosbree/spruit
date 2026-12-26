@@ -1,5 +1,5 @@
 # Repository-wide checks: spelling, Markdown, shell scripts, the spikes' Python, C# suppressions,
-# workflows, the brand assets, links and git hooks.
+# workflows, the brand assets, the tests of tools/models/check.py, links and git hooks.
 # Imported by the root justfile. Every recipe runs from the repository root.
 #
 # The checks run in .githooks/lib/repo-check.sh, a POSIX sh script, which the git hooks run too.
@@ -14,7 +14,7 @@
 
 repo_check := "git -c 'alias.spruit-repo-check=!sh .githooks/lib/repo-check.sh' spruit-repo-check"
 
-# Lint the repository: typos, markdownlint, shellcheck, ruff, C# suppressions, actionlint and the brand check
+# Lint the repository: typos, markdownlint, shellcheck, ruff, C# suppressions, actionlint, the brand check and the tests of tools/models/check.py
 [group('repo')]
 lint:
     @{{ repo_check }} lint
@@ -54,6 +54,11 @@ lint-actions:
 [group('repo')]
 lint-brand:
     @{{ repo_check }} brand
+
+# Run the tests of tools/models/check.py, which runs the models in spec/models/; they need no Java
+[group('repo')]
+lint-models:
+    @{{ repo_check }} models
 
 # Check Markdown links: local files and anchors only, or `just links online` to fetch URLs too
 [group('repo')]

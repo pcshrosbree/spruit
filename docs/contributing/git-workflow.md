@@ -104,7 +104,7 @@ just hooks-install        # sets core.hooksPath to .githooks
 
 | Hook | Runs | When |
 | --- | --- | --- |
-| `pre-commit` | `just repo-check`'s checks (spelling, Markdown, shell scripts, the Python under `spikes/`, C# suppressions, workflows, the brand assets; a missing tool is skipped) | Always |
+| `pre-commit` | `just repo-check`'s checks (spelling, Markdown, shell scripts, the Python under `spikes/`, C# suppressions, workflows, the brand assets, the tests of `tools/models/check.py`; a missing tool is skipped) | Always |
 | | `just links` (local links and anchors, offline) | A Markdown file is staged |
 | | `just rust-fmt-check rust-clippy` | Rust code or configuration is staged |
 | | `just dotnet-format-check` | .NET code or configuration is staged |
@@ -186,6 +186,7 @@ both of the hook's checks passed.
 | | .NET advisories | Daily: `just dotnet-audit`, a forced restore of the .NET solution, the documentation site's tests and the .NET spikes with NuGet audit on for every package at every severity, then the local tools in both tool manifests against [OSV](https://osv.dev); any advisory fails it | No |
 | | External links | Daily: `just links online`, every link including external URLs | No |
 | [`native-aot.yml`](../../.github/workflows/native-aot.yml) | Native AOT | `just spikes-aot-check` on Linux, Windows and macOS, when a change touches `spikes/aot-receive/` or what builds it, and by hand: publishes a receive loop on each of the two .NET AMQP libraries with native AOT, once clean and once with planted warnings. It fails if the clean publish gives a trim or AOT warning, which a maintainer then sorts, or if a planted one isn't reported | No |
+| [`models.yml`](../../.github/workflows/models.yml) | Models | By hand only: the cases of the models in `spec/models/`, with TLC. [How to start it and read it](../../spec/models/retry.md#run-it-on-github) | No |
 
 - **Path scoping.** On a pull request, the Rust jobs run only when the change touches Rust,
   `spec/`, `testdata/` or the build files, and likewise for .NET. The Spikes job runs when the
@@ -258,9 +259,10 @@ which both have, and with PowerShell 7 (`pwsh`) on Windows. `just` is the entry 
   `tools/`, where no `Directory.Build.props` applies, so that it builds as a plain program.
 - **Rust** for tooling that only Rust needs.
 - No script needs the SDK of a language that its work does not involve.
-- Two groups of tools keep their own languages: [`docs/site/check-site.mjs`](../../docs/site/check-site.mjs),
-  run with Node, which the documentation site needs anyway, and the brand-asset tools in
+- Three groups of tools keep their own languages: [`docs/site/check-site.mjs`](../../docs/site/check-site.mjs),
+  run with Node, which the documentation site needs anyway; the brand-asset tools in
   `tools/brand/` ([listed in the tools README](../../tools/README.md)), in Python: the manifest check, which replaced the
-  importer, the content check and the favicon packer.
+  importer, the content check and the favicon packer; and [`tools/models/check.py`](../../tools/models/check.py), in Python too,
+  so that somebody who only wants to run a model needs no .NET SDK.
 
 If you could not run a change to a recipe or a tool on Windows, say so in the pull request.

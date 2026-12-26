@@ -1,0 +1,80 @@
+# Runs the models in spec/models/ with TLC, the model checker of TLA+. Somebody starts it by hand; it is
+# not a check of pull requests. spec/models/retry.md says how to start it and how to read its result.
+
+name: Models
+
+on:
+  workflow_dispatch:
+    inputs:
+      cases:
+        description: Which cases to run
+        type: choice
+        options:
+          - short cases of both lists
+          - waits.json
+          - calls.json
+          - all cases of both lists
+        default: short cases of both lists
+      prefix:
+        description: Only the cases whose names begin like this (with waits.json or calls.json)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  models:
+    name: Models
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Java and python3 come with the runner image. check.py compares the file's checksum.
+      - name: Download TLC
+        run: |
+          java -version
+          curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/tla2tools.jar" \
+            https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+      - name: Run the cases
+        env:
+          CASES: ${{ inputs.cases }}
+          PREFIX: ${{ inputs.prefix }}
+        run: |
+          failed=0
+          check() {
+            echo "== $*"
+            python3 tools/models/check.py --jar "$RUNNER_TEMP/tla2tools.jar" "$@" || failed=1
+          }
+          run() {
+            # A name begins with a letter. check.py could take anything else for an option.
+            case "$PREFIX" in
+              "" | [a-zA-Z]*) ;;
+              *) echo "No case begins like that."; return 1 ;;
+            esac
+            case "$CASES" in
+              waits.json | calls.json) check -- "spec/models/retry/$CASES" ${PREFIX:+"$PREFIX"} ;;
+              *)
+                if [ -n "$PREFIX" ]; then
+                  echo "A prefix goes with waits.json or calls.json."
+                  return 1
+                fi
+                short=()
+                if [ "$CASES" != "all cases of both lists" ]; then short=(--short); fi
+                check "${short[@]}" -- spec/models/retry/waits.json
+                check "${short[@]}" -- spec/models/retry/calls.json
+                ;;
+            esac
+            return "$failed"
+          }
+          status=0
+          run 2>&1 | tee "$RUNNER_TEMP/result.txt" || status=1
+          # The last lines are enough: a run that could not be judged prints all of TLC's report.
+          { echo '```text'; tail -n 200 "$RUNNER_TEMP/result.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
