@@ -1,0 +1,10 @@
+<Project>
+  <!-- The package versions of dotnet/, for the tests, plus the two Azure packages that the tool uses, at the versions
+       that dotnet-probe/probe.cs uses too. Both are MIT-licensed. -->
+  <Import Project="$(MSBuildThisFileDirectory)../../dotnet/Directory.Packages.props" />
+
+  <ItemGroup Label="Load generator">
+    <PackageVersion Include="Azure.Messaging.EventHubs" Version="5.12.2" />
+    <PackageVersion Include="Azure.Identity" Version="1.21.0" />
+  </ItemGroup>
+</Project>

@@ -6,8 +6,8 @@
 > ratio was 24.996.*
 
 The question, the pass mark, the receiver's settings to try and the way to work out the ratio were published on
-[issue #11](https://github.com/pcshrosbree/spruit/issues/11) before the first run. The tools that made these runs are not in the repository yet, and the
-reports they wrote are not published.
+[issue #11](https://github.com/pcshrosbree/spruit/issues/11) before the first run. Of the tools that made these runs, only the
+[load generator](../load-generator/README.md) is in the repository so far, and the reports they wrote are not published.
 
 ## Results
 

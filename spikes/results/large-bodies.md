@@ -4,7 +4,7 @@
 > 8 to 9 times with four. For events of 900,000 bytes the evidence points strongly to the units. For events of 1,024 bytes the cause is open, because the reader's batch size changed as well.*
 
 [Spike B](spike-b.md) had found a live receiver on Standard to be slow, and could not say why: its hub had one throughput unit and one partition. This run used two namespaces, one with 1 unit and one with 4. It also added events close to
-Standard's limit of 1 MB. It decides nothing for Spruit. The tools that made these runs are not in the repository yet, and the reports they wrote are not published.
+Standard's limit of 1 MB. It decides nothing for Spruit. Of the tools that made these runs, only the [load generator](../load-generator/README.md) is in the repository so far, and the reports they wrote are not published.
 
 ## Results
 
@@ -79,7 +79,7 @@ For small events it allocated 1,248 bytes of managed memory per event, against 8
 ## What was run
 
 - **The hubs.** Two Standard namespaces, with 1 and 4 throughput units. Each had one hub for large and one for small events, with one partition each and Capture on. While one hub was read, nothing ran on the other.
-- **The loads.** 600 large and 250,000 small events for each namespace, made from the same seeds.
+- **The loads.** 600 large and 250,000 small events for each namespace, made from the same seeds: 1 for the large and 2 for the small ones, each from index 0.
 - **The measured part.** Each run read its partition from the start. The first Capture file was warm-up: 117 large or 79,227 small events. That left 483 large or 170,773 small events to measure. The live reader may have fetched some of these during the warm-up; the reader of Capture's files had not. With so few events that weighs more than in spike B.
 - **The order.** Receiver, then Capture, three times on each hub, from 21:27 to 22:11 UTC: first both hubs with one unit, then both with four.
 - **The readers** were those of [spike B](spike-b.md#what-was-run): `PartitionReceiver` from `Azure.Messaging.EventHubs` 5.12.2, and a simple reader of Capture's files. A sample of what the second one decoded was decoded again with Apache.Avro, without differences.
