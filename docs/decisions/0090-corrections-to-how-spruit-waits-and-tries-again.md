@@ -2,7 +2,7 @@
 
 > *A retry strategy can now hold a request back after its wait, so a circuit breaker can let one request through and wait for its outcome. This record also says what Spruit tells a strategy, corrects two of the default waits, and settles for asynchronous file reads in .NET on which threads they run, what holds for closing the file, and which error a refused read gives.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0093](0093-more-exact-rules-for-waiting-and-trying-again.md)
 - **Date:** 2026-12-25
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part:** [0085](0085-how-long-spruit-waits-for-storage.md) (points 9, 10, 15 and 16), [0086](0086-a-program-can-bring-its-own-retry-strategy.md) (points 1, 2, 4, 5, 7 and 14, and what it says of a circuit breaker under "Consequences") and [0087](0087-when-a-file-read-is-refused-and-how-long-a-success-counts.md) (points 1 and 3)

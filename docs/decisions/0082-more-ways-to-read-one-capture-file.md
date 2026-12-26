@@ -2,7 +2,7 @@
 
 > *In .NET, a program can also read a Capture file from an open stream, and it can read a path or a stream asynchronously. In Rust, it can read one from everything that implements `std::io::Read`; an asynchronous call for these is left out there on purpose. A stream only has to go forward, so a file inside a zip archive can be read without unpacking it first.*
 
-- **Status:** Superseded in part by [0085](0085-how-long-spruit-waits-for-storage.md)
+- **Status:** Superseded in part by [0085](0085-how-long-spruit-waits-for-storage.md) and [0093](0093-more-exact-rules-for-waiting-and-trying-again.md)
 - **Date:** 2026-12-25
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part:** [0039](0039-a-capture-file-in-memory-and-no-channels-in-the-api.md) (point 2, which reads have a plain call)
