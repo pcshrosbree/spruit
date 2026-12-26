@@ -32,8 +32,9 @@ consumer may watch for or ignore.
 > and [the decision log](docs/decisions/README.md); the design and the decisions are also on
 > [the documentation site](https://pcshrosbree.github.io/spruit/).
 
-The name is Afrikaans and South African English for a small stream. Most English speakers say
-"sproot", which differs from the Afrikaans pronunciation; either is fine.
+The name is Afrikaans and South African English for a small stream. It is pronounced /sprœɪt/
+or, more simply, "sprate", to rhyme with "plate" ([Dictionary of South African
+English](https://dsae.co.za/entry/spruit/e06804)). Many say "sproot"; that is fine too.
 
 ## Why
 
