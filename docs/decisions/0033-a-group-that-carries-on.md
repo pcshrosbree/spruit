@@ -5,7 +5,7 @@
 > what the consumer already has gets a later release time, so that the stream never goes backwards within a run. A partition that has failed is not
 > passed over: its error ends the merged stream under both policies. Invariants 7, 10 and 11 change.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0095](0095-a-silent-partition-can-hide-that-another-has-failed.md)
 - **Date:** 2026-12-22
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#23](https://github.com/pcshrosbree/spruit/issues/23)
