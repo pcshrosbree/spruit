@@ -140,6 +140,11 @@ internal readonly struct LocalDisk : IDisk
         }
     }
 
+    /// <inheritdoc/>
+#pragma warning disable IDISP007 // Closing the file is what the caller asks for.
+    public void Close(SafeFileHandle file) => file.Dispose();
+#pragma warning restore IDISP007
+
     /// <summary>Others may write to it: whether the file has changed shows as it is read.</summary>
     /// <exception cref="IOException">The file cannot be opened.</exception>
     /// <exception cref="UnauthorizedAccessException">The program may not read it.</exception>

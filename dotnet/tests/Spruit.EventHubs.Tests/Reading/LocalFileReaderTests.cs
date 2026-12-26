@@ -214,7 +214,7 @@ public sealed class LocalFileReaderTests
     {
         long before = window.Place;
         int count = Math.Min(window.Room.Length, atMost);
-        file.AsSpan((int)before, count).CopyTo(window.Room);
+        file.AsSpan((int)before, count).CopyTo(window.Room.Span);
         window.Add(count);
         window.Place.ShouldBe(before + count);
         count.ShouldBePositive();

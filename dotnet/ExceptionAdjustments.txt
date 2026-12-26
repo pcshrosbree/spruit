@@ -8,8 +8,14 @@
 P:System.Array.Length get -T:System.OverflowException
 M:System.Array.CopyTo(System.Array,System.Int32) -T:System.ArrayTypeMismatchException
 M:System.Array.CopyTo(System.Array,System.Int32) -T:System.RankException
+M:System.MemoryExtensions.AsMemory``1(``0[],System.Int32,System.Int32) -T:System.ArrayTypeMismatchException
 M:System.MemoryExtensions.AsSpan``1(``0[],System.Int32,System.Int32) -T:System.ArrayTypeMismatchException
 M:System.ReadOnlyMemory`1.#ctor(`0[]) -T:System.ArrayTypeMismatchException
+
+# A monitor is only used inside a lock on it, and nobody interrupts a thread of ours.
+M:System.Threading.Monitor.Pulse(System.Object) -T:System.Threading.SynchronizationLockException
+M:System.Threading.Monitor.Wait(System.Object) -T:System.Threading.SynchronizationLockException
+M:System.Threading.Monitor.Wait(System.Object) -T:System.Threading.ThreadInterruptedException
 
 # Only .NET Framework throws these for a path. .NET itself documents them still.
 M:System.IO.Path.GetFullPath(System.String) -T:System.Security.SecurityException

@@ -30,4 +30,7 @@ internal interface IDisk
     /// <exception cref="IOException">The read failed.</exception>
     /// <exception cref="UnauthorizedAccessException">The same, for want of a right.</exception>
     public int Read(SafeFileHandle file, Span<byte> into, long place);
+
+    /// <summary>Closes the file. That can take as long as a read, on a network drive for example.</summary>
+    public void Close(SafeFileHandle file);
 }

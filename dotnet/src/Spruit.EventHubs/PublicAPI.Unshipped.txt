@@ -101,6 +101,7 @@ Spruit.EventHubs.PropertyValue.TryGetBytes(out System.ReadOnlyMemory<byte> value
 Spruit.EventHubs.PropertyValue.TryGetDouble(out double value) -> bool
 Spruit.EventHubs.PropertyValue.TryGetLong(out long value) -> bool
 Spruit.EventHubs.PropertyValue.TryGetString(out string? value) -> bool
+Spruit.EventHubs.TooManyPendingReadsException
 override Spruit.EventHubs.CaptureFormatException.Message.get -> string!
 override Spruit.EventHubs.DroppedKey.GetHashCode() -> int
 override Spruit.EventHubs.PropertyValue.Equals(object? obj) -> bool
@@ -108,6 +109,8 @@ override Spruit.EventHubs.PropertyValue.GetHashCode() -> int
 override Spruit.EventHubs.PropertyValue.ToString() -> string!
 static Spruit.EventHubs.CaptureFile.ReadEvents(System.ReadOnlyMemory<byte> file) -> System.Collections.Generic.IEnumerable<Spruit.EventHubs.EventHubsEvent!>!
 static Spruit.EventHubs.CaptureFile.ReadEventsFromFile(string! path) -> System.Collections.Generic.IEnumerable<Spruit.EventHubs.EventHubsEvent!>!
+static Spruit.EventHubs.CaptureFile.ReadEventsFromFileAsync(string! path, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Spruit.EventHubs.EventHubsEvent!>!
+static Spruit.EventHubs.CaptureFile.ReadEventsFromFileAsync(string! path, System.TimeSpan timeout, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Spruit.EventHubs.EventHubsEvent!>!
 static Spruit.EventHubs.DroppedKey.operator !=(Spruit.EventHubs.DroppedKey left, Spruit.EventHubs.DroppedKey right) -> bool
 static Spruit.EventHubs.DroppedKey.operator ==(Spruit.EventHubs.DroppedKey left, Spruit.EventHubs.DroppedKey right) -> bool
 static Spruit.EventHubs.PropertyValue.operator !=(Spruit.EventHubs.PropertyValue left, Spruit.EventHubs.PropertyValue right) -> bool

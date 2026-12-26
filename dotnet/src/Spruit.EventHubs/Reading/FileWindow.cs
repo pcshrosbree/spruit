@@ -49,7 +49,7 @@ internal sealed class FileWindow(long length, CaptureLimits limits)
     public long Place => _start + _filled;
 
     /// <summary>Where the next read puts its bytes, after a yes. It is as long as what the read asks for.</summary>
-    public Span<byte> Room => _buffer.AsSpan(_filled, (int)(_target - Place)); // Within the buffer.
+    public Memory<byte> Room => _buffer.AsMemory(_filled, (int)(_target - Place)); // Within the buffer.
 
     /// <summary>Whether the next read, after a yes, also asks for bytes that nobody needs yet.</summary>
     public bool IsAhead => _target > _needed;
