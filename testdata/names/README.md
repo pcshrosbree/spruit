@@ -1,6 +1,6 @@
 # Name cases
 
-> *Which names in a listing are Capture files of a partition, in which order the reader takes them, and which name formats Spruit refuses. The cases hold names alone and no files, so a test needs no storage. All names are invented. No library runs them yet.*
+> *Which names in a listing are Capture files of a partition, in which order the reader takes them, and which name formats Spruit refuses. The cases hold names alone and no files, so a test needs no storage. All names are invented. The .NET tests run them; the Rust ones don't yet.*
 
 They show [ITEM-23](../../spec/stream-items.md#the-partitions-blobs). [`check_name_cases.py`](../../spikes/capture-cases/check_name_cases.py) checks them against an implementation of that rule in Python, and `just spikes-cases-check` runs it.
 

@@ -12,7 +12,7 @@
 > and a read that ends with them. No program can call it yet, and there is no reader of files in
 > storage or of the live hub. Golden data for a read of files only is in
 > [`testdata/stream/`](../testdata/stream/README.md) and [`testdata/partition/`](../testdata/partition/README.md).
-> [`testdata/names/`](../testdata/names/README.md) has cases for file names. Neither library runs those yet.
+> [`testdata/names/`](../testdata/names/README.md) has cases for file names. The .NET tests run those; the Rust ones don't yet.
 > More golden data is to come ([#19](https://github.com/pcshrosbree/spruit/issues/19)).
 
 This page covers the stream of one Event Hubs partition source

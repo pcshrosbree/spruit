@@ -26,5 +26,6 @@
       LinkBase="testdata\partition"
       CopyToOutputDirectory="Always"
     />
+    <None Include="..\..\..\testdata\names\*.json" LinkBase="testdata\names" CopyToOutputDirectory="Always" />
   </ItemGroup>
 </Project>
