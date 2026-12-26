@@ -1,6 +1,5 @@
 {
   "about": "Three bytes follow the block's last record.",
-  "open": "Whether a decoder is strict enough to refuse this (#20).",
   "schema": "observed",
   "codec": "null",
   "events": [],

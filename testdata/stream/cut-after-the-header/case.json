@@ -4,7 +4,6 @@
   "wrong_reader": [
     "Takes a file without a block for one without events"
   ],
-  "open": "Whether a decoder refuses a header with no block after it (#20).",
   "damage": {"kind": "cut-after-header"},
   "read": "file",
   "include_offset": false,

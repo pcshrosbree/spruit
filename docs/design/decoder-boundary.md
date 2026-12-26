@@ -98,7 +98,7 @@ file's first block.
 **Whoever decodes, Spruit checks:**
 
 - the container, the limits outside records, and the file's length against the length that storage gives;
-- that a block of no records has no data once it is decompressed, as CAP-21 proposes;
+- that a block of no records has no data once it is decompressed (CAP-21);
 - that a block gives as many events as it says, and that the decoder says it used all the block's bytes;
 - that sequence numbers rise, from one block and one file to the next too;
 - that the values the reader needs are there.

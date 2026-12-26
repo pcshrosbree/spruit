@@ -116,6 +116,7 @@ decisions/0092-names-for-opening-a-hub-and-reading-it.html
 decisions/0093-more-exact-rules-for-waiting-and-trying-again.html
 decisions/0094-names-for-retries-and-the-waits-that-spruit-brings-along.html
 decisions/0095-a-silent-partition-can-hide-that-another-has-failed.html
+decisions/0096-five-faults-for-which-spruit-refuses-a-capture-file.html
 decisions/README.html
 guide/index.html
 index.html

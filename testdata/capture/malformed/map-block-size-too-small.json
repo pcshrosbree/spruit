@@ -1,6 +1,5 @@
 {
   "about": "A map block's size is one byte less than its entries take.",
-  "open": "Whether a decoder is strict enough to refuse this (#20).",
   "schema": "observed",
   "codec": "null",
   "events": [],
