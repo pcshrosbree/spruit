@@ -10,5 +10,6 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Spruit.EventHubs.Tests" />
+    <InternalsVisibleTo Include="Spruit.EventHubs.Fuzz" />
   </ItemGroup>
 </Project>

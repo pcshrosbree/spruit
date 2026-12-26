@@ -438,6 +438,25 @@ No new `#nowarn` without a comment giving the reason; prefer a scoped `#nowarn` 
 - **Coverage:** coverlet's Microsoft.Testing.Platform extension (`coverlet.MTP`; `coverlet.collector` and `coverlet.msbuild` work only with VSTest), merged and rendered by ReportGenerator. `just dotnet-coverage` writes `dotnet/TestResults/coverage-report/index.html`.
 - **Crash evidence:** every test project references `Microsoft.Testing.Extensions.CrashDump`, which is off until asked for: add `-- --crashdump` to `dotnet test` to collect a dump if a test host crashes. `TrxReport` (`--report-trx`, which `just dotnet-test` passes) keeps the results that finished.
 
+### Fuzzing
+
+A fuzzer makes up inputs, keeps those that reach new code, and changes them to make more. Two targets, in `dotnet/fuzz/Spruit.EventHubs.Fuzz`, give such inputs to the decoder of Capture files:
+
+- **`blocks`** takes an input as the blocks of a file, behind each of two fixed headers.
+- **`header`** takes it as the start of a file, and reads the header. It does not parse the schema in it.
+
+The remarks on each target's class say what has to hold. **They test Spruit's own code only.** .NET's decompressor and its JSON reader see nothing of a made-up input; keep it so when you change a target.
+
+On Linux, with clang installed, this builds both and runs one for five minutes:
+
+```sh
+just dotnet-fuzz blocks 300
+```
+
+- [SharpFuzz](https://github.com/Metalnem/sharpfuzz) and [libfuzzer-dotnet](https://github.com/Metalnem/libfuzzer-dotnet) connect .NET to clang's libFuzzer. Both are MIT, and neither gets into a package. [`tools/fuzz-dotnet.cs`](../../tools/fuzz-dotnet.cs) says how, and where the results are. CI builds the targets but does not run them.
+- **An input that breaks a target can show a fault that nobody has mended yet.** Report it as [SECURITY.md](../../SECURITY.md) says, not in an issue or a pull request. If the fault may be in somebody else's code, stop there and say so in the report.
+- A crash is made as small as possible and becomes a test, which comes with the fix.
+
 ### Running and filtering tests
 
 - Run every test in `dotnet/Spruit.slnx` with `just dotnet-test`. Run matching tests in one project with `just dotnet-test-method <project> <substring>` or `just dotnet-test-class <project> <substring>`, or directly: `dotnet test --project dotnet/tests/Spruit.Core.Tests -c Release -- --filter-method "*HasPackageName*"`.

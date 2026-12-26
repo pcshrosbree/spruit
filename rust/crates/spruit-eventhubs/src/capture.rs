@@ -132,7 +132,11 @@ pub(crate) fn count_events(input: &[u8]) -> [usize; 2] {
     })
 }
 
-/// The decompressor alone, one call at a time. For the fuzz target.
+/// What a call to [`FuzzDecompressor`] can ask for.
+#[cfg(fuzzing)]
+pub use miniz::core::inflate_flags as fuzz_inflate_flags;
+
+/// The decompressor alone, one call at a time. For the fuzz targets.
 #[cfg(fuzzing)]
 #[expect(missing_debug_implementations, reason = "no other build has it")]
 #[derive(Default)]

@@ -1,6 +1,6 @@
 # Tools
 
-Developer tools for working on Spruit. Six exist today:
+Developer tools for working on Spruit. Seven exist today:
 
 - [`tasks.cs`](tasks.cs), the tasks that the `just` recipes run when one command is not enough:
   `coverage` (for `just dotnet-coverage`), `docs-build` (for `just docs-build`) and
@@ -11,6 +11,9 @@ Developer tools for working on Spruit. Six exist today:
 - [`tool-advisories.cs`](tool-advisories.cs), which checks the .NET local tools pinned in the
   tool manifests against the [OSV](https://osv.dev) advisory database, for `just dotnet-audit`.
   NuGet audit, which runs during restore, does not look at tool manifests. It is a C#
+  file-based program too.
+- [`fuzz-dotnet.cs`](fuzz-dotnet.cs), which builds and runs the .NET fuzz targets on Linux, for
+  `just dotnet-fuzz` (see [Fuzzing](../docs/contributing/dotnet.md#fuzzing)). It is a C#
   file-based program too.
 - [`brand/check.py`](brand/check.py), which checks the brand assets in
   [`assets/`](../assets/README.md) (every file git tracks or would add, but its README and

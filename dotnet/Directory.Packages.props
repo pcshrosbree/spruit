@@ -45,4 +45,10 @@
     <PackageVersion Include="CsCheck" Version="5.0.2" />
     <PackageVersion Include="Unquote" Version="7.0.1" />
   </ItemGroup>
+
+  <ItemGroup Label="Fuzzing">
+    <!-- MIT. The fuzz targets use it, which are never published. The tool of the same version changes
+         a copy of our assembly (tools/fuzz-dotnet.cs). -->
+    <PackageVersion Include="SharpFuzz" Version="2.3.0" />
+  </ItemGroup>
 </Project>
