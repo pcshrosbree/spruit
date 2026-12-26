@@ -42,7 +42,7 @@ asynchronous program, do both on another thread, for example inside tokio's
 
 The decoder has limits, so the memory that a damaged or hostile file can make it
 use is bounded. The bound is not tight: a crafted file of less than 1 MB can need
-about 700 MB. If the system refuses memory for the schema's text, a block's data
+about 700 MiB. If the system refuses memory for the schema's text, a block's data
 or the events, the read ends with `ReadError::OutOfMemory`. If one of a few small
 allocations fails, the process ends instead. Linux can also kill the process if
 it goes over a container's memory limit.

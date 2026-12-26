@@ -36,6 +36,8 @@
   href: ../../../design/performance.md
 - name: "Telemetry"
   href: ../../../design/telemetry.md
+- name: "Security model"
+  href: ../../../design/security-model.md
 - name: "Testing a program that uses Spruit"
   href: ../../../design/testing-programs.md
 - name: "Testing strategy"

@@ -29,7 +29,7 @@ impl<'f> CaptureFile<'f> {
     /// Reads the header of a file, given all of its bytes. No event is read yet.
     ///
     /// The decoder has limits, so the memory that a damaged or hostile file can make it use is bounded. The bound is not tight:
-    /// a crafted file of less than 1 MB can need about 700 MB. If the system refuses memory for the schema's text, a
+    /// a crafted file of less than 1 MB can need about 700 MiB. If the system refuses memory for the schema's text, a
     /// block's data or the events, the read ends with [`ReadError::OutOfMemory`]. If one of a few small allocations fails, the
     /// process ends instead. Linux can also kill the process if it goes over a container's memory limit.
     ///

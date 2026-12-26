@@ -18,6 +18,7 @@ concepts/performance.html
 concepts/platform-facts.html
 concepts/reader.html
 concepts/rust.html
+concepts/security-model.html
 concepts/side-by-side.html
 concepts/telemetry.html
 concepts/testing-programs.html
