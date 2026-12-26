@@ -2,7 +2,7 @@
 
 > *When a read needs something from storage, Spruit tries for five minutes to get it, unless the program sets another time or chooses to wait without a limit. A quiet hub is no outage, and has no limit. In .NET a program cancels with a token, in Rust by dropping. In what form a program brings a retry strategy of its own is still open.*
 
-- **Status:** Superseded in part by [0090](0090-corrections-to-how-spruit-waits-and-tries-again.md)
+- **Status:** Superseded in part by [0090](0090-corrections-to-how-spruit-waits-and-tries-again.md) and [0093](0093-more-exact-rules-for-waiting-and-trying-again.md)
 - **Date:** 2026-12-25
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part:** [0072](0072-the-storage-library.md) (point 3, one budget for all tries of a part) and [0082](0082-more-ways-to-read-one-capture-file.md) (point 12, the sentence that Spruit leaves no open or read behind)

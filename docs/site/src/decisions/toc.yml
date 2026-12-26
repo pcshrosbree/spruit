@@ -178,3 +178,5 @@
   href: ../../../decisions/0091-what-spruit-does-for-traces.md
 - name: "0092. Names for opening a hub and reading it"
   href: ../../../decisions/0092-names-for-opening-a-hub-and-reading-it.md
+- name: "0093. More exact rules for waiting and trying again"
+  href: ../../../decisions/0093-more-exact-rules-for-waiting-and-trying-again.md
