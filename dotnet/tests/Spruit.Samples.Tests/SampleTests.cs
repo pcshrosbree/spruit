@@ -124,8 +124,8 @@ public abstract class SpruitProgramTests(string program) : ProgramTests(program,
     }
 
     [Fact]
-    public async Task ReadOnAnotherThread_SoundFile_PrintsWhatThePageShows() =>
-        (await RunAsync("read-on-another-thread")).ShouldBe(Expected("read-on-another-thread"));
+    public async Task ReadAsynchronously_SoundFile_PrintsWhatThePageShows() =>
+        (await RunAsync("read-asynchronously")).ShouldBe(Expected("read-on-another-thread"));
 
     [Theory]
     [InlineData(Cut, "damaged")]

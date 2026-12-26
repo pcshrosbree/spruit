@@ -14,7 +14,7 @@ let private samples: Map<string, string -> CancellationToken -> Task<unit>> =
             "read-json-bodies", plain ReadJsonBodies.printBodies
             "read-properties", plain ReadProperties.printProperties
             "keep-good-events", plain KeepGoodEvents.printGoodEvents
-            "read-on-another-thread", ReadOnAnotherThread.printCount
+            "read-asynchronously", ReadAsynchronously.printCount
             "tell-errors-apart", plain TellErrorsApart.printWhatHelps
         ]
 

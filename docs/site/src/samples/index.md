@@ -10,7 +10,7 @@
 | [Read bodies as JSON](read-json-bodies.md) | A body, an empty body, and no body at all | |
 | [Read properties and fields](read-properties.md) | The sender's properties with their types, and the fields of the message | Apache Avro |
 | [Keep the good events of a damaged file](keep-good-events.md) | The events before the first fault, and what the fault is | Apache Avro |
-| [Read in an asynchronous program](read-on-another-thread.md) | The whole loop on another thread, with a way to stop it | |
+| [Read in an asynchronous program](read-on-another-thread.md) | The asynchronous call in .NET, and another thread in Rust | |
 | [Tell errors apart](tell-errors-apart.md) | A damaged file, one that Spruit doesn't read, an event that it can't use, and a fault of the disk | |
 | [Test your own handler](test-your-handler.md) | A test that gives your code the events of a small file, without Azure | |
 

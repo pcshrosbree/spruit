@@ -6,6 +6,9 @@
     <IsPackable>false</IsPackable>
     <!-- Numbers print the same in every country. -->
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- FS3180 reports each mutable local that becomes a heap cell. An asynchronous loop has some, also in the compiler's own
+         part of it, and one allocation for a whole file is no matter in a sample. -->
+    <NoWarn>$(NoWarn);3180</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -13,7 +16,7 @@
     <Compile Include="ReadJsonBodies.fs" />
     <Compile Include="ReadProperties.fs" />
     <Compile Include="KeepGoodEvents.fs" />
-    <Compile Include="ReadOnAnotherThread.fs" />
+    <Compile Include="ReadAsynchronously.fs" />
     <Compile Include="TellErrorsApart.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
