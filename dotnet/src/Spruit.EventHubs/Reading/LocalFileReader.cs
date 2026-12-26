@@ -54,6 +54,8 @@ internal sealed class LocalFileReader<TDisk> : IDisposable
     /// <exception cref="UnauthorizedAccessException">The disk failed, for want of a right.</exception>
     public bool ReadBlock()
     {
+        // The next block's bytes can take a while, and nobody needs the last one's events meanwhile.
+        _reader.LetGo();
         try
         {
             return _reader.ReadBlock(_source.BringBlock(_reader.Blocks));
@@ -92,7 +94,7 @@ internal sealed class LocalFileReader<TDisk> : IDisposable
     {
         if (!_source.HasSameLength())
         {
-            throw DiskSource<TDisk>.Changed();
+            throw FileWindow.Changed();
         }
         if (_name is not null)
         {

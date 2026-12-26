@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using CsCheck;
 using Shouldly;
 using Spruit.EventHubs.Capture;
@@ -15,7 +17,7 @@ namespace Spruit.EventHubs.Tests.Reading;
 [Collection(MeasuringTests.Name)]
 public sealed class LocalFileReaderTests
 {
-    /// <summary>What one read asks for, if no more is needed and nothing sets a lower bound.</summary>
+    /// <summary>What one read asks for if it may.</summary>
     private const int ReadBytes = 64 * 1024;
     private const string Name = "/files/events.avro";
     private const string Changed = "The file has changed since it was opened.";
@@ -117,6 +119,176 @@ public sealed class LocalFileReaderTests
             .ShouldAllBe(read => read.Asked <= EventBlock(1).Length + Limit);
     }
 
+    /// <summary>The same for every read, held against what the decoder needs at that moment.</summary>
+    [Fact]
+    public void NeedsBlock_ASmallLimitForABlock_PlansNoFurtherAhead()
+    {
+        const int Limit = 200;
+        const int Count = 40;
+        byte[] file = CaptureFileOf("null", SmallEvents(Count));
+        CaptureLimits limits = CaptureLimits.Default with { MaxBlockBytes = Limit };
+        FileWindow window = new(file.Length, limits);
+        while (window.NeedsHeader())
+        {
+            Feed(window, file);
+        }
+        CaptureBlocks blocks = new(CaptureHeader.Read(window.Bytes, limits), limits, new CaptureInflater());
+        int found = 0;
+        int atTheBound = 0;
+        do
+        {
+            atTheBound += FeedUpTo(
+                Limit,
+                window,
+                file,
+                () => window.NeedsBlock(blocks),
+                () => blocks.Needs(window.Bytes)
+            );
+            if (!blocks.TryRead(window.Bytes, out CaptureBlock block))
+            {
+                break;
+            }
+            blocks.Pass(block.After);
+            found++;
+        } while (true);
+
+        found.ShouldBe(Count);
+        atTheBound.ShouldBeGreaterThan(5);
+    }
+
+    /// <summary>The same for the header, whose entries are longer than what may be read ahead.</summary>
+    [Fact]
+    public void NeedsHeader_ASmallLimitForABlock_PlansNoFurtherAhead()
+    {
+        const int Limit = 200;
+        const int Others = 20;
+        byte[] value = new byte[3 * Limit];
+        CaptureLimits limits = CaptureLimits.Default with { MaxBlockBytes = Limit };
+        byte[] file = [.. LongHeader(Others, value), .. new byte[10 * Limit]];
+        FileWindow window = new(file.Length, limits);
+        // The decoder's own answer, from a second one that is asked beside the window's.
+        CaptureHeaderNeeds header = new(limits);
+
+        int atTheBound = FeedUpTo(Limit, window, file, window.NeedsHeader, () => header.Next(window.Bytes));
+
+        atTheBound.ShouldBeGreaterThan(Others);
+    }
+
+    /// <summary>
+    /// Makes one read after another, up to the first no. Each one has to end <paramref name="limit"/> bytes behind what the decoder
+    /// needs at that moment, or at the end of the file.
+    /// </summary>
+    /// <returns>How many ended before the end of the file.</returns>
+    private static int FeedUpTo(
+        int limit,
+        FileWindow window,
+        byte[] file,
+        Func<bool> needsRead,
+        Func<long?> decoderNeeds
+    )
+    {
+        int atTheBound = 0;
+        // Each read brings all that it asks for. So the decoder's own answer is the one that the plan is made for.
+        long needed = decoderNeeds() ?? 0;
+        while (needsRead())
+        {
+            long end = window.Place + window.Room.Length;
+            end.ShouldBe(Math.Min(needed + limit, file.Length));
+            atTheBound += end < file.Length ? 1 : 0;
+            Feed(window, file);
+            needed = decoderNeeds() ?? 0;
+        }
+        return atTheBound;
+    }
+
+    /// <summary>A header with this many entries besides the two that Spruit reads.</summary>
+    private static byte[] LongHeader(int others, byte[] value) =>
+        Header([
+            Entry(SchemaKey, s_schema),
+            Entry(CodecKey, "null"),
+            .. Enumerable.Range(0, others).Select(number => Entry($"{number}", value)),
+        ]);
+
+    /// <summary>One read, which brings all that it asks for or <paramref name="atMost"/> bytes. The window has to go on by as many.</summary>
+    private static void Feed(FileWindow window, byte[] file, int atMost = int.MaxValue)
+    {
+        long before = window.Place;
+        int count = Math.Min(window.Room.Length, atMost);
+        file.AsSpan((int)before, count).CopyTo(window.Room);
+        window.Add(count);
+        window.Place.ShouldBe(before + count);
+        count.ShouldBePositive();
+    }
+
+    /// <summary>If a read brings less than is needed, the next one asks for the rest of the same bytes, and for none farther on.</summary>
+    [Fact]
+    public void NeedsHeaderAndNeedsBlock_AfterAShortRead_AskForTheRestOfTheSame()
+    {
+        byte[] file = CaptureFileOf("null", EventBlock(1), EventBlock(2, 2 * ReadBytes));
+        FileWindow window = new(file.Length, CaptureLimits.Default);
+
+        window.NeedsHeader().ShouldBeTrue();
+        window.Room.Length.ShouldBe(ReadBytes);
+        Feed(window, file, atMost: 1);
+        window.NeedsHeader().ShouldBeTrue();
+        (window.Place, window.Room.Length).ShouldBe((1, ReadBytes - 1));
+
+        while (window.NeedsHeader())
+        {
+            Feed(window, file, atMost: s_headerLength - (int)window.Place);
+        }
+        CaptureBlocks blocks = new(
+            CaptureHeader.Read(window.Bytes, CaptureLimits.Default),
+            CaptureLimits.Default,
+            new CaptureInflater()
+        );
+        // Byte by byte, until more than one is needed at once: the block's count and its size have come.
+        while (window.NeedsBlock(blocks) && blocks.Needs(window.Bytes) == window.Place + 1)
+        {
+            Feed(window, file, atMost: 1);
+        }
+        long end = window.Place + window.Room.Length;
+        end.ShouldBe(window.Place + ReadBytes);
+        Feed(window, file, atMost: 1);
+        window.NeedsBlock(blocks).ShouldBeTrue();
+        (window.Place + window.Room.Length).ShouldBe(end);
+    }
+
+    /// <summary>
+    /// A header can have 64 entries of 64 KiB for each of its texts, and they arrive one after another. If the buffer grew by one of
+    /// them at a time, all of it would be copied each time.
+    /// </summary>
+    [Fact]
+    public void BringHeader_ManyLongEntries_AreNotCopiedForEachOfThem()
+    {
+        const int Others = 62;
+        byte[] file = LongHeader(Others, new byte[CaptureLimits.Default.MaxMetadataEntryBytes]);
+        using DiskSource<ToldDisk> source = new(new ToldDisk(new Told(file)), CaptureLimits.Default);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        CaptureWindow header = source.BringHeader();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        header.Bytes.Span.SequenceEqual(file).ShouldBeTrue();
+        allocated.ShouldBeLessThan(3L * file.Length);
+        MemoryMarshal.TryGetArray(header.Bytes, out ArraySegment<byte> held).ShouldBeTrue();
+        held.Array.ShouldNotBeNull().Length.ShouldBe(file.Length);
+    }
+
+    /// <summary>The buffer for a header grows with the header, and not to the length of the file.</summary>
+    [Fact]
+    public void BringHeader_ALongFileBehindIt_GetsNoRoomForTheFile()
+    {
+        byte[] header = LongHeader(others: 10, new byte[CaptureLimits.Default.MaxMetadataEntryBytes]);
+        byte[] file = [.. header, .. new byte[20 * header.Length]];
+        using DiskSource<ToldDisk> source = new(new ToldDisk(new Told(file)), CaptureLimits.Default);
+
+        CaptureWindow brought = source.BringHeader();
+
+        MemoryMarshal.TryGetArray(brought.Bytes, out ArraySegment<byte> held).ShouldBeTrue();
+        held.Array.ShouldNotBeNull().Length.ShouldBeInRange(header.Length, 3 * header.Length);
+    }
+
     /// <summary>Its bytes come behind those that are kept from the read before, in a buffer that has to grow for them.</summary>
     [Fact]
     public void Read_ABlockLargerThanAllBeforeIt_KeepsItsBytes()
@@ -180,6 +352,18 @@ public sealed class LocalFileReaderTests
         error.ShouldBeOfType<IOException>().Message.ShouldBe(Changed);
     }
 
+    /// <summary>The first read asks for more than the four bytes that are needed. That it brings none is no failure ahead.</summary>
+    [Fact]
+    public void Read_NoBytesFromAReadThatAlsoAsksAhead_IsAChange()
+    {
+        byte[] file = CaptureFileOf("null", SmallEvents(3));
+        Told told = new([]) { Length = file.Length };
+
+        Read(told).Error.ShouldBeOfType<IOException>().Message.ShouldBe(Changed);
+
+        told.Reads.ShouldBe([(0, file.Length)]);
+    }
+
     /// <summary>The blocks before the failure are read without the bytes behind it.</summary>
     [Theory]
     [InlineData(false)]
@@ -198,6 +382,21 @@ public sealed class LocalFileReaderTests
         error.ShouldBeSameAs(failure);
         // The third block's bytes have not been asked for alone, so its first one is, and once.
         told.Reads.Where(read => read.Place == third).ShouldBe([(third, 1)]);
+    }
+
+    /// <summary>The first two bytes have arrived when a read fails. So the next one asks for the other two that are needed, at their place.</summary>
+    [Fact]
+    public void Read_AFailureAheadAfterAShortRead_AsksForTheRestAlone()
+    {
+        const int Few = 2;
+        byte[] file = CaptureFileOf("null", SmallEvents(2));
+        Told told = new(file) { AtMost = Few, FailsAt = 2 };
+
+        (List<long> numbers, Exception? error) = Read(told);
+
+        error.ShouldBeNull();
+        numbers.ShouldBe([1, 2]);
+        told.Reads[..3].ShouldBe([(0, file.Length), (Few, file.Length - Few), (Few, Magic.Length - Few)]);
     }
 
     /// <summary>
@@ -396,7 +595,9 @@ public sealed class LocalFileReaderTests
         for (int number = 0; number < Count; number++)
         {
             CaptureWindow window = source.BringBlock(blocks);
-            largest = Math.Max(largest, window.Bytes.Length);
+            // The array counts, and not only what is in use of it.
+            MemoryMarshal.TryGetArray(window.Bytes, out ArraySegment<byte> held).ShouldBeTrue();
+            largest = Math.Max(largest, held.Array.ShouldNotBeNull().Length);
             blocks.TryRead(window, out CaptureBlock block).ShouldBeTrue();
             block.Data.SequenceEqual(EventRecord(number + 1, Body)).ShouldBeTrue($"{number}");
             blocks.Pass(block.After);
@@ -404,6 +605,36 @@ public sealed class LocalFileReaderTests
 
         blocks.TryRead(source.BringBlock(blocks), out _).ShouldBeFalse();
         largest.ShouldBeLessThan(2 * ReadBytes);
+    }
+
+    /// <summary>Bringing the next block can take a while, so the memory of the last one's events is free before that.</summary>
+    [Fact]
+    public void ReadBlock_AsItReadsTheNextOne_HasLetGoOfTheLastEvents()
+    {
+        Told told = new(CaptureFileOf("null", EventBlock(1, 2 * ReadBytes), EventBlock(2, 2 * ReadBytes)));
+        using LocalFileReader<ToldDisk> reader = new(new ToldDisk(told), Name, CaptureLimits.Default);
+        reader.ReadBlock().ShouldBeTrue();
+        WeakReference body = FirstBody(reader);
+        List<bool> isThere = [];
+        told.BeforeRead = () =>
+        {
+            GC.Collect();
+            isThere.Add(body.IsAlive);
+        };
+
+        reader.ReadBlock().ShouldBeTrue();
+
+        reader.Events.ShouldHaveSingleItem().SequenceNumber.ShouldBe(2);
+        isThere.ShouldNotBeEmpty();
+        isThere.ShouldAllBe(isAlive => !isAlive);
+    }
+
+    /// <summary>In a method of its own, so that nothing on the stack holds the event.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference FirstBody(LocalFileReader<ToldDisk> reader)
+    {
+        MemoryMarshal.TryGetArray(reader.Events[0].Body, out ArraySegment<byte> body).ShouldBeTrue();
+        return new WeakReference(body.Array);
     }
 
     /// <summary>Whether the loop ends, throws or is left.</summary>
