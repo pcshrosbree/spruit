@@ -2,7 +2,7 @@
   "rules": [
     "MERGE-20"
   ],
-  "about": "As decision 0033's example, but the quiet source is A, whose id sorts first: its late event cannot share release time 20 with B's event, and gets one millisecond more.",
+  "about": "As decision 0033's example, but the quiet source is A, whose id sorts first: its late event cannot share release time 20 with B's event, and gets one millisecond more. Only this case shows the extra millisecond.",
   "sources": {
     "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
     "eventhubs/ns/hub/1": "inputs/source-1.jsonl"

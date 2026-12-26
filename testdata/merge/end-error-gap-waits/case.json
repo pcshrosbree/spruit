@@ -2,7 +2,7 @@
   "rules": [
     "MERGE-17"
   ],
-  "about": "A's event at 30 is held (B's watermark is 20) with a gap item behind it when B's stream fails: the gap item comes out, the held events do not, and the error is last.",
+  "about": "A's event at 30 is held (B's watermark is 20) with a gap item behind it when B's stream fails: the gap item comes out, the held events do not, and the error is last. Only this case shows that a source which has ended with an error can be the one that still holds an event back.",
   "sources": {
     "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
     "eventhubs/ns/hub/1": "inputs/source-1.jsonl"

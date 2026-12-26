@@ -5,7 +5,7 @@
 > items that are left, and ends with the error. A broken watermark ends it in the same way, but with no further events. A cancellation ends it at once, with nothing more. No invariant
 > changes.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0095](0095-a-silent-partition-can-hide-that-another-has-failed.md)
 - **Date:** 2026-12-22
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#61](https://github.com/pcshrosbree/spruit/issues/61)

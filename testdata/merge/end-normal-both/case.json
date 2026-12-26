@@ -1,0 +1,11 @@
+{
+  "rules": [
+    "MERGE-11",
+    "MERGE-17"
+  ],
+  "about": "Both streams end normally. Once A has ended and its event at 10 has been released, A no longer holds back B's events at 20 and 30. The merged stream ends normally after both have ended and all three events have been released.",
+  "sources": {
+    "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-1.jsonl"
+  }
+}

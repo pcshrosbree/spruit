@@ -1,0 +1,42 @@
+{
+  "rules": [
+    "MERGE-17",
+    "MERGE-20"
+  ],
+  "about": "B is passed over, and then its stream ends normally without another event. Nothing comes out for that. A's event at 20 does not wait for B, and the merged stream ends normally when A ends.",
+  "sources": {
+    "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-1.jsonl"
+  },
+  "script": [
+    {
+      "give": "eventhubs/ns/hub/0",
+      "lines": 1,
+      "yields": 0
+    },
+    {
+      "give": "eventhubs/ns/hub/1",
+      "lines": 1,
+      "yields": 1
+    },
+    {
+      "stall": true,
+      "yields": 2
+    },
+    {
+      "give": "eventhubs/ns/hub/1",
+      "lines": 1,
+      "yields": 0
+    },
+    {
+      "give": "eventhubs/ns/hub/0",
+      "lines": 1,
+      "yields": 1
+    },
+    {
+      "give": "eventhubs/ns/hub/0",
+      "lines": 1,
+      "yields": 1
+    }
+  ]
+}

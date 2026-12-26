@@ -182,3 +182,5 @@
   href: ../../../decisions/0093-more-exact-rules-for-waiting-and-trying-again.md
 - name: "0094. Names for retries, and the waits that Spruit brings along"
   href: ../../../decisions/0094-names-for-retries-and-the-waits-that-spruit-brings-along.md
+- name: "0095. A silent partition can hide that another one has failed"
+  href: ../../../decisions/0095-a-silent-partition-can-hide-that-another-has-failed.md

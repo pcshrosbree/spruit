@@ -60,11 +60,12 @@ may also hold partitions from different brokers; see
 - Read-ahead follows the merge frontier in time, under a global memory budget. The merge
   consumes from whichever partition is furthest behind, so buffering by bytes per partition
   wastes memory on partitions that are hours ahead ([invariant 13](invariants.md)).
-- When a partition's stream fails, the merged stream releases the events
+- When the merge receives a partition's error, it first yields the mode changes and gap items that are due. Then it releases the events
   it still may, each with the mode changes and gap items behind it. It gives up the other events
   it holds, and no checkpoint passes them. Then it yields the mode changes and gap items that are
   left, and ends with the error
-  ([decision 0032](../decisions/0032-how-a-merged-stream-ends.md)).
+  ([decision 0032](../decisions/0032-how-a-merged-stream-ends.md),
+  [decision 0095](../decisions/0095-a-silent-partition-can-hide-that-another-has-failed.md)).
 - For Trill, an alternative is to skip this merge, send each partition's events to Trill with
   punctuations (Trill's progress markers), and let the engine merge. See
   [.NET and F#](dotnet.md#rx-and-trill).
@@ -91,7 +92,9 @@ Each group needs an explicit stall policy. If one backend is unavailable, its wa
 advancing, and the merged stream waits unless the policy is to carry on. The choices are:
 
 - **Wait.** Preserves order. A gap item behind an event that is held back waits with it
-  ([decision 0031](../decisions/0031-a-gap-item-waits-in-its-place.md)).
+  ([decision 0031](../decisions/0031-a-gap-item-waits-in-its-place.md)). While a silent partition holds the group, the merged stream may also not say that another partition
+  has failed: with a full memory, the merge may not receive the error for as long as that lasts. The wait itself loses no event, and the failed partition's own telemetry
+  reports it as soon as its reader knows it. A program that has to hear of every failure listens for each partition's `reader.ended` entry with the outcome `failed` ([decision 0095](../decisions/0095-a-silent-partition-can-hide-that-another-has-failed.md)).
 - **Carry on and emit a gap item.** When the merge has held events for a set time without releasing any, it
   passes over every partition that keeps the earliest of them from being released, and releases that
   event. Right before the event it yields a gap item for each of them, which here says that the partition was passed over, not that events are
@@ -101,7 +104,7 @@ advancing, and the merged stream waits unless the policy is to carry on. The cho
   ([decision 0033](../decisions/0033-a-group-that-carries-on.md)). This gives up determinism for that
   stretch: a replay may give a different order.
 
-Under both policies, a partition that fails ends the merged stream.
+Under both policies, the first error of a partition that the merge receives ends the merged stream.
 
 ## Checkpoints and coordination
 

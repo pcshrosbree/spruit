@@ -2,7 +2,7 @@
   "rules": [
     "MERGE-20"
   ],
-  "about": "B and C have yielded nothing, so both block, and both are passed over when the set time runs out. Both gap items come right before A's event, in the order of their ids.",
+  "about": "B and C have yielded nothing, so both block, and both are passed over when the set time runs out. Both gap items come right before A's event, in the order of their ids. Only this case shows the order of the gap items of one stall.",
   "sources": {
     "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
     "eventhubs/ns/hub/1": "inputs/source-1.jsonl",
