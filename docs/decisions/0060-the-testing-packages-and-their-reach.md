@@ -2,7 +2,7 @@
 
 > *There is to be one testing package for each language. With it, a program's tests run the real reader over a simulated service in memory, on simulated time. For that, the package needs parts of the libraries that are not public. In .NET it gets them through `InternalsVisibleTo`. In Rust they are in a module of `spruit-eventhubs` that is public but hidden from the documentation, and the simulated service is there too. A checked list names every such part. Spruit still offers no way to attach another source.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0092](0092-names-for-opening-a-hub-and-reading-it.md)
 - **Date:** 2026-12-24
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#95](https://github.com/pcshrosbree/spruit/issues/95)
