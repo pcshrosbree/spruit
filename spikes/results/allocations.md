@@ -1,10 +1,10 @@
 # What a long read allocates
 
-> *Measured on 24 December 2026, on files made for it. Rust allocates a few lists for each block and makes no allocation of its own for an event. .NET allocates 8 objects for a small event with two properties and 46 with twenty, after a change that removed what no program gets. In .NET, the memory in use after a full collection was within 12 kB of what it had been before the read, and half an hour of files of many sizes showed no clear upward trend in either language. Of five ways to fewer that were tried, four are worth taking further, and one is not.*
+> *Measured on 24 December 2026, on files made for it. Rust allocates a few lists for each block and makes no allocation of its own for an event. .NET allocates 8 objects for a small event with two properties and 46 with twenty, after a change that removed what no program gets. In .NET, the memory in use after a full collection was within 12 kB of what it had been before the read, and half an hour of files of many sizes showed no clear upward trend in either language. Of five ways to fewer that were tried, three were timed a day later, in two changes. Both changes were too slow on some files, and neither is taken. One way is not worth taking further, and batches in memory that is used again stay an option.*
 
-Programs read an event hub for weeks or months without a restart, so what each event costs in memory adds up to work for .NET's garbage collector. This page counts it. It gives counts and sizes, not times.
+Programs read an event hub for weeks or months without a restart, so what each event costs in memory adds up to work for .NET's garbage collector. This page counts it. It gives counts and sizes. Times are only in [one section](#three-of-these-ways-timed), on three of the ways to fewer.
 
-The numbers are those of the library [at commit `f54373f`](https://github.com/pcshrosbree/spruit/commit/f54373fd676e1f7a5caaa87a71a380ed0909d0cf). "Before" is [commit `6c6c649`](https://github.com/pcshrosbree/spruit/commit/6c6c649), before [#231](https://github.com/pcshrosbree/spruit/pull/231). The programs that count are in [`spikes/allocations/`](../allocations/README.md). They call the decoder's own parts one after the other, as the first public read does, so that each step can be counted by itself. They let go of a block's events before they read the next block. Two later measurements have programs of their own, and each says what differs.
+The counts and sizes are those of the library [at commit `f54373f`](https://github.com/pcshrosbree/spruit/commit/f54373fd676e1f7a5caaa87a71a380ed0909d0cf). "Before" is [commit `6c6c649`](https://github.com/pcshrosbree/spruit/commit/6c6c649), before [#231](https://github.com/pcshrosbree/spruit/pull/231). The programs that count are in [`spikes/allocations/`](../allocations/README.md). They call the decoder's own parts one after the other, as the first public read does, so that each step can be counted by itself. They let go of a block's events before they read the next block. Later measurements have programs of their own, and each says what differs.
 
 ## .NET, for each event
 
@@ -104,7 +104,7 @@ Each program compared the events of every way with those of today, by a checksum
 | Saved for each event, beyond #231 | 72 bytes, 11 % | 1,096 bytes, 31 % |
 | All 48,000 events kept, before and after | 32.0 and 28.5 MB | 166.7 and 114.1 MB |
 
-A small table holds the texts of keys seen lately. It has 256 places and takes only ASCII keys of up to 64 bytes, so it cannot grow. With 20 keys in each event that never come again, each event allocated as much as today. What the look-up costs in time is not known. The well-known keys of the system properties have had one text each since #231, so this counts only the keys that senders choose.
+A small table holds the texts of keys seen lately. It has 256 places and takes only ASCII keys of up to 64 bytes, so it cannot grow. With 20 keys in each event that never come again, each event allocated as much as today. How such a table did in time, together with the next change, is [below](#three-of-these-ways-timed). The well-known keys of the system properties have had one text each since #231, so this counts only the keys that senders choose.
 
 ### .NET: the offset as a number
 
@@ -150,6 +150,36 @@ What happened when the program broke the rules:
 
 The first way takes the lengths of the last block's lists. The other two take the record count for the list of events, and scale the lengths of the last block's other lists by how many records this block has for each event of the last one, up to the block's size. Once the block is decoded, all three also make room for the events' final rows, from the numbers that are then known. The count of records is a claim in the file, so it needs a bound. A damaged block of 6 MB that claimed a million records got 449 MB in advance when only the batch's limit of 512 MB applied. With a bound of four times the block's uncompressed data it got nothing in advance, and the read took 8 kB at its peak. A block of real events with very many short properties can go over that bound too. Its lists then start empty.
 
+## Three of these ways, timed
+
+On 25 December 2026 we timed two changes, which cover three of the ways, against the library [at commit `236904e`](https://github.com/pcshrosbree/spruit/commit/236904ed1a26da27fbc8c17829ae31ddc2e24c4d). **Both were too slow by the rule below, and neither is taken.**
+
+- **.NET:** one text for a key that repeats, together with the offset as a number. After each 64 keys that it looked up, the table let the next 1,024 pass if it had known fewer than 25 of them.
+- **Rust:** a new batch that starts from the block's record count. A list gave memory back only if more than half of it was unused.
+
+Each file was read for 10 seconds in each of five rounds, from memory and uncompressed. In each round the library ran twice as it was, and each change twice. The table gives the difference in events a second, for each of the change's two series: the median of the five rounds, each time against the same one of the library's two runs in that round. "Noise" is the most that the library's own two runs differed in a round.
+
+**The rule** was fixed before the runs. A change is too slow if, on any file, both its series are slower in every round, by a median of at least 3 % and of more than twice the noise.
+
+| File | .NET | Noise | Rust | Noise |
+| --- | --- | ---: | --- | ---: |
+| Small events, 20 properties, the same keys in each | 15.7 and 14.1 % faster | 1.5 % | **5.7 and 5.3 % slower** | 0.6 % |
+| Bodies of 200 KB | Not clear: 0.0 %, and 2.4 % faster | 3.9 % | 34 and 32 % faster | 4.0 % |
+| Mixed | 9.6 and 11.8 % faster | 3.9 % | 14.5 and 15.9 % faster | 1.3 % |
+| No key comes twice | Not clear: 6.1 % faster, and 0.4 % slower | 7.8 % | | |
+| Half of the keys never come again | **6.0 and 6.6 % slower** | 1.2 % | | |
+| 100 events with known keys, then 100 with new ones | 6.7 and 7.3 % faster | 1.4 % | | |
+| A block with 20 properties an event, then one with 2 | | | **7.8 and 7.1 % slower** | 0.5 % |
+
+With its last eight blocks kept, the Rust change needed 15 to 29 % less memory on three of the four files, and 10 % more on the one whose blocks alternate. This compares the medians of five runs. For each run, it is the process's peak less what it had once the file was loaded, so it includes the block being read and what the allocator holds back.
+
+A second, shorter measurement looked for the causes. The forms took turns: each read for a twentieth of a second that did not count and then for a tenth that did. These numbers are the time that a block takes.
+
+- **The .NET change was shown to gain only where 90 % of the keys come again.** Here its table was always on, in files with nine shares of keys that come again. Against the library as it was, a block took 15 % longer with none, 12 % with half, 6 % with 70 % and 1 % with 80 %, and 4 % less time with 90 %. With all of them, the library's own two runs differed too much to say.
+- **The cause of the Rust loss is not known.** It did not come back: with eight blocks kept, a block took 10.7 % less time than with the library as it was on small events, and 7.5 % less on alternating blocks. But with no block kept, the change took 5.3 % longer on alternating blocks than its own build with the change switched off.
+- **A part of the difference may come from the build.** With the change switched off, the Rust build that contained it still took 7 to 8 % less time than the plain build on those two files, and 2.3 % less on mixed blocks. That build has a little more code even then, so this doesn't show what the compiler alone does. These runs had one build of each form, which is too few to judge a difference of a few per cent.
+- **A busy computer gave no sign of these losses.** Processor time was counted there, not events a second. Against the library as it was, the .NET change took 9 % less where half of the keys never come again. The Rust change took 4 % less on small events and the same on alternating blocks.
+
 ## What the counts say about a read of months
 
 - **We saw nothing pile up** in half an hour and several hundred million events, in .NET or in Rust, within the ranges above. That is not a read of months.
@@ -158,7 +188,7 @@ The first way takes the lengths of the last block's lists. The other two take th
 
 ## What this does not show
 
-- **Time:** how long a collection stops a program, and what each way costs or gains in speed.
+- **Most of what concerns time:** how long a collection stops a program, how fast the other two ways are, and what each of the two .NET changes that were timed together does by itself.
 - **Fragmentation over days or weeks.** Half an hour is the longest run here.
 - **Real files, the live source and the merge.** The sizes and properties are invented.
 - **Memory outside .NET's heap,** such as that of the runtime's decompressor. In Rust, what the system gives a program can be more than the program asked for.
@@ -170,6 +200,6 @@ The first way takes the lengths of the last block's lists. The other two take th
 - **.NET:** `GC.GetAllocatedBytesForCurrentThread` around each step, after a warm-up. The default workstation collector.
 - **Rust 1.100.1:** an allocator that counts each call and passes it to the system's.
 - **A check that the counts can fail:** one more allocation for each event, put in on purpose, showed up exactly in both languages, in the step where it was made. Each .NET prototype was also broken on purpose, and its comparison of events noticed.
-- **The counting programs in the repository ran twice,** the second time by following the README from the start. The trials of the five ways are single runs. The bytes for each event agreed within 0.04 %, and all of Rust's numbers were the same.
+- **The counting programs in the repository ran twice,** the second time by following the README from the start. The trials that count what the five ways allocate are single runs. The bytes for each event agreed within 0.04 %, and all of Rust's numbers were the same.
 - **The runs of 40 seconds and of 30 minutes** were made once each, on .NET 11.0.1 and Rust 1.100.1, while the computer was busy with other work. The reader is that of commit `f54373f`. Each of the long runs had a memory limit of 2,300 MiB. Their programs are not in the repository, so these two parts cannot be reproduced from it alone.
-- **The machine:** Linux, AMD Ryzen 9 9950X.
+- **The machine:** Linux, AMD Ryzen 9 9950X. The times come from a second, quiet computer with the same processor and one thread for each core, but for the ones from a busy computer, which was the first. The programs that timed are not in the repository, so that section cannot be reproduced from it alone.
