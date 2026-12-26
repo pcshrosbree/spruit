@@ -1,0 +1,10 @@
+{
+  "rules": [
+    "MERGE-10"
+  ],
+  "about": "B yields the same watermark twice, and then an event at just that time. Neither breaks a promise, so there is no error. A's event at 40 is held, since B goes on and has only come to 35.",
+  "sources": {
+    "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-1.jsonl"
+  }
+}
