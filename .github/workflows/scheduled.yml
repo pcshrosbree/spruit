@@ -50,6 +50,9 @@ jobs:
       # warning, and a yanked one could go unseen.
       - name: cargo deny, yanked crates included
         run: just rust-deny -D yanked -D index-failure
+      - name: cargo deny, the comparisons in rust/samples
+        if: ${{ !cancelled() }}
+        run: just rust-samples-deny -D yanked -D index-failure
 
   dotnet-advisories:
     name: .NET advisories

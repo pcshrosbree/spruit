@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The same tasks as in Spruit.Samples, with Apache's Avro library and without Spruit, for the comparisons on the
+       documentation site. The package is used here and in the F# project beside this one, and nowhere else. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <!-- Numbers print the same in every country. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Apache.Avro" />
+  </ItemGroup>
+</Project>

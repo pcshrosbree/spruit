@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs the programs in samples/ on the files in testdata/samples/ and compares what they print. -->
+  <ItemGroup>
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../samples/Spruit.Samples/Spruit.Samples.csproj" />
+    <ProjectReference Include="../../samples/Spruit.Samples.FSharp/Spruit.Samples.FSharp.fsproj" />
+    <ProjectReference Include="../../samples/Spruit.Samples.ApacheAvro/Spruit.Samples.ApacheAvro.csproj" />
+    <ProjectReference Include="../../samples/Spruit.Samples.FSharp.ApacheAvro/Spruit.Samples.FSharp.ApacheAvro.fsproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None
+      Include="../../../testdata/samples/**/*.avro;../../../testdata/samples/**/*.txt"
+      LinkBase="testdata/samples"
+      CopyToOutputDirectory="PreserveNewest"
+    />
+  </ItemGroup>
+</Project>

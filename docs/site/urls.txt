@@ -114,6 +114,11 @@ decisions/0091-what-spruit-does-for-traces.html
 decisions/README.html
 guide/index.html
 index.html
+samples/index.html
+samples/keep-good-events.html
+samples/read-file.html
+samples/read-json-bodies.html
+samples/read-properties.html
 specification/capture-file.html
 specification/README.html
 specification/event-model.html

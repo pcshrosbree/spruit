@@ -81,6 +81,7 @@ and published from `main` by the Docs workflow, [`pages.yml`](../../.github/work
 | Section | Source |
 | --- | --- |
 | Guide | `docs/site/src/guide/` |
+| Samples | `docs/site/src/samples/`, with code from `dotnet/samples/` and `rust/`, and outputs from [`testdata/samples/`](../../testdata/samples/README.md) |
 | Concepts | [`docs/design/`](../design/README.md) |
 | Specification | [`spec/`](../../spec/README.md) |
 | Decisions | [`docs/decisions/`](../decisions/README.md), except the template |
@@ -134,10 +135,10 @@ and published from `main` by the Docs workflow, [`pages.yml`](../../.github/work
 
 ### Examples in C#, F# and Rust
 
-> **Status:** the guide has no samples yet, because it is not written yet; its landing page says
-> so. The home page has the first example, in all three languages.
+> **Status:** the site has a section with samples, and the home page shows the first of them. The guide
+> is not written yet; its landing page says so.
 
-For each example on a page in the site's Guide section, show C#, F# and Rust in DocFX tabs, in
+For each example on a page in the site's Guide or Samples section, show C#, F# and Rust in DocFX tabs, in
 that order. The home page has tabs of its own, which work without scripts. Pull each snippet with
 DocFX's code include from a file that CI compiles; never paste it into the page. The three `#` lines below, such as `# [C#](#tab/csharp)`, are DocFX tab
 markers, not page headings; DocFX turns them into tabs:
@@ -160,6 +161,8 @@ markers, not page headings; DocFX turns them into tabs:
 
 - **Tabs.** Use the tab ids `csharp`, `fsharp` and `rust` on every page, so that a reader's
   choice of language carries across all the tab groups on the page. A tab group ends with `---`.
+  Markdownlint takes the markers for headings. A page with more than one group therefore has the line
+  `<!-- markdownlint-disable MD024 -->` before its first one.
 - **Regions.** Mark each snippet in its source file: `#region name` and `#endregion` in C#;
   `// <name>` and `// </name>` in F# and Rust. Names are lower case with hyphens, and unique
   within a file.
@@ -167,10 +170,18 @@ markers, not page headings; DocFX turns them into tabs:
   `dotnet/samples/Spruit.Samples.FSharp`. Both projects are in `dotnet/Spruit.slnx`, so `just dotnet-build` compiles them with
   warnings as errors, and neither is packable. Rust examples go in the `examples/` folder of the crate they
   use. `just rust-clippy` compiles that folder (`--all-targets`).
+- **A sample is a whole program for one task.** Each has a file of its own, and in .NET a line in `Program.cs` or `Program.fs`, which starts a sample
+  by its name. It reads a file in [`testdata/samples/`](../../testdata/samples/README.md).
+- **What a sample prints is tested.** The expected output is a file in `testdata/samples/expected/`. The tests run the sample
+  and compare, and the page includes the same file. They are `Spruit.Samples.Tests` in .NET, and in Rust `tests/samples.rs`,
+  and `tests/output.rs` for the comparisons.
+- **Comparisons without Spruit** have projects of their own, so that no package of Spruit depends on what they use:
+  `Spruit.Samples.ApacheAvro` and `Spruit.Samples.FSharp.ApacheAvro` in `dotnet/samples/`, and `rust/samples/apache-avro/`. They are tested in the same way.
+  The Rust one is a workspace with a `Cargo.lock` of its own, which `just rust-samples-check` lints and tests.
 - **The checks.** `just docs-test` fails if an included file is missing or has no region with
   the name given; DocFX itself does not fail on a missing region. The Docs workflow runs on
-  changes to `dotnet/samples/` and `rust/crates/`, so a pull request that renames a region or
-  moves an example also checks the pages that include it.
+  changes to `dotnet/samples/`, `rust/crates/`, `rust/samples/` and `testdata/samples/`, so a pull request that renames
+  a region or moves an example also checks the pages that include it.
 
 ### Diagrams from golden data
 

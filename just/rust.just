@@ -1,5 +1,5 @@
 # Rust recipes. The root justfile imports this file. The recipes run in
-# rust/, the Cargo workspace root, but for rust-forbidden-uses.
+# rust/, the Cargo workspace root, but for rust-forbidden-uses and those of the samples.
 #
 # Tools: rustup (reads rust-toolchain.toml), cargo-nextest, cargo-deny and
 # cargo-llvm-cov.
@@ -10,6 +10,7 @@
 rust-fmt:
     cargo fmt --all
     cargo fmt --manifest-path forbidden-uses/Cargo.toml
+    cargo fmt --manifest-path samples/apache-avro/Cargo.toml
 
 # Check formatting without changing files.
 [group('rust')]
@@ -17,6 +18,7 @@ rust-fmt:
 rust-fmt-check:
     cargo fmt --all -- --check
     cargo fmt --manifest-path forbidden-uses/Cargo.toml -- --check
+    cargo fmt --manifest-path samples/apache-avro/Cargo.toml -- --check
 
 # Lint every target and feature; any warning fails. `-D warnings` is for the lints on our code, and
 # `build.warnings` for the rest of what Cargo prints: a crate that leaves out `[lints]`, a lint's
@@ -85,6 +87,24 @@ rust-coverage:
     cargo llvm-cov report --lcov --output-path target/llvm-cov/lcov.info
     cargo llvm-cov report > target/llvm-cov/summary.txt
 
-# What CI checks for Rust, but for coverage and the optimised tests: format, lint, forbidden calls, tests, docs and dependencies.
+# The documentation site compares some samples with Apache's Avro library. That code is a workspace of its own, so that
+# Spruit's lock file and build do not get the library. Its output is compared with what the site shows.
+[doc('Lint and test the comparisons with Apache Avro in rust/samples')]
+[group('rust')]
+[working-directory('rust/samples/apache-avro')]
+rust-samples-check:
+    cargo clippy --all-targets --locked --config "build.warnings='deny'" -- -D warnings
+    cargo test --locked
+
+# As rust-deny, with the same rules and arguments, for the dependencies of the comparisons.
+[doc('Check the dependencies of the comparisons in rust/samples (rust/deny.toml).')]
+[group('rust')]
+[working-directory('rust/samples/apache-avro')]
+rust-samples-deny *args:
+    cargo deny --locked --config ../../deny.toml check {{ args }}
+
+# The Rust checks of CI, but for coverage and the optimised tests: format, lint, forbidden calls, tests, docs and dependencies. Of
+# the comparisons in samples/, it checks the formatting only.
+[doc('Run the Rust checks of CI, but for coverage and the optimised tests')]
 [group('rust')]
 rust-check: rust-fmt-check rust-clippy rust-forbidden-uses rust-test rust-doc rust-deny

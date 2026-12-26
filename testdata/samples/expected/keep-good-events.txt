@@ -1,0 +1,3 @@
+4 good events
+fault: LengthExceedsInput
+last good event: 104

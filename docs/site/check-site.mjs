@@ -42,7 +42,7 @@ const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // The sections of the top bar, in order: docs/site/src/toc.yml.
-const SECTIONS = ['Guide', 'Concepts', 'Specification', 'Decisions', 'API reference'];
+const SECTIONS = ['Guide', 'Samples', 'Concepts', 'Specification', 'Decisions', 'API reference'];
 // A search for this word must list this page.
 const SEARCH = { query: 'invariants', page: 'concepts/invariants.html' };
 // The brand's base and text colours (assets/README.md), as the browser reports them.
@@ -429,6 +429,26 @@ try {
   if (!barProblems.length && want.length === SECTIONS.length) console.log(`ok   the top bar links every section: ${SECTIONS.join(', ')}`);
   for (const e of pageErrors()) fail(`index.html: console error: ${e}`);
   await shot('home');
+
+  // In a narrower window, down to the width at which the template puts the bar behind a button, every name still stands on one
+  // line and nothing goes beyond the window's edge.
+  const narrow = [];
+  for (const width of [768, 860, 861, 1160, 1161]) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    const seen = await evaluate(`(() => { const links = [...document.querySelectorAll('#navbar .nav-link')].filter(a => a.textContent.trim());
+      const parts = links.map(a => { const r = document.createRange(); r.selectNodeContents(a);
+        return [a.textContent.trim(), a.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ? [...r.getClientRects()].filter(x => x.width > 0) : []]; });
+      const inside = x => x.left >= 0 && x.right <= innerWidth && x.top >= 0;
+      const shown = parts.filter(([, rects]) => rects.length && rects.every(inside)).map(([name]) => name).join(', ');
+      const over = document.documentElement.scrollWidth - innerWidth, box = document.querySelector('#search').getBoundingClientRect();
+      return [...parts.filter(([, rects]) => new Set(rects.map(x => Math.round(x.top))).size > 1).map(([name]) => name + ' wraps'),
+        ...(shown !== ${JSON.stringify(SECTIONS.join(', '))} ? ['the names that show are ' + shown] : []), ...(over > 0 ? ['the page is ' + over + 'px too wide'] : []),
+        ...(box.width < 40 || !inside(box) ? ['the search box is ' + Math.round(box.width) + 'px wide and ends at ' + Math.round(box.right) + 'px'] : [])]; })()`);
+    narrow.push(...(seen ?? ['nothing measured']).map(x => `at ${width}px, ${x}`));
+  }
+  await cdp('Emulation.clearDeviceMetricsOverride');
+  for (const n of narrow) fail(`top bar: ${n}`);
+  if (!narrow.length) console.log('ok   the top bar fits from 768px on: each name on one line, and the search box beside them');
 
   // The browser must also ask for the addresses with a hash, and for no others: on the home page and on a page one folder down.
   // This looks at the requests, since a check that starts with an empty cache, as this one does, never shows an old file.

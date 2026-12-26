@@ -1,0 +1,10 @@
+- name: "Samples"
+  href: index.md
+- name: "Print the events of a file"
+  href: read-file.md
+- name: "Read bodies as JSON"
+  href: read-json-bodies.md
+- name: "Read properties and fields"
+  href: read-properties.md
+- name: "Keep the good events of a damaged file"
+  href: keep-good-events.md

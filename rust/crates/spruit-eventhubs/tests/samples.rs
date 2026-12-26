@@ -1,0 +1,97 @@
+//! Runs the examples that the documentation site shows, and compares what they print.
+
+#![allow(clippy::unwrap_used, reason = "a test reports failure by panicking")]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+const SOUND: &str = "readings.avro";
+const CUT: &str = "readings-cut.avro";
+
+fn file(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../testdata/samples")
+        .join(name)
+}
+
+/// Cargo puts the examples into a folder above that of the tests. It builds them in every run that names no target. A run with
+/// `--test samples` does not, and could find an example from before its source changed.
+fn run(sample: &str, name: &str) -> Output {
+    let test = std::env::current_exe().unwrap();
+    let built = Path::new("examples").join(format!("{sample}{}", std::env::consts::EXE_SUFFIX));
+    let program = test
+        .ancestors()
+        .map(|folder| folder.join(&built))
+        .find(|program| program.is_file())
+        .expect("the examples have been built: run without `--test`");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("examples/{sample}.rs"));
+    let changed = |path: &Path| fs::metadata(path).unwrap().modified().unwrap();
+    assert!(
+        changed(&program) >= changed(&source),
+        "{sample} is older than its source: run without `--test`"
+    );
+    Command::new(program).arg(file(name)).output().unwrap()
+}
+
+fn printed(output: &Output) -> &str {
+    std::str::from_utf8(&output.stdout).unwrap()
+}
+
+/// What a sample prints that must end without an error.
+fn printed_well(sample: &str, name: &str) -> String {
+    let output = run(sample, name);
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    printed(&output).to_owned()
+}
+
+/// What the page shows as the output: one file for both.
+fn expected(name: &str) -> String {
+    fs::read_to_string(file(&format!("expected/{name}.txt"))).unwrap()
+}
+
+#[test]
+fn read_file_prints_what_the_page_shows() {
+    assert_eq!(printed_well("read_file", SOUND), expected("read-file.rust"));
+}
+
+#[test]
+fn read_file_prints_the_events_before_a_fault_and_fails() {
+    let output = run("read_file", CUT);
+    assert!(!output.status.success());
+    let all = expected("read-file.rust");
+    assert!(printed(&output).lines().eq(all.lines().take(4)));
+    let error = String::from_utf8(output.stderr).unwrap();
+    let start = "Error: Capture(CaptureFormatError(Contents { kind: LengthExceedsInput,";
+    assert!(error.starts_with(start), "{error}");
+}
+
+#[test]
+fn read_json_bodies_prints_what_the_page_shows() {
+    assert_eq!(
+        printed_well("read_json_bodies", SOUND),
+        expected("read-json-bodies")
+    );
+}
+
+#[test]
+fn read_properties_prints_what_the_page_shows() {
+    assert_eq!(
+        printed_well("read_properties", SOUND),
+        expected("read-properties.rust")
+    );
+}
+
+#[test]
+fn keep_good_events_prints_what_the_page_shows() {
+    assert_eq!(
+        printed_well("keep_good_events", CUT),
+        expected("keep-good-events")
+    );
+}
+
+#[test]
+fn keep_good_events_reports_no_fault_in_a_sound_file() {
+    assert_eq!(printed_well("keep_good_events", SOUND), "6 good events\n");
+}

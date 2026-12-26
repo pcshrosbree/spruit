@@ -12,12 +12,14 @@
 #   lint-macos    the same checks on macOS (always)
 #   rust          fmt, clippy, forbidden calls, docs, tests, and the tests optimised too on Linux; clippy
 #                 and tests on Windows and macOS
+#   rust-samples  clippy and tests of the comparisons with Apache Avro in rust/samples, a workspace of its
+#                 own, on Linux only
 #   dotnet        format, build, the proof of the forbidden uses, tests (net10.0 and net11.0) on
 #                 Linux; build, tasks build and tests through the coverage task on Windows and macOS
 #   spikes        the spike probe's C# format check and build, the Rust prototype's fmt, clippy
 #                 and tests, and the set-up template's offline checks, on Linux only
 #                 (spikes/README.md)
-#   supply-chain  cargo deny: advisories, licences, bans, sources
+#   supply-chain  cargo deny: advisories, licences, bans, sources, for Spruit and for those comparisons
 #   coverage      Rust and .NET coverage reports, uploaded as an artifact; it gates that the run
 #                 works, with no minimum percentage
 #   ci-ok         "CI result", this workflow's required check: fails if any gating job failed
@@ -378,6 +380,29 @@ jobs:
           just @recipes
           exit $LASTEXITCODE
 
+  rust-samples:
+    name: Rust samples
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Rust toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust/samples/apache-avro
+          # Pull requests restore the cache; only main writes it.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+        with:
+          tool: just@1.59.0
+      - name: Check
+        run: just rust-samples-check
+
   dotnet:
     name: .NET (${{ matrix.os }})
     needs: changes
@@ -495,6 +520,9 @@ jobs:
       # mistaken for a code failure; the scheduled workflow runs it daily as well.
       - name: cargo deny
         run: just rust-deny
+      - name: cargo deny, the comparisons in rust/samples
+        if: ${{ !cancelled() }}
+        run: just rust-samples-deny
 
   coverage:
     name: Coverage
@@ -556,7 +584,7 @@ jobs:
   ci-ok:
     name: CI result
     if: always()
-    needs: [changes, lint, lint-windows, lint-macos, rust, dotnet, spikes, supply-chain, coverage]
+    needs: [changes, lint, lint-windows, lint-macos, rust, rust-samples, dotnet, spikes, supply-chain, coverage]
     runs-on: ubuntu-latest
     # It reads only the other jobs' results.
     permissions: {}

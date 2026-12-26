@@ -1,0 +1,3 @@
+4 good events
+fault: Error fetching next object from block: Avro.AvroException: End of stream reached
+last good event: 104

@@ -236,3 +236,9 @@ dotnet_diagnostic.MA0191.severity = none
 # Tests run without a SynchronizationContext and do not write ConfigureAwait.
 dotnet_diagnostic.CA2007.severity = none
 dotnet_diagnostic.MA0004.severity = none
+
+# === Samples ===
+[dotnet/samples/**.cs]
+# Ex0100: an exception that the documentation comment does not name. A sample's page says what it can throw, and a
+# comment in the part that the page shows would hide the few lines that matter.
+dotnet_diagnostic.Ex0100.severity = none

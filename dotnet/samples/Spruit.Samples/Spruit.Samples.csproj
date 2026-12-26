@@ -1,9 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The C# examples on the documentation site. A page includes a region of a file here, so CI compiles every
-       example that it shows (docs/contributing/documentation.md). -->
+  <!-- The C# samples on the documentation site, one file each. A page shows a region of a file here, and the tests in
+       tests/Spruit.Samples.Tests run each sample and compare what it prints (docs/contributing/documentation.md). -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
+    <!-- Numbers print the same in every country. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
   <ItemGroup>

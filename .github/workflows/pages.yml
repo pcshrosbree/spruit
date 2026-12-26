@@ -31,6 +31,8 @@ on:
       - 'dotnet/src/**'
       - 'dotnet/samples/**'
       - 'rust/crates/**'
+      - 'rust/samples/**'
+      - 'testdata/samples/**'
       - 'just/**'
       - 'tools/tasks.cs'
       - '.github/workflows/pages.yml'
