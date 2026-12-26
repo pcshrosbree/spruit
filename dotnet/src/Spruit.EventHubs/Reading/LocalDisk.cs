@@ -227,7 +227,7 @@ internal readonly struct LocalDisk : IDisk
             _ => new IOException("The file cannot be opened or read.", fault.HResult),
         };
 
-    /// <summary>Keeps what is written to it as long as there is room for it, and lets the rest pass.</summary>
+    /// <summary>Keeps the beginning of what is written to it, as much as there is room for, and lets the rest pass.</summary>
     private sealed class Beginning(byte[] room) : MemoryStream(room)
     {
         /// <summary>A span comes here too: that is what the base class does for a class derived from it.</summary>
@@ -236,10 +236,7 @@ internal readonly struct LocalDisk : IDisk
         // ExceptionAdjustment: M:System.IO.MemoryStream.Write(System.Byte[],System.Int32,System.Int32) -T:System.IO.IOException
         public override void Write(byte[] buffer, int offset, int count)
         {
-            if (count <= Length - Position)
-            {
-                base.Write(buffer, offset, count);
-            }
+            base.Write(buffer, offset, (int)Math.Min(count, Length - Position));
         }
     }
 }

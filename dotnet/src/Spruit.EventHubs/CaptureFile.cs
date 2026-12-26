@@ -87,7 +87,8 @@ public static class CaptureFile
     /// <para>
     /// The loop blocks its thread while it waits for the disk, or for the network if the file system is on one. In an
     /// asynchronous program, run the whole loop on another thread, for example inside <c>Task.Run</c>.
-    /// In rare cases a pipe can still make the loop wait, and before .NET 11 a device can pass for an empty file.
+    /// In rare cases a pipe can still make the loop wait, and before .NET 11 a device can pass for an empty file. Give no path of
+    /// the system's own files, such as those under <c>/proc</c> on Linux: some of them give their length as 0, and are very long or make the loop wait.
     /// </para>
     /// <para>
     /// The file must not change while a loop runs. Spruit notices only some changes, and then throws an

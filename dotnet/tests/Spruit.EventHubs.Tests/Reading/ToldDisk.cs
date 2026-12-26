@@ -33,8 +33,17 @@ internal sealed class Told(byte[] file)
     /// <summary>What it throws then.</summary>
     public Exception Failure { get; init; } = new IOException(Fails);
 
+    /// <summary>The read with this number fails, whatever it asks for. The first one has the number 1.</summary>
+    public int FailsAt { get; init; }
+
+    /// <summary>What happens as a read begins.</summary>
+    public Action? BeforeRead { get; set; }
+
     /// <summary>Where each read started, and how much it asked for.</summary>
     public List<(long Place, int Asked)> Reads { get; } = new(capacity: 1000);
+
+    /// <summary>How many of them came before the file was opened last.</summary>
+    public int ReadsBefore { get; set; }
 
     /// <summary>How often it was asked for the length.</summary>
     public int Lengths { get; set; }
@@ -50,6 +59,7 @@ internal readonly struct ToldDisk(Told told) : IDisk
     {
         SafeFileHandle handle = new(preexistingHandle: 0, ownsHandle: false);
         told.Opened.Add(handle);
+        told.ReadsBefore = told.Reads.Count;
         return handle;
     }
 
@@ -62,8 +72,15 @@ internal readonly struct ToldDisk(Told told) : IDisk
 
     public int Read(SafeFileHandle file, Span<byte> into, long place)
     {
+        told.BeforeRead?.Invoke();
+        // Whatever came of a read, the same one again has no sense, and would go on without an end (CAP-36, CAP-37).
+        if (told.Reads.Count > told.ReadsBefore && told.Reads[^1] == (place, into.Length))
+        {
+            throw new InvalidOperationException("The disk has answered this already.");
+        }
         told.Reads.Add((place, into.Length));
-        if (place + into.Length > told.FailsFrom && !(told.Recovers && told.Failures > 0))
+        bool isBad = place + into.Length > told.FailsFrom && !(told.Recovers && told.Failures > 0);
+        if (isBad || told.Reads.Count == told.FailsAt)
         {
             told.Failures++;
             throw told.Failure;

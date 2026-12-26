@@ -384,10 +384,17 @@ public sealed class LocalFileTests : IDisposable
         numbers.ShouldBe([4, 5]);
     }
 
+    /// <summary>Another thread does it, and the test has a limit, so that a loop that waits for the lost bytes fails.</summary>
     [Fact]
-    public void MoveNext_AFileThatGotShorter_IsAnIOError()
+    public async Task MoveNext_AFileThatGotShorter_IsAnIOError()
     {
-        (List<long> numbers, Exception? error) = ReadOn((file, second) => file.SetLength(second));
+        TimeSpan longEnough = TimeSpan.FromSeconds(20);
+
+        (List<long> numbers, Exception? error) = await Task.Run(
+                () => ReadOn((file, second) => file.SetLength(second)),
+                TestContext.Current.CancellationToken
+            )
+            .WaitAsync(longEnough, TestContext.Current.CancellationToken);
 
         numbers.ShouldBeEmpty();
         error.ShouldBeOfType<IOException>().Message.ShouldBe(Changed);
@@ -498,14 +505,21 @@ public sealed class LocalFileTests : IDisposable
         return At("a/link");
     }
 
+    /// <summary>What a call gives that could wait for a pipe if it is wrong. Another thread does it, and the test has a limit.</summary>
+    private static Task<T> InTimeAsync<T>(Func<T> call) =>
+        Task.Run(call, TestContext.Current.CancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+
     [Fact]
-    public void ReadEventsFromFile_ALinkThroughALinkedFolder_ReadsWhatTheSystemOpens()
+    public async Task ReadEventsFromFile_ALinkThroughALinkedFolder_ReadsWhatTheSystemOpens()
     {
         SkipOnWindows("Windows finds the end of a link by itself.");
         string link = LinkThroughALinkedFolder();
-        File.WriteAllBytes(At("b/events"), Case(TwoBlocks));
+        await File.WriteAllBytesAsync(At("b/events"), Case(TwoBlocks), TestContext.Current.CancellationToken);
+        // A search that ends here would refuse the file.
+        LinkEndTests.MakePipe(At("a/events"));
 
-        NumbersOf(link).ShouldBe(s_numbers);
+        (await InTimeAsync(() => NumbersOf(link))).ShouldBe(s_numbers);
     }
 
     /// <summary>The link's own folder is given by a link to it, and the link leads out of that folder.</summary>
@@ -573,6 +587,67 @@ public sealed class LocalFileTests : IDisposable
         {
             File.SetUnixFileMode(At("closed"), mode);
         }
+    }
+
+    /// <summary>Linux follows 40 links and no more. So behind the last of them, a file is read and a pipe is still told.</summary>
+    [Fact]
+    public async Task ReadEventsFromFile_AsManyLinksAsTheSystemFollows_AreFollowed()
+    {
+#pragma warning disable RS0030 // A precondition of the test: the kind of system.
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Other systems follow another number of links.");
+        const int Most = 40;
+        const int TooManyLinks = 40; // ELOOP, which is the same number by chance.
+        await File.WriteAllBytesAsync(At("file"), Case(TwoBlocks), TestContext.Current.CancellationToken);
+        LinkEndTests.MakePipe(At("pipe"));
+        foreach (string end in new[] { "file", "pipe" })
+        {
+            Link(At($"{end}-1"), end);
+            for (int number = 2; number <= Most + 1; number++)
+            {
+                Link(At($"{end}-{number}"), $"{end}-{number - 1}");
+            }
+        }
+
+        Exception? refused = Record.Exception(() => File.OpenHandle(At($"file-{Most}")).Dispose());
+        Record
+            .Exception(() => File.OpenHandle(At($"file-{Most + 1}")).Dispose())
+            .ShouldBeOfType<IOException>()
+            .HResult.ShouldBe(TooManyLinks);
+        // Any other error is a fault, and no reason to skip.
+        (refused?.HResult ?? TooManyLinks).ShouldBe(TooManyLinks);
+        Assert.SkipUnless(refused is null, "The temporary folder is reached by a link itself, and that counts too.");
+#pragma warning restore RS0030
+
+        (await InTimeAsync(() => NumbersOf(At($"file-{Most}")))).ShouldBe(s_numbers);
+        (await InTimeAsync(() => ErrorOf(At($"file-{Most + 1}")))).ShouldBeOfType<IOException>();
+        (await InTimeAsync(() => ErrorOf(At($"pipe-{Most}"))))
+            .ShouldBeOfType<IOException>()
+            .Message.ShouldBe(NotRegular);
+    }
+
+    /// <summary>What the system can throw as it opens a file. Each one repeats the path.</summary>
+    public static TheoryData<Exception> OpeningFaults =>
+        [
+            new FileNotFoundException("events.avro#sig=5d0e7c41", "events.avro#sig=5d0e7c41"),
+            new DirectoryNotFoundException("events.avro#sig=5d0e7c41"),
+            new DriveNotFoundException("events.avro#sig=5d0e7c41"),
+            new PathTooLongException("events.avro#sig=5d0e7c41"),
+            new IOException("events.avro#sig=5d0e7c41", 13),
+            new UnauthorizedAccessException("events.avro#sig=5d0e7c41"),
+        ];
+
+    /// <summary>One of the same kind takes its place, which a program can catch as before.</summary>
+    [Theory]
+    [MemberData(nameof(OpeningFaults), DisableDiscoveryEnumeration = true)]
+    public void OpenRegular_AnyFaultWithAPathThatMayNotBeNamed_IsReplacedByOneOfItsKind(Exception fault)
+    {
+        LocalDisk disk = new(At("events.avro#sig=5d0e7c41"));
+
+        Exception error = Record.Exception(() => disk.OpenRegular(_ => throw fault).Dispose()).ShouldNotBeNull();
+
+        error.GetType().ShouldBe(fault.GetType());
+        error.ToString().ShouldNotContain("5d0e7c41");
+        error.HResult.ShouldBe(fault.HResult);
     }
 
     /// <summary>Another thread does it, and the test has a limit, so that a search without an end fails.</summary>

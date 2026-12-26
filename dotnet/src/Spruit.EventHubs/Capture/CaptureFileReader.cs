@@ -84,6 +84,17 @@ internal sealed class CaptureFileReader
     }
 
     /// <summary>
+    /// Lets go of the events of the block that was read last, so that they are not held while the next one is read from a disk. An
+    /// event that a program has kept stays as it is. If one of them cannot be used, that has to be reported first.
+    /// </summary>
+    public void LetGo()
+    {
+        _state.StartBlock();
+        // The next block sets its own limit.
+        _state.Stored.Clear(maxBytes: 0);
+    }
+
+    /// <summary>
     /// Reads the next block and leaves its events in the state as they are stored, for a search. It can have none. False means
     /// the end of the file.
     /// </summary>
