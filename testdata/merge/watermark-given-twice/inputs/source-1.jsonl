@@ -1,0 +1,4 @@
+{"event": {"seq": 1, "enqueued": "2026-12-17T22:21:20.000Z", "origin": "files", "merge_time": "2026-12-17T22:21:20.000Z"}}
+{"watermark": {"time": "2026-12-17T22:21:35.000Z"}}
+{"watermark": {"time": "2026-12-17T22:21:35.000Z"}}
+{"event": {"seq": 2, "enqueued": "2026-12-17T22:21:35.000Z", "origin": "files", "merge_time": "2026-12-17T22:21:35.000Z"}}

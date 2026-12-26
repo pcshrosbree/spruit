@@ -1,0 +1,43 @@
+{
+  "rules": [
+    "MERGE-10",
+    "MERGE-17",
+    "MERGE-20"
+  ],
+  "about": "B is passed over and comes back. Its event at 3 is moved up to 20. Then it promises 15 and yields an event at 12. The merge checks that promise in merge times, before it would move the event up to 20 too. So the promise is broken, and A's event at 22 is given up.",
+  "sources": {
+    "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-1.jsonl"
+  },
+  "script": [
+    {
+      "give": "eventhubs/ns/hub/1",
+      "lines": 1,
+      "yields": 0
+    },
+    {
+      "give": "eventhubs/ns/hub/0",
+      "lines": 2,
+      "yields": 1
+    },
+    {
+      "stall": true,
+      "yields": 3
+    },
+    {
+      "give": "eventhubs/ns/hub/1",
+      "lines": 2,
+      "yields": 0
+    },
+    {
+      "give": "eventhubs/ns/hub/0",
+      "lines": 1,
+      "yields": 1
+    },
+    {
+      "give": "eventhubs/ns/hub/1",
+      "lines": 1,
+      "yields": 1
+    }
+  ]
+}

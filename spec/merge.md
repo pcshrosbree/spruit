@@ -125,8 +125,8 @@ The items each partition yields are in [Stream items](stream-items.md).
   A watermark equal to *t* still allows an event at that time from a source whose id sorts
   first, which is why the tie needs the second clause. A source whose stream has ended normally
   ([ITEM-21](stream-items.md#what-is-not-an-item), [decision 0064](../docs/decisions/0064-a-read-can-end-when-it-has-caught-up.md)) and that holds no event no longer counts as *r*. Only events are held; a mode change or
-  gap item is never what a source "holds". In a group of one source there is no other source,
-  so every event is released as it is received.
+  gap item is never what a source "holds". In a group of one source, no other source can
+  delay a release. The merge releases each event as it receives it, subject to the rules for the end of a stream in MERGE-17.
 
   While the consumer is asking for an item, every source whose stream has not ended and that holds no event can supply its next
   item, or its end, however much the merge has read ahead from the others. The read-ahead budget leaves room for that under both
@@ -371,7 +371,7 @@ under [`testdata/merge/`](../testdata/merge/):
   In each step the merge yields everything it may, which is the next K lines of `expected.jsonl`, and
   the test compares them before the next step begins. The merge under test needs a read-ahead budget
   that holds what a step gives it. The script gives every line of every input. An `end` line with an error can
-  only be the last line given. One with a `null` error ends its own source, and the script can go on with the others. No case with a script shows a merged watermark or a resume.
+  only be the last line given. An event or watermark item that breaks a watermark has to be the last line given, and the only line of its step. An `end` line with a `null` error ends its own source, and the script can go on with the others. No case with a script shows a merged watermark or a resume.
 - **Endings with an error.** In such a case for MERGE-17 without a `script`, the last line of exactly one input ends the merged stream.
   It is an `end` line with an error, or an event or watermark item that breaks a watermark (MERGE-10). The test
   gives the merge that line only once the merge has taken every other line of every input, those
@@ -390,6 +390,9 @@ under [`testdata/merge/`](../testdata/merge/):
     and a gap item, an event at 20 and an error from B, and has yielded nothing yet. B's gap item comes first, then A's event, then the
     error. B's event is given up, since A could still give an earlier one.
   - *A cancellation:* nothing comes after it.
+  - *What the merge receives between the gap items of a stall and their event* (MERGE-20). A script can't give a line between two outputs of one step. For example, B is passed over
+    while A's event at 10 is held. The test makes sure that the merge receives an event at 5 from B after it has yielded B's gap item, and before it releases A's event.
+    A's event still comes next. The merge acts on B's event after that.
   - *Room for a source that holds nothing* (MERGE-11). For example, A offers more events than the budget holds, at 10, 20, 30 and so on, and B holds none. The merge
     still takes B's next event, at 40, and releases A's at 10. The same holds for B's normal end.
   - *An error that the merge has not received* (MERGE-17). Under *wait*, B has given neither an event nor a watermark, and has not ended.

@@ -1,0 +1,11 @@
+{
+  "rules": [
+    "MERGE-10",
+    "MERGE-17"
+  ],
+  "about": "B promises 25 and then 35, which releases A's event at 30. Then B yields an event at 32. That keeps the first promise and breaks the second, so the merged stream ends. B's event at 32 is never released, and neither is A's at 40.",
+  "sources": {
+    "eventhubs/ns/hub/0": "inputs/source-0.jsonl",
+    "eventhubs/ns/hub/1": "inputs/source-1.jsonl"
+  }
+}
