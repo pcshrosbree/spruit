@@ -43,9 +43,11 @@ Developer tools for working on Spruit. Eight exist today:
   `markdownlint-cli` current. On your own machine, `just repo-check` uses whichever `markdownlint` is on your
   `PATH`.
 - [`models/check.py`](models/check.py), which runs the cases of a model in `spec/models/` with TLC, the
-  model checker of TLA+, and compares each result with what the case expects. It needs Java, and it is run by hand
-  ([how to](../spec/models/retry.md#run-it-yourself)). Its tests are in
-  [`models/test_check.py`](models/test_check.py).
+  model checker of TLA+, and compares each result with what the case expects. It needs Java. It is run by hand, on your own
+  machine ([how to](../spec/models/retry.md#run-it-yourself)) or on GitHub
+  ([how to](../spec/models/retry.md#run-it-on-github)). Its tests are in
+  [`models/test_check.py`](models/test_check.py); they need no Java.
+  `just repo-check` runs them with Python 3.9 or later. Without it, the check skips the tests with a warning on your machine and fails in CI.
 
 Three more are planned:
 

@@ -1,10 +1,10 @@
 # A model of the retry rules
 
-> *Spruit's rules for waiting and trying again are small, but requests, limits, cancellations and
-> tokens can meet in many orders. This model lets a tool look at every state that they can lead to in small
-> examples. The tool found no fault in the present rules in these examples. That is less than a proof, and this
-> page says what the examples leave out. You need none of this to use Spruit. It is for readers who want to know how the
-> rules were checked, and for those who write a retry strategy of their own.*
+> *You need none of this to use Spruit. It is for readers who want to know how the rules were checked, and
+> for those who write a retry strategy of their own. Spruit's rules for waiting and trying again are small, but
+> requests, limits, cancellations and tokens can meet in many orders. This model lets a tool look at every state
+> that they can lead to in small examples. The tool found no fault in the present rules in these examples. That is
+> less than a proof, and this page says what the examples leave out.*
 
 The rules are in decision records [0085](../../docs/decisions/0085-how-long-spruit-waits-for-storage.md),
 [0086](../../docs/decisions/0086-a-program-can-bring-its-own-retry-strategy.md),
@@ -80,7 +80,7 @@ The name in brackets is the promise's name in the files.
 - No try goes out if the wait for its token was too long for the request, or if that fetch ended without a token. (93.1) [P21]
 - A wait that `Backoff`, Spruit's own strategy, chooses with its default values is at least half a second, and at least as long as storage asks for. If it would
   not end before the limit, Spruit fails the request at once. With 10.5 seconds or more left, by the time that the strategy is told, a wait leaves ten of them, if storage's wait allows that, and it is shortened no more than that needs. If requests share
-  a token, that is the longest time that any of them has, so another one can have less left, or fail. (93.1, 93.5, 93.6) [P10...]
+  a token, that is the longest time that any of them has, so another one can have less left, or fail. (93.1, 93.5, 93.6) [eleven names that begin with P10]
 
 **In the end,** if each call of the strategy returns, and the program takes each result that is ready:
 
@@ -148,16 +148,66 @@ You need Java, Python 3.7 or later and TLC 1.7.4 (it was last run with Java 25):
 # One case, about a minute: the standstill described above
 python3 tools/models/check.py --jar tla2tools.jar spec/models/retry/calls.json break-P14-joinInTry
 
+# The short cases of both lists, 105 of the 137: about ten minutes
+python3 tools/models/check.py --jar tla2tools.jar --short spec/models/retry/waits.json
+python3 tools/models/check.py --jar tla2tools.jar --short spec/models/retry/calls.json
+
 # All cases of the default waits: about six minutes
 python3 tools/models/check.py --jar tla2tools.jar spec/models/retry/waits.json
 
-# All cases of the calls: about 40 minutes
+# All cases of the calls: about 35 minutes
 python3 tools/models/check.py --jar tla2tools.jar spec/models/retry/calls.json
 ```
 
-The times are from one computer, with four threads. Java's heap is held at 4 GB; `--memory` changes that. A line
-says "as expected" if the case came out as its list says, also if that is a broken promise. With `--log`, it also shows TLC's own report, with the steps that lead to a broken promise. No automatic check runs the model today.
+The times are from one computer, with four threads. Java uses up to 4 GB for its heap; `--memory` changes that. With `--log`, the
+program also shows TLC's own report, with the steps that lead to a broken promise.
 
-**To try a strategy of your own,** describe it in place of the breaker: `CanYes` and `CanNo` say when it may answer yes or no, and `SayYes`
+### How to read the result
+
+Each case gives one line, such as this one:
+
+```text
+as expected break-endTwice                       expected P1           got P1                  181 states     3 s
+```
+
+- **"as expected"** means that the case came out as its list says. Here a rule is broken on purpose, and P1 has to notice. So "got P1" is the good
+  result.
+- **"DIFFERENT"** means that it came out otherwise. If the list expects "pass", TLC found a way to break the promise that the line names. If it
+  expects a promise, "got pass" means that TLC found no way to break it, and another name means that TLC broke that promise instead. Either the rules, the
+  model or the list has a fault.
+- **The number of states** can differ from run to run in a case that ends with a broken promise, since TLC stops there.
+- **The last line** of a list says how many cases came out differently. It has to be `different from expected: 0`.
+- **If TLC gives no result,** for example for want of memory, the program prints TLC's whole report and stops. Then there is no such last line.
+
+## Run it on GitHub
+
+The workflow [Models](https://github.com/pcshrosbree/spruit/actions/workflows/models.yml) does the same on GitHub's computers. You need no Java and no TLC
+of your own. It runs only when somebody starts it, and no pull request waits for it.
+
+1. **Go to a repository in which you can write.** Only people with write access can start a workflow. Everyone else makes a
+   [fork](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks/fork-a-repo) and turns on workflows there, under "Actions".
+   The default branch of the repository has to contain the workflow, and so does the branch that you want to check.
+2. **Open "Actions", choose "Models" on the left, and then "Run workflow".** Choose the branch. It can be one with your own changes to the model, once you have pushed it.
+3. **Choose the cases:**
+
+   | Choice | What runs | Time on the computer above |
+   | --- | --- | --- |
+   | short cases of both lists | The 105 cases that the lists don't mark as slow. Each took about 15 seconds or less | about 10 minutes |
+   | `waits.json` | All 37 cases of the default waits | about 6 minutes |
+   | `calls.json` | All 100 cases of the calls | about 35 minutes |
+   | all cases of both lists | All 137 | about 40 minutes |
+
+   With `calls.json` or `waits.json`, you can also give the beginning of a name. For example, `break-P14` with `calls.json` runs four cases, and
+   `break-P14-joinInTry` only the one described above. Capital and small letters count. If no case begins like that, the run fails. With the other two choices, leave this field empty.
+4. **Click the green "Run workflow" button,** and open the new run in the list. It can take a few seconds to appear.
+5. **Read the result** under "Summary": the same lines as above. If two lists ran, each has its own last line, and both have to say 0. The run is green
+   if every case came out as expected, and red otherwise. "Summary" shows the last 200 lines. If a last line is
+   missing from "Summary", open the job "Models" and look in the step "Run the cases" for the full result or an error message.
+
+GitHub's computers can take longer than the times in the table.
+
+## Use it for a strategy of your own
+
+Describe your strategy in place of the breaker: `CanYes` and `CanNo` say when it may answer yes or no, and `SayYes`
 and `CallEnded` change what it remembers. Begin with the cases whose names begin with `token-lives`. First check that what they assume, and what
 they expect, still holds for your strategy: P15, for example, is a promise of the breaker alone.

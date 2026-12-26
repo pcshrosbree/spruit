@@ -97,8 +97,18 @@ class Main(unittest.TestCase):
         self.addCleanup(setattr, check, "JAR_SHA256", self.hash)
         self.addCleanup(setattr, check, "run", self.run)
 
-    def start(self, *prefixes, expect="pass", log="No error has been found." + END, code=0, cases=1, trusted=True):
-        case = {"name": "one", "module": "M", "constants": {}, "invariants": ["P1"], "properties": [], "expect": expect}
+    def start(
+        self, *prefixes, expect="pass", log="No error has been found." + END, code=0, cases=1, trusted=True, **more
+    ):
+        case = {
+            "name": "one",
+            "module": "M",
+            "constants": {},
+            "invariants": ["P1"],
+            "properties": [],
+            "expect": expect,
+            **more,
+        }
         self.list.write_text(json.dumps({"constants": {"M": {}}, "cases": [case] * cases}), encoding="utf-8")
         if trusted:
             check.JAR_SHA256 = check.hashlib.sha256(self.jar.read_bytes()).hexdigest()
@@ -115,6 +125,30 @@ class Main(unittest.TestCase):
 
     def test_an_empty_list_is_refused(self):
         self.assertEqual(self.start(cases=0), 2)
+
+    def test_short_leaves_out_the_slow_cases_and_no_other(self):
+        case = {"module": "M", "constants": {}, "invariants": ["P1"], "properties": [], "expect": "pass"}
+        cases = [{"name": "quick", **case}, {"name": "long", **case, "slow": True}, {"name": "last", **case}]
+        self.start()  # sets the checksum
+        self.list.write_text(json.dumps({"constants": {"M": {}}, "cases": cases}), encoding="utf-8")
+        for options, names in (([], ["quick", "long", "last"]), (["--short"], ["quick", "last"])):
+            ran = []
+
+            def run(case, *_, ran=ran):
+                ran.append(case["name"])
+                return "No error has been found." + END, 0
+
+            check.run = run
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(check.main(["--jar", str(self.jar), *options, str(self.list)]), 0)
+            self.assertEqual(ran, names)
+
+    def test_a_list_of_slow_cases_has_no_short_ones(self):
+        self.assertEqual(self.start("--short", slow=True), 2)
+
+    def test_a_mark_that_is_not_true_is_refused(self):
+        self.assertEqual(self.start(slow="false"), 2)
+        self.assertEqual(self.start(slow=False), 2)
 
     def test_a_prefix_that_no_case_has_is_refused(self):
         self.assertEqual(self.start("two"), 2)
