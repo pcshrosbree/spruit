@@ -593,7 +593,7 @@ article > h4 {
   border: 1.5px solid var(--water);
   border-radius: 2px;
 }
-/* The one thing that exists today: one file, read in memory. */
+/* The one thing that exists today: the read of one file. */
 :where(.model) .file-today {
   border-style: solid;
   background: var(--surface);
