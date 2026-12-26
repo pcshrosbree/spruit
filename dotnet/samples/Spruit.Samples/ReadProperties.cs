@@ -4,9 +4,9 @@ namespace Spruit.Samples;
 
 internal static class ReadProperties
 {
-    #region properties
     internal static void Run(string path)
     {
+        #region properties
         foreach (EventHubsEvent found in CaptureFile.ReadEventsFromFile(path))
         {
             // Fields of the message have a name and a type of their own. One that the sender left out is null.
@@ -29,6 +29,6 @@ internal static class ReadProperties
                 Console.WriteLine($"  the battery is {charge:P0} full");
             }
         }
+        #endregion
     }
-    #endregion
 }

@@ -5,9 +5,9 @@ namespace Spruit.Samples;
 
 internal static class ReadJsonBodies
 {
-    #region json-bodies
     internal static void Run(string path)
     {
+        #region json-bodies
         foreach (EventHubsEvent found in CaptureFile.ReadEventsFromFile(path))
         {
             if (!found.HasBody)
@@ -26,6 +26,6 @@ internal static class ReadJsonBodies
                 Console.WriteLine($"{found.SequenceNumber} {sensor}: {celsius} degrees");
             }
         }
+        #endregion
     }
-    #endregion
 }

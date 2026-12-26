@@ -163,7 +163,7 @@ markers, not page headings; DocFX turns them into tabs:
   choice of language carries across all the tab groups on the page. A tab group ends with `---`.
   Markdownlint takes the markers for headings. A page with more than one group therefore has the line
   `<!-- markdownlint-disable MD024 -->` before its first one.
-- **Regions.** Mark each snippet in its source file: `#region name` and `#endregion` in C#;
+- **Regions.** Mark each snippet in its source file: `#region name` and `#endregion` in C#, inside the method;
   `// <name>` and `// </name>` in F# and Rust. Names are lower case with hyphens, and unique
   within a file.
 - **Where the code lives.** C# samples go in `dotnet/samples/Spruit.Samples`, and F# samples in

@@ -6,9 +6,9 @@ namespace Spruit.Samples.ApacheAvro;
 
 internal static class KeepGoodEvents
 {
-    #region keep-good-events
     internal static void Run(string path)
     {
+        #region keep-good-events
         List<GenericRecord> good = [];
         AvroException? fault = null;
         try
@@ -35,6 +35,6 @@ internal static class KeepGoodEvents
                 Console.WriteLine($"last good event: {good[^1]["SequenceNumber"]}");
             }
         }
+        #endregion
     }
-    #endregion
 }
