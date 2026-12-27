@@ -1,0 +1,835 @@
+[
+  {
+    "name": "an-answer",
+    "description": "The oldest and the newest number, and the newest event's offset and time.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "an-answer-with-a-declaration",
+    "description": "An XML declaration stands before it.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "one-event",
+    "description": "The oldest and the newest event are the same one.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>7</BeginSequenceNumber><EndSequenceNumber>7</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 7, "newest": 7, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "the-first-event",
+    "description": "The partition's only event has the number 0 and the offset 0.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>0</BeginSequenceNumber><EndSequenceNumber>0</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>0</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 0, "newest": 0, "offset": "0", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "an-offset-with-zeros",
+    "description": "The offset is 0007. It is a text, and stays as it is.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>0007</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "0007", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "an-offset-of-letters",
+    "description": "The offset is no number. It is a text, and Spruit reads nothing out of it.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>abc</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "abc", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "an-offset-of-one-space",
+    "description": "The offset is one space. That is a text too, and it is not empty.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset> </LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": " ", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "a-negative-offset",
+    "description": "The offset looks like a negative number. It is a text.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>-9223372036854775000</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "-9223372036854775000", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "the-greatest-number",
+    "description": "The newest number is the greatest one of 64 bits.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>9223372036854775807</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 9223372036854775807, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "never-had-an-event",
+    "description": "All four values are those for a partition that never had an event.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>-1</BeginSequenceNumber><EndSequenceNumber>-1</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>-1</LastEnqueuedOffset><LastEnqueuedTimeUtc>0001-01-01T00:00:00Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": "never-had-an-event"
+  },
+  {
+    "name": "other-order",
+    "description": "The elements come in another order. That does not matter.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc><LastEnqueuedOffset>2062040</LastEnqueuedOffset><BeginSequenceNumber>120</BeginSequenceNumber></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "an-element-more",
+    "description": "An element that Spruit does not know stands among the others, and is passed over.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc><ReplicationState>None</ReplicationState></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "no-title",
+    "description": "There is no title. Spruit does not need it.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "prefixes",
+    "description": "The names have prefixes for their XML namespaces. That is another way to write the same.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<a:entry xmlns:a=\"http://www.w3.org/2005/Atom\" xmlns:h=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\"><a:id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</a:id><a:content><h:PartitionDescription><h:BeginSequenceNumber>120</h:BeginSequenceNumber><h:EndSequenceNumber>4711</h:EndSequenceNumber><h:LastEnqueuedOffset>2062040</h:LastEnqueuedOffset><h:LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</h:LastEnqueuedTimeUtc></h:PartitionDescription></a:content></a:entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "a-second-number-in-another-namespace",
+    "description": "Beside the newest number stands an element of that name in another XML namespace. It is passed over.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc><EndSequenceNumber xmlns=\"http://example.com/other\">9</EndSequenceNumber></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "no-size",
+    "description": "The partition's size is missing. Spruit does not need it.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "a-number-elsewhere",
+    "description": "A second element with the name of the newest number stands outside the description, and does not count.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><EndSequenceNumber xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\">9</EndSequenceNumber><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "time-two-digits",
+    "description": "The time has two digits after the second.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.29Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.290Z"}
+  },
+  {
+    "name": "time-one-digit",
+    "description": "The time has one digit after the second.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.2Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.200Z"}
+  },
+  {
+    "name": "time-no-fraction",
+    "description": "The time has no fraction of a second.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.000Z"}
+  },
+  {
+    "name": "time-more-zeros",
+    "description": "The digits behind the third are zeros.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.2940000Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "time-a-leap-day",
+    "description": "The time is on 29 February of a leap year.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2028-02-29T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2028-02-29T09:00:42.294Z"}
+  },
+  {
+    "name": "time-a-leap-century",
+    "description": "The year 2000 has a 29 February.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2000-02-29T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2000-02-29T09:00:42.294Z"}
+  },
+  {
+    "name": "time-the-last-time",
+    "description": "The time is the last one of the year 9999.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>9999-12-31T23:59:59.999Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "9999-12-31T23:59:59.999Z"}
+  },
+  {
+    "name": "time-a-fourth-digit",
+    "description": "The fourth digit after the second is no zero. Spruit does not round here.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.2941Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "time-a-late-digit",
+    "description": "The seventh digit after the second is no zero.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.2940001Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "time-a-point-alone",
+    "description": "A point stands behind the second, and no digit.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "time-no-zone",
+    "description": "The time does not say that it is in UTC.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "time-another-zone",
+    "description": "The time is not written in UTC.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T10:00:42.294+01:00</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "time-no-such-day",
+    "description": "The year 2026 has no 29 February.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-02-29T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "time-no-leap-century",
+    "description": "The year 2100 has no 29 February.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2100-02-29T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "time-no-such-minute",
+    "description": "An hour has no minute 60.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:60:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "time-no-such-hour",
+    "description": "A day has no hour 24.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T24:00:00.000Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "time-a-leap-second",
+    "description": "The seconds go to 59.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-31T23:59:60.000Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "time-one-digit-for-the-hour",
+    "description": "The hour has one digit.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T9:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "time-the-year-0",
+    "description": "There is no year 0.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>0000-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "time-a-date-alone",
+    "description": "There is a date and no time of day.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "time-an-empty-time",
+    "description": "The element for the time is empty.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc></LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "mixture-the-year-1-beside-numbers",
+    "description": "The time is the one for a partition that never had an event, and the rest is not.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>0001-01-01T00:00:00Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "mixture-no-offset-beside-numbers",
+    "description": "The offset is the one for a partition that never had an event, and the rest is not.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>-1</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "mixture-no-newest-number",
+    "description": "The newest number is −1, and the rest is that of a partition with events.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>-1</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "mixture-no-oldest-number",
+    "description": "The oldest number is −1, and the rest is that of a partition with events.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>-1</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "mixture-no-numbers-beside-an-event",
+    "description": "Both numbers are −1, beside an event's offset and time.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>-1</BeginSequenceNumber><EndSequenceNumber>-1</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "mixture-an-oldest-number-beside-never",
+    "description": "The oldest number is 0, and the rest is that of a partition that never had an event.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>0</BeginSequenceNumber><EndSequenceNumber>-1</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>-1</LastEnqueuedOffset><LastEnqueuedTimeUtc>0001-01-01T00:00:00Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "mixture-a-number-beside-never",
+    "description": "The newest number is 5, and the rest is that of a partition that never had an event.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>-1</BeginSequenceNumber><EndSequenceNumber>5</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>-1</LastEnqueuedOffset><LastEnqueuedTimeUtc>0001-01-01T00:00:00Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "mixture-a-time-beside-never",
+    "description": "The time is that of an event, and the rest is that of a partition that never had one.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>-1</BeginSequenceNumber><EndSequenceNumber>-1</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>-1</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "mixture-an-offset-beside-never",
+    "description": "The offset is that of an event, and the rest is that of a partition that never had one.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>-1</BeginSequenceNumber><EndSequenceNumber>-1</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>0001-01-01T00:00:00Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "number-oldest-greater",
+    "description": "The oldest number is greater than the newest.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>4712</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "number-negative",
+    "description": "Both numbers are −2, which no partition has.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>-2</BeginSequenceNumber><EndSequenceNumber>-2</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "number-too-large",
+    "description": "The newest number does not fit into 64 bits.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>9223372036854775808</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "number-a-fraction",
+    "description": "The newest number has a decimal point.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711.0</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "number-no-digits",
+    "description": "The newest number is a word.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>many</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "number-empty",
+    "description": "The element for the oldest number is empty.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber></BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "number-minus-zero",
+    "description": "The oldest number is written as −0.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>-0</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "number-a-plus-sign",
+    "description": "The newest number has a plus sign.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>+4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "number-other-digits",
+    "description": "The oldest number is written in Arabic-Indic digits. Only 0 to 9 count.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>١٢٠</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "number-with-many-zeros",
+    "description": "The newest number is written with 5,000 zeros in front.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "number-with-zeros-in-front",
+    "description": "The newest number is written with two zeros in front.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>004711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "no-oldest-number",
+    "description": "The element BeginSequenceNumber is missing.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "no-newest-number",
+    "description": "The element EndSequenceNumber is missing.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "no-offset",
+    "description": "The element LastEnqueuedOffset is missing.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "no-time",
+    "description": "The element LastEnqueuedTimeUtc is missing.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "no-offset-and-no-time",
+    "description": "Offset and time are missing. A hub answers so if the question names no api-version.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "an-offset-as-an-attribute",
+    "description": "The offset is an attribute of the description and no element.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription LastEnqueuedOffset=\"2062040\" xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "an-empty-offset",
+    "description": "The element for the offset is empty.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset></LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "newest-number-twice",
+    "description": "The newest number is there twice, with the same value.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc><EndSequenceNumber>4711</EndSequenceNumber></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "an-offset-in-another-namespace",
+    "description": "Only the element for the offset is in another XML namespace, so there is no offset.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc><LastEnqueuedOffset xmlns=\"http://example.com/other\">2062040</LastEnqueuedOffset></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "another-namespace",
+    "description": "The description has the right names in another XML namespace.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://example.com/other\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "id-percent-encoded",
+    "description": "The group is written as %24Default. Percent-encoding is undone.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/%24Default/partitions/3</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "id-encoded-twice",
+    "description": "The group is written as %2524Default. Percent-encoding is undone once, and then it is another group.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/%2524Default/partitions/3</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "id-no-query",
+    "description": "Nothing stands behind the partition.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "id-other-case",
+    "description": "Hub and group are written with other small and capital letters.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/Telemetry/consumergroups/$default/partitions/3</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "id-another-host",
+    "description": "The id names another host. It is not compared, since a namespace can have a second name.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example-alias.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "id-another-scheme",
+    "description": "The id begins with https. The scheme is not compared.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>https://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "id-another-hub",
+    "description": "The id names another hub.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry2/consumergroups/$Default/partitions/3</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "id-another-group",
+    "description": "The id names another consumer group.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/reports/partitions/3</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "id-another-partition",
+    "description": "The id names another partition. Its query has the right one, and that does not count.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/13?partition=3</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "id-partition-with-a-zero",
+    "description": "The id names the partition 03. A partition is compared as a text.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/03</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "id-no-partition",
+    "description": "The id ends before the partition.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "id-no-host",
+    "description": "The id is a path alone.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>/telemetry/consumergroups/$Default/partitions/3</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "id-an-empty-host",
+    "description": "The id has a scheme and an empty host.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb:///telemetry/consumergroups/$Default/partitions/3</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "id-a-port",
+    "description": "The host has a port behind it. Neither is compared.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net:5671/telemetry/consumergroups/$Default/partitions/3</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "id-odd-host",
+    "description": "The host is a text that no address could have. It is not looked at.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://[a b/telemetry/consumergroups/$Default/partitions/3</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "id-odd-query",
+    "description": "The query has spaces and a slash in it. It is not looked at.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?a b/c</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "id-a-fragment",
+    "description": "A # stands behind the partition. That is another form.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3#x</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "id-a-slash-more",
+    "description": "A slash stands behind the partition. That is another form.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3/</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "id-two-slashes",
+    "description": "Two slashes stand before consumergroups. That is another form.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry//consumergroups/$Default/partitions/3</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "id-an-encoded-slash",
+    "description": "The slash behind the hub is written as %2F, so it divides nothing.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry%2Fconsumergroups/$Default/partitions/3</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "id-dots",
+    "description": "The path has a step back in it. Spruit does not follow it.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/other/../telemetry/consumergroups/$Default/partitions/3</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "id-a-lone-percent",
+    "description": "The hub has a % behind it that encodes nothing, so it is another hub.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry%zz/consumergroups/$Default/partitions/3</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "id-not-utf8",
+    "description": "The hub has %FF behind it, which is not UTF-8. So it is another hub.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry%FF/consumergroups/$Default/partitions/3</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "id-another-word",
+    "description": "The path has ConsumerGroups in place of consumergroups.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/ConsumerGroups/$Default/partitions/3</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "id-no-scheme",
+    "description": "The id begins with the host.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "id-no-scheme-and-slashes",
+    "description": "The id begins with the two slashes before the host.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>//example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "id-empty",
+    "description": "The id is empty.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id></id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "no-id",
+    "description": "There is no id, so nothing shows that this is the answer to the question.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "id-twice",
+    "description": "There are two ids.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3</id><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "a-group-of-its-own",
+    "description": "The question named a group of the program's own, and so does the id.",
+    "asked": {"hub": "telemetry", "group": "reports", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/reports/partitions/3</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "never-for-another-partition",
+    "description": "The values are those of a partition that never had an event, and the id names another partition.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/4</id><title type=\"text\">4</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>-1</BeginSequenceNumber><EndSequenceNumber>-1</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>-1</LastEnqueuedOffset><LastEnqueuedTimeUtc>0001-01-01T00:00:00Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "title-with-a-zero",
+    "description": "The title is 03. A partition is compared as a text.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">03</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "title-twice",
+    "description": "There are two titles.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><title type=\"text\">3</title><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "another-title",
+    "description": "The title names another partition than the id.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">4</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "two-contents-the-first-empty",
+    "description": "The entry has two contents, and the first one is empty.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"/><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "two-contents",
+    "description": "The entry has a second content, which is empty.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content><content type=\"application/xml\"/></entry>",
+    "result": null
+  },
+  {
+    "name": "two-descriptions-the-first-empty",
+    "description": "The content has two descriptions, and the first one is empty.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\"/><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "two-descriptions",
+    "description": "The content has a second description, which is empty.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\"/></content></entry>",
+    "result": null
+  },
+  {
+    "name": "a-byte-order-mark",
+    "description": "The answer begins with a byte order mark.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "﻿<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "another-encoding",
+    "description": "The declaration names another encoding than UTF-8.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<?xml version=\"1.0\" encoding=\"iso-8859-1\"?><entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "a-comment-in-a-value",
+    "description": "A comment stands inside the newest number, and is no part of it.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>47<!-- 5 -->11</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "a-character-by-number",
+    "description": "A digit of the newest number is written as &#55;, which is 7.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4&#55;11</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": {"oldest": 120, "newest": 4711, "offset": "2062040", "time": "2026-12-17T09:00:42.294Z"}
+  },
+  {
+    "name": "a-space-before-a-number",
+    "description": "A space stands before the newest number.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber> 4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "a-document-type",
+    "description": "A document type stands before the entry. Spruit takes none.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<!DOCTYPE entry><entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "an-entity",
+    "description": "The document type defines a text that the newest number uses.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<!DOCTYPE entry [<!ENTITY n \"4711\">]><entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>&n;</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "cut-short",
+    "description": "The answer ends in the middle.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></Partition",
+    "result": null
+  },
+  {
+    "name": "text-behind",
+    "description": "Something stands behind the end of the entry.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry><more/>",
+    "result": null
+  },
+  {
+    "name": "an-element-inside-a-value",
+    "description": "The newest number has an element in it.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>47<b/>11</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "no-body",
+    "description": "The answer has no body.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "",
+    "result": null
+  },
+  {
+    "name": "no-xml",
+    "description": "The answer is not XML.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "{\"EndSequenceNumber\": 4711}",
+    "result": null
+  },
+  {
+    "name": "another-entry",
+    "description": "The answer is XML of another kind.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<feed xmlns=\"http://www.w3.org/2005/Atom\"><entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry></feed>",
+    "result": null
+  }
+]
