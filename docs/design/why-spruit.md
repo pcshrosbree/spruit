@@ -84,7 +84,7 @@ A replay of the same events from the same checkpoints gives the same order, unle
 
 ### The same stream in .NET and in Rust
 
-Both languages follow [one specification](../../spec/README.md) and are to be tested with the same data. From the same inputs, the two readers are to give the same events and gaps in the same order.
+Both languages follow [one specification](../../spec/README.md) and already share test data for single Capture files, the files of a partition, file names, retries and storage's answers. From the same inputs, the two readers are to give the same events and gaps in the same order.
 
 - **When:** stage 3 for one partition, stage 4 for groups.
 - **The limit:** the two APIs are alike, but each follows the habits of its language, and one can have a call that the other lacks.

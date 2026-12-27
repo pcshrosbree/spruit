@@ -20,3 +20,10 @@ each section. The Rust crates keep their own changelogs, beside each crate.
   `EventHubsEvent`, one after the other. If the file has a fault, the good events before it come first.
 - `Spruit.EventHubs`: `CaptureFormatException`, the error for a Capture file whose contents cannot be
   read, or not to their end, with `CaptureError` for its kind and `CaptureLimitName` for the name of a limit.
+- `Spruit.EventHubs`: `CaptureFile.ReadEventsFromFileAsync`, which gives the events of a Capture
+  file on a local disk and leaves the thread free while it waits for the disk. Each step of the disk
+  may take five minutes, or as long as the program says.
+- `Spruit.EventHubs`: `TooManyPendingReadsException`, for an asynchronous read that is refused
+  because too many earlier ones still wait for the disk.
+- `Spruit.EventHubs` depends on `Azure.Storage.Blobs`, for reading Capture's files from Azure
+  Storage, which is still planned. With it come 20 packages in all on .NET 10, and 12 on .NET 11.

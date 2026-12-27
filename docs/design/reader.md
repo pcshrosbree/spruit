@@ -117,18 +117,18 @@ One [run](../../spikes/results/memory-credit-takeover-run.md) on a Standard name
 ## Seeking
 
 These rules rest on two assumptions about Capture: how a blob's name relates to the enqueued
-times of its events, and that consecutive blobs of one history of the partition do not overlap. Spike A in the
-[roadmap](../../ROADMAP.md) checks both; until then they are assumptions, not facts. Its first
-look contradicts the first: a blob's name is the start of its window, and events enqueued a
+times of its events, and that consecutive blobs of one history of the partition do not overlap. [Spike A](../../spikes/results/spike-a.md#blob-names-and-windows)
+looked at both. A blob's name is the start of its window, and events enqueued a
 little after the next blob's name were found in the earlier blob
-([Platform facts](platform-facts.md#observed-in-the-spikes)).
+([Platform facts](platform-facts.md#observed-in-the-spikes)). In the pairs of consecutive blobs with events that it compared, no
+sequence numbers overlapped. That is what we saw, and no promise of Azure's.
 
 - **By time.** With the default name format, and any format whose time fields run from year
   down to second, blob names sort in time order, but for several blobs of one second (ITEM-23), so the reader can list blobs by name prefix
   and skip events until the first one enqueued at the target time or later. From there on it yields every event. Which earlier blobs the listing must take
   in, and which blob to start reading from, are open: a blob named before the target can hold
   events at or after it, so the answer needs either a bound on how far a window runs past the
-  next blob's name, or a rule that is safe without one. Spike A settles which. A name format that does not sort by time cannot use a prefix listing; how the
+  next blob's name, or a rule that is safe without one. That is still open. Until it is settled, the internal readers of both libraries begin with the first file, which is safe and can be slow. A name format that does not sort by time cannot use a prefix listing; how the
   reader seeks then is an open question for the spikes.
 - **By sequence number.** Blob names do not carry sequence ranges. The reader wants the last blob, in the order of ITEM-23, whose first sequence number isn't greater, leaving out blobs with no records. It looks from the last blob backwards.
   After a start, a read normally comes to the blobs that it has passed anyway. A binary search can find the wrong blob, because the first numbers don't rise throughout if the files hold two histories of the partition, as when a hub was deleted and made again under the same name. For each blob the

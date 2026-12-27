@@ -129,10 +129,13 @@ shared [partition cases](testdata/partition/README.md), which cover each kind of
 program can call it yet. It gets a list of files, each either whole in memory or marked as changed,
 gone or archived, and the read ends with that list. It asks no storage for files.
 
+**Beside it are parts that are not joined to it yet:** in both libraries, asking storage for one page of the list of files,
+the rules for trying a request again, and those for file names. .NET also has the step from the bytes of a live message to an event.
+
 **The next part is reading files in parts from storage,** so that this reader no longer needs them whole.
 
-What the partition cases leave out is listed on their page. Recorded AMQP
-messages are still to come ([#19](https://github.com/pcshrosbree/spruit/issues/19)).
+What the partition cases leave out is listed on their page. The AMQP messages in `testdata/live/` are made up; recorded
+ones are still to come ([#19](https://github.com/pcshrosbree/spruit/issues/19)).
 
 The spikes go on beside it. What they have still to find out decides the rules for the live
 reader, and for finding a time in the Capture files.

@@ -33,7 +33,7 @@ For .NET, `just dotnet-test-method` and `just dotnet-test-class` run a subset; s
 
 | Kind | Rust | .NET |
 | --- | --- | --- |
-| Unit tests | In the same file as the code, in a `#[cfg(test)] mod tests` | In `dotnet/tests/<Project>.Tests`, one test project per library |
+| Unit tests | In the same file as the code, in a `#[cfg(test)] mod tests`, or in a sibling file for a large module | In `dotnet/tests/<Project>.Tests`, one test project per library |
 | Integration tests | `rust/crates/<crate>/tests/` | The same `.Tests` projects, in their own folders or classes |
 | Doc examples | Doctests in `///` comments, run by `just rust-test` | XML-doc examples are not compiled; keep them short and correct |
 | Shared golden data | `testdata/` | `testdata/` |
@@ -109,7 +109,7 @@ In C# and F#, put the same three paragraphs in the test's XML doc comment, insid
 > [`testdata/stream/`](../../testdata/stream/README.md) and
 > [`testdata/partition/`](../../testdata/partition/README.md). Their tests compare the results
 > with what those files expect. Almost all of these files are made up. The first cases for the live hub are in
-> [`testdata/live/`](../../testdata/live/README.md), and no library runs them yet. The tests with recorded AMQP messages, and those
+> [`testdata/live/`](../../testdata/live/README.md). The tests of the .NET library read each message of these cases. No library runs the whole streams yet, since neither has a live reader. The tests with recorded AMQP messages, and those
 > of the live hub, the switches and the merge, are still to be written.
 
 The .NET and Rust implementations share one specification, in
@@ -140,9 +140,9 @@ The .NET and Rust implementations share one specification, in
   the seam (the switch between files and live), throttling, disconnects, storage errors,
   archive-tier blobs, schema mismatches, a source that switches repeatedly between modes, and a
   live link that stalls while Capture keeps writing.
-- **Fakes.** In-memory blob and AMQP sources will stand behind the internal transport
-  interfaces, so most tests run without Azure. [Azurite](https://github.com/Azure/Azurite)
-  covers blob storage locally.
+- **Fakes.** .NET has an in-memory hub for its tests, behind the interface to the hub. One for Rust, and an in-memory
+  blob store, are planned. The storage tests of both libraries use a small local server of their own.
+  [Azurite](https://github.com/Azure/Azurite) is not used so far.
 
 Rules for golden data:
 
@@ -158,7 +158,7 @@ Rules for golden data:
 
 ## Live tests
 
-Tests that need a real Event Hubs namespace or storage account are opt-in. They are skipped
+There are no live tests yet. Tests that need a real Event Hubs namespace or storage account are opt-in. They are skipped
 unless their configuration is supplied through environment variables, and CI does not run
 them on pull requests, because CI holds no Azure credentials. A live test says in its doc
 comment which variables it needs.
@@ -207,7 +207,7 @@ no retries, and CI retries nothing.
 
 ## Benchmarks and models
 
-- Benchmarks report MB/s and events/s per source and for the merge. They are measurements, not
+- There are no benchmarks yet. They are to report MB/s and events/s per source and for the merge. They are measurements, not
   tests. They do not run in CI, and a result quoted in a pull request names the machine and the
   command.
 - The seam protocol and the ownership and fencing protocol are small enough to model, for

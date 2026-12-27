@@ -15,7 +15,7 @@
 > [`testdata/names/`](../testdata/names/README.md) has cases for file names. The tests of both libraries run those, but not yet the ones for a warning.
 > [`testdata/retry/`](../testdata/retry/README.md) has cases for one request to storage with its tries. The tests of each library run those that are for it.
 > [`testdata/answers/`](../testdata/answers/README.md) has cases for the wait and the error code that an answer of storage names. The tests of both libraries, .NET and Rust, run those.
-> [`testdata/live/`](../testdata/live/README.md) has cases for a read from the hub, also after the files have run out. No library runs them yet.
+> [`testdata/live/`](../testdata/live/README.md) has cases for a read from the hub, also after the files have run out. The tests of the .NET library read each message of these cases. No library runs the whole streams yet, since neither has a live reader.
 > [`testdata/hub-answers/`](../testdata/hub-answers/README.md) has cases for the hub's answer over HTTPS to the question how far a partition goes. No library runs them yet.
 > More golden data is to come ([#19](https://github.com/pcshrosbree/spruit/issues/19)).
 

@@ -1,6 +1,6 @@
 # Testing strategy
 
-> **Status:** design, built in part: both libraries are tested with the same Capture files, almost all of them invented. This page explains what the design needs tested,
+> **Status:** design, built in part: both libraries share cases for Capture files, for the files of a partition, for file names, for retries and for storage's answers. Some retry cases are for one language only. .NET also reads made-up AMQP messages. This page explains what the design needs tested,
 > and why. How to write and run tests (layout, commands, golden-data rules, coverage) is in the
 > contributor guide, [Testing](../contributing/testing.md). How the author of a program tests it is in [Testing a program that uses Spruit](testing-programs.md).
 
@@ -69,9 +69,9 @@ partition's stream fails, for each partition's events, all there and in order ([
 
 ## Fakes
 
-Most tests will run without Azure, using an in-memory blob store and an in-memory AMQP source
-behind the transport interfaces. Azurite, the local Azure Storage emulator, covers blob storage
-locally.
+All tests run without Azure today. .NET has an in-memory hub for its tests, behind the interface to the hub. One for Rust, and an in-memory
+blob store, are planned. The storage tests of both libraries use a small local server of their own. Azurite, the local
+Azure Storage emulator, is not used so far.
 
 ## Models
 

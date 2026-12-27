@@ -3,8 +3,8 @@
 Spruit is designed to read each Azure Event Hubs partition as one continuous stream. These
 pages describe how it is meant to work and why. They are the design, not the specification.
 
-The first spikes are early experiments against real Capture files and a real hub. After them,
-these pages become the starting point of the [specification](../../spec/README.md), which
+The first spikes were early experiments against real Capture files and a real hub.
+These pages were the starting point of the [specification](../../spec/README.md), which
 sets out the exact rules that both implementations, .NET and Rust, must follow.
 
 ## Rule: invariants are design decisions
@@ -46,7 +46,7 @@ implementation detail. Cite an invariant by its number, which never changes.
   Decisions 0007 onward record the choices these pages rely on.
 - [Contributor guides](../contributing/): coding, testing and documentation conventions.
 
-Questions the design leaves open will be tracked as
+Questions the design leaves open are tracked as
 [issues](https://github.com/pcshrosbree/spruit/issues). One example is the exact AMQP filter for
 an inclusive start. When a question is answered, the answer goes into these pages, the
 specification or a decision record.

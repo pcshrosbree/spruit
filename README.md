@@ -17,7 +17,7 @@
 
 **One continuous stream per Event Hubs partition, from the Capture files to live events.**
 
-Spruit is a client library for .NET and Rust, now being designed, that will read each Azure
+Spruit is a client library for .NET and Rust, now being designed and built, that will read each Azure
 Event Hubs partition as one continuous stream of events, reaching back as far as the partition's
 [Capture](https://learn.microsoft.com/azure/event-hubs/event-hubs-capture-overview) files go.
 Old events come from the Capture blobs in Azure Storage, recent ones from the hub over AMQP, and
@@ -85,9 +85,9 @@ same range from Capture and from the hub gives the same events, as
 | [`docs/design/`](docs/design/README.md) | The design: how Spruit is meant to work, and why |
 | [`docs/decisions/`](docs/decisions/README.md) | Decision records |
 | [`spec/`](spec/README.md) | The specification: Capture files, event model, stream items, seam and merge rules, the source of truth for both languages |
-| [`testdata/`](testdata/README.md) | Golden Capture files and expected outputs, shared by both languages. Planned: recorded AMQP messages |
-| `dotnet/` | .NET packages and their tests; for now, a skeleton of `Spruit.Core`, and in `Spruit.EventHubs` the read of one Capture file and an internal reader of a partition's Capture files. F# packages are planned |
-| `rust/` | Rust crates and their tests; for now, a skeleton of `spruit-core`, and in `spruit-eventhubs` the read of one Capture file and an internal reader of a partition's Capture files |
+| [`testdata/`](testdata/README.md) | Golden Capture files and expected outputs, shared by both languages, and made-up AMQP messages, which only the .NET tests read so far. Planned: recorded AMQP messages |
+| `dotnet/` | .NET packages and their tests; for now, a skeleton of `Spruit.Core`, and in `Spruit.EventHubs` the read of one Capture file. Separate internal parts read a partition's Capture files from memory, ask storage for one page of the list of files, and make an event from the bytes of a live message. Nothing connects to a hub yet. F# packages are planned |
+| `rust/` | Rust crates and their tests; for now, a skeleton of `spruit-core`, and in `spruit-eventhubs` the read of one Capture file. Separate internal parts read a partition's Capture files from memory, and ask storage for one page of the list of files |
 | [`tools/`](tools/README.md) | `tasks.cs`, the contributor tasks for .NET coverage and the docs build, and the brand-asset check. Planned: a Capture inspector, an event generator and a benchmark harness |
 | [`docs/contributing/`](docs/contributing/) | Coding, testing and workflow conventions; start with [CONTRIBUTING.md](CONTRIBUTING.md) |
 | [`docs/site/`](docs/site/README.md) | Source of the documentation site |

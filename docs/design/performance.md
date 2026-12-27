@@ -1,6 +1,6 @@
 # Performance
 
-> **Status:** design. Of the techniques below, only the parser is built. An early experiment, spike B, has measured a simple blob reader. No technique below has been
+> **Status:** design. Of the techniques below, only the parser is built. An early experiment, spike B, has measured the speed of a simple blob reader. What the decoder allocates [has been counted](../../spikes/results/allocations.md). The speed of no technique below has been
 > measured on its own.
 
 Measure before optimising. A statement about Spruit's speed cites a measurement.

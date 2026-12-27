@@ -16,7 +16,7 @@ The marks mean:
 | What | State |
 | --- | --- |
 | Read the events of one Capture file, from a local disk or from bytes in memory, in C#, F# and Rust ([samples](../samples/index.md)) | Built |
-| Read a partition as one stream, from its oldest Capture file to live events, with one saved position, a *checkpoint*, for both ([why Spruit](../../../design/why-spruit.md)) | Designed. An internal reader of a partition's files is built, and programs can't call it yet |
+| Read a partition as one stream, from its oldest Capture file to live events, with one saved position, a *checkpoint*, for both ([why Spruit](../../../design/why-spruit.md)) | Designed. Both libraries have an internal reader of a partition's files. It takes files that are already in memory, and programs can't call it yet |
 | Merge partitions of several hubs into one stream ([groups and merge](../../../design/groups-and-merge.md)) | Designed |
 | Share the work among several copies of a service, and store checkpoints ([coordination](../../../design/coordination.md)) | Designed. How a store refuses the writes of a former owner is open |
 
@@ -59,8 +59,8 @@ All of this is *designed*, and we haven't tried WebSockets, a proxy, a private e
 
 ## What comes along
 
-- **Today,** the .NET packages bring nothing but each other. The Rust crate for Event Hubs brings about 125 to 140 other crates, depending on the system. Most of them come with the Cargo feature `storage`, which is on by default and brings Microsoft's storage library and an HTTP client. No public API uses the feature yet. On Linux and macOS, building them needs a C compiler. A program can turn the feature off, as long as no other dependency turns it on. Then 7 other crates are left. The crate also holds a copy of a decompressor, for which we follow security fixes by hand. *Built* ([packages](../../../design/security-model.md#packages)).
-- **With the read from Azure Storage,** Microsoft's storage library comes along in .NET too, also for a program that only reads local files. That makes about 20 packages in all on .NET 10 and 12 on .NET 11. *Designed* ([decision 0099](../../../decisions/0099-storage-dependencies-logs-and-two-rules-for-retries.md)).
+- **In .NET,** the Event Hubs package brings Microsoft's storage library, also for a program that only reads local files. With what that library needs, these are 20 packages on .NET 10 and 12 on .NET 11, Spruit's own not counted. No public API uses the library yet. *Built* ([decision 0099](../../../decisions/0099-storage-dependencies-logs-and-two-rules-for-retries.md)).
+- **In Rust,** the crate for Event Hubs brings about 125 to 140 other crates, depending on the system. Most of them come with the Cargo feature `storage`, which is on by default and brings Microsoft's storage library and an HTTP client. No public API uses the feature yet. On Linux and macOS, building them needs a C compiler. A program can turn the feature off, as long as no other dependency turns it on. Then 7 other crates are left. The crate also holds a copy of a decompressor, for which we follow security fixes by hand. *Built* ([packages](../../../design/security-model.md#packages)).
 - **The core packages take a dependency only if they need it for their function,** or if it is small and widely used. Its licence is checked before it is added. *In force* (decisions [0027](../../../decisions/0027-core-packages-take-only-needed-dependencies.md) and [0003](../../../decisions/0003-licensing.md)).
 
 ## Monitoring
