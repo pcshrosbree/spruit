@@ -212,3 +212,5 @@
   href: ../../../decisions/0111-when-storage-gives-wrong-answers-or-lists-without-an-end.md
 - name: "0114. Certificates in Rust on Windows: the system may ask other hosts"
   href: ../../../decisions/0114-certificates-in-rust-on-windows.md
+- name: "0115. Certificates on macOS: what is not confirmed"
+  href: ../../../decisions/0115-certificates-on-macos.md
