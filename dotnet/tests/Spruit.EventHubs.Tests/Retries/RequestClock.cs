@@ -23,7 +23,17 @@ internal sealed class RequestClock : TimeProvider, IDisposable
 
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
-    public override long GetTimestamp() => Now.Ticks;
+    /// <summary>What happens right after the next look at this clock, before whoever looks goes on. Once.</summary>
+    public Action? AfterNextLook { get; set; }
+
+    public override long GetTimestamp()
+    {
+        long now = Now.Ticks;
+        Action? then = AfterNextLook;
+        AfterNextLook = null;
+        then?.Invoke();
+        return now;
+    }
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {

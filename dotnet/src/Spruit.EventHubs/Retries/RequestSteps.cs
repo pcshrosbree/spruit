@@ -36,8 +36,12 @@ internal enum RequestStep
 /// <summary>The time of a request at one moment.</summary>
 /// <param name="Elapsed">Since it began.</param>
 /// <param name="Left">Until its limit. Null if it has none.</param>
+/// <param name="IsOptional">
+/// At this moment, it goes on without the answer if there is any trouble: a new token is fetched while the old one is still good. Once that
+/// has run out, the same request is like any other.
+/// </param>
 [StructLayout(LayoutKind.Auto)]
-internal readonly record struct RequestTime(TimeSpan Elapsed, TimeSpan? Left)
+internal readonly record struct RequestTime(TimeSpan Elapsed, TimeSpan? Left, bool IsOptional = false)
 {
     public bool IsUp => Left <= TimeSpan.Zero;
 }
@@ -54,6 +58,11 @@ internal sealed class RequestSteps(long number, RequestKind kind, StorageMemory 
 {
     /// <summary>So that a strategy that always says no keeps no processor busy.</summary>
     public static readonly TimeSpan PauseAfterNo = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>
+    /// So long a try can last while nobody needs the answer yet. A request with no more time than that does not begin one (decision 0107).
+    /// </summary>
+    public static readonly TimeSpan LongestOptionalTry = TimeSpan.FromSeconds(30);
 
     private long _failedTries;
     private long _tries;
@@ -89,6 +98,11 @@ internal sealed class RequestSteps(long number, RequestKind kind, StorageMemory 
     public void Ready(RequestTime now)
     {
         Debug.Assert(Step is RequestStep.Prepare);
+        if (StopAt(now) is null && now.IsOptional && now.Left <= LongestOptionalTry)
+        {
+            Close(RequestEndReason.NotNeeded, now);
+            return;
+        }
         Ask(RequestStep.AskWaitBefore, now);
     }
 
@@ -106,7 +120,12 @@ internal sealed class RequestSteps(long number, RequestKind kind, StorageMemory 
         if (wait is not { } granted)
         {
             // Nothing was granted, so nothing is owed. It counts also if the limit has passed meanwhile.
-            Close(_tries == 0 ? RequestEndReason.Refused : RequestEndReason.GivenUp, now);
+            Close(
+                now.IsOptional ? RequestEndReason.NotNeeded
+                    : _tries == 0 ? RequestEndReason.Refused
+                    : RequestEndReason.GivenUp,
+                now
+            );
             return;
         }
         Wait = granted > TimeSpan.Zero ? granted : TimeSpan.Zero;
@@ -114,6 +133,10 @@ internal sealed class RequestSteps(long number, RequestKind kind, StorageMemory 
         if (StopAt(now) is { } stop)
         {
             Finish(stop, now);
+        }
+        else if (now.IsOptional && Wait > TimeSpan.Zero)
+        {
+            Finish(RequestEndReason.NotNeeded, now);
         }
         else if (Wait >= now.Left)
         {
@@ -140,6 +163,10 @@ internal sealed class RequestSteps(long number, RequestKind kind, StorageMemory 
         {
             _tries++;
             Step = RequestStep.Send;
+        }
+        else if (now.IsOptional)
+        {
+            Finish(RequestEndReason.NotNeeded, now);
         }
         else
         {
@@ -170,6 +197,10 @@ internal sealed class RequestSteps(long number, RequestKind kind, StorageMemory 
         {
             // Without any time left, the request has failed here, and not only once the strategy has been told.
             _end = EndOf(stop, now);
+        }
+        else if (now.IsOptional)
+        {
+            _end = EndOf(RequestEndReason.NotNeeded, now);
         }
         Tell(TryResult.Failed);
     }
@@ -231,8 +262,15 @@ internal sealed class RequestSteps(long number, RequestKind kind, StorageMemory 
                 Tell(TryResult.Abandoned);
                 break;
             default:
-                // An answer does not hide it. Whatever else has ended the request came first.
-                Close(_end is { Reason: not RequestEndReason.Answered } first ? first : end);
+                bool isHidden = _end?.Reason switch
+                {
+                    null or RequestEndReason.Answered => false,
+                    // The caller goes on then, and a lack of memory has to end the read (decision 0107, point 8).
+                    RequestEndReason.NotNeeded => exception is not OutOfMemoryException,
+                    // Whatever else has ended the request came first.
+                    _ => true,
+                };
+                Close(isHidden ? _end.GetValueOrDefault() : end);
                 break;
         }
     }

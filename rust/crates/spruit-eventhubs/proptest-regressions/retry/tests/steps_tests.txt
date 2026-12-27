@@ -1,0 +1,13 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc a4229839671a0e733a4c8f6e19cd7ba5a72909400b98bdd323636bb7b1b8ddb9 # shrinks to moves = [(2, 0, 0), (317, 6, 3), (2, 0, 0), (955, 0, 0), (2, 0, 0)], limit = None, needed_from = 400ms, had_token = false, found_name = false
+cc e250c0091971d9d2f27bbbea0f7776d7be591f8d5afc2efff68fdee4f4dbefaf # shrinks to moves = [(2, 0, 0), (34, 0, 0), (1, 0, 0)], limit = None, needed_from = 100ms, had_token = false, found_name = false
+cc cb027bde241a98d07d7101282b6856371197803d4e8bd9298c91433b82103689 # shrinks to moves = [(2, 0, 3), (312, 1, 0), (1, 0, 0)], limit = None, needed_from = 0ns, had_token = false, found_name = false
+cc 28634b096888827e4fe8ea5ebbe60d4aa0ef46730d0709ae744cad8fba681d05 # shrinks to moves = [(2, 0, 0), (47, 0, 0), (2, 0, 0), (17, 0, 0), (1, 3, 0), (2, 0, 0)], limit = None, needed_from = 100ms, had_token = false, found_name = false
+cc b9dbdf8b22e94c773e1c42f0f9da6e0715a04542a0ea419a1f9c8da949557e4a # shrinks to moves = [(2, 0, 0), (740, 0, 0)], limit = None, needed_from = 100ms, had_token = false, found_name = false
+cc 8cedae6997fc82488026e08cd1772049804ac9b0c93b0ecd9b0acbba878d2612 # shrinks to moves = [(100, 0, 3)], limit = Some(30.3s), needed_from = 400ms, had_token = false, found_name = false
+cc b42beaab1e170c18cf84bff84bf37e6fd3eff4cbfcd546d57be2e426c54827cc # shrinks to moves = [(9, 0, 2)], limit = Some(30.3s), needed_from = 300ms, had_token = false, found_name = false

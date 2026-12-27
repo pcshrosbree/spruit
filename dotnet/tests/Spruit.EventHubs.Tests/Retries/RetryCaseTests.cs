@@ -12,27 +12,47 @@ namespace Spruit.EventHubs.Tests.Retries;
 /// </summary>
 public sealed class RetryCaseTests
 {
-    private static readonly JsonElement[] s_cases = JsonSerializer
-        .Deserialize<JsonElement[]>(
-            File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "testdata", "retry", "cases.json"))
-        )
-        .ShouldNotBeNull();
+    private static readonly JsonElement[] s_cases = Read("cases.json");
 
-    public static TheoryData<string> Names() =>
+    /// <summary>A new token is fetched while the old one is still valid.</summary>
+    private static readonly JsonElement[] s_renewals = Read("renewals.json");
+
+    private static JsonElement[] Read(string file) =>
+        JsonSerializer
+            .Deserialize<JsonElement[]>(
+                File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "testdata", "retry", file))
+            )
+            .ShouldNotBeNull();
+
+    public static TheoryData<string> Names() => NamesOf(s_cases);
+
+    public static TheoryData<string> Renewals() => NamesOf(s_renewals);
+
+    private static TheoryData<string> NamesOf(JsonElement[] cases) =>
         [
-            .. s_cases
+            .. cases
                 .Where(one => Get(one, "only") is not { } only || only.ValueEquals(".NET"))
                 .Select(one => Text(one, "name")),
         ];
 
     [Fact]
-    public void Names_OfTheSharedCases_AreAllThere() => Names().Count.ShouldBeGreaterThanOrEqualTo(85);
+    public void Names_OfTheSharedCases_AreAllThere()
+    {
+        Names().Count.ShouldBeGreaterThanOrEqualTo(85);
+        Renewals().Count.ShouldBeGreaterThanOrEqualTo(27);
+    }
 
     [Theory]
     [MemberData(nameof(Names))]
-    public async Task RunAsync_SharedCase_AsksTellsSendsAndEndsAsWritten(string name)
+    public Task RunAsync_SharedCase_AsksTellsSendsAndEndsAsWritten(string name) => PlayAsync(s_cases, name);
+
+    [Theory]
+    [MemberData(nameof(Renewals))]
+    public Task RunAsync_SharedRenewal_AsksTellsSendsAndEndsAsWritten(string name) => PlayAsync(s_renewals, name);
+
+    private static async Task PlayAsync(JsonElement[] cases, string name)
     {
-        JsonElement one = s_cases.Single(one => one.GetProperty("name").ValueEquals(name));
+        JsonElement one = cases.Single(one => one.GetProperty("name").ValueEquals(name));
         using Player player = new(one.GetProperty("given"));
 
         string end = await player.PlayAsync();
@@ -141,6 +161,9 @@ public sealed class RetryCaseTests
         private readonly StorageMemory _hub = new();
         private readonly JsonElement _given;
         private readonly RequestKind _kind;
+
+        /// <summary>The request is for a new token, and the old one runs out then. Null for any other request.</summary>
+        private readonly TimeSpan? _oldTokenUntil;
         private readonly Queue<JsonElement> _answers;
         private readonly Queue<JsonElement> _tries;
         private readonly List<Happening> _coming = [];
@@ -151,11 +174,16 @@ public sealed class RetryCaseTests
         private readonly List<(Task Work, Task Stopped)> _begun = [];
         private int _ended;
 
+        /// <summary>What comes out for a token, so that a lost one is seen. No status is negative.</summary>
+        private const int Token = -1;
+
         public Player(JsonElement given)
         {
             _given = given;
+            _oldTokenUntil = Time(given, "old_token_until");
             _kind = Get(given, "kind")?.GetString() switch
             {
+                null when _oldTokenUntil is not null => RequestKind.GetToken,
                 null or "read_file" => RequestKind.ReadFile,
                 "list_files" => RequestKind.ListFiles,
                 "get_token" => RequestKind.GetToken,
@@ -183,7 +211,16 @@ public sealed class RetryCaseTests
 
         public async Task<string> PlayAsync()
         {
-            RequestRun<int?> request = new(_kind, this, this, _hub, Time(_given, "limit"), _clock, _program.Token);
+            RequestRun<int?> request = new(
+                _kind,
+                this,
+                this,
+                _hub,
+                Time(_given, "limit"),
+                _clock,
+                _program.Token,
+                optionalFor: _oldTokenUntil
+            );
             TimeSpan? cancelAt = Time(_given, "cancel_at");
             Task run = request.RunAsync();
             while (await _clock.WaitsAnewAsync(run))
@@ -376,7 +413,7 @@ public sealed class RetryCaseTests
             if (Has(script, "token"))
             {
                 _hub.TokenCame();
-                return new(new TryOutcome(null));
+                return new(new TryOutcome(null), Token);
             }
             int? status = Get(script, "status")?.GetInt32();
             RetryFailure? failure = Get(script, "fault")?.GetString() switch
@@ -455,12 +492,21 @@ public sealed class RetryCaseTests
         {
             (string outcome, string more) = end.Reason switch
             {
-                RequestEndReason.Answered => ("answered", answer is { } status ? RetryCaseTests.Show(status) : "-"),
+                RequestEndReason.Answered => (
+                    "answered",
+                    answer switch
+                    {
+                        null => "nothing came out",
+                        Token => "-",
+                        { } status => RetryCaseTests.Show(status),
+                    }
+                ),
                 RequestEndReason.Failed => ("not_tried_again", Snake(end.LastFailure)),
                 RequestEndReason.Refused => ("refused", ""),
                 RequestEndReason.GivenUp => ("gave_up", Snake(end.LastFailure)),
                 RequestEndReason.TimeIsUp or RequestEndReason.WaitTooLong => ("time_up", ""),
                 RequestEndReason.NoToken => ("no_token", ""),
+                RequestEndReason.NotNeeded => ("old_token", answer is null ? "" : "a token came out"),
                 RequestEndReason.StrategyThrew => ("threw", end.Exception.ShouldNotBeNull().Message),
                 _ => ("cancelled", ""),
             };

@@ -26,6 +26,12 @@ internal enum RequestEndReason
     /// <summary>A token that the request needs before a try did not come.</summary>
     NoToken,
 
+    /// <summary>
+    /// It goes on without what this request was to bring: a new token, while the old one is still good. One try has failed, the
+    /// strategy has held it back, or there was too little time for a try (decision 0107).
+    /// </summary>
+    NotNeeded,
+
     /// <summary>The strategy threw.</summary>
     StrategyThrew,
 

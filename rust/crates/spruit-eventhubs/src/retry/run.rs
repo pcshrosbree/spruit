@@ -141,6 +141,8 @@ impl RequestClock {
         RequestTime {
             elapsed,
             left: self.limit.map(|limit| limit.saturating_sub(elapsed)),
+            // Nothing fetches a new token yet while the old one is still good.
+            is_optional: false,
         }
     }
 

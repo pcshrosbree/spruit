@@ -1,6 +1,6 @@
 # Retry cases
 
-> *What Spruit asks and tells a retry strategy during one request to storage, which tries go out, and how the request ends. Each case has events with their times, and what has to come. Nothing here is a file or a real answer. A test needs no storage, and with a clock of its own it does not have to wait. The tests of both libraries run `cases.json`. No library runs `renewals.json` yet.*
+> *What Spruit asks and tells a retry strategy during one request to storage, which tries go out, and how the request ends. Each case has events with their times, and what has to come. Nothing here is a file or a real answer. A test needs no storage, and with a clock of its own it does not have to wait. The tests of each library run all cases that are for it.*
 
 They show [ITEM-24](../../spec/stream-items.md#requests-to-storage) and the decisions behind it, above all [0086](../../docs/decisions/0086-a-program-can-bring-its-own-retry-strategy.md), [0090](../../docs/decisions/0090-corrections-to-how-spruit-waits-and-tries-again.md) and [0093](../../docs/decisions/0093-more-exact-rules-for-waiting-and-trying-again.md). The names of the calls and values are those of [0094](../../docs/decisions/0094-names-for-retries-and-the-waits-that-spruit-brings-along.md), in Rust's form.
 

@@ -21,7 +21,9 @@ use crate::retry::{RequestKind, RetryContext, RetryFailure, StorageMemory, TryRe
 /// So that cases for Rust cannot get lost. There can be more, and each is read.
 const AT_LEAST: usize = 78;
 const NUMBER: u64 = 7;
-/// So long nothing may come from storage.
+/// The same for a new token that is fetched while the old one is valid.
+const AT_LEAST_RENEWALS: usize = 26;
+/// So long nothing may come from storage. A new token has as long to come while the old one is valid.
 const SILENCE: u64 = 30_000;
 
 fn text_of<'v>(value: &'v Value, key: &str) -> &'v str {
@@ -138,6 +140,7 @@ enum Happening {
 impl<'c> Player<'c> {
     fn new(given: &'c Value) -> Self {
         let kind = match given["kind"].as_str() {
+            None if given.get("old_token_until").is_some() => RequestKind::GetToken,
             None | Some("read_file") => RequestKind::ReadFile,
             Some("list_files") => RequestKind::ListFiles,
             Some("get_token") => RequestKind::GetToken,
@@ -172,6 +175,9 @@ impl<'c> Player<'c> {
         RequestTime {
             elapsed: Duration::from_millis(self.now),
             left: limit.map(|limit| Duration::from_millis(limit.saturating_sub(self.now))),
+            is_optional: self.given["old_token_until"]
+                .as_u64()
+                .is_some_and(|until| self.now < until),
         }
     }
 
@@ -341,16 +347,26 @@ impl<'c> Player<'c> {
         self.runs_out = script.get("token_runs_out").cloned();
         let from = self.now;
         let is_for_token = self.kind == RequestKind::GetToken;
-        let mut silent_at = (!is_for_token).then(|| from + SILENCE);
+        let mut silent_at = (!is_for_token || self.time().is_optional).then(|| from + SILENCE);
         let mut coming = VecDeque::from(self.happenings(&script));
         let before_stop = is_true(&script, "before_stop");
         loop {
             let next = coming.front().map(|(after, _)| from + after);
             if let Some(silent) = silent_at
                 && next.is_none_or(|next| silent <= next)
+                && !(is_for_token && before_stop)
             {
                 if self.goes_on_until(Some(silent)) {
-                    let failure = failed(RetryFailure::NoAnswer);
+                    if is_for_token && !self.time().is_optional {
+                        // The old token has run out meanwhile. So the try goes on.
+                        silent_at = None;
+                        continue;
+                    }
+                    let failure = failed(if is_for_token {
+                        RetryFailure::NoToken
+                    } else {
+                        RetryFailure::NoAnswer
+                    });
                     self.steps.try_failed(failure, &self.hub, self.time());
                 }
                 break self.sent.push(written_try(from, self.now, true));
@@ -452,6 +468,7 @@ fn written_end(end: RequestEnd, player: &Player<'_>) -> String {
         EndReason::GivenUp => ("gave_up", failure_name(end.last_failure)),
         EndReason::TimeIsUp | EndReason::WaitTooLong => ("time_up", String::new()),
         EndReason::NoToken => ("no_token", String::new()),
+        EndReason::NotNeeded => ("old_token", String::new()),
         EndReason::StrategyPanicked => ("threw", player.panic.clone().unwrap()),
         EndReason::Cancelled => ("cancelled", String::new()),
     };
@@ -461,12 +478,22 @@ fn written_end(end: RequestEnd, player: &Player<'_>) -> String {
 
 #[test]
 fn a_case_is_asked_told_sent_and_ended_as_written() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../testdata/retry/cases.json");
+    play_all("cases.json", AT_LEAST);
+}
+
+#[test]
+fn a_renewal_is_asked_told_sent_and_ended_as_written() {
+    play_all("renewals.json", AT_LEAST_RENEWALS);
+}
+
+fn play_all(file: &str, at_least: usize) {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../testdata/retry");
+    let path = folder.join(file);
     let cases = json_of(&path);
     let cases = cases.as_array().unwrap();
     let is_for_rust = |case: &&Value| case.get("only").is_none_or(|only| only == "Rust");
     let cases: Vec<&Value> = cases.iter().filter(is_for_rust).collect();
-    assert!(cases.len() >= AT_LEAST);
+    assert!(cases.len() >= at_least);
     for case in cases {
         let about = text_of(case, "name");
         let mut player = Player::new(&case["given"]);

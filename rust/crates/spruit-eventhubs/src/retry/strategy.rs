@@ -13,7 +13,8 @@ pub(crate) trait RetryStrategy: Send + Sync {
     /// How long to wait before the next try, the first one included. `None` gives the request up.
     fn wait_before(&self, next: &RetryContext) -> Option<Duration>;
 
-    /// Whether the try may go out, asked right after the wait. After a no, Spruit pauses shortly and asks for a wait again.
+    /// Whether the try may go out, asked right after the wait. After a no, Spruit pauses shortly and asks for a wait again. If the request
+    /// is for a new token and the old one is still good, a no ends it.
     fn may_send(&self, _next: &RetryContext) -> bool {
         true
     }

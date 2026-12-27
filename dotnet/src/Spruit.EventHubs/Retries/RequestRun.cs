@@ -11,6 +11,10 @@ namespace Spruit.EventHubs.Retries;
 /// <param name="limit">For all tries, the waits, room and the token. Null for none.</param>
 /// <param name="clock">The clock.</param>
 /// <param name="cancellationToken">The program's.</param>
+/// <param name="optionalFor">
+/// So long the caller can go on without the answer, counted from here. Null if it cannot. For a new token, it is as long as the old one is good.
+/// It is known when the request begins, so that the end of a try does not depend on who looks at the clock first.
+/// </param>
 internal sealed class RequestRun<T>(
     RequestKind kind,
     IRequestWork<T> work,
@@ -18,7 +22,8 @@ internal sealed class RequestRun<T>(
     StorageMemory hub,
     TimeSpan? limit,
     TimeProvider clock,
-    CancellationToken cancellationToken
+    CancellationToken cancellationToken,
+    TimeSpan? optionalFor = null
 )
 {
     /// <summary>The limit runs from here: the request is made when the page or the part is needed.</summary>
@@ -34,7 +39,7 @@ internal sealed class RequestRun<T>(
         {
             TimeSpan elapsed = clock.GetElapsedTime(_began);
             TimeSpan? left = limit is { } all ? TimeSpan.FromTicks(all.Ticks - elapsed.Ticks) : null;
-            return new RequestTime(elapsed, left);
+            return new RequestTime(elapsed, left, elapsed < optionalFor);
         }
     }
 
@@ -166,6 +171,13 @@ internal sealed class RequestRun<T>(
         return false;
     }
 
+    /// <summary>The moment when this time has passed from now on, counted from the request's beginning. It cannot overflow.</summary>
+    private TimeSpan After(TimeSpan time)
+    {
+        long now = Now.Elapsed.Ticks;
+        return TimeSpan.FromTicks(now > long.MaxValue - time.Ticks ? long.MaxValue : now + time.Ticks);
+    }
+
     /// <summary>Lets the time pass.</summary>
     /// <returns>False if the request does not go on from here.</returns>
     private async Task<bool> WaitAsync(TimeSpan time)
@@ -174,8 +186,7 @@ internal sealed class RequestRun<T>(
         {
             return true;
         }
-        long now = Now.Elapsed.Ticks;
-        TimeSpan until = TimeSpan.FromTicks(now > long.MaxValue - time.Ticks ? long.MaxValue : now + time.Ticks);
+        TimeSpan until = After(time);
         using RequestWait wait = new(
             clock,
             _began,
@@ -193,20 +204,35 @@ internal sealed class RequestRun<T>(
     }
 
     /// <summary>
+    /// When a try that begins now is cut off, counted from the request's beginning. Null if it is not: nobody can go on without the answer
+    /// by then.
+    /// </summary>
+    private TimeSpan? CutOff()
+    {
+        if (optionalFor is null)
+        {
+            return null;
+        }
+        TimeSpan soon = After(RequestSteps.LongestOptionalTry);
+        return optionalFor > soon ? soon : null;
+    }
+
+    /// <summary>
     /// Sends one try, and gives it up when the time is up, the program cancels or storage is silent. For a token, the credential is
-    /// asked, and its time does not count as silence.
+    /// asked, and its time does not count as silence. A try that is cut off has failed, and an answer that comes later is dropped.
     /// </summary>
     private async Task SendAsync()
     {
         WorkStop stop = new();
-        bool countsSilence = kind is not RequestKind.GetToken;
-        using RequestWait wait = new(clock, _began, limit, countsSilence, cancellationToken);
+        TimeSpan? cut = CutOff();
+        TimeSpan? until = limit <= cut ? limit : cut ?? limit;
+        using RequestWait wait = new(clock, _began, until, kind is not RequestKind.GetToken, cancellationToken);
         Task<TryAnswer<T>> sent = work.SendAsync(wait, stop.Token);
         TellWhenOver(sent, wait);
         WaitEnd end = await wait.SettledAsync().ConfigureAwait(false);
         // An outcome that is there goes before the limit and a cancellation, also if the wait has heard of those first. It does not go before
         // the silence: the first byte of an answer that comes in time would have ended that.
-        if (end is not WaitEnd.Silence && sent.IsCompleted)
+        if (end is not WaitEnd.Silence && sent.IsCompleted && !wait.CameAfter(cut))
         {
             TryAnswer<T> answer = await sent.ConfigureAwait(false);
             Answer = answer.Answer;
@@ -216,6 +242,11 @@ internal sealed class RequestRun<T>(
         if (end is WaitEnd.Silence)
         {
             _steps.TryIsOver(new TryOutcome(RetryFailure.NoAnswer), Now);
+        }
+        else if (end is not WaitEnd.Cancelled && cut is not null && !(limit <= cut))
+        {
+            // What was over first counts, and the limit if both were over at once.
+            _steps.TryIsOver(new TryOutcome(RetryFailure.NoToken), Now);
         }
         else
         {

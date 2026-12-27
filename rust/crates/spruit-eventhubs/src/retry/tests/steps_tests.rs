@@ -6,7 +6,8 @@ use proptest::option;
 use proptest::prelude::*;
 
 use crate::retry::steps::{
-    EndReason, PAUSE_AFTER_NO, RequestEnd, RequestStep, RequestSteps, RequestTime, Stop, TryFailure,
+    EndReason, LONGEST_OPTIONAL_TRY, PAUSE_AFTER_NO, RequestEnd, RequestStep, RequestSteps,
+    RequestTime, Stop, TryFailure,
 };
 use crate::retry::{RequestKind, RetryContext, RetryFailure, StorageMemory, TryResult};
 
@@ -53,6 +54,8 @@ struct Walk {
     hub: StorageMemory,
     limit: Option<Duration>,
     now: Duration,
+    /// Until then, the answer is optional.
+    needed_from: Duration,
     granted: Option<RetryContext>,
     last_question: Option<RetryContext>,
     failed: u64,
@@ -62,6 +65,8 @@ struct Walk {
     found_name: bool,
     /// What came of the present wait. `None` if nothing went out for it, or no outcome was seen.
     outcome: Option<TryResult>,
+    /// There was trouble while the answer was optional.
+    goes_without: bool,
     is_stopped: bool,
     is_cancelled: bool,
     is_over: bool,
@@ -72,6 +77,7 @@ impl Walk {
         RequestTime {
             elapsed: self.now,
             left: self.limit.map(|limit| limit.saturating_sub(self.now)),
+            is_optional: self.now < self.needed_from,
         }
     }
 
@@ -91,7 +97,17 @@ impl Walk {
             RequestStep::Prepare | RequestStep::Wait(_) if what % 7 == 1 => {
                 self.steps.has_no_token(self.time());
             }
-            RequestStep::Prepare => self.steps.ready(self.time()),
+            RequestStep::Prepare => {
+                let RequestTime {
+                    left, is_optional, ..
+                } = self.time();
+                self.goes_without |= is_optional && left.is_some_and(|left| left <= seconds(30));
+                self.steps.ready(self.time());
+                assert!(
+                    !self.goes_without || matches!(self.steps.step(), RequestStep::Done(_)),
+                    "nobody is asked with so little time"
+                );
+            }
             RequestStep::AskWaitBefore => self.ask_wait_before(what, outcome),
             RequestStep::Wait(wait) => {
                 self.now += wait;
@@ -127,6 +143,11 @@ impl Walk {
                 ) || !may_be_answered,
                 "nothing else hides an answer [P20]"
             );
+            assert!(end.reason != EndReason::NotNeeded || self.goes_without);
+            assert!(
+                end.reason != EndReason::Refused || !self.goes_without,
+                "the old token does"
+            );
         }
     }
 
@@ -148,6 +169,7 @@ impl Walk {
         self.last_question = Some(asked);
         match what % 5 {
             0 => {
+                self.goes_without |= self.time().is_optional;
                 self.steps.granted(None, self.time());
                 let is_over = matches!(self.steps.step(), RequestStep::Done(_));
                 assert!(is_over, "giving up ends the request at once [P5]");
@@ -157,6 +179,7 @@ impl Walk {
                 self.granted = Some(asked);
                 self.outcome = None;
                 let wait = tenths(u64::try_from(outcome).unwrap());
+                self.goes_without |= self.time().is_optional && !wait.is_zero();
                 self.steps.granted(Some(wait), self.time());
             }
         }
@@ -176,6 +199,7 @@ impl Walk {
             return;
         }
         let yes = what % 5 > 1;
+        self.goes_without |= self.time().is_optional && !yes;
         self.steps.may_go(yes, self.time());
         if self.steps.step() == RequestStep::Send {
             assert!(yes, "no try without a yes [P4]");
@@ -196,6 +220,7 @@ impl Walk {
                 | RetryFailure::ServerError => true,
             };
             self.failed += 1;
+            self.goes_without |= self.time().is_optional;
             self.steps.try_failed(failed(*why), &self.hub, self.time());
             TryResult::Failed
         } else {
@@ -233,6 +258,10 @@ impl Walk {
             !(goes_on && self.is_stopped),
             "nothing begins after a stop [P6]"
         );
+        assert!(
+            !(goes_on && self.goes_without),
+            "nothing goes on after trouble with an optional answer"
+        );
     }
 }
 
@@ -242,7 +271,8 @@ proptest! {
     #[test]
     fn any_order_of_events_keeps_the_promises(
         moves in proptest::collection::vec((1_u32..=1_000, 0_usize..=8, 0_u64..=5), 1..=80),
-        limit in option::of((1_u64..=300).prop_map(tenths)),
+        limit in option::of((1_u64..=600).prop_map(tenths)),
+        needed_from in (0_u64..=60).prop_map(tenths),
         had_token: bool,
         found_name: bool,
     ) {
@@ -258,6 +288,7 @@ proptest! {
             hub,
             limit,
             now: Duration::ZERO,
+            needed_from,
             granted: None,
             last_question: None,
             failed: 0,
@@ -266,6 +297,7 @@ proptest! {
             had_token,
             found_name,
             outcome: None,
+            goes_without: false,
             is_stopped: false,
             is_cancelled: false,
             is_over: false,
@@ -306,6 +338,7 @@ fn at(moment: u64) -> RequestTime {
     RequestTime {
         elapsed: seconds(moment),
         left: Some(seconds(100_u64.saturating_sub(moment))),
+        is_optional: false,
     }
 }
 
@@ -349,6 +382,169 @@ fn end_of(steps: &RequestSteps) -> RequestEnd {
         panic!("not over: {:?}", steps.step());
     };
     end
+}
+
+/// The same moment, while the answer is optional.
+fn optional_at(moment: u64) -> RequestTime {
+    RequestTime {
+        is_optional: true,
+        ..at(moment)
+    }
+}
+
+/// While the old token is still good, whatever holds the new one up ends its fetch (decision 0107).
+#[test]
+fn an_optional_answer_is_done_without_after_any_trouble() {
+    let mut wait = asked();
+    wait.granted(Some(seconds(1)), optional_at(0));
+    let mut no = asked();
+    no.granted(Some(Duration::ZERO), optional_at(0));
+    no.wait_is_over(optional_at(0));
+    no.may_go(false, optional_at(0));
+    let hub = StorageMemory::default();
+    hub.token_came();
+    let mut failure = sent();
+    failure.try_failed(failed(RetryFailure::NoToken), &hub, optional_at(1));
+
+    for (mut steps, told, tries, last_failure) in [
+        (wait, TryResult::Abandoned, 0, None),
+        (no, TryResult::Abandoned, 0, None),
+        (failure, TryResult::Failed, 1, Some(RetryFailure::NoToken)),
+    ] {
+        assert_eq!(steps.step(), RequestStep::TellEnded(told));
+
+        steps.told(optional_at(1));
+
+        let end = end_of(&steps);
+        assert_eq!(
+            (end.reason, end.tries, end.last_failure),
+            (EndReason::NotNeeded, tries, last_failure)
+        );
+    }
+}
+
+/// No wait is no trouble. The try goes out.
+#[test]
+fn an_optional_answer_that_nobody_holds_back_is_asked_for() {
+    let mut steps = asked();
+
+    steps.granted(Some(Duration::ZERO), optional_at(0));
+    steps.wait_is_over(optional_at(0));
+    steps.may_go(true, optional_at(0));
+
+    assert_eq!(steps.step(), RequestStep::Send);
+}
+
+/// The old token has run out during the try. From then on, the request is like any other.
+#[test]
+fn an_answer_that_is_needed_by_now_is_tried_for_again() {
+    let hub = StorageMemory::default();
+    hub.token_came();
+    let mut steps = asked();
+    steps.granted(Some(Duration::ZERO), optional_at(0));
+    steps.wait_is_over(optional_at(0));
+    steps.may_go(true, optional_at(0));
+    steps.try_failed(failed(RetryFailure::NoToken), &hub, at(1));
+
+    told_and_ready(&mut steps, at(1));
+
+    assert_eq!(steps.step(), RequestStep::AskWaitBefore);
+    assert_eq!(steps.context().failed_tries, 1);
+}
+
+/// The strategy allows no try. The old token is still good, and nobody has to hear of a refusal (decision 0107, point 3). It is so too if
+/// the limit has passed during the call, as for any refusal.
+#[test]
+fn no_try_for_an_optional_answer_is_no_refusal() {
+    let too_late = RequestTime {
+        left: Some(Duration::ZERO),
+        ..optional_at(1)
+    };
+    for now in [optional_at(0), too_late] {
+        let mut steps = asked();
+
+        steps.granted(None, now);
+
+        assert_eq!(end_of(&steps).reason, EndReason::NotNeeded);
+    }
+}
+
+/// An attempt could use up all the time that the request has left (decision 0107, point 4).
+#[test]
+fn nobody_is_asked_for_an_optional_answer_with_little_time_left() {
+    let ready = |left, is_optional| {
+        let mut steps = RequestSteps::new(1, RequestKind::GetToken);
+        steps.ready(RequestTime {
+            left: Some(Duration::from_millis(left)),
+            is_optional,
+            ..at(0)
+        });
+        steps
+    };
+    assert_eq!(LONGEST_OPTIONAL_TRY, seconds(30));
+
+    assert_eq!(end_of(&ready(30_000, true)).reason, EndReason::NotNeeded);
+    assert_eq!(ready(30_001, true).step(), RequestStep::AskWaitBefore);
+    assert_eq!(ready(30_000, false).step(), RequestStep::AskWaitBefore);
+    // Then it is the limit that has ended the request.
+    assert_eq!(end_of(&ready(0, true)).reason, EndReason::TimeIsUp);
+}
+
+/// The try has failed just when the time was up. So it is the limit that ends the request.
+#[test]
+fn a_limit_goes_before_trouble_with_an_optional_answer() {
+    let hub = StorageMemory::default();
+    hub.token_came();
+    let mut steps = sent();
+    let last = RequestTime {
+        left: Some(Duration::ZERO),
+        ..optional_at(1)
+    };
+    steps.try_failed(failed(RetryFailure::NoToken), &hub, last);
+
+    steps.told(last);
+
+    assert_eq!(end_of(&steps).reason, EndReason::TimeIsUp);
+}
+
+/// The limit has passed while the strategy thought about a wait. That goes before the wait that it asks for.
+#[test]
+fn a_limit_that_passes_during_the_call_goes_before_the_wait_for_an_optional_answer() {
+    let mut steps = asked();
+
+    steps.granted(Some(seconds(1)), optional_at(100));
+
+    assert_eq!(steps.step(), RequestStep::TellEnded(TryResult::Abandoned));
+    steps.told(optional_at(100));
+    assert_eq!(end_of(&steps).reason, EndReason::TimeIsUp);
+}
+
+/// The same for a no.
+#[test]
+fn a_limit_that_passes_during_the_call_goes_before_the_no_for_an_optional_answer() {
+    let mut steps = asked();
+    steps.granted(Some(Duration::ZERO), optional_at(0));
+    steps.wait_is_over(optional_at(0));
+
+    steps.may_go(false, optional_at(100));
+
+    assert_eq!(steps.step(), RequestStep::TellEnded(TryResult::Abandoned));
+    steps.told(optional_at(100));
+    assert_eq!(end_of(&steps).reason, EndReason::TimeIsUp);
+}
+
+/// It is the program that ends the request, and not the trouble.
+#[test]
+fn a_cancellation_goes_before_trouble_with_an_optional_answer() {
+    let hub = StorageMemory::default();
+    hub.token_came();
+    let mut steps = sent();
+    steps.try_failed(failed(RetryFailure::NoToken), &hub, optional_at(1));
+    steps.stop(Stop::Cancelled, optional_at(1));
+
+    steps.told(optional_at(1));
+
+    assert_eq!(end_of(&steps).reason, EndReason::Cancelled);
 }
 
 /// A token can run out during a try or a pause. The strategy is not asked before there is a new one (decision 0090, point 5).
@@ -445,6 +641,7 @@ fn with_a_strategy_that_always_says_no_the_limit_ends_the_request() {
         let time = |now: Duration| RequestTime {
             elapsed: now,
             left: Some(seconds(1).saturating_sub(now)),
+            is_optional: false,
         };
         count += 1;
         steps.granted(Some(Duration::ZERO), time(now));
@@ -610,6 +807,7 @@ fn ended_with(reason: EndReason) -> RequestSteps {
             steps.granted(Some(seconds(1)), at(1));
             steps.has_no_token(at(2));
         }
+        EndReason::NotNeeded => steps.try_failed(busy(None), &hub, optional_at(1)),
         EndReason::Cancelled => steps.stop(Stop::Cancelled, at(1)),
     }
     if matches!(steps.step(), RequestStep::TellEnded(_)) {
@@ -628,6 +826,7 @@ fn a_cancellation_after_the_end_goes_before_every_error_but_a_panic() {
         (EndReason::GivenUp, true),
         (EndReason::Failed, true),
         (EndReason::NoToken, true),
+        (EndReason::NotNeeded, true),
         (EndReason::Answered, false),
         (EndReason::StrategyPanicked, false),
     ] {

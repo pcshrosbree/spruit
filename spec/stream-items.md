@@ -13,7 +13,7 @@
 > storage or of the live hub. Golden data for a read of files only is in
 > [`testdata/stream/`](../testdata/stream/README.md) and [`testdata/partition/`](../testdata/partition/README.md).
 > [`testdata/names/`](../testdata/names/README.md) has cases for file names. The tests of both libraries run those, but not yet the ones for a warning.
-> [`testdata/retry/`](../testdata/retry/README.md) has cases for one request to storage with its tries. The tests of both libraries run those, but not yet the ones for a new token while an old one is valid.
+> [`testdata/retry/`](../testdata/retry/README.md) has cases for one request to storage with its tries. The tests of each library run those that are for it.
 > [`testdata/live/`](../testdata/live/README.md) has cases for a read from the hub, also after the files have run out. No library runs them yet.
 > More golden data is to come ([#19](https://github.com/pcshrosbree/spruit/issues/19)).
 

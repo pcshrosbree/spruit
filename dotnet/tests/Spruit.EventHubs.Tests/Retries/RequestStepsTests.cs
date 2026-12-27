@@ -16,7 +16,10 @@ public sealed class RequestStepsTests
     private readonly record struct Move(int What, int Outcome, int Tenths);
 
     /// <summary>A request, the time, and what an observer has seen. It looks at the calls alone and not at the machine's own fields.</summary>
-    private sealed class Walk(TimeSpan? limit, StorageMemory hub)
+    /// <param name="limit">Null for none.</param>
+    /// <param name="neededFrom">Until then, the answer is optional.</param>
+    /// <param name="hub">What it remembers.</param>
+    private sealed class Walk(TimeSpan? limit, TimeSpan neededFrom, StorageMemory hub)
     {
         private readonly RequestSteps _steps = new(7, RequestKind.ReadFile, hub);
         private TimeSpan _now;
@@ -28,11 +31,14 @@ public sealed class RequestStepsTests
 
         /// <summary>What came of the present wait. Null if nothing went out for it, or no outcome was seen.</summary>
         private TryResult? _outcome;
+
+        /// <summary>There was trouble while the answer was optional.</summary>
+        private bool _goesWithout;
         private bool _isStopped;
         private bool _isCancelled;
         private RequestEnd? _end;
 
-        private RequestTime Time => new(_now, limit - _now);
+        private RequestTime Time => new(_now, limit - _now, _now < neededFrom);
 
         public bool IsOver => _steps.Step is RequestStep.Done;
 
@@ -58,7 +64,9 @@ public sealed class RequestStepsTests
                     _steps.HasNoToken(Time);
                     break;
                 case RequestStep.Prepare:
+                    _goesWithout |= Time is { IsOptional: true, Left: { } left } && left <= TimeSpan.FromSeconds(30);
                     _steps.Ready(Time);
+                    (_goesWithout && !IsOver).ShouldBeFalse("nobody is asked with so little time");
                     break;
                 case RequestStep.AskWaitBefore:
                     AskWaitBefore(move);
@@ -97,6 +105,8 @@ public sealed class RequestStepsTests
                 {
                     (reason is RequestEndReason.Answered).ShouldBe(isAnswered, "nothing else hides an answer [P20]");
                 }
+                (reason is RequestEndReason.NotNeeded && !_goesWithout).ShouldBeFalse();
+                (reason is RequestEndReason.Refused && _goesWithout).ShouldBeFalse("the old token does");
             }
         }
 
@@ -112,6 +122,7 @@ public sealed class RequestStepsTests
             switch (move.What % 5)
             {
                 case 0:
+                    _goesWithout |= Time.IsOptional;
                     _steps.Granted(null, Time);
                     IsOver.ShouldBeTrue("giving up ends the request at once [P5]");
                     break;
@@ -121,6 +132,7 @@ public sealed class RequestStepsTests
                 default:
                     _granted = asked;
                     _outcome = null;
+                    _goesWithout |= Time.IsOptional && move.Outcome > 1;
                     _steps.Granted(TimeSpan.FromMilliseconds(100 * (move.Outcome - 1)), Time);
                     break;
             }
@@ -138,6 +150,7 @@ public sealed class RequestStepsTests
                 return;
             }
             bool yes = move.What % 5 > 1;
+            _goesWithout |= Time.IsOptional && !yes;
             _steps.MayGo(yes, Time);
             if (_steps.Step is RequestStep.Send)
             {
@@ -157,6 +170,7 @@ public sealed class RequestStepsTests
                 RetryFailure.HostNotFound => hub.HasFoundName,
                 _ => true,
             };
+            _goesWithout |= Time.IsOptional && failure is not null;
             _steps.TryIsOver(new TryOutcome(failure), Time);
             _outcome = failure is null ? TryResult.Answered : TryResult.Failed;
             _failed += failure is null ? 0 : 1;
@@ -177,6 +191,7 @@ public sealed class RequestStepsTests
                 _steps.Told(Time);
             }
             (_isStopped && !IsOver).ShouldBeFalse("nothing begins after a stop [P6]");
+            (_goesWithout && !IsOver).ShouldBeFalse("nothing goes on after trouble with an optional answer");
         }
     }
 
@@ -190,9 +205,9 @@ public sealed class RequestStepsTests
     [Fact]
     public void Steps_AnyOrderOfEvents_KeepThePromises()
     {
-        Gen.Select(s_move.Array[1, 80], Gen.Int[1, 300].Nullable(), Gen.Bool, Gen.Bool)
+        Gen.Select(s_move.Array[1, 80], Gen.Int[1, 600].Nullable(), Gen.Int[0, 60], Gen.Bool, Gen.Bool)
             .Sample(
-                (moves, limit, hadToken, foundName) =>
+                (moves, limit, neededFrom, hadToken, foundName) =>
                 {
                     StorageMemory hub = new();
                     if (hadToken)
@@ -203,7 +218,11 @@ public sealed class RequestStepsTests
                     {
                         hub.NameWasFound();
                     }
-                    Walk walk = new(limit is { } tenths ? TimeSpan.FromMilliseconds(100 * tenths) : null, hub);
+                    Walk walk = new(
+                        limit is { } tenths ? TimeSpan.FromMilliseconds(100 * tenths) : null,
+                        TimeSpan.FromMilliseconds(100 * neededFrom),
+                        hub
+                    );
                     foreach (Move move in moves)
                     {
                         walk.Take(move);
@@ -217,6 +236,200 @@ public sealed class RequestStepsTests
                 },
                 iter: 20_000
             );
+    }
+
+    public enum Trouble
+    {
+        Wait,
+        No,
+        Failure,
+    }
+
+    private static RequestTime OptionalAt(int moment) => At(moment) with { IsOptional = true };
+
+    /// <summary>While the old token is still good, whatever holds the new one up ends its fetch (decision 0107).</summary>
+    [Theory]
+    [InlineData(Trouble.Wait)]
+    [InlineData(Trouble.No)]
+    [InlineData(Trouble.Failure)]
+    public void Steps_TroubleWithAnOptionalAnswer_EndsTheRequest(Trouble trouble)
+    {
+        StorageMemory hub = new();
+        hub.TokenCame();
+        RequestSteps steps = new(1, RequestKind.GetToken, hub);
+        steps.Ready(OptionalAt(0));
+        steps.Granted(trouble is Trouble.Wait ? Seconds(1) : TimeSpan.Zero, OptionalAt(0));
+        if (trouble is not Trouble.Wait)
+        {
+            steps.WaitIsOver(OptionalAt(0));
+            steps.MayGo(trouble is Trouble.Failure, OptionalAt(0));
+        }
+        if (trouble is Trouble.Failure)
+        {
+            steps.TryIsOver(new TryOutcome(RetryFailure.NoToken), OptionalAt(0));
+        }
+        bool isTried = trouble is Trouble.Failure;
+        steps.Step.ShouldBe(RequestStep.TellEnded);
+        steps.Result.ShouldBe(isTried ? TryResult.Failed : TryResult.Abandoned);
+
+        steps.Told(OptionalAt(1));
+
+        steps.End.ShouldBe(
+            new RequestEnd(
+                RequestEndReason.NotNeeded,
+                TimeSpan.Zero,
+                Tries: isTried ? 1 : 0,
+                isTried ? RetryFailure.NoToken : null
+            )
+        );
+    }
+
+    /// <summary>The old token has run out during the try. From then on, the request is like any other.</summary>
+    [Fact]
+    public void TryIsOver_AnswerThatIsNeededByNow_IsTriedForAgain()
+    {
+        StorageMemory hub = new();
+        hub.TokenCame();
+        RequestSteps steps = new(1, RequestKind.GetToken, hub);
+        steps.Ready(OptionalAt(0));
+        steps.Granted(TimeSpan.Zero, OptionalAt(0));
+        steps.WaitIsOver(OptionalAt(0));
+        steps.MayGo(yes: true, OptionalAt(0));
+        steps.TryIsOver(new TryOutcome(RetryFailure.NoToken), At(1));
+
+        ToldAndReady(steps, At(1));
+
+        steps.Step.ShouldBe(RequestStep.AskWaitBefore);
+        steps.Context.FailedTries.ShouldBe(1);
+    }
+
+    /// <summary>
+    /// The strategy allows no try. The old token is still good, and nobody has to hear of a refusal (decision 0107, point 3). It is so too if
+    /// the limit has passed during the call, as for any refusal.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(100)]
+    public void Granted_NoTryForAnOptionalAnswer_IsNoRefusal(int moment)
+    {
+        RequestSteps steps = new(1, RequestKind.GetToken, new StorageMemory());
+        steps.Ready(OptionalAt(0));
+
+        steps.Granted(null, OptionalAt(moment));
+
+        steps.End.ShouldBe(new RequestEnd(RequestEndReason.NotNeeded, Seconds(moment), Tries: 0, LastFailure: null));
+    }
+
+    /// <summary>The caller goes on without the answer. A lack of memory must not be lost there (decision 0107, point 8).</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Threw_InEndedOfAnOptionalAnswer_OnlyALackOfMemoryComesOut(bool isLackOfMemory)
+    {
+        RequestSteps steps = new(1, RequestKind.GetToken, new StorageMemory());
+        steps.Ready(OptionalAt(0));
+        steps.Granted(Seconds(1), OptionalAt(0));
+#pragma warning disable CA2201, MA0012 // The test takes the place of a program that runs out of memory.
+        Exception exception = isLackOfMemory ? new OutOfMemoryException() : new InvalidOperationException("Ended");
+#pragma warning restore CA2201, MA0012
+
+        steps.Threw(exception, OptionalAt(0));
+
+        RequestEnd end = steps.End.ShouldNotBeNull();
+        (end.Reason, end.Exception).ShouldBe(
+            isLackOfMemory ? (RequestEndReason.StrategyThrew, exception) : (RequestEndReason.NotNeeded, null)
+        );
+    }
+
+    /// <summary>An attempt could use up all the time that the request has left (decision 0107, point 4).</summary>
+    [Theory]
+    [InlineData(30_000, true, true)]
+    [InlineData(30_001, true, false)]
+    [InlineData(30_000, false, false)]
+    public void Ready_LittleTimeLeft_AsksNobodyForAnOptionalAnswer(int left, bool isOptional, bool isOver)
+    {
+        RequestSteps steps = new(1, RequestKind.GetToken, new StorageMemory());
+
+        steps.Ready(new RequestTime(TimeSpan.Zero, TimeSpan.FromMilliseconds(left), isOptional));
+
+        steps.Step.ShouldBe(isOver ? RequestStep.Done : RequestStep.AskWaitBefore);
+        steps.End?.Reason.ShouldBe(RequestEndReason.NotNeeded);
+    }
+
+    /// <summary>Then the limit has ended the request, and the old token does not help it either.</summary>
+    [Fact]
+    public void Ready_NoTimeLeft_EndsWithTheLimit()
+    {
+        RequestSteps steps = new(1, RequestKind.GetToken, new StorageMemory());
+
+        steps.Ready(OptionalAt(100));
+
+        steps.End.ShouldNotBeNull().Reason.ShouldBe(RequestEndReason.TimeIsUp);
+    }
+
+    /// <summary>The try has failed just when the time was up. So it is the limit that ends the request.</summary>
+    [Fact]
+    public void TryIsOver_OptionalAnswerAndNoTimeLeft_EndsWithTheLimit()
+    {
+        StorageMemory hub = new();
+        hub.TokenCame();
+        RequestSteps steps = new(1, RequestKind.GetToken, hub);
+        steps.Ready(OptionalAt(0));
+        steps.Granted(TimeSpan.Zero, OptionalAt(0));
+        steps.WaitIsOver(OptionalAt(0));
+        steps.MayGo(yes: true, OptionalAt(0));
+        RequestTime last = OptionalAt(1) with { Left = TimeSpan.Zero };
+        steps.TryIsOver(new TryOutcome(RetryFailure.NoToken), last);
+
+        steps.Told(last);
+
+        steps.End.ShouldNotBeNull().Reason.ShouldBe(RequestEndReason.TimeIsUp);
+    }
+
+    /// <summary>The limit has passed while the strategy thought about a wait. That goes before the wait that it asks for.</summary>
+    [Fact]
+    public void Granted_LimitPassedDuringTheCallForAnOptionalAnswer_EndsWithTheLimit()
+    {
+        RequestSteps steps = new(1, RequestKind.GetToken, new StorageMemory());
+        steps.Ready(OptionalAt(0));
+
+        steps.Granted(Seconds(1), OptionalAt(100));
+
+        steps.Result.ShouldBe(TryResult.Abandoned);
+        steps.Told(OptionalAt(100));
+        steps.End.ShouldBe(new RequestEnd(RequestEndReason.TimeIsUp, Seconds(100), Tries: 0, LastFailure: null));
+    }
+
+    /// <summary>The same for a no.</summary>
+    [Fact]
+    public void MayGo_LimitPassedDuringTheCallForAnOptionalAnswer_EndsWithTheLimit()
+    {
+        RequestSteps steps = new(1, RequestKind.GetToken, new StorageMemory());
+        steps.Ready(OptionalAt(0));
+        steps.Granted(TimeSpan.Zero, OptionalAt(0));
+        steps.WaitIsOver(OptionalAt(0));
+
+        steps.MayGo(yes: false, OptionalAt(100));
+
+        steps.Result.ShouldBe(TryResult.Abandoned);
+        steps.Told(OptionalAt(100));
+        steps.End.ShouldBe(new RequestEnd(RequestEndReason.TimeIsUp, Seconds(100), Tries: 0, LastFailure: null));
+    }
+
+    /// <summary>It is the program that ends the request, and not the trouble.</summary>
+    [Fact]
+    public void Stop_CancellationAfterTroubleWithAnOptionalAnswer_GoesFirst()
+    {
+        StorageMemory hub = new();
+        hub.TokenCame();
+        RequestSteps steps = new(1, RequestKind.GetToken, hub);
+        steps.Ready(OptionalAt(0));
+        steps.Granted(Seconds(1), OptionalAt(0));
+        steps.Stop(isCancelled: true, OptionalAt(0));
+
+        steps.Told(OptionalAt(0));
+
+        steps.End.ShouldNotBeNull().Reason.ShouldBe(RequestEndReason.Cancelled);
     }
 
     /// <summary>With a limit, a request ends whatever the strategy says [P11]. Here it says no for ever.</summary>
@@ -260,6 +473,7 @@ public sealed class RequestStepsTests
     [InlineData(RequestEndReason.GivenUp, true)]
     [InlineData(RequestEndReason.Failed, true)]
     [InlineData(RequestEndReason.NoToken, true)]
+    [InlineData(RequestEndReason.NotNeeded, true)]
     [InlineData(RequestEndReason.Answered, false)]
     [InlineData(RequestEndReason.StrategyThrew, false)]
     public void Stop_ACancellationAfterTheEnd_GoesBeforeEveryErrorButTheStrategys(object reason, bool isHidden)
@@ -289,6 +503,9 @@ public sealed class RequestStepsTests
                 return steps;
             case RequestEndReason.Failed:
                 steps.TryIsOver(new TryOutcome(RetryFailure.NoToken), At(1));
+                break;
+            case RequestEndReason.NotNeeded:
+                steps.TryIsOver(new TryOutcome(RetryFailure.Busy, 503), OptionalAt(1));
                 break;
             case RequestEndReason.Answered:
                 steps.TryIsOver(s_answer, At(1));

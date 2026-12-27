@@ -22,7 +22,10 @@ internal interface IRetryStrategy
     public TimeSpan? WaitBefore(RetryContext next);
 
     /// <summary>Asked after each wait that was granted.</summary>
-    /// <returns>Whether the try may go out. After a no, Spruit pauses a moment and asks <see cref="WaitBefore"/> again.</returns>
+    /// <returns>
+    /// Whether the try may go out. After a no, Spruit pauses a moment and asks <see cref="WaitBefore"/> again. If the request is for a new
+    /// token and the old one is still good, a no ends it.
+    /// </returns>
     public bool MaySend(RetryContext next) => true;
 
     /// <summary>Told once for each wait that was granted.</summary>
