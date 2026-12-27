@@ -3,7 +3,7 @@ using Spruit.EventHubs.Capture;
 namespace Spruit.EventHubs.Fuzz;
 
 /// <summary>
-/// Makes the inputs that the fuzzer starts from, and its dictionaries: out of the shared Capture files, and for live messages by hand.
+/// Makes the inputs that the fuzzer starts from, and its dictionaries: out of the shared Capture files, and by hand for live messages and a hub's answers.
 /// </summary>
 internal static class Seeds
 {
@@ -37,12 +37,18 @@ internal static class Seeds
             ]
         );
         WriteDictionary(blocks, target.SyncMarkers);
-        string message = Directory.CreateDirectory(Path.Combine(folder, "message")).FullName;
-        foreach ((int which, byte[] seed) in MessageTarget.Seeds.Index())
+        WriteTarget(folder, "message", MessageTarget.Seeds, MessageTarget.Words);
+        WriteTarget(folder, "answer", AnswerTarget.Seeds, AnswerTarget.Words);
+    }
+
+    private static void WriteTarget(string folder, string name, byte[][] seeds, byte[][] words)
+    {
+        string target = Directory.CreateDirectory(Path.Combine(folder, name)).FullName;
+        foreach ((int which, byte[] seed) in seeds.Index())
         {
-            File.WriteAllBytes(Path.Combine(message, $"{which}"), seed);
+            File.WriteAllBytes(Path.Combine(target, $"{which}"), seed);
         }
-        WriteDictionary(message, MessageTarget.Words);
+        WriteDictionary(target, words);
     }
 
     private static void WriteDictionary(string target, IEnumerable<byte[]> words) =>

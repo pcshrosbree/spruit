@@ -440,15 +440,16 @@ No new `#nowarn` without a comment giving the reason; prefer a scoped `#nowarn` 
 
 ### Fuzzing
 
-A fuzzer makes up inputs, keeps those that reach new code, and changes them to make more. Three targets, in `dotnet/fuzz/Spruit.EventHubs.Fuzz`, give such inputs to the decoders of Capture files and of live messages:
+A fuzzer makes up inputs, keeps those that reach new code, and changes them to make more. Four targets, in `dotnet/fuzz/Spruit.EventHubs.Fuzz`, give such inputs to the decoders of Capture files, of live messages and of a hub's answers:
 
 - **`blocks`** takes an input as the blocks of a file, behind each of two fixed headers.
 - **`header`** takes it as the start of a file, and reads the header. It does not parse the schema in it.
 - **`message`** takes it as a live message, splits it into sections, and goes through its lists and maps.
+- **`answer`** takes it as steps that write XML, and reads that as a hub's answer over HTTPS about a partition.
 
-The remarks on each target's class say what has to hold. **They test Spruit's own code only.** .NET's decompressor and its JSON reader see nothing of a made-up input; keep it so when you change a target.
+The remarks on each target's class say what has to hold. **They test Spruit's own code only.** .NET's decompressor and its JSON reader see nothing of a made-up input, and its XML reader gets only what .NET's own writer has made of one; keep it so when you change a target.
 
-On Linux, with clang installed, this builds all three and runs one for five minutes:
+On Linux, with clang installed, this builds all four and runs one for five minutes:
 
 ```sh
 just dotnet-fuzz blocks 300

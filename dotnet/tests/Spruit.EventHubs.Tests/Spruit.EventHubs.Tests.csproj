@@ -31,6 +31,11 @@
       LinkBase="testdata\live"
       CopyToOutputDirectory="Always"
     />
+    <None
+      Include="..\..\..\testdata\hub-answers\*.json"
+      LinkBase="testdata\hub-answers"
+      CopyToOutputDirectory="Always"
+    />
     <None Include="..\..\..\testdata\names\*.json" LinkBase="testdata\names" CopyToOutputDirectory="Always" />
     <None Include="..\..\..\testdata\retry\**\*.json" LinkBase="testdata\retry" CopyToOutputDirectory="Always" />
     <None Include="..\..\..\testdata\answers\*.json" LinkBase="testdata\answers" CopyToOutputDirectory="Always" />

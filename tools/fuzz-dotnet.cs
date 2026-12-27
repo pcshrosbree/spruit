@@ -1,7 +1,7 @@
-// Fuzzes the .NET decoders of Capture files and of live messages, on Linux. The just recipe dotnet-fuzz runs it; from the repository root:
+// Fuzzes the .NET decoders of Capture files, of live messages and of a hub's answers, on Linux. The just recipe dotnet-fuzz runs it; from the repository root:
 //
 //   dotnet run --file tools/fuzz-dotnet.cs -- build                 the targets, the fuzzer and the first inputs
-//   dotnet run --file tools/fuzz-dotnet.cs -- run TARGET SECONDS    one target: blocks, header or message
+//   dotnet run --file tools/fuzz-dotnet.cs -- run TARGET SECONDS    one target: answer, blocks, header or message
 //
 // `build` needs clang, and SharpFuzz's command from `dotnet tool restore`, which the recipe runs first. Both commands work in the same folder, so run one at a
 // time in a checkout.
@@ -29,7 +29,7 @@ return Fuzz.Run(args);
 internal static class Fuzz
 {
     private const string Usage =
-        "usage: dotnet run --file tools/fuzz-dotnet.cs -- <build | run <blocks | header | message> SECONDS>";
+        "usage: dotnet run --file tools/fuzz-dotnet.cs -- <build | run <answer | blocks | header | message> SECONDS>";
 
     private const string Project = "dotnet/fuzz/Spruit.EventHubs.Fuzz";
     private const string Output = Project + "/bin/fuzz";
@@ -56,7 +56,7 @@ internal static class Fuzz
             return args switch
             {
                 ["build"] => Build(),
-                ["run", "blocks" or "header" or "message", string seconds]
+                ["run", "answer" or "blocks" or "header" or "message", string seconds]
                     when int.TryParse(seconds, NumberStyles.None, CultureInfo.InvariantCulture, out int count)
                         && count > 0 => RunTarget(args[1], count),
                 _ => UsageError(),

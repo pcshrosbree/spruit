@@ -1,6 +1,6 @@
 # Answers of the hub over HTTPS
 
-> *What Spruit reads out of the hub's answer to the question how far a partition goes. Each case has the question, the body of the answer, and what has to come of it: numbers, offset and time, "never had an event", or that the answer is not valid. All answers are made up. The good ones have the form that Microsoft shows, and most of the others depart from it in one point. No library runs these cases yet.*
+> *What Spruit reads out of the hub's answer to the question how far a partition goes. Each case has the question, the body of the answer, and what has to come of it: numbers, offset and time, "never had an event", or that the answer is not valid. All answers are made up. The good ones have the form that Microsoft shows, and most of the others depart from it in one point. The .NET library's tests run these cases. The Rust library's do not yet.*
 
 They show [ITEM-26](../../spec/stream-items.md#the-hubs-answer-over-https) and [decision 0077](../../docs/decisions/0077-how-the-reader-asks-the-hub.md), point 7. The expected results were written by hand. [`check_hub_answer_cases.py`](../../spikes/capture-cases/check_hub_answer_cases.py) works them out again from the bodies, and `just spikes-cases-check` runs it.
 

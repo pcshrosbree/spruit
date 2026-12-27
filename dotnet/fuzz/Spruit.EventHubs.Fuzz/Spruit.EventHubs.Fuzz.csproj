@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Fuzz targets for the decoders of Capture files and of live messages. Never packed, and run on Linux only
+  <!-- Fuzz targets for the decoders of Capture files, of live messages and of a hub's answers. Never packed, and run on Linux only
        (docs/contributing/dotnet.md, "Fuzzing"). -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -17,10 +17,11 @@
     <ProjectReference Include="..\..\src\Spruit.EventHubs\Spruit.EventHubs.csproj" />
   </ItemGroup>
 
-  <!-- The tests' own source that brings a file in pieces, the one that writes AMQP, and the two sound files whose headers are fixed. -->
+  <!-- The tests' own source that brings a file in pieces, those that write AMQP and answers, and the two sound files whose headers are fixed. -->
   <ItemGroup>
     <Compile Include="..\..\tests\Spruit.EventHubs.Tests\Capture\Pieces.cs" LinkBase="Tests" />
     <Compile Include="..\..\tests\Spruit.EventHubs.Tests\Live\AmqpBytes.cs" LinkBase="Tests" />
+    <Compile Include="..\..\tests\Spruit.EventHubs.Tests\Questions\RangeText.cs" LinkBase="Tests" />
     <None
       Include="..\..\..\testdata\capture\valid\documented-schema.avro;..\..\..\testdata\capture\valid\two-blocks.avro"
       LinkBase="headers"

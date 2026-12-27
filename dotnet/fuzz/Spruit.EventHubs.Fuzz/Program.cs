@@ -31,6 +31,9 @@ void Fuzz(Action<byte[]> target) =>
 
 switch (Environment.GetEnvironmentVariable(Variable))
 {
+    case "answer":
+        Fuzz(AnswerTarget.Run);
+        return 0;
     case "blocks":
         // Made with the first input: the decoder's changed copy counts in memory that is there only from then on.
         BlocksTarget? blocks = null;
@@ -43,6 +46,8 @@ switch (Environment.GetEnvironmentVariable(Variable))
         Fuzz(MessageTarget.Run);
         return 0;
     default:
-        await Console.Error.WriteLineAsync($"{Variable} has to be blocks, header or message.").ConfigureAwait(false);
+        await Console
+            .Error.WriteLineAsync($"{Variable} has to be answer, blocks, header or message.")
+            .ConfigureAwait(false);
         return 1;
 }
