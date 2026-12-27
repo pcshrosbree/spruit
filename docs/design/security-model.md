@@ -1,10 +1,10 @@
 # Security model
 
 > *What Spruit trusts, what it promises, and what is left to the program that uses it. Today Spruit reads one Capture file, from a
-> local disk or from bytes that the program has. What is marked "built" is in place, and what is marked "design" is decided and not built. "Planned" is work for
+> local disk or from bytes that the program has. What is marked "built" is in place, and what is marked "design" is decided, and no program can use it yet. "Planned" is work for
 > the first release. The last section lists questions that are still open.*
 
-> **Status:** as of 26 December 2026. No release has been made. Nothing in Spruit reads from Azure yet.
+> **Status:** as of 27 December 2026. No release has been made. Nothing in Spruit reads from Azure yet.
 
 This page is for somebody who assesses the security of a system that uses Spruit, and for a reviewer who checks Spruit's code. To report
 a vulnerability, see the [security policy](../../SECURITY.md).
@@ -12,7 +12,8 @@ a vulnerability, see the [security policy](../../SECURITY.md).
 The page collects what the specification, the decision records and the contributor guides say, and links to them. It adds advice for users, and no rules for Spruit.
 
 - **Built:** the code, or the set-up of the repository, does it today.
-- **Design:** it is decided or written down as a rule, and no code does it yet.
+- **Design:** it is decided or written down as a rule, and no program can use it yet. Some of its code can be in the libraries already, with tests.
+  That code is *built, not yet exposed*: no program can call it yet. The [roadmap](../../ROADMAP.md#where-to-start) lists these parts.
 - **Planned:** it is work to be done for the first release.
 
 Some words that the page needs:
@@ -24,12 +25,12 @@ Some words that the page needs:
 
 ## At a glance
 
-No release has been made, and nothing in Spruit reads from Azure yet. If you copy a row, copy its marks too: only what is marked "built" protects you today.
+No release has been made, and nothing in Spruit reads from Azure yet. If you copy a row, copy its marks too: only what is marked "built" protects you today. Code that is built and not yet exposed protects nobody yet.
 
 | Area | What Spruit trusts | What it promises | What it does not cover | What you do |
 | --- | --- | --- | --- | --- |
 | [Capture files](#capture-files) | Whoever can write the file. The bytes are checked | **Built:** the decoder checks every length, has limits, and ends with events or an error if there is enough memory | Forged events. How long a file takes. A small crafted file can need almost 2 GB in .NET and about 700 MiB in Rust | Let nobody but Capture write to its container. Limit the memory of a process that reads files from others |
-| [Answers from the network](#answers-from-the-network) | What storage and the hub say about which files and events exist | **Design:** certificates are always checked. For storage, answers are checked and limited too, and each request has a time limit unless you switch it off | The hub: its limits on live frames, and on waits for live events, are open. A proxy or gateway with a certificate that the machine trusts for the name can read everything. A certificate that was withdrawn but has not expired can still be accepted | Keep the time limit for storage, or choose another. Decide which certificates the machine trusts. If a server leaves out one that is needed for the check and the machine doesn't have it, install it on the machine |
+| [Answers from the network](#answers-from-the-network) | What storage and the hub say about which files and events exist | **Design:** certificates are always checked. For storage, answers are checked and limited too, and each request has a time limit unless you switch it off. *Built, not yet exposed:* in .NET, the check of storage's certificate | The hub: its limits on live frames, and on waits for live events, are open. A proxy or gateway with a certificate that the machine trusts for the name can read everything. A certificate that was withdrawn but has not expired can still be accepted | Keep the time limit for storage, or choose another. Decide which certificates the machine trusts. If a server leaves out one that is needed for the check and the machine doesn't have it, install it on the machine |
 | [Sign-in and tokens](#sign-in-and-tokens) | The credential and the addresses that you give | **Built:** errors about a file leave out what looks like a secret in its name. **Design:** settings refuse connection strings and signed URLs, and a second credential is for storage alone | A key on its own in the settings. A wrong namespace or container address: it gets your tokens | Grant only the rights that are needed. Take addresses only from sources that you trust |
 | [Paths on a disk](#paths-on-a-disk) | The path that you give, and that the file stays as it is | **Built:** only a regular file is read, with rare exceptions | Links are followed, and no folder is a limit. A drive that hangs | Check a path that comes from others, and keep secrets out of it |
 | [Handlers and other code of yours](#handlers-and-other-code-of-yours) | Your code, which runs with all the rights of your program | **Design:** a batch whose handler failed is not saved | Code that hangs. Errors of your own stream | Treat what is in an event as untrusted input |
@@ -75,6 +76,7 @@ Design, for storage and the hub ([decision 0101](../decisions/0101-how-spruit-co
 - **To check a certificate, Spruit asks no other host.** It fetches no missing certificate. If the server leaves out one that is needed for the check and the machine doesn't have it, the connection is refused.
   Spruit also doesn't ask whether a certificate has been withdrawn. One that was withdrawn but has not expired is accepted, if it passes the other checks. Whoever has its private key can pass as the server until it expires, if they can also take its place on the network
   ([decision 0106](../decisions/0106-what-spruit-asks-other-hosts-while-it-checks-a-certificate.md)). The operating system and your program's credential can still ask other hosts, by their own rules.
+  For storage in .NET, the settings for this are *built, not yet exposed*, with tests on Linux and Windows that would see such a request. For Rust and for the hub, this is design.
 - **In Rust on Windows, that is different for storage.** Windows checks the certificate there, and can fetch a missing one from the address that the server's certificate names. Whoever answers in storage's place can so make the machine send a plain request to an address of their choice, also inside your network. It carries no token and no event, and which servers Spruit trusts doesn't change. Windows can also ask Microsoft's update site about a root that it doesn't know. An administrator can turn off both for the whole machine: with "Allow issuer certificate (AIA) retrieval during path validation" and "Turn off Automatic Root Certificates Update". If an address that Windows asks is slow while Spruit is connected, a thread of your program's tokio runtime can stand still until Windows gives up. With a single thread, that is the whole program ([decision 0114](../decisions/0114-certificates-in-rust-on-windows.md)).
 - **On macOS, this is not confirmed.** We haven't been able to confirm that nothing is fetched while a certificate is checked, and we don't promise it there. If something is fetched, a server that leaves out a certificate can be accepted. Which servers Spruit trusts doesn't change. If you have to be sure, limit which hosts the machine can reach ([decision 0115](../decisions/0115-certificates-on-macos.md)).
 - **A proxy or a gateway passes on what it can't read.** The exception is one with a certificate for that name that the machine trusts, as a proxy that inspects TLS has. It can read the tokens and the events.

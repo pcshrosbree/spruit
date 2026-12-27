@@ -2,7 +2,8 @@
 
 > **Status:** the only public types are those for reading one Capture file, in
 > `Spruit.EventHubs` and `spruit-eventhubs`. The reference fills in as the API is written. The
-> tables below say what each package and crate has today, and what is planned.
+> tables below say what each package and crate has today, and what is planned. The
+> [roadmap](../../../../ROADMAP.md#where-to-start) also lists what is built and not yet exposed.
 
 The reference on this site is built from the `main` branch, so it describes unreleased code.
 

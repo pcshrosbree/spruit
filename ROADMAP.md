@@ -121,6 +121,20 @@ Arrow adapter ([decision 0036](docs/decisions/0036-who-owns-an-events-memory.md)
 
 ## Where to start
 
+This is what exists in each language today:
+
+| Part | .NET | Rust |
+| --- | --- | --- |
+| Read one Capture file | a program can use it | a program can use it |
+| Read a partition's Capture files one after the other, from memory | built, not yet exposed | built, not yet exposed |
+| Ask storage for one page of the list of files | built, not yet exposed | built, not yet exposed |
+| Try a request to storage again, with waits and a time limit | built, not yet exposed | built, not yet exposed |
+| Tell by the names which files belong to a partition | built, not yet exposed | built, not yet exposed |
+| Make an event from the bytes of a live message | built, not yet exposed | no code yet |
+| Connect to a hub and receive | no code yet | no code yet |
+
+**Built, not yet exposed** means: the code is in the libraries, with tests. No program can call it yet. The reader of a partition's files doesn't get them from storage yet, and nothing receives events from a hub.
+
 **A program can read one Capture file,** in .NET and in Rust: from a local disk, one block at a time, or from
 its bytes.
 

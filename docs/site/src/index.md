@@ -86,10 +86,11 @@ _layout: landing
 <h2 id="today-title">Where Spruit stands</h2>
 <ol class="road">
 <li class="done"><strong>Exists</strong> <span>Spruit reads the events of one Capture file: from a local disk, one block at a time, or from bytes that your program has, such as a download. If Spruit finds a fault in the file, the events that it could read before the fault come first, then an error that says what is wrong and which event came out last, if any did.</span></li>
+<li><strong>Built, not yet exposed</strong> <span>Both libraries have code that reads several files of a partition, and code that asks storage for a page of the list of files. .NET can also make an event from a live message. No program can use these parts yet, so Spruit can't read from Azure yet.</span></li>
 <li><strong>Next</strong> <span>Reading a partition from its Capture files alone.</span></li>
 <li><strong>Later</strong> <span>The live hub, the switch, merged partitions.</span></li>
 </ol>
-<p class="small">No packages yet: build from <code>main</code>. <a href="samples/read-file.md">Run this example</a> · <a href="../../../ROADMAP.md">Roadmap</a></p>
+<p class="small">No packages yet: build from <code>main</code>. <a href="samples/read-file.md">Run this example</a> · <a href="../../../ROADMAP.md#where-to-start">How far each part is</a> · <a href="../../../ROADMAP.md">Roadmap</a></p>
 </div>
 <div class="code">
 <div class="tabs" role="radiogroup" aria-label="Language of the example">
