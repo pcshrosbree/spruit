@@ -205,6 +205,8 @@ What this does not cover:
   its Cargo feature `storage` ([decision 0099](../decisions/0099-storage-dependencies-logs-and-two-rules-for-retries.md), point 4).
 - **Spruit's own copy of a decompressor for Rust.** It is exempt from the strict lints of the crate, and no tool checks it for advisories. Corrections are brought over by hand, and the dependencies of Rust's fuzz targets are checked by hand too
   ([decision 0046](../decisions/0046-our-own-copy-of-a-decompressor-for-rust.md)).
+- **An encryption library other than `aws-lc`.** In Rust on Linux and macOS, Spruit uses the one that your program sets for its process, for its connections to storage. Spruit is tested with `aws-lc` alone. A fault in the library that you set also affects those connections
+  ([decision 0116](../decisions/0116-which-encryption-library-rust-uses.md)).
 - **Where an assembly comes from.** A strong name is no proof of that: the private key for the .NET assemblies is public on purpose
   ([decision 0038](../decisions/0038-strong-names-for-the-dotnet-assemblies.md)).
 

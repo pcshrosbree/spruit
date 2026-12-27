@@ -28,6 +28,8 @@
   one part of a file with one request. The crate's retries are off, and one rule of Spruit's decides about every retry
   ([decision 0072](../decisions/0072-the-storage-library.md)). Spruit asks for version 1.1.0 or later. A Cargo feature, `storage`,
   brings it and is on by default. The program decides what it keeps of the crate's logs and traces ([decision 0099](../decisions/0099-storage-dependencies-logs-and-two-rules-for-retries.md)).
+- Encryption for storage: on Windows, Spruit uses what Windows brings. On Linux and macOS, it uses `rustls` with the encryption library that is set for the process, and `aws-lc` if none is set. To choose another one, make a `CryptoProvider` of `rustls` with it, and call `install_default` on that early in `main`, before you use Spruit. Your version of `rustls` has to be the one that `reqwest` uses, today 0.23. Spruit is tested with `aws-lc` alone
+  ([decision 0116](../decisions/0116-which-encryption-library-rust-uses.md)).
 
 The crate facts above (descriptions, labels, release dates and versions), but for the version of `azure_storage_blob`,
 come from search listings dated 16 December 2026. Check them against each crate's documentation before relying on them.

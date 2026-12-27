@@ -3,7 +3,7 @@
 > *Spruit asks for `Azure.Storage.Blobs` 12.30.2 or later in .NET and `azure_storage_blob` 1.1.0 or later in Rust. A Rust program can leave storage out with a Cargo feature, `storage`, which is on by default. Spruit switches off the library's logs and traces in .NET. In Rust, the program chooses what to keep.
 > If a program cancels, that goes before any error of a storage request that Spruit has not reported yet. If a retry strategy holds a try back, Spruit pauses for 100 milliseconds before it asks again.*
 
-- **Status:** Superseded in part by [0107](0107-when-spruit-fetches-a-new-token-for-storage.md)
+- **Status:** Superseded in part by [0107](0107-when-spruit-fetches-a-new-token-for-storage.md) and [0116](0116-which-encryption-library-rust-uses.md)
 - **Date:** 2026-12-26
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part:** [0027](0027-core-packages-take-only-needed-dependencies.md) (point 4, with one exception for a Cargo feature); and for Rust, [0059](0059-a-hubs-settings-are-plain-data.md) and [0072](0072-the-storage-library.md) (under "Consequences", that every program takes `azure_core` and the storage library)
