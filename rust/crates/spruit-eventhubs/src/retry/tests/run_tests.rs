@@ -281,7 +281,7 @@ fn without_a_token_before_the_first_question_nobody_is_asked() {
         running.outcome().await
     });
 
-    let Err(RequestError::Ended(end)) = outcome else {
+    let Err(RequestError::Ended { end, .. }) = outcome else {
         panic!("{outcome:?}");
     };
     assert_eq!((end.reason, end.tries), (EndReason::NoToken, 0));
@@ -302,7 +302,7 @@ fn a_strategy_that_always_says_no_ends_with_the_limit() {
         running.outcome().await
     });
 
-    let Err(RequestError::Ended(end)) = outcome else {
+    let Err(RequestError::Ended { end, .. }) = outcome else {
         panic!("{outcome:?}");
     };
     assert_eq!((end.reason, end.tries), (EndReason::TimeIsUp, 0));
@@ -424,7 +424,7 @@ fn the_memory_of_the_hub_decides_about_another_try() {
             });
             let mut running = start(request, strategy, Arc::new(hub), NotFound).unwrap();
             match running.outcome().await {
-                Err(RequestError::Ended(end)) => end.tries,
+                Err(RequestError::Ended { end, .. }) => end.tries,
                 other => panic!("{other:?}"),
             }
         })

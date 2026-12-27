@@ -98,7 +98,7 @@ impl StorageMemory {
     }
 
     /// The name server has given an address for the storage account.
-    fn name_was_found(&self) {
+    pub(crate) fn name_was_found(&self) {
         self.has_found_name.store(true, Ordering::Relaxed);
     }
 

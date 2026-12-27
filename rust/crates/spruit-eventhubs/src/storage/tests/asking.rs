@@ -9,14 +9,14 @@ use tokio::task::{self, JoinHandle};
 use crate::retry::run::{Request, RequestError, RunningRequest, Sender, start};
 use crate::retry::steps::EndReason;
 use crate::retry::strategy::RetryStrategy;
-use crate::retry::{RequestKind, RetryContext, RetryFailure, TryResult};
+use crate::retry::{RequestKind, RetryContext, RetryFailure, StorageMemory, TryResult};
 use crate::storage::NoPage;
-use crate::storage::list_page::{Container, Entry, ListPage, PageSender, WhichPage};
+use crate::storage::list_page::{Container, Entry, ListPage, PageError, PageSender, WhichPage};
 
 /// No test needs that long.
 pub(super) const REAL_MINUTE: Duration = Duration::from_secs(60);
 
-pub(super) type Answer = Result<ListPage, NoPage>;
+pub(super) type Answer = Result<ListPage, PageError>;
 
 /// Allows so many tries, without a wait, and writes down what it hears.
 #[derive(Debug)]
@@ -65,21 +65,28 @@ impl RetryStrategy for Tries {
 }
 
 pub(super) fn sender(address: Url, which: WhichPage) -> PageSender {
-    PageSender {
-        container: Container::at(address).unwrap(),
-        which,
-    }
+    let container = Container::at(address, Arc::default()).unwrap();
+    PageSender::asking(container, which)
 }
 
 /// Starts a request that goes on until the strategy gives up.
 pub(super) fn request<S: Sender>(sender: S, strategy: &Arc<Tries>) -> RunningRequest<S::Answer> {
+    request_of(&Arc::default(), sender, strategy)
+}
+
+/// The same for a hub that remembers.
+pub(super) fn request_of<S: Sender>(
+    hub: &Arc<StorageMemory>,
+    sender: S,
+    strategy: &Arc<Tries>,
+) -> RunningRequest<S::Answer> {
     let request = Request {
         number: 1,
         kind: RequestKind::ListFiles,
         limit: None,
     };
     let strategy: Arc<dyn RetryStrategy> = Arc::<Tries>::clone(strategy);
-    start(request, strategy, Arc::default(), sender).unwrap()
+    start(request, strategy, Arc::clone(hub), sender).unwrap()
 }
 
 /// Asks for the first page with one try.
@@ -88,9 +95,14 @@ pub(super) async fn ask(address: Url) -> Result<Answer, RequestError> {
     request(sender, &Tries::at_most(1)).outcome().await
 }
 
+/// Why storage's answer gave no page.
+pub(super) fn why_not(outcome: Result<Answer, RequestError>) -> NoPage {
+    outcome.unwrap().unwrap_err().why
+}
+
 /// The failure of the last try. The request must have ended because the strategy gave up.
 pub(super) fn last_failure(outcome: &Result<Answer, RequestError>) -> Option<RetryFailure> {
-    let Err(RequestError::Ended(end)) = outcome else {
+    let Err(RequestError::Ended { end, .. }) = outcome else {
         panic!("{outcome:?}");
     };
     assert_eq!(end.reason, EndReason::GivenUp);

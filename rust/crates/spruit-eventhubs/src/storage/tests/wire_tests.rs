@@ -9,7 +9,9 @@ use miniz_oxide::deflate::compress_to_vec_zlib;
 use tokio::task::yield_now;
 use tokio::time::advance;
 
-use super::asking::{StillClock, Tries, ask, last_failure, page_with_one_file, request, sender};
+use super::asking::{
+    StillClock, Tries, ask, last_failure, page_with_one_file, request, sender, why_not,
+};
 use super::server::{
     Gate, RefusingPort, SECRET, Server, Step, answer, answer_with, container_at, entry, one_file,
     page,
@@ -143,7 +145,13 @@ async fn a_refused_connection_is_tried_again() {
 #[tokio::test]
 async fn any_other_status_ends_the_request_and_its_text_is_not_waited_for() {
     // The body never comes whole. 203 is a success too, but no listing of storage's.
-    for status in [203, 204, 206, 403, 404, 503] {
+    for (status, why) in [
+        (203, NoPage::NotAListing),
+        (206, NoPage::NotAListing),
+        (403, NoPage::Refused),
+        (404, NoPage::Refused),
+        (501, NoPage::Refused),
+    ] {
         let gate = Arc::new(Gate::default());
         let at = Arc::clone(&gate);
         let server = Server::with(move |_| {
@@ -155,7 +163,7 @@ async fn any_other_status_ends_the_request_and_its_text_is_not_waited_for() {
         })
         .await;
         let outcome = ask(server.container()).await;
-        assert_eq!(outcome.unwrap(), Err(NoPage::Status(status)));
+        assert_eq!(why_not(outcome), why, "{status}");
         assert_eq!(server.requests().len(), 1);
     }
 }
@@ -166,7 +174,7 @@ async fn a_redirect_is_not_followed() {
     let to = format!("Location: {}\r\n", elsewhere.container());
     let server = Server::always(answer_with(&to, "307 Temporary Redirect", b"")).await;
     let outcome = ask(server.container()).await;
-    assert_eq!(outcome.unwrap(), Err(NoPage::Status(307)));
+    assert_eq!(why_not(outcome), NoPage::Refused);
     assert_eq!(server.requests().len(), 1);
     assert_eq!(elsewhere.requests().len(), 0);
 }
@@ -178,7 +186,7 @@ async fn a_packed_answer_is_not_unpacked() {
     let packed = answer_with("Content-Encoding: deflate\r\n", "200 OK", &packed);
     let server = Server::always(packed).await;
     let outcome = ask(server.container()).await;
-    assert_eq!(outcome.unwrap(), Err(NoPage::NotAListing));
+    assert_eq!(why_not(outcome), NoPage::NotAListing);
 
     // A control: the HTTP client's own default unpacks it.
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
@@ -202,7 +210,7 @@ async fn a_page_that_is_too_long_ends_the_request_while_it_comes() {
     })
     .await;
     let outcome = ask(server.container()).await;
-    assert_eq!(outcome.unwrap(), Err(NoPage::TooLarge));
+    assert_eq!(why_not(outcome), NoPage::TooLarge);
 }
 
 #[tokio::test]
@@ -210,7 +218,7 @@ async fn a_page_with_too_many_entries_ends_the_request() {
     let entries = entry("a", "").repeat(MOST_ENTRIES + 1);
     let server = Server::always(answer("200 OK", &page(&entries, ""))).await;
     let outcome = ask(server.container()).await;
-    assert_eq!(outcome.unwrap(), Err(NoPage::TooLarge));
+    assert_eq!(why_not(outcome), NoPage::TooLarge);
 }
 
 #[tokio::test]
@@ -231,7 +239,7 @@ fn a_request_that_cannot_be_written_is_not_tried_again() {
 
 #[test]
 fn an_address_that_is_not_one_of_http_is_refused_before_any_request() {
-    let container = |address: &str| Container::at(address.parse().unwrap()).err();
+    let container = |address: &str| Container::at(address.parse().unwrap(), Arc::default()).err();
     assert_eq!(container("ftp://127.0.0.1/files"), Some(NoClient));
     assert_eq!(container("https://127.0.0.1/files"), None);
 }
@@ -286,7 +294,7 @@ async fn nothing_that_the_server_wrote_comes_out_with_a_failure() {
         (answer("200 OK", no_xml.as_bytes()), Ok(NoPage::NotAListing)),
         (
             answer(&format!("404 {SECRET}"), secret),
-            Ok(NoPage::Status(404)),
+            Ok(NoPage::Refused),
         ),
         (broken, Err(RetryFailure::BrokenOff)),
         (secret.to_vec(), Err(RetryFailure::BrokenOff)),
@@ -296,7 +304,7 @@ async fn nothing_that_the_server_wrote_comes_out_with_a_failure() {
         let shown = format!("{outcome:?}");
         assert!(!shown.contains(SECRET), "{shown}");
         match expected {
-            Ok(no_page) => assert_eq!(outcome.unwrap(), Err(no_page)),
+            Ok(no_page) => assert_eq!(why_not(outcome), no_page),
             Err(why) => assert_eq!(last_failure(&outcome), Some(why)),
         }
     }

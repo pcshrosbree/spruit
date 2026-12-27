@@ -286,7 +286,7 @@ fn written_outcome(outcome: Result<Option<u64>, RequestError>, stage: &Stage) ->
     let (at, tries) = stage.act(|acts| (acts.over_at.unwrap(), acts.sent.len()));
     match outcome {
         Ok(status) => format!("answered at {at} after {tries}: {}", shown(status)),
-        Err(RequestError::Ended(end)) => written_end(end, &Player::new(&stage.given)),
+        Err(RequestError::Ended { end, .. }) => written_end(end, &Player::new(&stage.given)),
         Err(RequestError::StrategyPanicked(panic)) => {
             let payload = panic.into_inner().unwrap();
             let name = payload.downcast_ref::<String>().unwrap();

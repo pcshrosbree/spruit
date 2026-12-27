@@ -1,8 +1,8 @@
 //! Many requests at once, on several threads and with the real clock. How they interleave differs from run to run. What is checked holds
 //! for every order.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use tokio::task::{JoinSet, yield_now};
@@ -10,6 +10,7 @@ use tokio::time::timeout;
 
 use super::asking::{Answer, REAL_MINUTE, page_with_one_file};
 use super::server::{Gate, Server, Step, answer, one_file};
+use super::shown::{FirstTry, Shown};
 use crate::retry::run::{Request, RunningRequest, start};
 use crate::retry::strategy::RetryStrategy;
 use crate::retry::{RequestKind, RetryContext, TryResult};
@@ -52,20 +53,23 @@ impl RetryStrategy for Counting {
     }
 }
 
-fn ask(number: u64, container: &Container) -> (RunningRequest<Answer>, Arc<Counting>) {
+type Heard = Arc<OnceLock<FirstTry>>;
+
+fn ask(number: u64, container: &Container) -> (RunningRequest<Answer>, Arc<Counting>, Heard) {
     let counting = Arc::new(Counting::default());
     let request = Request {
         number,
         kind: RequestKind::ListFiles,
         limit: None,
     };
-    let sender = PageSender {
-        container: container.clone(),
-        which: WhichPage::default(),
+    let hearing = Heard::default();
+    let sender = Shown {
+        sender: PageSender::asking(container.clone(), WhichPage::default()),
+        first: Arc::clone(&hearing),
     };
     let strategy: Arc<dyn RetryStrategy> = Arc::<Counting>::clone(&counting);
     let running = start(request, strategy, Arc::default(), sender).unwrap();
-    (running, counting)
+    (running, counting, hearing)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -80,12 +84,12 @@ async fn each_try_of_many_requests_ends_once() {
         }
     })
     .await;
-    let container = Container::at(server.container()).unwrap();
+    let container = Container::at(server.container(), Arc::default()).unwrap();
     let mut failed_in_all = 0;
     for round in 0..ROUNDS {
         let mut waiting = JoinSet::new();
         for number in 0..AT_ONCE {
-            let (mut running, counting) = ask(round * AT_ONCE + number, &container);
+            let (mut running, counting, _) = ask(round * AT_ONCE + number, &container);
             waiting.spawn(async move { (running.outcome().await.unwrap(), counting) });
         }
         let ended = timeout(REAL_MINUTE, waiting.join_all()).await.unwrap();
@@ -115,11 +119,20 @@ async fn each_of_many_requests_that_are_dropped_in_the_middle_is_abandoned_once(
         ]
     })
     .await;
-    let container = Container::at(server.container()).unwrap();
-    let (running, counting): (Vec<_>, Vec<_>) =
-        (0..AT_ONCE).map(|number| ask(number, &container)).unzip();
+    let container = Container::at(server.container(), Arc::default()).unwrap();
+    let mut running = Vec::new();
+    let mut counting = Vec::new();
+    let mut heard = Vec::new();
+    for number in 0..AT_ONCE {
+        let (request, counts, hearing) = ask(number, &container);
+        running.push(request);
+        counting.push(counts);
+        heard.push(hearing);
+    }
+    // The first bytes of each answer have come.
+    let has_heard = |first: &Heard| first.get().is_some_and(FirstTry::has_heard);
     let all_come = async {
-        while (server.requests().len() as u64) < AT_ONCE {
+        while !heard.iter().all(has_heard) {
             yield_now().await;
         }
     };

@@ -22,6 +22,7 @@ use super::steps::{
 };
 use super::strategy::RetryStrategy;
 use super::{RequestKind, RetryContext, RetryFailure, StorageMemory, TryResult};
+use crate::storage::answer_head::AnswerHead;
 
 /// What a request needs from the outside. The tests play it from a script, and what talks to storage is the other one.
 ///
@@ -41,6 +42,11 @@ pub(crate) trait Sender: Send + 'static {
         &mut self,
         hearing: Hearing,
     ) -> impl Future<Output = Result<Self::Answer, TryFailure>> + Send;
+
+    /// What the last try has seen of its answer. It is asked right after that try has failed, also if it was given up in a silence.
+    fn head(&self) -> Option<AnswerHead> {
+        None
+    }
 }
 
 /// A token that the request needs did not come.
@@ -61,7 +67,11 @@ pub(crate) struct Request {
 #[derive(Debug)]
 pub(crate) enum RequestError {
     /// It ended without one.
-    Ended(RequestEnd),
+    Ended {
+        end: RequestEnd,
+        /// What came with the last failed try, if storage has answered it.
+        head: Option<AnswerHead>,
+    },
     /// The strategy panicked, and this is what it panicked with.
     StrategyPanicked(PanicPayload),
     /// The runtime has ended, or the code that sends the request has panicked.
@@ -115,6 +125,7 @@ pub(crate) fn start<S: Sender>(
         hub,
         sender,
         answer: None,
+        head: None,
         panic: None,
     };
     runtime.spawn(run.go_to_the_end(reply));
@@ -217,14 +228,6 @@ const NO_ANSWER: TryFailure = TryFailure {
     requested_wait: None,
 };
 
-/// Whether storage has answered in full, also with a status after which there can be another try.
-fn is_answer<A>(sent: &Result<A, TryFailure>) -> bool {
-    match sent {
-        Ok(_) => true,
-        Err(failure) => matches!(failure.why, RetryFailure::Busy | RetryFailure::ServerError),
-    }
-}
-
 /// Where the task sends the outcome. It is closed once the program has dropped the request.
 type Reply<A> = oneshot::Sender<Result<A, RequestError>>;
 
@@ -237,6 +240,8 @@ struct RequestRun<S: Sender> {
     sender: S,
     /// A whole answer that the strategy has still to hear of.
     answer: Option<S::Answer>,
+    /// Of the last try that failed.
+    head: Option<AnswerHead>,
     /// What the strategy panicked with, the first time.
     panic: Option<PanicPayload>,
 }
@@ -255,15 +260,19 @@ impl<S: Sender> RequestRun<S> {
                 RequestStep::Done(end) => break end,
             }
         };
-        let outcome = match (self.answer.take(), self.panic.take()) {
-            (_, Some(panic)) if end.reason == EndReason::StrategyPanicked => {
-                Err(RequestError::StrategyPanicked(panic))
-            }
-            // What ended the request came before a panic, if there is one.
-            (answer, _) => answer
-                .filter(|_| end.reason == EndReason::Answered)
-                .ok_or(RequestError::Ended(end)),
-        };
+        let outcome =
+            match (self.answer.take(), self.panic.take()) {
+                (_, Some(panic)) if end.reason == EndReason::StrategyPanicked => {
+                    Err(RequestError::StrategyPanicked(panic))
+                }
+                // What ended the request came before a panic, if there is one.
+                (answer, _) => answer.filter(|_| end.reason == EndReason::Answered).ok_or(
+                    RequestError::Ended {
+                        end,
+                        head: self.head,
+                    },
+                ),
+            };
         // If this fails, the program has dropped the request, and nobody wants the outcome.
         drop(reply.send(outcome));
     }
@@ -313,9 +322,9 @@ impl<S: Sender> RequestRun<S> {
             outcome = unless_stopped(sent, self.clock, reply) => outcome,
             () = task::unconstrained(silence.is_too_long()) => Ok(Err(NO_ANSWER)),
         };
-        // An answer is made of bytes, and none undoes a silence that was too long, however late this looks.
+        // Nothing undoes a silence that was too long, however late this looks: no answer, and no failure to connect either.
         let outcome = match outcome {
-            Ok(sent) if is_answer(&sent) && silence.was_too_long() => {
+            Ok(_) if silence.was_too_long() => {
                 stop_by_now(self.clock, reply).map_or(Ok(Err(NO_ANSWER)), Err)
             }
             other => other,
@@ -326,7 +335,10 @@ impl<S: Sender> RequestRun<S> {
                 self.answer = Some(answer);
                 self.steps.answer_came(now);
             }
-            Ok(Err(failure)) => self.steps.try_failed(failure, &self.hub, now),
+            Ok(Err(failure)) => {
+                self.head = self.sender.head();
+                self.steps.try_failed(failure, &self.hub, now);
+            }
             Err(stop) => self.steps.stop(stop, now),
         }
     }

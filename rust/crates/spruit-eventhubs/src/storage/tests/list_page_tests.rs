@@ -1,6 +1,6 @@
 //! What Spruit asks for, and what it takes from a page.
 
-use super::asking::{Tries, ask, page_with_one_file, request, sender};
+use super::asking::{Tries, ask, page_with_one_file, request, sender, why_not};
 use super::server::{Server, Step, answer, entry, one_file, page};
 use crate::retry::TryResult;
 use crate::storage::NoPage;
@@ -87,6 +87,8 @@ async fn a_page_says_where_the_next_one_begins() {
     let requests = server.requests();
     assert!(!requests[0].contains("marker="));
     assert!(requests[1].contains("marker=second"));
+    // The first answer has set a cookie.
+    assert!(!requests[1].to_lowercase().contains("cookie"));
 }
 
 #[tokio::test]
@@ -153,7 +155,7 @@ async fn what_is_no_listing_ends_the_request_at_once() {
         let strategy = Tries::at_most(5);
         let sender = sender(server.container(), WhichPage::default());
         let outcome = request(sender, &strategy).outcome().await;
-        assert_eq!(outcome.unwrap(), Err(NoPage::NotAListing));
+        assert_eq!(why_not(outcome), NoPage::NotAListing);
         assert_eq!(server.requests().len(), 1);
         assert_eq!(strategy.heard(), [TryResult::Answered]);
     }

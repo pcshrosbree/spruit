@@ -2,7 +2,7 @@
 //! code that it stands around but [`Sender`], so faults can be brought in there later.
 
 use std::collections::VecDeque;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::time;
@@ -34,6 +34,8 @@ enum Trouble {
 struct Troubled<S> {
     sender: S,
     troubles: VecDeque<Trouble>,
+    /// When each try went on to the real sender.
+    went_on: Arc<Mutex<Vec<time::Instant>>>,
 }
 
 const fn failed(why: RetryFailure) -> TryFailure {
@@ -62,6 +64,7 @@ impl<S: Sender> Sender for Troubled<S> {
                 let over = time::sleep(DELAY);
                 gate.opens();
                 over.await;
+                self.went_on.lock().unwrap().push(time::Instant::now());
                 self.sender.send(hearing).await
             }
             Some(Trouble::Refused) => Err(failed(RetryFailure::NoConnection)),
@@ -79,10 +82,20 @@ impl<S: Sender> Sender for Troubled<S> {
 
 /// Asks once with this trouble, and once more if it lets the try fail. Gives what the strategy heard, and how many requests came.
 async fn with(trouble: Trouble, server: &Server) -> (Vec<TryResult>, usize) {
+    noting(&Arc::default(), trouble, server).await
+}
+
+/// The same, and notes when a delayed try goes on.
+async fn noting(
+    went_on: &Arc<Mutex<Vec<time::Instant>>>,
+    trouble: Trouble,
+    server: &Server,
+) -> (Vec<TryResult>, usize) {
     let strategy = Tries::at_most(2);
     let troubled = Troubled {
         sender: sender(server.container(), WhichPage::default()),
         troubles: VecDeque::from([trouble]),
+        went_on: Arc::clone(went_on),
     };
     let outcome = request(troubled, &strategy).outcome().await;
     assert_eq!(outcome.unwrap(), Ok(page_with_one_file()));
@@ -100,9 +113,11 @@ async fn a_request_can_be_delayed() {
         assert_eq!(server.requests().len(), 0);
         time::advance(DELAY).await;
     };
-    let (seen, ()) = tokio::join!(with(Trouble::Delayed(Arc::clone(&gate)), &server), moved);
+    let went_on = Arc::default();
+    let delayed = noting(&went_on, Trouble::Delayed(Arc::clone(&gate)), &server);
+    let (seen, ()) = tokio::join!(delayed, moved);
     assert_eq!(seen, (vec![TryResult::Answered], 1));
-    assert_eq!(begun.elapsed(), DELAY);
+    assert_eq!(*went_on.lock().unwrap(), [begun + DELAY]);
 }
 
 #[tokio::test]

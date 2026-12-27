@@ -6,6 +6,7 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
+use std::time::{Duration, SystemTime};
 
 use azure_core::error::ErrorKind;
 use azure_core::http::headers::Headers;
@@ -14,10 +15,13 @@ use azure_core::http::{AsyncRawResponse, Context, Request, StatusCode};
 use reqwest::{Client, ClientBuilder, redirect};
 
 use super::NoPage;
+use super::answer_head::AnswerHead;
+use super::lookup::{Lookup, NameNotFound};
 use super::page_bounds::{self, MOST_BYTES};
 use super::page_shape;
 use crate::retry::RetryFailure;
 use crate::retry::silence::Hearing;
+use crate::retry::steps::TryFailure;
 
 /// The address is not one of HTTP, or the HTTP client cannot be made, as when the system's encryption is not there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,7 +31,7 @@ pub(crate) struct NoClient;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Fault {
     /// Another try can help.
-    Again(RetryFailure),
+    Again(TryFailure),
     /// None would.
     Final(NoPage),
 }
@@ -37,6 +41,7 @@ pub(super) enum Fault {
 pub(super) struct Watch {
     hearing: Hearing,
     fault: Arc<OnceLock<Fault>>,
+    head: Arc<OnceLock<AnswerHead>>,
 }
 
 impl Watch {
@@ -44,22 +49,32 @@ impl Watch {
         Self {
             hearing,
             fault: Arc::default(),
+            head: Arc::default(),
         }
     }
 
     pub(super) fn fault(&self) -> Option<Fault> {
         self.fault.get().copied()
     }
+
+    /// `None` as long as no whole head has come in time.
+    pub(super) fn head(&self) -> Option<AnswerHead> {
+        self.head.get().copied()
+    }
 }
+
+/// Says how long 1970 is ago. Storage can name a date until which it asks to wait, and tokio's clock knows no dates.
+pub(super) type DateClock = fn() -> Duration;
 
 /// The last step of the library's pipeline.
 #[derive(Debug)]
 pub(super) struct Wire {
     client: Client,
+    since_1970: DateClock,
 }
 
 impl Wire {
-    pub(super) fn new() -> Result<Self, NoClient> {
+    pub(super) fn new(lookup: Lookup, since_1970: DateClock) -> Result<Self, NoClient> {
         let client = with_our_encryption(Client::builder())
             // A program can turn on any of these for all that use this HTTP client: by a Cargo feature, or by its environment.
             .no_gzip()
@@ -67,20 +82,21 @@ impl Wire {
             .no_zstd()
             .no_deflate()
             .no_hickory_dns()
+            .dns_resolver(lookup)
             .no_proxy()
             .http1_only()
             // What would send a request again, or another one.
             .redirect(redirect::Policy::none())
             .retry(reqwest::retry::never());
         let client = without_time_limit(client).build().map_err(|_| NoClient)?;
-        Ok(Self { client })
+        Ok(Self { client, since_1970 })
     }
 
     async fn answer(&self, context: &Context<'_>, request: &Request) -> PolicyResult {
         let watch = context
             .value::<Watch>()
             .ok_or_else(|| ErrorKind::Other.into_error())?;
-        match self.page(request, &watch.hearing).await {
+        match self.page(request, watch).await {
             // The library needs none of the headers.
             Ok(page) => Ok(AsyncRawResponse::from_bytes(
                 StatusCode::Ok,
@@ -96,12 +112,10 @@ impl Wire {
     }
 
     /// Sends the request once and reads its page.
-    async fn page(&self, request: &Request, hearing: &Hearing) -> Result<Vec<u8>, Fault> {
-        let body = self.body(request, hearing).await;
-        if !matches!(body, Err(Fault::Again(_))) {
-            // All that is needed has come. What is done with it is no silence of storage.
-            hearing.stands_still();
-        }
+    async fn page(&self, request: &Request, watch: &Watch) -> Result<Vec<u8>, Fault> {
+        let body = self.body(request, watch).await;
+        // It is known what came of the try. What is done with that is no silence of storage, however long it takes.
+        watch.hearing.stands_still();
         let page = body?;
         page_bounds::check(&page)
             .and_then(|()| page_shape::check(&page))
@@ -109,21 +123,31 @@ impl Wire {
         Ok(page)
     }
 
-    async fn body(&self, request: &Request, hearing: &Hearing) -> Result<Vec<u8>, Fault> {
+    async fn body(&self, request: &Request, watch: &Watch) -> Result<Vec<u8>, Fault> {
         let mut to_send = self.client.get(request.url().clone());
         for (name, value) in request.headers().iter() {
             to_send = to_send.header(name.as_str(), value.as_str());
         }
         let mut answer = to_send.send().await.map_err(|error| why(&error))?;
-        hearing.begins_anew();
-        let status = answer.status().as_u16();
+        let head = AnswerHead::of(answer.status().as_u16(), answer.headers());
+        watch.hearing.begins_anew();
+        if !watch.hearing.was_too_long() {
+            watch.head.get_or_init(|| head);
+        }
         // Nobody reads the text of a failure, or waits for it.
-        if status != 200 {
-            return Err(Fault::Final(NoPage::Status(status)));
+        if head.status != 200 {
+            let failure = head.failure(answer.headers(), (self.since_1970)());
+            // Another success, such as 204, is no refusal. But it brings no listing (decision 0104, point 8).
+            let no_page = if answer.status().is_success() {
+                NoPage::NotAListing
+            } else {
+                NoPage::Refused
+            };
+            return Err(failure.map_or(Fault::Final(no_page), Fault::Again));
         }
         let mut page = Vec::new();
         while let Some(piece) = answer.chunk().await.map_err(|error| why(&error))? {
-            hearing.begins_anew();
+            watch.hearing.begins_anew();
             if piece.len() > MOST_BYTES.saturating_sub(page.len()) {
                 return Err(Fault::Final(NoPage::TooLarge));
             }
@@ -161,13 +185,31 @@ fn without_time_limit(client: ClientBuilder) -> ClientBuilder {
 
 /// Only the kind of the error counts. Its text can hold an address.
 pub(super) fn why(error: &reqwest::Error) -> Fault {
-    if error.is_builder() {
-        Fault::Final(NoPage::NoRequest)
+    let why = if error.is_builder() {
+        return Fault::Final(NoPage::NoRequest);
+    } else if NameNotFound::is_below(error) {
+        RetryFailure::HostNotFound
     } else if error.is_connect() {
-        Fault::Again(RetryFailure::NoConnection)
+        RetryFailure::NoConnection
     } else {
-        Fault::Again(RetryFailure::BrokenOff)
-    }
+        RetryFailure::BrokenOff
+    };
+    Fault::Again(TryFailure {
+        why,
+        http_status: None,
+        requested_wait: None,
+    })
+}
+
+/// The clock of the machine.
+pub(super) fn since_1970() -> Duration {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "this is the clock that a test replaces"
+    )]
+    let now = SystemTime::now();
+    now.duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default()
 }
 
 /// The library writes this trait with the macro of `async-trait`. This is what the macro makes of `async fn send`.

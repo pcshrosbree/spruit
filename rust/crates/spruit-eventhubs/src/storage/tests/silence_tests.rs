@@ -49,7 +49,7 @@ async fn the_headers_and_each_piece_of_the_body_begin_the_silence_anew() {
 
 #[tokio::test(start_paused = true)]
 async fn connecting_and_all_headers_share_the_first_thirty_seconds() {
-    let _still = StillClock::new();
+    let still = StillClock::new();
     let (first, second) = (Arc::new(Gate::default()), Arc::new(Gate::default()));
     let steps = vec![
         Step::StopAt(Arc::clone(&first)),
@@ -69,6 +69,8 @@ async fn connecting_and_all_headers_share_the_first_thirty_seconds() {
     time::advance(A_SECOND).await;
     let outcome = asked.outcome().await;
     assert_eq!(last_failure(&outcome), Some(RetryFailure::NoAnswer));
+    // It was the test that moved the clock.
+    assert!(still.is_still());
 }
 
 #[tokio::test(start_paused = true)]
@@ -77,19 +79,19 @@ async fn a_body_that_stops_coming_ends_the_try() {
     let gates: [Arc<Gate>; 2] = Default::default();
     let whole = answer("200 OK", &one_file());
     let body = whole.len() - one_file().len();
+    let closed = Arc::new(Gate::default());
     let steps = vec![
         Step::StopAt(Arc::clone(&gates[0])),
         Step::Send(whole[..body].to_vec()),
         Step::StopAt(Arc::clone(&gates[1])),
         // One byte, so that it comes at once or not at all.
         Step::Send(whole[body..=body].to_vec()),
-        Step::StopAt(Arc::default()),
+        Step::UntilClosed(Arc::clone(&closed)),
     ];
     let server = Server::with(move |_| steps.clone()).await;
-    let (mut asked, hearing) = shown(
-        sender(server.container(), WhichPage::default()),
-        &Tries::at_most(1),
-    );
+    let asking = sender(server.container(), WhichPage::default());
+    let _in_use = asking.container.clone();
+    let (mut asked, hearing) = shown(asking, &Tries::at_most(1));
     for gate in &gates {
         gate.is_reached().await;
         time::advance(ALMOST).await;
@@ -106,6 +108,7 @@ async fn a_body_that_stops_coming_ends_the_try() {
     time::advance(A_SECOND).await;
     let outcome = asked.outcome().await;
     assert_eq!(last_failure(&outcome), Some(RetryFailure::NoAnswer));
+    closed.is_open().await;
     // It was the test that moved the clock.
     assert!(still.is_still());
 }

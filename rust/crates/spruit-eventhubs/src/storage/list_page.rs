@@ -13,8 +13,11 @@ use azure_storage_blob::{BlobContainerClient, BlobContainerClientOptions};
 use futures_core::Stream;
 
 use super::NoPage;
+use super::answer_head::AnswerHead;
+use super::lookup::Lookup;
 use super::page_bounds::MOST_ENTRIES;
-use super::wire::{Fault, NoClient, Watch, Wire};
+use super::wire::{DateClock, Fault, NoClient, Watch, Wire, since_1970};
+use crate::retry::StorageMemory;
 use crate::retry::run::{NoToken, Sender};
 use crate::retry::silence::Hearing;
 use crate::retry::steps::TryFailure;
@@ -26,12 +29,16 @@ pub(crate) struct Container {
 }
 
 impl Container {
-    /// Nothing is sent yet.
-    pub(crate) fn at(address: Url) -> Result<Self, NoClient> {
+    /// Nothing is sent yet. `hub` hears once the account's name is found.
+    pub(crate) fn at(address: Url, hub: Arc<StorageMemory>) -> Result<Self, NoClient> {
+        Self::with(address, Lookup::of_the_system(hub), since_1970)
+    }
+
+    pub(super) fn with(address: Url, lookup: Lookup, date: DateClock) -> Result<Self, NoClient> {
         if !matches!(address.scheme(), "http" | "https") {
             return Err(NoClient);
         }
-        let transport = Transport::with_policy(Arc::new(Wire::new()?));
+        let transport = Transport::with_policy(Arc::new(Wire::new(lookup, date)?));
         let options = BlobContainerClientOptions {
             client_options: ClientOptions {
                 // Spruit's own rule decides about every retry (decision 0072, point 3).
@@ -139,14 +146,40 @@ fn without_quotes(etag: &str) -> Option<String> {
     (!inside.is_empty() && !inside.contains('"')).then(|| inside.to_owned())
 }
 
+/// Storage has answered, and there is no page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PageError {
+    pub(crate) why: NoPage,
+    /// `None` if the request did not go out.
+    pub(crate) head: Option<AnswerHead>,
+}
+
 /// Sends the request for one page.
 pub(crate) struct PageSender {
     pub(crate) container: Container,
     pub(crate) which: WhichPage,
+    /// Of the last try.
+    watch: Option<Watch>,
+}
+
+impl PageSender {
+    pub(crate) fn asking(container: Container, which: WhichPage) -> Self {
+        Self {
+            container,
+            which,
+            watch: None,
+        }
+    }
+
+    /// A page that names itself as the next one would be asked for again and again (decision 0111, point 4).
+    fn leads_on(&self, page: ListPage) -> Result<ListPage, NoPage> {
+        let is_circle = page.next.is_some() && page.next == self.which.marker;
+        (!is_circle).then_some(page).ok_or(NoPage::NotAListing)
+    }
 }
 
 impl Sender for PageSender {
-    type Answer = Result<ListPage, NoPage>;
+    type Answer = Result<ListPage, PageError>;
 
     fn prepare(&mut self) -> impl Future<Output = Result<(), NoToken>> + Send {
         future::ready(Ok(()))
@@ -158,15 +191,24 @@ impl Sender for PageSender {
 
     async fn send(&mut self, hearing: Hearing) -> Result<Self::Answer, TryFailure> {
         let watch = Watch::telling(hearing);
+        // Kept before the first wait: nothing below that runs if the try is given up.
+        self.watch = Some(watch.clone());
         let page = self.container.list(&self.which, watch.clone()).await;
-        match watch.fault() {
-            Some(Fault::Again(why)) => Err(TryFailure {
-                why,
-                http_status: None,
-                requested_wait: None,
-            }),
-            Some(Fault::Final(no_page)) => Ok(Err(no_page)),
-            None => Ok(page.ok_or(NoPage::NotAListing).and_then(ListPage::try_from)),
-        }
+        let page = match watch.fault() {
+            Some(Fault::Again(failure)) => return Err(failure),
+            Some(Fault::Final(why)) => Err(why),
+            None => page
+                .ok_or(NoPage::NotAListing)
+                .and_then(ListPage::try_from)
+                .and_then(|page| self.leads_on(page)),
+        };
+        Ok(page.map_err(|why| PageError {
+            why,
+            head: watch.head(),
+        }))
+    }
+
+    fn head(&self) -> Option<AnswerHead> {
+        self.watch.as_ref()?.head()
     }
 }

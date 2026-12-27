@@ -162,6 +162,57 @@ fn an_answer_after_thirty_silent_seconds_does_not_count() {
     assert_eq!(heard_of(Way::Takes(SILENCE), None), [TryResult::Failed]);
 }
 
+/// Its try fails after so much time, for this reason.
+struct FailsAfter(Duration, RetryFailure);
+
+impl Sender for FailsAfter {
+    type Answer = ();
+
+    async fn prepare(&mut self) -> Result<(), NoToken> {
+        Ok(())
+    }
+
+    async fn renew(&mut self) -> Result<(), NoToken> {
+        Ok(())
+    }
+
+    async fn send(&mut self, _hearing: Hearing) -> Result<(), TryFailure> {
+        time::sleep(self.0).await;
+        Err(TryFailure {
+            why: self.1,
+            http_status: None,
+            requested_wait: None,
+        })
+    }
+}
+
+#[test]
+fn a_failure_to_connect_counts_only_before_thirty_silent_seconds() {
+    let in_time = SILENCE.checked_sub(Duration::from_millis(1)).unwrap();
+    for why in [
+        RetryFailure::NoConnection,
+        RetryFailure::HostNotFound,
+        RetryFailure::BrokenOff,
+    ] {
+        for (after, expected) in [(in_time, why), (SILENCE, RetryFailure::NoAnswer)] {
+            // Long enough for one try, and for no second one.
+            let limit = Some(SILENCE + SECOND);
+            let request = request(RequestKind::ListFiles, limit);
+            let strategy = Arc::new(Listening::default());
+            let outcome = paused_runtime().block_on(async {
+                start(request, strategy, Arc::default(), FailsAfter(after, why))
+                    .unwrap()
+                    .outcome()
+                    .await
+            });
+            let Err(RequestError::Ended { end, .. }) = outcome else {
+                panic!("{outcome:?}");
+            };
+            assert_eq!(end.last_failure, Some(expected), "{why:?} after {after:?}");
+        }
+    }
+}
+
 #[test]
 fn an_answer_just_before_thirty_silent_seconds_counts() {
     let in_time = SILENCE.checked_sub(Duration::from_millis(1)).unwrap();
@@ -178,7 +229,7 @@ fn a_status_after_thirty_silent_seconds_does_not_count_either() {
             let strategy = Arc::new(Listening::default());
             let mut running = begin(strategy, limit, sender).unwrap();
             match running.outcome().await {
-                Err(RequestError::Ended(end)) => end.last_failure,
+                Err(RequestError::Ended { end, .. }) => end.last_failure,
                 other => panic!("{other:?}"),
             }
         })
@@ -284,7 +335,7 @@ fn the_limit_goes_before_a_token_that_does_not_come_at_the_same_moment() {
             let request = request(RequestKind::ReadFile, Some(limit));
             let mut running = start(request, strategy, Arc::default(), sender).unwrap();
             match running.outcome().await {
-                Err(RequestError::Ended(end)) => end.reason,
+                Err(RequestError::Ended { end, .. }) => end.reason,
                 other => panic!("{other:?}"),
             }
         })
@@ -640,7 +691,7 @@ fn a_panic_that_brings_another_does_not_hide_why_the_request_ended() {
     });
 
     assert!(
-        matches!(outcome, Err(RequestError::Ended(end)) if end.reason == EndReason::TimeIsUp),
+        matches!(outcome, Err(RequestError::Ended { end, .. }) if end.reason == EndReason::TimeIsUp),
         "{outcome:?}"
     );
 }

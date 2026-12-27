@@ -1,6 +1,6 @@
 # Answers of storage
 
-> *What Spruit reads out of the headers of an answer of Azure Storage: how long storage asks to wait before another try, and which error code it names. Each case has the headers and what has to come of them. Nothing here is a real answer. The tests of the .NET library run these cases. The Rust library does not read these headers yet.*
+> *What Spruit reads out of the headers of an answer of Azure Storage: how long storage asks to wait before another try, and which error code it names. Each case has the headers and what has to come of them. Nothing here is a real answer. The tests of both libraries, .NET and Rust, run these cases.*
 
 They show [ITEM-24](../../spec/stream-items.md#requests-to-storage) and [decision 0120](../../docs/decisions/0120-how-spruit-reads-storages-answers.md), points 8 to 11. The expected values were written by hand. [`check_answer_cases.py`](../../spikes/capture-cases/check_answer_cases.py) works them out again from the headers, and `just spikes-cases-check` runs it.
 

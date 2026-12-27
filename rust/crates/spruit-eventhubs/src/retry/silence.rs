@@ -46,6 +46,11 @@ impl Hearing {
         }
     }
 
+    /// Whether nothing has come for too long, by now. Then the try has failed, whatever comes after it.
+    pub(crate) fn was_too_long(&self) -> bool {
+        self.is_over(*self.since())
+    }
+
     /// When the last byte came.
     #[cfg(test)]
     pub(crate) fn heard_at(&self) -> Option<Instant> {
@@ -84,7 +89,7 @@ impl Silence {
 
     /// Whether nothing has come for too long, by now.
     pub(crate) fn was_too_long(&self) -> bool {
-        self.hearing.is_over(*self.hearing.since())
+        self.hearing.was_too_long()
     }
 
     /// Comes back once nothing has come for too long.

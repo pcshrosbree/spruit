@@ -1,6 +1,6 @@
 //! Each rule that makes a page a listing. Every page here differs in one thing from a sound one.
 
-use super::asking::{Tries, ask, request, sender};
+use super::asking::{Tries, ask, request, sender, why_not};
 use super::server::{Server, answer, one_file};
 use crate::retry::TryResult;
 use crate::storage::NoPage;
@@ -222,7 +222,7 @@ async fn a_page_of_another_kind_ends_the_request_and_is_no_empty_listing() {
         let strategy = Tries::at_most(5);
         let sender = sender(server.container(), WhichPage::default());
         let outcome = request(sender, &strategy).outcome().await;
-        assert_eq!(outcome.unwrap(), Err(NoPage::NotAListing), "{body}");
+        assert_eq!(why_not(outcome), NoPage::NotAListing, "{body}");
         assert_eq!(strategy.heard(), [TryResult::Answered]);
     }
     // A control: a listing can be empty.
