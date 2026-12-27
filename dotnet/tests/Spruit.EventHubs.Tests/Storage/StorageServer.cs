@@ -1,0 +1,217 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+
+namespace Spruit.EventHubs.Tests.Storage;
+
+/// <summary>A request as the server has read it.</summary>
+/// <param name="Target">The path with the query, as sent.</param>
+/// <param name="Headers">All headers. The case of their names does not count.</param>
+/// <param name="Connection">Which connection it came over, counted from one.</param>
+internal sealed record ServerRequest(string Target, IReadOnlyDictionary<string, string> Headers, int Connection)
+{
+    /// <summary>The value of a part of the query, or null.</summary>
+    public string? Query(string name) =>
+        Target[(Target.IndexOf('?', StringComparison.Ordinal) + 1)..]
+            .Split('&')
+            .Select(part => part.Split('=', 2))
+            .Where(part => string.Equals(part[0], name, StringComparison.Ordinal))
+            .Select(part => Uri.UnescapeDataString(part[1]))
+            .SingleOrDefault();
+}
+
+/// <summary>What the server answers.</summary>
+/// <param name="Status">The HTTP status.</param>
+/// <param name="Body">The bytes behind the headers, in pieces.</param>
+/// <param name="Headers">Further headers, a line each.</param>
+/// <param name="GivesLength">Whether the headers say how long the body is.</param>
+/// <param name="Before">Is awaited before each piece but the first, which holds the headers or their beginning.</param>
+/// <param name="SplitsHeaders">Whether the headers come in two pieces.</param>
+/// <param name="KeepsOpen">Whether the connection stays open for another request.</param>
+internal sealed record ServerAnswer(
+    int Status,
+    IReadOnlyList<byte[]> Body,
+    string Headers = "",
+    bool GivesLength = true,
+    Func<Task>? Before = null,
+    bool SplitsHeaders = false,
+    bool KeepsOpen = false
+)
+{
+    /// <summary>An answer in one piece.</summary>
+    public static ServerAnswer Of(int status, string body = "", string headers = "") =>
+        new(status, [Encoding.UTF8.GetBytes(body)], headers);
+}
+
+/// <summary>
+/// A server on this machine that takes the place of storage. It writes what the test says, byte for byte, also what no sound server would.
+/// It closes a connection after an answer that does not say otherwise, and without one if the test has none.
+/// </summary>
+internal sealed class StorageServer : IAsyncDisposable
+{
+    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly CancellationTokenSource _stop = new();
+    private readonly ConcurrentQueue<ServerRequest> _requests = new();
+    private readonly Func<ServerRequest, ServerAnswer?> _answer;
+    private readonly X509Certificate2? _certificate;
+    private readonly Task _running;
+
+    public StorageServer(Func<ServerRequest, ServerAnswer?> answer, X509Certificate2? certificate = null)
+    {
+        _answer = answer;
+        _certificate = certificate;
+        _listener.Start();
+        Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+        _running = RunAsync();
+    }
+
+    public int Port { get; }
+
+    /// <summary>All requests that have come so far.</summary>
+    public IReadOnlyList<ServerRequest> Requests => [.. _requests];
+
+    public async ValueTask DisposeAsync()
+    {
+        await _stop.CancelAsync();
+#pragma warning disable VSTHRD003 // This class has started it.
+        await _running;
+#pragma warning restore VSTHRD003
+        _listener.Dispose();
+        _stop.Dispose();
+    }
+
+    private async Task RunAsync()
+    {
+        List<Task> open = [];
+        try
+        {
+            while (true)
+            {
+                open.Add(ServeAsync(await _listener.AcceptTcpClientAsync(_stop.Token), open.Count + 1));
+            }
+        }
+        catch (Exception exception)
+            when (exception is OperationCanceledException or SocketException or ObjectDisposedException)
+        {
+            await Task.WhenAll(open);
+        }
+    }
+
+    private async Task ServeAsync(TcpClient client, int number)
+    {
+#pragma warning disable IDISP007 // Nobody else has it.
+        using (client)
+#pragma warning restore IDISP007
+        {
+            try
+            {
+                await using Stream stream = await StreamOfAsync(client);
+                bool goesOn = true;
+                while (goesOn && await ReadAsync(stream, number) is { } request)
+                {
+                    _requests.Enqueue(request);
+                    ServerAnswer? answer = _answer(request);
+                    goesOn = answer is { KeepsOpen: true };
+                    if (answer is not null)
+                    {
+                        await WriteAsync(stream, answer);
+                    }
+                }
+            }
+            catch (Exception exception)
+                when (exception
+                        is IOException
+                            or OperationCanceledException
+                            or System.Security.Authentication.AuthenticationException
+                )
+            {
+                // The client has gone away, or the test is over.
+            }
+        }
+    }
+
+    private async Task<Stream> StreamOfAsync(TcpClient client)
+    {
+#pragma warning disable IDISP001 // The caller disposes of both.
+        NetworkStream plain = client.GetStream();
+        if (_certificate is null)
+        {
+            return plain;
+        }
+        SslStream secure = new(plain);
+#pragma warning restore IDISP001
+        bool isDone = false;
+        try
+        {
+            await secure.AuthenticateAsServerAsync(
+                new SslServerAuthenticationOptions
+                {
+                    ServerCertificate = _certificate,
+                    // It would rather speak the later version.
+                    ApplicationProtocols = [SslApplicationProtocol.Http2, SslApplicationProtocol.Http11],
+                },
+                _stop.Token
+            );
+            isDone = true;
+        }
+        finally
+        {
+            if (!isDone)
+            {
+                await secure.DisposeAsync();
+            }
+        }
+        return secure;
+    }
+
+    private async Task<ServerRequest?> ReadAsync(Stream stream, int connection)
+    {
+        StringBuilder text = new();
+        byte[] one = new byte[1];
+        while (!text.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal))
+        {
+            if (await stream.ReadAsync(one, _stop.Token) == 0)
+            {
+                return null;
+            }
+            text.Append((char)one[0]);
+        }
+        string[] lines = text.ToString().Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        Dictionary<string, string> headers = new(StringComparer.OrdinalIgnoreCase);
+        foreach (string line in lines.Skip(1))
+        {
+            string[] parts = line.Split(':', 2);
+            headers[parts[0]] = parts[1].Trim();
+        }
+        return new ServerRequest(lines[0].Split(' ')[1], headers, connection);
+    }
+
+    private async Task WriteAsync(Stream stream, ServerAnswer answer)
+    {
+        string length = answer.GivesLength
+            ? string.Create(
+                CultureInfo.InvariantCulture,
+                $"Content-Length: {answer.Body.Sum(piece => piece.Length)}\r\n"
+            )
+            : "";
+        string head = string.Create(
+            CultureInfo.InvariantCulture,
+            $"HTTP/1.1 {answer.Status} Said\r\n{(answer.KeepsOpen ? "" : "Connection: close\r\n")}{length}{answer.Headers}\r\n"
+        );
+        byte[] first = Encoding.ASCII.GetBytes(head);
+        int half = answer.SplitsHeaders ? first.Length / 2 : first.Length;
+        await stream.WriteAsync(first.AsMemory(0, half), _stop.Token);
+        foreach (byte[] piece in answer.SplitsHeaders ? [first[half..], .. answer.Body] : answer.Body)
+        {
+            if (answer.Before is { } before)
+            {
+                await before().WaitAsync(_stop.Token);
+            }
+            await stream.WriteAsync(piece, _stop.Token);
+        }
+    }
+}

@@ -26,6 +26,9 @@
          F# SDK adds no implicit reference, and the project would compile against the
          compiler's own copy. -->
     <PackageVersion Include="FSharp.Core" Version="11.0.102" />
+    <!-- The lowest version that Spruit asks for, not only the one that it is built with (decision 0099). It brings
+         Apache.Arrow, which is Apache-2.0 (decision 0072). -->
+    <PackageVersion Include="Azure.Storage.Blobs" Version="12.30.2" />
   </ItemGroup>
 
   <ItemGroup Label="Samples">
