@@ -252,7 +252,7 @@ while let Some(batch) = batches.next_batch().await? {
 - **When a quiet partition comes back,** its next event makes it count again, and no item says so. A long backlog can then hold up the others. If it holds the group up again for the set time, another gap follows.
 - **A gap keeps its place among its own partition's events,** and that says nothing about time: another partition's event can come before it, although its enqueued time lies between the gap's two. Under *wait*, a gap behind an event that is held back waits with it
   ([MERGE-16](../../spec/merge.md#items-of-the-merged-stream)).
-- **A partition that fails ends the group's stream,** under both policies ([When a read fails](#when-a-read-fails)).
+- **A partition that fails ends the group's stream,** under both policies, once the merge has received the failure ([When a read fails](#when-a-read-fails)).
 - **The start applies to each partition:** the earliest event, the end, a time, or each partition's own checkpoint. Each event, gap and mode change carries the id of its partition's source, which is different for partition 0 of two hubs. What the id looks like is open
   ([#34](https://github.com/pcshrosbree/spruit/issues/34)). One batch can hold events of several partitions.
 - **One rule for gaps serves the whole group.** A gap names its partition's source.
@@ -459,8 +459,8 @@ plan.run_each(stop, |mut assignment| async move {
 
 **A read also ends with an error of its own type if two events share one number and the reader cannot tell where to go on** ([decision 0062](../decisions/0062-another-event-under-the-same-number.md)). A read of files only also ends with it if the files seem to hold another history of the partition ([decision 0097](../decisions/0097-capture-files-can-hold-two-histories.md)). The two events in the error then have different numbers. For each such disagreement that still stands, the error names the source and gives the event that the reader knew and the other one, by sequence number, offset and enqueued time, without their contents. If the reader knew neither, it gives both and their sources. The gap item with the reason `position-mismatch` comes when the disagreement is found. That can be long before the error, and no second one comes with it.
 
-If the program keeps reading and does not cancel, it gets one error, last. Before a group reports a source's error, it releases the events that it still may, each with the mode changes and gaps that follow it. It gives up the other events that it
-holds, and yields the mode changes and gaps that are left. So a gap's `LastKnown` can be an event that the program never received. Cancelling ends the group at once, even if an error is waiting ([MERGE-17](../../spec/merge.md#items-of-the-merged-stream)).
+If the program keeps reading and does not cancel, it gets one error, last. Before a group reports a source's error, it yields the mode changes and gaps that are due. Then it releases the events that it still may, each with the mode changes and gaps that follow it. It gives up the other events that it
+holds, and yields the mode changes and gaps that are left. Once the merge receives an item that breaks a partition's promise about its times, it releases no further events. There is one exception. If the merge has already decided to pass over one or more quiet partitions and has not yet released the next event, it finishes yielding their gap items and releases that one event. So a gap's `LastKnown` can be an event that the program never received. Cancelling ends the group at once, even if an error is waiting ([MERGE-17](../../spec/merge.md#items-of-the-merged-stream)).
 
 | How the program reads | What it gets when a read fails and nothing was cancelled |
 | --- | --- |
@@ -847,7 +847,7 @@ Nothing can stop a plain call.
 a writer that awaits its write waits while the channel is full. .NET's channel does so in its default mode; its other modes drop items, which invariant 13 forbids.
 
 **A channel's capacity is not enough by itself.** It counts items and not bytes, and one batch can be far larger than another. The memory that a group reads ahead has one budget in
-bytes, which counts all the memory of every batch it keeps, and every copy. And while the program is asking for an item, there must be room for the next item of each partition that holds the merge up or has been passed over. Otherwise
+bytes, which counts all the memory of every batch it keeps, and every copy. And whenever a request of the program would otherwise have to wait, there must be room for the next item, or the end, of each partition that has not ended and of which the group holds no event. Otherwise
 a full buffer elsewhere could stop the group for good ([MERGE-20](../../spec/merge.md#stall-policy)).
 
 **The API has no channel,** in either language. It would be a second way to read, whose cancellation, queued items and failures Spruit would have to specify. A program that needs a queue puts its own channel behind the loop, and

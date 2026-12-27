@@ -2,7 +2,7 @@
 
 > *Under* wait, *one silent partition holds the whole group. If another partition fails meanwhile, the program may not hear of it from the stream for as long as that lasts. The wait itself loses no event. The failed partition's own telemetry reports the failure as soon as its reader knows it. The record also mends the order of the last items before an error, and brings two sentences of older records up to date.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0103](0103-more-exact-rules-for-merging-partitions.md)
 - **Date:** 2026-12-25
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part:** [0032](0032-how-a-merged-stream-ends.md), point 1, when the ending begins and what it yields first, and its consequence that the error waits for nothing but the consumer; and [0033](0033-a-group-that-carries-on.md) (point 5), which event of a checkpoint the gap item names

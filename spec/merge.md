@@ -128,9 +128,11 @@ The items each partition yields are in [Stream items](stream-items.md).
   gap item is never what a source "holds". In a group of one source, no other source can
   delay a release. The merge releases each event as it receives it, subject to the rules for the end of a stream in MERGE-17.
 
-  While the consumer is asking for an item, every source whose stream has not ended and that holds no event can supply its next
+  The merge acts on what it has received in the order in which it received it, and before it releases another event ([decision 0103](../docs/decisions/0103-more-exact-rules-for-merging-partitions.md)). Only a *step* of MERGE-20 that has begun goes first.
+
+  Whenever a request of the consumer would otherwise have to wait, every source whose stream has not ended and that holds no event can supply its next
   item, or its end, however much the merge has read ahead from the others. The read-ahead budget leaves room for that under both
-  stall policies; its size is [#31](https://github.com/pcshrosbree/spruit/issues/31)'s.
+  stall policies; its size is [#31](https://github.com/pcshrosbree/spruit/issues/31)'s. While the merge has something ready to yield, it need not ask such a source. So it can receive that source's error much later, with no fixed limit. What a step of MERGE-20 would yield is not ready before the merge has looked at the clock.
 - **MERGE-12. Order does not depend on timing.** For given valid input streams, under the
   *wait* policy and with no source's stream ending with an error, whatever the order in which their items
   arrive, the merged stream releases the same events in the same order. Property tests that
@@ -166,9 +168,9 @@ The items each partition yields are in [Stream items](stream-items.md).
   while the merge goes on; MERGE-17 says what becomes of a waiting item when the stream ends.
   - The merge never moves an item across an event of its own source, so a source's items keep
     their place in its stream.
-  - Items that come before a source's first event are yielded as soon as they are received.
+  - Items that come before a source's first event are yielded as soon as they are received, and before any further event is released.
   - An item that comes after an event *e* of its source is yielded once *e* has been released
-    and the item has been received. When the merge releases *e*, it yields at once, in their
+    and the item has been received, and before any further event is released ([decision 0103](../docs/decisions/0103-more-exact-rules-for-merging-partitions.md)). The one exception, here and in the point above, is a step of MERGE-20 that has begun. When the merge releases *e*, it yields at once, in their
     source's order, the mode changes and gap items it has already received that follow *e*
     before that source's next event, and only then releases any further event. It does not wait
     for items it has not yet received.
@@ -209,11 +211,11 @@ The items each partition yields are in [Stream items](stream-items.md).
     with the others. The source gives nothing more, so once its held events have been released, it no longer holds them back (MERGE-11). The merged stream ends
     normally when every source's stream has ended normally, one that is passed over included, and it has yielded every event, mode change and gap item that it received.
   - **A source's error.** When the merge receives the error that ends a source's stream, it takes
-    no more items from any source. Then, in this order, it:
+    nothing more from any source, also during a step of MERGE-20. If such a step has begun, it is finished. Then the merge acts on what it had received before the error, in that order.
+    Only after that is it settled which sources are still passed over. If a broken watermark is among what it had received, the stream ends for that one (below). Otherwise the merge, in this order:
     1. yields the mode changes and gap items that it has received and not yet yielded and that have no held event of their own source
        before them, each source's in their own order and in any order across sources ([decision 0095](../docs/decisions/0095-a-silent-partition-can-hide-that-another-has-failed.md)). Then it releases every event it has
-       received that MERGE-11 still allows, each with the mode changes and gap items that follow it (MERGE-16). If the error arrives between the
-       gap items of a stall and the event that belongs to them, that step of MERGE-20 is finished first;
+       received that MERGE-11 still allows, each with the mode changes and gap items that follow it (MERGE-16);
     2. gives up the events it still holds: this run never releases them, so they no longer hold
        back the items behind them;
     3. yields the mode changes and gap items it has received and not yet yielded, each source's
@@ -222,7 +224,7 @@ The items each partition yields are in [Stream items](stream-items.md).
   - **An error that the merge has not received** ends nothing. Under *wait*, while an idle source holds the group back and the
     read-ahead budget is used up, the merge need not ask a source that holds an event for its next item or its end. So an error can stay
     unseen in the merged stream for as long as that lasts ([decision 0095](../docs/decisions/0095-a-silent-partition-can-hide-that-another-has-failed.md)). The
-    reader of the failed partition reports it in its own telemetry.
+    reader of the failed partition reports it in its own telemetry. A broken watermark can stay unseen in the same way, and the partition's reader need not know of it ([decision 0103](../docs/decisions/0103-more-exact-rules-for-merging-partitions.md)). In a group that carries on, too, the merge need not ask a source of which it holds an event while the budget is used up. Passing over the idle source can free room, and then the merge can come to the failure. How long that takes has no fixed limit.
   - **A failed source still counts in MERGE-11,** unless it is passed over at that time. A later run may
     receive an earlier event from it, so its end raises no watermark.
   - **In a group that carries on,** the error of a source that has been passed over ends the merged
@@ -230,12 +232,12 @@ The items each partition yields are in [Stream items](stream-items.md).
     the ending begins stays so. Every active source still counts, a failed one included, but not one that has ended normally and holds no event, and no other
     source is passed over.
   - **A broken watermark** (MERGE-10) ends the merged stream in the same way, but without step 1:
-    once the merge has found the break, it releases no event, not even one that MERGE-11 allows. The item that broke the promise is
-    never yielded and changes no watermark.
+    once the merge has received it, it releases no event, not even one that MERGE-11 allows, except the one of a step of MERGE-20 that has begun. The item that broke the promise is
+    never yielded and changes no watermark. The mode changes and gap items that the merge has received come out as in step 3, also those of the same source from behind the break.
   - **A cancellation** by the consumer ends the merged stream at once. It yields nothing more:
     no waiting mode change or gap item, and no error, even if steps 1 to 4 had begun.
-  - **Several failures.** The merged stream ends with the first that the merge receives or
-    finds, and does not report the others.
+  - **Several failures.** The merged stream ends with the first that the merge receives, and does not report the others. A broken watermark
+    counts from when the merge receives it, and not from when the merge finds the break ([decision 0103](../docs/decisions/0103-more-exact-rules-for-merging-partitions.md)).
   - **What the consumer sees.** A gap item of step 3 can have a *last known* bound, and a mode change
     a *reference*, that names an event given up in step 2. No checkpoint passes such an event,
     since it was never released. A resume looks for the event that the checkpoint names, which can be an earlier one. If the
@@ -269,9 +271,8 @@ The items each partition yields are in [Stream items](stream-items.md).
     request stands until it is answered, even if the consumer has given up the wait for it
     ([decision 0056](../docs/decisions/0056-a-wait-limit-and-how-far-behind-a-read-is.md), point 7).
     A merge that runs only while it is asked looks at the clock when it is next asked, and what it
-    can receive then counts as received. When the time reaches the one set for the group, every source that blocks at that moment is passed over, and
-    the merge releases what the rule above now allows, which is at least one event. An item that the
-    merge has received by then counts first. A source that has yielded nothing yet can block, and be
+    can receive then counts as received. When the merge sees that the group's set time is up, and a source still blocks, every source that blocks at that moment is passed over. That is final, and a *step* begins: the gap items of these sources, and then the first event that the rule above now allows ([decision 0103](../docs/decisions/0103-more-exact-rules-for-merging-partitions.md)). Exactly one event belongs to the step. Others follow by the ordinary rule. An item that the
+    merge has received before it looks counts first. A source that has yielded nothing yet can block, and be
     passed over, like any other. One time is enough for the whole group, because all the sources that
     block at one moment have done so for equally long. Each release needs every source not to block.
     Once the merge holds an event, and until the next release, the earliest held key can only stay the
@@ -281,11 +282,11 @@ The items each partition yields are in [Stream items](stream-items.md).
     the event that it releases next, in the order of the sources' ids: *last known* is the last event
     released from the source in this run, or if there is none, the event of an entry after a released event, or `null`;
     *next found* and *requested* are `null`; the reason is `source-stalled`. It says that the source was
-    passed over, not that events are missing. These gap items and the event are one step. Whatever the
-    merge receives meanwhile, a source's event or error included, it acts on after the event has been
-    released. Only a cancellation comes between them.
+    passed over, not that events are missing. The step begins before the first of these gap items, when the merge sees that the time is up. Whatever the
+    merge receives during the step, a source's event or error included, it acts on after the event has been
+    released. So the floor of a source that comes back meanwhile (below) goes by that event. Only a cancellation comes between.
   - **While a source is passed over,** its mode changes and gap items are yielded as soon as they are
-    received (MERGE-16), since every event it has yielded has been released. They do not make it active.
+    received, or right after a step that has begun (MERGE-16), since every event it has yielded has been released. They do not make it active.
     What a watermark item from it does is open with ITEM-8
     ([#31](https://github.com/pcshrosbree/spruit/issues/31)).
   - **When it comes back.** The next event that the merge receives from it makes it active again. The
@@ -392,12 +393,18 @@ under [`testdata/merge/`](../testdata/merge/):
   - *A cancellation:* nothing comes after it.
   - *What the merge receives between the gap items of a stall and their event* (MERGE-20). A script can't give a line between two outputs of one step. For example, B is passed over
     while A's event at 10 is held. The test makes sure that the merge receives an event at 5 from B after it has yielded B's gap item, and before it releases A's event.
-    A's event still comes next. The merge acts on B's event after that.
-  - *Room for a source that holds nothing* (MERGE-11). For example, A offers more events than the budget holds, at 10, 20, 30 and so on, and B holds none. The merge
+    A's event still comes next. The merge acts on B's event after that. The same holds if it receives B's event before it has yielded the gap item, but after it has seen that the time is up.
+  - *Two failures* (MERGE-17). For example, A's event at 10 is held, B is passed over, and C has promised 30. During the step, the merge receives an event at 20 from C, which breaks
+    that promise, then a gap item from C, and then an error from A. B's gap item and A's event come out, then C's gap item, and then `watermark-broken` for C. If A's error comes first, the merge takes nothing
+    more, and the stream ends with that error.
+  - *A gap item that comes after a watermark item* (MERGE-16). For example, A's event at 10 is out, and A has promised 30. The merge has received B's events at 20 and 25. It has released the one at 20, and still holds the one at 25.
+    Then it receives a gap item from A. That comes before B's event at 25.
+  - *Room for a source that holds nothing* (MERGE-11). For example, under *wait*, A offers more events than the budget holds, at 10, 20, 30 and so on, and B holds none. The merge
     still takes B's next event, at 40, and releases A's at 10. The same holds for B's normal end.
   - *An error that the merge has not received* (MERGE-17). Under *wait*, B has given neither an event nor a watermark, and has not ended.
     A fills the budget with events, and one more event stands before A's error. The request stays open, and A's telemetry reports the failure. Then B ends
-    normally, and the consumer goes on asking. The merge releases A's events, and ends with A's error.
+    normally, and the consumer goes on asking. The merge releases A's events, and ends with A's error. A broken watermark
+    can stay unseen just as long. Once the merge has received the item that breaks it, it releases no further event, and ends with `watermark-broken`. How many of A's events come out before that depends on when the merge receives that item.
 - **Equality:** the merged stream equals `expected.jsonl` line for line, with one freedom: mode
   changes and gap items that stand between the same two events, or before the first event or
   after the last, may come in another order across sources, each source's own keeping their

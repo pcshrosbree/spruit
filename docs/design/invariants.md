@@ -49,7 +49,8 @@ The numbers are stable. Cite an invariant by its number, for example "invariant 
 7. **Gaps are never silent.** If the reader cannot rule out a break in continuity, the
    consumer receives a gap item. The item carries the known bounds of the break and the reason.
    In a merged stream it keeps its place among its partition's items: the consumer receives it
-   before any later event of that partition, and before the stream ends with an error. While
+   before any later event of that partition. If the stream ends with an error, the consumer first receives every
+   gap item that the merge has received. One that the merge has not received does not come in that run. While
    the event before it is held back, the gap item waits too, under the *wait* policy without limit
    if another partition stays idle ([decision 0031](../decisions/0031-a-gap-item-waits-in-its-place.md)).
 8. **One event, a common view.** An event has a common view, and an event read live may also have

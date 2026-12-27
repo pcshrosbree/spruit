@@ -60,12 +60,14 @@ may also hold partitions from different brokers; see
 - Read-ahead follows the merge frontier in time, under a global memory budget. The merge
   consumes from whichever partition is furthest behind, so buffering by bytes per partition
   wastes memory on partitions that are hours ahead ([invariant 13](invariants.md)).
-- When the merge receives a partition's error, it first yields the mode changes and gap items that are due. Then it releases the events
+- When the merge receives a partition's error, it takes nothing more from any partition. If it has already decided to pass over a silent partition, it first finishes that step: the gap items for it, and one event.
+  Then it yields the mode changes and gap items that are due, and releases the events
   it still may, each with the mode changes and gap items behind it. It gives up the other events
   it holds, and no checkpoint passes them. Then it yields the mode changes and gap items that are
   left, and ends with the error
   ([decision 0032](../decisions/0032-how-a-merged-stream-ends.md),
   [decision 0095](../decisions/0095-a-silent-partition-can-hide-that-another-has-failed.md)).
+- If a partition breaks a promise about its times, the merge finishes such a step too. Then it gives up every event that it still holds, yields the mode changes and gap items that it has received, and ends with the error ([decision 0103](../decisions/0103-more-exact-rules-for-merging-partitions.md)).
 - For Trill, an alternative is to skip this merge, send each partition's events to Trill with
   punctuations (Trill's progress markers), and let the engine merge. See
   [.NET and F#](dotnet.md#rx-and-trill).
@@ -104,7 +106,7 @@ advancing, and the merged stream waits unless the policy is to carry on. The cho
   ([decision 0033](../decisions/0033-a-group-that-carries-on.md)). This gives up determinism for that
   stretch: a replay may give a different order.
 
-Under both policies, the first error of a partition that the merge receives ends the merged stream.
+Under both policies, the first failure of a partition that the merge receives ends the merged stream: its error, or a broken promise about its times ([decision 0103](../decisions/0103-more-exact-rules-for-merging-partitions.md)).
 
 ## Checkpoints and coordination
 
