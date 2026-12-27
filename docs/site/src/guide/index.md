@@ -1,6 +1,6 @@
 # Guide
 
-> **Status:** the guide is not written yet. It will be published with the reader of a partition.
+> **Status:** two pages exist, on evaluating Spruit and on delivery. The rest of the guide will be published with the reader of a partition.
 > What exists so far is in the [API reference](../api/index.md).
 
 The guide will show how to read a partition's history from the Capture files and then continue
@@ -10,6 +10,7 @@ and storing checkpoints. Every example will be shown in C#, F# and Rust, in tabs
 every example, so an example cannot drift from the API it shows.
 
 If you decide whether your company can use Spruit, begin with [Evaluate Spruit for your company](evaluate.md).
+To learn which events can come twice or be missing, read [What Spruit promises about delivery](delivery.md).
 
 Until the guide is published, the [concepts](../../../design/README.md) describe how Spruit is
 meant to work, and the [decision records](../../../decisions/README.md) explain why it is

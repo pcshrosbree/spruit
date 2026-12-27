@@ -126,6 +126,7 @@ decisions/0103-more-exact-rules-for-merging-partitions.html
 decisions/0104-rare-moments-of-a-storage-request.html
 decisions/0105-what-spruit-promises-about-delivery.html
 decisions/README.html
+guide/delivery.html
 guide/evaluate.html
 guide/index.html
 index.html
