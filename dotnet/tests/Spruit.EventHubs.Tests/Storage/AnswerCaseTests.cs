@@ -1,0 +1,109 @@
+using System.Globalization;
+using System.Text.Json;
+using Shouldly;
+using Spruit.EventHubs.Retries;
+using Spruit.EventHubs.Storage;
+using Xunit;
+
+namespace Spruit.EventHubs.Tests.Storage;
+
+/// <summary>
+/// The cases in <c>testdata/answers/</c>, which both languages share: what Spruit reads out of the headers of an answer. Each goes over a
+/// real connection, since the client below decides what a header that comes twice looks like.
+/// </summary>
+public sealed class AnswerCaseTests
+{
+    /// <summary>So that cases cannot get lost. There can be more, and each is read.</summary>
+    private const int WaitsAtLeast = 48;
+    private const int CodesAtLeast = 24;
+
+    private static readonly Uri s_address = new("https://account.example/files");
+
+    /// <summary>Of real time. A request that does not end fails the test, and does not hold it up for ever.</summary>
+    private static readonly TimeSpan s_longEnough = TimeSpan.FromMinutes(2);
+
+    private static readonly List<JsonElement> s_waits = CasesIn("waits.json");
+    private static readonly List<JsonElement> s_codes = CasesIn("codes.json");
+
+    private static CancellationToken Cancel => TestContext.Current.CancellationToken;
+
+    public static TheoryData<string> Waits() => [.. s_waits.Select(one => TextOf(one, "name"))];
+
+    public static TheoryData<string> Codes() => [.. s_codes.Select(one => TextOf(one, "name"))];
+
+    /// <summary>A clock that stands still.</summary>
+    private sealed class StillClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    private static List<JsonElement> CasesIn(string file)
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "testdata", "answers", file);
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(path));
+        return document.RootElement.Clone().Deserialize<List<JsonElement>>() ?? throw new InvalidDataException(file);
+    }
+
+    private static string TextOf(JsonElement one, string key) =>
+        one.GetProperty(key).GetString() ?? throw new InvalidDataException(key);
+
+    private static JsonElement CaseOf(List<JsonElement> cases, string name) =>
+        cases.Single(one => string.Equals(TextOf(one, "name"), name, StringComparison.Ordinal));
+
+    /// <summary>Asks for a page, and gets this answer.</summary>
+    private static async Task<TryAnswer<StorageAnswer<ListingPage>>> AskAsync(
+        int status,
+        string headers,
+        TimeProvider clock
+    )
+    {
+        await using StorageServer server = new(_ => ServerAnswer.Of(status, headers: headers));
+        using HttpClient connection = ToServer.Client(server.Port);
+        return await new StorageContainer(s_address, new ReadyCredential(), connection, clock)
+            .ListAsync("", null, null, new SilenceCount(), Cancel)
+            .WaitAsync(s_longEnough, Cancel);
+    }
+
+    [Fact]
+    public void Cases_AreAllThere()
+    {
+        s_waits.Count.ShouldBeGreaterThanOrEqualTo(WaitsAtLeast);
+        s_codes.Count.ShouldBeGreaterThanOrEqualTo(CodesAtLeast);
+    }
+
+    [Theory]
+    [MemberData(nameof(Waits))]
+    public async Task ListAsync_ACaseOfAWait_ReadsTheWait(string name)
+    {
+        JsonElement one = CaseOf(s_waits, name);
+        List<List<string>> pairs = one.GetProperty("headers").Deserialize<List<List<string>>>().ShouldNotBeNull();
+        string headers = string.Concat(pairs.Select(pair => $"{pair[0]}: {pair[1]}\r\n"));
+        DateTimeOffset now = DateTimeOffset.Parse(TextOf(one, "now"), CultureInfo.InvariantCulture);
+        long? expected = one.GetProperty("wait").Deserialize<long?>();
+
+        TimeSpan? wait = (await AskAsync(one.GetProperty("status").GetInt32(), headers, new StillClock(now)))
+            .Outcome
+            .RequestedWait;
+
+        (wait?.Ticks).ShouldBe(expected * TimeSpan.TicksPerMillisecond);
+    }
+
+    [Theory]
+    [MemberData(nameof(Codes))]
+    public async Task ListAsync_ACaseOfACode_KeepsTheCodeIfSpruitKnowsIt(string name)
+    {
+        JsonElement one = CaseOf(s_codes, name);
+        string? header = one.GetProperty("header").GetString();
+        int status = one.GetProperty("status").GetInt32();
+
+        TryAnswer<StorageAnswer<ListingPage>> answer = await AskAsync(
+            status,
+            header is null ? "" : $"x-ms-error-code: {header}\r\n",
+            TimeProvider.System
+        );
+
+        AnswerHead head = answer.Answer.Head.ShouldNotBeNull();
+        (head.Error?.ToString()).ShouldBe(one.GetProperty("code").GetString());
+        head.Status.ShouldBe(status);
+    }
+}

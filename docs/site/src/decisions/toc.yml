@@ -220,3 +220,5 @@
   href: ../../../decisions/0115-certificates-on-macos.md
 - name: "0116. Which encryption library Rust uses for storage on Linux and macOS"
   href: ../../../decisions/0116-which-encryption-library-rust-uses.md
+- name: "0120. How Spruit reads storage's answers"
+  href: ../../../decisions/0120-how-spruit-reads-storages-answers.md

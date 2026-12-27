@@ -51,6 +51,8 @@ internal static class RequestedWait
             DateTimeStyles.None,
             out DateTimeOffset until
         )
+        // .NET takes the names of days and months in small letters too, and HTTP does not.
+        && string.Equals(string.Create(CultureInfo.InvariantCulture, $"{until:r}"), text, StringComparison.Ordinal)
             ? until - now
             : null;
 }
