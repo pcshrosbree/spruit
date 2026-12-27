@@ -77,7 +77,7 @@ The name in brackets is the promise's name in the files.
 - The limit or the cancellation of one request does not end another one that needs the same token. (93.1) [P18]
 - If the program cancels before the error of a limit has come out, the cancellation counts. (93.9) [P19]
 - A whole answer that arrived before Spruit acted on a limit or a cancellation counts, also if the answer is a failure. (93.8) [P20]
-- No try goes out if the wait for its token was too long for the request, or if that fetch ended without a token. (93.1) [P21]
+- No try goes out if the wait for its token was too long for the request, or if that fetch ended without a token. This is about a request that has no valid token. With one, 0107 holds. (93.1) [P21]
 - A wait that `Backoff`, Spruit's own strategy, chooses with its default values is at least half a second, and at least as long as storage asks for. If it would
   not end before the limit, Spruit fails the request at once. With 10.5 seconds or more left, by the time that the strategy is told, a wait leaves ten of them, if storage's wait allows that, and it is shortened no more than that needs. If requests share
   a token, that is the longest time that any of them has, so another one can have less left, or fail. (93.1, 93.5, 93.6) [eleven names that begin with P10]
@@ -119,6 +119,7 @@ A fault that needs three requests, or more failed tries of a request than these,
 - The time of 30 seconds without a byte (93.3). In the model, a try simply comes to an end, but for the cases in which it hangs.
 - A part that is fetched ahead (93.12, 93.13), and a strategy that throws or panics (93.21, 93.22).
 - Several hubs, and more than two requests.
+- A new token while the old one is still valid ([0107](../../docs/decisions/0107-when-spruit-fetches-a-new-token-for-storage.md)). In the model, a token is there or has run out.
 - The search for an offset (93.14), what an error says, the log and the counters.
 - `Backoff` with other values than the default ([0094](../../docs/decisions/0094-names-for-retries-and-the-waits-that-spruit-brings-along.md)). With a small first value, waits can be
   shorter than half a second, and with zero, tries can follow each other at once.

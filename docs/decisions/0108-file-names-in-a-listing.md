@@ -2,7 +2,7 @@
 
 > *If a file's name almost fits Capture's format, Spruit warns. The warning writes the part that fits as it is, and what comes after it escaped and cut. If one listing has the same name twice, that is one file, and its last entry counts.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0111](0111-when-storage-gives-wrong-answers-or-lists-without-an-end.md)
 - **Date:** 2026-12-27
 - **Deciders:** Peter Shrosbree
 - **Adds to:** [0081](0081-several-capture-files-of-one-second.md) (point 5, the warning that gives the name), [0089](0089-further-files-of-one-second-count-in-every-name-format.md) (point 3) and [0083](0083-a-capture-file-that-changes.md) (point 5, a file in another version)

@@ -52,7 +52,8 @@ AMQP reads. It will also report both rates for the merged output of a
   record was read into ([decision 0012](../decisions/0012-hand-written-avro-decoder.md)). The
   .NET default normally copies it into the event's own memory; pooled batches can keep the slice
   ([decision 0036](../decisions/0036-who-owns-an-events-memory.md)).
-- **Listing.** List blobs by date prefix and cache the listings. Never list a whole container.
+- **Listing.** List blobs by date prefix and cache the listings. Never list a whole container. The list of a partition's files has a bound of 10 million files, kept as numbers. By calculation, not measured, that is about 400 MB with ordinary names, and up to about 200 MB more if very long numbers stand at their end
+  ([decision 0111](../decisions/0111-when-storage-gives-wrong-answers-or-lists-without-an-end.md)).
 - **Index search.** To read a blob's first record, a ranged GET of roughly the first 64 KB of
   the blob should be enough. This size is an estimate to confirm against real files. See
   [Seeking](reader.md#seeking).
