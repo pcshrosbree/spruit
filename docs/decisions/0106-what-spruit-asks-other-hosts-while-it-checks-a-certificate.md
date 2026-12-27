@@ -2,7 +2,7 @@
 
 > *Nothing. If a server leaves out a certificate that is needed to check it, and the machine does not have it, the connection is refused. Spruit does not fetch it from the address that the server's certificate names. The error says what may be missing, if the system tells Spruit so. Spruit also does not ask whether a certificate has been withdrawn, so a withdrawn one that has not expired can still be accepted.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0114](0114-certificates-in-rust-on-windows.md)
 - **Date:** 2026-12-26
 - **Deciders:** Peter Shrosbree
 - **Adds to:** [0101](0101-how-spruit-connects.md), point 13

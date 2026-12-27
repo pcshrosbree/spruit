@@ -129,6 +129,7 @@ decisions/0106-what-spruit-asks-other-hosts-while-it-checks-a-certificate.html
 decisions/0107-when-spruit-fetches-a-new-token-for-storage.html
 decisions/0108-file-names-in-a-listing.html
 decisions/0111-when-storage-gives-wrong-answers-or-lists-without-an-end.html
+decisions/0114-certificates-in-rust-on-windows.html
 decisions/README.html
 guide/delivery.html
 guide/evaluate.html
