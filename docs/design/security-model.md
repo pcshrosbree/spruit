@@ -35,7 +35,7 @@ No release has been made, and nothing in Spruit reads from Azure yet. If you cop
 | [Handlers and other code of yours](#handlers-and-other-code-of-yours) | Your code, which runs with all the rights of your program | **Design:** a batch whose handler failed is not saved | Code that hangs. Errors of your own stream | Treat what is in an event as untrusted input |
 | [The checkpoint store](#the-checkpoint-store) | The store, and everybody who can write to it | **Design:** a store has to refuse the writes of a former owner. How it does that is open | Checkpoints that somebody changes on purpose. Events that come twice | Let only the service itself write there |
 | [Packages](#packages) | nuget.org, crates.io, GitHub, and the libraries that Spruit uses | **Built:** dependencies are checked for known vulnerabilities. **Planned:** publishing without a stored key, in Rust after a crate's first version | Spruit's own copy of a decompressor for Rust, which is checked by hand | Keep Spruit and its dependencies up to date |
-| [Logs, metrics and traces](#logs-metrics-and-traces) | Your code that receives them | **Built:** an error about a file holds no body and no property. **Design:** neither does Spruit's telemetry, but for the ids and flags of a sender's trace | Names of hubs and hosts, and sequence numbers: they can be reported. The logs and traces of the libraries below Spruit | Decide who may read them |
+| [Logs, metrics and traces](#logs-metrics-and-traces) | Your code that receives them | **Built:** an error about a file holds no body and no property. **Design:** neither does Spruit's telemetry, but for the ids and flags of a sender's trace. In .NET, the storage library's own logs and traces are off for Spruit's client | Names of hubs and hosts, and sequence numbers: they can be reported. The storage library's own logs and traces in Rust. What Spruit does about those of the AMQP libraries is open | Decide who may read them. In Rust, keep the storage library's Cargo feature `debug` off |
 
 ## Capture files
 
@@ -90,6 +90,8 @@ For the hub, the contributor guides demand that its bytes count as untrusted and
 limits themselves are [open](#open-questions), and so are the limits on time. By the design so far, one wait has no end: if Capture has stalled, and the hub doesn't answer the switch to it
 ([decision 0085](../decisions/0085-how-long-spruit-waits-for-storage.md), "Not settled here"; [#40](https://github.com/pcshrosbree/spruit/issues/40)).
 
+**What you do:** keep the time limit for storage, or choose another. Decide which certificates the machine trusts.
+
 ## Sign-in and tokens
 
 Built:
@@ -113,7 +115,7 @@ rights for the checkpoint store alone. If Spruit is to look up Capture's setting
 
 ## Paths on a disk
 
-Spruit opens the path that you give. It follows links, and doesn't keep a read inside a folder. In .NET, each loop over the events opens the path anew.
+Spruit opens the path that you give. It follows links, and doesn't keep a read inside a folder. In .NET, each loop over the events opens the path anew. The asynchronous read opens it on a thread of its own, which takes over what flows with the caller. On Windows, that can include another user, on whose behalf the program opens the file.
 
 Built, for [CAP-37](../../spec/capture-file.md#where-the-bytes-come-from):
 
@@ -165,7 +167,8 @@ Design:
 - **If the store doesn't answer at the start, the run fails.** It never takes that for a first start ([decision 0058](../decisions/0058-a-run-and-how-it-saves-stops-and-fails.md), point 3).
 - **With a coordinator, a live read is exclusive in its consumer group.** It disconnects the readers of the partition there that are not exclusive, and exclusive ones with a lower number, such as a former owner. One with a higher number, whoever runs it, can keep Spruit out
   ([decision 0052](../decisions/0052-the-consumer-group-of-a-live-read.md)).
-- **A resume normally compares three fields of the event with the checkpoint.** In some cases it goes on without having found the event ([invariant 5](invariants.md)). The comparison finds mistakes. It is no protection against
+- **A resume normally compares three fields of the event with the checkpoint.** If only the offset differs, the match counts as probable, and a gap item says that it is unproven. With `Gaps.Stop`, the read ends there
+  ([decision 0098](../decisions/0098-when-only-the-offset-differs.md)). In some cases it goes on without having found the event ([invariant 5](invariants.md)). The comparison finds mistakes. It is no protection against
   somebody who changes a checkpoint on purpose.
 
 What this does not cover:
@@ -193,8 +196,8 @@ What this does not cover:
 - **A second person's approval.** Every change to `main` needs a pull request and passing checks. But Spruit has one maintainer, so no approval by somebody else is required
   ([Pull requests](../contributing/git-workflow.md#pull-requests), point 7).
 - **Older versions.** Once there are releases, only the newest version of a package gets fixes, so a fix can mean an upgrade ([security policy](../../SECURITY.md#supported-versions)).
-- **Microsoft's libraries.** Once Spruit reads from Azure, its Event Hubs packages for .NET and Rust bring them along, also for a program that only reads files from a disk
-  ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md) and [decision 0072](../decisions/0072-the-storage-library.md), "Consequences").
+- **Microsoft's libraries.** Once Spruit reads from Azure, its Event Hubs package for .NET brings them along, also for a program that only reads files from a disk. So does the crate for Rust, unless the program turns off
+  its Cargo feature `storage` ([decision 0099](../decisions/0099-storage-dependencies-logs-and-two-rules-for-retries.md), point 4).
 - **Spruit's own copy of a decompressor for Rust.** It is exempt from the strict lints of the crate, and no tool checks it for advisories. Corrections are brought over by hand, and the dependencies of Rust's fuzz targets are checked by hand too
   ([decision 0046](../decisions/0046-our-own-copy-of-a-decompressor-for-rust.md)).
 - **Where an assembly comes from.** A strong name is no proof of that: the private key for the .NET assemblies is public on purpose
@@ -220,9 +223,16 @@ Design:
   event ([decision 0091](../decisions/0091-what-spruit-does-for-traces.md), point 3).
 - **What it does hold:** metrics, logs and spans can name the namespace, the hub and the partition. Logs and spans can also hold sequence numbers, and spans the consumer group and the name of the host that was asked, which for storage gives the account's name.
 
-These promises are about Spruit's own logs, metrics and traces, and not about those of the libraries below it ([open](#open-questions)).
+- **In .NET, Spruit switches off the storage library's own logs and traces,** for the client that it makes
+  ([decision 0099](../decisions/0099-storage-dependencies-logs-and-two-rules-for-retries.md), point 5).
 
-**What you do:** decide who may read your logs, metrics and traces. Check what your own code logs of an event.
+What this does not cover:
+
+- **The storage library's own logs and traces in Rust.** Spruit can't switch them off alone, so your program decides what to keep of them. The library logs the addresses of requests and some headers, and normally hides the token.
+  Its Cargo feature `debug` removes that protection, for Spruit's requests too. The log level `debug` does not (decision 0099, point 6).
+- **The AMQP libraries' own logs and traces.** What Spruit does about them is [open](#open-questions).
+
+**What you do:** decide who may read your logs, metrics and traces. Check what your own code logs of an event. In Rust, make sure that nothing in your program turns on the storage library's Cargo feature `debug`.
 
 ## Open questions
 
@@ -237,4 +247,4 @@ Spruit promises nothing on these points today. These are the ones that matter mo
 | Can a hub be opened with a key or a connection string in place of a credential? | [#34](https://github.com/pcshrosbree/spruit/issues/34) |
 | Are the decoder's limits the right ones? | [#20](https://github.com/pcshrosbree/spruit/issues/20) |
 | How can you check where a package came from? | [#32](https://github.com/pcshrosbree/spruit/issues/32) has the publishing, but not this |
-| Does Spruit switch off the logs and traces of the libraries below it? | Decisions [0072](../decisions/0072-the-storage-library.md) and [0091](../decisions/0091-what-spruit-does-for-traces.md) leave it open |
+| What does Spruit do about the AMQP libraries' own logs and traces? | None yet. [Decision 0099](../decisions/0099-storage-dependencies-logs-and-two-rules-for-retries.md) settles it for the storage libraries only |
