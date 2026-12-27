@@ -729,7 +729,8 @@ ConnectTo = "hub-gateway.example.com",                        // in the place of
 - **A proxy that asks for a password is not supported yet.** `Proxy.At` refuses an address with a user name or password. If the variable holds one, opening the hub fails, but only if Spruit would need that proxy.
 - **With `ConnectTo`, the certificate still has to be valid for the namespace's name.** This is meant for a gateway that passes the encrypted bytes on, and so sees neither the token nor the events. One with only a certificate for its own name is refused. The setting holds for AMQP and for questions over HTTPS, on the usual ports. A [private endpoint](https://learn.microsoft.com/azure/event-hubs/private-link-service) needs no `ConnectTo`, but whoever looks up the namespace's name, Spruit or the proxy, has to be given its private address.
 - **Hubs of one namespace share an AMQP connection** if they were given the same object as their first credential, and if both connect over TCP or both over WebSockets, to the same host, and through the same proxy or none. What counts is what each found when it was opened.
-- **No setting turns the check of certificates off.** Spruit trusts what the machine trusts.
+- **No setting turns the check of certificates off.** Spruit trusts what the machine trusts. To check a certificate, it asks no other host: it fetches none that the server has left out, and does not ask whether one has been withdrawn
+  ([decision 0106](../decisions/0106-what-spruit-asks-other-hosts-while-it-checks-a-certificate.md)). If a server or proxy leaves out one that is needed and the machine doesn't have it, the connection is refused until it is installed on the machine.
 
 ### The consumer group
 

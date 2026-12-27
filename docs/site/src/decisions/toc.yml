@@ -202,3 +202,5 @@
   href: ../../../decisions/0104-rare-moments-of-a-storage-request.md
 - name: "0105. What Spruit promises about delivery"
   href: ../../../decisions/0105-what-spruit-promises-about-delivery.md
+- name: "0106. What Spruit asks other hosts while it checks a certificate"
+  href: ../../../decisions/0106-what-spruit-asks-other-hosts-while-it-checks-a-certificate.md
