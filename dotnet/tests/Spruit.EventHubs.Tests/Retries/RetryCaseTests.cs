@@ -26,7 +26,7 @@ public sealed class RetryCaseTests
         ];
 
     [Fact]
-    public void Names_OfTheSharedCases_AreAllThere() => Names().Count.ShouldBeGreaterThanOrEqualTo(63);
+    public void Names_OfTheSharedCases_AreAllThere() => Names().Count.ShouldBeGreaterThanOrEqualTo(85);
 
     [Theory]
     [MemberData(nameof(Names))]

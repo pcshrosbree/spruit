@@ -35,12 +35,6 @@ TRY_KEYS = {
     "name_found",
     "token_runs_out",
 }
-# If `ended` throws while the request is ending with one of these, the exception does not come out.
-FIRST_CAUSES = {"time_up", "cancelled", "not_tried_again"}
-
-
-class Open(Exception):
-    """The decisions do not say what follows here, so no case may ask for it."""
 
 
 class Over(Exception):
@@ -98,12 +92,11 @@ class Request:
         if answer.get("cancelled_inside"):
             self.cancel = self.now
         stop = self.stopped()
-        if stop and "give_up" in answer and stop.end["outcome"] == "cancelled":
-            raise stop
-        if stop and ("give_up" in answer or "throws" in answer):
-            raise Open("the strategy gives up or throws when the request is over already")
+        # What the call brought goes before the limit, and an exception also before a cancellation (0104, point 2).
         if "throws" in answer:
             raise Over("threw", exception=answer["throws"])
+        if stop and "give_up" in answer and stop.end["outcome"] == "cancelled":
+            raise stop
         return answer
 
     def tell(self, result):
@@ -125,8 +118,6 @@ class Request:
             end = over.end
         taken = self.given.get("taken_at")
         cancelled = taken is not None and self.cancel is not None and self.cancel < taken
-        if cancelled and end["outcome"] == "threw":
-            raise Open("a cancellation after an exception of the strategy")
         if cancelled and end["outcome"] in BEFORE_IT_IS_OUT:
             end = {"outcome": "cancelled"}
         return {"calls": self.calls, "tries": self.sent, "end": {"at": self.now, "tries": len(self.sent), **end}}
@@ -140,20 +131,26 @@ class Request:
         try:
             allowed = self.wait_and_ask(answer)
             result, over = self.send() if allowed else ("abandoned", None)
-        except Over as stop:
-            # The first exception stays (0093, point 21).
-            if self.tell("abandoned") and stop.end["outcome"] not in FIRST_CAUSES | {"threw"}:
-                raise Open("ended throws when the request is over already") from None
+        except Over:
+            # What has ended the request stays, also if ended throws (0093, point 21; 0099, point 7; 0104, point 4).
+            self.tell("abandoned")
             raise
         thrown = self.tell(result)
         answered = over and over.end["outcome"] == "answered"
-        if thrown and not over and (stop := self.stopped()):
-            raise stop
-        if answered and thrown or over and self.stopped() and not answered:
-            raise Open("two things end the request at once")
-        self.by_ended = not over and thrown is not None
-        if over or thrown:
-            raise over or thrown
+        if answered:
+            # The answer counted, so nothing else has ended the request (0104, point 3).
+            self.by_ended = thrown is not None
+            raise thrown or over
+        stop = self.stopped()
+        if over:
+            # The failure goes before the limit, but not before a cancellation (0104, point 6).
+            raise stop if stop and stop.end["outcome"] == "cancelled" else over
+        if thrown:
+            # After a failure, Spruit looks at the limit before it calls ended, and at a cancellation only after it (0104, point 5).
+            is_up = self.limit is not None and self.now >= self.limit
+            found = stop if is_up or not allowed else None
+            self.by_ended = found is None
+            raise found or thrown
         if stop := self.stopped() if allowed else self.pass_until(self.now + self.pause):
             raise stop
         # Spruit has the token before it asks (0090, point 5).
@@ -299,14 +296,19 @@ def check(case):
             found = request.run()
         except (IndexError, KeyError) as error:
             return f"its events do not suffice: {error!r}"
-        except Open as error:
-            return f"the decisions leave this open: {error}"
-        if request.answers or request.events or any(int(n) > request.told for n in given.get("ended_throws", {})):
+        if (
+            request.answers
+            or request.events
+            or not set(given.get("ended_throws", {})) <= {str(n) for n in range(1, request.told + 1)}
+        ):
             return "not all of its events are used"
         if request.renewed != sum("token_runs_out" in event for event in given["tries"]):
             return "a token runs out during a try that no other question follows"
         if request.by_ended and "only" not in case:
             return "the exception of ended comes out, which is for .NET alone"
+        below_zero = any(answer.get("wait", 0) < 0 for answer in given["strategy"])
+        if "only" in case and not request.by_ended and not below_zero:
+            return "nothing in it is for .NET alone"
         expected = with_pauses(case["expected"], pause)
         for part in ("calls", "tries"):
             for number, (want, have) in enumerate(zip(expected[part], found[part], strict=False), 1):

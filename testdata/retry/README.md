@@ -80,22 +80,19 @@ A cancellation or a limit has its effect at its own moment. Spruit cannot interr
 | `time_up` | The limit is over, or a wait did not end before it |
 | `no_token` | The token ran out, and there was no new one |
 | `cancelled` | The program cancelled before the request had an answer. It also counts if the request had already failed in one of the ways from `refused` to `no_token`, but the program had not taken the error yet. In Rust, nothing comes out then |
-| `threw` | The strategy threw this `exception` |
+| `threw` | The strategy threw this `exception`. If the program has cancelled, nothing comes out in Rust |
 
 **The pause after a "no".** Spruit pauses for 100 milliseconds after `may_send` has said no ([decision 0099](../../docs/decisions/0099-storage-dependencies-logs-and-two-rules-for-retries.md)). The cases do not count on that length. A test adds it: `pauses` says how many have passed since the request began, and each one is added to `at`, `from`, `to` and `elapsed`, and taken from `time_left` and `requested_wait`. Without this key, there was none. In the cases, every pause that is taken from `requested_wait` comes after the failure with which storage asked for that wait. The cases hold for every pause of more than a millisecond and less than a second, if all pauses of one request are equally long. With a shorter pause, `the-limit-after-a-no` and `cancelled-after-a-no` would need one more answer of the strategy. The script tries 2, 100 and 999 milliseconds.
 
-**A cancellation and another error.** A cancellation goes before the errors of `time_up`, `refused`, `gave_up`, `not_tried_again` and `no_token`, as long as the error has not come out.
+**A cancellation and another error.** A cancellation goes before the errors of `time_up`, `refused`, `gave_up`, `not_tried_again` and `no_token`, as long as the error has not come out. It does not go before `threw`.
 
-**`ended` throws while the request is ending already.** If that is because of the limit, a cancellation, or a failure after which the rules allow no other try (`not_tried_again`), that first cause counts, and the exception does not come out. In Rust, Spruit catches the panic of `ended` for this. If the request would have gone on, it ends with the exception in .NET. In Rust, `ended` must not panic, and no case asks what follows.
+**A call of `wait_before` or `may_send` that throws** ends the request with that exception, also if the limit is over by then or the program has cancelled. If `wait_before` gives up when the limit is over, that counts too, and not the limit.
 
-[Decision 0099](../../docs/decisions/0099-storage-dependencies-logs-and-two-rules-for-retries.md) says both.
+**`ended` throws while the request is ending already.** If that is because of the limit, a cancellation, a failure after which the rules allow no other try (`not_tried_again`), or a token that could not be renewed (`no_token`), that first cause counts, and the exception does not come out. In Rust, Spruit catches the panic of `ended` for this. If the request would have gone on, or the try was answered, it ends with the exception in .NET. After a failure that allows another try, Spruit looks at the limit before it calls `ended`, and at a cancellation only after it. So such a cancellation has not ended the request yet, and the exception comes out. In Rust, `ended` must not panic, so the cases in which its exception comes out are for .NET alone.
 
-**No case asks for these,** since the decisions leave them open or can be read in two ways:
+**A failure after which the rules allow no other try** counts also if the limit is over by then, as long as Spruit sees the failure first.
 
-- The program cancels after the strategy has thrown, and before it has taken that error.
-- The limit is over, or the program cancels, while a call of `wait_before` or `may_send` runs, and that call then throws. The same for the limit if `wait_before` gives up.
-- `ended` throws after a try whose result is `answered`, or after a token could not be renewed.
-- A failure that by itself ends the request as `not_tried_again` comes just when the limit is over or the program cancels.
+[Decision 0099](../../docs/decisions/0099-storage-dependencies-logs-and-two-rules-for-retries.md) and [decision 0104](../../docs/decisions/0104-rare-moments-of-a-storage-request.md) say all this.
 
 ## What the cases do not cover
 
@@ -106,4 +103,6 @@ A cancellation or a limit has its effect at its own moment. Spruit cannot interr
 - **A request for a file's properties.** Its kind is `read_file`, and nothing else is different.
 - **Which fault it is** when a name server does not answer, a certificate is refused, or bytes come that are not HTTP. A case gives the fault by its name.
 - **The texts of errors, the log and the metrics.**
-- **What the stream does** when a request that it needs has failed.
+- **A limit or a cancellation that comes while `ended` runs.** Here, that call takes no time. If the limit ends only then, and `ended` throws, the exception counts.
+- **An answer that says success and is no list of files.** For the strategy it is an answer like any other.
+- **What the stream does** when a request that it needs has failed, and which events still come out after a cancellation.

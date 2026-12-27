@@ -16,7 +16,7 @@ use crate::retry::steps::{
 use crate::retry::{RequestKind, RetryContext, RetryFailure, StorageMemory, TryResult};
 
 /// So that cases for Rust cannot get lost. There can be more, and each is read.
-const AT_LEAST: usize = 68;
+const AT_LEAST: usize = 78;
 const NUMBER: u64 = 7;
 /// So long nothing may come from storage.
 const SILENCE: u64 = 30_000;

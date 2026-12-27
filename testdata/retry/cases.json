@@ -1867,5 +1867,360 @@
       ],
       "end": {"at": 5000, "outcome": "time_up", "tries": 1}
     }
+  },
+  {
+    "name": "cancelled-after-wait-before-threw",
+    "description": "The request has ended with the exception, and the program cancels before it takes that. The exception stays. In Rust, the stream has been dropped, and nothing comes out.",
+    "given": {
+      "limit": 300000,
+      "cancel_at": 1000,
+      "taken_at": 2000,
+      "strategy": [
+        {"throws": "A"}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 0, "outcome": "threw", "tries": 0, "exception": "A"}
+    }
+  },
+  {
+    "name": "cancelled-after-ended-threw",
+    "description": "The exception of `ended` stays in the same way. In Rust, `ended` must not panic.",
+    "only": ".NET",
+    "given": {
+      "limit": 300000,
+      "cancel_at": 2000,
+      "taken_at": 3000,
+      "ended_throws": {"1": "B"},
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 1000, "status": 503}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 1000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 1000, "given_up": false}
+      ],
+      "end": {"at": 1000, "outcome": "threw", "tries": 1, "exception": "B"}
+    }
+  },
+  {
+    "name": "wait-before-throws-after-the-limit",
+    "description": "The limit ends while the call runs, and the call then throws. The exception counts.",
+    "given": {
+      "limit": 5000,
+      "strategy": [
+        {"throws": "A", "takes": 6000}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 6000, "outcome": "threw", "tries": 0, "exception": "A"}
+    }
+  },
+  {
+    "name": "wait-before-throws-after-a-cancellation",
+    "description": "The program cancels while the call runs, and the call then throws. The exception counts. In Rust, nothing comes out.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"throws": "A", "takes": 2000, "cancelled_inside": true}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 2000, "outcome": "threw", "tries": 0, "exception": "A"}
+    }
+  },
+  {
+    "name": "may-send-throws-after-the-limit",
+    "description": "The limit ends while `may_send` runs, which then throws. The exception counts, and the granted wait is reported as abandoned.",
+    "given": {
+      "limit": 5000,
+      "strategy": [
+        {"wait": 0},
+        {"throws": "A", "takes": 6000}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 6000, "result": "abandoned", "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 6000, "outcome": "threw", "tries": 0, "exception": "A"}
+    }
+  },
+  {
+    "name": "may-send-throws-after-a-cancellation",
+    "description": "The program cancels while the call runs, and the call then throws. The exception counts. In Rust, nothing comes out.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"wait": 0},
+        {"throws": "A", "takes": 2000, "cancelled_inside": true}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 2000, "result": "abandoned", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 2000, "outcome": "threw", "tries": 0, "exception": "A"}
+    }
+  },
+  {
+    "name": "refused-after-the-limit",
+    "description": "The limit ends while `wait_before` runs, which then gives up before any try. The error says that the strategy refused the request, and not that the time is up.",
+    "given": {
+      "limit": 5000,
+      "strategy": [
+        {"give_up": true, "takes": 6000}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 6000, "outcome": "refused", "tries": 0}
+    }
+  },
+  {
+    "name": "given-up-after-the-limit",
+    "description": "The limit ends while `wait_before` runs, which then gives up after a failed try. The error says that the strategy gave up, and how the try failed.",
+    "given": {
+      "limit": 5000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"give_up": true, "takes": 5000}
+      ],
+      "tries": [
+        {"after": 1000, "status": 503}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 1000, "result": "failed", "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 1000, "elapsed": 1000, "time_left": 4000, "failed_tries": 1, "last_failure": "busy", "http_status": 503, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 1000, "given_up": false}
+      ],
+      "end": {"at": 6000, "outcome": "gave_up", "tries": 1, "last_failure": "busy"}
+    }
+  },
+  {
+    "name": "ended-throws-after-an-answer",
+    "description": "The request ends with the exception, and the answer is not used. In Rust, `ended` must not panic.",
+    "only": ".NET",
+    "given": {
+      "limit": 300000,
+      "ended_throws": {"1": "B"},
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 1000, "status": 200}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 1000, "result": "answered", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 1000, "given_up": false}
+      ],
+      "end": {"at": 1000, "outcome": "threw", "tries": 1, "exception": "B"}
+    }
+  },
+  {
+    "name": "ended-throws-after-an-answer-at-the-limit",
+    "description": "The answer was there before Spruit acted on the limit, so it counted, and the limit has not ended the request. So the exception comes out.",
+    "only": ".NET",
+    "given": {
+      "limit": 5000,
+      "ended_throws": {"1": "B"},
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 5000, "status": 200, "before_stop": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 5000, "result": "answered", "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 5000, "given_up": false}
+      ],
+      "end": {"at": 5000, "outcome": "threw", "tries": 1, "exception": "B"}
+    }
+  },
+  {
+    "name": "ended-throws-after-an-answer-at-a-cancellation",
+    "description": "The answer was there before Spruit acted on the cancellation, so it counted. The exception takes its place, and the cancellation does not replace that.",
+    "only": ".NET",
+    "given": {
+      "limit": 300000,
+      "cancel_at": 3000,
+      "ended_throws": {"1": "B"},
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 3000, "status": 200, "before_stop": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 3000, "result": "answered", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 3000, "given_up": false}
+      ],
+      "end": {"at": 3000, "outcome": "threw", "tries": 1, "exception": "B"}
+    }
+  },
+  {
+    "name": "ended-throws-after-a-failure-at-a-cancellation",
+    "description": "After a 503 there would be another try. Spruit looks at the cancellation only after the call of `ended`, so that has not ended the request yet, and the exception comes out.",
+    "only": ".NET",
+    "given": {
+      "limit": 300000,
+      "cancel_at": 3000,
+      "ended_throws": {"1": "B"},
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 3000, "status": 503, "before_stop": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 3000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 3000, "given_up": false}
+      ],
+      "end": {"at": 3000, "outcome": "threw", "tries": 1, "exception": "B"}
+    }
+  },
+  {
+    "name": "ended-throws-after-a-token-could-not-be-renewed",
+    "description": "The request has failed already, so the error about the token comes out, and not the exception of `ended`.",
+    "given": {
+      "limit": 300000,
+      "ended_throws": {"1": "B"},
+      "strategy": [
+        {"wait": 5000, "token_runs_out": {"takes": 3000, "fails": true}}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 8000, "result": "abandoned", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 8000, "outcome": "no_token", "tries": 0}
+    }
+  },
+  {
+    "name": "a-failure-that-is-not-tried-again-at-the-limit",
+    "description": "The name of the account was never found, and Spruit sees that before it acts on the limit. The error says how the try failed, and not that the time is up.",
+    "given": {
+      "limit": 5000,
+      "found_name": false,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 5000, "fault": "host_not_found", "before_stop": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 5000, "result": "failed", "elapsed": 0, "time_left": 5000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 5000, "given_up": false}
+      ],
+      "end": {"at": 5000, "outcome": "not_tried_again", "tries": 1, "last_failure": "host_not_found"}
+    }
+  },
+  {
+    "name": "a-failure-that-is-not-tried-again-at-a-cancellation",
+    "description": "Spruit sees the failure before it acts on the cancellation. The strategy hears that the try failed, and the program gets the cancellation.",
+    "given": {
+      "limit": 300000,
+      "found_name": false,
+      "cancel_at": 3000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 3000, "fault": "host_not_found", "before_stop": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 3000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 3000, "given_up": false}
+      ],
+      "end": {"at": 3000, "outcome": "cancelled", "tries": 1}
+    }
   }
 ]

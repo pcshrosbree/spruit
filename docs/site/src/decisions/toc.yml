@@ -198,3 +198,5 @@
   href: ../../../decisions/0102-which-versions-get-fixes.md
 - name: "0103. More exact rules for merging partitions"
   href: ../../../decisions/0103-more-exact-rules-for-merging-partitions.md
+- name: "0104. Rare moments of a storage request"
+  href: ../../../decisions/0104-rare-moments-of-a-storage-request.md
