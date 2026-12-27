@@ -11,7 +11,7 @@ public sealed class BackoffTests
     private const uint Most = uint.MaxValue;
     private static readonly TimeSpan s_day = TimeSpan.FromDays(1);
 
-    private static RetryContext After(int failedTries, TimeSpan? left = null, TimeSpan? requested = null) =>
+    private static RetryContext After(long failedTries, TimeSpan? left = null, TimeSpan? requested = null) =>
         new()
         {
             Kind = RequestKind.ReadFile,
@@ -21,7 +21,7 @@ public sealed class BackoffTests
         };
 
     /// <summary>With a draw of 0, the wait is the ceiling.</summary>
-    private static double CeilingAfter(Backoff backoff, int failedTries) =>
+    private static double CeilingAfter(Backoff backoff, long failedTries) =>
         backoff.WaitBefore(After(failedTries), less: 0, more: 0).TotalSeconds;
 
     private static TimeSpan Seconds(double seconds) => TimeSpan.FromSeconds(seconds);
@@ -38,7 +38,9 @@ public sealed class BackoffTests
     [InlineData(64, 30)]
     [InlineData(65, 30)]
     [InlineData(int.MaxValue, 30)]
-    public void WaitBefore_TheDefault_DoublesUpToThirtySeconds(int failedTries, double expected) =>
+    [InlineData(int.MaxValue + 1L, 30)]
+    [InlineData(long.MaxValue, 30)]
+    public void WaitBefore_TheDefault_DoublesUpToThirtySeconds(long failedTries, double expected) =>
         CeilingAfter(Backoff.Default, failedTries).ShouldBe(expected);
 
     [Theory]
@@ -56,7 +58,9 @@ public sealed class BackoffTests
     [InlineData(12, 20)]
     [InlineData(13, 20)]
     [InlineData(int.MaxValue, 20)]
-    public void WaitBefore_Fibonacci_AddsTheTwoBefore(int failedTries, double expected) =>
+    [InlineData(int.MaxValue + 1L, 20)]
+    [InlineData(long.MaxValue, 20)]
+    public void WaitBefore_Fibonacci_AddsTheTwoBefore(long failedTries, double expected) =>
         CeilingAfter(Backoff.Fibonacci(Seconds(0.2), Seconds(20)), failedTries).ShouldBe(expected);
 
     /// <summary>The longest time of the type is allowed too, and no ceiling goes beyond it or below the one before.</summary>

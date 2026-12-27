@@ -1,0 +1,84 @@
+using Shouldly;
+using Xunit;
+
+namespace Spruit.EventHubs.Tests.Retries;
+
+/// <summary>
+/// A clock for one request. It stands still until a test moves it. The request makes one timer for each of its waits, as the last
+/// thing before it waits. So a new timer says that it does.
+/// </summary>
+internal sealed class RequestClock : TimeProvider, IDisposable
+{
+    private readonly SemaphoreSlim _made = new(0);
+    private Action? _run;
+
+    /// <summary>The time now.</summary>
+    public TimeSpan Now { get; set; }
+
+    /// <summary>When the timer of the present wait is due. Null for never.</summary>
+    public TimeSpan? Due { get; private set; }
+
+    /// <summary>The times for which a timer was set, in order.</summary>
+    public List<TimeSpan> Set { get; } = [];
+
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+    public override long GetTimestamp() => Now.Ticks;
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        _run = () => callback(state);
+        RequestTimer timer = new(this);
+        timer.Change(dueTime, period);
+        _made.Release();
+        return timer;
+    }
+
+    /// <summary>Comes back when the request waits anew or is over. If it does neither, the test fails after two minutes of real time.</summary>
+    /// <returns>False if it is over.</returns>
+    public async Task<bool> WaitsAnewAsync(Task run)
+    {
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(
+            TestContext.Current.CancellationToken
+        );
+        Task<bool> made = _made.WaitAsync(TimeSpan.FromMinutes(2), stop.Token);
+#pragma warning disable VSTHRD003 // The request needs no thread of the test's.
+        if (await Task.WhenAny(run, made) == run)
+#pragma warning restore VSTHRD003
+        {
+            await stop.CancelAsync();
+            return false;
+        }
+        (await made).ShouldBeTrue("the request neither waits anew nor ends");
+        return true;
+    }
+
+    /// <summary>Runs the timer.</summary>
+    /// <returns>False if it was set again, so that the wait goes on.</returns>
+    public bool Fire()
+    {
+        int before = Set.Count;
+        _run.ShouldNotBeNull()();
+        return Set.Count == before;
+    }
+
+    public void Dispose() => _made.Dispose();
+
+    private sealed class RequestTimer(RequestClock clock) : ITimer
+    {
+        public bool Change(TimeSpan dueTime, TimeSpan period)
+        {
+            clock.Set.Add(dueTime);
+            clock.Due = dueTime == Timeout.InfiniteTimeSpan ? null : clock.Now + dueTime;
+            return true;
+        }
+
+        public void Dispose() => clock.Due = null;
+
+        public ValueTask DisposeAsync()
+        {
+            Dispose();
+            return ValueTask.CompletedTask;
+        }
+    }
+}

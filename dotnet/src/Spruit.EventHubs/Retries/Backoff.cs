@@ -9,7 +9,7 @@ namespace Spruit.EventHubs.Retries;
 /// It keeps nothing of a request, so any number of threads can use one object at once. A function of the program's own has to allow
 /// that too.
 /// </remarks>
-internal sealed class Backoff
+internal sealed class Backoff : IRetryStrategy
 {
     /// <summary>What a last try should have before the limit. All of this counts in ticks, since a calculation with times can throw.</summary>
     private const long ForLastTry = 10 * TimeSpan.TicksPerSecond;
@@ -71,6 +71,9 @@ internal sealed class Backoff
     /// </summary>
     public TimeSpan WaitBefore(RetryContext next) => WaitBefore(next, Draw(), Draw());
 
+    /// <summary>It never gives up: the limit ends a request.</summary>
+    TimeSpan? IRetryStrategy.WaitBefore(RetryContext next) => WaitBefore(next);
+
     /// <summary>The same with given random numbers, each from the whole range of its type.</summary>
     /// <param name="next">What the wait depends on.</param>
     /// <param name="less">How much shorter than the ceiling the wait is. With 0, it is the ceiling.</param>
@@ -105,7 +108,7 @@ internal sealed class Backoff
 #pragma warning restore CA5394
 
     /// <summary>The first time, doubled after each failed try but the first one. It stops at the longest time that there is.</summary>
-    private static TimeSpan Doubled(TimeSpan first, int failedTries)
+    private static TimeSpan Doubled(TimeSpan first, long failedTries)
     {
         long now = first.Ticks;
         for (int step = 1; step < Math.Min(failedTries, MostSteps); step++)
@@ -116,7 +119,7 @@ internal sealed class Backoff
     }
 
     /// <summary>The unit times the Fibonacci number with this place. It stops at the longest time that there is.</summary>
-    private static TimeSpan Summed(TimeSpan unit, int place)
+    private static TimeSpan Summed(TimeSpan unit, long place)
     {
         (long before, long now) = (0, unit.Ticks);
         for (int step = 1; step < Math.Min(place, MostSteps); step++)

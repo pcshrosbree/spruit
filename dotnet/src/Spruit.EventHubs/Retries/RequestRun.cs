@@ -1,0 +1,263 @@
+namespace Spruit.EventHubs.Retries;
+
+/// <summary>
+/// One request with all its tries. <see cref="RequestSteps"/> says what comes next, and this does it: it asks the strategy, waits and
+/// sends.
+/// </summary>
+/// <param name="kind">What the request is for.</param>
+/// <param name="work">Prepares and sends it.</param>
+/// <param name="strategy">The program's, or Spruit's own.</param>
+/// <param name="hub">What the hub remembers of storage.</param>
+/// <param name="limit">For all tries, the waits, room and the token. Null for none.</param>
+/// <param name="clock">The clock.</param>
+/// <param name="cancellationToken">The program's.</param>
+internal sealed class RequestRun<T>(
+    RequestKind kind,
+    IRequestWork<T> work,
+    IRetryStrategy strategy,
+    StorageMemory hub,
+    TimeSpan? limit,
+    TimeProvider clock,
+    CancellationToken cancellationToken
+)
+{
+    /// <summary>The limit runs from here: the request is made when the page or the part is needed.</summary>
+    private readonly long _began = clock.GetTimestamp();
+    private readonly RequestSteps _steps = new(RequestNumbers.Next(), kind, hub);
+
+    /// <summary>The answer. There is one if the end says so.</summary>
+    public T? Answer { get; private set; }
+
+    private RequestTime Now
+    {
+        get
+        {
+            TimeSpan elapsed = clock.GetElapsedTime(_began);
+            TimeSpan? left = limit is { } all ? TimeSpan.FromTicks(all.Ticks - elapsed.Ticks) : null;
+            return new RequestTime(elapsed, left);
+        }
+    }
+
+    /// <summary>Goes through all tries until the request is over. It does not fail: <see cref="Take"/> says how it ended.</summary>
+    public async Task RunAsync()
+    {
+        while (_steps.Step is not RequestStep.Done)
+        {
+            switch (_steps.Step)
+            {
+                case RequestStep.Prepare:
+                    if (await PrepareAsync().ConfigureAwait(false))
+                    {
+                        GoOn(_steps.Ready);
+                    }
+                    break;
+                case RequestStep.Wait:
+                    if (
+                        await WaitAsync(_steps.Wait).ConfigureAwait(false)
+                        && (work.HasToken || await PrepareAsync().ConfigureAwait(false))
+                    )
+                    {
+                        GoOn(_steps.WaitIsOver);
+                    }
+                    break;
+                case RequestStep.Send:
+                    await SendAsync().ConfigureAwait(false);
+                    break;
+                case RequestStep.Pause:
+                    if (await WaitAsync(RequestSteps.PauseAfterNo).ConfigureAwait(false))
+                    {
+                        GoOn(_steps.PauseIsOver);
+                    }
+                    break;
+                default:
+                    Ask();
+                    break;
+            }
+        }
+    }
+
+    /// <summary>How it ended, as the program gets it now: if it has cancelled in the meantime, that goes before another error.</summary>
+    public RequestEnd Take()
+    {
+        HearCancellation();
+        return _steps.End.GetValueOrDefault();
+    }
+
+    /// <summary>Tells the steps what is over now. If the program has cancelled in the meantime, they hear that and nothing else.</summary>
+    private void GoOn(Action<RequestTime> isOver)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            _steps.Stop(isCancelled: true, Now);
+        }
+        else
+        {
+            isOver(Now);
+        }
+    }
+
+    /// <summary>
+    /// Calls the strategy. A cancellation that came meanwhile is heard before a try goes out. After the other two calls, the next wait
+    /// hears it.
+    /// </summary>
+    private void Ask()
+    {
+        try
+        {
+            switch (_steps.Step)
+            {
+                case RequestStep.AskWaitBefore:
+                    TimeSpan? wait = strategy.WaitBefore(_steps.Context);
+                    _steps.Granted(wait, Now);
+                    break;
+                case RequestStep.AskMaySend:
+                    bool yes = strategy.MaySend(_steps.Context);
+                    HearCancellation();
+                    _steps.MayGo(yes, Now);
+                    break;
+                default:
+                    strategy.Ended(_steps.Context, _steps.Result);
+                    _steps.Told(Now);
+                    break;
+            }
+        }
+#pragma warning disable CA1031 // The program's own code runs here. What it throws ends the read with that exception (decision 0090, point 11).
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            _steps.Threw(exception, Now);
+        }
+    }
+
+    private void HearCancellation()
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            _steps.Stop(isCancelled: true, Now);
+        }
+    }
+
+    /// <summary>Gets room and a token, before a question for a wait or after one.</summary>
+    /// <returns>False if the request does not go on from here.</returns>
+    private async Task<bool> PrepareAsync()
+    {
+        bool isCancelled = cancellationToken.IsCancellationRequested;
+        if (isCancelled || Now.IsUp)
+        {
+            _steps.Stop(isCancelled, Now);
+            return false;
+        }
+        WorkStop stop = new();
+        using RequestWait wait = new(clock, _began, limit, countsSilence: false, cancellationToken);
+        Task<bool> prepared = work.PrepareAsync(stop.Token);
+        TellWhenOver(prepared, wait);
+        WaitEnd end = await wait.SettledAsync().ConfigureAwait(false);
+        if (end is not WaitEnd.Came)
+        {
+            _steps.Stop(end is WaitEnd.Cancelled, Now);
+            stop.Tell();
+            return false;
+        }
+        if (await prepared.ConfigureAwait(false))
+        {
+            return true;
+        }
+        _steps.HasNoToken(Now);
+        return false;
+    }
+
+    /// <summary>Lets the time pass.</summary>
+    /// <returns>False if the request does not go on from here.</returns>
+    private async Task<bool> WaitAsync(TimeSpan time)
+    {
+        if (time == TimeSpan.Zero)
+        {
+            return true;
+        }
+        long now = Now.Elapsed.Ticks;
+        TimeSpan until = TimeSpan.FromTicks(now > long.MaxValue - time.Ticks ? long.MaxValue : now + time.Ticks);
+        using RequestWait wait = new(
+            clock,
+            _began,
+            limit < until ? limit : until,
+            countsSilence: false,
+            cancellationToken
+        );
+        if (await wait.SettledAsync().ConfigureAwait(false) is WaitEnd.TimeIsOver)
+        {
+            // If the limit is over too, the steps see that by the time.
+            return true;
+        }
+        _steps.Stop(isCancelled: true, Now);
+        return false;
+    }
+
+    /// <summary>
+    /// Sends one try, and gives it up when the time is up, the program cancels or storage is silent. For a token, the credential is
+    /// asked, and its time does not count as silence.
+    /// </summary>
+    private async Task SendAsync()
+    {
+        WorkStop stop = new();
+        bool countsSilence = kind is not RequestKind.GetToken;
+        using RequestWait wait = new(clock, _began, limit, countsSilence, cancellationToken);
+        Task<TryAnswer<T>> sent = work.SendAsync(wait, stop.Token);
+        TellWhenOver(sent, wait);
+        WaitEnd end = await wait.SettledAsync().ConfigureAwait(false);
+        // An outcome that is there goes before the limit and a cancellation, also if the wait has heard of those first. It does not go before
+        // the silence: the first byte of an answer that comes in time would have ended that.
+        if (end is not WaitEnd.Silence && sent.IsCompleted)
+        {
+            TryAnswer<T> answer = await sent.ConfigureAwait(false);
+            Answer = answer.Answer;
+            _steps.TryIsOver(answer.Outcome, Now);
+            return;
+        }
+        if (end is WaitEnd.Silence)
+        {
+            _steps.TryIsOver(new TryOutcome(RetryFailure.NoAnswer), Now);
+        }
+        else
+        {
+            _steps.Stop(end is WaitEnd.Cancelled, Now);
+        }
+        stop.Tell();
+    }
+
+    private static void TellWhenOver(Task work, RequestWait wait)
+    {
+        if (work.IsCompleted)
+        {
+            wait.Came();
+        }
+        else
+        {
+            work.ConfigureAwait(false).GetAwaiter().UnsafeOnCompleted(wait.Came);
+        }
+    }
+}
+
+/// <summary>
+/// Tells work that nobody waits for it any more. The request does not wait for this either: the program's credential can hear of it, and
+/// what it does then can take long or throw. .NET reports such an exception as one that nobody has observed.
+/// </summary>
+#pragma warning disable CA1001, IDISP006 // The work can use the token for as long as it runs. Without a timer or a wait handle, the source holds nothing that has to be freed.
+internal sealed class WorkStop
+#pragma warning restore CA1001, IDISP006
+{
+    private readonly CancellationTokenSource _source = new();
+
+    public CancellationToken Token => _source.Token;
+
+#pragma warning disable MA0134 // Nobody is left who could wait for it.
+    public void Tell() => _ = _source.CancelAsync();
+#pragma warning restore MA0134
+}
+
+/// <summary>The numbers of the requests, one after the other for the whole process (decision 0090, point 1).</summary>
+internal static class RequestNumbers
+{
+    private static long s_last;
+
+    public static long Next() => Interlocked.Increment(ref s_last);
+}
