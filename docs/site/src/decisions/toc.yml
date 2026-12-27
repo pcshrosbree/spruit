@@ -208,6 +208,8 @@
   href: ../../../decisions/0107-when-spruit-fetches-a-new-token-for-storage.md
 - name: "0108. File names in a listing: what a warning shows, and one name twice"
   href: ../../../decisions/0108-file-names-in-a-listing.md
+- name: "0109. How Spruit reads the address of a proxy, and the list beside it"
+  href: ../../../decisions/0109-how-spruit-reads-the-address-of-a-proxy.md
 - name: "0110. When a live read's connection to the hub breaks"
   href: ../../../decisions/0110-when-a-live-reads-connection-to-the-hub-breaks.md
 - name: "0111. When storage gives wrong answers or lists without an end"

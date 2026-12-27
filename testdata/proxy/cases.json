@@ -1,0 +1,3098 @@
+[
+  {
+    "name": "none-reads-no-variable",
+    "description": "With `none`, Spruit connects directly, whatever the environment says.",
+    "wrong_library": [
+      "Goes through the proxy of the environment with every setting"
+    ],
+    "proxy": "none",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": "directly"
+  },
+  {
+    "name": "at-is-for-every-host",
+    "description": "A proxy in the settings is for every host. `no_proxy` is not read.",
+    "wrong_library": [
+      "Applies the list to a proxy in the settings"
+    ],
+    "proxy": {
+      "at": "http://proxy.example.com:8080"
+    },
+    "variables": {
+      "no_proxy": "*"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "at-goes-before-a-variable",
+    "description": "A proxy in the settings is used, and not the one of the environment.",
+    "wrong_library": [
+      "Lets the environment win"
+    ],
+    "proxy": {
+      "at": "http://proxy.example.com:8080"
+    },
+    "variables": {
+      "https_proxy": "http://other.example.com:3128"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "no-variable",
+    "description": "No variable is set, so Spruit connects directly.",
+    "wrong_library": [
+      "Asks for a proxy"
+    ],
+    "proxy": "from_environment",
+    "variables": {},
+    "host": "example.blob.core.windows.net",
+    "expected": "directly"
+  },
+  {
+    "name": "only-small-https",
+    "description": "The first variable of the four.",
+    "wrong_library": [
+      "Reads capital letters alone"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "only-capital-https",
+    "description": "`HTTPS_PROXY` alone is set, and counts.",
+    "wrong_library": [
+      "Reads small letters alone"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "HTTPS_PROXY": "http://proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "only-small-all",
+    "description": "`all_proxy` alone is set, and counts.",
+    "wrong_library": [
+      "Does not know all_proxy"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "all_proxy": "http://proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "only-capital-all",
+    "description": "The fourth.",
+    "wrong_library": [
+      "Does not know ALL_PROXY"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "ALL_PROXY": "http://proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "small-https-before-capital",
+    "description": "`https_proxy` comes first.",
+    "wrong_library": [
+      "Reads HTTPS_PROXY first"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "HTTPS_PROXY": "http://other.example.com:3128",
+      "https_proxy": "http://proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "capital-https-before-small-all",
+    "description": "Both forms of `https_proxy` come before `all_proxy`.",
+    "wrong_library": [
+      "Reads all names in small letters first"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "all_proxy": "http://other.example.com:3128",
+      "HTTPS_PROXY": "http://proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "small-all-before-capital",
+    "description": "`all_proxy` comes before `ALL_PROXY`.",
+    "wrong_library": [
+      "Reads ALL_PROXY first"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "ALL_PROXY": "http://other.example.com:3128",
+      "all_proxy": "http://proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "an-empty-variable-is-passed-over",
+    "description": "An empty variable counts as none, and the next one is looked at.",
+    "wrong_library": [
+      "Takes an empty https_proxy for \"no proxy\""
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "",
+      "HTTPS_PROXY": "",
+      "all_proxy": "http://proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "all-variables-empty",
+    "description": "All four are empty. That is the same as none.",
+    "wrong_library": [
+      "Refuses an empty address"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "",
+      "HTTPS_PROXY": "",
+      "all_proxy": "",
+      "ALL_PROXY": ""
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": "directly"
+  },
+  {
+    "name": "a-bad-variable-is-not-passed-over",
+    "description": "The first that is not empty counts, also if its address is refused. A good one behind it does not help.",
+    "wrong_library": [
+      "Goes on to the next variable after a bad one"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "https://proxy.example.com",
+      "HTTPS_PROXY": "http://proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "one-space-is-not-empty",
+    "description": "A variable that holds one space is not empty, and a space is no address.",
+    "wrong_library": [
+      "Cuts spaces off before it looks whether the variable is empty"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": " ",
+      "HTTPS_PROXY": "http://proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "http-proxy-is-not-read",
+    "description": "`http_proxy` and `HTTP_PROXY` are none of the four.",
+    "wrong_library": [
+      "Reads http_proxy too"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "http_proxy": "http://proxy.example.com:8080",
+      "HTTP_PROXY": "http://proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": "directly"
+  },
+  {
+    "name": "a-bad-variable-further-down",
+    "description": "The first of the four is good. The others are not looked at.",
+    "wrong_library": [
+      "Refuses the good address because of a bad one in another variable"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "HTTPS_PROXY": "socks5://proxy.example.com:1080",
+      "ALL_PROXY": "x"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "capital-no-proxy",
+    "description": "`NO_PROXY` counts if `no_proxy` is not set.",
+    "wrong_library": [
+      "Reads no_proxy alone"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "NO_PROXY": "example.blob.core.windows.net"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": "directly"
+  },
+  {
+    "name": "small-no-proxy-goes-first",
+    "description": "`no_proxy` is not empty, so `NO_PROXY` is not read.",
+    "wrong_library": [
+      "Joins the two lists"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "example.org",
+      "NO_PROXY": "example.blob.core.windows.net"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "an-empty-no-proxy-is-passed-over",
+    "description": "`no_proxy` is empty, so `NO_PROXY` counts.",
+    "wrong_library": [
+      "Takes an empty no_proxy for \"no exceptions\""
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "",
+      "NO_PROXY": "example.blob.core.windows.net"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": "directly"
+  },
+  {
+    "name": "no-proxy-with-a-space-counts",
+    "description": "`no_proxy` holds one space. It is not empty, so `NO_PROXY` is not read, and it lists no host.",
+    "wrong_library": [
+      "Cuts spaces off before it looks whether the list is empty"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": " ",
+      "NO_PROXY": "example.blob.core.windows.net"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "no-proxy-alone",
+    "description": "A list without a proxy changes nothing.",
+    "wrong_library": [
+      "Refuses a list without a proxy"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "no_proxy": "example.org"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": "directly"
+  },
+  {
+    "name": "the-host-itself",
+    "description": "The host is listed.",
+    "wrong_library": [
+      "Does not read the list"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "example.blob.core.windows.net"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": "directly"
+  },
+  {
+    "name": "a-host-below",
+    "description": "A name stands for every host below it too.",
+    "wrong_library": [
+      "Compares whole names alone"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "core.windows.net"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": "directly"
+  },
+  {
+    "name": "a-dot-in-front",
+    "description": "With a dot in front, a name stands for the same hosts.",
+    "wrong_library": [
+      "Takes the dot for a part of the name"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": ".core.windows.net"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": "directly"
+  },
+  {
+    "name": "a-dot-in-front-and-the-host-itself",
+    "description": "Also with a dot in front, the name stands for the host itself.",
+    "wrong_library": [
+      "Takes a dot in front for \"only hosts below\""
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": ".example.blob.core.windows.net"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": "directly"
+  },
+  {
+    "name": "the-end-of-a-label",
+    "description": "`xample.blob.core.windows.net` is no host above `example.blob.core.windows.net`.",
+    "wrong_library": [
+      "Compares the ends of the two texts"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "xample.blob.core.windows.net"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "a-host-below-the-host",
+    "description": "The list has a host below ours. That does not cover ours.",
+    "wrong_library": [
+      "Compares in both directions"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "a.example.blob.core.windows.net"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "another-host",
+    "description": "The list has only other hosts.",
+    "wrong_library": [
+      "Takes a list for \"never a proxy\""
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "example.org,example.net"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "letter-case",
+    "description": "The case of the letters does not matter.",
+    "wrong_library": [
+      "Compares letter by letter"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "Example.BLOB.core.Windows.net"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": "directly"
+  },
+  {
+    "name": "letter-case-of-the-host",
+    "description": "Capital letters in the host don't count either.",
+    "wrong_library": [
+      "Makes only the list small"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "example.blob.core.windows.net"
+    },
+    "host": "Example.Blob.Core.Windows.Net",
+    "expected": "directly"
+  },
+  {
+    "name": "one-label",
+    "description": "A name of one label covers a host with that name.",
+    "wrong_library": [
+      "Asks for a dot in a name"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "gateway"
+    },
+    "host": "gateway",
+    "expected": "directly"
+  },
+  {
+    "name": "one-label-above",
+    "description": "The entry is the last part of the host's name alone. It covers all hosts below it.",
+    "wrong_library": [
+      "Ignores a name without a dot"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "net"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": "directly"
+  },
+  {
+    "name": "localhost-is-not-special",
+    "description": "`localhost` goes through the proxy too, if it is not listed.",
+    "wrong_library": [
+      "Never uses a proxy for the machine itself"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "example.org"
+    },
+    "host": "localhost",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "several-entries",
+    "description": "The third entry covers the host.",
+    "wrong_library": [
+      "Reads the first entry alone"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "example.org,example.net,example.blob.core.windows.net"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": "directly"
+  },
+  {
+    "name": "spaces-around-entries",
+    "description": "Spaces around an entry do not matter.",
+    "wrong_library": [
+      "Keeps the spaces"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "example.org ,  example.blob.core.windows.net  , example.net"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": "directly"
+  },
+  {
+    "name": "an-empty-entry",
+    "description": "An empty entry has no effect.",
+    "wrong_library": [
+      "Takes an empty entry for the end of every name"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "example.org,,example.net,"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "a-dot-alone",
+    "description": "A dot alone is no name, and has no effect.",
+    "wrong_library": [
+      "Takes a dot for the end of every name"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "."
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "spaces-do-not-divide",
+    "description": "Only commas divide the list. Two names with a space between them are one entry, and no name.",
+    "wrong_library": [
+      "Divides at spaces too"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "example.org example.blob.core.windows.net"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "semicolons-do-not-divide",
+    "description": "Semicolons don't divide the list. The whole text is one entry, and no name.",
+    "wrong_library": [
+      "Divides at semicolons too"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "example.org;example.blob.core.windows.net"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "a-star",
+    "description": "`*` stands for every host.",
+    "wrong_library": [
+      "Does not know the star"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "*"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": "directly"
+  },
+  {
+    "name": "a-star-among-others",
+    "description": "`*` stands for every host also between other entries, and with spaces around it.",
+    "wrong_library": [
+      "Knows the star only if it is alone"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "example.org, * ,example.net"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": "directly"
+  },
+  {
+    "name": "a-star-in-a-name",
+    "description": "A star in front of a name has no effect.",
+    "wrong_library": [
+      "Takes the star for any label"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "*.blob.core.windows.net"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "an-entry-with-a-port",
+    "description": "An entry with a port has no effect.",
+    "wrong_library": [
+      "Cuts the port off"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "example.blob.core.windows.net:443"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "an-entry-with-a-scheme",
+    "description": "An entry with a scheme has no effect.",
+    "wrong_library": [
+      "Reads the entry as an address"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "https://example.blob.core.windows.net"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "an-entry-without-effect-before-a-good-one",
+    "description": "An entry without effect does not spoil the others.",
+    "wrong_library": [
+      "Gives the list up at a strange entry"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "https://example.org,example.blob.core.windows.net"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": "directly"
+  },
+  {
+    "name": "two-dots-in-front",
+    "description": "Only one dot may stand in front.",
+    "wrong_library": [
+      "Cuts off all dots"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "..core.windows.net"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "an-ip-address",
+    "description": "An address stands for itself.",
+    "wrong_library": [
+      "Knows names alone"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "192.0.2.7"
+    },
+    "host": "192.0.2.7",
+    "expected": "directly"
+  },
+  {
+    "name": "another-ip-address",
+    "description": "An address does not stand for another one that begins in the same way.",
+    "wrong_library": [
+      "Compares the beginning"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "192.0.2.7"
+    },
+    "host": "192.0.2.77",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "an-ip-address-with-a-dot-in-front",
+    "description": "`.0.2.7` is no address, and no name above one.",
+    "wrong_library": [
+      "Compares the ends of the two texts"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": ".0.2.7"
+    },
+    "host": "192.0.2.7",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "a-range-of-addresses",
+    "description": "A range has no effect.",
+    "wrong_library": [
+      "Reads ranges"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "192.0.2.0/24"
+    },
+    "host": "192.0.2.7",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "ipv6-in-another-spelling",
+    "description": "The two texts are the same address.",
+    "wrong_library": [
+      "Compares addresses as text"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "2001:0DB8:0:0:0:0:0:7"
+    },
+    "host": "2001:db8::7",
+    "expected": "directly"
+  },
+  {
+    "name": "another-ipv6-address",
+    "description": "An IPv6 address does not stand for another one that begins in the same way.",
+    "wrong_library": [
+      "Compares the beginning"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "2001:db8::7"
+    },
+    "host": "2001:db8::77",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "an-address-in-the-list-and-a-name",
+    "description": "The list has an address, and the host is a name. The one does not stand for the other.",
+    "wrong_library": [
+      "Takes an address in the list for every name"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "192.0.2.7"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "a-star-and-an-ip-address",
+    "description": "`*` stands for a host that is an address too.",
+    "wrong_library": [
+      "Uses the star for names alone"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "*"
+    },
+    "host": "192.0.2.7",
+    "expected": "directly"
+  },
+  {
+    "name": "a-name-that-ends-like-an-address",
+    "description": "The list has an address. A name that ends with the same text is no host below it.",
+    "wrong_library": [
+      "Compares the ends of the two texts"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "192.0.2.7"
+    },
+    "host": "x.192.0.2.7",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "refused-https",
+    "description": "The scheme has to be `http`. Here the address is in the settings.",
+    "wrong_library": [
+      "Takes a proxy with TLS"
+    ],
+    "proxy": {
+      "at": "https://proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "Proxy"
+    }
+  },
+  {
+    "name": "refused-https-in-a-variable",
+    "description": "The scheme has to be `http`. Here it is in a variable.",
+    "wrong_library": [
+      "Takes a proxy with TLS"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "https://proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "refused-socks",
+    "description": "The scheme has to be `http`. Here the address is in the settings.",
+    "wrong_library": [
+      "Hands the address on to its HTTP client"
+    ],
+    "proxy": {
+      "at": "socks5://proxy.example.com:1080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "Proxy"
+    }
+  },
+  {
+    "name": "refused-socks-in-a-variable",
+    "description": "The scheme has to be `http`. Here it is in a variable.",
+    "wrong_library": [
+      "Hands the address on to its HTTP client"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "socks5://proxy.example.com:1080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "refused-no-scheme",
+    "description": "Without a scheme, it is no address here. Only in a variable may the scheme be left out.",
+    "wrong_library": [
+      "Puts http:// in front in the settings too"
+    ],
+    "proxy": {
+      "at": "proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "Proxy"
+    }
+  },
+  {
+    "name": "refused-user",
+    "description": "A user name is refused. Here the address is in the settings.",
+    "wrong_library": [
+      "Drops the user name without a word"
+    ],
+    "proxy": {
+      "at": "http://somebody@proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "Proxy"
+    }
+  },
+  {
+    "name": "refused-user-in-a-variable",
+    "description": "A user name is refused. Here it is in a variable.",
+    "wrong_library": [
+      "Drops the user name without a word"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://somebody@proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "refused-user-and-password",
+    "description": "An address with a user name and a password is refused. Here it is in the settings.",
+    "wrong_library": [
+      "Drops the user name and the password without a word"
+    ],
+    "proxy": {
+      "at": "http://somebody:not-a-password@proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "Proxy"
+    }
+  },
+  {
+    "name": "refused-user-and-password-in-a-variable",
+    "description": "An address with a user name and a password is refused. Here it is in a variable.",
+    "wrong_library": [
+      "Drops the user name and the password without a word"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://somebody:not-a-password@proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "refused-path",
+    "description": "Nothing but one `/` may stand behind it. Here the address is in the settings.",
+    "wrong_library": [
+      "Drops the path without a word"
+    ],
+    "proxy": {
+      "at": "http://proxy.example.com:8080/path"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "Proxy"
+    }
+  },
+  {
+    "name": "refused-path-in-a-variable",
+    "description": "Nothing but one `/` may stand behind it. Here it is in a variable.",
+    "wrong_library": [
+      "Drops the path without a word"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080/path"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "refused-two-slashes",
+    "description": "One `/`, and not two. Here the address is in the settings.",
+    "wrong_library": [
+      "Cuts off all slashes"
+    ],
+    "proxy": {
+      "at": "http://proxy.example.com:8080//"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "Proxy"
+    }
+  },
+  {
+    "name": "refused-two-slashes-in-a-variable",
+    "description": "One `/`, and not two. Here it is in a variable.",
+    "wrong_library": [
+      "Cuts off all slashes"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080//"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "refused-query",
+    "description": "An address with a query is refused. Here it is in the settings.",
+    "wrong_library": [
+      "Drops the query without a word"
+    ],
+    "proxy": {
+      "at": "http://proxy.example.com:8080?a=b"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "Proxy"
+    }
+  },
+  {
+    "name": "refused-query-in-a-variable",
+    "description": "An address with a query is refused. Here it is in a variable.",
+    "wrong_library": [
+      "Drops the query without a word"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080?a=b"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "refused-fragment",
+    "description": "An address with a fragment is refused. Here it is in the settings.",
+    "wrong_library": [
+      "Drops the fragment without a word"
+    ],
+    "proxy": {
+      "at": "http://proxy.example.com:8080#a"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "Proxy"
+    }
+  },
+  {
+    "name": "refused-fragment-in-a-variable",
+    "description": "An address with a fragment is refused. Here it is in a variable.",
+    "wrong_library": [
+      "Drops the fragment without a word"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080#a"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "refused-no-host",
+    "description": "An address without a host is refused. Here it is in the settings.",
+    "wrong_library": [
+      "Takes the machine itself"
+    ],
+    "proxy": {
+      "at": "http://:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "Proxy"
+    }
+  },
+  {
+    "name": "refused-no-host-in-a-variable",
+    "description": "An address without a host is refused. Here it is in a variable.",
+    "wrong_library": [
+      "Takes the machine itself"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "refused-port-too-high",
+    "description": "There is no such port. Here the address is in the settings.",
+    "wrong_library": [
+      "Lets the number run over"
+    ],
+    "proxy": {
+      "at": "http://proxy.example.com:65536"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "Proxy"
+    }
+  },
+  {
+    "name": "refused-port-too-high-in-a-variable",
+    "description": "There is no such port. Here it is in a variable.",
+    "wrong_library": [
+      "Lets the number run over"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:65536"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "refused-port-no-number",
+    "description": "A port is a number. Here the address is in the settings.",
+    "wrong_library": [
+      "Takes the usual port instead"
+    ],
+    "proxy": {
+      "at": "http://proxy.example.com:http"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "Proxy"
+    }
+  },
+  {
+    "name": "refused-port-no-number-in-a-variable",
+    "description": "A port is a number. Here it is in a variable.",
+    "wrong_library": [
+      "Takes the usual port instead"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:http"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "refused-path-that-goes-back",
+    "description": "The text is checked as the program gave it, and not what a parser makes of it. Here the address is in the settings.",
+    "wrong_library": [
+      "Shortens the path before it checks"
+    ],
+    "proxy": {
+      "at": "http://proxy.example.com:8080/a/.."
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "Proxy"
+    }
+  },
+  {
+    "name": "refused-path-that-goes-back-in-a-variable",
+    "description": "The text is checked as the program gave it, and not what a parser makes of it. Here it is in a variable.",
+    "wrong_library": [
+      "Shortens the path before it checks"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080/a/.."
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "refused-ipv6-without-brackets",
+    "description": "An IPv6 address needs its brackets here. Here the address is in the settings.",
+    "wrong_library": [
+      "Takes what follows the last colon for the port"
+    ],
+    "proxy": {
+      "at": "http://2001:db8::9:3128"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "Proxy"
+    }
+  },
+  {
+    "name": "refused-ipv6-without-brackets-in-a-variable",
+    "description": "An IPv6 address needs its brackets here. Here it is in a variable.",
+    "wrong_library": [
+      "Takes what follows the last colon for the port"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://2001:db8::9:3128"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "refused-space-in-front",
+    "description": "The text is checked as the program gave it, with the space in front. Here the address is in the settings.",
+    "wrong_library": [
+      "Cuts the space off"
+    ],
+    "proxy": {
+      "at": " http://proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "Proxy"
+    }
+  },
+  {
+    "name": "refused-space-in-front-in-a-variable",
+    "description": "The text is checked as the program gave it, with the space in front. Here it is in a variable.",
+    "wrong_library": [
+      "Cuts the space off"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": " http://proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "the-variable-that-is-refused-is-named",
+    "description": "The error names the variable that was picked.",
+    "wrong_library": [
+      "Always names https_proxy"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "ALL_PROXY": "socks5://proxy.example.com:1080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "ALL_PROXY"
+    }
+  },
+  {
+    "name": "no-port",
+    "description": "Without a port, it is 80.",
+    "wrong_library": [
+      "Takes 443 or 8080, or the port of the host"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 80
+      }
+    }
+  },
+  {
+    "name": "a-slash-at-the-end",
+    "description": "One `/` at the end is fine.",
+    "wrong_library": [
+      "Takes the slash for a path"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080/"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "scheme-in-capital-letters",
+    "description": "A scheme has no letter case.",
+    "wrong_library": [
+      "Compares the scheme letter by letter"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "HTTP://proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "the-highest-port",
+    "description": "65535 is a port.",
+    "wrong_library": [
+      "Stops one too early"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:65535"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 65535
+      }
+    }
+  },
+  {
+    "name": "a-proxy-with-an-ip-address",
+    "description": "The proxy can be an address.",
+    "wrong_library": [
+      "Asks for a name"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://192.0.2.9:3128"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "192.0.2.9",
+        "port": 3128
+      }
+    }
+  },
+  {
+    "name": "a-proxy-with-an-ipv6-address",
+    "description": "In an address of the web, an IPv6 address stands in brackets. The result has none.",
+    "wrong_library": [
+      "Takes the first colon for the port"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://[2001:db8::9]:3128"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "2001:db8::9",
+        "port": 3128
+      }
+    }
+  },
+  {
+    "name": "a-bad-variable-that-is-not-needed",
+    "description": "The host is listed, so nobody goes through the proxy, and its address is not checked.",
+    "wrong_library": [
+      "Checks the variable first"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "socks5://proxy.example.com:1080",
+      "no_proxy": "example.blob.core.windows.net"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": "directly"
+  },
+  {
+    "name": "a-bad-variable-with-none",
+    "description": "With `none`, no variable is read.",
+    "wrong_library": [
+      "Checks the variables with every setting"
+    ],
+    "proxy": "none",
+    "variables": {
+      "https_proxy": "socks5://proxy.example.com:1080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": "directly"
+  },
+  {
+    "name": "a-bad-variable-with-a-proxy-in-the-settings",
+    "description": "With a proxy in the settings, a bad address in a variable does no harm.",
+    "wrong_library": [
+      "Checks the variables with every setting"
+    ],
+    "proxy": {
+      "at": "http://proxy.example.com:8080"
+    },
+    "variables": {
+      "https_proxy": "socks5://proxy.example.com:1080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "a-bad-setting-is-always-refused",
+    "description": "An address in the settings is refused, also if the list has every host.",
+    "wrong_library": [
+      "Reads the list first, and connects directly"
+    ],
+    "proxy": {
+      "at": "socks5://proxy.example.com:1080"
+    },
+    "variables": {
+      "no_proxy": "*"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "Proxy"
+    }
+  },
+  {
+    "name": "no-scheme-in-a-variable",
+    "description": "In a variable, `http://` may be left out.",
+    "wrong_library": [
+      "Refuses it, or takes the host for a scheme"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "no-scheme-and-no-port",
+    "description": "Without a scheme and without a port, the port is 80.",
+    "wrong_library": [
+      "Takes 1080, or 443"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "proxy.example.com"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 80
+      }
+    }
+  },
+  {
+    "name": "no-scheme-and-a-slash",
+    "description": "One `/` at the end is fine here too.",
+    "wrong_library": [
+      "Takes the slash for a path"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "proxy.example.com:8080/"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "no-scheme-and-ipv6",
+    "description": "`http://` may be left out in front of an IPv6 address too, which keeps its brackets.",
+    "wrong_library": [
+      "Asks for a name if there is no scheme"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "[2001:db8::9]:3128"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "2001:db8::9",
+        "port": 3128
+      }
+    }
+  },
+  {
+    "name": "no-scheme-and-a-user",
+    "description": "A user name is refused here too.",
+    "wrong_library": [
+      "Leaves out the checks if there is no scheme"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "somebody@proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "no-scheme-and-a-path",
+    "description": "A path is refused also without a scheme.",
+    "wrong_library": [
+      "Leaves out the checks if there is no scheme"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "proxy.example.com:8080/path"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "two-slashes-in-front",
+    "description": "`//` in front is no `://`. With `http://` before it, the address has no host.",
+    "wrong_library": [
+      "Cuts the slashes off"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "//proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "a-scheme-without-its-slashes",
+    "description": "`http:` alone in front is no `://` either. What follows its colon is no port.",
+    "wrong_library": [
+      "Takes `http:` for a scheme"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http:proxy.example.com"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "a-word",
+    "description": "A word is a name. Spruit looks for a proxy called `off`.",
+    "wrong_library": [
+      "Knows words that switch the proxy off"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "off"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "off",
+        "port": 80
+      }
+    }
+  },
+  {
+    "name": "a-number",
+    "description": "A number alone is no name.",
+    "wrong_library": [
+      "Takes 1 for the address 0.0.0.1"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "1"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "ipv4-with-two-numbers",
+    "description": "Some programs take `10.1` for 10.0.0.1. Here it is no address, and has no effect.",
+    "wrong_library": [
+      "Fills in the missing numbers"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "10.1"
+    },
+    "host": "10.0.0.1",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "ipv4-with-a-zero-in-front",
+    "description": "`010.0.0.1` is no address, and has no effect. This host is what it would be without the zero.",
+    "wrong_library": [
+      "Drops the zero"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "010.0.0.1"
+    },
+    "host": "10.0.0.1",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "ipv4-with-a-zero-in-front-as-octal",
+    "description": "`010.0.0.1` is no address, and has no effect. This host is what it would be if 010 were octal.",
+    "wrong_library": [
+      "Reads 010 as 8"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "010.0.0.1"
+    },
+    "host": "8.0.0.1",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "ipv4-in-hexadecimal",
+    "description": "`0x0a.0.0.1` is no address, and has no effect.",
+    "wrong_library": [
+      "Reads hexadecimal numbers"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "0x0a.0.0.1"
+    },
+    "host": "10.0.0.1",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "a-capital-x-in-hexadecimal",
+    "description": "`0X` counts like `0x`: `0X0a.0.0.1` is no name, so it stands for no host below it.",
+    "wrong_library": [
+      "Knows `0x` alone, and takes this for a name"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "0X0a.0.0.1"
+    },
+    "host": "x.0X0a.0.0.1",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "a-name-that-ends-with-numbers",
+    "description": "A text of numbers is no name, so it stands for no host below it.",
+    "wrong_library": [
+      "Compares it like a name"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "10.1"
+    },
+    "host": "x.10.1",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "ipv4-with-a-dot-at-the-end",
+    "description": "A dot at the end makes no address of it, and no name.",
+    "wrong_library": [
+      "Drops the dot"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "192.0.2.7."
+    },
+    "host": "192.0.2.7",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "a-proxy-ipv4-with-two-numbers",
+    "description": "Such a text of numbers is neither an address nor a name.",
+    "wrong_library": [
+      "Fills in the missing numbers"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://10.1:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "a-proxy-ipv4-with-a-zero-in-front",
+    "description": "Such a text of numbers is neither an address nor a name.",
+    "wrong_library": [
+      "Reads it as 10.0.0.1, as 8.0.0.1, or as a name"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://010.0.0.1:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "a-proxy-ipv4-in-hexadecimal",
+    "description": "Such a text of numbers is neither an address nor a name.",
+    "wrong_library": [
+      "Reads hexadecimal numbers, or takes it for a name"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://0x0a.0.0.1:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "a-proxy-a-capital-x-in-hexadecimal",
+    "description": "Such a text of numbers is neither an address nor a name.",
+    "wrong_library": [
+      "Knows `0x` alone, and takes this for a name"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://0X0a.0.0.1:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "a-proxy-five-numbers",
+    "description": "Such a text of numbers is neither an address nor a name.",
+    "wrong_library": [
+      "Takes it for a name"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://1.2.3.4.5:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "a-proxy-a-number-over-255",
+    "description": "Such a text of numbers is neither an address nor a name.",
+    "wrong_library": [
+      "Takes it for a name"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://192.0.2.256:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "a-proxy-ipv4-with-a-dot-at-the-end",
+    "description": "Such a text of numbers is neither an address nor a name.",
+    "wrong_library": [
+      "Drops the dot, or takes it for a name"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://192.0.2.9.:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "ipv4-inside-ipv6-in-the-list",
+    "description": "`::ffff:192.0.2.7` is another address than 192.0.2.7.",
+    "wrong_library": [
+      "Takes the two for one"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "::ffff:192.0.2.7"
+    },
+    "host": "192.0.2.7",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "ipv4-inside-ipv6-as-the-host",
+    "description": "The IPv4 address in the list does not stand for the IPv6 one that holds it.",
+    "wrong_library": [
+      "Takes the two for one"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "192.0.2.7"
+    },
+    "host": "::ffff:192.0.2.7",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "ipv6-with-an-ipv4-end",
+    "description": "The end of an IPv6 address can be written as an IPv4 one. All bits are the same.",
+    "wrong_library": [
+      "Does not know this spelling"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "::ffff:c000:207"
+    },
+    "host": "::ffff:192.0.2.7",
+    "expected": "directly"
+  },
+  {
+    "name": "ipv6-in-brackets",
+    "description": "In the list, an IPv6 address has no brackets.",
+    "wrong_library": [
+      "Cuts the brackets off"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "[::1]"
+    },
+    "host": "::1",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "ipv6-with-a-zone",
+    "description": "An IPv6 address with a zone has no effect in the list.",
+    "wrong_library": [
+      "Cuts the zone off"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "fe80::1%eth0"
+    },
+    "host": "fe80::1",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "ipv6-that-looks-like-a-port",
+    "description": "`::1:80` is an address of its own, and not ::1 with a port.",
+    "wrong_library": [
+      "Cuts off `:80`"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "::1:80"
+    },
+    "host": "::1",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "ipv6-that-ends-in-80",
+    "description": "`::1:80` in the list stands for exactly this address.",
+    "wrong_library": [
+      "Takes the end for a port, and leaves the entry out"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "::1:80"
+    },
+    "host": "::1:80",
+    "expected": "directly"
+  },
+  {
+    "name": "a-proxy-with-a-zone",
+    "description": "A zone is refused, also in the form that addresses of the web use.",
+    "wrong_library": [
+      "Drops the zone"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://[fe80::1%25eth0]:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "a-proxy-with-a-bare-zone",
+    "description": "A zone behind a `%` alone is refused too.",
+    "wrong_library": [
+      "Drops the zone"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://[fe80::1%eth0]:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "a-proxy-with-ipv4-in-brackets",
+    "description": "Brackets are for IPv6 alone.",
+    "wrong_library": [
+      "Takes any address in brackets"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://[192.0.2.9]:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "an-underscore",
+    "description": "A name can have an underscore.",
+    "wrong_library": [
+      "Leaves the entry out"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "my_store"
+    },
+    "host": "my_store",
+    "expected": "directly"
+  },
+  {
+    "name": "a-proxy-with-an-underscore",
+    "description": "The name of a proxy can have an underscore. Names inside containers often have one.",
+    "wrong_library": [
+      "Refuses it"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://squid_proxy:3128"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "squid_proxy",
+        "port": 3128
+      }
+    }
+  },
+  {
+    "name": "letters-outside-ascii",
+    "description": "Such an entry has no effect, also for the host that it would be in ASCII.",
+    "wrong_library": [
+      "Turns the entry into its ASCII form"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "bücher.example.com"
+    },
+    "host": "xn--bcher-kva.example.com",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "a-name-in-its-ascii-form",
+    "description": "The ASCII form works.",
+    "wrong_library": [
+      "Refuses names with xn--"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "xn--bcher-kva.example.com"
+    },
+    "host": "xn--bcher-kva.example.com",
+    "expected": "directly"
+  },
+  {
+    "name": "a-proxy-with-letters-outside-ascii",
+    "description": "A proxy with such letters is refused.",
+    "wrong_library": [
+      "Turns the name into its ASCII form"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://bücher.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "a-proxy-in-its-ascii-form",
+    "description": "The ASCII form works here too.",
+    "wrong_library": [
+      "Refuses names with xn--"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://xn--bcher-kva.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "xn--bcher-kva.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "a-proxy-with-a-hyphen-in-front",
+    "description": "No part of a name begins with `-`.",
+    "wrong_library": [
+      "Takes it at any place"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://-proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "a-proxy-with-a-hyphen-at-the-end-of-a-part",
+    "description": "No part of a name ends with `-`.",
+    "wrong_library": [
+      "Looks only at the beginning and the end of the whole name"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy-.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "a-proxy-with-an-empty-part",
+    "description": "No part is empty.",
+    "wrong_library": [
+      "Divides at dots and leaves out what is empty"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy..example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "a-proxy-with-a-percent-sign",
+    "description": "Spruit decodes nothing.",
+    "wrong_library": [
+      "Decodes %2E to a dot"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy%2Eexample.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "a-proxy-with-a-very-long-name",
+    "description": "How long a name is does not matter here. This part has 64 letters, one more than a name server takes.",
+    "wrong_library": [
+      "Refuses it"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "a-dot-at-the-end-of-the-entry",
+    "description": "`gateway.` is not `gateway`.",
+    "wrong_library": [
+      "Drops the dot"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "gateway."
+    },
+    "host": "gateway",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "a-dot-at-the-end-of-the-host",
+    "description": "`gateway` in the list does not stand for the host `gateway.`.",
+    "wrong_library": [
+      "Drops the dot of the host"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "gateway"
+    },
+    "host": "gateway.",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "a-dot-at-the-end-of-both",
+    "description": "With the dot on both sides, it is the same name.",
+    "wrong_library": [
+      "Refuses a dot at the end"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "gateway."
+    },
+    "host": "gateway.",
+    "expected": "directly"
+  },
+  {
+    "name": "a-host-below-a-name-with-a-dot-at-the-end",
+    "description": "Such a name stands for the hosts below it too.",
+    "wrong_library": [
+      "Compares it as a whole alone"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "corp."
+    },
+    "host": "gateway.corp.",
+    "expected": "directly"
+  },
+  {
+    "name": "a-proxy-with-a-dot-at-the-end",
+    "description": "The dot is accepted, and stays.",
+    "wrong_library": [
+      "Drops the dot, or refuses it"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com.:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com.",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "a-proxy-with-two-dots-at-the-end",
+    "description": "One dot may stand at the end of the name of a proxy, and not two.",
+    "wrong_library": [
+      "Cuts off all dots"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com..:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "a-tab-around-an-entry",
+    "description": "Only spaces are cut off.",
+    "wrong_library": [
+      "Cuts off every kind of white space"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "\texample.blob.core.windows.net"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "a-proxy-with-no-port-behind-the-colon",
+    "description": "A port has the digits 0 to 9 alone, is from 1 to 65535, and has no zero in front.",
+    "wrong_library": [
+      "Takes 80"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "a-proxy-with-port-0",
+    "description": "A port has the digits 0 to 9 alone, is from 1 to 65535, and has no zero in front.",
+    "wrong_library": [
+      "Takes any port"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:0"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "a-proxy-with-a-zero-in-front-of-the-port",
+    "description": "A port has the digits 0 to 9 alone, is from 1 to 65535, and has no zero in front.",
+    "wrong_library": [
+      "Drops the zero"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:08080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "a-proxy-with-a-plus-in-front-of-the-port",
+    "description": "A port has the digits 0 to 9 alone, is from 1 to 65535, and has no zero in front.",
+    "wrong_library": [
+      "Leaves the text to a parser for numbers"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:+8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "the-lowest-port",
+    "description": "1 is a port.",
+    "wrong_library": [
+      "Refuses low ports"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:1"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 1
+      }
+    }
+  },
+  {
+    "name": "an-at-sign-with-nothing-before-it",
+    "description": "An empty user name is one too.",
+    "wrong_library": [
+      "Looks whether the user name is empty"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://@proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "an-empty-query",
+    "description": "A `?` with nothing behind it is refused.",
+    "wrong_library": [
+      "Looks whether the query is empty"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080?"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "an-empty-fragment",
+    "description": "A `#` with nothing behind it is refused too.",
+    "wrong_library": [
+      "Looks whether the fragment is empty"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080#"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "a-space-at-the-end",
+    "description": "The text is checked as it was given.",
+    "wrong_library": [
+      "Cuts the space off"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080 "
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "a-line-break-at-the-end",
+    "description": "A line break at the end is refused.",
+    "wrong_library": [
+      "Cuts it off, or does not see it"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080\n"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "a-proxy-with-digits-that-are-not-ascii",
+    "description": "A port has the digits 0 to 9 alone, and is 65535 at most.",
+    "wrong_library": [
+      "Takes every sign that counts as a digit"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:٨٠٨٠"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "a-proxy-with-a-very-long-port",
+    "description": "A port has the digits 0 to 9 alone, and is 65535 at most.",
+    "wrong_library": [
+      "Turns the text into a number before it looks at its length, and fails in another way"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "a-letter-that-becomes-ascii",
+    "description": "The entry begins with the Kelvin sign (U+212A). In small letters it is an ordinary `k`, but the entry has a letter outside ASCII, and has no effect.",
+    "wrong_library": [
+      "Changes the case first, and then looks for letters outside ASCII"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "K.example"
+    },
+    "host": "k.example",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "a-dot-in-front-of-a-whole-address",
+    "description": "A dot in front is for names alone.",
+    "wrong_library": [
+      "Cuts the dot off before it looks for an address"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": ".192.0.2.7"
+    },
+    "host": "192.0.2.7",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "an-ipv4-end-in-the-list",
+    "description": "The list can have this spelling of an IPv6 address too.",
+    "wrong_library": [
+      "Refuses the spelling in the list"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "::ffff:192.0.2.7"
+    },
+    "host": "::ffff:c000:207",
+    "expected": "directly"
+  },
+  {
+    "name": "a-proxy-with-an-ipv4-end",
+    "description": "The IPv6 address of a proxy can be written with an IPv4 address as its end.",
+    "wrong_library": [
+      "Refuses the spelling, or takes it for the IPv4 address"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://[::ffff:192.0.2.7]:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "::ffff:192.0.2.7",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "a-name-with-numbers-and-letters",
+    "description": "`x` is no number, so this text is a name.",
+    "wrong_library": [
+      "Takes a text that ends in numbers for no name"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "x.10.1"
+    },
+    "host": "x.10.1",
+    "expected": "directly"
+  },
+  {
+    "name": "a-proxy-with-numbers-and-letters",
+    "description": "`x` is no number, so this text is a name, also for a proxy.",
+    "wrong_library": [
+      "Takes a text that ends in numbers for no name"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://x.10.1:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "x.10.1",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "a-tab-behind-an-entry",
+    "description": "A tab behind the entry stays as well.",
+    "wrong_library": [
+      "Cuts off white space at the end"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "example.blob.core.windows.net\t"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "ipv4-with-255",
+    "description": "255 is the greatest number in an IPv4 address.",
+    "wrong_library": [
+      "Refuses 255"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "192.0.2.255"
+    },
+    "host": "192.0.2.255",
+    "expected": "directly"
+  },
+  {
+    "name": "a-host-with-a-dot-at-the-end-and-no-list",
+    "description": "No list is set. The dot at the end of the host changes nothing.",
+    "wrong_library": [
+      "Takes the missing list for an empty name, and every name with a dot at its end for a host below it"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080"
+    },
+    "host": "gateway.",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "a-host-with-a-dot-at-the-end-and-an-empty-entry",
+    "description": "An empty entry has no effect, also for a host with a dot at its end.",
+    "wrong_library": [
+      "Takes the empty entry for a name, and this host for one below it"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "example.org,,example.net"
+    },
+    "host": "gateway.",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "a-host-with-a-dot-at-the-end-and-a-dot-alone",
+    "description": "A dot alone has no effect, also for a host with a dot at its end.",
+    "wrong_library": [
+      "Cuts the dot off, and takes the rest for a name"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "."
+    },
+    "host": "gateway.",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "a-dot-and-a-star",
+    "description": "`*` stands for every host only if it is the whole entry.",
+    "wrong_library": [
+      "Cuts the dot off, and finds the star"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": ".*"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "another-ipv6-with-an-ipv4-end",
+    "description": "Every IPv6 address can be written with an IPv4 one as its end.",
+    "wrong_library": [
+      "Knows this spelling only behind `::ffff:`"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "2001:db8::192.0.2.7"
+    },
+    "host": "2001:db8::c000:207",
+    "expected": "directly"
+  },
+  {
+    "name": "no-scheme-in-capital-https",
+    "description": "`http://` may be left out in `HTTPS_PROXY` too.",
+    "wrong_library": [
+      "Puts http:// in front for https_proxy alone"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "HTTPS_PROXY": "proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "no-scheme-in-small-all",
+    "description": "`http://` may be left out in `all_proxy` too.",
+    "wrong_library": [
+      "Puts http:// in front for https_proxy alone"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "all_proxy": "proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "no-scheme-in-capital-all",
+    "description": "`http://` may be left out in `ALL_PROXY` too.",
+    "wrong_library": [
+      "Puts http:// in front for https_proxy alone"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "ALL_PROXY": "proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "a-proxy-with-a-long-name-of-short-parts",
+    "description": "This name has 305 characters, more than a name server takes. Spruit does not check that.",
+    "wrong_library": [
+      "Refuses names of more than 253 characters"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "a-proxy-with-two-double-colons",
+    "description": "An IPv6 address has `::` once at most.",
+    "wrong_library": [
+      "Looks only for brackets, digits and colons"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://[2001::db8::1]:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "https_proxy"
+    }
+  },
+  {
+    "name": "ipv6-with-one-group-left-out",
+    "description": "`::` can stand for a single group of zeros.",
+    "wrong_library": [
+      "Asks for two groups or more"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "http://proxy.example.com:8080",
+      "no_proxy": "2001:db8::1:2:3:4:5"
+    },
+    "host": "2001:db8:0:1:2:3:4:5",
+    "expected": "directly"
+  },
+  {
+    "name": "in-the-settings-no-port",
+    "description": "Without a port, it is 80. Here the address is in the settings.",
+    "wrong_library": [
+      "Asks for a port, or takes another one"
+    ],
+    "proxy": {
+      "at": "http://proxy.example.com"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 80
+      }
+    }
+  },
+  {
+    "name": "in-the-settings-a-slash-at-the-end",
+    "description": "One `/` at the end is fine. Here the address is in the settings.",
+    "wrong_library": [
+      "Takes the slash for a path"
+    ],
+    "proxy": {
+      "at": "http://proxy.example.com:8080/"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "in-the-settings-mixed-letters-in-the-scheme",
+    "description": "The scheme can have capital letters. Here the address is in the settings.",
+    "wrong_library": [
+      "Compares the scheme letter by letter"
+    ],
+    "proxy": {
+      "at": "hTtP://proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  },
+  {
+    "name": "in-the-settings-ipv6",
+    "description": "An IPv6 address stands in brackets. Here the address is in the settings.",
+    "wrong_library": [
+      "Takes names and IPv4 addresses alone"
+    ],
+    "proxy": {
+      "at": "http://[2001:db8::9]:3128"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "2001:db8::9",
+        "port": 3128
+      }
+    }
+  },
+  {
+    "name": "in-the-settings-an-underscore",
+    "description": "A name can have an underscore. Here the address is in the settings.",
+    "wrong_library": [
+      "Refuses it"
+    ],
+    "proxy": {
+      "at": "http://squid_proxy:3128"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "squid_proxy",
+        "port": 3128
+      }
+    }
+  },
+  {
+    "name": "in-the-settings-port-0",
+    "description": "0 is no port. Here the address is in the settings.",
+    "wrong_library": [
+      "Takes 0"
+    ],
+    "proxy": {
+      "at": "http://proxy.example.com:0"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "Proxy"
+    }
+  },
+  {
+    "name": "in-the-settings-a-zero-in-front-of-the-port",
+    "description": "A port has no zero in front. Here the address is in the settings.",
+    "wrong_library": [
+      "Drops the zero"
+    ],
+    "proxy": {
+      "at": "http://proxy.example.com:080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "Proxy"
+    }
+  },
+  {
+    "name": "in-the-settings-an-empty-query",
+    "description": "A `?` is refused, also with nothing behind it. Here the address is in the settings.",
+    "wrong_library": [
+      "Looks whether the query is empty"
+    ],
+    "proxy": {
+      "at": "http://proxy.example.com:8080?"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "Proxy"
+    }
+  },
+  {
+    "name": "in-the-settings-a-zone",
+    "description": "An IPv6 address with a zone is refused. Here the address is in the settings.",
+    "wrong_library": [
+      "Drops the zone"
+    ],
+    "proxy": {
+      "at": "http://[fe80::1%25eth0]:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "Proxy"
+    }
+  },
+  {
+    "name": "in-the-settings-two-numbers",
+    "description": "`10.1` is neither an address nor a name. Here the address is in the settings.",
+    "wrong_library": [
+      "Fills in the missing numbers"
+    ],
+    "proxy": {
+      "at": "http://10.1:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "refused": "Proxy"
+    }
+  },
+  {
+    "name": "a-scheme-in-mixed-letters",
+    "description": "Every letter of the scheme can be a capital one.",
+    "wrong_library": [
+      "Knows `http` and `HTTP` alone"
+    ],
+    "proxy": "from_environment",
+    "variables": {
+      "https_proxy": "hTtP://proxy.example.com:8080"
+    },
+    "host": "example.blob.core.windows.net",
+    "expected": {
+      "proxy": {
+        "host": "proxy.example.com",
+        "port": 8080
+      }
+    }
+  }
+]
