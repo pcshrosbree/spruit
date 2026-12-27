@@ -1,0 +1,489 @@
+using Spruit.EventHubs.Live;
+
+namespace Spruit.EventHubs.Tests.Live;
+
+/// <summary>One event in a partition of the stand-in.</summary>
+internal sealed record HeldEvent(long Number, string Offset, ReadOnlyMemory<byte> Message);
+
+/// <summary>
+/// Stands in for one hub and one consumer group of it. A test says what the partitions hold and what happens. What a receiver gets follows
+/// from that, by what the runs against a real hub have shown (<c>spikes/results/hub-run.md</c>) and, for epochs, by what Microsoft
+/// documents. It has no clock, and nothing in it is left to chance.
+/// </summary>
+/// <remarks>It fails the test if it is asked for something that it does not know, instead of guessing.</remarks>
+internal sealed class HubStandIn : IHubConnector
+{
+    /// <summary>Numbers of connections are never used again in a process, whichever hub they go to.</summary>
+    private static long s_lastConnection;
+
+    private readonly Dictionary<string, StandInPartition> _partitions = new(StringComparer.Ordinal);
+    private readonly List<ReceiverRequest> _openings = [];
+    private int _openCalls;
+
+    public HubStandIn() => Current = NewConnection();
+
+    /// <summary>One lock for everything, so that each thing that happens is over before the next one begins.</summary>
+    public Lock Sync { get; } = new();
+
+    /// <summary>The connection that the next receiver opens on.</summary>
+    public StandInConnection Current { get; private set; }
+
+    /// <summary>How many messages the hub has sent, to all receivers together, whether a caller has taken them or not.</summary>
+    public int Sent { get; private set; }
+
+    /// <summary>The most messages that have waited in one receiver.</summary>
+    public int MostWaiting { get; private set; }
+
+    /// <summary>What was asked for, in order, refused openings included.</summary>
+    public IReadOnlyList<ReceiverRequest> Openings
+    {
+        get
+        {
+            lock (Sync)
+            {
+                return [.. _openings];
+            }
+        }
+    }
+
+    /// <summary>How many receivers the hub has open.</summary>
+    public int OpenReceivers
+    {
+        get
+        {
+            lock (Sync)
+            {
+                return _partitions.Values.Sum(partition => partition.Receivers.Count);
+            }
+        }
+    }
+
+    /// <summary>How many calls wait for messages that only the test can bring. None, while a reader works on an answer.</summary>
+    public int OpenCalls
+    {
+        get
+        {
+            lock (Sync)
+            {
+                return _openCalls;
+            }
+        }
+    }
+
+    public StandInPartition Partition(string id = "0")
+    {
+        lock (Sync)
+        {
+            if (!_partitions.TryGetValue(id, out StandInPartition? partition))
+            {
+                partition = new StandInPartition(this);
+                _partitions.Add(id, partition);
+            }
+            return partition;
+        }
+    }
+
+    /// <summary>From now on receivers open on another connection.</summary>
+    public StandInConnection NewConnection()
+    {
+        lock (Sync)
+        {
+            Current = new StandInConnection(this, Interlocked.Increment(ref s_lastConnection));
+            return Current;
+        }
+    }
+
+    public Task<HubOpening> OpenAsync(ReceiverRequest request, CancellationToken stop)
+    {
+        StandInPartition partition = Partition(request.Partition);
+        lock (Sync)
+        {
+            if (
+                _openings.Count > 0
+                && (request.Namespace, request.Hub, request.ConsumerGroup)
+                    != (_openings[0].Namespace, _openings[0].Hub, _openings[0].ConsumerGroup)
+            )
+            {
+                throw new InvalidOperationException("The stand-in is one hub with one consumer group.");
+            }
+            if (request.Limits.Messages < 1 || request.Limits.Bytes < 1)
+            {
+                throw new InvalidOperationException("With such limits nothing could ever come.");
+            }
+            _openings.Add(request);
+            if (stop.IsCancellationRequested)
+            {
+                return Task.FromResult(new HubOpening(new HubEnding(HubEndingKind.GivenUp, HubStep.Name)));
+            }
+            if (request.AvoidConnection == Current.Number)
+            {
+                NewConnection();
+            }
+            return Task.FromResult(partition.Open(request, Current));
+        }
+    }
+
+    /// <summary>A call has begun to wait, or a wait is over.</summary>
+    internal void NoteCall(int change) => _openCalls += change;
+
+    /// <summary>One more message has come to a receiver, and now so many wait there.</summary>
+    internal void NoteSent(int waiting)
+    {
+        Sent++;
+        MostWaiting = Math.Max(MostWaiting, waiting);
+    }
+}
+
+/// <summary>A connection of the stand-in.</summary>
+internal sealed class StandInConnection(HubStandIn hub, long number)
+{
+    public long Number => number;
+
+    /// <summary>Nothing comes over it, not even that something has ended.</summary>
+    public bool IsSilent { get; private set; }
+
+    internal List<StandInReceiver> Receivers { get; } = [];
+
+    /// <summary>Nothing comes over it any more, for any of its receivers, and nothing says so.</summary>
+    public void FallSilent()
+    {
+        lock (hub.Sync)
+        {
+            IsSilent = true;
+        }
+    }
+
+    /// <summary>It works again.</summary>
+    public void Resume()
+    {
+        lock (hub.Sync)
+        {
+            IsSilent = false;
+            Move();
+        }
+    }
+
+    /// <summary>It breaks, and each of its receivers ends. The next one opens on another connection.</summary>
+    public void Break()
+    {
+        lock (hub.Sync)
+        {
+            IsSilent = false;
+            foreach (StandInReceiver receiver in Receivers)
+            {
+                receiver.End(HubEndingKind.ConnectionFailed, HubCondition.None);
+            }
+            if (hub.Current == this)
+            {
+                hub.NewConnection();
+            }
+        }
+    }
+
+    internal void Move()
+    {
+        foreach (StandInReceiver receiver in Receivers)
+        {
+            receiver.Move();
+        }
+    }
+}
+
+/// <summary>A partition of the stand-in.</summary>
+internal sealed class StandInPartition(HubStandIn hub)
+{
+    /// <summary>
+    /// In one consumer group, a sixth receiver of a partition was refused. With which condition was not written down: the one below is an
+    /// assumption.
+    /// </summary>
+    private const int MostReceivers = 5;
+
+    /// <summary>Every event that there ever was. The hub still has those from <see cref="_oldest"/> on.</summary>
+    private readonly List<HeldEvent> _events = [];
+    private int _oldest;
+
+    /// <summary>Those that the hub has open.</summary>
+    internal List<StandInReceiver> Receivers { get; } = [];
+
+    /// <summary>The last number that the hub has given, or -1.</summary>
+    private long LastGiven => _events.Count == 0 ? -1 : _events[^1].Number;
+
+    /// <summary>Events come to the hub.</summary>
+    public void Arrive(params ReadOnlySpan<HeldEvent> events)
+    {
+        lock (hub.Sync)
+        {
+            foreach (HeldEvent one in events)
+            {
+                if (one.Number <= LastGiven)
+                {
+                    throw new InvalidOperationException("The hub gives each event a greater number.");
+                }
+                // The test can go on writing to its own memory.
+                _events.Add(one with { Message = one.Message.ToArray() });
+            }
+            foreach (StandInReceiver receiver in Receivers)
+            {
+                receiver.Move();
+            }
+        }
+    }
+
+    /// <summary>The hub removes its oldest events, up to this number.</summary>
+    public void AgeOut(long number)
+    {
+        lock (hub.Sync)
+        {
+            while (_oldest < _events.Count && _events[_oldest].Number <= number)
+            {
+                _oldest++;
+            }
+        }
+    }
+
+    /// <summary>The hub ends every receiver of the partition. What each has taken in still comes first.</summary>
+    public void EndReceivers(HubEndingKind kind, HubCondition condition = HubCondition.None)
+    {
+        lock (hub.Sync)
+        {
+            foreach (StandInReceiver receiver in Receivers.ToArray())
+            {
+                receiver.End(kind, condition);
+            }
+        }
+    }
+
+    /// <summary>The event at this index, or null if there is none yet.</summary>
+    /// <exception cref="InvalidOperationException">It has gone before the receiver could take it in.</exception>
+    internal HeldEvent? Get(int index)
+    {
+        if (index < _oldest)
+        {
+            throw new InvalidOperationException(
+                "No run shows what an open receiver gets when its next event ages out."
+            );
+        }
+        return index < _events.Count ? _events[index] : null;
+    }
+
+    internal HubOpening Open(ReceiverRequest request, StandInConnection connection)
+    {
+        if (connection.IsSilent)
+        {
+            throw new InvalidOperationException(
+                "The stand-in opens nothing on a silent connection. A layer can do that."
+            );
+        }
+        HubOpening Refuse(HubEndingKind kind, HubCondition condition) =>
+            new(new HubEnding(kind, HubStep.OpeningLink, condition, connection.Number));
+
+        // Microsoft's documents: a reader with an epoch puts out those with a lower or an equal one, and those without. While it is there,
+        // a lower one or none is refused.
+        if (Receivers.Any(other => other.Epoch is { } rank && (request.Epoch is not { } own || own < rank)))
+        {
+            return Refuse(HubEndingKind.AnotherReader, HubCondition.LinkStolen);
+        }
+        if (request.Epoch is null && Receivers.Count == MostReceivers)
+        {
+            return Refuse(HubEndingKind.TooManyReaders, HubCondition.ResourceLimitExceeded);
+        }
+        if (Find(request.Place) is not { } index)
+        {
+            return Refuse(HubEndingKind.PlaceRefused, HubCondition.ArgumentError);
+        }
+        if (request.Epoch is not null)
+        {
+            EndReceivers(HubEndingKind.AnotherReader, HubCondition.LinkStolen);
+        }
+        StandInReceiver receiver = new(hub, this, connection, request, index);
+        Receivers.Add(receiver);
+        connection.Receivers.Add(receiver);
+        receiver.Move();
+        return new HubOpening(receiver);
+    }
+
+    /// <summary>
+    /// Where a receiver begins, or null if the hub refuses the place. An event that has gone does not count, and the hub does not say that it
+    /// has gone. A number that the hub has not given yet is refused, though not a start behind the last one.
+    /// </summary>
+    private int? Find(HubPlace place) =>
+        place.Kind switch
+        {
+            HubPlaceKind.Beginning => _oldest,
+            HubPlaceKind.AtNumber or HubPlaceKind.AfterNumber when place.Number > LastGiven => null,
+            HubPlaceKind.AtNumber => FirstFrom(Known(place.Number)),
+            HubPlaceKind.AfterNumber when place.Number == -1 => FirstFrom(0),
+            HubPlaceKind.AfterNumber => FirstBehind(Known(place.Number)),
+            HubPlaceKind.AtOffset => FirstFrom(NumberOf(place.Offset)),
+            HubPlaceKind.AfterOffset => FirstBehind(NumberOf(place.Offset)),
+            _ => throw new InvalidOperationException("The stand-in does not know the events' times."),
+        };
+
+    private int FirstFrom(long number) => First(one => one.Number >= number);
+
+    private int FirstBehind(long number) => First(one => one.Number > number);
+
+    /// <summary>The first event that the hub still has and that this is true of, or the next one that comes.</summary>
+    private int First(Predicate<HeldEvent> isIt)
+    {
+        int index = _events.FindIndex(isIt);
+        return Math.Max(_oldest, index < 0 ? _events.Count : index);
+    }
+
+    /// <summary>
+    /// The number, if it is an event's. The hub begins to count at 0, so the numbers before the first event here are those of events that have
+    /// gone.
+    /// </summary>
+    private long Known(long number) =>
+        (number >= 0 && number < _events[0].Number) || _events.Exists(one => one.Number == number)
+            ? number
+            : throw new InvalidOperationException("No run shows a start at a number that no event has had.");
+
+    private long NumberOf(string? offset) =>
+        _events.Find(one => string.Equals(one.Offset, offset, StringComparison.Ordinal))?.Number
+        ?? throw new InvalidOperationException("The stand-in knows the offsets of its own events only.");
+}
+
+/// <summary>A receiver of the stand-in. Everything in it happens under the hub's lock.</summary>
+internal sealed class StandInReceiver(
+    HubStandIn hub,
+    StandInPartition partition,
+    StandInConnection connection,
+    ReceiverRequest request,
+    int next
+) : IHubReceiver
+{
+    /// <summary>What has arrived and was not taken yet.</summary>
+    private readonly List<ReadOnlyMemory<byte>> _waiting = [];
+    private long _waitingBytes;
+    private int _next = next;
+
+    /// <summary>The hub has ended it.</summary>
+    private HubEnding? _ending;
+
+    /// <summary>The ending has come over the connection, which it cannot during a silence.</summary>
+    private bool _hasEndingArrived;
+    private bool _isClosed;
+    private TaskCompletionSource<HubDelivery>? _caller;
+
+    public long Connection => connection.Number;
+
+    internal long? Epoch => request.Epoch;
+
+    public async ValueTask<HubDelivery> ReceiveAsync(CancellationToken stop)
+    {
+        TaskCompletionSource<HubDelivery> caller;
+        lock (hub.Sync)
+        {
+            if (_caller is not null)
+            {
+                throw new InvalidOperationException("Somebody waits for this receiver already.");
+            }
+            if (TryTake(out HubDelivery there) || _isClosed)
+            {
+                return there;
+            }
+            _caller = caller = new TaskCompletionSource<HubDelivery>(
+                TaskCreationOptions.RunContinuationsAsynchronously
+            );
+            hub.NoteCall(1);
+        }
+        // At once, if the token has fired already.
+        await using (stop.UnsafeRegister(_ => GiveUp(caller), null))
+        {
+            return await caller.Task;
+        }
+    }
+
+    public void Close()
+    {
+        lock (hub.Sync)
+        {
+            _isClosed = true;
+            _waiting.Clear();
+            _ending = null;
+            partition.Receivers.Remove(this);
+            connection.Receivers.Remove(this);
+            Answer(default);
+        }
+    }
+
+    internal void End(HubEndingKind kind, HubCondition condition)
+    {
+        // What the hub has said first counts.
+        _ending ??= new HubEnding(kind, HubStep.Receiving, condition, connection.Number);
+        partition.Receivers.Remove(this);
+        Move();
+    }
+
+    /// <summary>Takes in what the hub has and the limits allow, and answers a caller that waits.</summary>
+    internal void Move()
+    {
+        TakeIn();
+        AnswerIfThere();
+    }
+
+    private void TakeIn()
+    {
+        while (
+            !connection.IsSilent
+            && _ending is null
+            && !_isClosed
+            && _waiting.Count < request.Limits.Messages
+            && _waitingBytes < request.Limits.Bytes
+            && partition.Get(_next) is { } one
+        )
+        {
+            _next++;
+            _waiting.Add(one.Message);
+            _waitingBytes += one.Message.Length;
+            hub.NoteSent(_waiting.Count);
+        }
+        _hasEndingArrived |= _ending is not null && !connection.IsSilent;
+    }
+
+    /// <summary>Takes what waits, or else the ending. Room is made by it, so more can come in at once.</summary>
+    private bool TryTake(out HubDelivery there)
+    {
+        if (_waiting.Count > 0)
+        {
+            there = new HubDelivery([.. _waiting]);
+            _waiting.Clear();
+            _waitingBytes = 0;
+            TakeIn();
+            return true;
+        }
+        there = _hasEndingArrived && _ending is { } ending ? new HubDelivery(ending) : default;
+        return !there.IsGivenUp;
+    }
+
+    private void AnswerIfThere()
+    {
+        if (_caller is not null && TryTake(out HubDelivery there))
+        {
+            Answer(there);
+        }
+    }
+
+    private void GiveUp(TaskCompletionSource<HubDelivery> caller)
+    {
+        lock (hub.Sync)
+        {
+            if (_caller == caller)
+            {
+                Answer(default);
+            }
+        }
+    }
+
+    private void Answer(HubDelivery delivery)
+    {
+        TaskCompletionSource<HubDelivery>? caller = _caller;
+        _caller = null;
+        if (caller is not null)
+        {
+            hub.NoteCall(-1);
+            caller.SetResult(delivery);
+        }
+    }
+}
