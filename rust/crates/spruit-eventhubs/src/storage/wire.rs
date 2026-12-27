@@ -11,11 +11,12 @@ use std::time::{Duration, SystemTime};
 use azure_core::error::ErrorKind;
 use azure_core::http::headers::Headers;
 use azure_core::http::policies::{Policy, PolicyResult};
-use azure_core::http::{AsyncRawResponse, Context, Request, StatusCode};
-use reqwest::{Client, ClientBuilder, redirect};
+use azure_core::http::{AsyncRawResponse, Context, Method, Request, StatusCode};
+use reqwest::{Client, ClientBuilder, Response, redirect};
 
-use super::NoPage;
+use super::Unusable;
 use super::answer_head::AnswerHead;
+use super::entry_kind::EntryKind;
 use super::lookup::{Lookup, NameNotFound};
 use super::page_bounds::{self, MOST_BYTES};
 use super::page_shape;
@@ -27,13 +28,13 @@ use crate::retry::steps::TryFailure;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct NoClient;
 
-/// Why a try has brought no page.
+/// Why a try has not brought what was asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Fault {
     /// Another try can help.
     Again(TryFailure),
     /// None would.
-    Final(NoPage),
+    Final(Unusable),
 }
 
 /// Goes with one try through the library, down to the HTTP client, and brings back what that one has seen.
@@ -42,6 +43,7 @@ pub(super) struct Watch {
     hearing: Hearing,
     fault: Arc<OnceLock<Fault>>,
     head: Arc<OnceLock<AnswerHead>>,
+    kind: Arc<OnceLock<EntryKind>>,
 }
 
 impl Watch {
@@ -50,6 +52,7 @@ impl Watch {
             hearing,
             fault: Arc::default(),
             head: Arc::default(),
+            kind: Arc::default(),
         }
     }
 
@@ -60,6 +63,11 @@ impl Watch {
     /// `None` as long as no whole head has come in time.
     pub(super) fn head(&self) -> Option<AnswerHead> {
         self.head.get().copied()
+    }
+
+    /// `None` as long as no properties of an entry have come.
+    pub(super) fn kind(&self) -> Option<EntryKind> {
+        self.kind.get().copied()
     }
 }
 
@@ -96,12 +104,18 @@ impl Wire {
         let watch = context
             .value::<Watch>()
             .ok_or_else(|| ErrorKind::Other.into_error())?;
-        match self.page(request, watch).await {
+        let body = if request.method() == Method::Head {
+            // Such an answer has headers alone.
+            self.kind(request, watch).await.map(|()| Vec::new())
+        } else {
+            self.page(request, watch).await
+        };
+        match body {
             // The library needs none of the headers.
-            Ok(page) => Ok(AsyncRawResponse::from_bytes(
+            Ok(body) => Ok(AsyncRawResponse::from_bytes(
                 StatusCode::Ok,
                 Headers::new(),
-                page,
+                body,
             )),
             Err(fault) => {
                 // A second request of the same try does not change what the first one has seen.
@@ -109,6 +123,15 @@ impl Wire {
                 Err(ErrorKind::Io.into_error())
             }
         }
+    }
+
+    /// Sends the request for an entry's properties once, and tells the watch what the entry is.
+    async fn kind(&self, request: &Request, watch: &Watch) -> Result<(), Fault> {
+        let answer = self.sent(request, watch).await;
+        watch.hearing.stands_still();
+        let kind = EntryKind::of(answer?.headers());
+        watch.kind.get_or_init(|| kind);
+        Ok(())
     }
 
     /// Sends the request once and reads its page.
@@ -123,12 +146,18 @@ impl Wire {
         Ok(page)
     }
 
-    async fn body(&self, request: &Request, watch: &Watch) -> Result<Vec<u8>, Fault> {
-        let mut to_send = self.client.get(request.url().clone());
+    /// Sends the request once. What comes back has the status 200, and nothing of its body has been read.
+    async fn sent(&self, request: &Request, watch: &Watch) -> Result<Response, Fault> {
+        let url = request.url().clone();
+        let mut to_send = if request.method() == Method::Head {
+            self.client.head(url)
+        } else {
+            self.client.get(url)
+        };
         for (name, value) in request.headers().iter() {
             to_send = to_send.header(name.as_str(), value.as_str());
         }
-        let mut answer = to_send.send().await.map_err(|error| why(&error))?;
+        let answer = to_send.send().await.map_err(|error| why(&error))?;
         let head = AnswerHead::of(answer.status().as_u16(), answer.headers());
         watch.hearing.begins_anew();
         if !watch.hearing.was_too_long() {
@@ -137,22 +166,27 @@ impl Wire {
         // Nobody reads the text of a failure, or waits for it.
         if head.status != 200 {
             let failure = head.failure(answer.headers(), (self.since_1970)());
-            // Another success, such as 204, is no refusal. But it brings no listing (decision 0104, point 8).
-            let no_page = if answer.status().is_success() {
-                NoPage::NotAListing
+            // Another success, such as 204, is no refusal. But it does not bring what was asked for (decision 0104, point 8).
+            let unusable = if answer.status().is_success() {
+                Unusable::Unexpected
             } else {
-                NoPage::Refused
+                Unusable::Refused
             };
-            return Err(failure.map_or(Fault::Final(no_page), Fault::Again));
+            return Err(failure.map_or(Fault::Final(unusable), Fault::Again));
         }
+        Ok(answer)
+    }
+
+    async fn body(&self, request: &Request, watch: &Watch) -> Result<Vec<u8>, Fault> {
+        let mut answer = self.sent(request, watch).await?;
         let mut page = Vec::new();
         while let Some(piece) = answer.chunk().await.map_err(|error| why(&error))? {
             watch.hearing.begins_anew();
             if piece.len() > MOST_BYTES.saturating_sub(page.len()) {
-                return Err(Fault::Final(NoPage::TooLarge));
+                return Err(Fault::Final(Unusable::TooLarge));
             }
             page.try_reserve(piece.len())
-                .map_err(|_| Fault::Final(NoPage::NoMemory))?;
+                .map_err(|_| Fault::Final(Unusable::NoMemory))?;
             page.extend_from_slice(&piece);
         }
         Ok(page)
@@ -186,7 +220,7 @@ fn without_time_limit(client: ClientBuilder) -> ClientBuilder {
 /// Only the kind of the error counts. Its text can hold an address.
 pub(super) fn why(error: &reqwest::Error) -> Fault {
     let why = if error.is_builder() {
-        return Fault::Final(NoPage::NoRequest);
+        return Fault::Final(Unusable::NoRequest);
     } else if NameNotFound::is_below(error) {
         RetryFailure::HostNotFound
     } else if error.is_connect() {

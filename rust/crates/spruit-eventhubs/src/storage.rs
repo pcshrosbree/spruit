@@ -4,8 +4,11 @@
 //! the library does. What a try has seen there decides about its end, and never the library's error: its text can hold what a server
 //! wrote, so it is dropped where it comes up (decision 0072, point 11).
 
+mod answer_error;
 pub(crate) mod answer_head;
 mod container;
+mod entry_address;
+mod entry_kind;
 mod list_page;
 mod lookup;
 mod page_bounds;
@@ -21,15 +24,15 @@ mod page_shape;
 mod tests;
 mod wire;
 
-/// Why storage's answer gives no page of a listing, and another try would not help.
+/// Why a request has not brought what was asked for, and another try would not help.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NoPage {
+pub(crate) enum Unusable {
     /// The answer has a status that is no success, and after which there is no other try.
     Refused,
-    /// The page exceeds one of Spruit's limits. Even a valid page can exceed the byte limit.
+    /// A page of a listing exceeds one of Spruit's limits. Even a valid page can exceed the byte limit.
     TooLarge,
-    /// It has a status of success and is no page of a listing.
-    NotAListing,
+    /// It has a status of success, and is not what was asked for.
+    Unexpected,
     /// There is no memory for it.
     NoMemory,
     /// The request could not be written.

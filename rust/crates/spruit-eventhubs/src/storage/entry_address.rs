@@ -1,0 +1,26 @@
+//! Which file of a container a request is about.
+
+/// The name of an entry that an address can mean. A request about an entry takes this and no plain name.
+///
+/// Without the check, the library would leave out what an address cannot hold, and ask about another file: a tab or the end of a line,
+/// and the whole name if it is `.` or `..`. An address with plain slashes would also lose each part of a name that is one of these two.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct EntryAddress {
+    name: String,
+}
+
+impl EntryAddress {
+    /// `None` if no address means this name. Whoever asks must not pass over the entry in silence.
+    pub(crate) fn of(name: &str) -> Option<Self> {
+        let can_be_meant = !name.is_empty()
+            && !name.contains(char::is_control)
+            && name.split('/').all(|part| !matches!(part, "." | ".."));
+        can_be_meant.then(|| Self {
+            name: name.to_owned(),
+        })
+    }
+
+    pub(super) fn name(&self) -> &str {
+        &self.name
+    }
+}

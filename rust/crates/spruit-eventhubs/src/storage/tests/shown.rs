@@ -5,16 +5,15 @@ use std::sync::{Arc, OnceLock};
 use tokio::task;
 use tokio::time::Instant;
 
-use super::asking::{Answer, StillClock, Tries, request};
+use super::asking::{StillClock, Tries, request};
 use crate::retry::run::{NoToken, RunningRequest, Sender};
 use crate::retry::silence::Hearing;
 use crate::retry::steps::TryFailure;
 use crate::storage::answer_head::AnswerHead;
-use crate::storage::container::PageSender;
 
 /// The real sender, which also shows the test what its try has heard.
-pub(super) struct Shown {
-    pub(super) sender: PageSender,
+pub(super) struct Shown<S> {
+    pub(super) sender: S,
     pub(super) first: Arc<OnceLock<FirstTry>>,
 }
 
@@ -37,8 +36,8 @@ impl FirstTry {
     }
 }
 
-impl Sender for Shown {
-    type Answer = Answer;
+impl<S: Sender> Sender for Shown<S> {
+    type Answer = S::Answer;
 
     async fn prepare(&mut self) -> Result<(), NoToken> {
         self.sender.prepare().await
@@ -48,7 +47,7 @@ impl Sender for Shown {
         self.sender.renew().await
     }
 
-    async fn send(&mut self, hearing: Hearing) -> Result<Answer, TryFailure> {
+    async fn send(&mut self, hearing: Hearing) -> Result<S::Answer, TryFailure> {
         self.first.get_or_init(|| FirstTry {
             hearing: hearing.clone(),
             began: hearing.heard_at(),
@@ -70,11 +69,11 @@ pub(super) async fn hears_now(first: &OnceLock<FirstTry>, still: &StillClock) {
     }
 }
 
-/// Asks for a page, and shows what the first try hears.
-pub(super) fn shown(
-    sender: PageSender,
+/// Starts the request, and shows what the first try hears.
+pub(super) fn shown<S: Sender>(
+    sender: S,
     strategy: &Arc<Tries>,
-) -> (RunningRequest<Answer>, Arc<OnceLock<FirstTry>>) {
+) -> (RunningRequest<S::Answer>, Arc<OnceLock<FirstTry>>) {
     let first = Arc::new(OnceLock::new());
     let shown = Shown {
         sender,

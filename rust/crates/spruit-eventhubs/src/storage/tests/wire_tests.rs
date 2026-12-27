@@ -18,7 +18,7 @@ use super::server::{
 };
 use super::shown::{hears_now, shown};
 use crate::retry::{RetryFailure, TryResult};
-use crate::storage::NoPage;
+use crate::storage::Unusable;
 use crate::storage::container::Container;
 use crate::storage::list_page::WhichPage;
 use crate::storage::page_bounds::{MOST_BYTES, MOST_ENTRIES};
@@ -156,11 +156,11 @@ async fn a_refused_connection_is_tried_again() {
 async fn any_other_status_ends_the_request_and_its_text_is_not_waited_for() {
     // The body never comes whole. 203 is a success too, but no listing of storage's.
     for (status, why) in [
-        (203, NoPage::NotAListing),
-        (206, NoPage::NotAListing),
-        (403, NoPage::Refused),
-        (404, NoPage::Refused),
-        (501, NoPage::Refused),
+        (203, Unusable::Unexpected),
+        (206, Unusable::Unexpected),
+        (403, Unusable::Refused),
+        (404, Unusable::Refused),
+        (501, Unusable::Refused),
     ] {
         let gate = Arc::new(Gate::default());
         let at = Arc::clone(&gate);
@@ -184,7 +184,7 @@ async fn a_redirect_is_not_followed() {
     let to = format!("Location: {}\r\n", elsewhere.container());
     let server = Server::always(answer_with(&to, "307 Temporary Redirect", b"")).await;
     let outcome = ask(server.container()).await;
-    assert_eq!(why_not(outcome), NoPage::Refused);
+    assert_eq!(why_not(outcome), Unusable::Refused);
     assert_eq!(server.requests().len(), 1);
     assert_eq!(elsewhere.requests().len(), 0);
 }
@@ -196,7 +196,7 @@ async fn a_packed_answer_is_not_unpacked() {
     let packed = answer_with("Content-Encoding: deflate\r\n", "200 OK", &packed);
     let server = Server::always(packed).await;
     let outcome = ask(server.container()).await;
-    assert_eq!(why_not(outcome), NoPage::NotAListing);
+    assert_eq!(why_not(outcome), Unusable::Unexpected);
 
     // A control: the HTTP client's own default unpacks it.
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
@@ -220,7 +220,7 @@ async fn a_page_that_is_too_long_ends_the_request_while_it_comes() {
     })
     .await;
     let outcome = ask(server.container()).await;
-    assert_eq!(why_not(outcome), NoPage::TooLarge);
+    assert_eq!(why_not(outcome), Unusable::TooLarge);
 }
 
 #[tokio::test]
@@ -228,7 +228,7 @@ async fn a_page_with_too_many_entries_ends_the_request() {
     let entries = entry("a", "").repeat(MOST_ENTRIES + 1);
     let server = Server::always(answer("200 OK", &page(&entries, ""))).await;
     let outcome = ask(server.container()).await;
-    assert_eq!(why_not(outcome), NoPage::TooLarge);
+    assert_eq!(why_not(outcome), Unusable::TooLarge);
 }
 
 #[tokio::test]
@@ -244,7 +244,7 @@ async fn a_page_may_have_all_its_bytes() {
 fn a_request_that_cannot_be_written_is_not_tried_again() {
     let request = reqwest::Client::new().get("http://127.0.0.1/");
     let error = request.header("no\nname", "").build().unwrap_err();
-    assert_eq!(why(&error), Fault::Final(NoPage::NoRequest));
+    assert_eq!(why(&error), Fault::Final(Unusable::NoRequest));
 }
 
 #[test]
@@ -300,11 +300,14 @@ async fn nothing_that_the_server_wrote_comes_out_with_a_failure() {
     broken.pop();
     let no_xml = format!("<{SECRET}></a>");
     for (bytes, expected) in [
-        (answer("200 OK", secret), Ok(NoPage::NotAListing)),
-        (answer("200 OK", no_xml.as_bytes()), Ok(NoPage::NotAListing)),
+        (answer("200 OK", secret), Ok(Unusable::Unexpected)),
+        (
+            answer("200 OK", no_xml.as_bytes()),
+            Ok(Unusable::Unexpected),
+        ),
         (
             answer(&format!("404 {SECRET}"), secret),
-            Ok(NoPage::Refused),
+            Ok(Unusable::Refused),
         ),
         (broken, Err(RetryFailure::BrokenOff)),
         (secret.to_vec(), Err(RetryFailure::BrokenOff)),

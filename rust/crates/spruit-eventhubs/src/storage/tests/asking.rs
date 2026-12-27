@@ -1,5 +1,6 @@
-//! Asks for a page through the task that runs each request, as the reader will.
+//! Sends a request through the task that runs each of them, as the reader will.
 
+use std::fmt::Debug;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
@@ -10,14 +11,15 @@ use crate::retry::run::{Request, RequestError, RunningRequest, Sender, start};
 use crate::retry::steps::EndReason;
 use crate::retry::strategy::RetryStrategy;
 use crate::retry::{RequestKind, RetryContext, RetryFailure, StorageMemory, TryResult};
-use crate::storage::NoPage;
+use crate::storage::Unusable;
+use crate::storage::answer_error::AnswerError;
 use crate::storage::container::{Container, PageSender};
-use crate::storage::list_page::{Entry, ListPage, PageError, WhichPage};
+use crate::storage::list_page::{Entry, ListPage, WhichPage};
 
 /// No test needs that long.
 pub(super) const REAL_MINUTE: Duration = Duration::from_secs(60);
 
-pub(super) type Answer = Result<ListPage, PageError>;
+pub(super) type Answer = Result<ListPage, AnswerError>;
 
 /// Allows so many tries, without a wait, and writes down what it hears.
 #[derive(Debug)]
@@ -90,9 +92,30 @@ pub(super) fn request_with<S: Sender>(
     sender: S,
     strategy: &Arc<Tries>,
 ) -> RunningRequest<S::Answer> {
+    started(RequestKind::ListFiles, limit, hub, sender, strategy)
+}
+
+/// The same for a question about one entry, which counts as one for a part of the file (decision 0122, point 2).
+pub(super) fn question<S: Sender>(sender: S, strategy: &Arc<Tries>) -> RunningRequest<S::Answer> {
+    started(
+        RequestKind::ReadFile,
+        None,
+        &Arc::default(),
+        sender,
+        strategy,
+    )
+}
+
+fn started<S: Sender>(
+    kind: RequestKind,
+    limit: Option<Duration>,
+    hub: &Arc<StorageMemory>,
+    sender: S,
+    strategy: &Arc<Tries>,
+) -> RunningRequest<S::Answer> {
     let request = Request {
         number: 1,
-        kind: RequestKind::ListFiles,
+        kind,
         limit,
     };
     let strategy: Arc<dyn RetryStrategy> = Arc::<Tries>::clone(strategy);
@@ -106,12 +129,12 @@ pub(super) async fn ask(address: Url) -> Result<Answer, RequestError> {
 }
 
 /// Why storage's answer gave no page.
-pub(super) fn why_not(outcome: Result<Answer, RequestError>) -> NoPage {
+pub(super) fn why_not(outcome: Result<Answer, RequestError>) -> Unusable {
     outcome.unwrap().unwrap_err().why
 }
 
 /// The failure of the last try. The request must have ended because the strategy gave up.
-pub(super) fn last_failure(outcome: &Result<Answer, RequestError>) -> Option<RetryFailure> {
+pub(super) fn last_failure<T: Debug>(outcome: &Result<T, RequestError>) -> Option<RetryFailure> {
     let Err(RequestError::Ended { end, .. }) = outcome else {
         panic!("{outcome:?}");
     };

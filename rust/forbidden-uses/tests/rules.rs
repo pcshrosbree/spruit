@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Below `crates/spruit-eventhubs/src/`. A new file with rules belongs in this list.
-const FILES: [&str; 16] = [
+const FILES: [&str; 17] = [
     "names.rs",
     "names/characters.rs",
     "names/format.rs",
@@ -24,12 +24,13 @@ const FILES: [&str; 16] = [
     "retry/backoff.rs",
     "retry/steps.rs",
     "retry/strategy.rs",
+    "storage/entry_address.rs",
     "storage/page_bounds.rs",
     "storage/page_shape.rs",
 ];
 
 /// What none of them may name, and why.
-const NAMES: [(&str, &str); 17] = [
+const NAMES: [(&str, &str); 19] = [
     ("tokio", "brings a clock, tasks and the network"),
     ("Instant", "is a clock"),
     ("async", "waits for something"),
@@ -43,6 +44,8 @@ const NAMES: [(&str, &str); 17] = [
     ("thread", "can wait"),
     ("mpsc", "can wait"),
     ("Condvar", "can wait"),
+    ("Request", "starts a request"),
+    ("Sender", "sends requests"),
     ("Hearing", "reads a clock"),
     ("Silence", "reads a clock"),
     ("since_1970", "reads a clock"),

@@ -16,10 +16,11 @@ use crate::retry::run::{RequestError, Sender};
 use crate::retry::silence::Silence;
 use crate::retry::strategy::RetryStrategy;
 use crate::retry::{RequestKind, RetryContext, RetryFailure, TryResult};
-use crate::storage::NoPage;
+use crate::storage::Unusable;
+use crate::storage::answer_error::AnswerError;
 use crate::storage::answer_head::{AnswerHead, StorageCode};
 use crate::storage::container::{Container, PageSender};
-use crate::storage::list_page::{PageError, WhichPage};
+use crate::storage::list_page::WhichPage;
 use crate::storage::lookup::Lookup;
 use crate::storage::wire::since_1970;
 
@@ -265,16 +266,16 @@ async fn a_busy_answer_is_tried_again_and_the_strategy_hears_of_the_wait() {
 #[tokio::test]
 async fn an_answer_that_ends_the_request_says_what_storage_said_of_it() {
     for (status, body, why) in [
-        (404, &b""[..], NoPage::Refused),
-        (200, &b"<html/>"[..], NoPage::NotAListing),
-        (203, &b"<html/>"[..], NoPage::NotAListing),
-        (204, &b""[..], NoPage::NotAListing),
+        (404, &b""[..], Unusable::Refused),
+        (200, &b"<html/>"[..], Unusable::Unexpected),
+        (203, &b"<html/>"[..], Unusable::Unexpected),
+        (204, &b""[..], Unusable::Unexpected),
     ] {
         let said = answer_that_says(&format!("{status} {SECRET}"), "", body);
         let server = Server::always(said).await;
         let outcome = ask(server.container()).await;
         let head = Some(head(status));
-        assert_eq!(outcome.unwrap(), Err(PageError { why, head }));
+        assert_eq!(outcome.unwrap(), Err(AnswerError { why, head }));
     }
 }
 
@@ -453,7 +454,7 @@ async fn a_page_that_names_itself_as_the_next_one_is_none() {
             .outcome()
             .await;
         let why = outcome.unwrap().err().map(|error| error.why);
-        assert_eq!(why, (!is_page).then_some(NoPage::NotAListing), "{next}");
+        assert_eq!(why, (!is_page).then_some(Unusable::Unexpected), "{next}");
         assert_eq!(strategy.heard(), [TryResult::Answered]);
     }
 }

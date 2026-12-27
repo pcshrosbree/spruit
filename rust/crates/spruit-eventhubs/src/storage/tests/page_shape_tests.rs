@@ -3,7 +3,7 @@
 use super::asking::{Tries, ask, request, sender, why_not};
 use super::server::{Server, answer, one_file};
 use crate::retry::TryResult;
-use crate::storage::NoPage;
+use crate::storage::Unusable;
 use crate::storage::list_page::WhichPage;
 use crate::storage::page_shape::check;
 
@@ -27,7 +27,7 @@ fn is_a_listing(page: &str) {
 
 #[track_caller]
 fn is_none(page: &str) {
-    assert_eq!(check(page.as_bytes()), Err(NoPage::NotAListing), "{page}");
+    assert_eq!(check(page.as_bytes()), Err(Unusable::Unexpected), "{page}");
 }
 
 #[test]
@@ -271,16 +271,16 @@ fn a_listing_is_utf_8() {
     let page = listing_with("<Prefix>p", "<Prefix>");
     let (before, behind) = page.split_once("<Prefix>").unwrap();
     let page = [before.as_bytes(), b"<Prefix>\xff", behind.as_bytes()].concat();
-    assert_eq!(check(&page), Err(NoPage::NotAListing));
+    assert_eq!(check(&page), Err(Unusable::Unexpected));
 }
 
 #[test]
 fn utf_16_is_no_listing_with_its_mark_and_without() {
     let page = listing_with("utf-8", "utf-16");
     let bytes: Vec<u8> = page.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    assert_eq!(check(&bytes), Err(NoPage::NotAListing));
+    assert_eq!(check(&bytes), Err(Unusable::Unexpected));
     let marked = [&[0xff, 0xfe], &bytes[..]].concat();
-    assert_eq!(check(&marked), Err(NoPage::NotAListing));
+    assert_eq!(check(&marked), Err(Unusable::Unexpected));
 }
 
 #[tokio::test]
@@ -295,7 +295,7 @@ async fn a_page_of_another_kind_ends_the_request_and_is_no_empty_listing() {
         let strategy = Tries::at_most(5);
         let sender = sender(server.container(), WhichPage::default());
         let outcome = request(sender, &strategy).outcome().await;
-        assert_eq!(why_not(outcome), NoPage::NotAListing, "{body}");
+        assert_eq!(why_not(outcome), Unusable::Unexpected, "{body}");
         assert_eq!(strategy.heard(), [TryResult::Answered]);
     }
     // A control: a listing can be empty.

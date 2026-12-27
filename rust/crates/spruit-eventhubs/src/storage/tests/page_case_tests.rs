@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::asking::{Answer, ask};
 use super::server::{Server, answer};
 use crate::canonical_form::json_of;
-use crate::storage::NoPage;
+use crate::storage::Unusable;
 
 /// So that cases for Rust cannot get lost. There can be more, and each is read.
 const AT_LEAST: usize = 90;
@@ -18,7 +18,7 @@ fn written(page: Answer) -> Value {
         Ok(page) => page,
         Err(no_page) => {
             // With too many levels, the bounds refuse it first.
-            let is_unreadable = matches!(no_page.why, NoPage::NotAListing | NoPage::TooLarge);
+            let is_unreadable = matches!(no_page.why, Unusable::Unexpected | Unusable::TooLarge);
             assert!(is_unreadable, "{no_page:?}");
             return json!({ "files": null, "next": null });
         }

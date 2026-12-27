@@ -1,8 +1,9 @@
-//! One page of a listing, against a server in the test itself.
+//! The requests to storage, against a server in the test itself.
 
 mod answer_case_tests;
 mod answer_tests;
 mod asking;
+mod entry_tests;
 mod fault_tests;
 mod list_page_tests;
 mod lookup_tests;

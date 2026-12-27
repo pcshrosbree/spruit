@@ -4,7 +4,7 @@
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
-use super::NoPage;
+use super::Unusable;
 
 /// Spruit asks for so many entries.
 pub(super) const MOST_ENTRIES: usize = 1_000;
@@ -21,14 +21,14 @@ pub(super) const MOST_DEPTH: usize = 16;
 pub(super) const LONGEST_TAG: usize = 65_536;
 
 /// Whether the page stays within the bounds. Whether it is a listing is looked at after that.
-pub(super) fn check(page: &[u8]) -> Result<(), NoPage> {
+pub(super) fn check(page: &[u8]) -> Result<(), Unusable> {
     let mut reader = Reader::from_reader(page);
     let mut count = Count::default();
     loop {
         match reader.read_event() {
             Ok(Event::Eof) => return Ok(()),
             Ok(event) => count.add(&event)?,
-            Err(_) => return Err(NoPage::NotAListing),
+            Err(_) => return Err(Unusable::Unexpected),
         }
     }
 }
@@ -44,7 +44,7 @@ struct Count {
 }
 
 impl Count {
-    fn add(&mut self, event: &Event<'_>) -> Result<(), NoPage> {
+    fn add(&mut self, event: &Event<'_>) -> Result<(), Unusable> {
         // The reader cuts a text at each `&`. All its pieces are one part, or a name with many of them would be too large.
         let is_text = matches!(event, Event::Text(_) | Event::GeneralRef(_));
         if !(is_text && self.in_text) {
@@ -77,9 +77,9 @@ impl Count {
         }
     }
 
-    fn add_tag(&mut self, tag: &BytesStart<'_>) -> Result<(), NoPage> {
+    fn add_tag(&mut self, tag: &BytesStart<'_>) -> Result<(), Unusable> {
         if tag.len() > LONGEST_TAG {
-            return Err(NoPage::TooLarge);
+            return Err(Unusable::TooLarge);
         }
         // Without the check for a name that comes twice: it compares each with all before it.
         let attributes = tag.attributes().with_checks(false).count();
@@ -93,10 +93,10 @@ impl Count {
 }
 
 /// Adds to a count that must not pass its bound.
-fn add_to(count: &mut usize, more: usize, most: usize) -> Result<(), NoPage> {
+fn add_to(count: &mut usize, more: usize, most: usize) -> Result<(), Unusable> {
     *count = count.saturating_add(more);
     if *count > most {
-        return Err(NoPage::TooLarge);
+        return Err(Unusable::TooLarge);
     }
     Ok(())
 }

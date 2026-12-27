@@ -2,6 +2,7 @@
 //! code that it stands around but [`Sender`], so faults can be brought in there later (decision 0118).
 
 use std::collections::VecDeque;
+use std::fmt::Debug;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -9,16 +10,19 @@ use tokio::task::yield_now;
 use tokio::time::{self, Instant};
 
 use super::asking::{
-    Answer, StillClock, Tries, last_failure, page_with_one_file, request, request_with, sender,
+    StillClock, Tries, last_failure, page_with_one_file, question, request, request_with, sender,
 };
+use super::entry_tests::{asking_for, properties};
 use super::server::{Gate, RefusingPort, Server, Step, answer, container_at, one_file, page};
 use crate::retry::run::{NoToken, RequestError, Sender};
 use crate::retry::silence::Hearing;
 use crate::retry::steps::{EndReason, TryFailure};
 use crate::retry::{RetryFailure, TryResult};
-use crate::storage::NoPage;
+use crate::storage::Unusable;
+use crate::storage::answer_error::AnswerError;
 use crate::storage::answer_head::AnswerHead;
 use crate::storage::container::PageSender;
+use crate::storage::entry_kind::EntryKind;
 use crate::storage::list_page::WhichPage;
 
 const DELAY: Duration = Duration::from_secs(10);
@@ -66,8 +70,8 @@ impl Source {
 }
 
 /// The layer. A real failure goes before a planned one.
-struct Troubled {
-    sender: PageSender,
+struct Troubled<S> {
+    sender: S,
     /// Whoever makes the layer knows which account the request is for.
     account: u16,
     source: Arc<Source>,
@@ -85,16 +89,20 @@ const fn failed(why: RetryFailure) -> TryFailure {
     }
 }
 
-impl Troubled {
-    async fn goes_on(&mut self, hearing: Hearing) -> Result<Answer, TryFailure> {
+impl<S: Sender> Troubled<S> {
+    async fn goes_on(&mut self, hearing: Hearing) -> Result<S::Answer, TryFailure> {
         self.went_on.lock().unwrap().push(Instant::now());
         self.has_a_head = true;
         self.sender.send(hearing).await
     }
 }
 
-impl Sender for Troubled {
-    type Answer = Answer;
+impl<S, T> Sender for Troubled<S>
+where
+    S: Sender<Answer = Result<T, AnswerError>>,
+    T: Send + 'static,
+{
+    type Answer = S::Answer;
 
     async fn prepare(&mut self) -> Result<(), NoToken> {
         self.sender.prepare().await
@@ -104,7 +112,7 @@ impl Sender for Troubled {
         self.sender.renew().await
     }
 
-    async fn send(&mut self, hearing: Hearing) -> Result<Answer, TryFailure> {
+    async fn send(&mut self, hearing: Hearing) -> Result<S::Answer, TryFailure> {
         self.has_a_head = false;
         match self.source.decides(self.account) {
             Trouble::None => self.goes_on(hearing).await,
@@ -132,7 +140,7 @@ impl Sender for Troubled {
                 }
             }
             Trouble::ReplyLost => match self.goes_on(hearing).await? {
-                Ok(_page) => {
+                Ok(_answer) => {
                     self.has_a_head = false;
                     Err(failed(RetryFailure::BrokenOff))
                 }
@@ -146,9 +154,17 @@ impl Sender for Troubled {
     }
 }
 
-fn troubled(server: &Server, source: &Arc<Source>) -> Troubled {
+fn troubled(server: &Server, source: &Arc<Source>) -> Troubled<PageSender> {
+    around(
+        sender(server.container(), WhichPage::default()),
+        server,
+        source,
+    )
+}
+
+fn around<S>(sender: S, server: &Server, source: &Arc<Source>) -> Troubled<S> {
     Troubled {
-        sender: sender(server.container(), WhichPage::default()),
+        sender,
         account: server.port(),
         source: Arc::clone(source),
         went_on: Arc::default(),
@@ -253,7 +269,7 @@ async fn a_real_failure_goes_before_a_planned_one() {
         let sender = troubled(&server, &Source::planning(trouble.clone()));
         let error = request(sender, &strategy).outcome().await.unwrap();
         let error = error.unwrap_err();
-        assert_eq!(error.why, NoPage::Refused, "{trouble:?}");
+        assert_eq!(error.why, Unusable::Refused, "{trouble:?}");
         assert_eq!(error.head.unwrap().status, 403);
         assert_eq!(strategy.heard(), [TryResult::Answered]);
 
@@ -273,7 +289,7 @@ async fn a_real_failure_goes_before_a_planned_one() {
     }
 }
 
-fn status_of(outcome: &Result<Answer, RequestError>) -> Option<u16> {
+fn status_of<T: Debug>(outcome: &Result<T, RequestError>) -> Option<u16> {
     let Err(RequestError::Ended { head, .. }) = outcome else {
         panic!("{outcome:?}");
     };
@@ -323,7 +339,7 @@ async fn a_planned_refusal_has_no_head_of_an_earlier_try() {
     assert_eq!(status_of(&outcome), None);
 }
 
-/// No delay stands in the way of a program that gives its request up, also if it ends at the same moment.
+/// No delay stands in the way of a program that gives its request up, also if the time of the delay has passed when the task runs again.
 #[tokio::test(start_paused = true)]
 async fn a_cancellation_gets_through_a_delay() {
     for passed in [Duration::ZERO, DELAY] {
@@ -347,6 +363,25 @@ async fn a_cancellation_gets_through_a_delay() {
         assert_eq!(begun.elapsed(), passed);
         assert_eq!(*went_on.lock().unwrap(), []);
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_delay_that_ends_with_a_cancellation_sends_nothing() {
+    let server = Server::always(answer("200 OK", &one_file())).await;
+    let gate = Arc::new(Gate::default());
+    let strategy = Tries::at_most(2);
+    let source = Source::planning(Trouble::Delayed(Arc::clone(&gate), DELAY));
+    let sender = troubled(&server, &source);
+    let went_on = Arc::clone(&sender.went_on);
+    let running = request(sender, &strategy);
+    gate.is_open().await;
+    // Both timers fire in one turn. The runtime then polls the test before any task, so the task sees the end of the delay and the
+    // cancellation at once.
+    time::sleep(DELAY).await;
+    drop(running);
+    time::sleep(A_MOMENT).await;
+    assert_eq!(strategy.heard(), [TryResult::Abandoned]);
+    assert_eq!(*went_on.lock().unwrap(), []);
 }
 
 /// A delay that ends together with the 30 silent seconds, or with the limit, lets no request out: nobody would wait for its answer.
@@ -378,5 +413,24 @@ async fn a_delay_that_ends_with_the_time_of_the_try_sends_nothing() {
         assert_eq!((end.reason, end.last_failure), (reason, why));
         assert_eq!(*went_on.lock().unwrap(), []);
         assert!(still.is_still());
+    }
+}
+
+/// The other kind of request goes through the same layer.
+#[tokio::test]
+async fn the_question_for_a_kind_meets_the_same_faults() {
+    for (trouble, why, came) in [
+        (Trouble::Refused, RetryFailure::NoConnection, 1),
+        (Trouble::ReplyLost, RetryFailure::BrokenOff, 2),
+    ] {
+        let folder = properties("200 OK", "x-ms-resource-type: directory\r\n");
+        let server = Server::always(folder).await;
+        let source = Source::planning(trouble);
+        let strategy = Tries::at_most(2);
+        let sender = around(asking_for("a/b", &server), &server, &source);
+        let outcome = question(sender, &strategy).outcome().await;
+        assert_eq!(outcome.unwrap(), Ok(EntryKind::Folder));
+        assert_eq!(strategy.failures_before(), [None, Some(why)]);
+        assert_eq!(server.requests().len(), came);
     }
 }

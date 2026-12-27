@@ -2,8 +2,7 @@
 
 use azure_storage_blob::models::{AccessTier, BlobItem, ListBlobsResponse};
 
-use super::NoPage;
-use super::answer_head::AnswerHead;
+use super::Unusable;
 
 /// Which page of a listing.
 #[derive(Debug, Clone, Default)]
@@ -36,10 +35,18 @@ pub(crate) struct Entry {
     pub(crate) is_archived: bool,
 }
 
-impl TryFrom<ListBlobsResponse> for ListPage {
-    type Error = NoPage;
+impl Entry {
+    /// Its name and its length do not tell a folder from a file. Then its properties have to be asked for
+    /// (decision 0122, point 2).
+    pub(crate) fn can_be_a_folder(&self) -> bool {
+        self.length.is_none_or(|length| length == 0)
+    }
+}
 
-    fn try_from(page: ListBlobsResponse) -> Result<Self, NoPage> {
+impl TryFrom<ListBlobsResponse> for ListPage {
+    type Error = Unusable;
+
+    fn try_from(page: ListBlobsResponse) -> Result<Self, Unusable> {
         Ok(Self {
             entries: page
                 .blob_items
@@ -52,17 +59,17 @@ impl TryFrom<ListBlobsResponse> for ListPage {
 }
 
 impl TryFrom<BlobItem> for Entry {
-    type Error = NoPage;
+    type Error = Unusable;
 
-    fn try_from(item: BlobItem) -> Result<Self, NoPage> {
-        let name = item.name.ok_or(NoPage::NotAListing)?;
+    fn try_from(item: BlobItem) -> Result<Self, Unusable> {
+        let name = item.name.ok_or(Unusable::Unexpected)?;
         let properties = item.properties.unwrap_or_default();
         // No file is longer than what fits into .NET's number, and both libraries refuse the same (decision 0121).
         if properties
             .content_length
             .is_some_and(|length| i64::try_from(length).is_err())
         {
-            return Err(NoPage::NotAListing);
+            return Err(Unusable::Unexpected);
         }
         Ok(Self {
             name,
@@ -82,12 +89,4 @@ fn without_quotes(etag: &str) -> Option<String> {
         .and_then(|rest| rest.strip_suffix('"'))
         .unwrap_or(etag);
     (!inside.is_empty() && !inside.contains('"')).then(|| inside.to_owned())
-}
-
-/// Storage has answered, and there is no page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct PageError {
-    pub(crate) why: NoPage,
-    /// `None` if the request did not go out.
-    pub(crate) head: Option<AnswerHead>,
 }

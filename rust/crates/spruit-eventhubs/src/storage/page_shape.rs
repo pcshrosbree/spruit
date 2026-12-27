@@ -9,17 +9,17 @@ use quick_xml::Reader;
 use quick_xml::events::attributes::Attribute;
 use quick_xml::events::{BytesDecl, BytesRef, BytesStart, Event};
 
-use super::NoPage;
+use super::Unusable;
 
 /// What could be a file, or the way to the next page. In a wrong place, it would be passed over without a word.
 const NEVER_PASSED_OVER: [&[u8]; 3] = [b"Blobs", b"Blob", b"NextMarker"];
 
 /// Whether the page is a listing. It has passed the check of its bounds before, so it is not nested deeply.
-pub(super) fn check(page: &[u8]) -> Result<(), NoPage> {
+pub(super) fn check(page: &[u8]) -> Result<(), Unusable> {
     // Storage writes UTF-8. With a Cargo feature that another dependency can turn on, the reader would take other encodings too. It does
     // not look at the characters. Storage writes a name with others in percent form, and says so with an attribute.
     if !str::from_utf8(page).is_ok_and(|page| page.chars().all(is_xml_character)) {
-        return Err(NoPage::NotAListing);
+        return Err(Unusable::Unexpected);
     }
     let mut reader = Reader::from_reader(page);
     let mut shape = Shape::default();
@@ -27,7 +27,7 @@ pub(super) fn check(page: &[u8]) -> Result<(), NoPage> {
         match reader.read_event() {
             Ok(Event::Eof) => return shape.ends(),
             Ok(event) => shape.add(&event)?,
-            Err(_) => return Err(NoPage::NotAListing),
+            Err(_) => return Err(Unusable::Unexpected),
         }
     }
 }
@@ -66,7 +66,7 @@ struct Shape {
 }
 
 impl Shape {
-    fn add(&mut self, event: &Event<'_>) -> Result<(), NoPage> {
+    fn add(&mut self, event: &Event<'_>) -> Result<(), Unusable> {
         let is_first = !self.has_begun;
         self.has_begun = true;
         match event {
@@ -77,22 +77,22 @@ impl Shape {
             }
             Event::End(_) => self.closes(),
             Event::GeneralRef(reference) if !is_xml_reference(reference) => {
-                Err(NoPage::NotAListing)
+                Err(Unusable::Unexpected)
             }
             Event::Text(text) if text.iter().all(u8::is_ascii_whitespace) => Ok(()),
             Event::Text(_) | Event::GeneralRef(_) | Event::CData(_) => self.has_text(),
             Event::Decl(declaration) => check_declaration(declaration, is_first),
-            Event::DocType(_) => Err(NoPage::NotAListing),
+            Event::DocType(_) => Err(Unusable::Unexpected),
             Event::Comment(_) | Event::PI(_) | Event::Eof => Ok(()),
         }
     }
 
-    fn opens(&mut self, tag: &BytesStart<'_>) -> Result<(), NoPage> {
+    fn opens(&mut self, tag: &BytesStart<'_>) -> Result<(), Unusable> {
         let name = tag.name();
         let name: &[u8] = name.as_ref();
         // A listing has no namespaces. To resolve many of them takes long.
         if name.contains(&b':') || !tag.attributes().with_checks(false).all(is_plain) {
-            return Err(NoPage::NotAListing);
+            return Err(Unusable::Unexpected);
         }
         let next = match (self.open.last_mut(), name) {
             (None, b"EnumerationResults") => {
@@ -148,37 +148,37 @@ impl Shape {
                 ),
                 other,
             ) if !NEVER_PASSED_OVER.contains(&other) => Open::Unused,
-            _ => return Err(NoPage::NotAListing),
+            _ => return Err(Unusable::Unexpected),
         };
         self.open.push(next);
         Ok(())
     }
 
-    fn closes(&mut self) -> Result<(), NoPage> {
+    fn closes(&mut self) -> Result<(), Unusable> {
         let is_whole = match self.open.pop() {
             Some(Open::Listing { blobs, .. }) => blobs,
             Some(Open::Entry { name, properties }) => name && properties,
             Some(Open::Blobs | Open::Properties { .. } | Open::Value | Open::Unused) => true,
             None => false,
         };
-        is_whole.then_some(()).ok_or(NoPage::NotAListing)
+        is_whole.then_some(()).ok_or(Unusable::Unexpected)
     }
 
     /// A text stands here. The library would pass over one between the elements.
-    fn has_text(&self) -> Result<(), NoPage> {
+    fn has_text(&self) -> Result<(), Unusable> {
         match self.open.last() {
             Some(Open::Value | Open::Unused) => Ok(()),
             Some(
                 Open::Listing { .. } | Open::Blobs | Open::Entry { .. } | Open::Properties { .. },
             )
-            | None => Err(NoPage::NotAListing),
+            | None => Err(Unusable::Unexpected),
         }
     }
 
-    fn ends(&self) -> Result<(), NoPage> {
+    fn ends(&self) -> Result<(), Unusable> {
         (self.has_listing && self.open.is_empty())
             .then_some(())
-            .ok_or(NoPage::NotAListing)
+            .ok_or(Unusable::Unexpected)
     }
 }
 
@@ -206,9 +206,9 @@ fn is_xml_character(character: char) -> bool {
 }
 
 /// Marks what has come, if it has not come before.
-fn once(has_come: &mut bool) -> Result<(), NoPage> {
+fn once(has_come: &mut bool) -> Result<(), Unusable> {
     if *has_come {
-        return Err(NoPage::NotAListing);
+        return Err(Unusable::Unexpected);
     }
     *has_come = true;
     Ok(())
@@ -223,7 +223,7 @@ fn is_plain<E>(attribute: Result<Attribute<'_>, E>) -> bool {
 }
 
 /// A declaration stands at the beginning, names XML 1.0 (decision 0122), and names UTF-8 or no encoding.
-fn check_declaration(declaration: &BytesDecl<'_>, is_first: bool) -> Result<(), NoPage> {
+fn check_declaration(declaration: &BytesDecl<'_>, is_first: bool) -> Result<(), Unusable> {
     let is_utf_8 = match declaration.encoding() {
         None => true,
         Some(encoding) => encoding.is_ok_and(|encoding| encoding.eq_ignore_ascii_case(b"utf-8")),
@@ -233,5 +233,5 @@ fn check_declaration(declaration: &BytesDecl<'_>, is_first: bool) -> Result<(), 
         .is_ok_and(|version| version.as_ref() == b"1.0");
     (is_first && is_xml_1_0 && is_utf_8)
         .then_some(())
-        .ok_or(NoPage::NotAListing)
+        .ok_or(Unusable::Unexpected)
 }

@@ -88,7 +88,7 @@ storage_codes![
 ];
 
 /// The value of a header that stands there once and is plain text.
-fn only<'headers>(headers: &'headers HeaderMap, name: &str) -> Option<&'headers str> {
+pub(super) fn only<'headers>(headers: &'headers HeaderMap, name: &str) -> Option<&'headers str> {
     let mut values = headers.get_all(name).iter();
     let value = values.next()?;
     values.next().is_none().then(|| value.to_str().ok())?

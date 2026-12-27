@@ -3,7 +3,7 @@
 use super::asking::{Tries, ask, page_with_one_file, request, sender, why_not};
 use super::server::{Server, Step, answer, entry, one_file, page};
 use crate::retry::TryResult;
-use crate::storage::NoPage;
+use crate::storage::Unusable;
 use crate::storage::list_page::{Entry, WhichPage};
 
 /// The entries of a page with these ones.
@@ -182,7 +182,7 @@ async fn what_is_no_listing_ends_the_request_at_once() {
         let strategy = Tries::at_most(5);
         let sender = sender(server.container(), WhichPage::default());
         let outcome = request(sender, &strategy).outcome().await;
-        assert_eq!(why_not(outcome), NoPage::NotAListing);
+        assert_eq!(why_not(outcome), Unusable::Unexpected);
         assert_eq!(server.requests().len(), 1);
         assert_eq!(strategy.heard(), [TryResult::Answered]);
     }
