@@ -48,6 +48,15 @@ rust-test *args:
     cargo nextest run --workspace --all-features --locked {{ args }}
     cargo test --workspace --all-features --locked --doc
 
+# A program can leave out what reads from Azure Storage, with its dependencies (decision 0099). The recipes above turn every feature on.
+[doc('Lint and test spruit-eventhubs without its feature `storage`')]
+[group('rust')]
+[working-directory('rust')]
+rust-without-storage:
+    cargo clippy --package spruit-eventhubs --no-default-features --all-targets --locked --config "build.warnings='deny'" -- -D warnings
+    cargo nextest run --package spruit-eventhubs --no-default-features --locked
+    cargo test --package spruit-eventhubs --no-default-features --locked --doc
+
 # Optimised code can behave differently from a debug build, and it is what a program ships with. The
 # profile, in rust/Cargo.toml, also has overflow checks. It runs every test, even after a failure,
 # but no doctest. The variable is for the test that checks that this is no debug build. CI runs this
@@ -107,4 +116,4 @@ rust-samples-deny *args:
 # the comparisons in samples/, it checks the formatting only.
 [doc('Run the Rust checks of CI, but for coverage and the optimised tests')]
 [group('rust')]
-rust-check: rust-fmt-check rust-clippy rust-forbidden-uses rust-test rust-doc rust-deny
+rust-check: rust-fmt-check rust-clippy rust-forbidden-uses rust-test rust-without-storage rust-doc rust-deny

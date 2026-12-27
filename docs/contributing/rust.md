@@ -354,6 +354,7 @@ Run the recipes, not bare Cargo commands; each chooses the flags the bare comman
 - [ ] **Format and lint:** `just rust-fmt-check` and `just rust-clippy`.
 - [ ] **Forbidden calls:** `just rust-forbidden-uses` after any change to a `clippy.toml` or to `rust/forbidden-uses/`.
 - [ ] **Tests:** `just rust-test`. It runs nextest and then the doctests.
+- [ ] **Without storage:** `just rust-without-storage`. It lints and tests `spruit-eventhubs` without its feature `storage`, which the other recipes turn on.
 - [ ] **Arithmetic or a hot path touched:** also `just rust-test-release`, which `rust-check` leaves out. It runs the unit and integration tests, optimised and with overflow checks, as CI does on Linux.
 - [ ] **Docs:** `just rust-doc`, with rustdoc warnings denied.
 - [ ] **Dependencies:** `just rust-deny` after any dependency change.

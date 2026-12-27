@@ -2,4 +2,8 @@
 
 mod backoff_tests;
 mod case_tests;
+#[cfg(feature = "storage")]
+mod moment_tests;
+#[cfg(feature = "storage")]
+mod run_tests;
 mod steps_tests;

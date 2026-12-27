@@ -1,7 +1,13 @@
 //! When Spruit sends a request to storage, and when it sends it again.
 
 mod backoff;
+#[cfg(feature = "storage")]
+mod run;
+#[cfg(feature = "storage")]
+mod silence;
 mod steps;
+#[cfg(feature = "storage")]
+mod strategy;
 #[cfg(test)]
 #[allow(
     clippy::unwrap_used,

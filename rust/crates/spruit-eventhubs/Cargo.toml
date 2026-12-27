@@ -11,15 +11,21 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+default = ["storage"]
+# Reading Capture's files from Azure Storage (decision 0099, point 4). Nothing public uses it yet.
+storage = ["dep:tokio"]
+
 [dependencies]
 adler2.workspace = true
 thiserror.workspace = true
+tokio = { workspace = true, optional = true, features = ["macros", "sync", "time"] }
 
 [dev-dependencies]
 miniz_oxide.workspace = true
 proptest.workspace = true
 serde_json.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 # docs.rs builds the documentation with every feature, and with `--cfg docsrs` so that code can
 # mark feature-gated items for the docs.

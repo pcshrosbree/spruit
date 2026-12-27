@@ -11,6 +11,7 @@
 ```sh
 just rust-test       # Rust: nextest, then the doctests
 just rust-test-release # Rust: the unit and integration tests, optimised and with overflow checks
+just rust-without-storage # Rust: clippy and the tests of spruit-eventhubs without its feature `storage`
 just dotnet-test     # .NET: the test projects in dotnet/Spruit.slnx, on net10.0 and net11.0
 just docs-test       # the documentation site's tests (docs/site/Spruit.Docs.Tests)
 just rust-coverage   # Rust coverage report (cargo-llvm-cov)
