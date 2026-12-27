@@ -9,6 +9,8 @@ handling gaps, merging the streams of a partition group (a set of partitions) in
 and storing checkpoints. Every example will be shown in C#, F# and Rust, in tabs. CI will compile
 every example, so an example cannot drift from the API it shows.
 
+If you decide whether your company can use Spruit, begin with [Evaluate Spruit for your company](evaluate.md).
+
 Until the guide is published, the [concepts](../../../design/README.md) describe how Spruit is
 meant to work, and the [decision records](../../../decisions/README.md) explain why it is
 designed that way.

@@ -1,2 +1,4 @@
 - name: "Guide"
   href: index.md
+- name: "Evaluate Spruit for your company"
+  href: evaluate.md
