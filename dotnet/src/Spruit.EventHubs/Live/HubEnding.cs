@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Spruit.EventHubs.Storage;
 
 namespace Spruit.EventHubs.Live;
 
@@ -27,7 +28,7 @@ internal enum HubEndingKind
     /// <summary>The hub does not accept the place, such as a number that it has not given yet.</summary>
     PlaceRefused,
 
-    /// <summary>There is no such hub, partition or consumer group.</summary>
+    /// <summary>There is no such hub, partition or consumer group. At the step <see cref="HubStep.Name"/>, the look-up gave no host.</summary>
     NotFound,
 
     /// <summary>The consumer group has as many readers as the hub allows.</summary>
@@ -122,10 +123,12 @@ internal enum HubCondition
 /// <param name="Step">How far it had got.</param>
 /// <param name="Condition">What the hub said, if it said something.</param>
 /// <param name="Connection">The number of the connection, if there was one. See <see cref="IHubReceiver.Connection"/>.</param>
+/// <param name="Certificate">What is known of the server's certificate, if it was refused. It only chooses the words of an error.</param>
 [StructLayout(LayoutKind.Auto)]
 internal readonly record struct HubEnding(
     HubEndingKind Kind,
     HubStep Step,
     HubCondition Condition = HubCondition.None,
-    long? Connection = null
+    long? Connection = null,
+    CertificateRefusal? Certificate = null
 );
