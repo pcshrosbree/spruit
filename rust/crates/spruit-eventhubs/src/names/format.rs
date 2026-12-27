@@ -78,6 +78,9 @@ pub(super) enum FormatFault {
     MissingField,
     #[error("the name format has a field more than once")]
     RepeatedField,
+    /// An address with such a name means another file.
+    #[error("a part of the name format before a slash is only `.` or `..`")]
+    DotsAlone,
     #[error(
         "by the name format, a file of this hub could have the name of a file of another partition or hub"
     )]
@@ -98,6 +101,9 @@ impl NameFormat {
     pub(super) fn new(format: &str, namespace: &str, hub: &str) -> Result<Self, FormatFault> {
         let parts = parts_of(format);
         check(&parts)?;
+        if has_dots_alone(format) {
+            return Err(FormatFault::DotsAlone);
+        }
         let made = Self {
             parts,
             namespace: namespace.to_owned(),
@@ -169,6 +175,14 @@ fn parts_of(format: &str) -> Vec<Part> {
         parts.push(Part::Text(text));
     }
     parts
+}
+
+/// Whether a part before a slash is only one or two dots. Behind the last slash they do no harm, since `.avro` follows.
+fn has_dots_alone(format: &str) -> bool {
+    format
+        .rsplit('/')
+        .skip(1)
+        .any(|part| matches!(part, "." | ".."))
 }
 
 fn check(parts: &[Part]) -> Result<(), FormatFault> {

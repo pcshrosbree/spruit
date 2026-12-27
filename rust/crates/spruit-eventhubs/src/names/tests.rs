@@ -14,7 +14,7 @@ use crate::canonical_form::json_of;
 
 /// So that cases cannot get lost. There can be more, and each is read.
 const FILES_AT_LEAST: usize = 24;
-const FORMATS_AT_LEAST: usize = 23;
+const FORMATS_AT_LEAST: usize = 38;
 
 const NAMESPACE: &str = "contoso";
 
@@ -400,6 +400,7 @@ fn a_format_that_is_refused_says_why() {
         (String::new(), FormatFault::MissingField),
         (sound.replace("/{Second}", ""), FormatFault::MissingField),
         (format!("{sound}/{{Day}}"), FormatFault::RepeatedField),
+        (format!("../{sound}"), FormatFault::DotsAlone),
         (
             sound.replace("{EventHub}/", "{EventHub}"),
             FormatFault::SharedName,

@@ -48,6 +48,9 @@ internal enum NameFormatFault
     /// <summary>A field stands in it more than once.</summary>
     RepeatedField,
 
+    /// <summary>A part before a slash is only <c>.</c> or <c>..</c>. An address with such a name means another file.</summary>
+    DotsAlone,
+
     /// <summary>A file of this hub could have the name of a file of another partition, or of another hub in the namespace.</summary>
     SharedName,
 }
@@ -98,7 +101,7 @@ internal sealed class NameFormat
     public static NameFormat? Create(string format, string namespaceName, string hub, out NameFormatFault? fault)
     {
         List<NamePart> parts = PartsOf(format);
-        fault = FaultOf(parts);
+        fault = FaultOf(parts) ?? (HasDotsAlone(format) ? NameFormatFault.DotsAlone : null);
         if (fault is not null)
         {
             return null;
@@ -171,6 +174,20 @@ internal sealed class NameFormat
         return Array.Exists(s_fields, field => parts.FindAll(part => part.Field == field).Count > 1)
             ? NameFormatFault.RepeatedField
             : null;
+    }
+
+    /// <summary>Whether a part before a slash is only one or two dots. Behind the last slash they do no harm, since <c>.avro</c> follows.</summary>
+    private static bool HasDotsAlone(ReadOnlySpan<char> format)
+    {
+        while (format.IndexOf('/') is >= 0 and int slash)
+        {
+            if (format[..slash] is "." or "..")
+            {
+                return true;
+            }
+            format = format[(slash + 1)..];
+        }
+        return false;
     }
 
     /// <summary>

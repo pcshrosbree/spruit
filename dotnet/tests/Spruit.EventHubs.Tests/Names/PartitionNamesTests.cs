@@ -348,6 +348,10 @@ public sealed class PartitionNamesTests
         (int)NameFormatFault.RepeatedField
     )]
     [InlineData(
+        "{Namespace}/{EventHub}/../{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}",
+        (int)NameFormatFault.DotsAlone
+    )]
+    [InlineData(
         "{Namespace}/{EventHub}{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}",
         (int)NameFormatFault.SharedName
     )]

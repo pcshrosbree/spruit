@@ -263,5 +263,110 @@
     "namespace": "contoso",
     "hub": "orders",
     "refused": true
+  },
+  {
+    "description": "Two dots before the first slash. An address with such a name would lead out of the container.",
+    "format": "../{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true
+  },
+  {
+    "description": "One dot before the first slash. In an address it goes away.",
+    "format": "./{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true
+  },
+  {
+    "description": "Two dots between two slashes. In an address they take the part before them away.",
+    "format": "{Namespace}/{EventHub}/../{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true
+  },
+  {
+    "description": "One dot between two slashes.",
+    "format": "{Namespace}/{EventHub}/./{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true
+  },
+  {
+    "description": "An empty part stands before the two dots.",
+    "format": "a//../{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true
+  },
+  {
+    "description": "Two dots between the last two slashes. The part behind them is empty.",
+    "format": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/../",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true
+  },
+  {
+    "description": "One dot between the last two slashes, with a part behind them.",
+    "format": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/./capture",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true
+  },
+  {
+    "description": "The last part is empty. The part before the last slash is an ordinary one.",
+    "format": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": false
+  },
+  {
+    "description": "Three dots are an ordinary name.",
+    "format": ".../{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": false
+  },
+  {
+    "description": "A part that begins with a dot.",
+    "format": ".a/{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": false
+  },
+  {
+    "description": "A part that ends with two dots.",
+    "format": "a../{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": false
+  },
+  {
+    "description": "A part that begins with two dots.",
+    "format": "..a/{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": false
+  },
+  {
+    "description": "Two dots behind the last slash. Plain names end in `/...avro`, so they do no harm.",
+    "format": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/..",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": false
+  },
+  {
+    "description": "One dot behind the last slash. Plain names end in `/..avro`.",
+    "format": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/.",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": false
+  },
+  {
+    "description": "Two dots inside a part.",
+    "format": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}..{Minute}/{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": false
   }
 ]

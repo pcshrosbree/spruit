@@ -42,7 +42,9 @@ def pieces(name_format):
 def is_well_formed(name_format):
     parts = pieces(name_format)
     once = sorted(field for field, _ in parts if field) == sorted(FIELDS)
-    return once and not any(FORBIDDEN & set(text) for _, text in parts if text)
+    # An address with such a part means another blob. Behind the last slash, .avro follows.
+    dots = {".", ".."} & set(name_format.split("/")[:-1])
+    return once and not dots and not any(FORBIDDEN & set(text) for _, text in parts if text)
 
 
 def pattern(name_format, namespace, hub, partition, behind_second=""):
