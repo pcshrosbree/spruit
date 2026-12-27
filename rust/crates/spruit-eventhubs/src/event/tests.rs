@@ -1,6 +1,7 @@
 //! The values of an event. The shared cases in `testdata/stream/` have a case for each rule. The tests here are for what a
 //! case cannot show: the batch's memory, very many keys, and values that no Capture file can hold.
 
+mod recorded_pairs;
 mod shared_cases;
 
 use super::batch::{EventBatch, ReadState, sort_by_key};

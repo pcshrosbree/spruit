@@ -1,0 +1,18 @@
+{
+  "about": "A property of the type long, 1099511627776.",
+  "event": {
+    "seq": 0,
+    "enqueued": "2026-12-27T21:56:38.944Z",
+    "partition_key": null,
+    "offset": "0",
+    "body": "YSAxIHA1IDAwMDAwMCAuLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4u",
+    "properties": {
+      "value": {
+        "long": 1099511627776
+      }
+    },
+    "annotations": {},
+    "fields": {},
+    "dropped": []
+  }
+}

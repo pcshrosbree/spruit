@@ -85,7 +85,7 @@ same range from Capture and from the hub gives the same events, as
 | [`docs/design/`](docs/design/README.md) | The design: how Spruit is meant to work, and why |
 | [`docs/decisions/`](docs/decisions/README.md) | Decision records |
 | [`spec/`](spec/README.md) | The specification: Capture files, event model, stream items, seam and merge rules, the source of truth for both languages |
-| [`testdata/`](testdata/README.md) | Golden Capture files and expected outputs, shared by both languages, and made-up AMQP messages, which only the .NET tests read so far. Planned: recorded AMQP messages |
+| [`testdata/`](testdata/README.md) | Golden Capture files and expected outputs, shared by both languages, and AMQP messages, made-up ones and 14 that a hub sent, which only the .NET tests read so far |
 | `dotnet/` | .NET packages and their tests; for now, a skeleton of `Spruit.Core`, and in `Spruit.EventHubs` the read of one Capture file. Separate internal parts read a partition's Capture files from memory, ask storage for one page of the list of files, and make an event from the bytes of a live message. Nothing connects to a hub yet. F# packages are planned |
 | `rust/` | Rust crates and their tests; for now, a skeleton of `spruit-core`, and in `spruit-eventhubs` the read of one Capture file. Separate internal parts read a partition's Capture files from memory, and ask storage for one page of the list of files |
 | [`tools/`](tools/README.md) | `tasks.cs`, the contributor tasks for .NET coverage and the docs build, and the brand-asset check. Planned: a Capture inspector, an event generator and a benchmark harness |

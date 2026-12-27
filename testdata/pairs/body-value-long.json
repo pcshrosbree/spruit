@@ -1,0 +1,14 @@
+{
+  "about": "The body is an AMQP value, the long 42. Both hold the encoded section.",
+  "event": {
+    "seq": 0,
+    "enqueued": "2026-12-27T22:06:03.580Z",
+    "partition_key": null,
+    "offset": "0",
+    "body": "AFN3gQAAAAAAAAAq",
+    "properties": {},
+    "annotations": {},
+    "fields": {},
+    "dropped": []
+  }
+}

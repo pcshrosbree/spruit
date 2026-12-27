@@ -109,14 +109,14 @@ In C# and F#, put the same three paragraphs in the test's XML doc comment, insid
 > [`testdata/stream/`](../../testdata/stream/README.md) and
 > [`testdata/partition/`](../../testdata/partition/README.md). Their tests compare the results
 > with what those files expect. Almost all of these files are made up. The first cases for the live hub are in
-> [`testdata/live/`](../../testdata/live/README.md). The tests of the .NET library read each message of these cases. No library runs the whole streams yet, since neither has a live reader. The tests with recorded AMQP messages, and those
+> [`testdata/live/`](../../testdata/live/README.md). The tests of the .NET library read each message of these cases. No library runs the whole streams yet, since neither has a live reader. [`testdata/pairs/`](../../testdata/pairs/README.md) has 14 recorded events, each as a message and as Capture's file. Both libraries read the files, and .NET the messages too. The tests
 > of the live hub, the switches and the merge, are still to be written.
 
 The .NET and Rust implementations share one specification, in
 [`spec/`](../../spec/README.md), as far as it is written. The shared tests check that both follow the same rules.
 
-- **Golden data.** `testdata/` holds small Capture blobs, two real ones among them, and will hold recorded AMQP messages
-  and blobs with the same events, with the expected output for each. These files are the source of
+- **Golden data.** `testdata/` holds small Capture blobs, some real ones among them, and the first recorded AMQP messages,
+  with blobs that have the same events, and the expected output for each. These files are the source of
   truth for both implementations. When you add a file, record in the
   [testdata README](../../testdata/README.md) where it came from and how it was made.
 - **Cross-implementation tests.** The .NET and Rust implementations must produce identical item

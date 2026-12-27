@@ -1,8 +1,8 @@
 # Test data
 
 Golden inputs and expected outputs for the .NET and Rust test suites. Both run the cases in `capture/`, `stream/`,
-`partition/` and `answers/`, and those in `names/` but for the warnings. In `retry/`, each runs the cases that are for it. So
-far only .NET reads the single messages in `live/`, and runs the cases in `hub-answers/`. No library runs the live
+`partition/` and `answers/`, read the files in `pairs/`, and those in `names/` but for the warnings. In `retry/`, each runs the cases that are for it. So
+far only .NET reads the messages in `pairs/` and the single ones in `live/`, and runs the cases in `hub-answers/`. No library runs the live
 streams, or the cases in `merge/`, yet. Given the same
 inputs, both implementations must produce the same stream items in the same order, wherever
 the specification fixes that order. Where it leaves a freedom, as the merge cases do for some
@@ -11,8 +11,8 @@ mode changes and gap items, the case's format says what may differ.
 Planned contents:
 
 - Capture blobs (Avro object container files), including one for a Capture window in
-  which no events arrived. They are here: two small real ones, and many that a script makes.
-- Recorded AMQP messages, and Capture blobs with the same events. Not here yet: the messages in `live/` are made up.
+  which no events arrived. They are here: two small real ones, those in `pairs/`, and many that a script makes.
+- Recorded AMQP messages, and Capture blobs with the same events. The first 14 are in `pairs/`, each with one event. The messages in `live/` are made up.
 - The expected item stream for each scenario.
 
 ## Contents
@@ -23,6 +23,7 @@ Planned contents:
 | [`stream/`](stream/) | Capture files, each with the stream that a reader has to give for it ([their format](stream/README.md)) | Invented events and expected streams, both written by hand from the specification. [`make_stream_cases.py`](../spikes/capture-cases/make_stream_cases.py) makes the Capture files from the events |
 | [`partition/`](partition/) | The Capture files of one partition, each case with the stream that a read of files only has to give for them ([their format](partition/README.md)) | As in `stream/`, and by the same script |
 | [`live/`](live/) | Reads of one partition from the hub, also after its Capture files have run out: what the hub holds, what happens, the messages, and the stream that has to come out ([their form](live/README.md)) | Invented events and expected streams, both written by hand from the specification. [`make_live_cases.py`](../spikes/capture-cases/make_live_cases.py) makes the messages and the Capture files, and works the streams out again |
+| [`pairs/`](pairs/) | Recorded events, each as the message that a hub sent and as the file that Capture wrote, with the event that both have to give ([what is in them](pairs/README.md)) | Recorded in a [run on Azure](../spikes/results/hub-made-again-run.md), byte for byte. What was sent is invented, and the expected events are written from it. [`check_pairs.py`](../spikes/capture-cases/check_pairs.py) knows each file by its hash and works the events out again |
 | [`names/`](names/) | Names as a listing gives them, each case with the files of one partition in their order, formats of names, each with whether Spruit refuses it, and names that almost fit, each as the warning writes it ([their form](names/README.md)). No files | Written by hand from ITEM-23. [`check_name_cases.py`](../spikes/capture-cases/check_name_cases.py) checks them against the rule |
 | [`retry/`](retry/) | One request to storage with its tries: events with their times, and the calls to the retry strategy, the tries and the end that have to come, also for a new token while an old one is valid ([their form](retry/README.md)). No files | Written by hand from the decisions that ITEM-24 names. [`check_retry_cases.py`](../spikes/capture-cases/check_retry_cases.py) checks them against the rules |
 | [`proxy/`](proxy/) | Whether Spruit goes through a proxy, and through which one: a setting, variables of the environment and a host, each case with the choice that has to come ([their form](proxy/README.md)). No files | Written by hand from decisions 0101 and 0109. [`check_proxy_cases.py`](../spikes/capture-cases/check_proxy_cases.py) checks them against the rules |

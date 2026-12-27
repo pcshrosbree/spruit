@@ -1,0 +1,18 @@
+{
+  "about": "A property of the type uuid, made up: zeros, and 2a at the end.",
+  "event": {
+    "seq": 0,
+    "enqueued": "2026-12-27T21:56:40.175Z",
+    "partition_key": null,
+    "offset": "0",
+    "body": "YSAxIHA4IDAwMDAwMCAuLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4u",
+    "properties": {
+      "value": {
+        "string": "00000000-0000-0000-0000-00000000002a"
+      }
+    },
+    "annotations": {},
+    "fields": {},
+    "dropped": []
+  }
+}

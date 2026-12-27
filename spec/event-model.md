@@ -6,7 +6,7 @@
 > however they were sent: over AMQP, through Kafka's endpoint or over HTTPS.*
 
 > **Status:** specified in part, with open points ([#16](https://github.com/pcshrosbree/spruit/issues/16)). Its golden data for events
-> from a Capture file is in [`testdata/stream/`](../testdata/stream/README.md); [`testdata/live/`](../testdata/live/README.md) has made-up live messages with the events that they give, some with wrong values in them. The tests of the .NET library read them. Cases for all conversions are still to come
+> from a Capture file is in [`testdata/stream/`](../testdata/stream/README.md); [`testdata/live/`](../testdata/live/README.md) has made-up live messages with the events that they give, some with wrong values in them. The tests of the .NET library read them. [`testdata/pairs/`](../testdata/pairs/README.md) has 14 recorded events, each as a live message and as Capture's file. Cases for all conversions are still to come
 > ([#19](https://github.com/pcshrosbree/spruit/issues/19)). Both libraries make events from a Capture file by these rules. The .NET library can also make one from the bytes of a live message. That part is internal, and no program can call it yet. Neither library receives messages yet.
 >
 > **Evidence:** the rules for events sent over AMQP rest on the runs of [decision 0019](../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md). For the other two there is [one run](../spikes/results/kafka-run.md), in December 2026 on one Standard namespace: ten events sent through
@@ -134,7 +134,7 @@ hands over a record.
   | No body section | `null` | no body, which differs from an empty one | [decided]; three events measured, from both origins |
   | Several data sections | all their bytes, joined in order | the same | [decided]; one event with two sections measured, from both origins |
   | A string as an AMQP value | the encoded section, descriptor included | the same encoded bytes | [settled] |
-  | Another AMQP value, or AMQP sequences | the encoded sections, where Capture stored them | the encoded bytes, as received or as stored | [open]: their bytes have not been compared between the origins, so nothing is promised |
+  | Another AMQP value, or AMQP sequences | the encoded sections, where Capture stored them | the encoded bytes, as received or as stored | [open]: one sequence and one `long` had [the same bytes in both](../testdata/pairs/README.md). No others have been compared, so nothing is promised |
   | An AMQP value that holds a `decimal32`, a `decimal64` or a character outside the basic plane | none: each value tried stopped Capture | the encoded bytes, as received live | [settled]. For the character, decision 0019 states a limit |
 
 - **EVENT-7 [decided]. The common view does not say which kind of body it was.** The files cannot tell: a data section that starts with the bytes
@@ -294,7 +294,7 @@ These keys join `seq`, `enqueued`, `merge_time` and `origin` inside each `event`
 | --- | --- | --- |
 | What the hub and Capture do with an annotation whose name is a `ulong`, and with what EVENT-20 and EVENT-21 describe | EVENT-12, EVENT-20, EVENT-21 | No run is planned |
 | A repeated key in an event sent over AMQP | EVENT-15 | No run is planned |
-| Other AMQP value bodies, and sequence bodies, from both origins | EVENT-6 | No run is planned |
+| More kinds of AMQP value bodies, and more sequence bodies, from both origins | EVENT-6 | No run is planned |
 | What Capture stores for a signalling NaN sent as a `float` | EVENT-9 | No run is planned |
 | How the Arrow adapter gets its other columns | EVENT-19 | The design of the adapter |
 | The event's type in a group with several brokers | EVENT-19 | The connector interface, when a second connector exists |

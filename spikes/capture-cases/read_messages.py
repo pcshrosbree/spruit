@@ -1,11 +1,12 @@
-"""Reads the bytes of one message as the event model says, for make_live_cases.py: an event, one that cannot be read, or
-an error that ends the read (spec/event-model.md, EVENT-4, EVENT-5, EVENT-9 to EVENT-15, EVENT-17, EVENT-20 and
+"""Reads the bytes of one message as the event model says, for make_live_cases.py and check_pairs.py: an event, one that cannot be read, or
+an error that ends the read (spec/event-model.md, EVENT-4 to EVENT-6, EVENT-9 to EVENT-15, EVENT-17, EVENT-20 and
 EVENT-21).
 
 It knows the AMQP types and texts that the cases use, and says so if a case needs another one.
 """
 
 import datetime
+import uuid
 
 from make_stream_cases import FIELDS, FIRST_TIME, HUB_NAMES, LAST_TIME, need
 
@@ -139,6 +140,8 @@ def converted(value):
         return None, "type"
     if kind == "binary":
         return {"bytes": data}, None
+    if kind == "uuid":
+        return {"string": str(uuid.UUID(bytes=data))}, None
     need(False, f"the cases have no rule for a {kind}")
     return None
 
@@ -159,9 +162,10 @@ def hub_values(annotations):
 
 
 def sections(data):
-    """The sections in the order in which they stand: the code of each, and its value."""
+    """The sections in the order in which they stand: the code of each, its value, and all its bytes."""
     message, last = Bytes(data), 0
     while message.left():
+        start = message.at
         if message.take(1) != b"\x00" or message.take(1) != b"\x53":
             raise Fault("a section begins with its code")
         code = message.take(1)[0]
@@ -171,7 +175,8 @@ def sections(data):
         if {code, last} <= {DATA, SEQUENCE, VALUE} and not again:
             raise Fault("a message has one kind of body")
         last = code
-        yield code, message.value()
+        value = message.value()
+        yield code, value, data[start : message.at]
 
 
 def dropped_twice(items):
@@ -249,7 +254,12 @@ def read(data):
     number, the time and the offset; or the name of an error, with those of the three that can be used."""
     annotations, properties, fields, body, fault = [], [], [], [], False
     try:
-        for code, (kind, content) in sections(data):
+        for code, (kind, content), whole in sections(data):
+            if code in (SEQUENCE, VALUE):
+                if code == SEQUENCE and kind != "list":
+                    raise Fault("a section has a value of the wrong type")
+                body.append(whole)
+                continue
             wanted = {ANNOTATIONS: "map", APPLICATION: "map", FOOTER: "map", PROPERTIES: "list", DATA: "binary"}
             need(code in wanted, "the cases have no rule for this section")
             if kind != wanted[code]:

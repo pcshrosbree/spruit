@@ -1582,8 +1582,15 @@ def real_problems():
 
 def made_again(path, events):
     """A real file, made by this script from the events that it should give, with the file's own sync marker."""
-    blocks = [events_block(*(made_event(e) for e in events))] if events else [block(0, b"")]
-    return (header() + b"".join(blocks)).replace(SYNC, path.read_bytes()[-len(SYNC) :])
+    if events:
+        return made_file(b"".join(record(made_event(e)) for e in events), path.read_bytes(), len(events))
+    return made_file(b"", path.read_bytes(), 0)
+
+
+def made_file(records, real, count=1):
+    """A file of one block with these records, with the sync marker of a real file."""
+    sync = real[-len(SYNC) :]
+    return header()[: -len(SYNC)] + sync + block(count, records, sync=sync)
 
 
 def made_event(stored):
