@@ -49,7 +49,7 @@ English](https://dsae.co.za/entry/spruit/e06804)). Many say "sproot"; that is fi
 - Microsoft's client library reads the hub, so a program that also needs the older events in the
   Capture files has to read those separately and stitch the two together by hand. Spruit will do
   that for it, with one checkpoint for both sources, a check where they join, and a gap item in the
-  stream if that check fails and the reader cannot stay where it is;
+  stream if that check fails and the reader goes on elsewhere;
   [Why Spruit](docs/design/why-spruit.md) says what else it will add, and what it does not do.
 
 Spruit does not depend on being faster. An early experiment, spike B, compared a simple blob reader
@@ -60,8 +60,8 @@ Standard. The receiver's speed varied widely in tuning, so neither figure is a p
 ## What is planned
 
 - A per-partition hybrid reader that moves between the files and the live hub as often as
-  it needs to. At each seam (a switch between the two) it proves continuity where it can,
-  and reports a gap wherever it cannot.
+  it needs to. At each seam (a switch between the two) it checks continuity,
+  and reports a possible gap if it goes on without having established it.
 - Starting anywhere: earliest, latest, a sequence number or a time.
 - Partition groups: partitions from several hubs, namespaces and subscriptions merged into one
   deterministic, watermarked stream (unless a group is set to carry on through a stall; see

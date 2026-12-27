@@ -200,3 +200,5 @@
   href: ../../../decisions/0103-more-exact-rules-for-merging-partitions.md
 - name: "0104. Rare moments of a storage request"
   href: ../../../decisions/0104-rare-moments-of-a-storage-request.md
+- name: "0105. What Spruit promises about delivery"
+  href: ../../../decisions/0105-what-spruit-promises-about-delivery.md

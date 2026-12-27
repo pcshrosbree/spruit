@@ -34,9 +34,10 @@ The [invariants](docs/design/invariants.md) are design decisions. Changing one, 
 needs the maintainer's agreement and a decision record; it is never an implementation detail.
 The ones most easily broken by accident:
 
-- Sequence numbers increase but have holes. Never check continuity with `last + 1`.
-- Gaps are never silent. If the reader cannot rule out a break in continuity, it delivers a
-  gap item.
+- Within one history of a partition, sequence numbers increase but may have holes. Never check
+  continuity with `last + 1`, except in the two cases that invariant 3 names.
+- No break that the reader notices is silent. If its checks cannot establish continuity where
+  the stream goes on, it delivers a gap item, or the stream ends with an error.
 - Every buffer is bounded. A slow consumer stalls the reader; the reader never grows memory without
   bound or drops events.
 - The merge order is merge time (the greatest enqueued time so far in the partition), then

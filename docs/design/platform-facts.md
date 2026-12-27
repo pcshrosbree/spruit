@@ -70,7 +70,7 @@ differs from this one in one place: the union of `Properties` map values has a f
 
 ## Observed behaviour, not in the documentation
 
-**Sequence numbers within a partition always increase, but not always by one.** Very
+**Within one history of a partition, sequence numbers always increase, but not always by one.** Very
 occasionally one or two numbers are skipped. Such skips have been seen in production use of
 Event Hubs. The documentation does not mention them, so the spikes are to confirm them. A
 skip alone never ends a read, whatever the spikes find ([invariant 3](invariants.md)). If it lies just

@@ -78,7 +78,7 @@ so a checkpoint taken in files mode can be used in live mode and the other way r
 a Capture location to the hub's settings or taken it out ([decision 0063](../decisions/0063-a-hub-without-capture.md)). The checks of a resume are the same. If Capture was switched off and on again
 after the checkpoint, the files can have a hole there. A read that goes on in the files and reaches the next one with events yields a gap item there
 ([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)).
-Delivery is at-least-once from the last checkpoint ([invariant 14](invariants.md)).
+Delivery is at least once from the last stored checkpoint, within one history of the partition and with the limits that [invariants 7 and 14](invariants.md) name.
 
 When groups mix brokers, the vector holds entries of different kinds, each tagged with its
 connector. See [Other brokers](other-brokers.md#mixed-broker-groups).

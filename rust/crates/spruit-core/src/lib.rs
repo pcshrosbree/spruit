@@ -22,7 +22,7 @@
 //!   wants to keep an event keeps the batch, or copies it into an owned event.
 //! - **Stream items.** A stream yields an enum of four cases: event batches,
 //!   watermarks, mode changes and gaps. A gap carries its known bounds and its
-//!   reason, so a break in continuity is never silent.
+//!   reason, so a break in continuity that the reader notices is not silent.
 //! - **Partition groups.** A named, configured set of partition sources that
 //!   yields one merged, watermarked stream.
 //! - **The deterministic merge.** Events are ordered by merge time (the

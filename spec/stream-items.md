@@ -61,7 +61,7 @@ this page uses only the fields it needs to place items in order.
 | Event batch | One or more events, in order | When events are ready and the consumer asks for the next item |
 | Watermark | A time W | Not yet: see ITEM-8 |
 | Mode change | The origin before and after, the reason, the reference | When the check at a switch has an outcome |
-| Gap item | The bounds of a possible break, and the reason | When the reader cannot rule out a break in continuity |
+| Gap item | The bounds of a possible break, and the reason | When the reader's checks cannot establish continuity where the stream goes on (ITEM-15 to ITEM-19, and ITEM-22 before an error) |
 
 Watermarks, mode changes and gap items are never inside a batch. They may come between two
 batches or after the last one, and two of them may follow each other. A gap item may also come
@@ -162,9 +162,8 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
 
 ### Gap items
 
-- **ITEM-15. A gap item marks a possible break.** The reader yields one whenever it cannot rule
-  out that an event it should have yielded was lost
-  ([invariant 7](../docs/design/invariants.md)). A gap item does not say that events were lost,
+- **ITEM-15. A gap item marks a possible break.** The reader yields one when its checks cannot establish continuity where the stream
+  goes on ([invariant 7](../docs/design/invariants.md)): an event that it should have yielded may be missing. A gap item does not say that events were lost,
   only that the reader cannot prove they were not. One break gives one gap item. If a needed blob cannot be read, ITEM-22 says which gap items come before the error, and ITEM-19 when one takes the error's place.
 - **ITEM-16. Fields.**
   - *last known:* the reference when the break was found, or `null` if there is none, or if the stream has not yielded it and still has to (a resume *at* an event, ITEM-19), or for `file-unreadable` if the hub has named a lower sequence number than the checkpoint's (ITEM-19).

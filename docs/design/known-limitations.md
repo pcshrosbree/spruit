@@ -2,7 +2,7 @@
 
 > *This page lists the Event Hubs and Capture behaviours that the project's experiments against the real service observed, and that limit what Spruit can deliver, with what Spruit's design proposes for each. The first is the Capture stall: in the experiments, one value of each of three AMQP types stopped Capture for its partition, although the hub had accepted the event that held it. The page offers no workaround.*
 
-> **Status:** as of 25 December 2026. No program can read a partition with Spruit yet, so "What Spruit
+> **Status:** as of 26 December 2026. No program can read a partition with Spruit yet, so "What Spruit
 > does" describes the design. Where that rule is in a decision record that is still Proposed,
 > the entry says so.
 
@@ -84,7 +84,7 @@ stored as a string, as a property and as an annotation.
 - When it has a reference, its last delivered event or, after a resume, the checkpoint, it opens
   the receiver at the reference, inclusive, and checks the overlap
   ([invariant 4](invariants.md)). If the stream has already yielded an event, it also emits a
-  mode-change item once the check has an outcome, unless the hub disagrees (below). If the overlap holds, there is no gap item.
+  mode-change item once the check has an outcome, unless the hub disagrees (below). If the overlap holds, there is no gap item, unless only the offset differs ([decision 0098](../decisions/0098-when-only-the-offset-differs.md)).
 - If the overlap cannot be made for another reason than the next point's, the reader emits a gap item, after the mode-change item if there
   is one, with the bounds it knows ([invariant 7](invariants.md)). If every later event has
   expired, it emits the gap item then, with the reference as its lower bound and an unknown upper
@@ -228,8 +228,8 @@ an enqueued time older than the oldest event the hub retains. Measured with the 
 
 **What Spruit does.** It is designed to detect this and report it. When the reader switches from
 the blobs to the live hub, it opens the receiver at the last delivered sequence number,
-inclusive. If the first event returned has a later sequence number, the hub no longer holds the
-last delivered event ([invariant 4](invariants.md)). If the reader cannot rule out a break, the
+inclusive. If the first event returned has a later sequence number, the reader has not found its place in
+the hub ([invariant 4](invariants.md)). Usually the event has aged out. If its checks cannot establish continuity where it goes on, the
 consumer receives a gap item with the known bounds and the reason. In a merged stream that item can
 wait behind an earlier event ([invariant 7](invariants.md)).
 What the hub returned for such a start in two later runs is in [the reader design](reader.md#what-the-hub-does-at-a-start).
@@ -285,7 +285,7 @@ events and nothing else is missing:
 - **When a read has to change from the files to the hub,** because Capture has stopped, and the hub has removed the last event that the program got. The reader looks for that
   event there to show that nothing is missing, and finds a later one ([Stream items](../../spec/stream-items.md#gap-items), ITEM-18).
 - **When a live read has to open the hub again,** and neither the hub nor the files hold the event that it goes on from (ITEM-18 too). After a lost connection, that is normally the last event that the program got;
-  after a restart, the one that its checkpoint names. If only the files hold that event, the read goes on there without a gap item.
+  after a restart, the one that its checkpoint names. If only the files hold that event, the read goes on there without a gap item. If its offset differs, there is one after a restart; what happens after a lost connection is open ([decision 0098](../decisions/0098-when-only-the-offset-differs.md), point 4).
 
 Inside one file, and in a live read whose connection holds, a hole in the numbers gives no gap item.
 

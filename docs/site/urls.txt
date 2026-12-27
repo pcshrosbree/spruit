@@ -124,6 +124,7 @@ decisions/0101-how-spruit-connects.html
 decisions/0102-which-versions-get-fixes.html
 decisions/0103-more-exact-rules-for-merging-partitions.html
 decisions/0104-rare-moments-of-a-storage-request.html
+decisions/0105-what-spruit-promises-about-delivery.html
 decisions/README.html
 guide/evaluate.html
 guide/index.html

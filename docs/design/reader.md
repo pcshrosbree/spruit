@@ -1,6 +1,6 @@
 # The per-partition hybrid reader
 
-> *The reader reads one partition from Capture blobs until they run out. Then, if Capture has stalled, or if the consumer needs events sooner than Capture writes them and the hub still holds its position, it reads from the live hub; otherwise it waits for the next blob. It can also start on the hub. It returns to the blobs when it falls far behind and they hold its position and a later event. It can also return when the hub no longer retains its position, or when the live link stalls while Capture keeps writing. At each switch it checks that no event was lost or repeated. If it cannot confirm this, it reports a gap, and goes on where the fewest events are skipped.*
+> *The reader reads one partition from Capture blobs until they run out. Then, if Capture has stalled, or if the consumer needs events sooner than Capture writes them and the hub still holds its position, it reads from the live hub; otherwise it waits for the next blob. It can also start on the hub. It returns to the blobs when it falls far behind and they hold its position and a later event. It can also return when the hub no longer retains its position, or when the live link stalls while Capture keeps writing. At each switch it checks that no event was lost or repeated. If it cannot confirm this, it reports a possible gap and goes on, or the read ends with an error.*
 
 > **Status:** design, built in part. The [roadmap](../../ROADMAP.md#where-to-start) says what exists. The exact rules
 > are in [`spec/`](../../spec/README.md). Some of those for the live hub and the switches are still open and wait for
@@ -32,7 +32,9 @@ What this page says about searching or listing blobs, and about moving between t
      blob, unless the consumer needs events sooner or Capture has stalled (see
      [Switching policy](#switching-policy)).
    - *Check.* Then open AMQP at the last delivered event, inclusive, and verify the overlap:
-     the first event returned must be that same event ([invariant 4](invariants.md)).
+     the first event returned must be that same event ([invariant 4](invariants.md)). If only its
+     offset differs, a gap item normally says that the match is unproven
+     ([decision 0098](../decisions/0098-when-only-the-offset-differs.md)).
    - *At a start.* Until the first
      delivery, the event that a checkpoint names takes its place, and on a start at or after an offset, the event with that offset, once the reader has found it. Any other start has no such event;
      [ITEM-19](../../spec/stream-items.md#starts-and-resumes) says what each start promises.
@@ -52,13 +54,15 @@ What this page says about searching or listing blobs, and about moving between t
 
 <div class="callout callout-gap">
 
-If neither source can establish continuity, the reader emits a *gap item*, the stream item that
-reports a possible break to the consumer ([invariant 7](invariants.md)). [ITEM-18](../../spec/stream-items.md#gap-items)
+If the reader cannot establish continuity where it continues reading, it reports the break once with a *gap item*,
+or the read ends with an error ([invariant 7](invariants.md)). [ITEM-18](../../spec/stream-items.md#gap-items)
 has the exact rules, and what is still open.
 
-A live reader that has lost its place looks in both
-sources before it reports a gap. If neither holds the place, it goes on with the earliest later event that
-either one holds ([decision 0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md)).
+A live reader that has lost its place looks in both sources. If the files hold the last event it delivered,
+it continues there, even if it must wait for the next file. Otherwise, after a stalled link, it stays live if a new
+receiver returns that event and a later one in time. If neither source holds its place, it continues with the
+earliest later event it finds. If the hub is too slow, this can skip events that the hub still holds. If neither
+source has its place or a later event, it reports the break once and waits live ([decision 0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md)).
 
 </div>
 

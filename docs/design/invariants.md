@@ -25,14 +25,14 @@ The numbers are stable. Cite an invariant by its number, for example "invariant 
    ([decision 0028](../decisions/0028-what-sequence-numbers-may-be-used-for.md)). There are two exceptions, where the question is only whether a step is
    exactly one, or larger: between two Capture blobs that follow each other (invariant 6), and from the event that a checkpoint is after to the next one,
    when the first is in no blob that can be read (invariant 5). A partition has more than one history if its numbers begin again, as when a hub was deleted and made again under the same name.
-   Between two histories, a greater number does not mean a later event. A run still delivers rising numbers only: it ends where they do not rise
+   Between two histories, a greater number does not mean a later event. Within one read of a partition, the numbers still only rise: the read ends where they do not
    ([decision 0097](../decisions/0097-capture-files-can-hold-two-histories.md)).
 4. **Continuity is checked by overlap.** When moving from blob to AMQP, open the receiver at the
    last delivered sequence number, inclusive. If the first event returned is that same event
    (sequence number, offset and enqueued time all match), the stream is continuous. Drop the
    duplicate and carry on. If only the offset differs, it is probably the same event: drop it and carry on too,
    after a gap item that says that this is unproven. If the first event returned has a later sequence number, the
-   hub no longer holds the last delivered event: the position has aged out of the hub.
+   reader has not found its place in the hub. Usually the event has aged out, but the answer does not prove that.
 5. **The same rule in reverse, from AMQP to blob.** When falling back from AMQP to blob, find
    the last delivered event in that partition's blobs: a record whose sequence number, offset
    and enqueued time all match it, or, with the gap item of invariant 4, one that differs only in its offset. Then continue from the next record
@@ -48,8 +48,11 @@ The numbers are stable. Cite an invariant by its number, for example "invariant 
    rise. If it has a higher number, the reader cannot rule out that events are missing, and the stream has a gap item for it (invariant 7). It does not matter
    how much higher. What is missing before the event with which the comparison begins, or after the last blob, does not show. All this is for one history of the partition: the step can't show whether the next blob belongs to the same one
    ([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)).
-7. **Gaps are never silent.** If the reader cannot rule out a break in continuity, the
-   consumer receives a gap item. The item carries the known bounds of the break and the reason.
+7. **No break that the reader notices is silent.** If its checks cannot establish continuity where the stream goes on, the
+   consumer receives a gap item, unless an earlier one covers the break, or the stream ends with an error.
+   [ITEM-18](../../spec/stream-items.md#gap-items), [ITEM-19](../../spec/stream-items.md#starts-and-resumes) and [ITEM-22](../../spec/stream-items.md#what-is-not-an-item) have the exact rules.
+   The checks hold within one history of the partition. They cannot show what is missing before the start of a first read,
+   what a jump inside a blob or a live read means, or every new history. The item carries the known bounds of the break and the reason.
    In a merged stream it keeps its place among its partition's items: the consumer receives it
    before any later event of that partition. If the stream ends with an error, the consumer first receives every
    gap item that the merge has received. One that the merge has not received does not come in that run. While
@@ -87,14 +90,30 @@ The numbers are stable. Cite an invariant by its number, for example "invariant 
     order may not match the real order of events.
 13. **Backpressure end to end.** Every buffer is bounded. A slow consumer stalls the reader and
     never causes unbounded memory growth or dropped events.
-14. **Delivery guarantee.** At-least-once from the last checkpoint: after a restart, events
-    delivered since the last checkpoint may be delivered again. Within one run, each event is
-    delivered once and in order.
+14. **Delivery guarantee.** At least once from the last stored checkpoint, within one history of the partition and with
+    the limits of invariant 7: a restart goes on from that checkpoint, and events delivered since may be delivered again.
+    Within one read of a partition, sequence numbers only rise, so none is delivered twice. The consumer has to help: a
+    checkpoint may be saved only when the work for every event up to it is safe ([decision 0105](../decisions/0105-what-spruit-promises-about-delivery.md)).
 
 **With a decoder that is not Spruit's own,** Spruit applies these rules to the events that the decoder gives. Invariants 7,
 8 and 14, and the same order on a replay in 11, then hold only if those are the events in the file. Invariant 13 does not
 cover memory that the decoder takes for itself. Spruit cannot check either
 ([decision 0037](../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)).
+
+## What the invariants take for granted
+
+> *The design relies on this, and we found no page of Microsoft's that states any of it in full. It rests on our runs, and in one line on what was seen in production. Within one history of a partition, our runs contradicted only one line: that Capture writes every event.*
+
+| Assumption | If it fails | Where we saw it |
+| --- | --- | --- |
+| Within one history, a sequence number belongs to one event for good | Spruit can pass over events without a report. Where it compares all three fields, another time shows it. If only the offset differs, it usually takes the two for one event. [Decision 0098](../decisions/0098-when-only-the-offset-differs.md) says when a gap item reports that, and which cases are open | [Geo-replication run](../../spikes/results/geo-replication-run.md#lost-events-and-reused-numbers): events that were not lost kept theirs |
+| An event has the same number and time in a file as on the hub. The offset may differ ([decision 0098](../decisions/0098-when-only-the-offset-differs.md)) | Another time: a needless gap item or error. Another number: events can be skipped or repeated without a report | [The same run](../../spikes/results/geo-replication-run.md#captures-files-and-readers-have-different-offsets) |
+| Within one history, files follow each other in the order of the date and time in their names, then of the number at the end, and their events' numbers rise | The read ends with an error where they don't rise. A search for a start can pass over events without a report | [Spike C](../../spikes/results/spike-c.md#from-one-capture-file-to-the-next) for date and time, [Capture files run](../../spikes/results/capture-files-run.md#several-files-with-the-same-second) for the number at the end. After forced promotions, [numbers fell between files of different histories](../../spikes/results/geo-replication-run.md#what-capture-did) |
+| File names have the forms that we saw, also for several files of one second | A file can be left out, sometimes without a warning, or be taken for one of another partition or time | [Capture files run](../../spikes/results/capture-files-run.md#several-files-with-the-same-second), [Data Lake run](../../spikes/results/data-lake-run.md#several-files-with-the-same-second-in-another-format) |
+| A number that is missing inside a file or in the live stream was skipped by the hub, or the hub is [compacted](known-limitations.md#a-compacted-hub-not-tested) and has removed the event | An event is missing, and usually nothing reports it | [Platform facts](platform-facts.md#observed-behaviour-not-in-the-documentation): numbers were skipped in production. [Spike C](../../spikes/results/spike-c.md#enqueued-times-and-sequence-numbers) saw no skip. We have not tested a compacted hub |
+| Capture writes every event that the hub accepted since Capture was enabled, if the hub still keeps it when Capture gets to it | A jump inside a file alone gives no gap item. If the reader remembers an event that it would skip, it reports the break, unless an earlier item covers it. If the numbers rise by more than one from one file with events to the next, that gives a gap item, unless an earlier one covers it. A hole behind the last file shows only if the hub has named a later event | [Capture files run](../../spikes/results/capture-files-run.md). But values of three rare types [stopped it for a partition](known-limitations.md#the-capture-stall) |
+| The hub's answer about its newest event is current | On a resume after an event, an old answer can make Spruit pass over a file that can't be read and that holds later events. It can also notice a stall of Capture late, or not at all | [Hub run](../../spikes/results/hub-run.md#a-partitions-range-over-amqp): three ways of asking agreed, which doesn't show how current the answers were. After forced promotions, [it was late](../../spikes/results/geo-replication-run.md#what-a-reader-sees-of-a-promotion) |
+| A receiver that opens at a position older than all events in the hub begins at the oldest one, if the hub holds any | Spruit needs another way to find that event ([decision 0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md)) | [Spike C](../../spikes/results/spike-c.md#a-start-at-a-position-the-hub-no-longer-keeps) |
 
 ## Where each invariant is applied
 
