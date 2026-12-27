@@ -137,6 +137,7 @@ decisions/0116-which-encryption-library-rust-uses.html
 decisions/0117-requests-to-the-outside-do-not-become-data.html
 decisions/0118-where-faults-enter-and-what-an-incident-is.html
 decisions/0120-how-spruit-reads-storages-answers.html
+decisions/0121-four-odd-kinds-of-page-in-storages-list-of-files.html
 decisions/README.html
 guide/delivery.html
 guide/evaluate.html

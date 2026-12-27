@@ -226,3 +226,5 @@
   href: ../../../decisions/0118-where-faults-enter-and-what-an-incident-is.md
 - name: "0120. How Spruit reads storage's answers"
   href: ../../../decisions/0120-how-spruit-reads-storages-answers.md
+- name: "0121. Four odd kinds of page in storage's list of files"
+  href: ../../../decisions/0121-four-odd-kinds-of-page-in-storages-list-of-files.md
