@@ -21,7 +21,7 @@ namespace Spruit.Docs.Tests;
 /// </summary>
 public sealed partial class LinkTests
 {
-    private static readonly MarkdownPipeline s_pipeline = new MarkdownPipelineBuilder()
+    internal static readonly MarkdownPipeline s_pipeline = new MarkdownPipelineBuilder()
         .UsePipeTables()
         .UseAutoIdentifiers(Markdig.Extensions.AutoIdentifiers.AutoIdentifierOptions.GitHub)
         .Build();
@@ -60,19 +60,9 @@ public sealed partial class LinkTests
     private static string ReadIncludes(string repository, string page, string label, List<string> problems)
     {
         var text = File.ReadAllText(page);
-        var code = Markdown
-            .Parse(text, s_pipeline)
-            .Descendants()
-            .Where(n => n is CodeBlock or CodeInline)
-            .Select(n => n.Span)
-            .ToList();
         var blanked = new StringBuilder(text);
-        foreach (Match include in CodeInclude().Matches(text))
+        foreach (var include in CodeIncludes(text))
         {
-            if (code.Any(s => s.Start <= include.Index && include.Index <= s.End))
-            {
-                continue;
-            }
             var line = text.AsSpan(0, include.Index).Count('\n') + 1;
             var problem = CheckInclude(repository, page, include.Groups["path"].Value);
             if (problem is not null)
@@ -87,12 +77,32 @@ public sealed partial class LinkTests
         return blanked.ToString();
     }
 
-    internal static string? CheckInclude(string repository, string page, string target)
+    /// <summary>The page's code includes, without those that stand in code as an example.</summary>
+    internal static IEnumerable<Match> CodeIncludes(string text)
+    {
+        var code = Markdown
+            .Parse(text, s_pipeline)
+            .Descendants()
+            .Where(n => n is CodeBlock or CodeInline)
+            .Select(n => n.Span)
+            .ToList();
+        return CodeInclude()
+            .Matches(text)
+            .Where(include => !code.Any(s => s.Start <= include.Index && include.Index <= s.End));
+    }
+
+    /// <summary>The full path of an included file, and the region in it, or an empty name for the whole file.</summary>
+    internal static (string File, string Region) IncludeTarget(string page, string target)
     {
         var query = target.IndexOfAny(['#', '?']);
         var path = query < 0 ? target : target[..query];
         var region = query < 0 ? "" : RegionName(target[query..]);
-        var file = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(page)!, Uri.UnescapeDataString(path))); // A page path always has a folder.
+        return (Path.GetFullPath(Path.Combine(Path.GetDirectoryName(page)!, Uri.UnescapeDataString(path))), region); // A page path always has a folder.
+    }
+
+    internal static string? CheckInclude(string repository, string page, string target)
+    {
+        var (file, region) = IncludeTarget(page, target);
         if (!IsInRepository(repository, file))
         {
             return "the included file is outside the repository, so a clean checkout cannot build it";
