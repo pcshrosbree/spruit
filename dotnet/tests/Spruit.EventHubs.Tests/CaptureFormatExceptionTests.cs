@@ -3,6 +3,7 @@ using System.Reflection;
 using CsCheck;
 using Shouldly;
 using Spruit.EventHubs.Capture;
+using Spruit.EventHubs.Live;
 using Spruit.EventHubs.Tests.Capture;
 using Xunit;
 
@@ -166,7 +167,8 @@ public sealed class CaptureFormatExceptionTests
 
     /// <summary>
     /// A program can only catch what it can name, and only Spruit makes these exceptions. A type that is internal or a
-    /// constructor that is public shows here, whichever file it is in.
+    /// constructor that is public shows here, whichever file it is in. The one internal type is named here, because whoever splits
+    /// a message has to catch it.
     /// </summary>
     [Fact]
     public void Exceptions_OfTheAssembly_ArePublicAndNotMadeByOthers()
@@ -175,8 +177,11 @@ public sealed class CaptureFormatExceptionTests
         [
             .. typeof(CaptureFormatException).Assembly.GetTypes().Where(type => type.IsAssignableTo(typeof(Exception))),
         ];
-        exceptions.ShouldBe([typeof(CaptureFormatException), typeof(TooManyPendingReadsException)], ignoreOrder: true);
-        exceptions.ShouldAllBe(type => type.IsPublic);
+        exceptions.ShouldBe(
+            [typeof(CaptureFormatException), typeof(TooManyPendingReadsException), typeof(MessageFormatException)],
+            ignoreOrder: true
+        );
+        exceptions.Where(type => !type.IsPublic).ShouldBe([typeof(MessageFormatException)]);
         exceptions
             .SelectMany(type => type.GetConstructors(BindingFlags.Public | BindingFlags.Instance))
             .ShouldBeEmpty();

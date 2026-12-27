@@ -39,7 +39,10 @@ switch (Environment.GetEnvironmentVariable(Variable))
     case "header":
         Fuzz(HeaderTarget.Run);
         return 0;
+    case "message":
+        Fuzz(MessageTarget.Run);
+        return 0;
     default:
-        await Console.Error.WriteLineAsync($"{Variable} has to be blocks or header.").ConfigureAwait(false);
+        await Console.Error.WriteLineAsync($"{Variable} has to be blocks, header or message.").ConfigureAwait(false);
         return 1;
 }

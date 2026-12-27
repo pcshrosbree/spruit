@@ -67,10 +67,10 @@ dotnet-test: dotnet-build
 dotnet-coverage: dotnet-build
     @dotnet run --file tools/tasks.cs -c Release -- coverage '{{ dotnet_solution }}' '{{ dotnet_results }}'
 
-# Fuzz the .NET decoder of Capture files for SECONDS with one target, blocks or header. Linux only, and needs clang
+# Fuzz a .NET decoder for SECONDS with one target: blocks or header for Capture files, message for live ones. Linux only, and needs clang
 # (docs/contributing/dotnet.md, "Fuzzing"). No other recipe runs it, and CI does not.
 # Example: just dotnet-fuzz blocks 300
-[doc('Fuzz the .NET decoder for SECONDS with one TARGET: blocks or header')]
+[doc('Fuzz a .NET decoder for SECONDS with one TARGET: blocks, header or message')]
 dotnet-fuzz target seconds: dotnet-tool-restore
     dotnet run --file tools/fuzz-dotnet.cs -c Release -- build
     dotnet run --file tools/fuzz-dotnet.cs -c Release -- run '{{ target }}' '{{ seconds }}'
