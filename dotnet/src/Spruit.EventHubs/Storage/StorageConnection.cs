@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
-using System.Security.Cryptography.X509Certificates;
+using Spruit.EventHubs.Connecting;
 using Spruit.EventHubs.Retries;
 
 namespace Spruit.EventHubs.Storage;
@@ -44,17 +44,7 @@ internal static class StorageConnection
             ActivityHeadersPropagator = null,
             SslOptions = new SslClientAuthenticationOptions
             {
-                // Whoever answers can write any address into a certificate. These settings tell .NET to ask none of them (decision 0106).
-                // The three stand together: this takes the place of what .NET would set for the chain. By itself, it would ask whether a
-                // certificate has been withdrawn.
-                // On macOS, we haven't been able to confirm that nothing is fetched while a certificate is checked, and the documentation
-                // doesn't promise it there (decision 0115).
-                CertificateChainPolicy = new X509ChainPolicy
-                {
-                    DisableCertificateDownloads = true,
-                    RevocationMode = X509RevocationMode.NoCheck,
-                    TrustMode = X509ChainTrustMode.System,
-                },
+                CertificateChainPolicy = CertificateTrust.CreatePolicy(),
                 RemoteCertificateValidationCallback = CertificateCheck.IsSound,
             },
             // Spruit does not read the body of a failure. .NET would do so in the background, to use the connection again.
@@ -101,29 +91,6 @@ internal static class StorageConnection
     /// <exception cref="IOException">The connection has gone again.</exception>
     /// <exception cref="NotSupportedException">The machine has no such addresses.</exception>
     /// <exception cref="System.Security.SecurityException">The machine does not allow it.</exception>
-    internal static async Task<Stream> ConnectAsync(
-        IPAddress[] addresses,
-        int port,
-        CancellationToken cancellationToken
-    )
-    {
-#pragma warning disable CA2000, IDISP001 // The stream owns it. Without one, it is disposed of here.
-        Socket socket = new(SocketType.Stream, ProtocolType.Tcp);
-#pragma warning restore CA2000, IDISP001
-        NetworkStream? stream = null;
-        try
-        {
-            socket.NoDelay = true;
-            await socket.ConnectAsync(addresses, port, cancellationToken).ConfigureAwait(false);
-            stream = new NetworkStream(socket, ownsSocket: true);
-            return stream;
-        }
-        finally
-        {
-            if (stream is null)
-            {
-                socket.Dispose();
-            }
-        }
-    }
+    internal static Task<Stream> ConnectAsync(IPAddress[] addresses, int port, CancellationToken cancellationToken) =>
+        TcpConnection.ConnectAsync(addresses, port, cancellationToken);
 }
