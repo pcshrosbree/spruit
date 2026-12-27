@@ -165,7 +165,8 @@ markers, not page headings; DocFX turns them into tabs:
   `<!-- markdownlint-disable MD024 -->` before its first one.
 - **Regions.** Mark each snippet in its source file: `#region name` and `#endregion` in C#, inside the method;
   `// <name>` and `// </name>` in F# and Rust. Where the page shows a test, the C# region holds the whole types. Names are lower case with hyphens, and unique
-  within a file.
+  within a file. In a region that shows Spruit, the first line is a comment with the page's address, since people often find or copy the code without the page:
+  `// Before you use this in production: https://pcshrosbree.github.io/spruit/samples/NAME.html`.
 - **Where the code lives.** C# samples go in `dotnet/samples/Spruit.Samples`, and F# samples in
   `dotnet/samples/Spruit.Samples.FSharp`. Both projects are in `dotnet/Spruit.slnx`, so `just dotnet-build` compiles them with
   warnings as errors, and neither is packable. Rust examples go in the `examples/` folder of the crate they
@@ -175,6 +176,8 @@ markers, not page headings; DocFX turns them into tabs:
 - **What a sample prints is tested.** The expected output is a file in `testdata/samples/expected/`. The tests run the sample
   and compare, and the page includes the same file. They are `Spruit.Samples.Tests` in .NET, and in Rust `tests/samples.rs`,
   and `tests/output.rs` for the comparisons.
+  A program that didn't do its whole task ends with an exit code other than 0, also if it has printed what went wrong. The test of that failure
+  checks the exit code and what was printed.
 - **A sample that is a test** runs as itself, with the other tests: `Spruit.Samples.Handler.Tests` and `Spruit.Samples.FSharp.Handler.Tests`
   in `dotnet/samples/`, and `tests/test_your_handler.rs` in Rust.
 - **Comparisons without Spruit** have projects of their own, so that no package of Spruit depends on what they use:
@@ -184,6 +187,46 @@ markers, not page headings; DocFX turns them into tabs:
   the name given; DocFX itself does not fail on a missing region. The Docs workflow runs on
   changes to `dotnet/samples/`, `rust/crates/`, `rust/samples/` and `testdata/samples/`, so a pull request that renames
   a region or moves an example also checks the pages that include it.
+
+### What a sample says about production
+
+Somebody who copies a sample has to learn what they must add. And no sample may quietly teach a mistake that repeats a payment or loses events.
+The samples stay short all the same.
+
+- **A sample may leave something out, but never shows it wrong.** A warning doesn't repair wrong code. A sample about reading a body can leave checkpoints out.
+  One about checkpoints saves only when the work is durable. It also makes the work safe to repeat, since a save can fail, or its reply can get lost.
+- **Each piece of advice has one place:**
+
+  | Place | What belongs there |
+  | --- | --- |
+  | In the code | Cheap safeguards that every program needs: release resources, await work, let unexpected errors out, respect a stop where there is one, hold no secrets, and report an incomplete result as incomplete |
+  | Beside the line | A short comment, where copying that line could lose data, repeat a payment, expose private data or use up a resource. Above a save, for example: "A crash before this line repeats the batch, so the work above must be safe to repeat." Use such comments sparingly |
+  | On the sample's page | What follows from this sample's own choices |
+  | In [From a sample to production](../site/src/samples/production.md) | What many samples share. Link to the exact heading |
+  | In a worked example | What a paragraph can't teach, such as saving results and progress together. A test shows the failure and the recovery |
+
+- **The page has the section `## Before you use this in production`** with two or three points, four at most, the most serious first. Each says what the sample does, what can go wrong,
+  and what to do instead. If Spruit doesn't offer something yet, say so. Where C#, F# and Rust differ, say what applies to which.
+- **Say what a run doesn't prove,** in one or two sentences under the points, where a sample could give false confidence. That matters most for tests, single files and runs that save no progress.
+- **What a sample claims about failure is tested.** For an important safeguard, a test fails if somebody takes the safeguard out.
+
+**To find the points,** imagine that somebody copies only the central loop into a service, and leaves it running for a year. The questions where a wrong answer does the most harm
+give the points. Author and reviewer both ask them:
+
+1. What counts as success? Can a partial result be used, and does the caller learn that it is partial?
+2. What if the program stops just after a write?
+3. What if a reply is lost? A time-out alone doesn't show that a write failed.
+4. What if the input is plausible but wrong: units, ranges, versions, a missing value taken for zero?
+5. What if one event fails? Does the order allow the program to go on?
+6. What if another service stays down?
+7. What grows with the input or with time?
+8. What if two copies run together, also during a deployment?
+9. What happens at a stop, and at a sudden end?
+10. What comes from somebody who isn't trusted?
+11. How would anybody notice that work is missing?
+12. What changes at an upgrade, a rollback or a replay?
+
+**The last check:** one reviewer reads only the code, and says what they would believe is guaranteed. The most serious wrong belief is corrected in the code, or in a comment beside it.
 
 ### Diagrams from golden data
 
