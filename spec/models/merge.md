@@ -9,8 +9,9 @@ The rules are in [the merge rules](../merge.md) and in decision records
 [0026](../../docs/decisions/0026-merge-time-is-a-running-maximum.md),
 [0031](../../docs/decisions/0031-a-gap-item-waits-in-its-place.md),
 [0032](../../docs/decisions/0032-how-a-merged-stream-ends.md),
-[0033](../../docs/decisions/0033-a-group-that-carries-on.md) and
-[0095](../../docs/decisions/0095-a-silent-partition-can-hide-that-another-has-failed.md). If the model and a rule differ, the
+[0033](../../docs/decisions/0033-a-group-that-carries-on.md),
+[0095](../../docs/decisions/0095-a-silent-partition-can-hide-that-another-has-failed.md) and
+[0103](../../docs/decisions/0103-more-exact-rules-for-merging-partitions.md). If the model and a rule differ, the
 rule is right and the model has a fault. "M11" below means MERGE-11, "33.4" means record 0033, point 4, and "Inv 7" means
 [invariant 7](../../docs/design/invariants.md).
 
@@ -29,7 +30,7 @@ and what it can't show.
 - **Release time:** an event's release time is its merge time unless a group that carries on moves it to a later time. The merge orders events by release time.
 - **Mode changes and gap items** can come before, between or after events. A mode change says that the reader has switched between files and live reading. A gap item says that events may be missing or that a source was passed over. Such an item is **due** if the merge has received it, has not yielded it yet, and holds no
   event of the same source from before it.
-- **Stall:** the set time runs out. The merge yields a gap item for each source that blocks, and right after them the event that they held back. The program gets the gap items and the event one after the other,
+- **Stall:** the merge sees that the set time has run out and that sources still block. It yields a gap item for each of them, and right after these items the event that they held back. The program gets the gap items and the event one after the other,
   unless it cancels the stream first.
 
 ## An example: one millisecond
@@ -62,17 +63,17 @@ The name in brackets is the promise's name in the files.
 - No event comes out twice, and none is left out while a later one of its source comes out. (Inv 14, M9) [P1]
 - No mode change and no gap item passes an event of its own source, in either direction. One that is due comes out before any further event of any
   source, except for the one event that belongs to a stall. Once an ending has given up the events that it could not release, the items behind them
-  come out without them. (Inv 7, M16, M17, M20, 31.1, 95.3) [P2, P2others]
-- No event that breaks its source's watermark comes out. Once the merge acts on such an item, it releases no event any more, and the ending
-  begins. No error comes without a cause. (M10, M17) [P3, P3found]
+  come out without them. (Inv 7, M16, M17, M20, 31.1, 95.3, 103.4) [P2, P2others]
+- No event that breaks its source's watermark comes out. Once the merge has received an item that breaks one, no other event comes out, except the one
+  of a stall that has begun. The ending begins as soon as the merge acts on the item. No error comes without a cause. (M10, M17, 103.3) [P3, P3found]
 - Nothing comes out after a cancellation. (M17, 32.4) [P4]
 - The stream does not end with an error before every mode change and gap item that the merge had received has come out. (Inv 7,
-  M17, 32.1) [P5]
+  M17, 32.1, 103.6) [P5]
 - The stream ends normally only if every source has ended normally and everything has come out. (M17) [P6]
 - No more than the memory budget is held. What has arrived during a stall counts. (Inv 13) [P7]
 - While the consumer asks, there is room for one more item from every source that holds no event and has not ended, for all of them at once. This is judged before an ending, when no item is due, and not from the beginning of a stall until
-  the merge has acted on all that arrived during it. (M11, 33.4) [P8]
-- After a source's error, the mode changes and gap items that are due come first, and then every event that may still come out. If the error arrives during a stall, the stall's event comes out before them.
+  the merge has acted on all that arrived during it. The rule promises this room only when a request would otherwise have to wait. (M11, 33.4, 103.5) [P8]
+- If a source's error is the first failure that the merge received, the mode changes and gap items that are due come first, and then every event that may still come out. If the merge receives the error during a stall, the stall's event comes out before them.
   (M17, 95.3) [P22]
 - No event comes out while another source could still give an earlier one, or holds one. (M11, M20) [P23]
 - If no source can give an earlier event, going by watermarks and held events, the merge sees that it may release one. This also holds
@@ -85,8 +86,8 @@ source. The order leaves out an event that breaks a watermark, and what its sour
 
 - What comes out never goes backwards in release time, source and place in the source. (33.1, M20) [P12]
 - An event is moved only if its source was passed over in this run, and never further than it has to be. (33.1, 33.3, Inv 11) [P13]
-- Each stall gives one gap item for each source that blocks at that moment, and for no other, right before the event that they held back, in the order of
-  the sources. Only a cancellation comes between them. (33.4, 33.5, M20) [P14, P14event]
+- Each stall gives one gap item for each source that blocks when the merge sees that the time has run out, and for no other, right before the event that they held back, in the order of
+  the sources. Only a cancellation comes between them. (33.4, 33.5, 103.1, 103.8, M20) [P14, P14event]
 - While the merge holds an event and releases none, no source begins to block, as long as no ending has begun. That is why one clock is enough for the
   whole group. (M20) [P15]
 
@@ -97,9 +98,9 @@ source. The order leaves out an event that breaks a watermark, and what its sour
   watermark items. (M17) [P11, with P1, P2, P3, P5 and P6]
 - A group that carries on never holds events for ever without releasing one, even if a source stays quiet for good. Every event that it has
   received comes out, also from a source that was passed over and came back, unless the stream ends first. (33.2, 33.4) [P16, P16back]
-- If failures of several sources arrive during one stall, the stream ends with the one that arrived first. That is the model's reading; see below. (M17) [P26]
+- If the merge receives failures of several sources during one stall, the stream ends with the first that it received. (M17, 103.3) [P26]
 - In three examples, a source fails behind its events, the memory is full, and the other source stays quiet. A group that carries on comes to the failure. Under *wait* it may never
-  come to it, as record 0095 says. One example has one more event before the error. In the other two, an error or a broken watermark comes next, and the merge doesn't ask for it while its memory is full, which the record allows. (95.1, 95.2) [Heard]
+  come to it, as record 0095 says. One example has one more event before the error. In the other two, an error or a broken watermark comes next, and the merge doesn't ask for it while its memory is full, which the records allow. (95.1, 95.2, 103.7) [Heard]
 
 ## How a check can fail
 
@@ -127,28 +128,27 @@ Some checks could be stricter:
 
 A fault that needs four sources, or longer streams than these, would not be found.
 
-## Where the model had to choose
+## What the model does where the rules leave room
 
-In six places the rules can be read in more than one way. What the model does there is its own choice, and not the rule:
+When the model was written, the rules could be read in more than one way in six places. [Decision record 0103](../../docs/decisions/0103-more-exact-rules-for-merging-partitions.md) has settled them since, and the model does what it says:
 
-- **When the one step of a stall begins:** as soon as the set time has run out, and not only with the first gap item. An error that arrives between the two waits
-  until the event is out.
-- **Which failure is the first, if two arrive during one stall:** the stream ends with the first failure that the merge receives or finds (M17). The model acts on what has arrived in the order of receipt. So
-  a broken watermark that arrives before another source's error counts as the first, although the merge finds the break only after both have arrived. After an error, nothing more arrives in the model. The model takes nothing new between the stall's event and the moment when it has acted on all that arrived during the stall.
-- **When a broken watermark is found, if it arrives during a stall:** when the merge acts on the item, after the stall's event is out, and not when the item arrives (M17, M20). Until then
-  the merge goes on receiving. Mode changes and gap items that have arrived behind the break by then come out before the error.
-- **A mode change or gap item that arrives after the event before it is out,** when a watermark item stands between the two: it comes out before any further event, also before
-  one of another source that could have gone already. Only the event of a stall that has begun goes first. M16 says this clearly only for items that have arrived when their event is released.
-- **What the merge may leave unasked behind a full memory:** under *wait*, while a quiet source holds the group back and memory is full, the merge need not ask a source whose event it holds for anything more.
-  M17 and record 0095 say that an error can then stay unseen. In the model, a broken watermark can stay unseen too, and a group that carries on may also leave the source unasked while memory is full.
-- **Room for a source whose gap item waits:** the item may take the room that is kept for its source. If the source holds no event, its next one has room as
-  soon as no item is due.
+- **When the step of a stall begins:** when the merge sees that the set time has run out, and not only with the first gap item. The merge waits until it has released the stall's event before it acts on anything that it received during the stall.
+  Once it has received a source's error, it takes nothing more. (103.1, 103.3)
+- **Which failure is the first, if the merge receives two during one stall:** the one that it receives first. That can be a broken watermark, even if the merge finds the break only after it has received an error too. (103.3)
+- **What stands behind a broken watermark:** every mode change and gap item that the merge has received by the time when it finds the break comes out before the error. (103.6)
+- **A mode change or gap item that the merge receives after it has released the event before it:** the item comes out before any further event, also before one of another source that could have gone already.
+  Only the event of a stall that has begun goes first. (103.4)
+- **What the merge may leave unasked when its memory is full:** a source of which it holds an event, whatever comes next there. So a broken watermark can stay unseen, as an error can. (103.7)
+- **Room for a source whose gap item is due:** that item may take the room that is kept for its source, since the merge can answer the request with it. (103.5)
 
-It also takes these things for granted:
+In these places the model still goes its own way:
 
-- The set time has no length. Whenever a source blocks while the consumer asks, the time may have run out, but not while an item is due, before the merge has acted on all that arrived during the last stall, or once an ending has begun.
-- An end, an error and a watermark need no room in a full memory. The merge may also leave a source of which it holds an event unasked while the
-  memory is full, whatever comes next (95.1). Some cases ask what happens in the end if it does.
+- **It asks for more room than the rule.** By record 0103, every source that has not ended, and of which the merge holds no event, is sure of room when a request would otherwise have to wait. The model also wants that room while an event could go out at once.
+- **It has no clock.** Whenever a source blocks while the consumer asks, the time may have run out, even if an item is ready to be taken. For a merge that runs only while it is asked, the rules say that such an item counts first. The time doesn't run
+  out while an item is due, before the merge has acted on all that it received during the last stall, or once an ending has begun.
+- **It takes nothing new between a stall's event and the moment when it has acted on all that it received during the stall.**
+- While something is ready for the program, the merge may leave a source unasked of which it holds no event, as record 0103 allows. But the cases about what happens in the end take for granted that it takes the next item of a source sooner or later, if it stays able to and the source is not one that may fall silent. (103.5)
+- An end, an error and a watermark need no room in a full memory.
 - The model sees whether a source's next item needs room before it takes the item.
 - The merge may receive more before it answers a request, also in a group of one source. There, M11 says that the merge releases each event as it receives it.
 
@@ -172,13 +172,13 @@ You need the same programs as for [the model of the retry rules](retry.md#run-it
 # One case, a few seconds: the missing millisecond
 python3 tools/models/check.py --jar tla2tools.jar spec/models/merge/cases.json break-noMillisecond
 
-# The short cases, 126 of the 152: about 15 minutes
+# The short cases, 126 of the 152: about 3 minutes
 python3 tools/models/check.py --jar tla2tools.jar --short spec/models/merge/cases.json
 
-# All cases: about an hour
+# All cases: about 14 minutes
 python3 tools/models/check.py --jar tla2tools.jar spec/models/merge/cases.json
 ```
 
-The times are from one computer that had other work to do, with two threads.
+The times are from GitHub's computers, in December 2026. On a computer with other work to do, all cases took about an hour.
 
 You can also [run it on GitHub](retry.md#run-it-on-github). Choose `merge/cases.json` there.
