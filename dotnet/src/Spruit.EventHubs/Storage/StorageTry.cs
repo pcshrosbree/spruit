@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Azure.Core;
 using Azure.Core.Pipeline;
 using Spruit.EventHubs.Retries;
@@ -13,7 +14,10 @@ internal sealed class StorageTry(RequestKind kind, ISilence silence)
     private const int SignIn = 401;
 
     /// <summary>For the connection, which hears nothing of the library's messages.</summary>
-    private static readonly AsyncLocal<StorageTry?> s_onItsWay = new();
+    private static readonly AsyncLocal<(StorageTry Try, StrongBox<CertificateRefusal?> Note)?> s_onItsWay = new();
+
+    /// <summary>Of the present request alone. A check for an earlier one can end late, and still has that one's.</summary>
+    private StrongBox<CertificateRefusal?> _note = new();
 
     private ConnectionStream? _connection;
     private int _requests;
@@ -34,7 +38,11 @@ internal sealed class StorageTry(RequestKind kind, ISilence silence)
     public Exception? Failure { get; private set; }
 
     /// <summary>What is known of the server's certificate if it was refused. Null if it was not, or if another try has opened the connection.</summary>
-    public CertificateRefusal? Certificate { get; set; }
+    public CertificateRefusal? Certificate
+    {
+        get => _note.Value;
+        set => _note.Value = value;
+    }
 
     /// <summary>Somebody has tried to send a further request.</summary>
     public bool WasAskedAgain { get; private set; }
@@ -43,7 +51,16 @@ internal sealed class StorageTry(RequestKind kind, ISilence silence)
     public bool IsGood => Head is { IsSuccess: true } && Failure is null && !WasAskedAgain;
 
     /// <summary>The try whose request is being sent here. Null if there is none.</summary>
-    public static StorageTry? OnItsWay => s_onItsWay.Value;
+    public static StorageTry? OnItsWay => s_onItsWay.Value?.Try;
+
+    /// <summary>Keeps what the check of a certificate has found, for the request that has opened the connection.</summary>
+    public static void Notes(CertificateRefusal? found)
+    {
+        if (s_onItsWay.Value is { } way)
+        {
+            way.Note.Value = found;
+        }
+    }
 
     /// <summary>The try to which a message of the library belongs.</summary>
     /// <returns>Null if the library has made the message outside of a try.</returns>
@@ -74,7 +91,8 @@ internal sealed class StorageTry(RequestKind kind, ISilence silence)
         _connection = null;
         Head = null;
         RequestedWait = null;
-        s_onItsWay.Value = this;
+        _note = new();
+        s_onItsWay.Value = (this, _note);
         silence.BeginAnew();
     }
 

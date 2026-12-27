@@ -44,8 +44,11 @@ internal static class StorageConnection
             ActivityHeadersPropagator = null,
             SslOptions = new SslClientAuthenticationOptions
             {
-                // Whoever answers can write any address into a certificate. The check asks none of them (decision 0106). The three stand
-                // together: this takes the place of all that .NET would set, and by itself it would ask for revocation lists.
+                // Whoever answers can write any address into a certificate. These settings tell .NET to ask none of them (decision 0106).
+                // The three stand together: this takes the place of what .NET would set for the chain. By itself, it would ask whether a
+                // certificate has been withdrawn.
+                // On macOS, we haven't been able to confirm that nothing is fetched while a certificate is checked, and the documentation
+                // doesn't promise it there (decision 0115).
                 CertificateChainPolicy = new X509ChainPolicy
                 {
                     DisableCertificateDownloads = true,

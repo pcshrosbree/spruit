@@ -32,20 +32,16 @@ internal static class CertificateCheck
     }
 
     /// <summary>
-    /// Tells the try that has opened this connection. Another try can wait for the same connection, and hears nothing. That is better than
+    /// Tells the request that has opened this connection. Another try can wait for the same connection, and hears nothing. That is better than
     /// a note that belongs to something else.
     /// </summary>
-    private static void Note(X509Chain? chain, SslPolicyErrors errors)
-    {
-        if (StorageTry.OnItsWay is { } current)
-        {
-            current.Certificate =
-                errors == SslPolicyErrors.None ? null
-                : errors == SslPolicyErrors.RemoteCertificateChainErrors && IsOnlyIncomplete(chain?.ChainStatus)
-                    ? CertificateRefusal.PartMayBeMissing
-                : CertificateRefusal.Refused;
-        }
-    }
+    private static void Note(X509Chain? chain, SslPolicyErrors errors) =>
+        StorageTry.Notes(
+            errors == SslPolicyErrors.None ? null
+            : errors == SslPolicyErrors.RemoteCertificateChainErrors && IsOnlyIncomplete(chain?.ChainStatus)
+                ? CertificateRefusal.PartMayBeMissing
+            : CertificateRefusal.Refused
+        );
 
     /// <summary>Whether that a part is missing is all that is wrong with a chain.</summary>
     /// <param name="found">What the system has found. Null without a chain.</param>
