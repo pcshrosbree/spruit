@@ -35,7 +35,7 @@ azure_storage_blob = { version = "1.1.0", default-features = false }
 futures-core = { version = "0.3.34", default-features = false }
 # Checks the bounds of a page of a listing. In the version that Microsoft's library uses, and not the newest, so that a program gets
 # one of them. MIT.
-quick-xml = { version = "0.41.0", default-features = false }
+quick-xml = { version = "0.43.0", default-features = false }
 # The HTTP client below that library (decision 0099). Its encryption differs from system to system, so each crate chooses it.
 # MIT OR Apache-2.0.
 reqwest = { version = "0.13.5", default-features = false }
