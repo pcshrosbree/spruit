@@ -55,5 +55,17 @@ Each of them waits for a part of Spruit. The [roadmap](../../../../ROADMAP.md) h
 | Process a stream with Reactive Extensions (.NET) | The adapter for Reactive Extensions |
 | Process a stream with Trill (.NET) | The adapter for Trill |
 | Turn events into Arrow record batches (Rust) | The Arrow adapter |
+| Show history and then live events on a web page, with SignalR (.NET) | The live reader and the checked switch, and the testing packages |
 
 Two more depend on packages that are only being considered: test events made with AutoFixture, and dependency injection, both for .NET.
+
+### A larger sample, in four stages
+
+A service for a shop's orders is to show how to avoid charging an order twice, and how to say that events may be missing. It is planned in C# and Rust, with its central parts in F# too. The planned tests stop it after a payment and before the save of the result, for example, or let Capture stall in Spruit's simulation.
+
+| Stage | Waits for |
+| --- | --- |
+| One process that handles old events, and saves each result together with the order's key | A public reader of a partition, checkpoints, and a simulation that can leave out a file |
+| Live events, sign-in with an identity, and a clean stop | The live reader and the checked switch |
+| Metrics, and an alarm when nothing comes | Telemetry |
+| Several copies that share the work and take over from each other | Coordination |
