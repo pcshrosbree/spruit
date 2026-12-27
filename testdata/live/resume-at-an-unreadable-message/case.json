@@ -1,0 +1,15 @@
+{
+  "about": "The checkpoint names event 42, which the program has not had. In its place comes a gap item, without a last event known.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Names event 42 as the last one known",
+    "Begins with 43, and says nothing"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": {"at_event": {"seq": 42, "offset": "8800", "enqueued": "2026-12-17T09:00:42.294Z"}},
+  "first_checkpoint": {"at_event": {"seq": 42, "offset": "8800", "enqueued": "2026-12-17T09:00:42.294Z"}},
+  "hub": {"holds": [40, 43], "last_given": 43},
+  "steps": [],
+  "lines_at_rest": [2]
+}

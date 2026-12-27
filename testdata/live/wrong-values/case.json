@@ -1,0 +1,18 @@
+{
+  "about": "Some properties have values with wrong contents. Each of them is dropped by its key, and the event comes with the others. A symbol with a letter outside ASCII is wrong. A list and a map whose own counts are wrong are dropped like all others.",
+  "rules": ["EVENT-9", "EVENT-14", "EVENT-20", "EVENT-21"],
+  "wrong_reader": [
+    "Takes the message for unreadable",
+    "Puts U+FFFD in place of the wrong bytes",
+    "Takes a boolean of 2 for true",
+    "Drops the characters on both sides of the halves",
+    "Looks inside the list or the map"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "hub": {"holds": [1, 2], "last_given": 2},
+  "steps": [],
+  "lines_at_rest": [2]
+}

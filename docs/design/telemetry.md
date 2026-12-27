@@ -119,11 +119,12 @@ waiting gap item first; if the consumer cancels, it does not ([decision 0032](..
 
 These counts come from [decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md). `spruit.kind` is an AMQP type,
 another kind that 0019 names, or `repeated-key`, for a value whose key a map held twice ([decision 0045](../decisions/0045-the-event-model.md)).
+For a live value with wrong contents it is `invalid-value`, and for one whose key cannot be used, `invalid-key` ([decision 0113](../decisions/0113-a-live-message-that-is-wrong-inside.md)).
 
 | Point | Name | Type, unit | Other labels | Counts |
 | --- | --- | --- | --- | --- |
 | 7 | `spruit.properties.converted` | counter, `{property}` | kind | Live values converted to Capture's form, by AMQP type |
-| 7, 8 | `spruit.properties.dropped` | counter, `{property}` | origin, kind | Values dropped: live by AMQP type; in the files by one of the three kinds that point 7 names; from both as `repeated-key` |
+| 7, 8 | `spruit.properties.dropped` | counter, `{property}` | origin, kind | Values dropped: live by AMQP type; in the files by one of the three kinds that point 7 names; from both as `repeated-key`; live also as `invalid-value` and `invalid-key`. Each entry that is lost counts once, and as `invalid-key` if its key and its value are both wrong |
 | 5 | `spruit.properties.replaced` | counter, `{property}` | origin | Values that the reader replaced and delivered under point 5's rule for a timestamp before year 1, in annotations and in fields of the properties section. A live reader does not see a value that was changed before it arrived |
 | 6 | `spruit.annotations.clashes` | counter, `{annotation}` | none | Live annotations left out because the properties section set the same field |
 | 12 | `spruit.capture.mapping.changes` | counter, `{change}` | none | Confirmed changes in what Capture stores. What confirms one is open |
@@ -132,6 +133,7 @@ another kind that 0019 names, or `repeated-key`, for a value whose key a map hel
 
 - **When the property counts are published is settled with the first implementation,** within rule 3: never a call for each event. Decision 0019 lets the reader decode properties late, after the batch was yielded or
   even after the reader has ended. Telemetry forces an early decode in one case only: while somebody listens to Spruit's spans, it reads the properties of events for the links to their senders ([decision 0091](../decisions/0091-what-spruit-does-for-traces.md), point 4).
+  Whether a live message can be read at all ([EVENT-20](../../spec/event-model.md#what-cannot-be-kept)) has to be known before its event is given out, whatever is decoded late.
 - **Zero does not mean that nothing was changed.** The counts cover only properties that were decoded, and the wrapped `long` of point 8
   cannot be recognised in the files.
 - **A stall is counted apart from switches,** because one noticed before the first event yields no mode change (ITEM-13).
@@ -148,14 +150,14 @@ implementation, and the optional `ILogger` package leaves the field out.
 | `reader.ended` | information | `outcome`: `cancelled` or `failed`; `error_kind` |
 | `origin.switched` | information | `from`, `to`, `reason`, `reference` |
 | `live.stalled` | warning | `reference`. Logged whether or not a mode change follows |
-| `gap` | warning | `reason`, `last_known`, `next_found`, `requested` |
+| `gap` | warning | `reason`, `last_known`, `next_found`, `requested`, and `unreadable_event` with the reason `event-unreadable` |
 | `files.quiet` | warning | `reference`. A files-only read got no blob for the configured time, and knows of no later event in the hub. A quiet partition looks the same |
 | `request.retried` | debug | `operation`, `error_kind`, `failed_tries`, `wait`. The last two are the number of failed tries before this one, and the wait before it in seconds. It is open when the entry is written, whether `wait` is the time that was asked for or the one that passed, what it says of a wait that is broken off, and which waits it includes after a strategy's "no" |
 | `storage.unavailable` | warning | `error_kind`. Requests for the partition have been in trouble for 30 seconds ([decision 0085](../decisions/0085-how-long-spruit-waits-for-storage.md)). Logged once, until `storage.recovered` |
 | `storage.recovered` | information | None. All its requests work again. Not logged if the read ends first |
 | `metric.unsupported` | warning | `metric`. Rust only: the implementation does not know this metric's kind. Logged once for each metric, by the implementation or by the interface's own default |
 
-`reference`, `requested`, `last_known` and `next_found` are sequence numbers. The first two have the meanings that [Stream items](../../spec/stream-items.md) gives them.
+`reference`, `requested`, `last_known`, `next_found` and `unreadable_event` are sequence numbers. The first two have the meanings that [Stream items](../../spec/stream-items.md) gives them.
 `last_known` and `next_found` are those of the bounds in ITEM-16. A gap item marks a possible
 break in the stream, and either of its bounds can be unknown. A step in the numbers between two blobs has no event or counter of its own: the reader
 logs and counts the gap item that it yields, with the reason of that item ([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)).

@@ -1,0 +1,18 @@
+{
+  "about": "Each message from 2 to 11 has another fault, and each comes after the hub's own annotations. There is one gap item for each, and event 1 stays the last one known.",
+  "rules": ["EVENT-20", "ITEM-16", "ITEM-18"],
+  "wrong_reader": [
+    "Gives one gap item for all of them",
+    "Reads on in the same message after its fault, and gives an event",
+    "Gives an event whose fault stands behind its body",
+    "Takes a fault inside the annotations for a missing number",
+    "Takes a wrong count for a fault at the beginning of the map"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "hub": {"holds": [1, 12], "last_given": 12},
+  "steps": [],
+  "lines_at_rest": [12]
+}

@@ -1,0 +1,14 @@
+{
+  "about": "The hub holds the checkpoint's event, and its offset is not UTF-8 there. So the reader cannot compare the two, and the read ends.",
+  "rules": ["EVENT-5", "ITEM-18", "ITEM-22"],
+  "wrong_reader": [
+    "Compares the number and the time alone, and goes on"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": {"after_event": {"seq": 42, "offset": "8800", "enqueued": "2026-12-17T09:00:42.294Z", "merge_time": "2026-12-17T09:00:42.294Z"}},
+  "first_checkpoint": {"after_event": {"seq": 42, "offset": "8800", "enqueued": "2026-12-17T09:00:42.294Z", "merge_time": "2026-12-17T09:00:42.294Z"}},
+  "hub": {"holds": [40, 44], "last_given": 44},
+  "steps": [],
+  "lines_at_rest": []
+}

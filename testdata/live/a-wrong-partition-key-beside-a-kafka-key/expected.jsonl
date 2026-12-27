@@ -1,0 +1,2 @@
+{"event": {"seq": 1, "enqueued": "2026-12-17T09:00:01.007Z", "merge_time": "2026-12-17T09:00:01.007Z", "origin": "live", "partition_key": "key", "offset": null, "body": "ZXZlbnQgMQ==", "properties": {}, "annotations": {"x-opt-kafka-key": {"bytes": "a2V5"}}, "fields": {}, "dropped": []}}
+{"event": {"seq": 2, "enqueued": "2026-12-17T09:00:02.014Z", "merge_time": "2026-12-17T09:00:02.014Z", "origin": "live", "partition_key": null, "offset": null, "body": "ZXZlbnQgMg==", "properties": {}, "annotations": {}, "fields": {}, "dropped": []}}

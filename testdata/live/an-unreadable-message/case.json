@@ -1,0 +1,18 @@
+{
+  "about": "Nobody can tell what stands in the message of event 2. A gap item comes in its place, and the read goes on. The late time of event 2 has no part in the merge time.",
+  "rules": ["EVENT-20", "ITEM-15", "ITEM-16", "ITEM-17", "ITEM-18"],
+  "wrong_reader": [
+    "Ends the read",
+    "Leaves the event out, and says nothing",
+    "Names event 3 as the next one found",
+    "Counts the time of event 2 for the merge time",
+    "Takes 2 for the last event known, and not 1"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "hub": {"holds": [1, 3], "last_given": 3},
+  "steps": [],
+  "lines_at_rest": [3]
+}

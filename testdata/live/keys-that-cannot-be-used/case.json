@@ -1,0 +1,18 @@
+{
+  "about": "Three properties of event 1 have no key that can be used: a number, null, and a text that is not UTF-8. They have one entry together. So have the three annotations: their names are two numbers, one of them a `ulong` as AMQP allows it, and a symbol that is not ASCII. An empty text is a key, and comes after the entry without one. In event 2, the value is null, which is a value of a property too.",
+  "rules": ["EVENT-14", "EVENT-21"],
+  "wrong_reader": [
+    "Has an entry for each of the three",
+    "Makes a text of the number",
+    "Takes the missing key for an empty text",
+    "Drops the key that is a symbol",
+    "Leaves out a null property without a word"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "hub": {"holds": [1, 3], "last_given": 3},
+  "steps": [],
+  "lines_at_rest": [3]
+}

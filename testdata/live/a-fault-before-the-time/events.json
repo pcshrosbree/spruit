@@ -1,0 +1,8 @@
+{
+  "events": [
+    {"note": "an ordinary event", "seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z", "properties": {"kind": "sample"}, "body": "6576656e742031"},
+    {"note": "an annotation before the enqueued time claims more bytes than there are", "seq": 2, "offset": "4320", "enqueued": "2026-12-17T09:00:02.014Z", "properties": {}, "body": "6576656e742032", "message": {"damage": "fault-before-the-time"}},
+    {"note": "an ordinary event", "seq": 3, "offset": "4432", "enqueued": "2026-12-17T09:00:03.021Z", "properties": {"kind": "sample"}, "body": "6576656e742033"}
+  ],
+  "files": {}
+}

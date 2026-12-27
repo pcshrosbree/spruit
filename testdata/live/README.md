@@ -16,11 +16,11 @@ Each folder is a case:
 | `blobs/` | The Capture files, if the case has any |
 | `expected.jsonl` | The stream that the reader has to give, written as in [the stream cases](../stream/README.md#a-case). Written by hand |
 
-[`make_live_cases.py`](../../spikes/capture-cases/make_live_cases.py) makes `messages.jsonl` and `blobs/` from `events.json`. It also works the stream out again, with a small model of a hub and a reader, and compares it with `expected.jsonl`. After a change to an `events.json`, run it and commit what it makes. With `--check` it changes nothing, and reports what is out of date.
+[`make_live_cases.py`](../../spikes/capture-cases/make_live_cases.py) makes `messages.jsonl` and `blobs/` from `events.json`. It also works the stream out again, with a small model of a hub and a reader, and compares it with `expected.jsonl`. The model gets each event from the finished message, through [`read_messages.py`](../../spikes/capture-cases/read_messages.py). After a change to an `events.json`, run it and commit what it makes. With `--check` it changes nothing, and reports what is out of date.
 
 ### `case.json`
 
-`about`, `rules`, `wrong_reader`, `open`, `include_offset`, `start` and `first_checkpoint` mean what they mean in [a partition case](../partition/README.md#a-case). A `start` here is one of `earliest`, `newest`, `at_sequence_number`, `after_sequence_number`, `at_offset` and `after_offset`, or from a checkpoint, `after_event` or `at_event`. For `newest` and `after_offset`, the hub's events take the place of the files'. New are:
+`about`, `rules`, `wrong_reader`, `open`, `include_offset`, `start` and `first_checkpoint` mean what they mean in [a partition case](../partition/README.md#a-case). A `start` here is one of `earliest`, `newest`, `at_sequence_number`, `after_sequence_number`, `at_offset` and `after_offset`, or from a checkpoint, `after_event`, `at_event` or `after_undelivered_event`. For `newest` and `after_offset`, the hub's events take the place of the files'. New are:
 
 | Key | Meaning |
 | --- | --- |
@@ -38,15 +38,49 @@ Each folder is a case:
 
 ### `events.json`
 
-- **`events`:** each event once, with a `note`, its `seq`, `offset`, `enqueued` time in whole milliseconds, `properties` (texts only) and its `body` in hexadecimal digits. The files and the hub take theirs from this one list, so an event is the same in both.
+- **`events`:** each event once, with a `note`, its `seq`, `offset`, `enqueued` time in whole milliseconds, `properties` (texts only) and its `body` in hexadecimal digits. The files and the hub take theirs from this one list, so an event is the same in both, but for its `message`.
+- **`message`,** in an event: present if its message is not an ordinary one (below).
 - **`other_events`:** present if the hub has another event under a number. Then the hub has this one, and not the one in `events`.
 - **`files`:** for each Capture file its blocks, each a list of numbers.
 
 If a number is missing between two events that the hub holds, or between two in a file, the hub has left it out. A number below them can also be one that the hub has removed.
 
+`message` has either a `damage` alone, or one or more of these:
+
+| Key | Meaning |
+| --- | --- |
+| `annotations` | More annotations, behind the hub's own: a list of pairs, each a name and a value |
+| `properties` | The application properties, as such a list. `properties` beside `message` is then empty |
+| `fields` | The values of the properties section, in AMQP's order |
+
+A name or a value is an object with one key, its AMQP type: `string`, `symbol`, `long`, `null`, `binary` (hexadecimal digits), `boolean` (the byte, so 2 is neither true nor false) or `char` (the number). `string_hex` and `symbol_hex` give the bytes of a text, which can then be wrong. `raw` gives the whole encoded value.
+
+`damage` says what is wrong. With the last four, the message can be read, and at least one of its number, time and offset cannot be used. With all others, a part of the message is missing, too many, of the wrong type or in the wrong place, and the reader does not read on behind the fault ([EVENT-20](../../spec/event-model.md#what-cannot-be-kept)):
+
+| `damage` | What is wrong in the message |
+| --- | --- |
+| `value-past-the-end` | The value of the only property claims more bytes than there are |
+| `unknown-type` | The value of the only property has a type that AMQP does not have |
+| `second-annotations` | The annotations are there twice |
+| `sections-out-of-order` | The properties section stands behind the application properties |
+| `section-of-the-wrong-type` | The application properties are a list with a key and its value, and no map |
+| `key-without-a-value` | The map of the application properties counts three: a key, its value, and a key |
+| `bytes-left-over` | The map of the application properties counts two, and a key stands behind them |
+| `fault-in-the-annotations` | An annotation behind the hub's own claims more bytes than there are |
+| `count-too-high-in-the-annotations` | The map of the annotations counts one entry more than it has |
+| `count-too-low-in-the-annotations` | The map of the annotations counts one entry less than it has |
+| `fault-in-the-footer` | A value in the footer, behind the body, claims more bytes than there are |
+| `fault-before-the-number` | The properties section stands before the annotations |
+| `fault-before-the-time` | An annotation between the offset and the enqueued time claims more bytes than there are |
+| `offset-twice-before-the-fault` | The offset is there twice. An annotation behind the second one claims more bytes than there are |
+| `offset-not-utf8` | The offset is a string whose bytes are not UTF-8 |
+| `no-time` | The enqueued time is missing |
+| `number-twice` | The number is there twice |
+| `time-and-offset-twice` | The offset is there twice, and behind that the time is too |
+
 ### `messages.jsonl`
 
-Each message is whole: all its sections one after another, without the frames in which AMQP carries them. The digits are lowercase. A message has the message annotations, the application properties if the event has any, and one data section. The annotations are those that a hub without a second region sent in our runs, in the same order and with the same AMQP types. How each AMQP type is converted, and what happens with a message that is wrong inside, is not shown here.
+Each message is whole: all its sections one after another, without the frames in which AMQP carries them. The digits are lowercase. A message has the message annotations, the application properties if the event has any, and one data section. The annotations are those that a hub without a second region sent in our runs, in the same order and with the same AMQP types. An event with a `message` differs from that as `events.json` says. Nobody has seen such a message from a hub: they are made up ([decision 0113](../../docs/decisions/0113-a-live-message-that-is-wrong-inside.md)).
 
 ## Running a case
 
@@ -61,7 +95,7 @@ Each message is whole: all its sections one after another, without the frames in
 
 **Run each case twice:** once with a hub that hands over one event at a time, and once with one that hands over all it has. The stream has to be the same.
 
-A case does not say by which place the reader opens a receiver, nor how often. In the three cases that begin at the newest event, the reader has to learn which event that is, so it asks the hub. In `at-the-next-number` and `at-a-number-further-ahead`, a reader that opens a receiver right at the wanted number is refused, and has to ask too. One that opens at an earlier place and passes events over is not refused. Both are right.
+A case does not say by which place the reader opens a receiver, nor how often. In the cases that begin at the newest event, the reader has to learn which event that is, so it asks the hub. In `at-the-next-number` and `at-a-number-further-ahead`, a reader that opens a receiver right at the wanted number is refused, and has to ask too. One that opens at an earlier place and passes events over is not refused. Both are right.
 
 ## What the hub does
 
@@ -92,6 +126,13 @@ The answer over AMQP also says whether the partition is empty. In [another run](
 
 ## What the cases do not cover
 
+- **How each AMQP type is converted** ([EVENT-9](../../spec/event-model.md#property-values)), but for those that the cases on wrong values have.
+- **An unreadable message that the reader meets twice,** after it has opened the hub again, and one whose event the files give afterwards ([ITEM-18](../../spec/stream-items.md#gap-items), "An unreadable event"). No step here ends a receiver.
+- **An event that the reader remembers from a check,** and passes, or finds to be unreadable. The model has no check that does not pass at a switch.
+- **Which event an error names,** when the number, the time or the offset cannot be used.
+- **A wrong value inside a body,** which stays as it is.
+- **What the log and the metrics say,** such as how often a dropped value is counted, and a program that stops at a gap item. Here every program goes on.
+- **The checkpoint after a gap item,** but for the one before the first event. An unreadable event changes none.
 - **A read that goes from live to files,** a lag other than zero, and a check that does not pass at a switch.
 - **Whether the reader makes the check at a switch at all.** Here it always passes, so a reader that opens right behind the last event of the files gives the same stream. A library's own test has to look at the place where the receiver opens ([ITEM-18](../../spec/stream-items.md#gap-items)).
 - **A receiver that breaks off,** and events that age out while a program reads.

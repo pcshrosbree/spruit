@@ -1,0 +1,17 @@
+{
+  "events": [
+    {"note": "an ordinary event", "seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z", "properties": {"kind": "sample"}, "body": "6576656e742031"},
+    {"note": "a property's value has a type that AMQP does not have", "seq": 2, "offset": "4320", "enqueued": "2026-12-17T09:00:02.014Z", "properties": {}, "body": "6576656e742032", "message": {"damage": "unknown-type"}},
+    {"note": "the annotations are there twice", "seq": 3, "offset": "4432", "enqueued": "2026-12-17T09:00:03.021Z", "properties": {}, "body": "6576656e742033", "message": {"damage": "second-annotations"}},
+    {"note": "the properties section stands behind the application properties", "seq": 4, "offset": "4544", "enqueued": "2026-12-17T09:00:04.028Z", "properties": {}, "body": "6576656e742034", "message": {"damage": "sections-out-of-order"}},
+    {"note": "the application properties are a list, and no map", "seq": 5, "offset": "4656", "enqueued": "2026-12-17T09:00:05.035Z", "properties": {}, "body": "6576656e742035", "message": {"damage": "section-of-the-wrong-type"}},
+    {"note": "the last key of the application properties has no value", "seq": 6, "offset": "4768", "enqueued": "2026-12-17T09:00:06.042Z", "properties": {}, "body": "6576656e742036", "message": {"damage": "key-without-a-value"}},
+    {"note": "a key stands behind the last entry that the map counts", "seq": 7, "offset": "4880", "enqueued": "2026-12-17T09:00:07.049Z", "properties": {}, "body": "6576656e742037", "message": {"damage": "bytes-left-over"}},
+    {"note": "an annotation behind the hub's own claims more bytes than there are", "seq": 8, "offset": "4992", "enqueued": "2026-12-17T09:00:08.056Z", "properties": {}, "body": "6576656e742038", "message": {"damage": "fault-in-the-annotations"}},
+    {"note": "the annotations count one entry more than there are", "seq": 9, "offset": "5104", "enqueued": "2026-12-17T09:00:09.063Z", "properties": {}, "body": "6576656e742039", "message": {"damage": "count-too-high-in-the-annotations"}},
+    {"note": "the annotations count one entry less than there are", "seq": 10, "offset": "5216", "enqueued": "2026-12-17T09:00:10.070Z", "properties": {}, "body": "6576656e74203130", "message": {"damage": "count-too-low-in-the-annotations"}},
+    {"note": "the footer, behind the body, has a value that claims more bytes than there are", "seq": 11, "offset": "5328", "enqueued": "2026-12-17T09:00:11.077Z", "properties": {}, "body": "6576656e74203131", "message": {"damage": "fault-in-the-footer"}},
+    {"note": "an ordinary event", "seq": 12, "offset": "5440", "enqueued": "2026-12-17T09:00:12.084Z", "properties": {}, "body": "6576656e74203132"}
+  ],
+  "files": {}
+}

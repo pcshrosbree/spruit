@@ -1,0 +1,14 @@
+{
+  "about": "Neither event 2 nor event 3 can be read. Event 3 has a higher number and an earlier time. It has not been reported yet, so it gets a gap item too.",
+  "rules": ["ITEM-18"],
+  "wrong_reader": [
+    "Reports an unreadable event only if its number and its time are both later than those of the last one"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "hub": {"holds": [1, 4], "last_given": 4},
+  "steps": [],
+  "lines_at_rest": [4]
+}

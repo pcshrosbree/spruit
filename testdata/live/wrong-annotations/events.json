@@ -1,0 +1,7 @@
+{
+  "events": [
+    {"note": "annotations with wrong values and names", "seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z", "properties": {}, "body": "6576656e742031", "message": {"annotations": [[{"symbol": "good"}, {"string": "sample"}], [{"symbol": "text"}, {"string_hex": "61ff"}], [{"symbol": "x-opt-partition-key"}, {"string_hex": "61ff"}], [{"symbol": "nothing"}, {"null": null}], [{"long": 7}, {"null": null}], [{"string": "a-string-as-the-name"}, {"string": "sample"}]]}},
+    {"note": "an ordinary event", "seq": 2, "offset": "4320", "enqueued": "2026-12-17T09:00:02.014Z", "properties": {}, "body": "6576656e742032"}
+  ],
+  "files": {}
+}

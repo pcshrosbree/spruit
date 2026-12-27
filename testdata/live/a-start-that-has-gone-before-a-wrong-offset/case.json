@@ -1,0 +1,14 @@
+{
+  "about": "The hub has removed the event that the program named, and the oldest one that is left has no usable offset. Its number and time show the gap, so the gap item comes before the error.",
+  "rules": ["EVENT-5", "ITEM-16", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Leaves out the gap item"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": {"at_sequence_number": 38},
+  "first_checkpoint": {"at_sequence_number": 38},
+  "hub": {"holds": [40, 41], "last_given": 41},
+  "steps": [],
+  "lines_at_rest": []
+}

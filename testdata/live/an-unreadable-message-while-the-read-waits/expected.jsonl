@@ -1,0 +1,2 @@
+{"gap": {"last_known": null, "next_found": null, "reason": "event-unreadable", "requested": null, "unreadable_event": {"seq": 45, "enqueued": "2026-12-17T09:00:45.315Z"}}}
+{"event": {"seq": 46, "enqueued": "2026-12-17T09:00:46.322Z", "merge_time": "2026-12-17T09:00:46.322Z", "origin": "live", "partition_key": null, "offset": null, "body": "ZXZlbnQgNDY=", "properties": {}, "annotations": {}, "fields": {}, "dropped": []}}

@@ -1,0 +1,2 @@
+{"gap": {"last_known": null, "next_found": {"seq": 40, "enqueued": "2026-12-17T09:00:40.280Z"}, "reason": "start-unavailable", "requested": 38}}
+{"end": {"error": "offset-unusable"}}

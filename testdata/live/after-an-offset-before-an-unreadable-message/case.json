@@ -1,0 +1,14 @@
+{
+  "about": "The read begins behind the event with this offset, and the next message cannot be read. The program has not had the event with the offset, so there is no last event known.",
+  "rules": ["ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Names event 41 as the last one known"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": {"after_offset": "8688"},
+  "first_checkpoint": {"after_undelivered_event": {"seq": 41, "offset": "8688", "enqueued": "2026-12-17T09:00:41.287Z"}},
+  "hub": {"holds": [40, 43], "last_given": 43},
+  "steps": [],
+  "lines_at_rest": [2]
+}

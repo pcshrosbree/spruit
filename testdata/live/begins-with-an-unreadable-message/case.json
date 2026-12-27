@@ -1,0 +1,15 @@
+{
+  "about": "The oldest event that the hub holds cannot be read. Its gap item is the first item, and there is no last event known. The checkpoint stays the start, since a gap item stands before event 6.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Names event 5 in the checkpoint",
+    "Names event 6 in the checkpoint before it has come"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": "earliest",
+  "hub": {"holds": [5, 6], "last_given": 6},
+  "steps": [],
+  "lines_at_rest": [2]
+}

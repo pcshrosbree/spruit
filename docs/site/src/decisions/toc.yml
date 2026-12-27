@@ -210,6 +210,8 @@
   href: ../../../decisions/0108-file-names-in-a-listing.md
 - name: "0111. When storage gives wrong answers or lists without an end"
   href: ../../../decisions/0111-when-storage-gives-wrong-answers-or-lists-without-an-end.md
+- name: "0113. A live message that is wrong inside"
+  href: ../../../decisions/0113-a-live-message-that-is-wrong-inside.md
 - name: "0114. Certificates in Rust on Windows: the system may ask other hosts"
   href: ../../../decisions/0114-certificates-in-rust-on-windows.md
 - name: "0115. Certificates on macOS: what is not confirmed"

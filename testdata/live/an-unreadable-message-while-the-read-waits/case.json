@@ -1,0 +1,14 @@
+{
+  "about": "The read begins behind event 44. The next message cannot be read, and its gap item comes at once, before anything else arrives.",
+  "rules": ["ITEM-17", "ITEM-18"],
+  "wrong_reader": [
+    "Waits with the gap item for the next event"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "newest",
+  "first_checkpoint": {"after_undelivered_event": {"seq": 44, "offset": "9024", "enqueued": "2026-12-17T09:00:44.308Z"}},
+  "hub": {"holds": [44, 44], "last_given": 44},
+  "steps": [{"arrives": 45}, {"arrives": 46}],
+  "lines_at_rest": [0, 1, 2]
+}

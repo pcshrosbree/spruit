@@ -1,0 +1,7 @@
+{
+  "events": [
+    {"note": "several values are wrong", "seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z", "properties": {}, "body": "6576656e742031", "message": {"properties": [[{"string": "good"}, {"string": "sample"}], [{"string": "text"}, {"string_hex": "61ff"}], [{"string": "symbol"}, {"symbol_hex": "61c3a9"}], [{"string": "flag"}, {"boolean": 2}], [{"string": "yes"}, {"boolean": 1}], [{"string": "first-half"}, {"char": 55296}], [{"string": "second-half"}, {"char": 57343}], [{"string": "before-the-halves"}, {"char": 55295}], [{"string": "after-the-halves"}, {"char": 57344}], [{"string": "list"}, {"raw": "c003095501"}], [{"string": "map"}, {"raw": "c103035501"}]]}},
+    {"note": "an ordinary event", "seq": 2, "offset": "4320", "enqueued": "2026-12-17T09:00:02.014Z", "properties": {}, "body": "6576656e742032"}
+  ],
+  "files": {}
+}

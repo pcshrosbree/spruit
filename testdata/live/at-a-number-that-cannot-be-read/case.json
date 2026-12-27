@@ -1,0 +1,15 @@
+{
+  "about": "The program starts at 42, and the hub holds that event. So there is no gap item for the start, and one for the event.",
+  "rules": ["ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Gives a gap item with the reason start-unavailable",
+    "Begins with 43, and says nothing"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": {"at_sequence_number": 42},
+  "first_checkpoint": {"at_sequence_number": 42},
+  "hub": {"holds": [40, 43], "last_given": 43},
+  "steps": [],
+  "lines_at_rest": [2]
+}

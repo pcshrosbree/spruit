@@ -165,28 +165,29 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
 
 - **ITEM-15. A gap item marks a possible break.** The reader yields one when its checks cannot establish continuity where the stream
   goes on ([invariant 7](../docs/design/invariants.md)): an event that it should have yielded may be missing. A gap item does not say that events were lost,
-  only that the reader cannot prove they were not. One break gives one gap item. If a needed blob cannot be read, ITEM-22 says which gap items come before the error, and ITEM-19 when one takes the error's place.
+  only that the reader cannot prove they were not. One break gives one gap item. The reason `event-unreadable` is another matter: the event is there, and the reader cannot read it (ITEM-18, "An unreadable event"). If a needed blob cannot be read, ITEM-22 says which gap items come before the error, and ITEM-19 when one takes the error's place.
 - **ITEM-16. Fields.**
   - *last known:* the reference when the break was found, or `null` if there is none, or if the stream has not yielded it and still has to (a resume *at* an event, ITEM-19), or for `file-unreadable` if the hub has named a lower sequence number than the checkpoint's (ITEM-19).
   - *next found:* the first event later than the break that the reader has found in the origin it
     reads after the check, whether or not the stream goes on to yield it; or `null` if it had
     found none there when the check was made, because the origin held none or none it could
-    read. It is also `null`, for each reason of ITEM-18, if that event's sequence number or enqueued time cannot be used (ITEM-22).
+    read. For `event-unreadable` it is always `null`, also if a later event is there. It is also `null`, for each reason of ITEM-18, if that event's sequence number or enqueued time cannot be used (ITEM-22).
   - *reason:* one of the reasons below.
   - *requested:* for `start-unavailable`, the sequence number N of ITEM-19;
     otherwise `null`.
+  - *unreadable event:* only with the reason `event-unreadable`: the sequence number and the enqueued time of the event that the item stands for.
 
   Each bound gives a sequence number and an enqueued time. In the ordinary case the bounds are
   exclusive: an event that may be missing has a sequence number greater than that of *last known*
   and less than that of *next found*. A `null` *last known* means that nothing earlier is known; a
-  `null` *next found* means that nothing later was found, that the reader could not tell which event comes next ("A mismatch" in ITEM-18), or that this event's number or time cannot be used. For `position-mismatch` the bounds limit nothing: an
+  `null` *next found* means that nothing later was found, that the reader could not tell which event comes next ("A mismatch" in ITEM-18), or that this event's number or time cannot be used. For `event-unreadable` it says nothing about later events, and the event that is missing is the one that the item names. For `position-mismatch` the bounds limit nothing: an
   event that may be missing can have any sequence number, and a `null` *next found* means only that no event is ready to be yielded, or that the stream ends. For `position-unproven` they limit nothing either, and a `null` *next found* means the same. The enqueued times let a consumer of a merged stream place the
   gap in time. Decisions
   [0032](../docs/decisions/0032-how-a-merged-stream-ends.md) and
   [0033](../docs/decisions/0033-a-group-that-carries-on.md) use older names: *after* in both is
   *last known*, and *before* in 0033 is *next found*.
 - **ITEM-17. Placement.** If the stream carries on after the break, the gap item falls
-  immediately before the event that is its *next found*, with the one for a probable match first if there are two (ITEM-18). If the failure ends the stream, the gap item
+  immediately before the event that is its *next found*, with the one for a probable match first if there are two (ITEM-18). If the reader cannot read that event, the event's own gap item comes in its place ("An unreadable event" there). If the failure ends the stream, the gap item
   is the last item before the error, or the gap items are the last ones if ITEM-18 asks for two, unless it was yielded earlier for a disagreement that ends the stream only now (ITEM-18). When *next found* is `null` and the stream carries on, the
   reader yields the gap item as soon as the check is made and does not wait for an event to bound
   it (decision 0019, point 15); the event that later arrives gets no second gap item for the same break. A blob
@@ -207,10 +208,21 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   | `position-unproven` | The same comparisons, except in the two cases that are open under "A probable match" below. In the search of ITEM-19, only its second step | The origin holds an event with the reference's sequence number and enqueued time and another offset, and the reader goes on by it ("A probable match" below) |
   | `known-event-missing` | A check that did not pass, at a switch by choice, at a resume or at a start with live first, or a check after the reader had lost its place, or a search for an offset in the hub (ITEM-19), had found a later event (below). Or, in a files-only read, the hub had named an event that belongs to the read and is later than the reference, if there is one. The reader remembers it in the same way. It asks the hub one question at a time, and none while it remembers an event | The stream is about to yield an event later than that one, and has not yielded that one |
   | `files-continuity-unproven` | The step from one blob to the next ("From blob to blob" below) | The next blob that holds events begins with a sequence number greater than the last one plus one |
+  | `event-unreadable` | Reading the next live message ("An unreadable event" below) | The message cannot be read, and its sequence number, enqueued time and offset can be used ([EVENT-20](event-model.md#what-cannot-be-kept)) |
 
   A check passes when it finds the reference in the origin (invariants 4 and 5). In an *exact match*, the sequence number,
   offset and enqueued time are all the same. The reader then yields nothing for
   it and carries on from the next event. If only the offset differs, it is a *probable match* (below). Only an event that has not been yielded yet is yielded, once: the first event of a fresh start, and the event of a resume *at* an event (ITEM-19).
+
+  **An unreadable event** ([decision 0113](../docs/decisions/0113-a-live-message-that-is-wrong-inside.md)). The hub holds an event whose message the reader cannot read (EVENT-20).
+  - *Its gap item* comes where the event would have come, and only then. A message that the reader meets only in a check brings none, and neither does the event after which a resume begins.
+  - *Its fields:* the *last known* is the last event that the program has had: the last one that the stream has yielded or, before that, the event after which a resumed run goes on. It is `null` if there is none, as at a start, or if the checkpoint names an event that the program has not had. There is no *next found*: the reader yields the item at once, and does not wait for a later event. The *unreadable event* says which one it stands for.
+  - *It stands for this event alone.* Several such events in a row give one item each. No other gap item covers it, and it covers no other break: what this rule and ITEM-14 say of a gap item with no *next found* does not hold for it. Other gap items for the same place come first, and can have this event as their *next found*. If the reader remembered this event from a check, it forgets it with the item. If it passes a remembered event with a lower number, `known-event-missing` comes first, as before every later event.
+  - *The reference stays.* The event is not yielded, so the reference is the same as before, and the event does not count for the merge time. The item changes no checkpoint. If the stream has not yielded any event, it still has not.
+  - *What the program can do* is as for every gap item: stop there or go on ([the API design](../docs/design/api.md#what-a-gap-says)). A program that stops meets the item again after a restart, if the reader comes to the event again.
+  - *Once in a stream.* The reader keeps the sequence number and the enqueued time of the last unreadable event that it has reported. It reports none that has neither a higher number nor a later time, also after it has opened the hub again. If the hub's clock went back, an item can come twice.
+  - *In every comparison* by sequence number, offset and enqueued time, the event counts like any other. It can be the reference that a check finds, the event with which a start or a resume begins, and the later event for which the reader waits. The comparison of the rest (EVENT-16) is left out.
+  - *In the files,* the same event can be sound. If the reader goes on there with the reference, it yields the event as usual, also after the gap item.
 
   **A probable match** ([decision 0098](../docs/decisions/0098-when-only-the-offset-differs.md)). An event with the reference's sequence number and enqueued time and another offset is probably the reference. The reader compares the times in whole milliseconds and the offsets as text, and reads nothing out of an offset. If a field cannot be used, there is no such match.
   - *Where a rule asks for the reference,* a probable match counts as an exact one, if this page does not say otherwise. All other conditions of that rule stay. After it, the reader does what it does after an exact match: it goes on behind the event or, on a resume *at* an event, yields it once.
@@ -245,7 +257,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
     item with the reason `known-event-missing`, unless another gap item covers that break. The reader
     forgets the event when the stream has yielded it, or a later one.
   - *What a gap item covers:* the events between its bounds. One with no *next found* covers everything up to
-    the next event that the stream yields. No other gap item is yielded for what one covers, whatever check finds it. The one for a probable match is the exception: it covers nothing, and the next point does not hold for it.
+    the next event that the stream yields. No other gap item is yielded for what one covers, whatever check finds it. For a mismatch, see "A mismatch" below. The one for a probable match covers nothing, and the one for an unreadable event covers that event alone. Neither of these two suspends the evidence of a stall. And no other gap item takes the place of one that is due for an unreadable event.
   - *Evidence of a stall.* A remembered event of the hub counts as a later event in the hub for
     `files-stalled` (ITEM-12), even if the hub no longer holds it. A gap item with no *next found*
     suspends that until the stream yields its next event. A remembered event that is still ahead then counts again.
@@ -337,7 +349,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   one has expired (decision 0019, point 15); or nothing has arrived yet (still pending). In the
   second case, once the reader has established it, "A lost place" above applies to a live reader and to a resume. At the switch to live after `files-stalled`, the stream yields a gap item at once, with the reference as *last known* and
   `null` as *next found* (ITEM-17), and carries on with the next event the hub delivers, which gets no
-  second gap item. Which reason a gap item with no *next found* carries in this case, and how the
+  second gap item, unless it cannot be read ("An unreadable event" above). Which reason a gap item with no *next found* carries in this case, and how the
   reader establishes the case rather than waiting on a quiet partition, are open
   ([#40](https://github.com/pcshrosbree/spruit/issues/40),
   [#22](https://github.com/pcshrosbree/spruit/issues/22)).
@@ -435,7 +447,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   the reference and later events. The stream has no mode change and no gap item with a reason that names the files.
 
   **The first event stays the first.** Once the reader has found the event that a fresh start selects, it keeps that event until the stream has yielded it, or the reader has the same one from the origin that it reads
-  from: the sequence number and the enqueued time agree, whatever the offsets are. For a start at an offset, ITEM-18, "A probable match", says when a gap item comes. It does not look for the start again from a later place.
+  from: the sequence number and the enqueued time agree, whatever the offsets are. For a start at an offset, ITEM-18, "A probable match", says when a gap item comes. It does not look for the start again from a later place. If the reader comes to that event in the hub and cannot read it, the gap item comes in its place (ITEM-18, "An unreadable event"), and a later event is the first that the stream yields. The same holds for the event of a resume *at* an event.
 
   A failed check of continuity yields a gap item under ITEM-18, before the first event too. A blob that cannot be read yields none of its own, except at the two starts that follow; one that a check has found comes before the error (ITEM-22).
 
@@ -520,13 +532,14 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   | --- | --- |
   | A name of [CAP-33](capture-file.md#errors) | A Capture file has that fault |
   | `enqueued-time-unusable`, `offset-unusable` | An event has no usable enqueued time or offset ([EVENT-4 and EVENT-5](event-model.md#fields)) |
+  | `sequence-number-unusable` | A live event has no usable sequence number ([EVENT-5 and EVENT-20](event-model.md#fields)) |
   | `sequence-number-not-rising` | An event's sequence number is not greater than that of the event before it, in the same blob or from one blob to the next with events (ITEM-18, "From blob to blob") |
   | `file-changed`, `file-gone` | A blob has changed since it was listed, or is no longer there |
   | `file-in-archive-tier` | A blob has to be restored first |
   | `offset-not-found` | The search for an offset has looked everywhere and has not found the event (ITEM-19) |
   | `position-mismatch` | An origin disagrees, or the two origins offer different events under one number and no reference tells which is right ("A mismatch" in ITEM-18). Or the files show another history ("Another history" there) |
 
-  The last two are names in the test data and not public names. `position-mismatch` is also the reason of a gap item (ITEM-18). They are not the same: the gap item reports a disagreement when it is found, and the error ends the stream because of it. That can be right after the gap item, or later, and then no second gap item comes. If the disagreement never ends the stream, the gap item alone reports it.
+  The last two and `sequence-number-unusable` are names in the test data and not public names. `position-mismatch` is also the reason of a gap item (ITEM-18). They are not the same: the gap item reports a disagreement when it is found, and the error ends the stream because of it. That can be right after the gap item, or later, and then no second gap item comes. If the disagreement never ends the stream, the gap item alone reports it.
 
 ### The partition's blobs
 
@@ -603,7 +616,7 @@ this form, not on either language's types.
   | `event` | `seq` (integer), `enqueued` (time), `merge_time` (time), `origin` (`files` or `live`); [the event model](event-model.md#canonical-form) adds the rest |
   | `watermark` | `time` (time) |
   | `mode_change` | `from`, `to` (origins), `reason` (string), `reference` (integer) |
-  | `gap` | `last_known`, `next_found` (each a bound or `null`), `reason` (string), `requested` (integer or `null`) |
+  | `gap` | `last_known`, `next_found` (each a bound or `null`), `reason` (string), `requested` (integer or `null`). With the reason `event-unreadable`, and only then, also `unreadable_event` (a bound, always with its enqueued time) |
   | `end` | `error` (string or `null`): the last line of a stream that ended with an error, or normally (`null`); not an item |
 
   A bound is `{"seq": <integer>, "enqueued": <time or null>}`. Its enqueued time is `null` only

@@ -1,0 +1,7 @@
+{
+  "events": [
+    {"note": "fields with wrong values, and more fields than AMQP has", "seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z", "properties": {}, "body": "6576656e742031", "message": {"fields": [{"string_hex": "61ff"}, {"null": null}, {"string": "there"}, {"null": null}, {"null": null}, {"null": null}, {"symbol_hex": "ff"}, {"symbol": "gzip"}, {"null": null}, {"null": null}, {"null": null}, {"null": null}, {"null": null}, {"raw": "3f"}], "annotations": [[{"symbol": "content-type"}, {"string": "text/plain"}]]}},
+    {"note": "an ordinary event", "seq": 2, "offset": "4320", "enqueued": "2026-12-17T09:00:02.014Z", "properties": {}, "body": "6576656e742032"}
+  ],
+  "files": {}
+}

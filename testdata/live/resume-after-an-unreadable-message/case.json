@@ -1,0 +1,15 @@
+{
+  "about": "The program had event 42 from the files, where it was sound. In the hub it cannot be read. Its number, time and offset are right, so the read goes on behind it, and nothing says so. Event 44 cannot be read either, and 43 is the last one known then.",
+  "rules": ["ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Gives a gap item for event 42",
+    "Takes the checkpoint's event for lost"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": {"after_event": {"seq": 42, "offset": "8800", "enqueued": "2026-12-17T09:00:42.294Z", "merge_time": "2026-12-17T09:00:42.294Z"}},
+  "first_checkpoint": {"after_event": {"seq": 42, "offset": "8800", "enqueued": "2026-12-17T09:00:42.294Z", "merge_time": "2026-12-17T09:00:42.294Z"}},
+  "hub": {"holds": [40, 45], "last_given": 45},
+  "steps": [],
+  "lines_at_rest": [3]
+}

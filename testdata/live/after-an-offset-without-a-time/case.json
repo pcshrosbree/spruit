@@ -1,0 +1,14 @@
+{
+  "about": "The event with this offset has no enqueued time. The read would begin behind it, but it needs the number and the time of that event too. So it ends before its first item.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Looks only at the offset, and begins with event 43"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": {"after_offset": "8800"},
+  "first_checkpoint": {"after_offset": "8800"},
+  "hub": {"holds": [42, 43], "last_given": 43},
+  "steps": [],
+  "lines_at_rest": []
+}

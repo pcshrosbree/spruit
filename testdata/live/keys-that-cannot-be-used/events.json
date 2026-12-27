@@ -1,0 +1,8 @@
+{
+  "events": [
+    {"note": "keys that cannot be used", "seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z", "properties": {}, "body": "6576656e742031", "message": {"properties": [[{"string": "good"}, {"string": "sample"}], [{"long": 7}, {"string": "sample"}], [{"null": null}, {"string": "sample"}], [{"string_hex": "61ff"}, {"string_hex": "61ff"}], [{"symbol": "a-symbol"}, {"string": "sample"}], [{"string": ""}, {"string_hex": "61ff"}]], "annotations": [[{"long": 7}, {"string": "sample"}], [{"raw": "5307"}, {"string": "sample"}], [{"symbol_hex": "ff"}, {"string": "sample"}]]}},
+    {"note": "a property without a key that can be used, whose value is null", "seq": 2, "offset": "4320", "enqueued": "2026-12-17T09:00:02.014Z", "properties": {}, "body": "6576656e742032", "message": {"properties": [[{"long": 7}, {"null": null}]]}},
+    {"note": "an ordinary event", "seq": 3, "offset": "4432", "enqueued": "2026-12-17T09:00:03.021Z", "properties": {"kind": "sample"}, "body": "6576656e742033"}
+  ],
+  "files": {}
+}

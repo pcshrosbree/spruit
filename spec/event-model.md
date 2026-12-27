@@ -6,7 +6,7 @@
 > however they were sent: over AMQP, through Kafka's endpoint or over HTTPS.*
 
 > **Status:** specified in part, with open points ([#16](https://github.com/pcshrosbree/spruit/issues/16)). Its golden data for events
-> from a Capture file is in [`testdata/stream/`](../testdata/stream/README.md); for live events it is to follow. [`testdata/live/`](../testdata/live/README.md) has simple messages only: none shows a conversion
+> from a Capture file is in [`testdata/stream/`](../testdata/stream/README.md); for live events it is to follow. [`testdata/live/`](../testdata/live/README.md) has simple messages, and some that are wrong inside. The conversions have no cases yet
 > ([#19](https://github.com/pcshrosbree/spruit/issues/19)). Both libraries make events from a Capture file by these rules; none reads live events yet.
 >
 > **Evidence:** the rules for events sent over AMQP rest on the runs of [decision 0019](../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md). For the other two there is [one run](../spikes/results/kafka-run.md), in December 2026 on one Standard namespace: ten events sent through
@@ -21,7 +21,7 @@ hands over a record.
 | Mark | Meaning |
 | --- | --- |
 | **[settled]** | Rests on an invariant or an accepted decision, most often [decision 0019](../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md) |
-| **[decided]** | Decided for this page, in [decision 0045](../docs/decisions/0045-the-event-model.md) |
+| **[decided]** | Decided for this page, in [decision 0045](../docs/decisions/0045-the-event-model.md) or in the one that the rule names |
 | **[open]** | Not decided. The text gives the question |
 
 ## Terms
@@ -75,7 +75,7 @@ hands over a record.
   An offset that is not empty and has a form not seen before, such as one that is not decimal
   digits, is reported, and does not stop the read.
   - **[decided]** An event without a usable offset stops the read with an error, as one without a time does (EVENT-4). That means an empty `Offset` in a record, and in a message an `x-opt-offset` that is missing, empty or not a string. The checks need it. The good events that are due before it are delivered first (decision 0069).
-  - **[decided]** The same holds for a message whose `x-opt-sequence-number` is missing or not a `long`. The reader looks at this field first, then at the enqueued time, then at the offset, and the first fault gives the error. Its error names the partition, and the last event that this read delivered, if there is one.
+  - **[decided]** The same holds for a message whose `x-opt-sequence-number` is missing or not a `long`. The reader looks at this field first, then at the enqueued time, then at the offset, and the first fault gives the error. For a message that cannot be read, EVENT-20 says which of the three count. Its error names the partition, and the last event that this read delivered, if there is one.
   - **A gap item before such an error.** If the fields that can be used show a gap, its gap item comes first. Its upper side is `null` if the event's number or time cannot be used ([ITEM-22](stream-items.md#what-is-not-an-item)). A mismatch needs all three fields of both events (ITEM-18).
 - **EVENT-17 [decided]. The partition key is a string.** The first of these that applies gives it, from both origins:
   1. **The event has an annotation `x-opt-kafka-key` whose value is bytes.** The hub sets it on an event that was sent through Kafka's endpoint with a key. The rule looks only at the annotation, since nothing else shows how an event was sent. The partition key is then those bytes read as UTF-8, and an empty key gives an empty string. If they are not valid
@@ -152,7 +152,8 @@ hands over a record.
   | A narrower integer, signed or unsigned; `ulong` up to 2^63 − 1 | `long`, the same number |
   | `boolean` | `long` 1 or 0 |
   | `float` | `double`, widened exactly. A NaN's payload moves to the top bits of the wider one: `7fc12345` becomes `7ff82468a0000000` |
-  | `char` up to U+FFFF | `string` of that character |
+  | `char` up to U+FFFF, but for the next row | `string` of that character |
+  | `char` from D800 to DFFF, which is half a character | Dropped (EVENT-21) |
   | `symbol` | `string` |
   | `uuid` | `string`, lower case with hyphens |
   | `timestamp` in the years 1 to 9999 | `string` such as `2026-12-18T03:48:48.6900000Z`: seven digits after the second, then `Z` |
@@ -160,7 +161,8 @@ hands over a record.
   | `timestamp` before the year 1 | In an application property: dropped. In an annotation: the `string` `0001-01-01T00:00:00.0000000Z`. In a creation or expiry time: the same, given as a time (EVENT-10) |
   | `ulong` from 2^63 on | Dropped. See EVENT-13 |
   | `decimal32`, `decimal64`, `char` above U+FFFF | Dropped. Each value tried as an application property or a body stopped Capture. None got into an annotation: the sends failed |
-  | `decimal128`, a list, a map, an array, a described type | Dropped |
+  | `decimal128`, a list, a map, an array, a described type | Dropped. The reader does not look inside, so a list or a map whose own count is wrong is dropped in the same way |
+  | A `string` that is not UTF-8, a `symbol` that is not ASCII, a `boolean` that is neither true nor false | Dropped (EVENT-21) |
 
   **Three texts are special,** in a record and in a live string after its conversion. The comparison is exact, and a sender's own string with such a text is treated in the same way:
 
@@ -193,7 +195,7 @@ hands over a record.
 
   A creation or expiry time that passes is then given as a time. What Capture stores for one before the year 1 was not measured; the rule assumes the text that it stored for an annotation ([decision 0019](../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md)).
 - **EVENT-11 [settled]. The message id and the correlation id are strings,** whatever type was sent: a number becomes its decimal digits, also from 2^63 on, a `uuid` its lower-case text, and bytes
-  become two hexadecimal digits each, with capital letters.
+  become two hexadecimal digits each, with capital letters. A value of any other type follows EVENT-9, and is dropped if that gives no string (EVENT-10, step 4), as with a `boolean` or a `double`.
 
 ## Annotations
 
@@ -205,7 +207,7 @@ hands over a record.
   4. An annotation named like a field of the properties section goes to EVENT-10. If the section's own value wins, the live reader warns and counts a clash.
   5. Every other annotation follows EVENT-9. That includes `x-opt-kafka-key`, in which the hub gives the key of an event sent through Kafka's endpoint: AMQP binary live and `bytes` in a record, with the same bytes in the seven events measured.
 
-  An annotation's name is an AMQP `symbol`, and gives its exact text. **[open]** AMQP also allows a `ulong` there. Whether the hub accepts one, and how Capture stores it, is not known.
+  An annotation's name is an AMQP `symbol`, and gives its exact text. A `string` does too, which AMQP does not allow there. AMQP also allows a `ulong`, which EVENT-21 drops. **[open]** Whether the hub accepts one, and how Capture stores it, is not known.
 
 ## What cannot be kept
 
@@ -213,10 +215,10 @@ hands over a record.
   delivered; from live, the value is dropped. It holds for application properties, and for the annotations that EVENT-12 keeps as annotations. An annotation that fills a field has to fit it (EVENT-10), and the ids have EVENT-11.
 - **EVENT-14 [settled]. The event says that something was dropped.** An indicator, given together with the event's properties, is set when a value of the event was dropped. The reader also warns, up to a cap, and never prints a key or a value
   ([decision 0030](../docs/decisions/0030-telemetry-interfaces-and-names.md), point 7).
-  - **[decided]** The indicator tells which keys were dropped, and the place that each had: the application properties, the annotations, or a field. An annotation that would have filled a field is given
+  - **[decided]** The indicator tells which keys were dropped, but for those that cannot be used (EVENT-21), and the place that each had: the application properties, the annotations, or a field. An annotation that would have filled a field is given
     as that field, since a record cannot tell the two apart. It does not give the original type, which a record does not show.
     The indicator names each dropped key, rather than say only that something was dropped, so that a program can tell a value that the reader dropped from one that was not in the event as it was read. The price is a list that grows with the number of dropped keys; its cost has not been measured.
-  - **[decided]** Each dropped value is counted as [decision 0019](../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md), point 7, says. A value dropped under EVENT-15 has the kind `repeated-key`, from both origins, and a stored partition key of the wrong type has `field-type-mismatch`.
+  - **[decided]** Each dropped value is counted as [decision 0019](../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md), point 7, says. A value dropped under EVENT-15 has the kind `repeated-key`, from both origins, and a stored partition key of the wrong type has `field-type-mismatch`. A value dropped under EVENT-21 has `invalid-value`, or `invalid-key` if its key cannot be used, also if both are wrong.
   - A value that was replaced (EVENT-9) and delivered does not set the indicator. The reader warns and counts it, where it can tell. Warnings and counts are not part of the event, and can differ between the origins.
 - **EVENT-15 [decided]. A key that a map holds twice is dropped.** Where the reader sees that the application properties or the annotations of an event, in a message or in a record, hold a key more than once, it drops **every** value of that key,
   with the indicator, which names the key once for its place. The event keeps its place and its other values. The reader looks for repeats before it converts a value or leaves one out as null.
@@ -237,10 +239,27 @@ hands over a record.
     event measured, the hub gave only the header's last value, live over AMQP and in Capture. The reader cannot see that there was another, so the event has that value, without the indicator. A Kafka consumer, in the same run, got both.
   - **[open]** Whether the hub accepts a repeated key in an event sent over AMQP, and what it delivers and Capture stores. If live has both entries and Capture only one, the file reader cannot see the repeat, and the two origins can give different events.
 
+- **EVENT-20 [decided]. A message that cannot be read** ([decision 0113](../docs/decisions/0113-a-live-message-that-is-wrong-inside.md)). A message cannot be read if nobody can tell where one of its parts ends, or what it is:
+  - a value runs past the end of the message, or has a type that AMQP does not have;
+  - a section comes twice that may come only once, or in the wrong order, or its value has the wrong type;
+  - a map has a key and no value;
+  - bytes are left after the last value of a map or of a section.
+
+  A value that the common view drops in any case, such as a list, says how long it is, so the reader passes over it without a look inside. The same holds for the sections of a body, whose own values only need the right type. If the properties section has more than AMQP's 13 fields, the reader passes over the rest of that section without a look, and nothing shows it.
+  - **The fault is where the reading fails.** If a map gives a wrong count, that is not at the count, but where its entries stop being right. An annotation has come once its value has been read whole. So if the fault is in the value of a second offset, the first one still counts.
+  - **The sequence number, the enqueued time and the offset count** if the reader has read each of them whole before the fault, and none of the three came twice up to there. That holds for a fault inside the annotations too. If all three can be used (EVENT-4, EVENT-5), the event is *unreadable*, and the stream yields a gap item in its place ([ITEM-18](stream-items.md#gap-items), "An unreadable event"). If not, the stream ends with the error of the first that cannot be used, in the order of EVENT-5. A gap item that is due for an earlier break comes before the error, and has no *next found* if the event's number or time cannot be used (ITEM-16).
+  - **From a record,** nothing of this holds. A fault in a file's format is [the Capture file](capture-file.md#errors)'s.
+- **EVENT-21 [decided]. A wrong value and a key that cannot be used** ([decision 0113](../docs/decisions/0113-a-live-message-that-is-wrong-inside.md)). The reader drops them, with the indicator, and the event keeps everything else. This holds for the application properties, the annotations and the fields of the properties section of a message. A body is given as it is, byte for byte.
+  - **A value is wrong** if it is a `string` that is not UTF-8, a `symbol` that is not ASCII, a `boolean` that is neither true nor false, or a `char` from D800 to DFFF.
+  - **A key cannot be used** if it is not a text, or is a text with wrong contents. A `string` and a `symbol` are both texts, in the application properties and in the annotations alike. If one of each has the same letters, the key is there twice (EVENT-15).
+  - **The indicator** then has an entry with the place and without a key. There is one for each place, however many keys it stands for. The count of EVENT-14 has each entry that is lost, once.
+  - **The other rules go first.** An offset that is wrong cannot be used (EVENT-5). A wrong partition key is dropped as the field `partition-key`, unless step 1 of EVENT-17 applies. An annotation whose value is null is left out without the indicator, also if its key cannot be used (EVENT-12). A key that comes twice is dropped with all its values, also if only one of them is wrong (EVENT-15).
+  - **From a record,** the same is decided for the texts in `Properties` and `SystemProperties`, and comes with the change of both decoders. Until then, [CAP-24](capture-file.md#values) holds, and such a text is a fault of the file.
+
 ## When two events are the same
 
 - **EVENT-16 [decided].** Two readings of an event are the same when every field of the common view, except the offset, is present in both or in neither, and equal: strings and bytes byte for byte, a `long`
-  by value, and a `double` by its 64 bits. No body is not the same as an empty one. The order of a map's entries does not count, and nor does the order of the dropped keys. The offset does not count here: the output can leave it out, and on a hub with a second region, Capture's file and the hub can give one event two offsets ([decision 0098](../docs/decisions/0098-when-only-the-offset-differs.md)). The reader's own checks of continuity come first. They compare the sequence number, the enqueued time and the offset alone (EVENT-5): if of these three only the offset differs, the two events are a *probable match*. The step from one blob to the next looks at the numbers alone ([ITEM-18](stream-items.md#gap-items)). After a match, also a probable one, the reader compares the rest of the two readings as this rule says, and warns if something else differs. After a resume it has no earlier copy to compare, and skips that.
+  by value, and a `double` by its 64 bits. No body is not the same as an empty one. The order of a map's entries does not count, and nor does the order of the dropped keys. The offset does not count here: the output can leave it out, and on a hub with a second region, Capture's file and the hub can give one event two offsets ([decision 0098](../docs/decisions/0098-when-only-the-offset-differs.md)). The reader's own checks of continuity come first. They compare the sequence number, the enqueued time and the offset alone (EVENT-5): if of these three only the offset differs, the two events are a *probable match*. The step from one blob to the next looks at the numbers alone ([ITEM-18](stream-items.md#gap-items)). After a match, also a probable one, the reader compares the rest of the two readings as this rule says, and warns if something else differs. If it cannot read one of the two (EVENT-20), it leaves that out. After a resume it has no earlier copy to compare, and skips that.
   - **[decided]** The 64 bits count for a NaN too, payload included: Capture kept the payload in the four cases measured, as a `float` and as a `double`, in a property and in an annotation.
   - The lists of dropped keys count too. Apart from the offset, the only difference allowed is the one described in EVENT-13: a value dropped live as a `ulong` from 2^63 on, which the files give as the `long` with the same 64 bits. Only that one entry, in its place, and its entry in the list are then left out of the comparison
     ([decision 0019](../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md), point 14).
@@ -256,7 +275,7 @@ These keys join `seq`, `enqueued`, `merge_time` and `origin` inside each `event`
 | `body` | the bytes in base64, or `null` when there is no body. An empty body is `""` |
 | `properties`, `annotations` | an object from key to value |
 | `fields` | an object from a field's hyphenated name to its value. The names are `message-id`, `user-id`, `to`, `subject`, `reply-to`, `correlation-id`, `content-type`, `content-encoding`, `absolute-expiry-time`, `creation-time`, `group-id`, `group-sequence` and `reply-to-group-id` |
-| `dropped` | an array of the dropped keys, each an object such as `{"place": "property", "key": "price"}`. The place is `property`, `annotation` or `field`; a dropped partition key (EVENT-17) is the field `partition-key`. Each pair of place and key is there once. Sorted by the UTF-8 bytes of the place, then of the key; empty when nothing was dropped |
+| `dropped` | an array of the dropped keys, each an object such as `{"place": "property", "key": "price"}`. The place is `property`, `annotation` or `field`; a dropped partition key (EVENT-17) is the field `partition-key`. Each pair of place and key is there once. The key is `null` for one that cannot be used (EVENT-21). Sorted by the UTF-8 bytes of the place, then of the key, with `null` before every text; empty when nothing was dropped |
 
 - **Names are kept as they are:** the names in `properties` and `annotations` exactly, and those in `fields` with AMQP's hyphens. The rule that keys are `snake_case` is for the names that the form itself defines.
 - **A `long`** is a JSON integer in the range of a signed 64-bit integer, with no fraction or exponent, and is never read through a floating-point number.
@@ -273,7 +292,7 @@ These keys join `seq`, `enqueued`, `merge_time` and `origin` inside each `event`
 
 | Point | Rule | Waits for |
 | --- | --- | --- |
-| An annotation whose name is a `ulong` | EVENT-12 | No run is planned |
+| What the hub and Capture do with an annotation whose name is a `ulong`, and with what EVENT-20 and EVENT-21 describe | EVENT-12, EVENT-20, EVENT-21 | No run is planned |
 | A repeated key in an event sent over AMQP | EVENT-15 | No run is planned |
 | Other AMQP value bodies, and sequence bodies, from both origins | EVENT-6 | No run is planned |
 | What Capture stores for a signalling NaN sent as a `float` | EVENT-9 | No run is planned |

@@ -1,0 +1,7 @@
+{
+  "events": [
+    {"note": "its message cannot be read", "seq": 5, "offset": "4656", "enqueued": "2026-12-17T09:00:05.035Z", "properties": {}, "body": "6576656e742035", "message": {"damage": "unknown-type"}},
+    {"note": "an ordinary event", "seq": 6, "offset": "4768", "enqueued": "2026-12-17T09:00:06.042Z", "properties": {}, "body": "6576656e742036"}
+  ],
+  "files": {}
+}

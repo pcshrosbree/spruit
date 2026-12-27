@@ -2,18 +2,21 @@
 Both also check the form of each case, and work out its stream again.
 
 What a case expects is written by hand from the specification. The model of a reader here knows the rules of these
-cases alone, and says so if a case needs another one. testdata/live/README.md describes the cases.
+cases alone, and says so if a case needs another one. It gets each event from the finished message, through
+read_messages.py, and not from events.json. testdata/live/README.md describes the cases.
 
 Usage: python3 make_live_cases.py [--check]
 """
 
 import base64
 import datetime
+import itertools
 import json
 import pathlib
 import re
 import sys
 
+import read_messages
 from make_stream_cases import RULE, Wrong, capture_file, is_long, need, parse, parse_file, same, unhex
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -31,8 +34,11 @@ KEYS = {
     "lines_at_rest",
 }
 EVENT_KEYS = ["note", "seq", "offset", "enqueued", "properties", "body"]
+# What an event can have besides, if its message is not an ordinary one, and what "message" can hold.
+MESSAGE_KEYS = {"annotations", "fields", "properties", "damage"}
 TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z")
 STARTS = {"at_sequence_number", "after_sequence_number", "at_offset", "after_offset", "after_event", "at_event"}
+STARTS |= {"after_undelivered_event"}
 # Texts that EVENT-9 replaces or drops. No case here has one.
 SPECIAL = ("9999-12-31T23:59:59.9999999", "0001-01-01T00:00:00.0000000")
 EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)
@@ -84,19 +90,126 @@ def milliseconds(event):
     return (moment(event["enqueued"]) - EPOCH) // datetime.timedelta(milliseconds=1)
 
 
+def typed(value):
+    """A value as events.json writes it, for people: an object with one key, its AMQP type."""
+    need(isinstance(value, dict) and len(value) == 1, "a value is an object with one key, its type")
+    kind, content = next(iter(value.items()))
+    if kind in ("string_hex", "symbol_hex"):
+        return sized(*((0xA1, 0xB1) if kind == "string_hex" else (0xA3, 0xB3)), unhex(content))
+    makers = {
+        "string": string,
+        "symbol": symbol,
+        "long": long,
+        "null": lambda _: b"\x40",
+        "boolean": lambda number: b"\x56" + bytes([number]),
+        "char": lambda number: b"\x73" + number.to_bytes(4, "big"),
+        "binary": lambda digits: sized(0xA0, 0xB0, unhex(digits)),
+        "raw": unhex,
+    }
+    need(kind in makers, "a type is one that the README names")
+    return makers[kind](content)
+
+
+def listed(values):
+    data = b"".join(values)
+    return b"\xd0" + (len(data) + 4).to_bytes(4, "big") + len(values).to_bytes(4, "big") + data
+
+
+def counted(pairs, count):
+    """A map whose count is not that of its entries."""
+    data = mapped(pairs)
+    need(data[0] == 0xC1, "such a map is a small one")
+    return data[:2] + bytes([count]) + data[3:]
+
+
+# A text that claims 200 bytes and has two.
+PAST_THE_END = b"\xa1\xc8ab"
+
+
+def damaged(kind, annotations, plain, body):
+    """The message with one fault. README.md says what each of them is."""
+    name = (symbol("x-opt-more"), string("more"))
+    key = string("kind")
+    made = section(0x72, mapped(annotations))
+    number, offset = annotations[1:3]
+    return {
+        "value-past-the-end": lambda: made + section(0x74, mapped([(key, PAST_THE_END)])) + body,
+        "unknown-type": lambda: made + section(0x74, mapped([(key, b"\x3f")])) + body,
+        "second-annotations": lambda: made + made + plain + body,
+        "sections-out-of-order": lambda: (
+            made + section(0x74, mapped([(key, string("sample"))])) + section(0x73, listed([])) + body
+        ),
+        "section-of-the-wrong-type": lambda: made + section(0x74, listed([key, string("sample")])) + body,
+        "key-without-a-value": lambda: (
+            made + section(0x74, counted([(key, string("sample")), (string("more"), b"")], 3)) + body
+        ),
+        "bytes-left-over": lambda: (
+            made + section(0x74, counted([(key, string("sample")), (string("more"), b"")], 2)) + body
+        ),
+        "fault-in-the-annotations": lambda: (
+            section(0x72, mapped([*annotations, (name[0], PAST_THE_END)])) + plain + body
+        ),
+        "count-too-high-in-the-annotations": lambda: section(0x72, counted(annotations, 10)) + plain + body,
+        "count-too-low-in-the-annotations": lambda: section(0x72, counted([*annotations, name], 8)) + plain + body,
+        "fault-in-the-footer": lambda: made + plain + body + section(0x78, mapped([(name[0], PAST_THE_END)])),
+        "fault-before-the-number": lambda: section(0x73, listed([])) + made + plain + body,
+        "fault-before-the-time": lambda: (
+            section(0x72, mapped([number, offset, (name[0], PAST_THE_END), annotations[3]])) + plain + body
+        ),
+        "offset-twice-before-the-fault": lambda: (
+            section(0x72, mapped([*annotations, offset, (name[0], PAST_THE_END)])) + plain + body
+        ),
+        "offset-not-utf8": lambda: (
+            section(0x72, mapped([number, (offset[0], b"\xa1\x02\xff4"), annotations[3]])) + plain + body
+        ),
+        "no-time": lambda: section(0x72, mapped([number, offset])) + plain + body,
+        "number-twice": lambda: section(0x72, mapped([*annotations, number])) + plain + body,
+        "time-and-offset-twice": lambda: section(0x72, mapped([*annotations, offset, annotations[3]])) + plain + body,
+    }[kind]()
+
+
+DAMAGE = {
+    "value-past-the-end",
+    "unknown-type",
+    "second-annotations",
+    "sections-out-of-order",
+    "section-of-the-wrong-type",
+    "key-without-a-value",
+    "bytes-left-over",
+    "fault-in-the-annotations",
+    "count-too-high-in-the-annotations",
+    "fault-before-the-number",
+    "fault-before-the-time",
+    "offset-twice-before-the-fault",
+    "offset-not-utf8",
+    "count-too-low-in-the-annotations",
+    "fault-in-the-footer",
+    "no-time",
+    "number-twice",
+    "time-and-offset-twice",
+}
+
+
 def message(event):
     """The event as the hub sends it: the annotations, the application properties if there are any, and the body.
-    The types and their order are those of real messages of a hub without a second region."""
+    The types and their order are those of real messages of a hub without a second region. If the event has a
+    "message", that says what is different."""
+    special = event.get("message", {})
     annotations = [
         (symbol("x-opt-sequence-number-epoch"), b"\x54\xff"),
         (symbol("x-opt-sequence-number"), long(event["seq"])),
         (symbol("x-opt-offset"), string(event["offset"])),
         (symbol("x-opt-enqueued-time"), b"\x83" + milliseconds(event).to_bytes(8, "big", signed=True)),
     ]
-    made = section(0x72, mapped(annotations))
-    if event["properties"]:
-        made += section(0x74, mapped([(string(key), string(value)) for key, value in event["properties"].items()]))
-    return made + section(0x75, sized(0xA0, 0xB0, unhex(event["body"])))
+    pairs = [(string(key), string(value)) for key, value in event["properties"].items()]
+    pairs += [(typed(key), typed(value)) for key, value in special.get("properties", [])]
+    plain = section(0x74, mapped(pairs)) if pairs else b""
+    body = section(0x75, sized(0xA0, 0xB0, unhex(event["body"])))
+    if "damage" in special:
+        return damaged(special["damage"], annotations, plain, body)
+    annotations += [(typed(key), typed(value)) for key, value in special.get("annotations", [])]
+    fields = section(0x73, listed([typed(value) for value in special["fields"]])) if "fields" in special else b""
+    return section(0x72, mapped(annotations)) + fields + plain + body
 
 
 def record(event):
@@ -137,6 +250,9 @@ class Model:
         # Before the first event: the number that it has to have at least, and the gap item that is due.
         self.least, self.gap, self.over = None, None, False
         self.other, self.rests = None, []
+        # What the reader makes of each message, and the last event that it has reported as unreadable.
+        self.read = {seq: read_messages.read(message(event)) for seq, event in self.hub.items()}
+        self.reported, self.had = None, None
 
     def named(self, event):
         return {key: event[key] for key in ("seq", "offset", "enqueued")}
@@ -144,13 +260,50 @@ class Model:
     def bound(self, event):
         return {"seq": event["seq"], "enqueued": event["enqueued"]}
 
-    def give(self, event, origin):
+    def due(self, event):
+        """The gap item that comes before this event, if there is one."""
         if self.gap:
             reason, last_known, requested = self.gap
             self.gap_item(reason, last_known, event, requested)
             self.gap = None
-        elif self.first is None:
+            return True
+        return False
+
+    def take(self, seq):
+        """The next message of the hub: an event, a gap item in its place, or the end of the read."""
+        kind, found = self.found(seq)
+        if kind == "event":
+            self.give(found, "live")
+            return
+        # A gap item that is due comes first, also before an error (EVENT-5).
+        self.due(found)
+        if kind != "unreadable":
+            self.end(kind)
+            return
+        # An unreadable event (ITEM-18). A gap item stands before the first event now, so the checkpoint is the start.
+        if self.first is None:
+            self.first = "earliest" if self.start == "newest" else self.start
+        if self.reported and seq <= self.reported["seq"] and found["enqueued"] <= self.reported["enqueued"]:
+            return
+        self.reported = found
+        self.gap_item("event-unreadable", self.had, None)
+        self.lines[-1]["gap"]["unreadable_event"] = self.bound(found)
+
+    def found(self, seq):
+        """What the reader makes of the message, whose three fields are those of its event if they can be used."""
+        kind, found = self.read[seq]
+        same = all(found[key] in (None, value) for key, value in self.named(self.hub[seq]).items())
+        need(same, "the message has the number, the offset and the time of its event")
+        return kind, found
+
+    def end(self, error):
+        self.lines.append({"end": {"error": error}})
+        self.over = True
+
+    def give(self, event, origin):
+        if not self.due(event) and self.first is None:
             self.first = {"at_event": self.named(event)}
+        self.had = event
         self.merge = max(self.merge or event["enqueued"], event["enqueued"])
         self.reference = event
         line = {
@@ -158,17 +311,26 @@ class Model:
             "enqueued": event["enqueued"],
             "merge_time": self.merge,
             "origin": origin,
-            "partition_key": None,
+            "partition_key": event.get("partition_key"),
             "offset": event["offset"] if self.case["include_offset"] else None,
-            "body": base64.b64encode(unhex(event["body"])).decode(),
-            "properties": {key: {"string": value} for key, value in event["properties"].items()},
-            "annotations": {},
-            "fields": {},
-            "dropped": [],
+            "body": base64.b64encode(event["body"]).decode(),
+            "properties": self.shown(event["properties"]),
+            "annotations": self.shown(event.get("annotations", {})),
+            "fields": event.get("fields", {}),
+            "dropped": event.get("dropped", []),
         }
         self.lines.append({"event": line})
 
+    def shown(self, values):
+        """A map of the common view in the canonical form, where bytes are written in base64."""
+        return {
+            key: {"bytes": base64.b64encode(value["bytes"]).decode()} if "bytes" in value else value
+            for key, value in values.items()
+        }
+
     def gap_item(self, reason, last_known, next_found, requested=None):
+        if next_found and None in (next_found["seq"], next_found["enqueued"]):
+            next_found = None  # Its number or its time cannot be used (ITEM-16).
         bounds = [event and self.bound(event) for event in (last_known, next_found)]
         self.lines.append(
             {"gap": {"last_known": bounds[0], "next_found": bounds[1], "reason": reason, "requested": requested}}
@@ -178,8 +340,13 @@ class Model:
         """The hub's first event from the reference on is the reference (invariant 4). Otherwise the rule that holds.
         An event that the program has not had is no last event known (ITEM-16)."""
         known = reference if yielded else None
-        first = next((self.hub[seq] for seq in self.held if seq >= reference["seq"]), None)
-        need(first is not None, "the model has no rule for a reference behind which the hub holds nothing")
+        place = next((seq for seq in self.held if seq >= reference["seq"]), None)
+        need(place is not None, "the model has no rule for a reference behind which the hub holds nothing")
+        kind, first = self.found(place)
+        if kind not in ("event", "unreadable") and (first["seq"] is None or first["seq"] == reference["seq"]):
+            # Without all three fields, nothing can be compared.
+            self.end(kind)
+            return False
         if self.named(first) == self.named(reference):
             return True
         if first["seq"] > reference["seq"]:
@@ -188,8 +355,7 @@ class Model:
         need(first["enqueued"] != reference["enqueued"], "the model has no rule for a probable match")
         self.gap_item("position-mismatch", known, None)
         self.other = self.named(first)
-        self.lines.append({"end": {"error": "position-mismatch"}})
-        self.over = True
+        self.end("position-mismatch")
         return False
 
     def begin(self):
@@ -207,17 +373,22 @@ class Model:
             if self.held and self.held[0] > self.least:
                 self.gap = ("start-unavailable", None, self.least)
         elif kind in ("at_offset", "after_offset"):
-            found = [self.hub[seq] for seq in self.held if self.hub[seq]["offset"] == value]
+            found = [(what, event) for what, event in map(self.found, self.held) if event["offset"] == value]
             need(len(found) == 1, "the model has no rule for an offset that the hub does not hold")
-            self.after = found[0]["seq"] - (kind == "at_offset")
+            what, event = found[0]
+            if what not in ("event", "unreadable"):
+                # The event with the offset needs a number and a time too, also if the read starts behind it (ITEM-19).
+                self.end(what)
+                return
+            self.after = event["seq"] - (kind == "at_offset")
             if kind == "after_offset":
-                self.first = {"after_undelivered_event": self.named(found[0])}
-        elif kind in ("after_event", "at_event"):
+                self.first = {"after_undelivered_event": self.named(event)}
+        elif kind in ("after_event", "at_event", "after_undelivered_event"):
             self.first = self.start
-            self.reference = value
+            self.reference, self.had = value, value if kind == "after_event" else None
             self.merge = value.get("merge_time")
             if self.case["read"] == "live-first":
-                if self.confirm(value, kind == "after_event"):
+                if self.confirm(value, kind != "at_event"):
                     self.after = value["seq"] - (kind == "at_event")
                 elif not self.over:
                     self.after = value["seq"]
@@ -239,7 +410,8 @@ class Model:
         begins = kind != "earliest" or not self.held or ahead[0]["seq"] <= self.held[0]
         need(begins, "the model has no rule for an earliest event that only the hub holds")
         for event in ahead:
-            self.give(event, "files")
+            texts = {key: {"string": value} for key, value in event["properties"].items()}
+            self.give({**event, "body": unhex(event["body"]), "properties": texts}, "files")
         # The files have run out, and the program accepts no lag (ITEM-12, caught-up).
         need(self.confirm(self.reference), "the model has no rule for a switch whose check does not pass")
         change = {"from": "files", "to": "live", "reason": "caught-up", "reference": self.reference["seq"]}
@@ -250,8 +422,8 @@ class Model:
         """Everything that a receiver has to give now."""
         for seq in [seq for seq in self.held if seq > self.after]:
             self.after = seq
-            if self.least is None or seq >= self.least:
-                self.give(self.hub[seq], "live")
+            if not self.over and (self.least is None or seq >= self.least):
+                self.take(seq)
 
     def run(self):
         self.begin()
@@ -264,6 +436,7 @@ class Model:
                 self.held = [seq for seq in self.held if seq > step["ages_out"]]
             if not self.over:
                 self.read_live()
+            if not self.over:
                 self.rests.append(len(self.lines))
         if self.first is None:
             # No event came, so the checkpoint is still the start (ITEM-19). One at the newest event is then at the earliest.
@@ -274,12 +447,25 @@ class Model:
 # ---- The form ----
 
 
+def check_message(event):
+    """The form of what is different in a message."""
+    special = event.get("message", {})
+    need(isinstance(special, dict) and set(special) <= MESSAGE_KEYS, "message has the keys that the README names")
+    need("message" not in event or special, "message is not empty")
+    need("damage" not in special or len(special) == 1 and special["damage"] in DAMAGE, "a damage stands alone")
+    need("properties" not in special or not event["properties"], "the properties are in one of the two places")
+    pairs = itertools.chain(special.get("annotations", []), special.get("properties", []))
+    need(all(isinstance(pair, list) and len(pair) == 2 for pair in pairs), "an entry is a key and a value")
+
+
 def check_events(events):
     need(isinstance(events, list), "events are a list")
     for event in events:
         need(
-            isinstance(event, dict) and list(event) == EVENT_KEYS, f"an event has the keys {EVENT_KEYS}, in this order"
+            isinstance(event, dict) and [key for key in event if key != "message"] == EVENT_KEYS,
+            f"an event has the keys {EVENT_KEYS}, in this order",
         )
+        check_message(event)
         need(is_long(event["seq"]) and event["seq"] >= 0, "seq is a number from 0 on")
         moment(event["enqueued"])
         need(isinstance(event["offset"], str) and event["offset"], "an offset is a text that is not empty")
@@ -332,6 +518,8 @@ def check_case(case, rules, events, files):
         need(next(iter(step.values())) in events, "a step names an event of the case")
     given = {seq for blocks in files.values() for block in blocks for seq in block}
     need(given <= set(events), "a file holds events of the case")
+    plain = all(set(events[seq].get("message", {})) <= {"damage"} for seq in given)
+    need(plain, "an event of a file has no values that a file cannot show")
 
 
 def make(folder, rules):
