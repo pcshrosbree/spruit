@@ -73,7 +73,7 @@ The calls for this aren't built yet. The design shows [a handler and a loop](../
 An *offset* names a place in a partition, as the sequence number does. In [our run with two regions](../../../../spikes/results/geo-replication-run.md), the same event had one offset in Capture's files and another on the hub. If Spruit looks for an event and finds one with the same number and time and another offset, it is probably the same. When Spruit goes on by such a match, the gap item has the reason `position-unproven` ([decision 0098](../../../decisions/0098-when-only-the-offset-differs.md)).
 
 - **Nothing is known to be missing.** With a second region, such an item can come when Spruit switches between files and hub, or when it restarts from a checkpoint that names an event. The second can happen even in a read of files only.
-- **The match can be wrong.** Then Spruit can pass over an event. So `MayHaveMissingEvents` is true for this reason too.
+- **The match can be wrong.** Then Spruit can pass over an event. So `MayHaveMissingEvents` is true for this reason too. If you need to be sure, see [If you have to know which event is which](#if-you-have-to-know-which-event-is-which).
 - **A program that stops at every gap stops here as well.** To go on, give Spruit a function that lets this one reason pass. Do that only if your program can live with this doubt.
 
 ## Which hub, and which read
@@ -110,7 +110,7 @@ This is built: Spruit reads one Capture file from a disk or from memory. Such a 
 
 **Microsoft documents this** ([geo-replication](https://learn.microsoft.com/azure/event-hubs/geo-replication#checkpointing-and-offset-management)):
 
-- With synchronous replication, a promotion loses no data. With asynchronous replication, it can.
+- With synchronous replication, a promotion loses no data. With asynchronous replication, it can ([Microsoft says so](https://learn.microsoft.com/azure/event-hubs/geo-replication#replication-modes)).
 - After a forced promotion that has lost data, Microsoft advises to go on from the last saved offset, and to be ready for events that come twice.
 - The second region needs the store with your checkpoints too.
 
@@ -124,6 +124,17 @@ This is built: Spruit reads one Capture file from a disk or from memory. Such a 
 A forced promotion that loses events ends the promise (point 1). What a live read does when a partition's history changes is for a later decision, which can change points 1 and 3 ([#15](https://github.com/pcshrosbree/spruit/issues/15)).
 
 **If you make a hub again under the same name,** give Capture a new place for its files, and start without the old checkpoints.
+
+### If you have to know which event is which
+
+When a hub has a second region, Spruit does its best to match events by the sequence number, the enqueued time and the offset. These three alone can't answer two questions with certainty:
+
+- **Is this event in a file the same as that one from the hub?** If only the offsets differ, Spruit takes the two for [probably the same](#a-gap-item-with-nothing-known-to-be-missing). When it goes on by such a match, it says so with a gap item.
+- **Can two different events have the same number and the same time?** After a forced promotion, a new event can have the number of a lost one. In our run, the times of two such events always differed. We found no page on which Microsoft promises that.
+
+If your program has to be sure, let the sender write an identifier of its own into each event, and keep it the same when it sends that event again. Your program can then compare the identifiers. In [CloudEvents](https://cloudevents.io/), an open format for events, the fields `source` and `id` together are such an identifier. Support for CloudEvents is planned in Spruit and not built yet, but you can write an identifier of your own today.
+
+What Spruit promises about delivery is the same with and without such an identifier. Spruit itself doesn't use it.
 
 ## What the promise rests on
 
