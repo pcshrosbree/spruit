@@ -1,7 +1,7 @@
 # Spike recipes: the lighter checks of spikes/README.md. The root justfile imports this file, and
 # every recipe runs from the repository root unless it names another folder. The Python under
 # spikes/ is linted by `just lint-python`, part of `just repo-check`; these recipes cover the C#,
-# the Rust prototype, the shared Capture file cases, the tests of spike D's judge and recorders, the
+# the Rust prototype, the shared Capture file cases, the tests of spike D's judge, recorders and Rust renewal run, the
 # load generator's tests, and the set-up templates' offline checks.
 
 # The interpreter for the template's checks: `python` on Windows, `python3` elsewhere.
@@ -59,8 +59,27 @@ spikes-judge-test:
 # Test the recorders for decision 0018's checks 2 and 3 against a fake hub on loopback; no Azure. Linux with glibc
 # only. The tests wait for real timeouts, so they take about three minutes.
 [group('spikes')]
+[linux]
 spikes-recorders-test:
     dotnet test --project spikes/amqp/memory/tests -c Release --minimum-expected-tests 135
+
+# Say that the recorders' tests don't run on this system, so that spikes-check can go on.
+[group('spikes')]
+[macos]
+[windows]
+spikes-recorders-test:
+    @echo "Not run: the recorders of spike D need Linux with glibc."
+
+# Check spike D's renewal run in Rust, its own Cargo package outside the workspace in rust/: format, lint with any
+# warning failing, unit tests, then the program against the fake hub on loopback; no Azure.
+[group('spikes')]
+spikes-renew-rust-test:
+    cargo fmt --manifest-path spikes/renew-rust/Cargo.toml -- --check
+    cargo clippy --manifest-path spikes/renew-rust/Cargo.toml --all-targets --locked -- -D warnings
+    cargo clippy --manifest-path spikes/renew-rust/Cargo.toml --all-targets --all-features --locked -- -D warnings
+    cargo test --manifest-path spikes/renew-rust/Cargo.toml --locked
+    cargo build --manifest-path spikes/renew-rust/Cargo.toml --target-dir spikes/renew-rust/target --features test-harness --locked
+    dotnet test --project spikes/renew-rust/tests -c Release --minimum-expected-tests 22 --environment SPIKE_RUST_RENEW={{ quote(justfile_directory() / "spikes/renew-rust/target/debug/spike-renew" + if os_family() == "windows" { ".exe" } else { "" }) }}
 
 # Build the load generator, a project outside the .NET solution, and run its tests, which use no network.
 [group('spikes')]
@@ -69,4 +88,4 @@ spikes-load-generator-check:
 
 # Every spike check that is not in repo-check: what CI's spikes job runs.
 [group('spikes')]
-spikes-check: spikes-format-check spikes-build spikes-setup-check spikes-cases-check spikes-rust-check spikes-judge-test spikes-load-generator-check spikes-recorders-test
+spikes-check: spikes-format-check spikes-build spikes-setup-check spikes-cases-check spikes-rust-check spikes-judge-test spikes-load-generator-check spikes-recorders-test spikes-renew-rust-test

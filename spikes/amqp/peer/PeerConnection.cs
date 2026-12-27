@@ -362,12 +362,15 @@ internal sealed class PeerConnection(FakePeer peer, TcpClient client) : IDisposa
         }
     }
 
+    private Error Error(string condition, string description) =>
+        new() { Condition = condition, Description = peer.Options.ErrorText ?? description };
+
     internal void DetachWithError(PeerLink link, string condition, string description)
     {
         lock (_lock)
         {
             link.Detached = true;
-            var error = new Error { Condition = condition, Description = description };
+            Error error = Error(condition, description);
             try
             {
                 Write(
@@ -573,9 +576,9 @@ internal sealed class PeerConnection(FakePeer peer, TcpClient client) : IDisposa
         }
     }
 
-    private static byte[] Reply(MessageId request, string? refusal)
+    private byte[] Reply(MessageId request, string? refusal)
     {
-        string text = refusal ?? "Accepted";
+        string text = peer.Options.ErrorText ?? refusal ?? "Accepted";
         using AmqpMessage reply = AmqpMessage.Create(new AmqpValue { Value = text });
         reply.Properties.CorrelationId = request;
         reply.ApplicationProperties.Map["status-code"] = refusal is null ? 202 : 401;
@@ -608,7 +611,7 @@ internal sealed class PeerConnection(FakePeer peer, TcpClient client) : IDisposa
                 lock (_lock)
                 {
                     // Looked at under the lock: a token that arrives while this waits for it is a valid one.
-                    if (DateTimeOffset.UtcNow <= _tokenValidUntil)
+                    if (peer.Options.IgnoreExpiry || DateTimeOffset.UtcNow <= _tokenValidUntil)
                     {
                         continue;
                     }
@@ -619,11 +622,9 @@ internal sealed class PeerConnection(FakePeer peer, TcpClient client) : IDisposa
                         if (!_closeSent && _tokenValidUntil != DateTimeOffset.MinValue)
                         {
                             _closeSent = true;
-                            var error = new Error
-                            {
-                                Condition = AmqpErrorCode.ConnectionForced.Value,
-                                Description = "the token has expired",
-                            };
+                            Error? error = peer.Options.CloseWithoutError
+                                ? null
+                                : Error(AmqpErrorCode.ConnectionForced.Value, "the token has expired");
                             Write(FrameType.Amqp, 0, new Close { Error = error });
                         }
 

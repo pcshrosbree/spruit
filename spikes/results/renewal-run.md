@@ -3,7 +3,7 @@
 > *Two Standard namespaces, one after the other, 24 December 2026. **A receiver link stayed open when its token was renewed:** with a shared access signature and with an Entra ID token, on two .NET AMQP libraries and one for Rust. Beside each, a link whose token was not renewed was closed 5 or 10 minutes after the token had expired. **A program can read how far back a hub's partition goes:** the oldest sequence number was the first event's in 167 of 168 comparisons, over HTTPS and with two of Microsoft's libraries. In the other one, the first event was sent between the two questions.
 > **A start at an event that was already removed gave the oldest event left, without an error. `IsEmpty` was true for a partition that still reported 69 as its first sequence number and 149 as its last. Both events could be read.***
 
-What was expected, and the rule for a verdict on renewal, were written down before the runs. The tools that made it are not in the repository, and its raw records are not published.
+What was expected, and the rule for a verdict on renewal, were written down before the runs. Of the tools that made it, only [the Rust program](../renew-rust/README.md) is in the repository, and its raw records are not published.
 
 ## Token renewal
 

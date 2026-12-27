@@ -21,7 +21,8 @@ the .NET solution and is in none of its packages.
 | [`aot-receive/`](aot-receive/) | Spike D, check 1: a receive loop for each .NET AMQP library, and [`check_aot.py`](aot-receive/check_aot.py), which publishes them with native AOT and reads the warnings ([issue #13](https://github.com/pcshrosbree/spruit/issues/13)) |
 | [`amqp/judge/`](amqp/judge/) | Spike D, checks 2 and 3: [the rules](amqp/judge/RULES.md) for memory, credit and takeover, and `judge.py`, which applies them to a run's records, as was done for [the run of 24 and 25 December](results/memory-credit-takeover-run.md) ([issue #13](https://github.com/pcshrosbree/spruit/issues/13)) |
 | [`amqp/memory/`](amqp/memory/README.md) | Spike D, checks 2 and 3: the program that receives with either .NET AMQP library and writes those records. [`amqp/client/`](amqp/client/) holds what it uses to connect and sign in, and [`amqp/peer/`](amqp/peer/) a fake hub to try it on. [`setup/checks-2-and-3.json`](setup/checks-2-and-3.json) is the template that set up its run, which costs much more than the spikes' own: [see below](#the-set-up-for-checks-2-and-3) |
-| [`load-generator/`](load-generator/) | Sends a seeded run of events to one partition, for a speed test, and records what it sent. It sent the events of [spike B](results/spike-b.md) and of [the run with large and small events](results/large-bodies.md) |
+| [`renew-rust/`](renew-rust/README.md) | Spike D: the program in Rust that renews a token on an open link and records what happens. It made the Rust rows of [the renewal run](results/renewal-run.md) |
+| [`load-generator/`](load-generator/) | Sends a seeded run of events to one partition, for a speed test, and records what it sent. It sent the events of [spike B](results/spike-b.md), of [the run with large and small events](results/large-bodies.md) and of [the run of 24 and 25 December](results/memory-credit-takeover-run.md) for spike D |
 | [`avro-decoder-rust/`](avro-decoder-rust/) | A prototype Avro container decoder in Rust, specialised to the Capture schema, tested against files that `apache-avro` writes ([issue #20](https://github.com/pcshrosbree/spruit/issues/20)) |
 | [`capture-cases/`](capture-cases/) | The scripts that make the shared Capture file cases in [`testdata/capture/`](../testdata/capture/README.md) and the Capture files of the cases in [`testdata/stream/`](../testdata/stream/README.md) and [`testdata/partition/`](../testdata/partition/README.md), and check that they are up to date |
 | [`allocations/`](allocations/) | Counts what reading Capture files allocates, in .NET and in Rust, on files made for it ([results](results/allocations.md)). It needs no Azure |
@@ -33,12 +34,13 @@ the .NET solution and is in none of its packages.
 Spike code must be formatted, build and lint clean, and pass the repository checks:
 `just lint-python` (ruff, with [`ruff.toml`](ruff.toml)) and `just spikes-check` (the C#
 format check and build, the Rust prototype's format check, Clippy and tests, the check that the
-shared Capture file cases are up to date, the tests of spike D's judge and recorders, the load generator's tests, and the set-up templates' offline checks). CI runs both on Linux. For the templates' checks alone, run
+shared Capture file cases are up to date, the tests of spike D's judge, recorders and Rust renewal run, the load generator's tests, and the set-up templates' offline checks). CI runs both on Linux. For the templates' checks alone, run
 `just spikes-setup-check`; for the Rust prototype alone, `just spikes-rust-check`; for the
 shared Capture file cases alone, `just spikes-cases-check`; for the judge alone, `just spikes-judge-test`; for the load generator alone, `just spikes-load-generator-check`.
 
-`just spikes-recorders-test` tests spike D's recorders against the fake hub. It needs Linux with glibc, and so does
-`just spikes-check`, which includes it. It waits for real timeouts and takes about three minutes.
+`just spikes-recorders-test` tests spike D's recorders against the fake hub. It waits for real timeouts and
+takes about three minutes. It needs Linux with glibc; on Windows and macOS, `just spikes-check` says that it
+leaves them out and runs the rest. `just spikes-renew-rust-test` checks the renewal run in Rust alone.
 
 `just spikes-aot-check` publishes the receive loops in [`aot-receive/`](aot-receive/) with native AOT
 on the system it runs on. It needs that system's C++ build tools
@@ -63,7 +65,7 @@ section of a value is better written in C# or Rust, where a message can be set a
 The Python packages are pinned to exact versions in [`requirements.txt`](requirements.txt), and
 the producer's image pins its base image by digest. The producer and the probes import the
 Event Hubs SDK's private `_pyamqp` module to send typed values, and any release may move it.
-The Rust prototype's crates are locked in its own `Cargo.lock`. Like the Python packages and
+The crates of each Rust package here are locked in its own `Cargo.lock`. Like the Python packages and
 the .NET spikes', they are updated by hand: Dependabot does not watch them, and `cargo deny`
 checks only the `rust/` workspace.
 
@@ -204,9 +206,11 @@ each role on one resource, where the live set-up's roles were given at the group
 ### Running the tools
 
 The tools that contact Azure are the producer, `capture/fetch_capture.py`, the probes in
-`live/` (apart from `compare_live.py` and `seam_positions.py`), the .NET probe and the load generator; the others
+`live/` (apart from `compare_live.py` and `seam_positions.py`), the .NET probe, the load generator, and spike D's programs in
+`aot-receive/`, `amqp/memory/` and `renew-rust/`; the others
 read local files. The load generator takes its namespace and sign-in from flags, as
-[its own page](load-generator/README.md) says; the rest of this section is about the other tools. Those
+[its own page](load-generator/README.md) says, and spike D's programs have pages of their own too; the rest of this
+section is about the other tools. Those
 that contact Azure sign in with Microsoft Entra ID, either as the Azure CLI's active account
 (`az login`) or as a service principal with a certificate. Each takes its settings from the
 environment:

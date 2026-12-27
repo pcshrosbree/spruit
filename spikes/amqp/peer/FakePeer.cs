@@ -14,7 +14,9 @@ namespace Spruit.Spikes.Amqp.Peer;
 
 // How the fake peer behaves. A token is valid until its own expiry, then the peer detaches the hub's links
 // with amqp:unauthorized-access; ValidityCap cuts that short, and CloseOnExpiry closes the whole
-// connection with an error instead. RefuseTokensAfter refuses every token after that many
+// connection with an error instead, or, with CloseWithoutError, without one. IgnoreExpiry: nothing ends.
+// ErrorText replaces every description that the peer sends, as a service might echo a request in its errors.
+// RefuseTokensAfter refuses every token after that many
 // requests. CbsReplyDelay holds each CBS reply back. StrayReply, "accepted" or "refused": such a reply
 // to some other request is sent before each CBS reply, at once.
 // Namespace is the host name that a connection must be opened for and that the CBS audience must name. Certificate: connections use TLS with it.
@@ -36,6 +38,9 @@ internal sealed record FakePeerOptions
     public TimeSpan? CbsReplyDelay { get; init; }
     public string? StrayReply { get; init; }
     public bool CloseOnExpiry { get; init; }
+    public bool CloseWithoutError { get; init; }
+    public bool IgnoreExpiry { get; init; }
+    public string? ErrorText { get; init; }
     public int? RefuseTokensAfter { get; init; }
     public byte[]? Repeat { get; init; }
     public bool ExtraAfterGrant { get; init; }
@@ -82,7 +87,16 @@ internal sealed partial class FakePeer : IAsyncDisposable
         DateTimeOffset now = DateTimeOffset.UtcNow;
         X509Certificate2 made = request.CreateSelfSigned(now.AddHours(-1), now.AddDays(1));
         File.WriteAllText(pemFile, made.ExportCertificatePem());
-        return made;
+        if (!OperatingSystem.IsWindows())
+        {
+            return made;
+        }
+
+        // A server's key on Windows has to be in a key store, which this import puts it in.
+        using (made)
+        {
+            return X509CertificateLoader.LoadPkcs12(made.Export(X509ContentType.Pkcs12), null);
+        }
     }
 
     private async Task FeedAsync(string path)

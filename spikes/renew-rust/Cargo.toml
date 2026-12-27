@@ -1,0 +1,31 @@
+# Spike D's renewal run on fe2o3-amqp, the Rust AMQP library. Its own Cargo package outside the
+# workspace in rust/, and never published.
+[package]
+name = "spike-renew"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[features]
+# Lets the binary connect in plain TCP to a loopback port named in SPIKE_AMQP_TEST_PEER, for the
+# tests against the fake peer. The live build never sets it.
+test-harness = []
+
+[dependencies]
+aws-lc-rs = "1"
+base64 = "0.22"
+fe2o3-amqp = { version = "=0.18.4", features = ["rustls"] }
+fe2o3-amqp-cbs = "=0.18.0"
+fe2o3-amqp-management = "=0.18.0"
+regex = "1"
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+rustls-pki-types = "1"
+serde_amqp = "0.18"
+serde_json = { version = "1", features = ["preserve_order"] }
+time = { version = "0.3", features = ["formatting", "macros"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-rustls = "0.26"
+webpki-roots = "1"
+
+[workspace]
