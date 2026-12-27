@@ -1,7 +1,7 @@
 # spruit-core
 
 This crate is the broker-independent core of
-[Spruit](https://github.com/pcshrosbree/spruit). Spruit is a client library that
+[Spruit](https://pcshrosbree.github.io/spruit/). Spruit is a client library that
 reads an event broker partition as one continuous stream: first the history
 in the broker's stored files, then recent events read live from the broker.
 

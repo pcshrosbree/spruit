@@ -16,6 +16,7 @@ edition = "2024"
 # repository root; the patch level is left out (decision 0006).
 rust-version = "1.100"
 license = "MIT OR Apache-2.0"
+homepage = "https://pcshrosbree.github.io/spruit/"
 repository = "https://github.com/pcshrosbree/spruit"
 # No crate is ready for its first release.
 publish = false

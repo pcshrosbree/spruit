@@ -1,7 +1,7 @@
 # spruit-eventhubs
 
 This crate is the Azure Event Hubs connector of
-[Spruit](https://github.com/pcshrosbree/spruit). It is designed to read one
+[Spruit](https://pcshrosbree.github.io/spruit/). It is designed to read one
 Event Hubs partition as a single continuous stream. Old events come from the
 blobs that Event Hubs Capture writes to Azure Storage, and recent events from
 the hub over AMQP 1.0. The switch between the two is automatic, and each switch

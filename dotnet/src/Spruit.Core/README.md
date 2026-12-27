@@ -1,6 +1,6 @@
 # Spruit.Core
 
-Spruit.Core is the broker-independent core of [Spruit](https://github.com/pcshrosbree/spruit).
+Spruit.Core is the broker-independent core of [Spruit](https://pcshrosbree.github.io/spruit/).
 Spruit is a client library that reads each Azure Event Hubs partition as one continuous stream:
 old events from the Capture files in Azure Storage, recent ones from the hub over AMQP.
 

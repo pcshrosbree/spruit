@@ -17,7 +17,7 @@
     <Authors>Peter Shrosbree</Authors>
     <Product>Spruit</Product>
     <Copyright>Copyright (c) 2026 Peter Shrosbree and the Spruit contributors</Copyright>
-    <PackageProjectUrl>https://github.com/pcshrosbree/spruit</PackageProjectUrl>
+    <PackageProjectUrl>https://pcshrosbree.github.io/spruit/</PackageProjectUrl>
     <RepositoryUrl>https://github.com/pcshrosbree/spruit</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
