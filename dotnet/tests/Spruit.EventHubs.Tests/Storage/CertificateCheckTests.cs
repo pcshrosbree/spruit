@@ -22,7 +22,8 @@ public enum CertificateFlaw
 
 /// <summary>
 /// A root, a certificate between, and one for a server. The last two name addresses: where the certificate above them can be fetched, and
-/// where somebody can ask whether they were withdrawn.
+/// where somebody can ask whether they were withdrawn, by a list and by a service. .NET's own tests leave out a list alone on macOS.
+/// Each chain has names of its own. Windows looks for a missing certificate by its name, and could take that of another test.
 /// </summary>
 internal sealed class MadeUpChain : IDisposable
 {
@@ -32,16 +33,27 @@ internal sealed class MadeUpChain : IDisposable
     private readonly RSA _rootKey = RSA.Create(2048);
     private readonly RSA _betweenKey = RSA.Create(2048);
     private readonly RSA _serverKey = RSA.Create(2048);
+    private readonly string _own = Guid.NewGuid().ToString("N");
 
     /// <param name="port">Of the server on this machine that the certificates name.</param>
     /// <param name="flaw">What is wrong with it.</param>
     public MadeUpChain(int port, CertificateFlaw flaw = CertificateFlaw.None)
     {
-        Root = Request("CN=Root", _rootKey, isAuthority: true).CreateSelfSigned(s_from, s_until);
-        using X509Certificate2 between = Named(Request("CN=Between", _betweenKey, isAuthority: true), port, "root")
+        Root = Request($"CN=Root {_own}", _rootKey, isAuthority: true).CreateSelfSigned(s_from, s_until);
+        using X509Certificate2 between = Named(
+                Request($"CN=Between {_own}", _betweenKey, isAuthority: true),
+                port,
+                "root",
+                Root
+            )
             .Create(Root, s_from, s_until, [1]);
         Between = between.CopyWithPrivateKey(_betweenKey);
-        CertificateRequest request = Named(Request("CN=localhost", _serverKey, isAuthority: false), port, "between");
+        CertificateRequest request = Named(
+            Request("CN=localhost", _serverKey, isAuthority: false),
+            port,
+            "between",
+            Between
+        );
         SubjectAlternativeNameBuilder names = new();
         names.AddDnsName(flaw is CertificateFlaw.IsForAnotherName ? "other.example" : "localhost");
         request.CertificateExtensions.Add(names.Build());
@@ -72,14 +84,30 @@ internal sealed class MadeUpChain : IDisposable
             new X509BasicConstraintsExtension(isAuthority, hasPathLengthConstraint: false, 0, critical: true)
         );
         request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, critical: false));
+        request.CertificateExtensions.Add(
+            new X509KeyUsageExtension(
+                isAuthority
+                    ? X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign
+                    : X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment,
+                critical: true
+            )
+        );
         return request;
     }
 
-    private static CertificateRequest Named(CertificateRequest request, int port, string issuer)
+    private CertificateRequest Named(CertificateRequest request, int port, string issuer, X509Certificate2 above)
     {
-        string address = string.Create(CultureInfo.InvariantCulture, $"http://127.0.0.1:{port}");
+        // A system can remember what an address has answered. So no two chains share one.
+        string address = string.Create(CultureInfo.InvariantCulture, $"http://127.0.0.1:{port}/{_own}");
         request.CertificateExtensions.Add(
-            new X509AuthorityInformationAccessExtension(null, [$"{address}/{issuer}.cer"])
+            X509AuthorityKeyIdentifierExtension.CreateFromCertificate(
+                above,
+                includeKeyIdentifier: true,
+                includeIssuerAndSerial: false
+            )
+        );
+        request.CertificateExtensions.Add(
+            new X509AuthorityInformationAccessExtension([$"{address}/{issuer}.ocsp"], [$"{address}/{issuer}.cer"])
         );
         request.CertificateExtensions.Add(
             CertificateRevocationListBuilder.BuildCrlDistributionPointExtension([$"{address}/{issuer}.crl"])
@@ -87,8 +115,52 @@ internal sealed class MadeUpChain : IDisposable
         return request;
     }
 
+    /// <summary>How often a certificate is in Windows' stores for those in between. The user's also shows what is in the machine's.</summary>
+    public static int CountInStores(string thumbprint) => InStores(thumbprint, OpenFlags.ReadOnly, (_, _) => { });
+
+    /// <summary>
+    /// To send a certificate in between, .NET puts it into a store of the machine, or else of the user, and leaves it there. One that was
+    /// fetched can stay too.
+    /// </summary>
+    private static void TakeOutOfStores(string thumbprint) =>
+        InStores(thumbprint, OpenFlags.ReadWrite, (store, found) => store.RemoveRange(found));
+
+    private static int InStores(string thumbprint, OpenFlags how, Action<X509Store, X509Certificate2Collection> use)
+    {
+        int count = 0;
+        foreach (StoreLocation place in (StoreLocation[])[StoreLocation.LocalMachine, StoreLocation.CurrentUser])
+        {
+            using X509Store store = new(StoreName.CertificateAuthority, place);
+            try
+            {
+                store.Open(how);
+            }
+            catch (CryptographicException) when (how is OpenFlags.ReadWrite && place is StoreLocation.LocalMachine)
+            {
+                // Only an administrator can write there. So this test cannot have put one in either.
+                continue;
+            }
+            X509Certificate2Collection found = store.Certificates.Find(
+                X509FindType.FindByThumbprint,
+                thumbprint,
+                validOnly: false
+            );
+            use(store, found);
+            count += found.Count;
+            foreach (X509Certificate2 one in found)
+            {
+                one.Dispose();
+            }
+        }
+        return count;
+    }
+
     public void Dispose()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            TakeOutOfStores(Between.Thumbprint);
+        }
         Server.Dispose();
         Between.Dispose();
         Root.Dispose();
@@ -97,6 +169,12 @@ internal sealed class MadeUpChain : IDisposable
         _rootKey.Dispose();
     }
 }
+
+/// <summary>What a test sees of one page over a connection with a made-up chain.</summary>
+/// <param name="Answer">What the caller gets.</param>
+/// <param name="Asked">What the server that the certificates name was asked for.</param>
+/// <param name="Found">What the system said of the chain, for the message of a test that fails.</param>
+internal sealed record Heard(TryAnswer<StorageAnswer<ListingPage>> Answer, IReadOnlyList<string> Asked, string Found);
 
 /// <summary>While the certificate of a server is checked, no other host is asked for anything (decision 0106).</summary>
 public sealed class CertificateCheckTests
@@ -107,14 +185,21 @@ public sealed class CertificateCheckTests
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
     /// <summary>One page over a connection whose policy this test has changed. The root counts as one that the machine trusts.</summary>
-    private static async Task<(TryAnswer<StorageAnswer<ListingPage>> Answer, IReadOnlyList<string> Asked)> ListAsync(
+    private static async Task<Heard> ListAsync(
         bool isBetweenSent,
         Action<X509ChainPolicy> change,
         CertificateFlaw flaw = CertificateFlaw.None
     )
     {
-        await using StorageServer named = new(_ => ServerAnswer.Of(404));
+        byte[] between = [];
+        // It has the missing certificate. So only the settings stand between it and the client.
+        await using StorageServer named = new(request =>
+            request.Target.EndsWith("/between.cer", StringComparison.Ordinal)
+                ? new ServerAnswer(200, [between], "Content-Type: application/pkix-cert\r\n")
+                : ServerAnswer.Of(404)
+        );
         using MadeUpChain chain = new(named.Port, flaw);
+        between = chain.Between.RawData;
         await using StorageServer server = new(
             _ => ServerAnswer.Of(200, ListingText.Page("")),
             chain.Server,
@@ -127,6 +212,15 @@ public sealed class CertificateCheckTests
         policy.TrustMode = X509ChainTrustMode.CustomRootTrust;
         policy.CustomTrustStore.Add(chain.Root);
         change(policy);
+        string found = "The certificate was not checked.";
+        RemoteCertificateValidationCallback check =
+            handler.SslOptions.RemoteCertificateValidationCallback.ShouldNotBeNull();
+        handler.SslOptions.RemoteCertificateValidationCallback = (sender, certificate, built, errors) =>
+        {
+            IEnumerable<string> all = built?.ChainStatus.Select(one => $"{one.Status} ({one.StatusInformation})") ?? [];
+            found = $"{errors}: {string.Join(", ", all)}";
+            return check(sender, certificate, built, errors);
+        };
         using HttpClient connection = StorageConnection.CreateClient(handler);
         Uri address = new(string.Create(CultureInfo.InvariantCulture, $"https://localhost:{server.Port}/files"));
         StorageContainer container = new(address, new ReadyCredential(), connection, TimeProvider.System);
@@ -135,32 +229,37 @@ public sealed class CertificateCheckTests
             .ListAsync("", null, null, new SilenceCount(), Cancel)
             .WaitAsync(s_longEnough, Cancel);
 
-        return (answer, [.. named.Requests.Select(request => request.Target)]);
+        return new Heard(answer, [.. named.Requests.Select(request => request.Target)], found);
     }
 
     [Fact]
     public async Task Handler_CertificateThatIsMissing_IsNotFetchedAndTheConnectionIsRefused()
     {
-        (TryAnswer<StorageAnswer<ListingPage>> answer, IReadOnlyList<string> asked) = await ListAsync(
-            isBetweenSent: false,
-            _ => { }
-        );
+        Heard heard = await ListAsync(isBetweenSent: false, _ => { });
 
-        answer.Outcome.ShouldBe(new TryOutcome(RetryFailure.NoConnection));
-        ShouldSayThatAPartMayBeMissing(answer.Answer.Certificate);
-        asked.ShouldBeEmpty();
+        heard.Asked.ShouldBeEmpty(heard.Found);
+        heard.Answer.Outcome.ShouldBe(new TryOutcome(RetryFailure.NoConnection), heard.Found);
+    }
+
+    [Fact]
+    public async Task Handler_CertificateThatIsMissing_IsNamedAsTheReason()
+    {
+        Heard heard = await ListAsync(isBetweenSent: false, _ => { });
+
+        ShouldSayThatAPartMayBeMissing(heard);
     }
 
     /// <summary>The refusal holds on every system. macOS may name the reason in another way, and then it is only refused.</summary>
-    private static void ShouldSayThatAPartMayBeMissing(CertificateRefusal? refusal)
+    private static void ShouldSayThatAPartMayBeMissing(Heard heard)
     {
+        CertificateRefusal? refusal = heard.Answer.Answer.Certificate;
         if (OperatingSystem.IsMacOS())
         {
-            refusal.ShouldNotBeNull();
+            refusal.ShouldNotBeNull(heard.Found);
         }
         else
         {
-            refusal.ShouldBe(CertificateRefusal.PartMayBeMissing);
+            refusal.ShouldBe(CertificateRefusal.PartMayBeMissing, heard.Found);
         }
     }
 
@@ -173,11 +272,11 @@ public sealed class CertificateCheckTests
     [InlineData(CertificateFlaw.IsForClients, false)]
     public async Task Handler_CertificateWithAFlaw_IsRefused(CertificateFlaw flaw, bool isAccepted)
     {
-        (TryAnswer<StorageAnswer<ListingPage>> answer, _) = await ListAsync(isBetweenSent: true, _ => { }, flaw);
+        Heard heard = await ListAsync(isBetweenSent: true, _ => { }, flaw);
 
-        (answer.Answer.Value is not null).ShouldBe(isAccepted);
-        answer.Outcome.Failure.ShouldBe(isAccepted ? null : RetryFailure.NoConnection);
-        answer.Answer.Certificate.ShouldBe(isAccepted ? null : CertificateRefusal.Refused);
+        (heard.Answer.Answer.Value is not null).ShouldBe(isAccepted, heard.Found);
+        heard.Answer.Outcome.Failure.ShouldBe(isAccepted ? null : RetryFailure.NoConnection, heard.Found);
+        heard.Answer.Answer.Certificate.ShouldBe(isAccepted ? null : CertificateRefusal.Refused, heard.Found);
     }
 
     /// <summary>Two things are wrong. To install the missing one would not help.</summary>
@@ -186,16 +285,16 @@ public sealed class CertificateCheckTests
     [InlineData(CertificateFlaw.HasRunOut)]
     public async Task Handler_PartMissingAndAFlaw_IsOnlyRefused(CertificateFlaw flaw)
     {
-        (TryAnswer<StorageAnswer<ListingPage>> answer, _) = await ListAsync(isBetweenSent: false, _ => { }, flaw);
+        Heard heard = await ListAsync(isBetweenSent: false, _ => { }, flaw);
 
-        answer.Outcome.Failure.ShouldBe(RetryFailure.NoConnection);
+        heard.Answer.Outcome.Failure.ShouldBe(RetryFailure.NoConnection, heard.Found);
         if (OperatingSystem.IsMacOS())
         {
-            answer.Answer.Certificate.ShouldNotBeNull();
+            heard.Answer.Answer.Certificate.ShouldNotBeNull(heard.Found);
         }
         else
         {
-            answer.Answer.Certificate.ShouldBe(CertificateRefusal.Refused);
+            heard.Answer.Answer.Certificate.ShouldBe(CertificateRefusal.Refused, heard.Found);
         }
     }
 
@@ -203,14 +302,11 @@ public sealed class CertificateCheckTests
     [Fact]
     public async Task Handler_RootThatTheMachineDoesNotTrust_IsRefused()
     {
-        (TryAnswer<StorageAnswer<ListingPage>> answer, IReadOnlyList<string> asked) = await ListAsync(
-            isBetweenSent: true,
-            policy => policy.CustomTrustStore.Clear()
-        );
+        Heard heard = await ListAsync(isBetweenSent: true, policy => policy.CustomTrustStore.Clear());
 
-        answer.Outcome.Failure.ShouldBe(RetryFailure.NoConnection);
-        answer.Answer.Certificate.ShouldNotBeNull();
-        asked.ShouldBeEmpty();
+        heard.Asked.ShouldBeEmpty(heard.Found);
+        heard.Answer.Outcome.Failure.ShouldBe(RetryFailure.NoConnection, heard.Found);
+        heard.Answer.Answer.Certificate.ShouldNotBeNull(heard.Found);
     }
 
     public static TheoryData<SslPolicyErrors> AllErrors =>
@@ -314,34 +410,49 @@ public sealed class CertificateCheckTests
     [Fact]
     public async Task Handler_CertificateThatIsMissing_WouldBeFetchedIfThatWereAllowed()
     {
-        (_, IReadOnlyList<string> asked) = await ListAsync(isBetweenSent: false, policy =>
-            policy.DisableCertificateDownloads = false
-        );
+        Heard heard = await ListAsync(isBetweenSent: false, policy => policy.DisableCertificateDownloads = false);
 
-        asked.ShouldContain("/between.cer", StringComparer.Ordinal);
+        heard.Asked.ShouldContain(target => target.EndsWith("/between.cer", StringComparison.Ordinal), heard.Found);
     }
 
     [Fact]
     public async Task Handler_NothingMissing_AsksNobodyAboutWithdrawnCertificates()
     {
-        (TryAnswer<StorageAnswer<ListingPage>> answer, IReadOnlyList<string> asked) = await ListAsync(
-            isBetweenSent: true,
-            _ => { }
-        );
+        Heard heard = await ListAsync(isBetweenSent: true, _ => { });
 
-        answer.Answer.Value.ShouldNotBeNull();
-        asked.ShouldBeEmpty();
+        heard.Asked.ShouldBeEmpty(heard.Found);
+        heard.Answer.Answer.Value.ShouldNotBeNull(heard.Found);
     }
 
-    /// <summary>The control: with this one setting changed, the test sees the request.</summary>
+    /// <summary>The control: with this one setting changed, the test sees the request. Which of the two is asked is up to the system.</summary>
     [Fact]
     public async Task Handler_NothingMissing_WouldAskAboutWithdrawnCertificatesIfThatWereAllowed()
     {
-        (_, IReadOnlyList<string> asked) = await ListAsync(isBetweenSent: true, policy =>
-            policy.RevocationMode = X509RevocationMode.Online
-        );
+        Heard heard = await ListAsync(isBetweenSent: true, policy => policy.RevocationMode = X509RevocationMode.Online);
 
-        asked.ShouldContain(target => target.EndsWith(".crl", StringComparison.Ordinal));
+        heard.Asked.ShouldContain(
+            target =>
+                target.EndsWith(".crl", StringComparison.Ordinal) || target.Contains(".ocsp", StringComparison.Ordinal),
+            heard.Found
+        );
+    }
+
+    /// <summary>What a test leaves in a store of the machine can change what a later one finds.</summary>
+    [Fact]
+    public async Task Dispose_ServerHasSentTheChain_LeavesNothingInWindowsStores()
+    {
+#pragma warning disable RS0030 // Only Windows has such stores.
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Other systems send a chain without a store.");
+#pragma warning restore RS0030
+        string thumbprint;
+        using (MadeUpChain chain = new(port: 1))
+        {
+            thumbprint = chain.Between.Thumbprint;
+            await using StorageServer server = new(_ => null, chain.Server, [chain.Between]);
+            MadeUpChain.CountInStores(thumbprint).ShouldBePositive("the test would show nothing");
+        }
+
+        MadeUpChain.CountInStores(thumbprint).ShouldBe(0);
     }
 
     /// <summary>The other tests here put a root of their own in its place.</summary>
