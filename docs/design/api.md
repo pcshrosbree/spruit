@@ -447,7 +447,7 @@ plan.run_each(stop, |mut assignment| async move {
 - **The run call gives the first failure,** if there was one, also one during the stop. Otherwise it gives a cancellation if the set time for stopping the run ran out, and returns normally if not. The set time of a lost assignment does not count here.
 - **An assignment says why it ended,** so that a program does not take a stop for the end of the data.
 - **The code after a loop is not a place for what must happen.** An exception that leaves the loop passes it by.
-- **Live reads share an AMQP connection per namespace** ([decision 0010](../decisions/0010-amqp-transport.md)), if their hubs were given the same object as their first credential ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md)). Ending one read leaves the connection available to the others. How hub objects share it and when it closes
+- **Live reads share an AMQP connection per namespace** ([decision 0010](../decisions/0010-amqp-transport.md)), if their hubs were given the same object as their first credential, and connect in the same way ([decision 0101](../decisions/0101-how-spruit-connects.md)). Ending one read leaves the connection available to the others. How hub objects share it and when it closes
   are open.
 
 ## When a read fails
@@ -560,14 +560,17 @@ let settings = EventHubSettings::new(
 ```
 
 - **The settings always say where Capture writes, or that the hub has no Capture.** `Files.Capture` takes the address of the container that Capture writes to, and the format of the blob names if it is not Capture's default (in Rust with the method `name_format`). `Files.None` is for [a hub without Capture](#a-hub-without-capture), and does not mean that there are no files yet. A program that says neither gets an error.
-- **The credential is given where the hub is made.** It serves the hub and its storage, whichever of them the read uses. If storage needs another identity, the program gives a second one, as `storageCredential` in .NET and with the method `storage_credential` in Rust, and Spruit then never uses the first for storage. Hubs of one namespace share an AMQP connection only if they were given the same object as their first credential. The one for storage plays no part in that.
-- **The namespace and the container's address decide who receives the tokens,** so take neither from somebody whom you do not trust. The address has to begin with `https://` and holds no signature, user name or password.
+- **The credential is given where the hub is made.** It serves the hub and its storage, whichever of them the read uses. If storage needs another identity, the program gives a second one, as `storageCredential` in .NET and with the method `storage_credential` in Rust, and Spruit then never uses the first for storage. Hubs of one namespace share an AMQP connection only if they were given the same object as their first credential, and if they [connect in the same way](#how-spruit-connects). The one for storage plays no part in that.
+- **The namespace and the container's address decide who receives the tokens,** so take neither from somebody whom you do not trust. The address has to begin with `https://` and holds no signature, user name or password. [Another host to connect to](#how-spruit-connects) does not change that: the certificate still has to be valid for the namespace's name.
 
 | Option | What it sets | From |
 | --- | --- | --- |
 | Consumer group: `ConsumerGroup`, `consumer_group` | The hub's consumer group that a live read joins. A question to the hub over HTTPS names it too. Without a coordinator the default is `$Default`; with one, the program has to name the group, unless it reads files only ([below](#the-consumer-group)) | [Decision 0052](../decisions/0052-the-consumer-group-of-a-live-read.md) |
 | Source: `ReadFrom`, `read_from` | Files first with an accepted lag, live first with or without a limit, or files only ([below](#which-source-a-read-uses)) | [Decision 0053](../decisions/0053-which-source-a-read-uses.md) |
 | Files that cannot be read: `ResumePastUnreadableFiles`, `resume_past_unreadable_files` | Whether a resume may go past a file that is in the archive tier or damaged, with a gap item. Off by default | [Decision 0076](../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md) |
+| Port 443: `UseWebSockets`, `use_web_sockets` | Every AMQP connection runs over WebSockets, on port 443. Off by default: TCP on port 5671, which never goes through a proxy ([below](#how-spruit-connects)) | [Decision 0101](../decisions/0101-how-spruit-connects.md) |
+| Proxy: `Proxy`, `proxy` | Whether storage, questions over HTTPS and AMQP over WebSockets go through an HTTP proxy. AMQP over TCP never does. By default it follows the environment ([below](#how-spruit-connects)) | [Decision 0101](../decisions/0101-how-spruit-connects.md) |
+| Another host: `ConnectTo`, `connect_to` | A host to connect to in the place of the namespace's, such as a gateway. A name or an IP address, without a port ([below](#how-spruit-connects)) | [Decision 0101](../decisions/0101-how-spruit-connects.md) |
 | Return to the files | For files first only. By how much time a live read may fall behind the partition's newest event before the reader checks whether it can go back to files | [Switching policy](reader.md#switching-policy) |
 | Set times | How long the reader waits for an answer, and how long a source may be silent ([below](#the-readers-set-times)) | [Decision 0067](../decisions/0067-the-readers-set-times.md) |
 | Limit for storage: `StorageTimeout`, `storage_timeout` | How long Spruit tries to get something from storage. Five minutes by default ([below](#when-storage-does-not-answer)) | [Decision 0085](../decisions/0085-how-long-spruit-waits-for-storage.md) |
@@ -655,6 +658,7 @@ StorageTimeout = TimeSpan.FromMinutes(2),   // Timeout.InfiniteTimeSpan for no l
 - **When the time is up,** the request has failed. An answer that has arrived whole still counts if Spruit has not yet acted on the end of the time or on a cancellation. A cancellation goes before the end of the time, as long as the error has not come out ([decision 0093](../decisions/0093-more-exact-rules-for-waiting-and-trying-again.md)). If the read cannot do without the answer, it ends with [an error](#a-file-that-cannot-be-read), after the events that are due before it. The error says how long and how often Spruit tried, and is never an `OperationCanceledException`. If only a check by choice needed the answer, the read goes on.
 - **Spruit does not try again to get a token until it has got one once.** The same holds for finding the storage account's name. So a missing sign-in or a mistyped name shows at once. A name server that does not answer is another matter: Spruit tries again, where the system tells it from a name that does not exist. Spruit remembers for each of the two that it has worked, for all reads of the hub and as long as that is open. A token for the live hub counts for neither ([decision 0087](../decisions/0087-when-a-file-read-is-refused-and-how-long-a-success-counts.md)).
 - **An operator hears of it:** a warning for each partition 30 seconds after a first failed try, if the trouble lasts, and an entry when its requests work again ([Telemetry](telemetry.md#log-events)).
+- **A proxy that answers 403 or 407 ends the request at once,** if the HTTP client says so. Any other tunnel that fails counts as `NoConnection`, and a silent proxy as `NoAnswer`. Finding the proxy's name does not count as finding the storage account's ([decision 0101](../decisions/0101-how-spruit-connects.md)).
 - **The limits of the live hub** are open.
 
 #### Other waits between the tries
@@ -696,6 +700,31 @@ For a strategy of the program's own, these rules hold:
 - **One object serves all partitions of a hub, from several threads at once.** Another hub can have another one. The live hub is to have a strategy of its own.
 - **Spruit reports every retry itself,** whatever the strategy is ([Telemetry](telemetry.md)).
 - **A retry policy for the Azure SDK can be used through a bridge** ([decision 0088](../decisions/0088-retry-policies-of-the-azure-sdk-can-be-plugged-in.md)). For storage, `AzureRetry.From(…)` in .NET takes a `DelayStrategy` and the greatest number of retries, or the `RetryOptions` of a client, and `AzureRetry::from(…)` in Rust takes an `Arc<P>`, where `P` implements `azure_core`'s `RetryPolicy`. For the live hub in .NET it is an `EventHubsRetryPolicy`, with a package of its own that comes with the live reader. In .NET, Azure.Core's class `RetryPolicy` cannot be used. If a client has one set, it ignores its own `Retry` settings, and a bridge from those gives Spruit settings that are not in use. A policy behind a bridge is asked only after a failure, so a circuit breaker needs Spruit's own interface.
+
+### How Spruit connects
+
+Most programs set nothing here. By default, Spruit speaks AMQP over TCP on port 5671, and HTTPS on port 443. It follows the environment variables for a proxy. Three settings change that ([decision 0101](../decisions/0101-how-spruit-connects.md)). They are designed and not built:
+
+```csharp
+UseWebSockets = true,                                         // AMQP on port 443
+Proxy = Proxy.At(new Uri("http://proxy.example.com:8080")),   // Proxy.None for none
+ConnectTo = "hub-gateway.example.com",                        // in the place of the namespace's host
+```
+
+```rust
+.use_web_sockets(true)
+.proxy(Proxy::at("http://proxy.example.com:8080")?)
+.connect_to("hub-gateway.example.com")?
+```
+
+- **AMQP over TCP never goes through a proxy.** To send AMQP through one, set `UseWebSockets` too. Storage and questions over HTTPS need no such setting. If a connection over TCP cannot be made, the error names that setting. Spruit never changes over by itself.
+- **The credential fetches its tokens itself.** Spruit cannot tell it to use the proxy, so a program that sets only `Proxy` here can fail at the first token.
+- **`Proxy.FromEnvironment` is the default,** and is read once, when the hub is opened. It takes the first of `https_proxy`, `HTTPS_PROXY`, `all_proxy` and `ALL_PROXY` that is not empty. The first of `no_proxy` and `NO_PROXY` that is not empty lists the hosts to leave out. A name there stands for that host and all hosts below it, in both languages. Spruit compares the list with the host that it connects to: that of storage, or `ConnectTo`, or else the namespace's. A proxy that is set only in Windows or macOS is not used.
+- **`Proxy.None` and `Proxy.At` don't read the environment.** The proxy's address begins with `http://`. Without a port, it is 80.
+- **A proxy that asks for a password is not supported yet.** `Proxy.At` refuses an address with a user name or password. If the variable holds one, opening the hub fails, but only if Spruit would need that proxy.
+- **With `ConnectTo`, the certificate still has to be valid for the namespace's name.** This is meant for a gateway that passes the encrypted bytes on, and so sees neither the token nor the events. One with only a certificate for its own name is refused. The setting holds for AMQP and for questions over HTTPS, on the usual ports. A [private endpoint](https://learn.microsoft.com/azure/event-hubs/private-link-service) needs no `ConnectTo`, but whoever looks up the namespace's name, Spruit or the proxy, has to be given its private address.
+- **Hubs of one namespace share an AMQP connection** if they were given the same object as their first credential, and if both connect over TCP or both over WebSockets, to the same host, and through the same proxy or none. What counts is what each found when it was opened.
+- **No setting turns the check of certificates off.** Spruit trusts what the machine trusts.
 
 ### The consumer group
 
@@ -932,7 +961,7 @@ The shape of these parts is agreed. Until the record is accepted, today's record
 
 ## What is still open
 
-- **All names that no record settles:** those for groups, plans and runs, for the wait limit, for the bridge from a retry policy to the live hub, for the further arguments of `AzureRetry.From`, for the other settings, and for what each item holds, such as the two sides of a gap. [Decision 0092](../decisions/0092-names-for-opening-a-hub-and-reading-it.md) settles those for opening a hub and reading it, [decision 0094](../decisions/0094-names-for-retries-and-the-waits-that-spruit-brings-along.md) those for retries, and [decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md) those of the error for a refused Capture file. Those of the plain read exist. All of them can change until the first release.
+- **All names that no record settles:** those for groups, plans and runs, for the wait limit, for the bridge from a retry policy to the live hub, for the further arguments of `AzureRetry.From`, for the other settings, and for what each item holds, such as the two sides of a gap. [Decision 0092](../decisions/0092-names-for-opening-a-hub-and-reading-it.md) settles those for opening a hub and reading it, [decision 0094](../decisions/0094-names-for-retries-and-the-waits-that-spruit-brings-along.md) those for retries, [decision 0101](../decisions/0101-how-spruit-connects.md) those for how Spruit connects, and [decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md) those of the error for a refused Capture file. Those of the plain read exist. All of them can change until the first release.
 - **What the event's type is in a group with several brokers.** Its events share only a position, a time and a body ([EVENT-18](../../spec/event-model.md#the-cores-event)). It waits for the connector interface.
 - **How a partition's reads in Rust take both kinds of start,** and when a program has to call `storage_credential`.
 - **What a Rust reader promises about its types:** whether it is `Send` and needs no `pin!`, as this page assumes, and the same for batches and checkpoints. `tokio::spawn` requires a `Send + 'static` future. To settle when the Rust reader's public types are written.

@@ -4,7 +4,7 @@
 > local disk or from bytes that the program has. What is marked "built" is in place, and what is marked "design" is decided and not built. "Planned" is work for
 > the first release. The last section lists questions that are still open.*
 
-> **Status:** as of 25 December 2026. No release has been made. Nothing in Spruit reads from Azure yet.
+> **Status:** as of 26 December 2026. No release has been made. Nothing in Spruit reads from Azure yet.
 
 This page is for somebody who assesses the security of a system that uses Spruit, and for a reviewer who checks Spruit's code. To report
 a vulnerability, see the [security policy](../../SECURITY.md).
@@ -29,8 +29,8 @@ No release has been made, and nothing in Spruit reads from Azure yet. If you cop
 | Area | What Spruit trusts | What it promises | What it does not cover | What you do |
 | --- | --- | --- | --- | --- |
 | [Capture files](#capture-files) | Whoever can write the file. The bytes are checked | **Built:** the decoder checks every length, has limits, and ends with events or an error if there is enough memory | Forged events. How long a file takes. A small crafted file can need almost 2 GB in .NET and about 700 MiB in Rust | Let nobody but Capture write to its container. Limit the memory of a process that reads files from others |
-| [Answers from the network](#answers-from-the-network) | What storage and the hub say about which files and events exist | **Design, for storage only:** answers are checked and limited, and each request has a time limit unless you switch it off | The hub: its limits on size and time are open. Checks of certificates are open for both | Keep the time limit for storage, or choose another |
-| [Sign-in and tokens](#sign-in-and-tokens) | The credential and the addresses that you give | **Built:** errors about a file leave out what looks like a secret in its name. **Design:** settings refuse connection strings and signed URLs, and a second credential is for storage alone | A key on its own in the settings. A wrong address: it gets your tokens | Grant only the rights that are needed. Take addresses only from sources that you trust |
+| [Answers from the network](#answers-from-the-network) | What storage and the hub say about which files and events exist | **Design:** certificates are always checked. For storage, answers are checked and limited too, and each request has a time limit unless you switch it off | The hub: its limits on live frames, and on waits for live events, are open. A proxy or gateway with a certificate that the machine trusts for the name can read everything | Keep the time limit for storage, or choose another. Decide which certificates the machine trusts |
+| [Sign-in and tokens](#sign-in-and-tokens) | The credential and the addresses that you give | **Built:** errors about a file leave out what looks like a secret in its name. **Design:** settings refuse connection strings and signed URLs, and a second credential is for storage alone | A key on its own in the settings. A wrong namespace or container address: it gets your tokens | Grant only the rights that are needed. Take addresses only from sources that you trust |
 | [Paths on a disk](#paths-on-a-disk) | The path that you give, and that the file stays as it is | **Built:** only a regular file is read, with rare exceptions | Links are followed, and no folder is a limit. A drive that hangs | Check a path that comes from others, and keep secrets out of it |
 | [Handlers and other code of yours](#handlers-and-other-code-of-yours) | Your code, which runs with all the rights of your program | **Design:** a batch whose handler failed is not saved | Code that hangs. Errors of your own stream | Treat what is in an event as untrusted input |
 | [The checkpoint store](#the-checkpoint-store) | The store, and everybody who can write to it | **Design:** a store has to refuse the writes of a former owner. How it does that is open | Checkpoints that somebody changes on purpose. Events that come twice | Let only the service itself write there |
@@ -68,6 +68,16 @@ What this does not cover:
 
 ## Answers from the network
 
+Design, for storage and the hub ([decision 0101](../decisions/0101-how-spruit-connects.md)):
+
+- **Every connection to storage and to the hub is encrypted, and its certificate is checked** against the container's host or the namespace's own name. Only the request to a proxy to open a tunnel, and its reply, are in clear text. The request names the host to connect to, which for the hub is that of `ConnectTo` if it is set. No setting turns that off or accepts another name. Spruit trusts the certificates that the
+  machine trusts.
+- **A proxy or a gateway passes on what it can't read.** The exception is one with a certificate for that name that the machine trusts, as a proxy that inspects TLS has. It can read the tokens and the events.
+- **If a proxy fails, Spruit never sends that request directly instead.** But once a question to the hub has two ways, one that fails over HTTPS can go over AMQP, which leaves the proxy if it runs over TCP
+  ([decision 0077](../decisions/0077-how-the-reader-asks-the-hub.md), point 4).
+- **To open a connection has an end,** set by the part of Spruit that asks for it. What is held of the answers of a proxy or a WebSocket server is limited. The values are open.
+- **Spruit never follows a redirect.** Text from a proxy, a gateway or a library stays out of Spruit's errors, their causes, logs and traces. An error can give the HTTP status.
+
 Design, for storage:
 
 - **The container's address must use `https`.** It holds no user name, no password, no query and no fragment ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md), point 4).
@@ -91,7 +101,9 @@ Design:
 
 - **A hub's settings have no place for a secret.** Spruit refuses connection strings and signed URLs there, and repeats a refused value in no error, log or trace. A key on its own can pass as ordinary text
   ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md), points 4 and 5).
-- **You choose the identity.** Spruit never looks for one. If you give a second credential, it is for storage alone, and the first is then never used for storage (the same record, points 7 and 10).
+- **The setting `ConnectTo` says only where the connection goes.** Spruit sends the token after it has checked the certificate against the namespace's name. So another host can't read it, unless it can show such a certificate that the machine trusts ([decision 0101](../decisions/0101-how-spruit-connects.md), points 12 and 13).
+- **The proxy's address holds no password.** Spruit refuses one there, and in a proxy variable of the environment that it would use (decision 0101, points 10 and 14).
+- **You choose the identity.** Spruit never looks for one. If you give a second credential, it is for storage alone, and the first is then never used for storage (decision 0059, points 7 and 10).
 - **Spruit's errors about storage use its own words.** They hold no text of storage or of its library, because Spruit doesn't control what stands in it. The same goes for its logs and traces
   ([decision 0072](../decisions/0072-the-storage-library.md), point 11).
 
@@ -218,8 +230,7 @@ Spruit promises nothing on these points today. These are the ones that matter mo
 
 | Question | Related work |
 | --- | --- |
-| Are certificates always checked, and is the connection to the hub always encrypted? | None yet |
-| What limits the frames and answers that the hub sends? | None yet |
+| What limits the frames of a live read, and how large may an answer of the hub be? | Decisions [0077](../decisions/0077-how-the-reader-asks-the-hub.md) and [0101](../decisions/0101-how-spruit-connects.md) ask for limits on answers and on opening a connection, and give no values |
 | How long does a read wait for the hub, for a checkpoint store or for a coordinator? | [#40](https://github.com/pcshrosbree/spruit/issues/40) for one wait on the hub, and "Not settled here" in [decision 0085](../decisions/0085-how-long-spruit-waits-for-storage.md) |
 | What happens with a checkpoint that is damaged, or that somebody has changed on purpose? | [#31](https://github.com/pcshrosbree/spruit/issues/31) has the open points on checkpoints, but not this one |
 | How does a store refuse the write of a former owner? | [#31](https://github.com/pcshrosbree/spruit/issues/31) |

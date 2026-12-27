@@ -36,8 +36,11 @@
   - explicit link credit;
   - last-enqueued-event tracking;
   - the management link for partition properties.
-- One connection per namespace, with links multiplexed over it. Hubs that sign in with different credentials
-  do not share one ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md)).
+- Hubs of one namespace share an AMQP connection if they were given the same object as their first credential
+  and, when they were opened, chose the same transport, the same host, and the same proxy or none. Links are
+  multiplexed over that connection ([decision 0101](../decisions/0101-how-spruit-connects.md), point 16).
+- An internal part of its own opens the connection, over TCP or WebSockets, and gives the library a transport.
+  It is designed and not built (the same record, points 17 to 19).
 
 ## Tokens
 

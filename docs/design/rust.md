@@ -14,6 +14,9 @@
   crates are labelled experimental. Token renewal over CBS
   [worked in a run against a real hub](../../spikes/results/renewal-run.md#token-renewal). Memory, credit and takeover
   were [measured too](../../spikes/results/rust-memory-credit-takeover-run.md).
+- An internal part of its own opens the connection, over TCP or WebSockets, and gives the library a stream of
+  bytes. It is designed and not built. For WebSockets, Spruit is to take the crate
+  [`fe2o3-amqp-ws`](https://docs.rs/fe2o3-amqp-ws/), after a check of its licence and of what it brings along ([decision 0101](../decisions/0101-how-spruit-connects.md)).
 - References for Event Hubs protocol details:
   [`azeventhubs`](https://docs.rs/crate/azeventhubs/latest) (unofficial, by the `fe2o3-amqp`
   author) and the official [`azure_messaging_eventhubs`](https://docs.rs/azure_messaging_eventhubs).

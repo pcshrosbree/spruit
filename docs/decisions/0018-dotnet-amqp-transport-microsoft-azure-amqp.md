@@ -5,7 +5,7 @@
 > no longer hold up this decision, but no release contains the live reader until all four are
 > cleared. A blocker found late can mean writing part of the transport again.*
 
-- **Status:** Superseded in part by [0059](0059-a-hubs-settings-are-plain-data.md)
+- **Status:** Superseded in part by [0059](0059-a-hubs-settings-are-plain-data.md) and [0101](0101-how-spruit-connects.md)
 - **Date:** 2026-12-23
 - **Deciders:** Peter Shrosbree
 - **Supersedes:** the .NET library choice of [0010](0010-amqp-transport.md). The rest of 0010 stands:
