@@ -3,8 +3,9 @@
 ## Supported versions
 
 Spruit has not made a release yet. Security fixes go to the `main` branch. Once packages are
-published, the maintainer releases each package's security fixes as new patch versions in its
-latest minor series. Older minor series are not patched.
+published, only the newest version of each package gets fixes, in a new version of that package.
+Older minor series are not patched. [Decision 0102](docs/decisions/0102-which-versions-get-fixes.md)
+has the details.
 
 ## Reporting a vulnerability
 
@@ -27,10 +28,19 @@ Please include:
 ## What to expect
 
 1. The maintainer acknowledges the report within 7 days.
-2. The maintainer assesses its severity and keeps you informed of progress.
-3. The maintainer agrees the disclosure date with you. Once the vulnerability is fixed, the
-   maintainer publishes patched packages and a security advisory. The advisory credits you unless
-   you prefer to stay anonymous.
+2. The maintainer assesses its severity, and sends you news at least every 30 days until the
+   report is closed. No date is promised for a fix.
+3. The maintainer agrees the disclosure date with you. If you have agreed on none, you may publish
+   90 days after your report, whether or not there is a fix.
+4. On the agreed date, the maintainer publishes a security advisory. If none was agreed, the
+   advisory follows once there is a fix, or once you have published. If there is a fix, a new version
+   of each affected package comes out with the advisory, for packages that have been released. The
+   advisory credits you unless you prefer to stay anonymous.
+5. When a vulnerability in a released Rust crate becomes public, fixed or not, the maintainer also
+   reports it to [RustSec](https://rustsec.org/), whose list `cargo audit` and `cargo deny` read.
+
+Spruit has one maintainer. If an illness or an accident keeps the maintainer from answering, the 90 days
+still count from your report.
 
 ## Using Spruit safely
 

@@ -188,3 +188,5 @@
   href: ../../../decisions/0096-five-faults-for-which-spruit-refuses-a-capture-file.md
 - name: "0097. Capture's files can hold two histories of a partition"
   href: ../../../decisions/0097-capture-files-can-hold-two-histories.md
+- name: "0102. Which versions get fixes, and which .NET and Rust they need"
+  href: ../../../decisions/0102-which-versions-get-fixes.md

@@ -180,7 +180,7 @@ What this does not cover:
 
 - **A second person's approval.** Every change to `main` needs a pull request and passing checks. But Spruit has one maintainer, so no approval by somebody else is required
   ([Pull requests](../contributing/git-workflow.md#pull-requests), point 7).
-- **Older versions.** Once there are releases, only the latest minor series of a package gets security fixes ([security policy](../../SECURITY.md#supported-versions)).
+- **Older versions.** Once there are releases, only the newest version of a package gets fixes, so a fix can mean an upgrade ([security policy](../../SECURITY.md#supported-versions)).
 - **Microsoft's libraries.** Once Spruit reads from Azure, its Event Hubs packages for .NET and Rust bring them along, also for a program that only reads files from a disk
   ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md) and [decision 0072](../decisions/0072-the-storage-library.md), "Consequences").
 - **Spruit's own copy of a decompressor for Rust.** It is exempt from the strict lints of the crate, and no tool checks it for advisories. Corrections are brought over by hand, and the dependencies of Rust's fuzz targets are checked by hand too

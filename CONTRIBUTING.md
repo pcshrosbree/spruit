@@ -137,7 +137,9 @@ Chrome.
 **Change log.** Say in your pull request whether it changes Spruit's behaviour, and whether the
 change is breaking. A change is breaking if code that built and ran against the last release now
 fails to compile, throws, or gives a different result with no error. A fix is not breaking if it
-corrects a case that used to throw or give a wrong result.
+corrects a case that used to throw or give a wrong result. A newer oldest .NET or Rust version does not
+count as breaking either, but only a minor or major version may bring one
+([decision 0102](docs/decisions/0102-which-versions-get-fixes.md)).
 
 You do not need to edit the change logs ([`dotnet/CHANGELOG.md`](dotnet/CHANGELOG.md) for the
 NuGet packages, and a `CHANGELOG.md` beside each Rust crate). The maintainer adds each entry, and

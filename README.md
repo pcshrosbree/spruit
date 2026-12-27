@@ -115,6 +115,13 @@ just --list        # all recipes
 `just check` does not run everything CI runs; [CONTRIBUTING.md](CONTRIBUTING.md#everyday-commands)
 lists the rest.
 
+## Support
+
+Spruit has one maintainer, and nobody else can merge a change or make a release. If the maintainer is
+away, merges, releases and official answers wait. The licences let anybody carry on from a copy of this repository, which holds
+the specification, the test data and the code. Once there are releases, only the newest version of each package
+gets fixes ([decision 0102](docs/decisions/0102-which-versions-get-fixes.md)).
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). By contributing you agree that your contributions are
