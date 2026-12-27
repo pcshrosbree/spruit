@@ -1,6 +1,6 @@
 [package]
 name = "spruit-core"
-description = "Broker-independent core of Spruit: stream items, partition groups, deterministic merge and checkpoint interfaces."
+description = "Spruit's broker-independent core. Stream items, partition groups, the merge and checkpoints are planned. No public API yet."
 readme = "README.md"
 keywords = ["event-hubs", "streaming", "watermark", "merge", "checkpoint"]
 categories = ["asynchronous", "data-structures"]

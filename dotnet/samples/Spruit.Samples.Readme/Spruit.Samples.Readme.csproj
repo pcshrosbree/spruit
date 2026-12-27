@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The example in the README of Spruit.EventHubs. Program.cs is that code and nothing else: a test in
+       tests/Spruit.Samples.Tests compares the two, runs the program, and compares what it prints with the README. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <!-- Numbers print the same in every country. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Spruit.EventHubs/Spruit.EventHubs.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 using Shouldly;
 using Xunit;
@@ -70,48 +69,9 @@ public abstract class ProgramTests(string program, string fault)
         }
     }
 
-    /// <summary>
-    /// Runs a sample on a path as it is, which may name no file. Without an exit code, it has to end with any other than 0: that of
-    /// an exception that nothing catches depends on the system.
-    /// </summary>
-    protected async Task<(string Output, string Errors)> RunProgramAsync(string sample, string path, int? exitCode = 0)
-    {
-        ProcessStartInfo start = new("dotnet")
-        {
-            ArgumentList = { Path.Combine(AppContext.BaseDirectory, $"{program}.dll"), sample, path },
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        using Process? started = Process.Start(start);
-        Process process = started.ShouldNotBeNull();
-        Task<string> output = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
-        Task<string> errors = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
-        try
-        {
-            await process.WaitForExitAsync(TestContext.Current.CancellationToken);
-        }
-        finally
-        {
-            // After a cancellation, the program would go on with the file open.
-            if (!process.HasExited)
-            {
-                process.Kill();
-                await process.WaitForExitAsync(CancellationToken.None);
-            }
-        }
-
-        if (exitCode is int code)
-        {
-            process.ExitCode.ShouldBe(code, await errors);
-        }
-        else
-        {
-            process.ExitCode.ShouldNotBe(0);
-        }
-
-        return ((await output).ReplaceLineEndings("\n"), (await errors).ReplaceLineEndings("\n"));
-    }
+    /// <summary>Runs a sample on a path as it is, which may name no file. See <see cref="SampleProgram.RunAsync"/>.</summary>
+    protected Task<(string Output, string Errors)> RunProgramAsync(string sample, string path, int? exitCode = 0) =>
+        SampleProgram.RunAsync(program, [sample, path], exitCode);
 }
 
 /// <summary>The samples that have no comparison, or behave in a way of their own.</summary>

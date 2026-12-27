@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Broker-independent core of Spruit: the event type, stream items, partition groups, the merge, and the coordinator and checkpoint-store interfaces.</Description>
+    <Description>Spruit's broker-independent core. Stream items, partition groups, the merge and checkpoints are planned. No public API yet.</Description>
     <PackageIcon>spruit-icon-core-128-dark.png</PackageIcon>
   </PropertyGroup>
 

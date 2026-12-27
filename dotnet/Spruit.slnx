@@ -15,6 +15,7 @@
     <Project Path="samples/Spruit.Samples.FSharp.Handler.Tests/Spruit.Samples.FSharp.Handler.Tests.fsproj" />
     <Project Path="samples/Spruit.Samples.FSharp/Spruit.Samples.FSharp.fsproj" />
     <Project Path="samples/Spruit.Samples.Handler.Tests/Spruit.Samples.Handler.Tests.csproj" />
+    <Project Path="samples/Spruit.Samples.Readme/Spruit.Samples.Readme.csproj" />
     <Project Path="samples/Spruit.Samples/Spruit.Samples.csproj" />
   </Folder>
   <Folder Name="/src/">

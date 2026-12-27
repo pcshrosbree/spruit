@@ -1,58 +1,120 @@
+![Spruit: multiple sources, one continuous stream. Event Hubs Capture and a live feed join into one stream.](https://raw.githubusercontent.com/pcshrosbree/spruit/main/assets/social/spruit-linkedin-cover-1128x191.png)
+
+[![CI](https://github.com/pcshrosbree/spruit/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pcshrosbree/spruit/actions/workflows/ci.yml)
+[![Documentation](https://img.shields.io/badge/docs-site-17625A)](https://pcshrosbree.github.io/spruit/)
+[![.NET 10 and 11](https://img.shields.io/badge/.NET-10%20%7C%2011-885037?logo=dotnet)](https://github.com/pcshrosbree/spruit/blob/main/docs/decisions/0005-dotnet-sdk-and-targets.md)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-17625A)](#licence)
+
 # Spruit.EventHubs
 
-Spruit.EventHubs is the [Spruit](https://pcshrosbree.github.io/spruit/) package that reads from
-Azure Event Hubs. It is designed to read each partition as one continuous stream: old events from
-the Capture files in Azure Storage, recent ones from the hub over AMQP. It switches between the
-two sources as often as it needs to. Each switch is called a seam. At each seam, it checks for
-continuity; if it cannot prove continuity there, it reports a gap.
+**Read an Azure Event Hubs Capture file: one block at a time, from a disk or from memory.**
 
-**Status: early development.** So far the package reads one Capture file, from a local disk
-or from bytes that a program supplies. Nothing in it reads from Azure Storage or from the hub yet.
+> **Early development, and not on NuGet yet.** Nothing that a program can use reads from Azure Storage or from the hub. Both are planned.
+
+An event hub keeps its events for a limited time. With Event Hubs Capture switched on, those that it saves live on in files in
+Azure Storage, for as long as you keep the files. The newest events may be in the hub alone. So a program that needs both has two
+sources to read, and a join between them to get right. [Spruit](https://pcshrosbree.github.io/spruit/) is being built to be that join: one
+continuous stream for each partition. This package starts with the files.
+
+## What you can do with it today
+
+- **Get events, not Avro records.** Each has a sequence number and a time in UTC. If they are there, you also get its body, its partition key,
+  the fields of its message, such as an id, and its properties and annotations with the types that Capture kept. `Dropped` names the
+  keys whose values were lost, if Spruit can tell.
+- **Loop over them in C# or F#.** In C#, use `foreach`, or `await foreach` if your thread has to stay free while it waits for the disk. In F#,
+  use `for found in CaptureFile.ReadEventsFromFile path do`.
+- **Keep what is good in a damaged file.** The events that Spruit can read before the fault come first. Then a `CaptureFormatException`
+  says what is wrong, with the sequence number of the last event that you got, if there was one.
+- **Read a local file that is larger than the memory.** Spruit decodes one block at a time. A file that you have in memory works too, with
+  `CaptureFile.ReadEvents`.
+- **Test your own code without Azure.** A small Capture file with invented events is enough.
+
+## Try it
+
+Until the first release, build the package from its source. You need the .NET 11 SDK. In an empty folder:
+
+```sh
+git clone --depth 1 https://github.com/pcshrosbree/spruit
+dotnet new console --output readings
+dotnet add readings reference spruit/dotnet/src/Spruit.EventHubs
+```
+
+Put this into `readings/Program.cs`:
 
 ```csharp
 using Spruit.EventHubs;
 
-try
-{
-    foreach (EventHubsEvent found in CaptureFile.ReadEventsFromFile(path))
-    {
-        Console.WriteLine($"{found.SequenceNumber} {found.EnqueuedTime:O}");
-    }
-}
-catch (CaptureFormatException error)
-{
-    // The events before the fault have been printed.
-    Console.Error.WriteLine(error.Message);
-}
-```
-
-From F#, the same call works: `for found in CaptureFile.ReadEventsFromFile path do`.
-
-This call decodes one block of the file at a time, so the file can be larger than the memory. It
-must not change while the loop runs: Spruit notices only some changes. If the disk fails at bytes
-that the loop needs, it throws an `IOException` or an `UnauthorizedAccessException`, after the events
-of the blocks before them.
-`CaptureFile.ReadEvents(bytes)` reads a file whose bytes are all in memory, in the same way.
-
-`ReadEventsFromFile` blocks its thread while it reads. An asynchronous program uses another call, which
-gives the same events and errors about the file and leaves the thread free while it waits for the disk:
-
-```csharp
-await foreach (EventHubsEvent found in CaptureFile.ReadEventsFromFileAsync(path, cancellationToken))
+// If Spruit finds a fault in the file, the loop throws a CaptureFormatException.
+// The events that it could read before are printed already.
+foreach (EventHubsEvent found in CaptureFile.ReadEventsFromFile(args[0]))
 {
     Console.WriteLine($"{found.SequenceNumber} {found.EnqueuedTime:O}");
 }
 ```
 
-Each such loop has a thread of its own for the disk. If opening the file, asking for its length or one
-read takes longer than five minutes, the loop throws a `TimeoutException`. If closing it takes longer,
-the loop just ends, and the file may still be open. Another overload takes another limit.
-Decoding keeps a thread busy in both calls, for one block at a time.
+Then run it with a small file of invented events, which came with the source:
 
-The decoder has limits, so the memory that a damaged or hostile file can make it use is bounded.
-The bound is not tight: a crafted file of less than 1 MB can need almost 2 GB. If memory runs out,
-the loop throws an `OutOfMemoryException`. A sound file can go over a limit too, for instance with a
-very large block. The loop then throws a `CaptureFormatException` whose `Error` is
-`CaptureError.LimitExceeded`. A program cannot set the limits yet.
+```sh
+dotnet run --project readings -- spruit/testdata/samples/readings.avro
+```
+
+It prints:
+
+```text
+101 2026-12-17T22:21:14.1230000+00:00
+102 2026-12-17T22:21:15.1230000+00:00
+103 2026-12-17T22:21:16.1230000+00:00
+104 2026-12-17T22:21:17.1230000+00:00
+107 2026-12-17T22:21:20.1230000+00:00
+108 2026-12-17T22:21:21.1230000+00:00
+```
+
+The numbers rise, but not always by one. A missing number alone doesn't mean that an event was lost.
+
+**More to run:** [seven samples](https://pcshrosbree.github.io/spruit/samples/) in C# and F#, for JSON bodies, properties, damaged files,
+errors, asynchronous programs and tests.
+
+## What is coming
+
+- **A partition as one stream,** from the oldest Capture file that is there to the newest event, with one checkpoint for both
+  sources.
+- **A check at every switch between the files and the hub.** Spruit looks for the last event that it gave you in the other source. If it can't
+  establish that nothing is missing, it stays with the source that it has, or puts a *gap item* into the stream before it goes on, or ends
+  the read with an error. Some losses can't be noticed.
+- **A start where you want it:** the oldest event, only new events, a time, a sequence number, an offset or a checkpoint.
+
+**Built, not yet exposed:** some of it is in this package already, with tests, and no program can call it yet. One part reads a partition's
+files one after the other from memory. Another gets one page of the list of files from Azure Storage. A third makes an event from the
+bytes of a live message, and a fourth reads the hub's answer on how far a partition goes. They aren't connected to each other. Nothing fetches
+the files, asks the hub or receives events from it yet.
+
+The [roadmap](https://github.com/pcshrosbree/spruit/blob/main/ROADMAP.md#where-to-start) shows how far each part is. What the reader will promise,
+and what it can't, is in [What Spruit promises about delivery](https://pcshrosbree.github.io/spruit/guide/delivery.html).
+
+## Good to know
+
+- **Keep the file unchanged while a loop runs.** Spruit notices only some changes. Others can go unnoticed, or look like damage.
+- **A file that was cut off exactly between two blocks looks whole.** And one file can't tell you whether events are missing before or after
+  it.
+- **Keep secrets out of the file's path and its folders.** An exception can show the path. Spruit removes what looks like a secret, but can't
+  find every one.
+- **`ReadEventsFromFile` blocks its thread,** and decoding keeps it busy. In an asynchronous program, use `ReadEventsFromFileAsync`. It waits
+  for the disk without your thread, five minutes for each step unless you set another limit.
+- **Limit the memory of a program that reads files from others.** A crafted file of less than 1 MB can need almost 2 GB. If memory runs
+  out, the loop throws an `OutOfMemoryException`, or the system ends the process.
+- **The package brings Microsoft's storage library,** also if you read only local files. With what that library needs, these are 20 packages
+  on .NET 10 and 12 on .NET 11, Spruit's own not counted. Nothing public uses it yet.
+
+[All the limits, and what happens at each](https://pcshrosbree.github.io/spruit/guide/limits.html)
+
+## Help and feedback
+
+- [Documentation](https://pcshrosbree.github.io/spruit/) and [API reference](https://pcshrosbree.github.io/spruit/api/)
+- [Questions and faults](https://github.com/pcshrosbree/spruit/issues), and [how to contribute](https://github.com/pcshrosbree/spruit/blob/main/CONTRIBUTING.md)
+- [Report a vulnerability in private](https://github.com/pcshrosbree/spruit/blob/main/SECURITY.md)
+- [Changes](https://github.com/pcshrosbree/spruit/blob/main/dotnet/CHANGELOG.md)
+- For Rust, there is [spruit-eventhubs](https://github.com/pcshrosbree/spruit/tree/main/rust/crates/spruit-eventhubs).
+
+## Licence
 
 Spruit's .NET packages are licensed under the [MIT licence](https://github.com/pcshrosbree/spruit/blob/main/dotnet/LICENSE).

@@ -7,10 +7,10 @@
 
 <p align="center">
   <a href="https://github.com/pcshrosbree/spruit/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/pcshrosbree/spruit/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="https://dotnet.microsoft.com/download"><img alt=".NET 10 | 11" src="https://img.shields.io/badge/.NET-10%20%7C%2011-512BD4?logo=dotnet"></a>
-  <a href="docs/decisions/0006-rust-toolchain-and-msrv.md"><img alt="Rust 1.100+" src="https://img.shields.io/badge/rust-1.100%2B-B7410E?logo=rust"></a>
-  <a href="#licence"><img alt="Licence (.NET): MIT" src="https://img.shields.io/badge/licence%20(.NET)-MIT-blue"></a>
-  <a href="#licence"><img alt="Licence (Rust): MIT OR Apache-2.0" src="https://img.shields.io/badge/licence%20(Rust)-MIT%20OR%20Apache--2.0-blue"></a>
+  <a href="https://dotnet.microsoft.com/download"><img alt=".NET 10 | 11" src="https://img.shields.io/badge/.NET-10%20%7C%2011-885037?logo=dotnet"></a>
+  <a href="docs/decisions/0006-rust-toolchain-and-msrv.md"><img alt="Rust 1.100+" src="https://img.shields.io/badge/rust-1.100%2B-885037?logo=rust"></a>
+  <a href="#licence"><img alt="Licence (.NET): MIT" src="https://img.shields.io/badge/licence%20(.NET)-MIT-17625A"></a>
+  <a href="#licence"><img alt="Licence (Rust): MIT OR Apache-2.0" src="https://img.shields.io/badge/licence%20(Rust)-MIT%20OR%20Apache--2.0-17625A"></a>
 </p>
 
 # Spruit

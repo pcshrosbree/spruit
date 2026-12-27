@@ -144,7 +144,8 @@ program can call it yet. It gets a list of files, each either whole in memory or
 gone or archived, and the read ends with that list. It asks no storage for files.
 
 **Beside it are parts that are not joined to it yet:** in both libraries, asking storage for one page of the list of files,
-the rules for trying a request again, and those for file names. .NET also has the step from the bytes of a live message to an event.
+the rules for trying a request again, and those for file names. .NET can also make an event from the
+bytes of a live message, and read the hub's answer to the question how far a partition goes. Nothing sends that question yet.
 
 **The next part is reading files in parts from storage,** so that this reader no longer needs them whole.
 

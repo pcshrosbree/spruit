@@ -1,6 +1,6 @@
 [package]
 name = "spruit-eventhubs"
-description = "Spruit's Azure Event Hubs connector: one partition read as a single stream, from Capture blobs and then live over AMQP."
+description = "Read Azure Event Hubs Capture files, from a disk or from memory. One continuous stream of files and live events is planned."
 readme = "README.md"
 keywords = ["azure", "event-hubs", "amqp", "avro", "streaming"]
 categories = ["asynchronous", "api-bindings"]

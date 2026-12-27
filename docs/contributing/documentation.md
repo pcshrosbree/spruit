@@ -180,6 +180,8 @@ markers, not page headings; DocFX turns them into tabs:
   and `tests/output.rs` for the comparisons.
   A program that didn't do its whole task ends with an exit code other than 0, also if it has printed what went wrong. The test of that failure
   checks the exit code and what was printed.
+- **The example in the README of `Spruit.EventHubs`** is the program `Spruit.Samples.Readme` in `dotnet/samples/`. `Spruit.Samples.Tests` compares its
+  code and its output with the README, so change both together. The example in the README of a crate is compiled by the doctests.
 - **A sample that is a test** runs as itself, with the other tests: `Spruit.Samples.Handler.Tests` and `Spruit.Samples.FSharp.Handler.Tests`
   in `dotnet/samples/`, and `tests/test_your_handler.rs` in Rust.
 - **Comparisons without Spruit** have projects of their own, so that no package of Spruit depends on what they use:
