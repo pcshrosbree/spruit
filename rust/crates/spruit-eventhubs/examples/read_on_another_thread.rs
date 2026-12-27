@@ -18,16 +18,17 @@ type AnyError = Box<dyn Error + Send + Sync>;
 async fn print_count(path: PathBuf, stop: Arc<AtomicBool>) -> Result<(), AnyError> {
     // The opening and the whole loop run on another thread.
     let count = tokio::task::spawn_blocking(move || {
+        let file = LocalCaptureFile::open(&path)?;
+        let mut blocks = file.blocks();
         let mut events = 0;
-        for block in LocalCaptureFile::open(&path)?.blocks() {
-            let block = block?;
-            // The program can stop between two blocks, but not while it waits for the disk.
-            if stop.load(Ordering::Relaxed) {
-                return Err("stopped".into());
-            }
-            events += block.events().count();
+        // The program can stop before each block, but not while it waits for the disk.
+        while !stop.load(Ordering::Relaxed) {
+            let Some(block) = blocks.next() else {
+                return Ok::<usize, AnyError>(events);
+            };
+            events += block?.events().count();
         }
-        Ok::<usize, AnyError>(events)
+        Err("stopped".into())
     })
     .await??;
 

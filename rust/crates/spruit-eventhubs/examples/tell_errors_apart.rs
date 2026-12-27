@@ -48,6 +48,7 @@ fn print_what_helps(path: &Path) -> ExitCode {
                 println!("an event that Spruit cannot use: {kind:?}");
                 println!("Look at where the file comes from. The events before this one are good.");
             }
+            // Every other kind means damage today. A later version of Spruit can add kinds that don't.
             kind => {
                 println!("damaged: {kind:?}");
                 println!("Get another copy. The same bytes fail again.");

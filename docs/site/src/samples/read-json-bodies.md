@@ -20,7 +20,7 @@
 
 The whole files: [C#](../../../../dotnet/samples/Spruit.Samples/ReadJsonBodies.cs), [F#](../../../../dotnet/samples/Spruit.Samples.FSharp/ReadJsonBodies.fs), [Rust](../../../../rust/crates/spruit-eventhubs/examples/read_json_bodies.rs).
 
-- **Spruit doesn't look into the body.** It gives the bytes as they are stored. Here, a body that isn't empty should look like `{"sensor": "north", "celsius": 21.5}`. If it isn't JSON, or one of the two is missing, the program ends with an error.
+- **Spruit doesn't look into the body.** It gives the bytes as they are stored. Here, a body that isn't empty should look like `{"sensor": "north", "celsius": 21.5}`. If it isn't JSON, or one of the two is missing, the program ends with an error. So it does if the temperature is too large for a number of this type: C# and F# would read `1e400` as infinity.
 - **An empty body and no body are different events.** An event without a body is rare. In .NET, `Body` is empty for both, and `HasBody` tells them apart. In Rust, `body()` is `None` if there is none.
 
 ## Run it
@@ -53,9 +53,8 @@ It prints:
 
 ## Before you use this in production
 
-The program leaves these out. [From a sample to production](production.md) has more on each, and what else to think of.
+[From a sample to production](production.md) says what else a program needs.
 
-- **A plan for a body that isn't what you expect.** At the first body that isn't empty and isn't such JSON, the program ends, and the events after it are missing. Every new run ends at the same event. Catch that inside the loop. [First save the event and report it, then go on](production.md#faults-and-files). If saving fails, stop.
-- **Checks of the values.** The sender chooses what is in a body. A text can be very long, or hold line breaks that look like another line of output. A number can make no sense: .NET reads `1e400` as infinity, while Rust's library refuses it. [Check them](production.md#security) before you use them.
-- **Care with private data.** The program prints what is in the body. If yours logs it, [private data can end up in the log](production.md#security).
-- **Faults of the file or the disk.** The program catches none. It ends with the error, after it has printed the events before it. See [Tell errors apart](tell-errors-apart.md).
+- **Values that are valid JSON and still wrong.** The program prints any finite number. If a sender changes from Celsius to Fahrenheit, nothing shows it. Have the sender give the value and its unit separately, and [refuse an unexpected unit or a value out of range](production.md#security). Neither check finds every reading with the wrong unit.
+- **A body that isn't what you expect.** The program ends at the first body that isn't empty and isn't such JSON, and the events after it are missing. Every new run ends at the same event. Catch that inside the loop. If later events don't depend on it, [save it, report it and go on](production.md#faults-and-files). Otherwise stop.
+- **Private data, and text that misleads.** The program prints what the sender wrote. A text can hold line breaks that look like another line of output. Leave [private values out of logs](production.md#security), and escape line breaks in what you print.

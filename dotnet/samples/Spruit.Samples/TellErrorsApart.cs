@@ -30,6 +30,7 @@ internal static class TellErrorsApart
                     Console.WriteLine($"an event that Spruit cannot use: {error.Error}");
                     Console.WriteLine("Look at where the file comes from. The events before this one are good.");
                     break;
+                // Every other kind means damage today. A later version of Spruit can add kinds that don't.
                 default:
                     Console.WriteLine($"damaged: {error.Error}");
                     Console.WriteLine("Get another copy. The same bytes fail again.");

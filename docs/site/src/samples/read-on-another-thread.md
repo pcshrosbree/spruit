@@ -26,7 +26,7 @@ The two libraries differ here. .NET has an asynchronous call for a file on a dis
 | --- | --- | --- |
 | Who waits for the disk | A thread of Spruit's own, one for each loop | The thread of `spawn_blocking`, with the opening and the whole loop |
 | Where blocks are decoded | On the thread the loop runs on after any wait for the disk | On the same other thread |
-| How the caller stops it | A `CancellationToken`. The loop doesn't wait for the disk any longer, and throws an `OperationCanceledException` | A flag of your own. The loop looks at it before it counts a block, and nothing interrupts a wait for the disk |
+| How the caller stops it | A `CancellationToken`. The loop doesn't wait for the disk any longer, and throws an `OperationCanceledException` | A flag of your own. The loop looks at it before it reads a block, and nothing interrupts a wait for the disk |
 | A limit on time | Five minutes for each step of the disk, such as opening the file or one read. Then the loop throws a `TimeoutException`. If closing takes too long, or you cancel while it closes, the loop ends as it would have. The file may still be open. Another overload takes another limit, or none | None |
 | To await something for each event | Await it in the loop | Send the blocks through a channel, as below |
 
@@ -34,7 +34,7 @@ The two libraries differ here. .NET has an asynchronous call for a file on a dis
 - **In .NET, some events can still come after a stop:** the rest of a block that has been read. If your program has to stop between two events, look at the token in the loop too, and pass it to what you await there.
 - **In .NET, the enumerator has to be disposed,** or its thread and the open file stay. `await foreach` does that, and so does `use` in F#. If you manage the enumerator yourself, await `DisposeAsync` in a `finally` block, also after a stop.
 - **In .NET, a step that hangs can stay behind** when the loop has ended. It keeps its thread, and the file if that is open, until the system gives it back. While 16 or more loops of the process have left something behind, a new one fails with a `TooManyPendingReadsException`, also for a file on another disk.
-- **In Rust, `open` already reads,** so it is on the other thread too. tokio can't end a closure in `spawn_blocking` that has begun, so the loop needs the flag. A stop that comes after the last block is not noticed.
+- **In Rust, `open` already reads,** so it is on the other thread too. tokio can't end a closure in `spawn_blocking` that has begun, so the loop needs the flag.
 - **In Rust, a channel lets you await something for each event.** Send the blocks, which own their memory, through a bounded channel, and take them out in the asynchronous part while the reading goes on. Use a way to send that waits while the channel is full. If the asynchronous part ends early, drop the receiver: the send then fails, and the loop has to end there. Otherwise the reader can hang when the channel fills.
 
 The whole .NET programs ask for a stop after a minute. In Rust, the program shows where the flag goes, and sets it nowhere.
@@ -69,8 +69,9 @@ It prints:
 
 ## Before you use this in production
 
-The program leaves these out. [From a sample to production](production.md) has more on each, and what else to think of.
+[From a sample to production](production.md) says what else a program needs.
 
+- **A read that goes on after you have stopped waiting.** If the disk hangs, its thread and the open file stay busy, although your code has moved on. [Limit how many files are read at once](production.md#stopping-load-and-several-copies). In Rust, get an owned permit from a tokio semaphore before `spawn_blocking`, and move it into the closure. The read then counts until it has really ended, also if the caller stops waiting. In .NET, Spruit doesn't tell when such a step has ended. It refuses new reads while 16 or more loops have left one behind, so wait before you try again.
 - **A stop that belongs to your program.** The whole .NET programs ask for a stop after a minute. If the read isn't finished then, they normally end with an exception that they don't catch. In Rust, nothing sets the flag. Connect the token or the flag to the way in which your program is told to end, and [check it before each event](production.md#stopping-load-and-several-copies).
-- **A decision about faults.** At any error, the program ends and prints no count. See [Tell errors apart](tell-errors-apart.md).
-- **A limit on files read side by side.** In .NET, each loop has a thread of its own. In Rust, each read holds a thread that tokio also needs for other blocking work. A disk that hangs holds them for a long time. [Limit how many files are read at once](production.md#stopping-load-and-several-copies).
+
+**What a run doesn't prove:** it reads a small file from a sound disk. It shows neither a disk that hangs nor a stop.

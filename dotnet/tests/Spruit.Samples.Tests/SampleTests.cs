@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using Shouldly;
 using Xunit;
 
@@ -121,8 +122,10 @@ public abstract class SpruitProgramTests(string program) : ProgramTests(program,
     public async Task ReadJsonBodies_SoundFile_PrintsWhatThePageShows() =>
         (await RunAsync("read-json-bodies")).ShouldBe(Expected("read-json-bodies"));
 
-    [Fact]
-    public async Task ReadJsonBodies_SensorIsNull_Fails()
+    [Theory]
+    [InlineData("\"north\"", "null   ", "Exception")]
+    [InlineData(": 21.5", ":1e400", "no finite temperature")]
+    public async Task ReadJsonBodies_ValueNotUsable_Fails(string value, string other, string error)
     {
         DirectoryInfo folder = Directory.CreateTempSubdirectory("spruit-samples-");
         try
@@ -132,15 +135,18 @@ public abstract class SpruitProgramTests(string program) : ProgramTests(program,
                 Path.Combine(s_files, "readings.avro"),
                 TestContext.Current.CancellationToken
             );
-            int at = bytes.AsSpan().IndexOf("\"north\""u8);
+            other.Length.ShouldBe(value.Length);
+            int at = bytes.AsSpan().IndexOf(Encoding.ASCII.GetBytes(value));
             at.ShouldBeGreaterThan(0);
-            "null   "u8.CopyTo(bytes.AsSpan(at));
-            string changed = Path.Combine(folder.FullName, "no-sensor.avro");
+            Encoding.ASCII.GetBytes(other).CopyTo(bytes.AsSpan(at));
+            string changed = Path.Combine(folder.FullName, "not-usable.avro");
             await File.WriteAllBytesAsync(changed, bytes, TestContext.Current.CancellationToken);
 
-            (string output, _) = await RunProgramAsync("read-json-bodies", changed, exitCode: null);
+            (string output, string errors) = await RunProgramAsync("read-json-bodies", changed, exitCode: null);
 
             output.ShouldBeEmpty();
+            errors.ShouldContain(error);
+            errors.ShouldNotContain("CaptureFormatException");
         }
         finally
         {

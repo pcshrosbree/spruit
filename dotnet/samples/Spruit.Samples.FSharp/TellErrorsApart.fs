@@ -26,6 +26,7 @@ let printWhatHelps (path: string) =
         | CaptureError.OffsetUnusable ->
             printfn $"an event that Spruit cannot use: {error.Error}"
             printfn "Look at where the file comes from. The events before this one are good."
+        // Every other kind means damage today. A later version of Spruit can add kinds that don't.
         | _ ->
             printfn $"damaged: {error.Error}"
             printfn "Get another copy. The same bytes fail again."

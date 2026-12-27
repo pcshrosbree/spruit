@@ -84,8 +84,8 @@ With `no-such-file.avro`, which isn't there, it prints:
 
 ## Before you use this in production
 
-The program leaves these out. [From a sample to production](production.md) has more on each, and what else to think of.
+[From a sample to production](production.md) says what else a program needs.
 
-- **An action for each case.** The program prints advice for a person. Yours has to act on it: get another copy of a damaged file, try again after a fault of the disk or the path, and set aside a file that Spruit doesn't read. Report whatever you can't mend. Otherwise [the missing events go unnoticed](production.md#faults-and-files).
-- **A limit on new tries.** Only a fault of the disk or the path can pass: a drive can come back, and a missing file can arrive. Wait before each new try, and [stop after a few](production.md#faults-and-files). A new try begins at the first event, so your code has to be [safe to repeat](production.md#restarts-and-repeated-events).
-- **Details for whoever looks into it.** The program prints the kind of the fault, but not which file it is, where in the file the fault is, or which good event came last. The error of a damaged file has the place and the event, if they are known. Log them, with a name for the file that [holds no secret](production.md#security).
+- **An action for each case.** The program prints advice for a person. Yours has to act on it: get another copy of a damaged file, and try again after an error of the disk or the path if its cause may be gone. After any other error, set the file aside. [Report whatever you can't mend](production.md#faults-and-files), or the missing events go unnoticed.
+- **A file that isn't there.** It can be late, or the folder in the settings can be wrong. The program can't tell the two apart. Check the folder when your program starts. Give a late file a deadline, and [raise an alarm](production.md#operations) when it has passed.
+- **A new try.** It begins at the first event. If your loop acts on events, it gets those before the fault again, and has to be [safe to repeat](production.md#restarts-and-repeated-events). Wait before each try, and stop after a few.

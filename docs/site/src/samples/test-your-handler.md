@@ -23,6 +23,7 @@ The handler keeps the highest temperature of each sensor. The test stands below 
 The whole files: [C#](../../../../dotnet/samples/Spruit.Samples.Handler.Tests/HighestReadingsTests.cs), [F#](../../../../dotnet/samples/Spruit.Samples.FSharp.Handler.Tests/HighestReadingsTests.fs), [Rust](../../../../rust/crates/spruit-eventhubs/tests/test_your_handler.rs).
 
 - **The handler gets real events.** Spruit decodes the file as it does in your program, so the test also covers how your code reads a body.
+- **The handler refuses a temperature that isn't finite.** In C# and F#, the JSON library reads `1e400` as infinity, and that would stay the highest temperature for good.
 - **The handler doesn't know where an event comes from.** It takes one event, and opens no file itself. That is what makes the test so short.
 - **The file has the special cases.** Two of its six events are heartbeats: one has an empty body, and one has none. Without the check for them, the test fails.
 - **The file belongs to the test.** Keep it in your repository. In .NET, the project file copies it to the folder in which the test runs ([C#](../../../../dotnet/samples/Spruit.Samples.Handler.Tests/Spruit.Samples.Handler.Tests.csproj), [F#](../../../../dotnet/samples/Spruit.Samples.FSharp.Handler.Tests/Spruit.Samples.FSharp.Handler.Tests.fsproj)). In Rust, the path begins at the folder of your crate.
@@ -55,13 +56,15 @@ cargo test --manifest-path rust/Cargo.toml -p spruit-eventhubs --test test_your_
 
 ---
 
-One test runs, and it passes. To see it fail, take the check for heartbeats out of the handler.
+Two tests run, and they pass. The second one is in the whole file only: it gives the handler a temperature that isn't finite. To see the first one fail, take the check for heartbeats out of the handler.
 
 ## Before you use this in production
 
-The handler and its test leave these out. [From a sample to production](production.md) has more on each, and what else to think of.
+[From a sample to production](production.md) says what else a program needs, and what else to test.
 
-- **A test with an event that the handler can't process.** A body that isn't empty and isn't JSON makes the handler fail, and the loop with it. Decide what your program does then, and test it. [First save the event and report it, then go on](production.md#faults-and-files). If saving fails, stop.
-- **Tests with a damaged file and with a stop in the middle.** Check that your program [reports the file as incomplete](production.md#faults-and-files). After a stop, it has to [finish the current event](production.md#stopping-load-and-several-copies), and must not take the file for finished.
-- **A test with repeated events.** After a restart, events come again. This handler keeps a maximum, so that does no harm. One that counts or adds up would be wrong. Give the file twice to the same handler, without a new start in between, and [check that the result stays the same](production.md#restarts-and-repeated-events).
-- **A place for the result.** The handler keeps it in memory, so it is gone when the program ends. [Save it when the file is finished](production.md#restarts-and-repeated-events).
+- **A wrong value that stays the highest.** The handler takes every finite number. One reading in Fahrenheit, or a sensor that reports 1000 degrees, stays the highest until a higher one comes. [Refuse an unexpected unit or a value out of range](production.md#security), and test that a refused reading leaves the maximum as it was.
+- **Memory that the sender controls.** The handler keeps one entry for each name of a sensor, and the sender chooses the names. New names without end need memory without end. Check them against a list that you know, or [limit what you keep](production.md#stopping-load-and-several-copies).
+- **A body that isn't what you expect.** An event without a body counts as a heartbeat here: check that this is so in your hub. At any other body that isn't such JSON, the handler fails, and the loop with it. Decide what your program does then, and test it. If later events don't depend on it, [save it, report it and go on](production.md#faults-and-files). Otherwise stop.
+- **A result from a part of the file.** After a fault or a stop in the middle, the handler has the highest of the events so far. Test that your program marks this result as partial or holds it back, and that it doesn't [note the file as finished](production.md#restarts-and-repeated-events).
+
+**What this test doesn't prove:** the one shown here covers six good events, read once and to the end. It says nothing about a damaged file, a stop in the middle or a restart, and [the result is only in memory](production.md#restarts-and-repeated-events).

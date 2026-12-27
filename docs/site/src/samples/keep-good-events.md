@@ -58,12 +58,14 @@ It prints:
 
 ## Before you use this in production
 
-The program leaves these out. [From a sample to production](production.md) has more on each, and what else to think of.
+[From a sample to production](production.md) says what else a program needs.
 
-- **Another copy of the file.** The program only reports the fault. If the file is damaged, yours has to get another copy, or the events from the fault on stay missing. That copy gives the good events again, so [make your code safe to repeat](production.md#restarts-and-repeated-events).
-- **A check that the file is complete.** If it was cut off exactly between two blocks, the program finds no fault, and says nothing of the missing events. [Compare its length](production.md#faults-and-files) with that of the original before you read it.
-- **A limit on memory.** The program keeps all good events until the end. A large file then needs much memory. [Handle each event in the loop](production.md#stopping-load-and-several-copies) if you can.
-- **Faults of the disk.** If one comes in the middle, the program ends with that error and prints no count. The good events that it has kept are lost. See [Tell errors apart](tell-errors-apart.md).
+- **A result from a part of the file.** The count covers the readable part only, and a maximum or a sum over it can be too low. Mark such a result as partial, or hold it back until you have [a sound copy](production.md#faults-and-files).
+- **A file cut off between two blocks.** The program finds no fault in it, and says nothing of the missing events. [Compare its length](production.md#faults-and-files) with that of the original before you read it.
+- **The good events a second time.** A sound copy gives them again. If you have used them already, a sum counts them twice. [Make your code safe to repeat](production.md#restarts-and-repeated-events).
+- **All events in memory.** The program keeps them until the end, so a large file needs much memory. If the disk fails before that, they are lost, and no count is printed. [Handle each event in the loop](production.md#stopping-load-and-several-copies) if you can.
+
+**What a run doesn't prove:** exit code 0 says that Spruit has found no fault. It doesn't say that the file is complete.
 
 ## Without Spruit
 

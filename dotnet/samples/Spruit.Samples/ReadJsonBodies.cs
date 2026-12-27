@@ -25,6 +25,11 @@ internal static class ReadJsonBodies
                 string sensor = body.RootElement.GetProperty("sensor").GetString()
                     ?? throw new JsonException("no sensor");
                 double celsius = body.RootElement.GetProperty("celsius").GetDouble();
+                if (!double.IsFinite(celsius)) // 1e400, for example
+                {
+                    throw new JsonException("no finite temperature");
+                }
+
                 Console.WriteLine($"{found.SequenceNumber} {sensor}: {celsius} degrees");
             }
         }
