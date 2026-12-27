@@ -4,3 +4,5 @@
   href: evaluate.md
 - name: "What Spruit promises about delivery"
   href: delivery.md
+- name: "Limits when you read a Capture file"
+  href: limits.md

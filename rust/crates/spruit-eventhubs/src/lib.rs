@@ -13,9 +13,11 @@
 //! [`spruit-core`]: https://github.com/pcshrosbree/spruit/tree/main/rust/crates/spruit-core
 //!
 //! So far the crate reads one Capture file, from a local disk with [`LocalCaptureFile`]
-//! or from bytes that a program supplies with [`CaptureFile`]. The parts below are
-//! planned, and these reads use the Avro decoder of the first. The .NET and Rust implementations share a
-//! specification in the repository's `spec/` directory. Some rules are still open.
+//! or from bytes that a program supplies with [`CaptureFile`]. Both use the Avro
+//! decoder of the first part below. None of the three parts is finished. Some of their
+//! code is in the crate already, with tests, and no program can call it yet. The .NET and
+//! Rust implementations share a specification in the repository's `spec/` directory.
+//! Some rules are still open.
 //!
 //! - **The file reader.** Blob listing by date prefix, an index of each
 //!   blob's first sequence number and enqueued time, ranged reads, and an Avro
@@ -26,8 +28,9 @@
 //!   the receiver at the last delivered sequence number, inclusive, and checks
 //!   that the first event back is that same event. Moving back to the files
 //!   uses the same check in reverse. Sequence numbers increase but may skip
-//!   values, so continuity is proven by overlap, never by `last + 1`. A check
-//!   that fails becomes a gap item.
+//!   values, so continuity is proven by overlap, never by `last + 1`. If the
+//!   check fails, the reader stays with the source that it has, or gives a gap item
+//!   before it goes on, or ends the read with an error.
 //!
 //! The boundary between this connector and `spruit-core` stays internal until
 //! a second connector exists. The connector interface will be extracted from

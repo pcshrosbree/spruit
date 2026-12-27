@@ -142,6 +142,7 @@ decisions/README.html
 guide/delivery.html
 guide/evaluate.html
 guide/index.html
+guide/limits.html
 index.html
 samples/act-safely.html
 samples/index.html

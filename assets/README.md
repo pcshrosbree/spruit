@@ -39,6 +39,7 @@ and the clear-space rule.
 | Use | Asset |
 | --- | --- |
 | README banner | `readme/spruit-readme-banner-1280x640.svg`, and `readme/spruit-readme-banner-1280x640-dark.svg` in dark mode, full width. The alt text gives the words on the banner, so change it if they change |
+| Package READMEs | `social/spruit-linkedin-cover-1128x191.png`, and `social/spruit-linkedin-cover-1128x191-dark.png` in dark mode, full width, by their full addresses on `main`. NuGet doesn't list HTML as supported, so a NuGet README gets one of them for both themes |
 | This guide's header | `logo/spruit-lockup-horizontal.svg`, and `logo/spruit-lockup-horizontal-dark.svg` in dark mode, linked to the README |
 | NuGet package icons | one for each package, listed under [NuGet package icons](#nuget-package-icons); a package without its own ships `icon/spruit-icon-128-dark.png` (NuGet needs a PNG or JPEG) |
 | Rust documentation logo | `icon/spruit-icon-128-dark.png` |
@@ -196,7 +197,7 @@ background.
 | `social/spruit-github-social-preview-1280x640` | 1280 × 640 | the repository's social preview; GitHub needs the PNG |
 | `social/spruit-docs-open-graph-1200x630` | 1200 × 630 | link previews of the documentation site; what matters is inside the centred 1200 × 600 |
 | `social/spruit-link-card-1200x630` | 1200 × 630 | a simpler link card: the lockup and the tagline |
-| `social/spruit-linkedin-cover-1128x191` | 1128 × 191 | a LinkedIn page cover |
+| `social/spruit-linkedin-cover-1128x191` | 1128 × 191 | a LinkedIn page cover, and the banner of the package READMEs |
 | `social/spruit-social-header-1500x500` | 1500 × 500 | a social profile header |
 | `readme/spruit-readme-banner-1280x640` | 1280 × 640 | the README's banner, in the GitHub social preview's design: the wordmark and the tagline, and the mark on its construction grid as a diagram of Event Hubs Capture and a live feed joining into one stream |
 | `slides/spruit-slide-title-background-1920x1080` | 1920 × 1080 | a title-slide background with room for a title |

@@ -122,7 +122,7 @@ _layout: landing
 
 <nav class="sections" aria-label="What each section holds">
 <ul>
-<li><a href="guide/index.md">Guide</a><p>So far: how to evaluate Spruit, and what it promises about delivery. The rest comes with the reader of a partition.</p></li>
+<li><a href="guide/index.md">Guide</a><p>So far: how to evaluate Spruit, what it promises about delivery, and the limits of reading a Capture file. The rest comes with the reader of a partition.</p></li>
 <li><a href="samples/index.md">Samples</a><p>Small programs in C#, F# and Rust that read a Capture file.</p></li>
 <li><a href="../../design/README.md">Concepts</a><p>The design: goals, invariants, <a href="../../design/reader.md">the reader</a>, merge and coordination.</p></li>
 <li><a href="../../../spec/README.md">Specification</a><p>The exact rules for both implementations; being written.</p></li>

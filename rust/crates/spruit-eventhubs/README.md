@@ -1,24 +1,56 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/pcshrosbree/spruit/main/assets/social/spruit-linkedin-cover-1128x191-dark.png">
+    <img alt="Spruit: multiple sources, one continuous stream. Event Hubs Capture and a live feed join into one stream." src="https://raw.githubusercontent.com/pcshrosbree/spruit/main/assets/social/spruit-linkedin-cover-1128x191.png" width="100%">
+  </picture>
+</p>
+
+[![CI](https://github.com/pcshrosbree/spruit/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pcshrosbree/spruit/actions/workflows/ci.yml)
+[![Documentation](https://img.shields.io/badge/docs-site-17625A)](https://pcshrosbree.github.io/spruit/)
+[![Rust 1.100+](https://img.shields.io/badge/rust-1.100%2B-885037?logo=rust)](https://github.com/pcshrosbree/spruit/blob/main/docs/decisions/0006-rust-toolchain-and-msrv.md)
+[![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-17625A)](#licence)
+
 # spruit-eventhubs
 
-This crate is the Azure Event Hubs connector of
-[Spruit](https://pcshrosbree.github.io/spruit/). It is designed to read one
-Event Hubs partition as a single continuous stream. Old events come from the
-blobs that Event Hubs Capture writes to Azure Storage, and recent events from
-the hub over AMQP 1.0. The switch between the two is automatic, and each switch
-yields a mode-change item, which the consumer may ignore.
+**Read an Azure Event Hubs Capture file: one block at a time, from a disk or from memory.**
 
-**Status: early development.** So far the crate reads one Capture file, from a
-local disk or from bytes that a program supplies. Nothing in it reads from Azure
-Storage or from the hub yet.
+> **Early development, and not on crates.io yet.** Nothing that a program can use reads from Azure Storage or from the hub. Both are planned.
+
+An event hub keeps its events for a limited time. With Event Hubs Capture switched on, those that it saves live on in files in
+Azure Storage, for as long as you keep the files. The newest events may be in the hub alone. So a program that needs both has two sources to read, and
+a join between them to get right. [Spruit](https://pcshrosbree.github.io/spruit/) is being built to be that join: one continuous
+stream for each partition. This crate starts with the files.
+
+## What you can do with it today
+
+- **Get events, not Avro records.** Each has a sequence number and a time in UTC. If they are there, you also get its body, its partition key,
+  the fields of its message, such as an id, and its properties and annotations with the types that Capture kept. `event.dropped()` names
+  the keys whose values were lost, if Spruit can tell.
+- **Log an event without its contents.** Its `Debug` text shows only its number and its time.
+- **Keep what is good in a damaged file.** The events that Spruit can read before the fault come first. Then a `ReadError::Capture`
+  says what is wrong, with the sequence number of the last event that you got, if there was one.
+- **Read a local file that is larger than the memory.** Spruit decodes one block at a time. A file that you have in memory works too, with
+  `CaptureFile::open`.
+- **Test your own code without Azure.** A small Capture file with invented events is enough.
+
+## Try it
+
+In a new project (`cargo new`, with Rust 1.100 or newer), add the crate. Without the parts for Azure Storage, which nothing public uses yet, it
+brings only seven other crates:
+
+```sh
+cargo add spruit-eventhubs --git https://github.com/pcshrosbree/spruit --no-default-features
+```
+
+Put [`readings.avro`](https://github.com/pcshrosbree/spruit/raw/main/testdata/samples/readings.avro), a small file of invented events, into
+the project's folder, and this into `src/main.rs`:
 
 ```rust,no_run
-use std::path::Path;
-
 use spruit_eventhubs::{LocalCaptureFile, ReadError};
 
-fn print_events(path: &Path) -> Result<(), ReadError> {
-    for block in LocalCaptureFile::open(path)?.blocks() {
-        // After a fault, this returns the error. The events before it have been printed.
+fn main() -> Result<(), ReadError> {
+    for block in LocalCaptureFile::open("readings.avro")?.blocks() {
+        // An error ends the read here. The events before it are printed already.
         let block = block?;
         for event in block.events() {
             println!("{} {}", event.sequence_number(), event.enqueued_time());
@@ -28,40 +60,63 @@ fn print_events(path: &Path) -> Result<(), ReadError> {
 }
 ```
 
-A time prints as a date and time in UTC, such as `2026-12-17T22:21:14.123Z`.
+`cargo run` prints:
 
-`LocalCaptureFile` decodes one block of the file at a time, so the file can be
-larger than the memory. It must not change while the program uses it: Spruit
-notices only some changes. If the disk fails where the next block is, the read ends
-with `ReadError::Io`, after the events before it. `CaptureFile::open` reads a file
-whose bytes are all in memory, in the same way.
+```text
+101 2026-12-17T22:21:14.123Z
+102 2026-12-17T22:21:15.123Z
+103 2026-12-17T22:21:16.123Z
+104 2026-12-17T22:21:17.123Z
+107 2026-12-17T22:21:20.123Z
+108 2026-12-17T22:21:21.123Z
+```
 
-Reading a local file blocks its thread, and decoding keeps it busy. In an
-asynchronous program, do both on another thread, for example inside tokio's
-`spawn_blocking`: open the file there, and go through its blocks there.
+The numbers rise, but not always by one. A missing number alone doesn't mean that an event was lost.
 
-The decoder has limits, so the memory that a damaged or hostile file can make it
-use is bounded. The bound is not tight: a crafted file of less than 1 MB can need
-about 700 MiB. If the system refuses memory for the schema's text, a block's data
-or the events, the read ends with `ReadError::OutOfMemory`. If one of a few small
-allocations fails, the process ends instead. Linux can also kill the process if
-it goes over a container's memory limit.
+An event borrows from its block. To keep an event, keep the block, or copy the fields that you need.
 
-A sound file can go over a limit too, for instance with a very large block. The
-read then ends with a `ReadError::Capture` of the kind
-`CaptureErrorKind::LimitExceeded`. A program cannot set the limits yet.
+**More to run:** [seven samples](https://pcshrosbree.github.io/spruit/samples/), for JSON bodies, properties,
+damaged files, errors, asynchronous programs and tests.
 
-## What it will hold
+## What is coming
 
-- The file reader: blob listing, a per-blob index, ranged reads and an Avro
-  decoder for the Capture record schema.
-- The live reader: an AMQP 1.0 receiver on one partition.
-- The seam logic. Each switch between files and live is a seam. At every
-  seam, the connector will check for overlap. Whenever it cannot prove
-  continuity, it will yield a gap item: the stream item that reports a break
-  to the consumer.
+- **A partition as one stream,** from the oldest Capture file that is there to the newest event, with one checkpoint for both
+  sources.
+- **A check at every switch between the files and the hub.** Spruit looks for the last event that it gave you in the other source. If it can't
+  establish that nothing is missing, it stays with the source that it has, or puts a *gap item* into the stream before it goes on, or ends
+  the read with an error. Some losses can't be noticed.
+- **A start where you want it:** the oldest event, only new events, a time, a sequence number, an offset or a checkpoint.
 
-The connector will yield the stream items defined in `spruit-core`.
+**Built, not yet exposed:** some of it is in this crate already, with tests, and no program can call it yet. One part reads a partition's files
+one after the other from memory. Another gets one page of the list of files from Azure Storage. The two aren't connected, and nothing fetches the
+files themselves yet.
+
+The [roadmap](https://github.com/pcshrosbree/spruit/blob/main/ROADMAP.md#where-to-start) shows how far each part is. What the reader will promise, and
+what it can't, is in [What Spruit promises about delivery](https://pcshrosbree.github.io/spruit/guide/delivery.html).
+
+## Good to know
+
+- **Keep the file unchanged for as long as you use its `LocalCaptureFile`.** Spruit notices only some changes. Others can go unnoticed, or look
+  like damage.
+- **A file that was cut off exactly between two blocks looks whole.** And one file can't tell you whether events are missing before or after
+  it.
+- **Keep secrets out of the file's path.** An error can show the path. Spruit removes what looks like a secret, but can't find every one.
+- **Opening and reading a local file block the thread,** and decoding keeps it busy. In an asynchronous program, do it all on another
+  thread, for example inside tokio's `spawn_blocking`.
+- **Limit the memory of a program that reads files from others.** A crafted file of less than 1 MB can need about 700 MiB. If memory
+  runs out, the process can end without an error from Spruit.
+- **The default feature `storage`** brings more than 120 crates, and on Linux and macOS it needs a C compiler. Nothing public uses it yet, so
+  `--no-default-features` costs you nothing today.
+
+[All the limits, and what happens at each](https://pcshrosbree.github.io/spruit/guide/limits.html)
+
+## Help and feedback
+
+- [Documentation](https://pcshrosbree.github.io/spruit/) and [API reference](https://pcshrosbree.github.io/spruit/api/)
+- [Questions and faults](https://github.com/pcshrosbree/spruit/issues), and [how to contribute](https://github.com/pcshrosbree/spruit/blob/main/CONTRIBUTING.md)
+- [Report a vulnerability in private](https://github.com/pcshrosbree/spruit/blob/main/SECURITY.md)
+- [Changes](https://github.com/pcshrosbree/spruit/blob/main/rust/crates/spruit-eventhubs/CHANGELOG.md)
+- For .NET, there is [Spruit.EventHubs](https://github.com/pcshrosbree/spruit/tree/main/dotnet/src/Spruit.EventHubs).
 
 ## Licence
 
