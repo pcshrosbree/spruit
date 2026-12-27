@@ -29,13 +29,13 @@ rust-fmt-check:
 rust-clippy:
     cargo clippy --workspace --all-targets --all-features --locked --config "build.warnings='deny'" -- -D warnings
 
-# Check that Clippy reports a use of each call that a clippy.toml forbids. The uses are in a crate
-# outside the workspace, which has no dependencies.
-[doc('Check that Clippy reports each forbidden call')]
+# Check that Clippy reports a use of each call that a clippy.toml forbids, that the files with the reader's rules use no clock and
+# send nothing, and that only one file has a client of the storage library. The uses are in a crate outside the workspace. It depends on the storage library alone, whose calls are among them.
+[doc('Check that Clippy reports each forbidden call, and that the rules send nothing')]
 [group('rust')]
 [working-directory('rust/forbidden-uses')]
 rust-forbidden-uses:
-    cargo test --locked --test proof
+    cargo test --locked --test proof --test rules
 
 # Nextest skips doctests, so they run separately afterwards. Extra arguments
 # go to nextest, for example `just rust-test --profile ci`. They reach the shell unquoted, so
@@ -75,12 +75,13 @@ rust-doc:
 
 # Extra arguments go to `cargo deny check`: the daily run in scheduled.yml adds
 # `-D yanked -D index-failure`, so that a crate withdrawn from crates.io fails there and only there.
-# They reach the shell unquoted, as in rust-test above.
+# They reach the shell unquoted, as in rust-test above. forbidden-uses is a workspace of its own.
 [doc('Check dependencies: advisories, licences, bans and sources (rust/deny.toml).')]
 [group('rust')]
 [working-directory('rust')]
 rust-deny *args:
     cargo deny --locked check {{ args }}
+    cargo deny --locked --manifest-path forbidden-uses/Cargo.toml --config deny.toml check {{ args }}
 
 # Writes an HTML report to rust/target/llvm-cov/html/, and lcov.info and
 # summary.txt beside that folder. The first step removes old profiles, which

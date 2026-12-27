@@ -11,6 +11,8 @@ updates:
       - /rust
       # The comparisons with Apache's Avro library, a workspace of their own.
       - /rust/samples/apache-avro
+      # Tries the calls of the storage library that Clippy refuses, at the version that Spruit uses.
+      - /rust/forbidden-uses
     schedule:
       interval: weekly
     cooldown:

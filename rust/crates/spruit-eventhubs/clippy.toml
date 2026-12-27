@@ -68,4 +68,14 @@ disallowed-methods = [
   { path = "std::vec::Vec::insert", reason = "panics if the place is past the end: compare it first" },
   { path = "std::vec::Vec::remove", reason = "panics unless the place is below the length: compare it first" },
   { path = "std::vec::Vec::swap_remove", reason = "panics unless the place is below the length: compare it first" },
+  # Every request to storage goes through one file, so that a layer for faults meets it (decision 0118). This finds only the calls
+  # that are listed here. It is about requests, and not about code that runs for each event. Without the feature `storage`, there is
+  # no such library, and Clippy would warn of the paths but for `allow-invalid`.
+  { path = "azure_storage_blob::clients::BlobContainerClient::list_blobs", reason = "call it in storage/container.rs alone, the one place that sends requests to storage", allow-invalid = true },
+  { path = "azure_storage_blob::clients::BlobContainerClient::get_properties", reason = "call it in storage/container.rs alone, the one place that sends requests to storage", allow-invalid = true },
+  { path = "azure_storage_blob::clients::BlobContainerClient::exists", reason = "call it in storage/container.rs alone, the one place that sends requests to storage", allow-invalid = true },
+  { path = "azure_storage_blob::clients::BlobClient::download", reason = "call it in storage/container.rs alone, the one place that sends requests to storage", allow-invalid = true },
+  { path = "azure_storage_blob::clients::BlobClient::download_into", reason = "call it in storage/container.rs alone, the one place that sends requests to storage", allow-invalid = true },
+  { path = "azure_storage_blob::clients::BlobClient::get_properties", reason = "call it in storage/container.rs alone, the one place that sends requests to storage", allow-invalid = true },
+  { path = "azure_storage_blob::clients::BlobClient::exists", reason = "call it in storage/container.rs alone, the one place that sends requests to storage", allow-invalid = true },
 ]

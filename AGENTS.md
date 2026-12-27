@@ -84,6 +84,14 @@ just --list         # every recipe
   change. A seam here is a place where behaviour can be substituted; it is unrelated to the
   seam between files and live.
 
+## Requests
+
+- The reader's rules do no I/O and read no clock. They are told what arrived and what time it is.
+- Every request to the outside goes through the one place where a layer for faults can stand. Do not call the client library from anywhere else.
+- The layer for faults only decides: go ahead, wait, refuse, or send the request and lose its reply. The code through which the answer passes stays in one place, and as short as it is.
+
+This is for requests, and not for code that runs for each event.
+
 ## Testing
 
 - Tests exist to find bugs. Never skip, filter out, ignore or weaken a test to make a commit,

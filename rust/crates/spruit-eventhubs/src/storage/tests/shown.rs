@@ -10,7 +10,7 @@ use crate::retry::run::{NoToken, RunningRequest, Sender};
 use crate::retry::silence::Hearing;
 use crate::retry::steps::TryFailure;
 use crate::storage::answer_head::AnswerHead;
-use crate::storage::list_page::PageSender;
+use crate::storage::container::PageSender;
 
 /// The real sender, which also shows the test what its try has heard.
 pub(super) struct Shown {

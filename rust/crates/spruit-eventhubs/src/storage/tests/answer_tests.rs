@@ -18,7 +18,8 @@ use crate::retry::strategy::RetryStrategy;
 use crate::retry::{RequestKind, RetryContext, RetryFailure, TryResult};
 use crate::storage::NoPage;
 use crate::storage::answer_head::{AnswerHead, StorageCode};
-use crate::storage::list_page::{Container, PageError, PageSender, WhichPage};
+use crate::storage::container::{Container, PageSender};
+use crate::storage::list_page::{PageError, WhichPage};
 use crate::storage::lookup::Lookup;
 use crate::storage::wire::since_1970;
 

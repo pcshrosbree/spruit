@@ -11,7 +11,8 @@ use crate::retry::steps::EndReason;
 use crate::retry::strategy::RetryStrategy;
 use crate::retry::{RequestKind, RetryContext, RetryFailure, StorageMemory, TryResult};
 use crate::storage::NoPage;
-use crate::storage::list_page::{Container, Entry, ListPage, PageError, PageSender, WhichPage};
+use crate::storage::container::{Container, PageSender};
+use crate::storage::list_page::{Entry, ListPage, PageError, WhichPage};
 
 /// No test needs that long.
 pub(super) const REAL_MINUTE: Duration = Duration::from_secs(60);
@@ -80,10 +81,19 @@ pub(super) fn request_of<S: Sender>(
     sender: S,
     strategy: &Arc<Tries>,
 ) -> RunningRequest<S::Answer> {
+    request_with(None, hub, sender, strategy)
+}
+
+pub(super) fn request_with<S: Sender>(
+    limit: Option<Duration>,
+    hub: &Arc<StorageMemory>,
+    sender: S,
+    strategy: &Arc<Tries>,
+) -> RunningRequest<S::Answer> {
     let request = Request {
         number: 1,
         kind: RequestKind::ListFiles,
-        limit: None,
+        limit,
     };
     let strategy: Arc<dyn RetryStrategy> = Arc::<Tries>::clone(strategy);
     start(request, strategy, Arc::clone(hub), sender).unwrap()

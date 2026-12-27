@@ -19,7 +19,8 @@ use super::server::{
 use super::shown::{hears_now, shown};
 use crate::retry::{RetryFailure, TryResult};
 use crate::storage::NoPage;
-use crate::storage::list_page::{Container, WhichPage};
+use crate::storage::container::Container;
+use crate::storage::list_page::WhichPage;
 use crate::storage::page_bounds::{MOST_BYTES, MOST_ENTRIES};
 use crate::storage::wire::{Fault, NoClient, why};
 

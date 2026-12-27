@@ -105,6 +105,14 @@ On a hot path:
 
 Off hot paths, clarity wins. Measure before optimising, with BenchmarkDotNet in Release, no debugger attached, consuming every result; `[MethodImpl(MethodImplOptions.AggressiveInlining)]` goes only where a benchmark shows the gain.
 
+## Requests
+
+- The reader's rules do no I/O and read no clock. They are told what arrived and what time it is.
+- Every request to the outside goes through the one place where a layer for faults can stand. Do not call the client library from anywhere else.
+- The layer for faults only decides: go ahead, wait, refuse, or send the request and lose its reply. The code through which the answer passes stays in one place, and as short as it is.
+
+This is for requests, and not for code that runs for each event.
+
 ## Untrusted input
 
 Capture blobs, AMQP frames, and HTTP and storage responses are untrusted bytes, and may be malformed or hostile.

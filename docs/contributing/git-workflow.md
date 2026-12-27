@@ -177,7 +177,7 @@ both of the hook's checks passed.
 | | Rust samples | Linux only: `just rust-samples-check`: clippy and the tests of the comparisons with Apache Avro in `rust/samples/` | Yes |
 | | .NET | Both target frameworks on every platform. Linux: `just dotnet-check` and the documentation site's tests (`just docs-test`). Windows and macOS: build, the programs in `tools/`, and the tests through `just dotnet-coverage` | Yes |
 | | Spikes | Linux only: `just spikes-check`: the C# probe's format check and build, and the offline checks of the Azure set-up's template, which `just spikes-setup-check` runs alone, the check that the shared Capture file cases are up to date, and the Rust prototype's checks ([`spikes/`](../../spikes/README.md)) | Yes |
-| | Supply chain | `just rust-deny`: advisories, licences, bans, sources; `just rust-samples-deny`: the same for the comparisons in `rust/samples/` | Yes |
+| | Supply chain | `just rust-deny`: advisories, licences, bans, sources, also for `rust/forbidden-uses`; `just rust-samples-deny`: the same for the comparisons in `rust/samples/` | Yes |
 | | Coverage | `just rust-coverage`, `just dotnet-coverage`; reports uploaded as an artifact. It fails if its tests or tools fail; there is no minimum percentage | Yes |
 | [`pages.yml`](../../.github/workflows/pages.yml) | Docs | `just docs-test`, `just docs-build` and the check in Chrome, when a change touches `docs/`, `spec/`, the code the API reference is built from, the recipes, or the shared build files (the README, the roadmap and the other root documents do not). On `main`, it then deploys the site to GitHub Pages | Yes |
 | | Docs tests and build | `just docs-test`, `just docs-build` on Windows and macOS, when the Docs job runs; no check in Chrome and no deployment | Yes |

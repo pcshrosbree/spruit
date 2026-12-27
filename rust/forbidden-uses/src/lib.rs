@@ -1,6 +1,8 @@
 //! One use of each call that a clippy.toml in rust/ forbids, under a comment that names it as the clippy.toml does.
 //! `tests/proof.rs` checks that Clippy reports each.
 
+use azure_storage_blob::{BlobClient, BlobContainerClient};
+
 /// The calls that rust/clippy.toml forbids in every crate.
 pub fn in_every_crate() {
     // std::time::Instant::now
@@ -112,4 +114,18 @@ pub fn in_spruit_eventhubs() {
     let _ = |x: &mut Vec<u8>| x.remove(1);
     // std::vec::Vec::swap_remove
     let _ = |x: &mut Vec<u8>| x.swap_remove(1);
+    // azure_storage_blob::clients::BlobContainerClient::list_blobs
+    let _ = |x: &BlobContainerClient| x.list_blobs(None).is_ok();
+    // azure_storage_blob::clients::BlobContainerClient::get_properties
+    let _ = |x: &BlobContainerClient| drop(x.get_properties(None));
+    // azure_storage_blob::clients::BlobContainerClient::exists
+    let _ = |x: &BlobContainerClient| drop(x.exists());
+    // azure_storage_blob::clients::BlobClient::download
+    let _ = |x: &BlobClient| drop(x.download(None));
+    // azure_storage_blob::clients::BlobClient::download_into
+    let _ = |x: &BlobClient, y: &mut [u8]| drop(x.download_into(y, None));
+    // azure_storage_blob::clients::BlobClient::get_properties
+    let _ = |x: &BlobClient| drop(x.get_properties(None));
+    // azure_storage_blob::clients::BlobClient::exists
+    let _ = |x: &BlobClient| drop(x.exists());
 }

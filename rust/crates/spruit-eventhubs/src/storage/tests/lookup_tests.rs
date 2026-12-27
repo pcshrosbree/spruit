@@ -14,7 +14,8 @@ use tokio::time::{advance, timeout};
 use super::asking::{REAL_MINUTE, StillClock, Tries, last_failure, page_with_one_file, request_of};
 use super::server::{RefusingPort, SECRET, Server, Step, answer, one_file};
 use crate::retry::{RetryFailure, StorageMemory, TryResult};
-use crate::storage::list_page::{Container, PageSender, WhichPage};
+use crate::storage::container::{Container, PageSender};
+use crate::storage::list_page::WhichPage;
 use crate::storage::lookup::{Lookup, MOST_LOOKUPS};
 
 fn named(port: u16) -> Url {

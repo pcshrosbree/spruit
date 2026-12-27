@@ -14,7 +14,8 @@ use super::shown::{FirstTry, Shown};
 use crate::retry::run::{Request, RunningRequest, start};
 use crate::retry::strategy::RetryStrategy;
 use crate::retry::{RequestKind, RetryContext, TryResult};
-use crate::storage::list_page::{Container, PageSender, WhichPage};
+use crate::storage::container::{Container, PageSender};
+use crate::storage::list_page::WhichPage;
 
 /// So many at once. Each can need two sockets here, and some systems allow only 256.
 const AT_ONCE: u64 = 50;

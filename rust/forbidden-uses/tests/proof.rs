@@ -32,9 +32,13 @@ fn forbidden(settings: &Path) -> Vec<String> {
         .filter(|line| !line.trim_start().starts_with('#'));
     let mut calls: Vec<_> = entries
         .map(|line| {
-            let entry = line
-                .strip_prefix("  { path = \"")
-                .and_then(|rest| rest.strip_suffix("\" },"));
+            let entry = line.strip_prefix("  { path = \"").and_then(|rest| {
+                let rest = rest.strip_suffix(" },")?;
+                // For a call of a library that is not there with every feature.
+                rest.strip_suffix(", allow-invalid = true")
+                    .unwrap_or(rest)
+                    .strip_suffix('"')
+            });
             let parts = entry.and_then(|entry| entry.split_once("\", reason = \""));
             // A quotation mark in the reason would hide a second entry on the line.
             let parts = parts.filter(|(_, reason)| !reason.contains('"'));
@@ -145,6 +149,26 @@ fn check(settings: &Path, name: &str, only_shared: bool) {
     }
     calls.sort();
     assert_eq!(calls, forbidden, "reported, and in {}", settings.display());
+}
+
+/// The versions of the storage library in a lock file.
+fn storage_library(lock: &Path) -> Vec<String> {
+    let text = read(lock);
+    let after = text
+        .split("name = \"azure_storage_blob\"\nversion = \"")
+        .skip(1);
+    after
+        .map(|rest| rest.split('"').next().unwrap_or_default().to_owned())
+        .collect()
+}
+
+/// Otherwise, the list would be tried on calls that the product no longer has.
+#[test]
+fn the_storage_library_is_the_one_of_the_product() {
+    let ours = storage_library(&Path::new(HERE).join("Cargo.lock"));
+    let of_the_product = storage_library(&Path::new(HERE).join("../Cargo.lock"));
+    assert_eq!(ours.len(), 1);
+    assert_eq!(ours, of_the_product, "raise the version in both");
 }
 
 #[test]

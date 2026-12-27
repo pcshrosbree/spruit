@@ -163,6 +163,14 @@ Give each exemption a narrow reason, and re-allow these lints in tests where nee
 - **Time comes from a clock that a test can replace.** A function takes the time as a value, or takes the clock. Only the outermost code reads the real one, with an [exception](#forbidden-calls) that says so. Never wait by sleeping: wait on the condition itself.
 - **Every buffer is bounded** ([the invariants](../design/invariants.md)). A channel or a queue has a limit, and the code says what happens when it is full: the sender waits, and nothing is dropped.
 
+## Requests
+
+- The reader's rules do no I/O and read no clock. They are told what arrived and what time it is.
+- Every request to the outside goes through the one place where a layer for faults can stand. Do not call the client library from anywhere else.
+- The layer for faults only decides: go ahead, wait, refuse, or send the request and lose its reply. The code through which the answer passes stays in one place, and as short as it is.
+
+This is for requests, and not for code that runs for each event.
+
 ## Seams
 
 A seam is a place where behaviour can be substituted without editing the code around it: a closure parameter, a trait, a `cfg` swap, a test hook.
@@ -305,7 +313,8 @@ The lint tables are in `rust/Cargo.toml`; each crate opts in with `[lints] works
 
 - **A crate's clippy.toml replaces the shared one:** Clippy reads only the nearest. So the crate's file repeats all of `rust/clippy.toml`, and a new shared entry goes into both.
 - **An approved exception** is an `#[expect(clippy::disallowed_methods, reason = "...")]` on the statement or the arm with the call.
-- **A misspelt entry only warns, and then forbids nothing.** So each entry has one use in `rust/forbidden-uses/src/lib.rs`, under a comment that names it. `just rust-forbidden-uses` fails if Clippy does not report it there, if an entry or a use is missing, if the crate's file lacks something of the shared one, or if there is another settings file.
+- **A misspelt entry only warns, and then forbids nothing.** So each entry has one use in `rust/forbidden-uses/src/lib.rs`, under a comment that names it. `just rust-forbidden-uses` fails if Clippy does not report it there, if an entry or a use is missing, if the crate's file lacks something of the shared one, or if there is another settings file. It also fails if the storage library there has another version than in the workspace: raise both together.
+- **Two of the three rules on [requests](#requests) are checked.** The calls of the storage library that a reader needs are on the list of `spruit-eventhubs`, and only `storage/container.rs` has an exception. The senders are in the same file. `rust/forbidden-uses/tests/rules.rs` fails if another file names a client of that library. It also lists the files with the reader's rules, and fails if one of them names a clock or something that sends. A new file with rules belongs in that list. It looks for names, so it finds a slip and not every way round. Both checks are about requests, and not meant for code that runs for each event.
 
 ### What gets past the checks
 
