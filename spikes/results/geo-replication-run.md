@@ -55,8 +55,11 @@ The hub's own answers about a partition don't agree on the form either. With two
 | --- | --- | --- |
 | AMQP management, `last_enqueued_offset` | Three parts | Yes, 1,450 of 1,450 |
 | HTTPS, `LastEnqueuedOffset` | A plain number | No, 0 of 1,474 |
+| Microsoft's library, `LastEnqueuedOffsetString` | A negative number | No, 0 of 1,570 |
 
 Three more AMQP answers came without these fields. The plain number over HTTPS was not always that of Capture's files either: it was so in 358 of the 1,029 answers whose event is in a file.
+
+In all 1,570 comparisons with two regions, the library returned the smallest signed 64-bit integer plus the sequence number, written as text. A maintainer of the library [says](https://github.com/Azure/azure-sdk-for-net/issues/65906#issuecomment-8125322366) that the value comes from the service, and that the library doesn't change it. We don't know why our plain AMQP client got another one.
 
 ## Starting again from a saved position
 
@@ -89,6 +92,7 @@ In the example above, a start at number 70,853 gave the new event 70,853, and a 
 - **Capture went on after all five promotions.** The last accepted event was looked for in each of 33 stages, each partition counted on its own. 31 were listed in a file 4 to 60 seconds after they were sent. The other two were among the lost events.
 - **Capture's files hold both histories.** They have 113,844 of the lost events, and new events under the same numbers. The offsets and the times in the files differ in every such pair.
 - **The other 259,085 lost events were in no file** when the run ended, and neither were the 400 with an unclear send.
+- **Some offsets occur twice in a partition's files.** We found 433 such pairs of events, 279 in one partition and 154 in another. The two events of a pair came from different histories, and had different sequence numbers and enqueued times. Once, the offset also fell from one file with events to the next, although the sequence number rose by one.
 - **Five files begin at a number below the end of the file before,** one for each case of a partition that lost events in a promotion. Files without events are left out here. By name and by time, they come after it: their first event is at least 64 seconds later than its last one.
 - **No file held lost events together with events of a higher epoch.** But the first file with lost events also held earlier events that were not lost, in all five cases. So to leave out every file with a lost event would leave out good events too.
 - **We found no explicit mark of a promotion, a region or an epoch** in the 740 files. All have the same header fields, the same schema and the same fields in a record. The properties of 18 of the files, looked at in storage, name no region either.
