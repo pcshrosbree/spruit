@@ -26,10 +26,11 @@
   `azure_identity`, and from a second one if storage needs its own ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md)).
 - Blob access: `azure_storage_blob`, Microsoft's crate, behind an internal interface. Each call fetches
   one part of a file with one request. The crate's retries are off, and one rule of Spruit's decides about every retry
-  ([decision 0072](../decisions/0072-the-storage-library.md)).
+  ([decision 0072](../decisions/0072-the-storage-library.md)). Spruit asks for version 1.1.0 or later. A Cargo feature, `storage`,
+  brings it and is on by default. The program decides what it keeps of the crate's logs and traces ([decision 0099](../decisions/0099-storage-dependencies-logs-and-two-rules-for-retries.md)).
 
-The crate facts above (descriptions, labels, release dates and versions) come from search listings
-dated 16 December 2026. Check them against each crate's documentation before relying on them.
+The crate facts above (descriptions, labels, release dates and versions), but for the version of `azure_storage_blob`,
+come from search listings dated 16 December 2026. Check them against each crate's documentation before relying on them.
 
 ## Events and their memory
 

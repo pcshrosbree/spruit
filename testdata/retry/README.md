@@ -82,13 +82,13 @@ A cancellation or a limit has its effect at its own moment. Spruit cannot interr
 | `cancelled` | The program cancelled before the request had an answer. It also counts if the request had already failed in one of the ways from `refused` to `no_token`, but the program had not taken the error yet. In Rust, nothing comes out then |
 | `threw` | The strategy threw this `exception` |
 
-**The pause after a "no".** How long Spruit pauses after `may_send` has said no is its own matter. A test adds it: `pauses` says how many have passed since the request began, and each one is added to `at`, `from`, `to` and `elapsed`, and taken from `time_left` and `requested_wait`. Without this key, there was none. In the cases, every pause that is taken from `requested_wait` comes after the failure with which storage asked for that wait. The cases hold for every pause of more than a millisecond and less than a second, if all pauses of one request are equally long. No decision sets these bounds. With a shorter pause, `the-limit-after-a-no` and `cancelled-after-a-no` would need one more answer of the strategy. The script tries 2, 100 and 999 milliseconds.
+**The pause after a "no".** Spruit pauses for 100 milliseconds after `may_send` has said no ([decision 0099](../../docs/decisions/0099-storage-dependencies-logs-and-two-rules-for-retries.md)). The cases do not count on that length. A test adds it: `pauses` says how many have passed since the request began, and each one is added to `at`, `from`, `to` and `elapsed`, and taken from `time_left` and `requested_wait`. Without this key, there was none. In the cases, every pause that is taken from `requested_wait` comes after the failure with which storage asked for that wait. The cases hold for every pause of more than a millisecond and less than a second, if all pauses of one request are equally long. With a shorter pause, `the-limit-after-a-no` and `cancelled-after-a-no` would need one more answer of the strategy. The script tries 2, 100 and 999 milliseconds.
 
-**A cancellation and another error.** Decision 0093 says that a cancellation goes before the end of a limit as long as that error has not come out, and leaves the other errors open. The cases go further: a cancellation also goes before the errors of `refused`, `gave_up`, `not_tried_again` and `no_token`.
+**A cancellation and another error.** A cancellation goes before the errors of `time_up`, `refused`, `gave_up`, `not_tried_again` and `no_token`, as long as the error has not come out.
 
 **`ended` throws while the request is ending already.** If that is because of the limit, a cancellation, or a failure after which the rules allow no other try (`not_tried_again`), that first cause counts, and the exception does not come out. In Rust, Spruit catches the panic of `ended` for this. If the request would have gone on, it ends with the exception in .NET. In Rust, `ended` must not panic, and no case asks what follows.
 
-A decision record that says both is to come with the first code for storage.
+[Decision 0099](../../docs/decisions/0099-storage-dependencies-logs-and-two-rules-for-retries.md) says both.
 
 **No case asks for these,** since the decisions leave them open or can be read in two ways:
 

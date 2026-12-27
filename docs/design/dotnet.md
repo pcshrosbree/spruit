@@ -51,6 +51,8 @@
 
 - Capture's files are listed and read in parts with `Azure.Storage.Blobs`, behind an internal interface.
   The library's retries are off, and one rule of Spruit's decides about every retry ([decision 0072](../decisions/0072-the-storage-library.md)).
+  Spruit asks for version 12.30.2 or later, and switches off the library's logs and traces for the client that it makes
+  ([decision 0099](../decisions/0099-storage-dependencies-logs-and-two-rules-for-retries.md)).
 - A hand-written Avro container decoder specialised to the six-field Capture schema. It
   supports the null and deflate codecs ([decision 0012](../decisions/0012-hand-written-avro-decoder.md)).
   A file whose writer schema is not one that Spruit expects stops the read with an error

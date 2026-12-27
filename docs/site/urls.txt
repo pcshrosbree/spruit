@@ -118,6 +118,7 @@ decisions/0094-names-for-retries-and-the-waits-that-spruit-brings-along.html
 decisions/0095-a-silent-partition-can-hide-that-another-has-failed.html
 decisions/0096-five-faults-for-which-spruit-refuses-a-capture-file.html
 decisions/0097-capture-files-can-hold-two-histories.html
+decisions/0099-storage-dependencies-logs-and-two-rules-for-retries.html
 decisions/0101-how-spruit-connects.html
 decisions/0102-which-versions-get-fixes.html
 decisions/0103-more-exact-rules-for-merging-partitions.html
