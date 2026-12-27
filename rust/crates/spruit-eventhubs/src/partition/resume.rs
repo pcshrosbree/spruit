@@ -13,7 +13,7 @@ use crate::capture::batch::Event as StoredEvent;
 use crate::event::error::EventFault;
 use crate::event::position::{EventPosition, enqueued_time};
 
-/// The event that a checkpoint names, with all three fields by which it is known again (invariant 5).
+/// The event that a checkpoint names, with the three fields that are compared (ITEM-18).
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Reference {
     pub(crate) position: EventPosition,
@@ -74,6 +74,14 @@ enum Found {
     Nothing,
 }
 
+/// How an event of the files matches that of a checkpoint (ITEM-18).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Match {
+    Exact,
+    /// Only the offset differs. It is probably the same event (decision 0098).
+    Probable,
+}
+
 impl Resume {
     /// The last event that is known to have come before a break. An event that is still to come is none.
     fn last_known(&self) -> Option<EventPosition> {
@@ -92,8 +100,14 @@ impl Resume {
 }
 
 impl Reference {
-    fn is(&self, event: StoredEvent<'_>) -> bool {
-        EventPosition::of(event) == Ok(self.position) && event.offset() == self.offset
+    /// `None` if it is another event, or if its time or offset cannot be used.
+    fn matched_by(&self, event: StoredEvent<'_>) -> Option<Match> {
+        let is_exact = event.offset() == self.offset;
+        (EventPosition::of(event) == Ok(self.position)).then_some(if is_exact {
+            Match::Exact
+        } else {
+            Match::Probable
+        })
     }
 
     /// Whether a file that begins with this event can come before the one with the event of the reference. A first event without
@@ -133,7 +147,7 @@ impl<'f> FilesRead<'f> {
         let is_lower = |first: StoredEvent<'_>| first.sequence_number() <= number;
         let mut from = self.last_file_that_begins(self.files.len(), is_lower)?;
         // By its number, this file is where the event should be. If it begins too late for that, it can still hold the event, but
-        // otherwise nothing in it counts yet.
+        // otherwise nothing in it counts yet, and neither does a probable match.
         if let Some(mut place) = from.take_if(|place| {
             place
                 .event()
@@ -189,7 +203,13 @@ impl<'f> FilesRead<'f> {
         let Some(event) = place.event() else {
             return Ok(Ready::default());
         };
-        if !met.has_fallen && resume.event.is(event) {
+        let matched = resume.event.matched_by(event);
+        if let Some(matched) = matched.filter(|_| !met.has_fallen) {
+            self.unproven = (matched == Match::Probable).then(|| Gap {
+                reason: GapReason::PositionUnproven,
+                last_known: resume.last_known(),
+                next_found: None,
+            });
             return self.begin_on(place, resume.side);
         }
         self.end_at_a_fault(met.fault)?;
@@ -306,8 +326,8 @@ fn disagreeing(resume: &Resume, found: Reference) -> Result<Ready, FilesError> {
 }
 
 impl Place<'_> {
-    /// Whether this file has the event, looked for from the first one of this block on. Nothing else in the file counts, and no
-    /// fault. If the event is there, the place is at it.
+    /// Whether this file has the event, by an exact match, looked for from the first one of this block on. Nothing else in the file
+    /// counts, and no fault. If the event is there, the place is at it.
     fn holds(&mut self, event: &Reference) -> Result<bool, FilesError> {
         let mut met = Met::default();
         let found = match self.look_for(event, 0, &mut met) {
@@ -318,7 +338,7 @@ impl Place<'_> {
             }
         };
         let is_same = matches!(found, Found::Same) && !met.has_fallen;
-        Ok(is_same && self.event().is_some_and(|found| event.is(found)))
+        Ok(is_same && self.event().and_then(|found| event.matched_by(found)) == Some(Match::Exact))
     }
 
     /// Goes to the first event with the number of the checkpoint's or a later one, from the first one of this block to the end of

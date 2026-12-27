@@ -5,9 +5,9 @@
         "note": "an ordinary event",
         "seq": 1,
         "offset": "100",
-        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "enqueued_time_utc": "12/17/2026 10:21:15 PM",
         "system_properties": [
-          ["x-opt-enqueued-time", {"long": 1797546074123}]
+          ["x-opt-enqueued-time", {"long": 1797546075123}]
         ],
         "properties": [
           ["kind", {"string": "sample"}]
@@ -15,12 +15,12 @@
         "body": "68656c6c6f"
       },
       {
-        "note": "another offset than the checkpoint's",
+        "note": "an ordinary event",
         "seq": 2,
-        "offset": "999",
-        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "offset": "200",
+        "enqueued_time_utc": "12/17/2026 10:21:16 PM",
         "system_properties": [
-          ["x-opt-enqueued-time", {"long": 1797546074123}]
+          ["x-opt-enqueued-time", {"long": 1797546076123}]
         ],
         "properties": [
           ["kind", {"string": "sample"}]
@@ -31,9 +31,9 @@
         "note": "an ordinary event",
         "seq": 3,
         "offset": "300",
-        "enqueued_time_utc": "12/17/2026 10:21:14 PM",
+        "enqueued_time_utc": "12/17/2026 10:21:17 PM",
         "system_properties": [
-          ["x-opt-enqueued-time", {"long": 1797546074123}]
+          ["x-opt-enqueued-time", {"long": 1797546077123}]
         ],
         "properties": [
           ["kind", {"string": "sample"}]

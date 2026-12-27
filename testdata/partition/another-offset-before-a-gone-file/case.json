@@ -1,0 +1,18 @@
+{
+  "about": "The checkpoint's event is the last one of the first file, with another offset. The next file has gone since it was listed. No event can come out, so the gap item names none, and the error follows.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-22"],
+  "wrong_reader": [
+    "Gives the error without the gap item",
+    "Names event 5, behind the file that has gone"
+  ],
+  "storage": [{"file": "blobs/2.avro", "state": "gone"}],
+  "failed_file": "blobs/2.avro",
+  "new_start": 5,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 2, "offset": "2:-1:2", "enqueued": "2026-12-17T22:21:16.123Z", "merge_time": "2026-12-17T22:21:16.123Z"}},
+  "first_checkpoint": {"after_event": {"seq": 2, "offset": "2:-1:2", "enqueued": "2026-12-17T22:21:16.123Z", "merge_time": "2026-12-17T22:21:16.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

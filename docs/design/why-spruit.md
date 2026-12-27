@@ -20,14 +20,14 @@ Spruit is designed to be that join: one stream for each partition, from the olde
 
 ### One stream over the files and the hub
 
-The reader starts in the source that holds the first event asked for, moves from the files to the hub, and goes back if it has to. At each switch it [looks for the last event that it delivered](invariants.md), by its number, offset and enqueued time. If that event is there, the stream goes on without a break. If not, and the switch was the reader's choice, it stays where it is. One checkpoint serves both sources.
+The reader starts in the source that holds the first event asked for, moves from the files to the hub, and goes back if it has to. At each switch it [looks for the last event that it delivered](invariants.md), by its number, offset and enqueued time. If that event is there, the stream goes on without a break. If only the offset differs, as on a hub with a second region, and the reader goes on by that event, a gap item says that the join is unproven ([decision 0098](../decisions/0098-when-only-the-offset-differs.md)). For a switch by choice, the reader needs an exact or probable match in the other source. If it finds neither, it stays where it is. One checkpoint serves both sources.
 
 - **When:** stage 3.
 - **The limit:** a live event is shown with the types that Capture keeps. So [some properties change their type or are left out](api.md#what-an-event-holds), and an unsigned 64-bit property above the largest signed number is dropped live, and comes from a file as a negative number.
 
 ### Possible gaps are reported
 
-If the check at a switch fails, and the reader cannot stay with a source that holds its place, the program gets [a gap item](invariants.md) in the stream. It also gets one if an event's sequence number matches, but its offset or enqueued time differs. It has the reason, and what is known on both sides. The program can stop at any gap. If the reader can go on, the program decides whether it should.
+If the check at a switch fails, and the reader cannot stay with a source that holds its place, the program gets [a gap item](invariants.md) in the stream. It also gets one if an event's sequence number matches, but its enqueued time or its offset differs. If it is only the offset, nothing is known to be missing, and the item comes only when the reader goes on by that event ([decision 0098](../decisions/0098-when-only-the-offset-differs.md)). A gap item has the reason, and what is known on both sides. The program can stop at any gap. If the reader can go on, the program decides whether it should.
 
 - **When:** stage 3.
 - **The limit:** the item says that events may be missing. It does not bring them back, and cannot count them. And the reader reports only what it can notice. Between two files, it reports a possible gap if the numbers rise by more than one ([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)). That can be a false alarm, because a hub can skip a number. What is missing before the first file or after the last one can pass without a gap item.

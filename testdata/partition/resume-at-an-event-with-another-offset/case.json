@@ -1,14 +1,16 @@
 {
-  "about": "The files hold another event under the number of the checkpoint's. The program never had the one in the checkpoint, so the gap item has no last known.",
+  "about": "The program never had the event in the checkpoint, and the files hold it with another offset. It is probably the same one, and it is given once, with the events behind it. The gap item before it has no last known event, and names the event itself as the next.",
   "rules": ["ITEM-16", "ITEM-18", "ITEM-19"],
   "wrong_reader": [
-    "Gives the event that it finds",
-    "Gives the checkpoint's event as the last known"
+    "Ends the read, since the offset differs",
+    "Goes on without a gap item",
+    "Leaves the event out",
+    "Gives the checkpoint's event as the last known",
+    "Gives the event, and nothing behind it"
   ],
-  "other_event": {"seq": 2, "offset": "999", "enqueued": "2026-12-17T22:21:14.123Z"},
   "read": "files-only",
-  "start": {"at_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z"}},
-  "first_checkpoint": {"at_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z"}},
+  "start": {"at_event": {"seq": 2, "offset": "2:-1:2", "enqueued": "2026-12-17T22:21:16.123Z"}},
+  "first_checkpoint": {"at_event": {"seq": 2, "offset": "2:-1:2", "enqueued": "2026-12-17T22:21:16.123Z"}},
   "until": "caught-up",
   "include_offset": false,
   "asks_hub": false,

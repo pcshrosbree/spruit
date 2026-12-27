@@ -24,7 +24,7 @@ use crate::{
 };
 
 /// So that cases cannot get lost. There can be more, and each is read.
-const AT_LEAST: usize = 231;
+const AT_LEAST: usize = 245;
 
 /// What a read of a list gave.
 struct Seen {
@@ -49,6 +49,7 @@ fn written_gap(gap: &Gap) -> Value {
         GapReason::FilesContinuityUnproven => ("files-continuity-unproven", None),
         GapReason::FileUnreadable => ("file-unreadable", None),
         GapReason::FilesPositionMissing => ("files-position-missing", None),
+        GapReason::PositionUnproven => ("position-unproven", None),
         GapReason::PositionMismatch => ("position-mismatch", None),
     };
     json!({ "gap": {
@@ -1168,7 +1169,9 @@ fn a_mismatch_before_a_number_that_does_not_rise_is_reported() {
         vec![numbered(&[&[4, 3]]), numbered(&[&[5, 6]])],
     ] {
         let mut resume = checkpoint_after(5);
-        resume.event.offset = "another".to_owned();
+        // The offset alone would not make it another event.
+        let own = resume.event.position.enqueued_time.unix_milliseconds();
+        resume.event.position.enqueued_time = Timestamp::new(own + 1);
 
         let files = Files::of(files);
         let start = Start::Resume(resume.clone());
@@ -1181,6 +1184,26 @@ fn a_mismatch_before_a_number_that_does_not_rise_is_reported() {
         assert_eq!(mismatch.expected, resume.event);
         assert_eq!(mismatch.found.offset, "500");
     }
+}
+
+/// It is no probable match, so no item comes before its error.
+#[test]
+fn an_event_without_an_offset_ends_a_resume_at_it() {
+    let files = Files::of([file("resume-after-an-event-with-an-empty-offset", "1.avro")]);
+    let start = Start::Resume(Resume {
+        event: reference(
+            &json!({ "seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z" }),
+        ),
+        side: Side::At,
+        past_unreadable: false,
+    });
+
+    let seen = read_from(start, &files.listed(), Limits::default(), false);
+
+    assert_eq!(seen.lines.len(), 1, "the error alone");
+    let error = seen.error.unwrap();
+    assert_eq!(error.kind(), CaptureErrorKind::OffsetUnusable);
+    assert_eq!(error.sequence_number(), Some(2));
 }
 
 /// The offset of the event in the files can be any text, and so can that of a checkpoint.

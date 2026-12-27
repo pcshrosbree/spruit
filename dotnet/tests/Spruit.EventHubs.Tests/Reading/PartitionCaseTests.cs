@@ -16,7 +16,7 @@ namespace Spruit.EventHubs.Tests.Reading;
 public sealed class PartitionCaseTests
 {
     /// <summary>So that cases cannot get lost. There can be more, and each is read.</summary>
-    private const int AtLeast = 231;
+    private const int AtLeast = 245;
 
     private static readonly string s_root = Path.Combine(AppContext.BaseDirectory, "testdata", "partition");
 
@@ -413,6 +413,7 @@ public sealed class PartitionCaseTests
                     GapReason.StartUnavailable => "start-unavailable",
                     GapReason.FileUnreadable => "file-unreadable",
                     GapReason.FilesPositionMissing => "files-position-missing",
+                    GapReason.PositionUnproven => "position-unproven",
                     GapReason.PositionMismatch => "position-mismatch",
                     _ => throw new InvalidDataException($"{gap.Reason}"),
                 },

@@ -50,6 +50,9 @@ pub(crate) enum GapReason {
     FileUnreadable,
     /// `files-position-missing`: the files have gone past the event of a checkpoint and do not hold it.
     FilesPositionMissing,
+    /// `position-unproven`: the files hold an event with the number and time of a checkpoint's and another offset. It is probably the
+    /// same one, and the read goes on by it (decision 0098).
+    PositionUnproven,
     /// `position-mismatch`: the files hold another event under the number of a checkpoint's, or another history of the partition
     /// (decision 0097). The error for it follows.
     PositionMismatch,
@@ -67,6 +70,8 @@ pub(crate) struct FilesRead<'f> {
     read: ReadState,
     /// The number of a file's first event, if the numbers begin again there. The error for it is ready then.
     begins_again: Option<i64>,
+    /// The gap item for a probable match. It names the first event that comes out, and so waits until that is ready, or none is.
+    unproven: Option<Gap>,
     ready: Ready,
     ended: bool,
 }
@@ -96,6 +101,7 @@ impl<'f> FilesRead<'f> {
             limits,
             read: ReadState::default(),
             begins_again: None,
+            unproven: None,
             ready: Ready::default(),
             ended: false,
         }
@@ -215,6 +221,13 @@ impl Iterator for FilesRead<'_> {
         if self.ready.is_empty() {
             self.ready = self.read_on().unwrap_or_else(Ready::error);
         }
+        if let Some(unproven) = self.unproven.take() {
+            let next_found = self.ready.first_event();
+            return Some(Ok(Item::Gap(Gap {
+                next_found,
+                ..unproven
+            })));
+        }
         if let Some(gap) = self.ready.gap.take() {
             return Some(Ok(Item::Gap(gap)));
         }
@@ -254,6 +267,15 @@ impl Ready {
             error: Some(error),
             ..Self::default()
         }
+    }
+
+    /// The first event that comes out of it.
+    fn first_event(&self) -> Option<EventPosition> {
+        let first = self.events.as_ref()?.events().next()?;
+        Some(EventPosition {
+            sequence_number: first.sequence_number(),
+            enqueued_time: first.enqueued_time(),
+        })
     }
 
     fn is_empty(&self) -> bool {

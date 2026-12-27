@@ -1,0 +1,17 @@
+{
+  "about": "A number falls in the file before the search has come to the checkpoint's event, which stands behind it with another offset. The search ends where the number falls, as it does before an exact match. So no match is found, and there is no gap item.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Goes on, since the event is in the file",
+    "Gives a gap item for the match before the error"
+  ],
+  "stopped_at": 1,
+  "new_start": null,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 4, "offset": "2:-1:4", "enqueued": "2026-12-17T22:21:18.123Z", "merge_time": "2026-12-17T22:21:18.123Z"}},
+  "first_checkpoint": {"after_event": {"seq": 4, "offset": "2:-1:4", "enqueued": "2026-12-17T22:21:18.123Z", "merge_time": "2026-12-17T22:21:18.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

@@ -2,7 +2,7 @@ using Spruit.EventHubs.Events;
 
 namespace Spruit.EventHubs.Reading;
 
-/// <summary>An event with all three fields by which it is known again (invariant 5).</summary>
+/// <summary>An event with the three fields that are compared (ITEM-18).</summary>
 /// <param name="Position">Its sequence number and enqueued time.</param>
 /// <param name="Offset">Its offset, which is compared for equality only.</param>
 internal sealed record Reference(EventPosition Position, string Offset)

@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Spruit.EventHubs.Capture;
 using Spruit.EventHubs.Events;
 
@@ -35,6 +36,12 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
     /// <summary>The number of a file's first event, if the numbers begin again there. That event ends the read.</summary>
     private long? _beginsAgain;
 
+    /// <summary>The gap item for a probable match, until the first event that comes out is known, or that none does.</summary>
+    private Gap? _unproven;
+
+    /// <summary>What comes right behind that item.</summary>
+    private Held? _held;
+
     /// <summary>Whether a gap came first, and the events after it have not been given yet.</summary>
     private bool _eventsWait;
     private bool _ended;
@@ -45,7 +52,7 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
     /// <summary>The gap, after <see cref="FilesItem.Gap"/>.</summary>
     public Gap Gap { get; private set; }
 
-    /// <summary>Why the read ended, after <see cref="FilesItem.Failed"/>. It can be there one item earlier.</summary>
+    /// <summary>Why the read ended, after <see cref="FilesItem.Failed"/>. It can be there before the gap items that come first.</summary>
     public FilesFailure? Failure { get; private set; }
 
     /// <summary>
@@ -64,8 +71,8 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
         _ended = true;
         try
         {
-            FilesItem item = _eventsWait ? FilesItem.Events : ReadOn();
-            _eventsWait = item is FilesItem.Gap && Events.Count > 0;
+            FilesItem item = _eventsWait ? FilesItem.Events : GiveHeld() ?? ReadOnBehindUnproven();
+            _eventsWait = item is FilesItem.Gap && _held is null && Events.Count > 0;
             // The end is final, also if the list grows later.
             _ended = item is FilesItem.End or FilesItem.Failed;
             return item;
@@ -79,6 +86,52 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
                 _state.Release();
             }
         }
+    }
+
+    /// <summary>
+    /// Reads on. After a probable match, the gap item for it comes first and names the first event that comes out. All else waits, also
+    /// what ends the read.
+    /// </summary>
+    /// <exception cref="CaptureFormatException">A file cannot be read, or not to its end. It says which one.</exception>
+    private FilesItem ReadOnBehindUnproven()
+    {
+        FilesItem item = FilesItem.Failed;
+        ExceptionDispatchInfo? fault = null;
+        try
+        {
+            item = ReadOn();
+        }
+        catch (CaptureFormatException error) when (_unproven is not null)
+        {
+            fault = ExceptionDispatchInfo.Capture(error);
+        }
+        if (_unproven is not Gap unproven)
+        {
+            return item;
+        }
+        _unproven = null;
+        _held = new Held(item, Gap, fault);
+        // At the end of the read, the list can have events that do not come out.
+        bool hasEvents = item is FilesItem.Events or FilesItem.Gap && Events.Count > 0;
+        Gap = unproven with
+        {
+            NextFound = hasEvents ? new EventPosition(Events[0].SequenceNumber, Events[0].EnqueuedTime) : null,
+        };
+        return FilesItem.Gap;
+    }
+
+    /// <summary>What has waited for the gap item before it. Null if nothing has.</summary>
+    /// <exception cref="CaptureFormatException">That is what has waited.</exception>
+    private FilesItem? GiveHeld()
+    {
+        if (_held is not Held held)
+        {
+            return null;
+        }
+        _held = null;
+        held.Fault?.Throw();
+        Gap = held.Gap;
+        return held.Item;
     }
 
     /// <summary>Reads up to the next gap, or to the next block with events, in this file or in a later one.</summary>
@@ -164,6 +217,7 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
         {
             _next = search.Next;
         }
+        _unproven = search.Unproven;
         if (search.Unavailable is Unavailable why)
         {
             return Fail(why);
@@ -272,4 +326,10 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
         }
         return null;
     }
+
+    /// <summary>An item that waits.</summary>
+    /// <param name="Item">Its kind.</param>
+    /// <param name="Gap">The gap, if it is one.</param>
+    /// <param name="Fault">What the read ends with in its place, if it does.</param>
+    private sealed record Held(FilesItem Item, Gap Gap, ExceptionDispatchInfo? Fault);
 }

@@ -97,6 +97,11 @@ def named(event):
     return {"seq": seq, "offset": offset, "enqueued": written(time)} if has_time(event) and offset else None
 
 
+def probably(event, reference):
+    """Whether only the offset differs, and both events have one: probably the same event (decision 0098)."""
+    return event[:2] == reference[:2] and bool(event[2]) and event[2] != reference[2]
+
+
 def begins_again(last, first):
     """Whether the first event of a file shows that the numbers have begun again, after the last event of an earlier file. Then
     a new read can start at it (ITEM-22)."""
@@ -149,6 +154,7 @@ class Read:
     def gap(self, reason, last_known, next_found, requested=None):
         item = {"last_known": last_known, "next_found": next_found, "reason": reason, "requested": requested}
         self.items.append({"gap": item})
+        return item
 
     def fail(self, error, file, event=None, again=None):
         """An error of a file. It names a number for a new start, if it can: `again`, or one behind the file (ITEM-22)."""
@@ -179,8 +185,9 @@ class Read:
         if not event[2]:
             self.fail("offset-unusable", file, event)
 
-    def go_on(self, file, place, before=None):
-        """Everything from this place. `before` is the event to compare the first one with, if there is one."""
+    def go_on(self, file, place, before=None, unproven=None):
+        """Everything from this place. `before` is the event to compare the first one with, if there is one. `unproven` is the
+        gap item for a probable match: it names the first event that comes out, if one does."""
         for n in range(file, len(self.files)):
             for event in self.files[n][place if n == file else 0 :]:
                 # A gap item before the event that the checkpoint would name leaves the start as it was given.
@@ -195,6 +202,8 @@ class Read:
                 self.usable(event, n)
                 self.top = event[1] if self.top is None else max(self.top, event[1])
                 self.given.append(event[0])
+                if unproven and len(self.given) == 1:
+                    unproven["next_found"] = bound(event)
                 times = {"enqueued": written(event[1]), "merge_time": written(self.top)}
                 self.items.append({"event": {"seq": event[0], **times}})
                 before = (event, n)
@@ -243,7 +252,7 @@ class Read:
         return max((n for n, events in enumerate(self.files) if events and begins_before(events[0])), default=0)
 
     def holds(self, file, reference):
-        """Whether the search for a checkpoint's event finds it in this file."""
+        """Whether the first look for a checkpoint's event finds it in this file. A probable match does not count here."""
         before = None
         for event in self.files[file] if self.files else []:
             if before is not None and event[0] <= before:
@@ -345,11 +354,14 @@ class Read:
                 self.rises(before, event, n)
                 before = event[0]
                 if before == number:
-                    if event != reference:
+                    unproven = None
+                    if probably(event, reference):
+                        unproven = self.gap("position-unproven", known, None)
+                    elif event != reference:
                         self.none_ends_the_read(self.passed)
                         self.usable(event, n)
                         self.mismatch(known, event)
-                    self.go_on(n, place + (not at), None if at else (event, n))
+                    self.go_on(n, place + (not at), None if at else (event, n), unproven)
                 if before > number:
                     self.not_found(number, known, at, seen, (n, place))
                 if not seen and named(event) and event[1] > reference[1] + ANOTHER_HISTORY:

@@ -676,11 +676,13 @@ public sealed class FilesReaderTests
         FallOf(damaged, s_six).ShouldBe(3);
     }
 
-    /// <summary>The checkpoint with another offset than its event has in the files.</summary>
+    /// <summary>The checkpoint with another time than its event has in the files. The offset alone would not make it another one.</summary>
     private static Start.Resume Disagreeing()
     {
         Start.Resume resume = After(5);
-        return resume with { Event = resume.Event with { Offset = "another" } };
+        EventPosition own = resume.Event.Position;
+        EventPosition later = own with { EnqueuedTime = own.EnqueuedTime.AddMilliseconds(1) };
+        return resume with { Event = resume.Event with { Position = later } };
     }
 
     /// <summary>
@@ -778,6 +780,24 @@ public sealed class FilesReaderTests
         (error.Error, error.SequenceNumber).ShouldBe((CaptureError.SequenceNumberNotRising, 3));
         error.FileName.ShouldBe("namespace/hub/0/00.avro");
         error.NewStart.ShouldBeNull();
+    }
+
+    /// <summary>It is no probable match, so no item comes before its error.</summary>
+    [Fact]
+    public void Read_AResumeAtAnEventWithoutAnOffset_GivesTheErrorAlone()
+    {
+        EventPosition position = new(2, DateTimeOffset.FromUnixTimeMilliseconds(1797546074123));
+        Start.Resume start = new(new Reference(position, "200"), IsDue: true, MergeTime: null, PastUnreadable: false);
+
+        Seen seen = ReadFrom(
+            start,
+            CaptureLimits.Default,
+            Listed(FileOfCase("resume-after-an-event-with-an-empty-offset", "1.avro"))
+        );
+
+        (seen.Numbers.Count, seen.Gaps.Count).ShouldBe((0, 0));
+        CaptureFormatException error = seen.Error.ShouldNotBeNull();
+        (error.Error, error.SequenceNumber).ShouldBe((CaptureError.OffsetUnusable, 2));
     }
 
     /// <summary>The offset of the event in the files can be any text, and so can that of a checkpoint.</summary>

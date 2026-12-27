@@ -23,6 +23,12 @@ internal enum GapReason
     FilesPositionMissing,
 
     /// <summary>
+    /// <c>position-unproven</c>: the files hold an event with the number and time of a checkpoint's and another offset. It is probably
+    /// the same one, and the read goes on by it (decision 0098).
+    /// </summary>
+    PositionUnproven,
+
+    /// <summary>
     /// <c>position-mismatch</c>: the files hold another event under the number of a checkpoint's, or another history of the
     /// partition (decision 0097). The read ends with it.
     /// </summary>

@@ -1,0 +1,16 @@
+{
+  "about": "The files' event 2 has another offset than the checkpoint's, and is a millisecond earlier. So it is another event, and the read ends.",
+  "rules": ["ITEM-18", "ITEM-22"],
+  "wrong_reader": [
+    "Takes a millisecond for no difference",
+    "Compares the number alone"
+  ],
+  "other_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:16.123Z"},
+  "read": "files-only",
+  "start": {"after_event": {"seq": 2, "offset": "2:-1:2", "enqueued": "2026-12-17T22:21:16.124Z", "merge_time": "2026-12-17T22:21:16.124Z"}},
+  "first_checkpoint": {"after_event": {"seq": 2, "offset": "2:-1:2", "enqueued": "2026-12-17T22:21:16.124Z", "merge_time": "2026-12-17T22:21:16.124Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

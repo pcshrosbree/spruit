@@ -1,6 +1,6 @@
 # The event model
 
-> *An event is to have the same fields and the same values whether it was read from a Capture blob or live over AMQP, with one exception and the limits that this page names. This page says what the
+> *An event is to have the same fields and the same values whether it was read from a Capture blob or live over AMQP, with the exceptions and the limits that this page names. This page says what the
 > fields are, where each comes from in either source, how a value is converted so that both agree, and what happens to a value that
 > cannot be kept. It also adds the event's fields to the canonical form that golden data uses. It covers events
 > however they were sent: over AMQP, through Kafka's endpoint or over HTTPS.*
@@ -31,7 +31,7 @@ hands over a record.
 - **Message:** one event as the hub delivers it over AMQP, made of sections: header, delivery annotations, message annotations,
   properties, application properties, body and footer.
 - **Origin:** *files* for a record, *live* for a message.
-- **Common view:** what every event has, the same from both origins.
+- **Common view:** what every event has, the same from both origins, except for the offset (EVENT-16) and one value (EVENT-13).
 - **Native view:** an option, on live events only, that keeps the AMQP sections as the hub delivered them.
 - **Dropped:** a value that the common view leaves out because it cannot be the same from both origins. The event says that something was
   dropped (EVENT-14).
@@ -239,11 +239,10 @@ hands over a record.
 
 ## When two events are the same
 
-- **EVENT-16 [decided].** Two readings of an event are the same when every field of the common view is present in both or in neither, and equal: strings and bytes byte for byte, a `long`
-  by value, and a `double` by its 64 bits. No body is not the same as an empty one. The order of a map's entries does not count, and nor does the order of the dropped keys. The offset is the exception: the output can leave it out, and it is
-  compared here only if both readings have it. The reader's own checks of continuity always compare it (EVENT-5), except for the step from one blob to the next, which looks at the numbers alone ([ITEM-18](stream-items.md#gap-items)).
+- **EVENT-16 [decided].** Two readings of an event are the same when every field of the common view, except the offset, is present in both or in neither, and equal: strings and bytes byte for byte, a `long`
+  by value, and a `double` by its 64 bits. No body is not the same as an empty one. The order of a map's entries does not count, and nor does the order of the dropped keys. The offset does not count here: the output can leave it out, and on a hub with a second region, Capture's file and the hub can give one event two offsets ([decision 0098](../docs/decisions/0098-when-only-the-offset-differs.md)). The reader's own checks of continuity come first. They compare the sequence number, the enqueued time and the offset alone (EVENT-5): if of these three only the offset differs, the two events are a *probable match*. The step from one blob to the next looks at the numbers alone ([ITEM-18](stream-items.md#gap-items)). After a match, also a probable one, the reader compares the rest of the two readings as this rule says, and warns if something else differs. After a resume it has no earlier copy to compare, and skips that.
   - **[decided]** The 64 bits count for a NaN too, payload included: Capture kept the payload in the four cases measured, as a `float` and as a `double`, in a property and in an annotation.
-  - The lists of dropped keys count too. EVENT-13 is the only difference allowed: a value dropped live as a `ulong` from 2^63 on, which the files give as the `long` with the same 64 bits. Only that one entry, in its place, and its entry in the list are then left out of the comparison
+  - The lists of dropped keys count too. Apart from the offset, the only difference allowed is the one described in EVENT-13: a value dropped live as a `ulong` from 2^63 on, which the files give as the `long` with the same 64 bits. Only that one entry, in its place, and its entry in the list are then left out of the comparison
     ([decision 0019](../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md), point 14).
 
 ## Canonical form

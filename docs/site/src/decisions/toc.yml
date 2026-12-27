@@ -188,6 +188,8 @@
   href: ../../../decisions/0096-five-faults-for-which-spruit-refuses-a-capture-file.md
 - name: "0097. Capture's files can hold two histories of a partition"
   href: ../../../decisions/0097-capture-files-can-hold-two-histories.md
+- name: "0098. When only the offset differs"
+  href: ../../../decisions/0098-when-only-the-offset-differs.md
 - name: "0099. Storage dependencies, their logs, and two rules for retries"
   href: ../../../decisions/0099-storage-dependencies-logs-and-two-rules-for-retries.md
 - name: "0101. How Spruit connects: WebSockets, a proxy, and another address"

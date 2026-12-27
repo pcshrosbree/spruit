@@ -15,12 +15,12 @@
         "body": "68656c6c6f"
       },
       {
-        "note": "an ordinary event",
+        "note": "another offset than the checkpoint's, and an earlier time",
         "seq": 2,
         "offset": "200",
         "enqueued_time_utc": "12/17/2026 10:21:14 PM",
         "system_properties": [
-          ["x-opt-enqueued-time", {"long": 1797546074123}]
+          ["x-opt-enqueued-time", {"long": 1797546074023}]
         ],
         "properties": [
           ["kind", {"string": "sample"}]

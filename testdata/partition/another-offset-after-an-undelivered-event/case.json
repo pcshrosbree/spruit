@@ -1,0 +1,15 @@
+{
+  "about": "The read of the checkpoint began right after event 2 and gave nothing. The files hold that event with another offset. It is not given, and its later time does not count for the merge time.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19", "MERGE-4"],
+  "wrong_reader": [
+    "Counts the time of event 2 for the merge time",
+    "Gives event 2, since the program has not had it"
+  ],
+  "read": "files-only",
+  "start": {"after_undelivered_event": {"seq": 2, "offset": "2:-1:2", "enqueued": "2026-12-17T22:21:19.123Z"}},
+  "first_checkpoint": {"after_undelivered_event": {"seq": 2, "offset": "2:-1:2", "enqueued": "2026-12-17T22:21:19.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

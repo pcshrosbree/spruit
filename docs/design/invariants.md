@@ -27,18 +27,20 @@ The numbers are stable. Cite an invariant by its number, for example "invariant 
    when the first is in no blob that can be read (invariant 5). A partition has more than one history if its numbers begin again, as when a hub was deleted and made again under the same name.
    Between two histories, a greater number does not mean a later event. A run still delivers rising numbers only: it ends where they do not rise
    ([decision 0097](../decisions/0097-capture-files-can-hold-two-histories.md)).
-4. **Continuity is proven by overlap.** When moving from blob to AMQP, open the receiver at the
+4. **Continuity is checked by overlap.** When moving from blob to AMQP, open the receiver at the
    last delivered sequence number, inclusive. If the first event returned is that same event
    (sequence number, offset and enqueued time all match), the stream is continuous. Drop the
-   duplicate and carry on. If the first event returned has a later sequence number, the
+   duplicate and carry on. If only the offset differs, it is probably the same event: drop it and carry on too,
+   after a gap item that says that this is unproven. If the first event returned has a later sequence number, the
    hub no longer holds the last delivered event: the position has aged out of the hub.
 5. **The same rule in reverse, from AMQP to blob.** When falling back from AMQP to blob, find
    the last delivered event in that partition's blobs: a record whose sequence number, offset
-   and enqueued time all match it. Then continue from the next record
+   and enqueued time all match it, or, with the gap item of invariant 4, one that differs only in its offset. Then continue from the next record
    ([decision 0029](../decisions/0029-positions-are-opaque-and-both-seam-checks-compare-three-fields.md)). A resume makes the same check.
    If a blob that can hold the record is in the archive tier or damaged, [decision 0076](../decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md) applies. A resume *after* an event then goes on without a gap item if one of
    two things shows that no event is missing. Either the next event has exactly the next number, or no blob has a later event and the hub confirms the
    checkpoint's event as its newest, with all three fields the same. In the first case, nothing confirms that the checkpoint belongs to this history of the partition.
+   If only the offset differs in the hub's answer, the resume goes on too, with the gap item of invariant 4.
    Otherwise the read ends with the blob's error, unless the program has chosen beforehand to go past such a blob, with a gap item. On a resume *after* an event,
    a read of files only also goes on without a gap item if it has passed the event's place without finding the event and without a fault in a blob that it needs, and the next event has exactly the next number and is the first in its blob. In a read of files only, none of this applies if the files show another history: the read ends ([decision 0097](../decisions/0097-capture-files-can-hold-two-histories.md)). There, an event with exactly the next number always has to be the first in its blob. In all other cases the usual rules hold.
 6. **Blob to blob is checked by the step in the numbers.** There is nothing to overlap between consecutive blobs. If the first
@@ -57,7 +59,7 @@ The numbers are stable. Cite an invariant by its number, for example "invariant 
    a native view. For the storage mappings that
    [decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md)'s promise covers,
    the common view is the same whether the event was read from a blob or over AMQP, apart from its
-   origin flag and the one exception that decision names, an unsigned 64-bit property above the
+   origin flag, its offset, which can differ with a second region, and the one exception that decision names, an unsigned 64-bit property above the
    signed maximum. The reader never uses the native view to decide order, de-duplication,
    continuity or checkpoints. See [Fidelity](reader.md#fidelity).
 9. **Stream items are a union.** A stream yields event batches, watermarks (see invariant 10),

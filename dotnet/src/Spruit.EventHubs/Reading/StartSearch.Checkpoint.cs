@@ -19,6 +19,12 @@ internal sealed partial class StartSearch
     /// <summary>If the files disagree with the checkpoint, its event and theirs.</summary>
     public Mismatch? Mismatch { get; private set; }
 
+    /// <summary>
+    /// The gap item for a probable match, which comes before all else. It is to name the first event that comes out, which the search does
+    /// not know.
+    /// </summary>
+    public Gap? Unproven { get; private set; }
+
     /// <exception cref="CaptureFormatException">A file that can hold the event cannot be read.</exception>
     private void FindCheckpoint(Start.Resume resume)
     {
@@ -29,7 +35,7 @@ internal sealed partial class StartSearch
         EventPosition wanted = resume.Event.Position;
         bool isOpen = FindLastFileThatBeginsUpTo(files.Count, wanted.SequenceNumber);
         // By its number, this file is where the event should be. If it begins too late for that, it can still hold the event, but
-        // otherwise nothing in it counts yet.
+        // otherwise nothing in it counts yet, and neither does a probable match.
         if (isOpen && !CanFollow(Block[0], wanted.SequenceNumber, wanted.EnqueuedTime))
         {
             int index = Next - 1;
@@ -76,8 +82,8 @@ internal sealed partial class StartSearch
     }
 
     /// <summary>
-    /// Whether the open file has the event, looked for from the first one of this block on. Nothing else in the file counts, and no
-    /// fault. If the event is there, <see cref="Place"/> is its place.
+    /// Whether the open file has the event, by an exact match, looked for from the first one of this block on. Nothing else in the file
+    /// counts, and no fault. If the event is there, <see cref="Place"/> is its place.
     /// </summary>
     private bool Holds(Reference wanted)
     {
@@ -138,6 +144,11 @@ internal sealed partial class StartSearch
             ? new Reference(new EventPosition(stored.SequenceNumber, time), stored.Offset)
             : null;
 
+    /// <summary>Whether only the offset can differ (decision 0098). Without a usable time or offset, there is no such match.</summary>
+    private bool IsProbablyAtPlace(Reference wanted) =>
+        PositionAtPlace() == wanted.Position && Block[Place].Offset.Length > 0;
+
+    /// <summary>Whether it is an exact match (ITEM-18).</summary>
     private bool IsAtPlace(Reference wanted) =>
         PositionAtPlace() == wanted.Position
         && string.Equals(Block[Place].Offset, wanted.Offset, StringComparison.Ordinal);
@@ -148,8 +159,11 @@ internal sealed partial class StartSearch
     /// </exception>
     private void GoOnAt(Start.Resume resume, Met met)
     {
-        if (!met.HasFallen && IsAtPlace(resume.Event))
+        if (!met.HasFallen && IsProbablyAtPlace(resume.Event))
         {
+            Unproven = IsAtPlace(resume.Event)
+                ? null
+                : new Gap(GapReason.PositionUnproven, resume.LastKnown, NextFound: null);
             GoOnFrom(resume);
         }
         else if (!EndsAtAFault(met) && File is CaptureFileReader file)

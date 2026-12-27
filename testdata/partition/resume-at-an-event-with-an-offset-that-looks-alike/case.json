@@ -1,0 +1,15 @@
+{
+  "about": "The checkpoint names event 2 with the offset 0200, and the file has it with 200. An offset is text and no number, so the two differ. The event comes out once, with the offset of the file.",
+  "rules": ["EVENT-5", "ITEM-16", "ITEM-18"],
+  "wrong_reader": [
+    "Compares offsets as numbers, and gives no gap item",
+    "Gives the event with the checkpoint's offset"
+  ],
+  "read": "files-only",
+  "start": {"at_event": {"seq": 2, "offset": "0200", "enqueued": "2026-12-17T22:21:16.123Z"}},
+  "first_checkpoint": {"at_event": {"seq": 2, "offset": "0200", "enqueued": "2026-12-17T22:21:16.123Z"}},
+  "until": "caught-up",
+  "include_offset": true,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

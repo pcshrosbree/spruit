@@ -1,0 +1,17 @@
+{
+  "about": "The files hold the checkpoint's event with another offset, and the number after it in the same file is lower. That event does not come out, so the gap item does not name it.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-22"],
+  "wrong_reader": [
+    "Names event 1 as the next one",
+    "Gives the error without the gap item"
+  ],
+  "stopped_at": 1,
+  "new_start": null,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 3, "offset": "2:-1:3", "enqueued": "2026-12-17T22:21:17.123Z", "merge_time": "2026-12-17T22:21:17.123Z"}},
+  "first_checkpoint": {"after_event": {"seq": 3, "offset": "2:-1:3", "enqueued": "2026-12-17T22:21:17.123Z", "merge_time": "2026-12-17T22:21:17.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

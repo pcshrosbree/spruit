@@ -34,7 +34,7 @@ What this page says about searching or listing blobs, and about moving between t
    - *Check.* Then open AMQP at the last delivered event, inclusive, and verify the overlap:
      the first event returned must be that same event ([invariant 4](invariants.md)).
    - *At a start.* Until the first
-     delivery, the event that a checkpoint names takes its place, and on a start after an offset, the event with that offset. Any other start has no such event;
+     delivery, the event that a checkpoint names takes its place, and on a start at or after an offset, the event with that offset, once the reader has found it. Any other start has no such event;
      [ITEM-19](../../spec/stream-items.md#starts-and-resumes) says what each start promises.
 4. **Live.** Receive over AMQP.
 5. **Back to the files.** The reader looks for the last delivered event in the blobs, the reverse seam check
@@ -218,7 +218,7 @@ stalled live link, mode changes and the consumer group hold for live first too.
   reference. On a resume, it is enough if this returns the checkpoint's event within the answer time. If the reader has already delivered the
   reference, the new receiver must return both the reference and a later event within that time ([ITEM-18](../../spec/stream-items.md#gap-items)). Then the reader stays live, with no gap. If not, there is a gap
   ([decision 0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md)). From the files, the reader goes live
-  again under the rule above, with the usual overlap check ([invariant 4](invariants.md)). If Capture holds nothing newer, the reader keeps the
+  again under the rule above, with the usual overlap check ([invariant 4](invariants.md)). What follows there, and at the switch to the files, if only an event's offset differs, is open ("A probable match" in [ITEM-18](../../spec/stream-items.md#gap-items)). If Capture holds nothing newer, the reader keeps the
   receiver, and the silence time begins anew. The hub's management requests, where they work, may show a later sequence number; whether that
   alone is a reason to open a new receiver is open ([#40](https://github.com/pcshrosbree/spruit/issues/40)). If Capture stops writing during the stall too, the reader cannot tell a stall
   from a quiet partition by the files; it can only wait, and the group's
@@ -235,8 +235,8 @@ stalled live link, mode changes and the consumer group hold for live first too.
 
 The reader must produce the same common view of a given event whether it reads it from Capture or
 over AMQP, for the values that decisions 0019 and
-[0045](../decisions/0045-the-event-model.md) cover, apart from the origin flag and one named
-exception ([invariant 8](invariants.md)).
+[0045](../decisions/0045-the-event-model.md) cover, apart from the origin flag, the offset, which can
+differ with a second region, and one named exception ([invariant 8](invariants.md)).
 
 - Blob records give body bytes and two maps, system properties and application properties,
   whose values are long, double, string or bytes; in the files checked so far, an application
@@ -270,9 +270,9 @@ exception ([invariant 8](invariants.md)).
   [Switching policy](#switching-policy)).
 - A forced geo-replication promotion, where a secondary region is forced to become primary.
   The seam check compares offset and enqueued time as well as sequence number, to catch a
-  number that now names a different event. That these three fields tell two events apart after
-  a promotion is an assumption still to be tested, in its own investigation, since it needs a
-  geo-replicated namespace (see the [roadmap](../../ROADMAP.md)). If two events agree in all three, the check cannot tell them apart.
+  number that now names a different event. If only the offset differs, it is probably the same event: the reader goes on, and a gap item says that this is unproven
+  ([decision 0098](../decisions/0098-when-only-the-offset-differs.md)). In [one run](../../spikes/results/geo-replication-run.md#lost-events-and-reused-numbers) with three forced promotions, every one of 373,329 events that got a used number
+  had another offset and another time. That is no promise. Decision 0098 leaves two cases open here: a live reader that compares the hub with itself, and a switch to the files after a broken or silent link. If two events agree in all three, the check cannot tell them apart.
   Whether a promotion needs another safeguard is open ([#15](https://github.com/pcshrosbree/spruit/issues/15)).
 - Another event under the same number, after a promotion, with a wrong container in the settings, or with a checkpoint from another hub ([decision 0062](../decisions/0062-another-event-under-the-same-number.md)).
 
@@ -289,7 +289,7 @@ Two runs on Standard namespaces, the [renewal run](../../spikes/results/renewal-
 | Events after the newest number | One receiver got nothing for 60 seconds, and no error. Another with the same start got the next event when it was sent | Uses this form to wait for new events |
 | Events from a number that the hub had not given out yet | It refused the receiver | Avoids this at a start, as described below |
 
-- **To check its place in the hub, the reader asks *from* the reference,** which is the event that it has to find again ([Terms](../../spec/stream-items.md#terms)). It compares the first event's sequence number, offset and enqueued time with the reference's. If it
+- **To check its place in the hub, the reader asks *from* the reference,** which is the event that it has to find again ([Terms](../../spec/stream-items.md#terms)). It compares the first event's sequence number, offset and enqueued time with the reference's. If only the offset differs, that is probably the reference too ([ITEM-18](../../spec/stream-items.md#gap-items)). If it
   asked only for later events, nothing would show whether the reference was still there.
 - **For a start at a sequence number N, the reader asks *after* a number:** after N - 1, or after the newest number that the hub has reported, if that is lower. It passes over what comes before N. If it has to open the receiver again
   before it has found the first event, it uses the same number again, so that the start does not move forward. In the hub run, while events were left, a start after a removed number gave the oldest of them. A start after -1, tried with two clients, did so too. On a partition that had never held an event, a start after -1 [waited](../../spikes/results/hub-run.md#the-end-of-a-partition). No run shows what the hub does after a number that it left out between two events.

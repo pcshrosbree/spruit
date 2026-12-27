@@ -1,0 +1,88 @@
+{
+  "blobs/1.avro": [
+    [
+      {
+        "note": "an ordinary event",
+        "seq": 4,
+        "offset": "400",
+        "enqueued_time_utc": "12/17/2026 10:21:18 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546078123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "an ordinary event",
+        "seq": 5,
+        "offset": "500",
+        "enqueued_time_utc": "12/17/2026 10:21:19 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546079123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "an ordinary event",
+        "seq": 6,
+        "offset": "600",
+        "enqueued_time_utc": "12/17/2026 10:21:20 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546080123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      }
+    ]
+  ],
+  "blobs/2.avro": [
+    [
+      {
+        "note": "an ordinary event",
+        "seq": 3,
+        "offset": "9003",
+        "enqueued_time_utc": "12/17/2026 10:22:14 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546134123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "an ordinary event",
+        "seq": 5,
+        "offset": "9005",
+        "enqueued_time_utc": "12/17/2026 10:21:19 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546079123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      },
+      {
+        "note": "an ordinary event",
+        "seq": 7,
+        "offset": "9007",
+        "enqueued_time_utc": "12/17/2026 10:22:15 PM",
+        "system_properties": [
+          ["x-opt-enqueued-time", {"long": 1797546135123}]
+        ],
+        "properties": [
+          ["kind", {"string": "sample"}]
+        ],
+        "body": "68656c6c6f"
+      }
+    ]
+  ]
+}

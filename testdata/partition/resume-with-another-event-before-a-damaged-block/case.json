@@ -7,7 +7,7 @@
     "Goes past the disagreement because of the choice"
   ],
   "damage": {"file": "blobs/1.avro", "kind": "other-sync-marker", "block": 1},
-  "other_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.123Z"},
+  "other_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T22:21:14.023Z"},
   "past_unreadable": true,
   "read": "files-only",
   "start": {"after_event": {"seq": 2, "offset": "250", "enqueued": "2026-12-17T22:21:14.123Z", "merge_time": "2026-12-17T22:21:14.123Z"}},

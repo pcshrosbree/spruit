@@ -1,0 +1,16 @@
+{
+  "about": "The second file begins with the number 3, so the numbers alone lead there, and it has an event 5 of the same millisecond as the checkpoint's, with another offset. Its first event is later than the checkpoint's, so the search goes on in the first file, which has the very event. That one counts, and there is no gap item for the match. The numbers then fall at the second file.",
+  "rules": ["ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Is content with the probable match in the file where the numbers lead"
+  ],
+  "stopped_at": 3,
+  "new_start": 3,
+  "read": "files-only",
+  "start": {"after_event": {"seq": 5, "offset": "500", "enqueued": "2026-12-17T22:21:19.123Z", "merge_time": "2026-12-17T22:21:19.123Z"}},
+  "first_checkpoint": {"after_event": {"seq": 5, "offset": "500", "enqueued": "2026-12-17T22:21:19.123Z", "merge_time": "2026-12-17T22:21:19.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}
