@@ -49,7 +49,9 @@ public sealed class RequestRunTests
             Sent++;
             Sent.ShouldBeLessThan(MostTries);
             return Task.FromResult<TryAnswer<string>>(
-                Sent > failures ? new(new TryOutcome(null), "whole") : new(new TryOutcome(RetryFailure.Busy, 503))
+                Sent > failures
+                    ? new(new TryOutcome(null), "whole")
+                    : new(new TryOutcome(RetryFailure.Busy, 503), "what came with it")
             );
         }
     }
@@ -213,6 +215,36 @@ public sealed class RequestRunTests
 
         strategy.Results.ShouldBe([TryResult.Failed, TryResult.Answered]);
         request.Take().LastFailure.ShouldBe(RetryFailure.NoAnswer);
+    }
+
+    /// <summary>The end says that no answer came. So nothing of an earlier try stands beside it.</summary>
+    [Theory]
+    [InlineData(1, "what came with it")]
+    [InlineData(2, null)]
+    public async Task RunAsync_SilenceAfterAFailure_LeavesNothingOfTheEarlierTry(int tries, string? answer)
+    {
+        using RequestClock clock = new();
+        int sent = 0;
+        AtOnce storage = new(failures: 2)
+        {
+            InSend = silence =>
+            {
+                if (++sent == 2)
+                {
+                    clock.Now += RequestWait.LongestSilence;
+                    silence.BeginAnew();
+                }
+            },
+        };
+        NoWait strategy = new() { InEnded = () => clock.Now += sent == tries ? TimeSpan.FromHours(1) : TimeSpan.Zero };
+        RequestRun<string> request = Request(storage, strategy, clock, TimeSpan.FromMinutes(5));
+
+        await request.RunAsync().WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
+
+        RequestEnd end = request.Take();
+        (end.Reason, end.Tries).ShouldBe((RequestEndReason.TimeIsUp, tries));
+        end.LastFailure.ShouldBe(tries == 1 ? RetryFailure.Busy : RetryFailure.NoAnswer);
+        request.Answer.ShouldBe(answer);
     }
 
     /// <summary>The wait ends before the limit, but its timer comes after it. The token has run out, and nobody asks for a new one.</summary>

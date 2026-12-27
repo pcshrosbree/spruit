@@ -1,5 +1,7 @@
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Cryptography.X509Certificates;
 using Spruit.EventHubs.Retries;
 
 namespace Spruit.EventHubs.Storage;
@@ -25,8 +27,8 @@ internal static class StorageConnection
         new(handler, disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
 
     /// <summary>
-    /// Connects directly, and follows no redirect. The certificate has to be one that the machine trusts, for the name in the address: that
-    /// is what .NET checks if nobody puts a check of his own in its place, and there is no way to do that here.
+    /// Connects directly, and follows no redirect. The certificate has to be one that the machine trusts, for the name in the address: .NET
+    /// checks that, and <see cref="CertificateCheck"/> accepts only what .NET has found to be sound.
     /// </summary>
     /// <param name="hub">Is told when the name of the storage account is found.</param>
     public static SocketsHttpHandler CreateHandler(StorageMemory hub) =>
@@ -40,6 +42,18 @@ internal static class StorageConnection
             MaxResponseHeadersLength = MostHeaderKilobytes,
             // Without it, .NET makes no span of its own for a request, and sends no trace id to storage.
             ActivityHeadersPropagator = null,
+            SslOptions = new SslClientAuthenticationOptions
+            {
+                // Whoever answers can write any address into a certificate. The check asks none of them (decision 0106). The three stand
+                // together: this takes the place of all that .NET would set, and by itself it would ask for revocation lists.
+                CertificateChainPolicy = new X509ChainPolicy
+                {
+                    DisableCertificateDownloads = true,
+                    RevocationMode = X509RevocationMode.NoCheck,
+                    TrustMode = X509ChainTrustMode.System,
+                },
+                RemoteCertificateValidationCallback = CertificateCheck.IsSound,
+            },
             // Spruit does not read the body of a failure. .NET would do so in the background, to use the connection again.
             MaxResponseDrainSize = 0,
             ResponseDrainTimeout = TimeSpan.Zero,

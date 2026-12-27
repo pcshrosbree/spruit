@@ -33,6 +33,9 @@ internal sealed class StorageTry(RequestKind kind, ISilence silence)
     /// <summary>What went wrong while the request was sent or the answer came. Null if nothing did, or storage has answered with a failure.</summary>
     public Exception? Failure { get; private set; }
 
+    /// <summary>What is known of the server's certificate if it was refused. Null if it was not, or if another try has opened the connection.</summary>
+    public CertificateRefusal? Certificate { get; set; }
+
     /// <summary>Somebody has tried to send a further request.</summary>
     public bool WasAskedAgain { get; private set; }
 

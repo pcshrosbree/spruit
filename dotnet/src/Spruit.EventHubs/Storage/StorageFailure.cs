@@ -71,9 +71,13 @@ internal static class StorageFailure
                 RetryFailure.HostNotFound,
                 current
             ),
-            HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError => Again<T>(
+            HttpRequestError.ConnectionError => Again<T>(RetryFailure.NoConnection, current),
+            // The note counts only here. Otherwise it can come from a further connection, which the client was still opening for this try
+            // while a kept one brought the answer.
+            HttpRequestError.SecureConnectionError => Again<T>(
                 RetryFailure.NoConnection,
-                current
+                current,
+                certificate: current.Certificate
             ),
             HttpRequestError.ResponseEnded or HttpRequestError.HttpProtocolError or HttpRequestError.InvalidResponse =>
                 Again<T>(RetryFailure.BrokenOff, current),
@@ -114,10 +118,11 @@ internal static class StorageFailure
     private static TryAnswer<StorageAnswer<T>> Again<T>(
         RetryFailure failure,
         StorageTry current,
-        TimeSpan? requestedWait = null
+        TimeSpan? requestedWait = null,
+        CertificateRefusal? certificate = null
     ) =>
         new(
             new TryOutcome(failure, current.Head?.Status, requestedWait),
-            new StorageAnswer<T>(default, null, current.Head)
+            new StorageAnswer<T>(default, null, current.Head, certificate)
         );
 }

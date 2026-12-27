@@ -88,9 +88,15 @@ internal readonly record struct AnswerHead(int Status, ServiceError? Error, Guid
 /// <summary>What came of a try, apart from whether there is another one.</summary>
 /// <param name="Value">What was asked for. There is one if <paramref name="Fault"/> is null and the try has not failed.</param>
 /// <param name="Fault">Why there is none, if another try would not help.</param>
-/// <param name="Head">The beginning of the answer. Null if none came. After a try that allows another one, this is all there is.</param>
+/// <param name="Head">The beginning of the answer. Null if none came.</param>
+/// <param name="Certificate">Why there was no connection, if the server's certificate was refused and this try knows of it.</param>
 [StructLayout(LayoutKind.Auto)]
-internal readonly record struct StorageAnswer<T>(T? Value, AnswerFault? Fault = null, AnswerHead? Head = null);
+internal readonly record struct StorageAnswer<T>(
+    T? Value,
+    AnswerFault? Fault = null,
+    AnswerHead? Head = null,
+    CertificateRefusal? Certificate = null
+);
 
 /// <summary>One kind of request to storage.</summary>
 /// <param name="send">Sends it once.</param>

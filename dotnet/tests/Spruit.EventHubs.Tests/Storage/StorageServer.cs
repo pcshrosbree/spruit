@@ -59,13 +59,23 @@ internal sealed class StorageServer : IAsyncDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly ConcurrentQueue<ServerRequest> _requests = new();
     private readonly Func<ServerRequest, ServerAnswer?> _answer;
-    private readonly X509Certificate2? _certificate;
+    private readonly SslStreamCertificateContext? _certificate;
     private readonly Task _running;
 
-    public StorageServer(Func<ServerRequest, ServerAnswer?> answer, X509Certificate2? certificate = null)
+    /// <param name="answer">Gives the answer to a request. Null closes the connection without one.</param>
+    /// <param name="certificate">With one, the server speaks TLS.</param>
+    /// <param name="between">Those that it sends along, between its own and the root.</param>
+    public StorageServer(
+        Func<ServerRequest, ServerAnswer?> answer,
+        X509Certificate2? certificate = null,
+        X509Certificate2Collection? between = null
+    )
     {
         _answer = answer;
-        _certificate = certificate;
+        // Offline: the server must not look for a missing certificate itself.
+        _certificate = certificate is null
+            ? null
+            : SslStreamCertificateContext.Create(certificate, between, offline: true);
         _listener.Start();
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
         _running = RunAsync();
@@ -152,7 +162,7 @@ internal sealed class StorageServer : IAsyncDisposable
             await secure.AuthenticateAsServerAsync(
                 new SslServerAuthenticationOptions
                 {
-                    ServerCertificate = _certificate,
+                    ServerCertificateContext = _certificate,
                     // It would rather speak the later version.
                     ApplicationProtocols = [SslApplicationProtocol.Http2, SslApplicationProtocol.Http11],
                 },
