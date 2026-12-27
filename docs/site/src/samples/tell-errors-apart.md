@@ -88,4 +88,4 @@ With `no-such-file.avro`, which isn't there, it prints:
 
 - **An action for each case.** The program prints advice for a person. Yours has to act on it: get another copy of a damaged file, and try again after an error of the disk or the path if its cause may be gone. After any other error, set the file aside. [Report whatever you can't mend](production.md#faults-and-files), or the missing events go unnoticed.
 - **A file that isn't there.** It can be late, or the folder in the settings can be wrong. The program can't tell the two apart. Check the folder when your program starts. Give a late file a deadline, and [raise an alarm](production.md#operations) when it has passed.
-- **A new try.** It begins at the first event. If your loop acts on events, it gets those before the fault again, and has to be [safe to repeat](production.md#restarts-and-repeated-events). Wait before each try, and stop after a few.
+- **A new try.** It begins at the first event. If your loop acts on events, it gets those before the fault again, and has to be [safe to repeat](act-safely.md#what-is-safe-to-repeat). Wait before each try, and stop after a few.

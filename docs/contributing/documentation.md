@@ -185,7 +185,7 @@ markers, not page headings; DocFX turns them into tabs:
   The Rust one is a workspace with a `Cargo.lock` of its own, which `just rust-samples-check` lints and tests.
 - **The checks.** `just docs-test` fails if an included file is missing or has no region with
   the name given; DocFX itself does not fail on a missing region. `just docs-test` also checks each sample's page: it has the section on production, with one to four points
-  and a link to the shared page, and each region that shows Spruit begins with the page's address. Whether the points are the right ones is for the review. The Docs workflow runs on
+  and a link to *From a sample to production*, and each region that shows Spruit begins with the page's address. Whether the points are the right ones is for the review. The Docs workflow runs on
   changes to `dotnet/samples/`, `rust/crates/`, `rust/samples/` and `testdata/samples/`, so a pull request that renames
   a region or moves an example also checks the pages that include it.
 
@@ -203,7 +203,7 @@ The samples stay short all the same.
   | In the code | Cheap safeguards that every program needs: release resources, await work, let unexpected errors out, respect a stop where there is one, hold no secrets, and report an incomplete result as incomplete |
   | Beside the line | A short comment, where copying that line could lose data, repeat a payment, expose private data or use up a resource. Above a save, for example: "A crash before this line repeats the batch, so the work above must be safe to repeat." Use such comments sparingly |
   | On the sample's page | What follows from this sample's own choices |
-  | In [From a sample to production](../site/src/samples/production.md) | What many samples share. Link to the exact heading |
+  | In [From a sample to production](../site/src/samples/production.md) or [Act on events safely](../site/src/samples/act-safely.md) | What many samples share. Link to the exact heading |
   | In a worked example | What a paragraph can't teach, such as saving results and progress together. A test shows the failure and the recovery |
 
 - **The page has the section `## Before you use this in production`** with two or three points, four at most, the most serious first. Each says what the sample does, what can go wrong,

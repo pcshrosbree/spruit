@@ -16,7 +16,7 @@
 
 A Capture file is an [Avro](https://avro.apache.org/) file, so three pages also show the task without Spruit, with Apache's Avro library.
 
-Each sample is kept short, and leaves out what a program needs when people rely on it. [From a sample to production](production.md) says what that is.
+Each sample is kept short, and leaves out what a program needs when people rely on it. [From a sample to production](production.md) says what that is. [Act on events safely](act-safely.md) shows how to guard against a second payment, and how to say that a result may be incomplete.
 
 ## The files that they read
 

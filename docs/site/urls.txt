@@ -124,6 +124,7 @@ decisions/0103-more-exact-rules-for-merging-partitions.html
 decisions/README.html
 guide/index.html
 index.html
+samples/act-safely.html
 samples/index.html
 samples/keep-good-events.html
 samples/production.html

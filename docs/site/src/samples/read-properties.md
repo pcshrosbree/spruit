@@ -69,7 +69,7 @@ The order of the properties differs between .NET and Rust. Don't rely on it.
 
 [From a sample to production](production.md) says what else a program needs.
 
-- **A missing value taken for a value.** For an empty battery, the program prints 0 %. If `battery` is missing, null or not a floating-point number, it leaves that line out, without a warning. In yours, a missing value must not become zero. If you need it, treat the event as [one that you can't process](production.md#faults-and-files).
+- **A missing value taken for a value.** For an empty battery, the program prints 0 %. If `battery` is missing, null or not a floating-point number, it leaves that line out, without a warning. In yours, a missing value must not become zero. If you need it, treat the event as [one that you can't process](act-safely.md#rejected-events).
 - **A value that can't be right.** The program would also print that a battery is 400 % full, or less than empty. [Check the range](production.md#security).
 - **Trust in what the sender wrote.** The sender chooses all properties and fields, so none of them proves who sent the event. They can hold private data, or line breaks that look like another line of output, and the program prints them. [Keep private data out of logs](production.md#security), and escape line breaks in what you print.
 

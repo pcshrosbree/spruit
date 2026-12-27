@@ -24,7 +24,7 @@ public sealed partial class SampleListTests
         var samples = Site
             .Instance.Pages.Where(p =>
                 p.Value.StartsWith("samples/", StringComparison.Ordinal)
-                && p.Value is not ("samples/index.html" or "samples/production.html")
+                && p.Value is not ("samples/index.html" or "samples/production.html" or "samples/act-safely.html")
             )
             .ToList();
 
@@ -40,6 +40,7 @@ public sealed partial class SampleListTests
         "```markdown\n## Before you use this in production\n```\n",
         "has no section"
     )]
+    [InlineData("## Before you use this in production\n", "### Before you use this in production\n", "has no section")]
     [InlineData("## Next\n", "## Before you use this in production\n", "has more than one section")]
     [InlineData("- **a.** x\n", "", "has 0 points")]
     [InlineData("- **a.** x\n", "1. a\n2. b\n3. c\n4. d\n", null)]

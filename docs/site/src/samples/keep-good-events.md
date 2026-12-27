@@ -62,7 +62,7 @@ It prints:
 
 - **A result from a part of the file.** The count covers the readable part only, and a maximum or a sum over it can be too low. Mark such a result as partial, or hold it back until you have [a sound copy](production.md#faults-and-files).
 - **A file cut off between two blocks.** The program finds no fault in it, and says nothing of the missing events. [Compare its length](production.md#faults-and-files) with that of the original before you read it.
-- **The good events a second time.** A sound copy gives them again. If you have used them already, a sum counts them twice. [Make your code safe to repeat](production.md#restarts-and-repeated-events).
+- **The good events a second time.** A sound copy gives them again. If you have used them already, a sum counts them twice. [Make your code safe to repeat](act-safely.md#what-is-safe-to-repeat).
 - **All events in memory.** The program keeps them until the end, so a large file needs much memory. If the disk fails before that, they are lost, and no count is printed. [Handle each event in the loop](production.md#stopping-load-and-several-copies) if you can.
 
 **What a run doesn't prove:** exit code 0 says that Spruit has found no fault. It doesn't say that the file is complete.

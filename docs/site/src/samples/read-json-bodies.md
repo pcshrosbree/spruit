@@ -56,5 +56,5 @@ It prints:
 [From a sample to production](production.md) says what else a program needs.
 
 - **Values that are valid JSON and still wrong.** The program prints any finite number. If a sender changes from Celsius to Fahrenheit, nothing shows it. Have the sender give the value and its unit separately, and [refuse an unexpected unit or a value out of range](production.md#security). Neither check finds every reading with the wrong unit.
-- **A body that isn't what you expect.** The program ends at the first body that isn't empty and isn't such JSON, and the events after it are missing. Every new run ends at the same event. Catch that inside the loop. If later events don't depend on it, [save it, report it and go on](production.md#faults-and-files). Otherwise stop.
+- **A body that isn't what you expect.** The program ends at the first body that isn't empty and isn't such JSON, and the events after it are missing. Every new run ends at the same event. Catch that inside the loop. If later events don't depend on it, [save it, report it and go on](act-safely.md#rejected-events). Otherwise stop.
 - **Private data, and text that misleads.** The program prints what the sender wrote. A text can hold line breaks that look like another line of output. Leave [private values out of logs](production.md#security), and escape line breaks in what you print.

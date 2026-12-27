@@ -70,7 +70,7 @@ It prints:
 
 - **Output that looks whole and isn't.** The program prints each event at once. After a fault it ends with an exit code other than 0, but whatever reads its output may have used the first lines by then. If it needs the whole file, write to a temporary place, and publish only if the exit code is 0 and the file is complete (the next point). The output of a failed run [may be incomplete](production.md#operations).
 - **A file cut off between two blocks.** It looks whole, so the program ends with exit code 0 although events are missing. [Compare the file's length](production.md#faults-and-files) with that of the original before you read it.
-- **A second run.** It prints all events again, because Spruit saves no position in a single file. [Make the code that takes them safe to repeat](production.md#restarts-and-repeated-events).
+- **A second run.** It prints all events again, because Spruit saves no position in a single file. [Make the code that takes them safe to repeat](act-safely.md#what-is-safe-to-repeat).
 - **Files and paths from others.** The program opens any path that it is given, and a small file can be made so that it needs very much memory. [Check the path](production.md#security), and [limit the memory of the process](production.md#stopping-load-and-several-copies).
 
 **What a run doesn't prove:** exit code 0 says that Spruit has read this file to its end. It doesn't say that the file holds every event of its time.
