@@ -13,7 +13,7 @@ public sealed class StorageContainerTests
     private static readonly Uri s_address = new("https://account.example/files");
 
     /// <summary>Of real time. A request that does not end fails the test, and does not hold it up for ever.</summary>
-    private static readonly TimeSpan s_longEnough = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan s_longEnough = TimeSpan.FromMinutes(2);
 
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 

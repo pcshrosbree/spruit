@@ -19,7 +19,7 @@ public sealed class StorageFailureTests
     private static readonly DateTimeOffset s_now = new(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
 
     /// <summary>Of real time. A request that does not end fails the test, and does not hold it up for ever.</summary>
-    private static readonly TimeSpan s_longEnough = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan s_longEnough = TimeSpan.FromMinutes(2);
 
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 

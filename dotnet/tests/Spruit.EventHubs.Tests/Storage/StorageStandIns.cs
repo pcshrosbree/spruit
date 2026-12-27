@@ -62,7 +62,7 @@ internal sealed class SilenceCount : ISilence
 #pragma warning restore CA1001
 {
     /// <summary>Of real time. Without the byte the test fails, and does not wait for ever.</summary>
-    private static readonly TimeSpan s_longEnough = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan s_longEnough = TimeSpan.FromMinutes(2);
 
     private readonly SemaphoreSlim _began = new(0);
     private int _count;

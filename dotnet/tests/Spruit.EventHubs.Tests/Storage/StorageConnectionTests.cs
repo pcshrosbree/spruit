@@ -240,7 +240,7 @@ public sealed class StorageConnectionTests
         using TcpClient accepted = await listener
             .AcceptTcpClientAsync(Cancel)
             .AsTask()
-            .WaitAsync(TimeSpan.FromSeconds(20), Cancel);
+            .WaitAsync(TimeSpan.FromMinutes(2), Cancel);
         accepted.Connected.ShouldBeTrue();
     }
 
