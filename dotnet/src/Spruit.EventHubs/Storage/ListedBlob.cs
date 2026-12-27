@@ -14,19 +14,3 @@ internal readonly record struct ListedBlob(string Name, long? Length, string? ET
 /// <param name="Blobs">Its entries, in the order in which storage lists them.</param>
 /// <param name="Next">Where the next page begins, in storage's own words. Null if this one is the last.</param>
 internal sealed record ListingPage(IReadOnlyList<ListedBlob> Blobs, string? Next);
-
-/// <summary>Why Spruit refuses an answer that says that all went well.</summary>
-internal enum AnswerFault
-{
-    /// <summary>It is no listing, or a broken one.</summary>
-    NoListing,
-
-    /// <summary>It has more bytes, entries or parts than a page may have.</summary>
-    TooLarge,
-}
-
-/// <summary>What came of asking for a page.</summary>
-/// <param name="Page">The page. Null if the answer was refused.</param>
-/// <param name="Fault">Why it was refused. Null if there is a page.</param>
-[StructLayout(LayoutKind.Auto)]
-internal readonly record struct ListingAnswer(ListingPage? Page, AnswerFault? Fault);

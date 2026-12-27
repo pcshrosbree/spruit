@@ -1,4 +1,5 @@
 using Shouldly;
+using Spruit.EventHubs.Retries;
 using Spruit.EventHubs.Storage;
 using Xunit;
 
@@ -15,7 +16,7 @@ public sealed class ConnectionStreamTests
     public async Task ReadAsync_PiecesOfAnAnswer_EachBeginsTheSilenceAnew()
     {
         SilenceCount silence = new();
-        StorageTry current = new(silence);
+        StorageTry current = new(RequestKind.ListFiles, silence);
         await using MemoryStream inner = new();
         await using ConnectionStream stream = new(inner);
         current.GoesOut();
@@ -38,7 +39,7 @@ public sealed class ConnectionStreamTests
     [Fact]
     public async Task WriteAsync_SecondConnectionForOneRequest_IsRefused()
     {
-        StorageTry current = new(new SilenceCount());
+        StorageTry current = new(RequestKind.ListFiles, new SilenceCount());
         await using MemoryStream inner = new();
         await using MemoryStream otherInner = new();
         await using ConnectionStream stream = new(inner);
@@ -68,9 +69,9 @@ public sealed class ConnectionStreamTests
         await using MemoryStream otherInner = new();
         await using ConnectionStream oneStream = new(oneInner);
         await using ConnectionStream otherStream = new(otherInner);
-        new StorageTry(one).GoesOut();
+        new StorageTry(RequestKind.ListFiles, one).GoesOut();
         await oneStream.WriteAsync(s_request, Cancel);
-        new StorageTry(other).GoesOut();
+        new StorageTry(RequestKind.ListFiles, other).GoesOut();
         await otherStream.WriteAsync(s_request, Cancel);
         oneInner.Position = 0;
 
@@ -86,9 +87,9 @@ public sealed class ConnectionStreamTests
         SilenceCount later = new();
         await using MemoryStream inner = new();
         await using ConnectionStream stream = new(inner);
-        new StorageTry(earlier).GoesOut();
+        new StorageTry(RequestKind.ListFiles, earlier).GoesOut();
         await stream.WriteAsync(s_request, Cancel);
-        new StorageTry(later).GoesOut();
+        new StorageTry(RequestKind.ListFiles, later).GoesOut();
         await stream.WriteAsync(s_request, Cancel);
         inner.Position = 0;
 

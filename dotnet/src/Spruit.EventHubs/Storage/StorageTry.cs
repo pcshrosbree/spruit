@@ -5,8 +5,9 @@ using Spruit.EventHubs.Retries;
 namespace Spruit.EventHubs.Storage;
 
 /// <summary>One try of a request: what <see cref="TryPolicy"/> and <see cref="ConnectionStream"/> have to know, and what they have seen.</summary>
+/// <param name="kind">What the request is for.</param>
 /// <param name="silence">Is told when bytes of the answer come.</param>
-internal sealed class StorageTry(ISilence silence)
+internal sealed class StorageTry(RequestKind kind, ISilence silence)
 {
     private const string Key = "Spruit.EventHubs.StorageTry";
     private const int SignIn = 401;
@@ -17,17 +18,26 @@ internal sealed class StorageTry(ISilence silence)
     private ConnectionStream? _connection;
     private int _requests;
 
-    /// <summary>Why the answer was refused. Null if it was not.</summary>
+    /// <summary>What the request is for.</summary>
+    public RequestKind Kind => kind;
+
+    /// <summary>What is wrong with the body of the answer. Null if nothing is, or nobody has read it.</summary>
     public AnswerFault? Fault { get; set; }
 
-    /// <summary>The status of the last answer. Null as long as none has come.</summary>
-    public int? LastStatus { get; set; }
+    /// <summary>The beginning of the last answer. Null as long as none has come.</summary>
+    public AnswerHead? Head { get; private set; }
 
-    /// <summary>
-    /// Whether a request may go out now. A try has one, and a second one only if storage has answered the first with a demand to sign in
-    /// (decision 0072, point 5).
-    /// </summary>
-    public bool MaySend => _requests == 0 || (_requests == 1 && LastStatus == SignIn);
+    /// <summary>How long storage asks to wait. Null if it does not.</summary>
+    public TimeSpan? RequestedWait { get; private set; }
+
+    /// <summary>What went wrong while the request was sent or the answer came. Null if nothing did, or storage has answered with a failure.</summary>
+    public Exception? Failure { get; private set; }
+
+    /// <summary>Somebody has tried to send a further request.</summary>
+    public bool WasAskedAgain { get; private set; }
+
+    /// <summary>One request has brought a good answer, and nobody has tried to send another one after it.</summary>
+    public bool IsGood => Head is { IsSuccess: true } && Failure is null && !WasAskedAgain;
 
     /// <summary>The try whose request is being sent here. Null if there is none.</summary>
     public static StorageTry? OnItsWay => s_onItsWay.Value;
@@ -43,11 +53,24 @@ internal sealed class StorageTry(ISilence silence)
             new Dictionary<string, object?>(StringComparer.Ordinal) { [Key] = this }
         );
 
+    /// <summary>
+    /// Asks for leave to send. A try has one request, and a second one only if storage has answered the first with a demand to sign in
+    /// (decision 0072, point 5). What the try has seen stays as it is if the answer is no.
+    /// </summary>
+    public bool MaySend()
+    {
+        bool may = _requests == 0 || (_requests == 1 && Head?.Status == SignIn);
+        WasAskedAgain |= !may;
+        return may;
+    }
+
     /// <summary>A request goes out now, once. It is on its way until the caller's method returns.</summary>
     public void GoesOut()
     {
         _requests++;
         _connection = null;
+        Head = null;
+        RequestedWait = null;
         s_onItsWay.Value = this;
         silence.BeginAnew();
     }
@@ -57,6 +80,21 @@ internal sealed class StorageTry(ISilence silence)
     {
         _connection ??= connection;
         return ReferenceEquals(_connection, connection);
+    }
+
+    /// <summary>The headers of an answer are there.</summary>
+    public void Begins(AnswerHead head, TimeSpan? requestedWait)
+    {
+        Head = head;
+        RequestedWait = requestedWait;
+    }
+
+    /// <summary>Keeps what went wrong with the request.</summary>
+    /// <returns>Always false, so that a filter can call it and the exception goes on.</returns>
+    public bool Fails(Exception exception)
+    {
+        Failure = exception;
+        return false;
     }
 
     /// <summary>Bytes of the answer have come.</summary>

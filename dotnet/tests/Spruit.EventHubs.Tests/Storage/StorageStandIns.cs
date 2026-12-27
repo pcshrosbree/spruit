@@ -12,12 +12,15 @@ namespace Spruit.EventHubs.Tests.Storage;
 /// Sends what is meant for storage to a server of the test. The library gives a token to an <c>https</c> address only, and the server here
 /// speaks plain HTTP.
 /// </summary>
-internal sealed class ToServer(int port, HttpMessageHandler? handler = null)
-    : DelegatingHandler(handler ?? StorageConnection.CreateHandler())
+internal sealed class ToServer(int port, HttpMessageHandler handler, string host = "127.0.0.1")
+    : DelegatingHandler(handler)
 {
     /// <summary>A client whose requests all go to that server. It disposes of the handlers.</summary>
 #pragma warning disable CA2000, IDISP004 // The client does it.
-    public static HttpClient Client(int port) => StorageConnection.CreateClient(new ToServer(port));
+    public static HttpClient Client(int port, StorageMemory? hub = null, string host = "127.0.0.1") =>
+        StorageConnection.CreateClient(
+            new ToServer(port, StorageConnection.CreateHandler(hub ?? new StorageMemory()), host)
+        );
 
     /// <summary>The same with .NET's own settings, but for the proxy: this machine may have one.</summary>
     public static HttpClient UsualClient(int port) =>
@@ -32,7 +35,7 @@ internal sealed class ToServer(int port, HttpMessageHandler? handler = null)
         request.RequestUri = new UriBuilder(request.RequestUri!)
         {
             Scheme = "http",
-            Host = "127.0.0.1",
+            Host = host,
             Port = port,
         }.Uri;
         return base.SendAsync(request, cancellationToken);

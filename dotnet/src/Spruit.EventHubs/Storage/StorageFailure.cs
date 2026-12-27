@@ -1,0 +1,123 @@
+using System.Net.Sockets;
+using Azure;
+using Spruit.EventHubs.Retries;
+
+namespace Spruit.EventHubs.Storage;
+
+/// <summary>
+/// The one place that turns whatever goes wrong into Spruit's own values. It looks at what the try has seen, and not at the exception that
+/// comes out of the library: a step of the program can sit in between, and its text can hold anything that a server has sent.
+/// </summary>
+internal static class StorageFailure
+{
+    /// <summary>Whether this exception, or one inside it, says that there was not enough memory.</summary>
+    public static bool IsLackOfMemory(Exception exception)
+    {
+        for (Exception? one = exception; one is not null; one = one.InnerException)
+        {
+            if (one is OutOfMemoryException)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>What a try is for which there was not enough memory.</summary>
+    /// <param name="current">The try.</param>
+    public static TryAnswer<StorageAnswer<T>> WithoutMemory<T>(StorageTry current) =>
+        Over<T>(AnswerFault.NoMemory, current);
+
+    /// <summary>What a try is that has brought nothing.</summary>
+    /// <param name="current">The try.</param>
+    public static TryAnswer<StorageAnswer<T>> Of<T>(StorageTry current)
+    {
+        if (current.Fault is { } fault)
+        {
+            return Over<T>(fault, current);
+        }
+        if (current.Head is not { } head)
+        {
+            return WithoutAnswer<T>(current);
+        }
+        if (head.IsSuccess)
+        {
+            return AfterSuccess<T>(current);
+        }
+        return head.Status switch
+        {
+            429 or 503 => Again<T>(RetryFailure.Busy, current, current.RequestedWait),
+            408 or 500 or 502 or 504 => Again<T>(RetryFailure.ServerError, current, current.RequestedWait),
+            _ => Over<T>(AnswerFault.Refused, current),
+        };
+    }
+
+    /// <summary>
+    /// Not even a status has come. .NET's client says how far it got, and the library hands that on inside its own exception. Only what
+    /// shows that the connection failed or broke is worth another try. Anything else would come back each time.
+    /// </summary>
+    private static TryAnswer<StorageAnswer<T>> WithoutAnswer<T>(StorageTry current)
+    {
+        if (current.Failure is not RequestFailedException { InnerException: HttpRequestException failure })
+        {
+            return Over<T>(AnswerFault.Unexpected, current);
+        }
+        return failure.HttpRequestError switch
+        {
+            HttpRequestError.NameResolutionError => Again<T>(RetryFailure.HostNotFound, current),
+            // .NET counts this one as a failure to connect: the name is there, but has no address.
+            HttpRequestError.ConnectionError
+                when failure.InnerException is SocketException { SocketErrorCode: SocketError.NoData } => Again<T>(
+                RetryFailure.HostNotFound,
+                current
+            ),
+            HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError => Again<T>(
+                RetryFailure.NoConnection,
+                current
+            ),
+            HttpRequestError.ResponseEnded or HttpRequestError.HttpProtocolError or HttpRequestError.InvalidResponse =>
+                Again<T>(RetryFailure.BrokenOff, current),
+            // So .NET tells of a connection that is reset.
+            HttpRequestError.Unknown when failure.InnerException is IOException => Again<T>(
+                RetryFailure.BrokenOff,
+                current
+            ),
+            HttpRequestError.ConfigurationLimitExceeded => Over<T>(AnswerFault.TooLarge, current),
+            _ => Over<T>(AnswerFault.Unexpected, current),
+        };
+    }
+
+    /// <summary>Storage has said that all went well.</summary>
+    private static TryAnswer<StorageAnswer<T>> AfterSuccess<T>(StorageTry current)
+    {
+        if (current.Failure is IOException)
+        {
+            // Any wait that came with it is left out: storage was not busy, and some of the time may be over.
+            return Again<T>(RetryFailure.BrokenOff, current);
+        }
+        if (current.Failure is not null)
+        {
+            // Something else went wrong while the bytes came. The page is not to blame.
+            return Over<T>(AnswerFault.Unexpected, current);
+        }
+        if (current.WasAskedAgain)
+        {
+            return Over<T>(AnswerFault.SentAgain, current);
+        }
+        // The library has not been able to read what Spruit had let through.
+        return Over<T>(current.Kind is RequestKind.ListFiles ? AnswerFault.NoListing : AnswerFault.Unexpected, current);
+    }
+
+    private static TryAnswer<StorageAnswer<T>> Over<T>(AnswerFault fault, StorageTry current) =>
+        new(new TryOutcome(null), new StorageAnswer<T>(default, fault, current.Head));
+
+    private static TryAnswer<StorageAnswer<T>> Again<T>(
+        RetryFailure failure,
+        StorageTry current,
+        TimeSpan? requestedWait = null
+    ) =>
+        new(
+            new TryOutcome(failure, current.Head?.Status, requestedWait),
+            new StorageAnswer<T>(default, null, current.Head)
+        );
+}

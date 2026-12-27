@@ -32,6 +32,7 @@ internal sealed record ServerRequest(string Target, IReadOnlyDictionary<string, 
 /// <param name="Before">Is awaited before each piece but the first, which holds the headers or their beginning.</param>
 /// <param name="SplitsHeaders">Whether the headers come in two pieces.</param>
 /// <param name="KeepsOpen">Whether the connection stays open for another request.</param>
+/// <param name="Reason">The text behind the status.</param>
 internal sealed record ServerAnswer(
     int Status,
     IReadOnlyList<byte[]> Body,
@@ -39,7 +40,8 @@ internal sealed record ServerAnswer(
     bool GivesLength = true,
     Func<Task>? Before = null,
     bool SplitsHeaders = false,
-    bool KeepsOpen = false
+    bool KeepsOpen = false,
+    string Reason = "Said"
 )
 {
     /// <summary>An answer in one piece.</summary>
@@ -200,7 +202,7 @@ internal sealed class StorageServer : IAsyncDisposable
             : "";
         string head = string.Create(
             CultureInfo.InvariantCulture,
-            $"HTTP/1.1 {answer.Status} Said\r\n{(answer.KeepsOpen ? "" : "Connection: close\r\n")}{length}{answer.Headers}\r\n"
+            $"HTTP/1.1 {answer.Status} {answer.Reason}\r\n{(answer.KeepsOpen ? "" : "Connection: close\r\n")}{length}{answer.Headers}\r\n"
         );
         byte[] first = Encoding.ASCII.GetBytes(head);
         int half = answer.SplitsHeaders ? first.Length / 2 : first.Length;

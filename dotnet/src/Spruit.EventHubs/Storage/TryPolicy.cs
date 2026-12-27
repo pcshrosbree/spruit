@@ -1,6 +1,7 @@
 using Azure;
 using Azure.Core;
 using Azure.Core.Pipeline;
+using Spruit.EventHubs.Retries;
 
 namespace Spruit.EventHubs.Storage;
 
@@ -8,10 +9,9 @@ namespace Spruit.EventHubs.Storage;
 /// Sits right before the network, so it sees each request that goes out, and an answer before the library does. It reads the answer to a
 /// listing itself: the library would copy all of it into memory, however long it is.
 /// </summary>
-internal sealed class TryPolicy : HttpPipelinePolicy
+/// <param name="clock">Tells the time of day, for a wait that storage gives as a moment.</param>
+internal sealed class TryPolicy(TimeProvider clock) : HttpPipelinePolicy
 {
-    private const int Success = 200;
-
     /// <summary>
     /// The library puts the program's current span in these, also with its own traces off. A read can go on for long after that span has
     /// ended, so the id would tie a request to the wrong trace.
@@ -27,7 +27,7 @@ internal sealed class TryPolicy : HttpPipelinePolicy
     {
         StorageTry current = StorageTry.Of(message)
             ?? throw new InvalidOperationException("A request to storage belongs to no try.");
-        if (!current.MaySend)
+        if (!current.MaySend())
         {
             // A program can add steps of its own to all of the library's clients, and such a step can send again.
             throw new InvalidOperationException("A try sends its request once.");
@@ -37,9 +37,20 @@ internal sealed class TryPolicy : HttpPipelinePolicy
             message.Request.Headers.Remove(name);
         }
         current.GoesOut();
-        await ProcessNextAsync(message, pipeline).ConfigureAwait(false);
-        current.LastStatus = message.Response.Status;
-        await TakeBodyAsync(message.Response, current, message.CancellationToken).ConfigureAwait(false);
+        try
+        {
+            await ProcessNextAsync(message, pipeline).ConfigureAwait(false);
+            Response response = message.Response;
+            current.Begins(
+                AnswerHead.Of(response.Status, response.Headers),
+                RequestedWait.Of(response.Headers, clock.GetUtcNow())
+            );
+            await TakeBodyAsync(response, current, message.CancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (current.Fails(exception))
+        {
+            // The filter never says yes.
+        }
     }
 
     /// <inheritdoc/>
@@ -61,7 +72,7 @@ internal sealed class TryPolicy : HttpPipelinePolicy
         {
             await using (answer.ConfigureAwait(false))
             {
-                if (response.Status == Success)
+                if (current is { Kind: RequestKind.ListFiles, Head.IsSuccess: true })
                 {
                     body = await ListingBody.ReadAsync(answer, cancellationToken).ConfigureAwait(false);
                     current.Fault = body is null ? AnswerFault.TooLarge : ListingBody.FaultOf(body);
