@@ -123,6 +123,8 @@ and published from `main` by the Docs workflow, [`pages.yml`](../../.github/work
   and the block quote that begins with "Status:" as a dashed box. Write both as plain Markdown, as every page does. The template
   does the rest ([`conceptual.extension.js`](../site/template/conceptual.extension.js)). A status that is an item of a list, as in the
   decision records, stays as it is.
+- **Wide tables.** On a narrow screen, a table with four or more columns becomes a list if a cell below its headings has more than 60 characters. Each row is then a block
+  with its first cell as the heading, so let that cell say what the row is about. Put no link into the headings: such a table stays a table, and scrolls sideways.
 - **References.** A link whose whole text is `decision 0054`, `invariant 4` or `ITEM-19` looks like a reference without any mark-up.
 - **The drawings of the stream.** The home page has one with nine ideas, and [the page of the reader](../design/reader.md) one with its five
   states. A border is **solid only for what a program can use from `main` today,** and dashed for what is planned. The pull

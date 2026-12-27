@@ -3,8 +3,8 @@
 // loads its styles, fonts, logo and top bar at a nested missing address. It also checks that
 // the brand palette, the logo and the documentation glyphs follow the reader's light or dark
 // preference, that no elk layout chunk is served, that no page asks for the elk layout or
-// loads an elk- file, that every DocFX page names its language, that diagrams are drawn, and that each
-// choice on the two drawings of the stream shows its own text and nothing else.
+// loads an elk- file, that every DocFX page names its language, that diagrams are drawn, that wide tables are lists on
+// narrow screens, and that each choice on the two drawings of the stream shows its own text and nothing else.
 //
 // Usage: node check-site.mjs <site dir> [chrome binary] [profile dir] [screenshot dir]
 // Exit code 0 only if every check passes. Without a chrome binary (or with an empty one), it runs
@@ -456,6 +456,36 @@ try {
   await cdp('Emulation.clearDeviceMetricsOverride');
   for (const n of narrow) fail(`top bar: ${n}`);
   if (!narrow.length) console.log('ok   the top bar fits from 768px on: each name on one line, and the search box beside them');
+
+  // Up to 640px, a wide table with longer texts is a list: every cell shows its whole text and names its column, and a screen
+  // reader still gets the same tables, rows and cells. From 641px on it is a table. One of short words, or with a link
+  // in its headings, is a table everywhere. Each page is named with what its wide tables become, in their order.
+  const tables = [];
+  const become = { 'concepts/security-model.html': [true], 'concepts/telemetry.html': [true, true], 'concepts/performance.html': [false], 'decisions/0060-the-testing-packages-and-their-reach.html': [false, true] };
+  for (const [page, lists] of Object.entries(become)) {
+    for (const width of [320, 640, 641]) {
+      await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+      await open(page);
+      await settle(navReady, `${page}: the top bar did not load within 10 seconds`);
+      const want = lists.map(list => list && width <= 640);
+      const seen = await evaluate(`(() => { const wide = [...document.querySelectorAll('article table')].filter(t => t.querySelectorAll('thead th').length >= 4);
+        const want = ${JSON.stringify(want)};
+        if (wide.length !== want.length) return [wide.length + ' wide tables, not ' + want.length];
+        return wide.flatMap((t, i) => { const names = [...t.querySelectorAll('thead th')].map(th => th.textContent.trim());
+          if ((getComputedStyle(t).display === 'block') !== want[i]) return ['the table "' + names.join(', ') + '" is ' + (want[i] ? 'no' : 'a') + ' list'];
+          return want[i] ? [...t.querySelectorAll('tbody td')].flatMap(td => { const box = td.getBoundingClientRect(), label = getComputedStyle(td, '::before').content, name = names[td.cellIndex];
+            return [...(!td.checkVisibility() ? ['a cell of "' + name + '" is hidden'] : []), ...(box.left < 0 || box.right > innerWidth ? ['a cell of "' + name + '" is out of the window'] : []),
+              ...(td.scrollWidth > td.clientWidth ? ['a cell of "' + name + '" is wider than its box'] : []), ...(label !== (td.cellIndex ? JSON.stringify(name) : 'none') ? ['a cell of "' + name + '" has the label ' + label] : [])]; }) : []; }); })()`);
+      const inPage = await evaluate("['table', 'tr', 'td', 'th'].map(e => document.querySelectorAll(e).length).join(', ')");
+      const nodes = ((await cdp('Accessibility.getFullAXTree')).result?.nodes ?? []).filter(n => !n.ignored).map(n => n.role?.value);
+      const toReader = ['table', 'row', 'cell', 'columnheader'].map(role => nodes.filter(r => r === role).length).join(', ');
+      if (inPage !== toReader) seen?.push(`a screen reader gets ${toReader} tables, rows, cells and headings, not ${inPage}`);
+      tables.push(...new Set((seen ?? ['nothing measured']).map(x => `${page} at ${width}px: ${x}`)));
+    }
+  }
+  await cdp('Emulation.clearDeviceMetricsOverride');
+  for (const t of tables) fail(`tables: ${t}`);
+  if (!tables.length) console.log('ok   up to 640px, a wide table with longer texts is a list that shows every column, and stays a table for a screen reader');
 
   // The browser must also ask for the addresses with a hash, and for no others: on the home page and on a page one folder down.
   // This looks at the requests, since a check that starts with an empty cache, as this one does, never shows an old file.

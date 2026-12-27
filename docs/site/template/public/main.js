@@ -1,6 +1,6 @@
 // Options for DocFX's modern template: an icon link to the repository in the top bar, a logo
 // for each theme, and the layout of diagrams. Also two small helps on pages with a drawing of the stream, which work
-// without this script too.
+// without this script too, and wide tables as lists on narrow screens.
 
 // The template draws one logo, the light-theme lockup (docfx.json, _appLogoPath). Beside it,
 // start() adds the dark-theme lockup, whose file name is the light one's with "-dark"; main.css
@@ -41,6 +41,19 @@ function addNextState() {
   foot.append(button);
 }
 
+// On a narrow screen, main.css shows a wide table with longer texts as a list, so that no column is out of sight. Each cell then
+// needs its column's name. A table of numbers and short words is read across and stays as it is, and so does one with a link in
+// its headings, which a list would hide. Without this script, every wide table scrolls sideways.
+function markWideTables() {
+  for (const table of document.querySelectorAll('article table')) {
+    const names = [...table.querySelectorAll('thead th')].map(th => th.textContent.trim());
+    const cells = [...table.querySelectorAll('tbody td')];
+    if (names.length < 4 || table.querySelector('thead a') || !cells.some(td => td.textContent.length > 60)) continue;
+    table.classList.add('as-list');
+    for (const td of cells) td.dataset.column = names[td.cellIndex];
+  }
+}
+
 export default {
   iconLinks: [
     {
@@ -56,5 +69,6 @@ export default {
     addDarkLogo();
     rememberLanguage();
     addNextState();
+    markWideTables();
   },
 };

@@ -33,7 +33,7 @@ are relative to the site's root.
 | Path | What it is |
 | --- | --- |
 | `src/` | The pages that exist only on the site, and the navigation. `src/toc.yml` is the top bar; each section's `toc.yml` (`src/concepts/toc.yml` and so on) is its sidebar. |
-| `template/` | Extends DocFX's modern template with Spruit's palette, the IBM Plex typefaces, the light and dark lockups (the logo mark set with the Spruit wordmark), an icon link to the repository, the link rewriting described below, the look of a page's summary and status, and the drawing of the reader's states (`states-lane.js`). The fonts are self-hosted in `template/public/fonts/`, with their licence, the SIL Open Font License. `template/public/main.js` adds the dark lockup, sets the layout that Mermaid uses, remembers the language of the home page's example and adds the drawing's "Next state" button. The stylesheet shows the lockup that matches the theme. |
+| `template/` | Extends DocFX's modern template with Spruit's palette, the IBM Plex typefaces, the light and dark lockups (the logo mark set with the Spruit wordmark), an icon link to the repository, the link rewriting described below, the look of a page's summary and status, and the drawing of the reader's states (`states-lane.js`). The fonts are self-hosted in `template/public/fonts/`, with their licence, the SIL Open Font License. `template/public/main.js` adds the dark lockup, sets the layout that Mermaid uses, remembers the language of the home page's example, adds the drawing's "Next state" button, and marks the tables that become lists on a narrow screen. The stylesheet shows the lockup that matches the theme. |
 | `docfx.json` | The DocFX build: which folders become which section, the .NET API metadata, and the resources. The metadata's format is `mref`: with `apiPage`, names in the running text of the .NET reference are not links. In turn, `mref` leaves out the `?` of a reference type that can be null, such as `string?`, except in the declaration. |
 | `api-filter.yml` | What the .NET reference leaves out: an attribute that silences an analyzer. |
 | `.config/dotnet-tools.json` | The DocFX version the build uses, restored with `dotnet tool restore`. It is separate from the repository's own `.config/dotnet-tools.json`, so that the .NET checks do not download DocFX, and an update to DocFX alone does not touch their cache. It is in a `.config/` folder because Dependabot looks for a tool manifest at `.config/dotnet-tools.json`, in the directories it is given and their parents. |
@@ -156,6 +156,8 @@ has that region complete: its opening and closing markers, in order.
 - the third-party notices are served, and every DocFX page's footer links to them;
 - the top bar lists the six sections in the order of `toc.json`, and each link is visible;
 - in windows from 768 pixels on, each name in the top bar stands on one line, and nothing goes beyond the edge;
+- in windows up to 640 pixels, a wide table with longer texts is a list, with every column in sight. The browser still reports
+  the same tables, rows and cells to a screen reader. Four pages are measured, at 320, 640 and 641 pixels, two of them with a table that stays as it is;
 - the palette, the logo and the home page's nine documentation glyphs follow the reader's light
   or dark preference. IBM Plex Sans, the logo and the glyphs load;
 - in both themes, each kind of word in code that the template's styles name has a contrast of at least 4.5 to its ground,

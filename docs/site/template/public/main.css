@@ -1287,3 +1287,49 @@ article a.ref {
     flex-wrap: wrap;
   }
 }
+
+/* A wide table with longer texts, which main.js marks: on a narrow screen, each row is a block. Its first cell
+   is the heading, and the others name their columns. */
+@media screen and (max-width: 640px) {
+  table.as-list,
+  table.as-list tbody,
+  table.as-list tr,
+  table.as-list td {
+    display: block;
+    width: 100%;
+  }
+  table.as-list {
+    border: 0;
+  }
+  /* Out of sight and still there for a screen reader. */
+  table.as-list thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  table.as-list tr {
+    margin-bottom: 14px;
+    padding: 10px 12px;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 6px;
+  }
+  table.as-list td {
+    padding: 0 0 8px;
+    border: 0;
+  }
+  table.as-list td:first-child {
+    font-weight: 600;
+  }
+  table.as-list td:last-child {
+    padding-bottom: 0;
+  }
+  table.as-list td + td::before {
+    content: attr(data-column);
+    display: block;
+    color: var(--bs-secondary-color);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+}
