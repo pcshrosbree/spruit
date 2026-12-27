@@ -134,6 +134,7 @@ decisions/0113-a-live-message-that-is-wrong-inside.html
 decisions/0114-certificates-in-rust-on-windows.html
 decisions/0115-certificates-on-macos.html
 decisions/0116-which-encryption-library-rust-uses.html
+decisions/0117-requests-to-the-outside-do-not-become-data.html
 decisions/0118-where-faults-enter-and-what-an-incident-is.html
 decisions/0120-how-spruit-reads-storages-answers.html
 decisions/README.html
