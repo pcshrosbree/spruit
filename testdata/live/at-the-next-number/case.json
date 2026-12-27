@@ -1,0 +1,15 @@
+{
+  "about": "The program names the number that comes next, and the read waits for it. The hub would refuse a receiver that opens right there.",
+  "rules": ["ITEM-19"],
+  "wrong_reader": [
+    "Ends when the hub refuses a start at 45",
+    "Begins with 44"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": {"at_sequence_number": 45},
+  "first_checkpoint": {"at_event": {"seq": 45, "offset": "9136", "enqueued": "2026-12-17T09:00:45.315Z"}},
+  "hub": {"holds": [40, 44], "last_given": 44},
+  "steps": [{"arrives": 46}],
+  "lines_at_rest": [0, 2]
+}

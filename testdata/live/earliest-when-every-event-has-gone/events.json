@@ -1,0 +1,7 @@
+{
+  "events": [
+    {"note": "an ordinary event", "seq": 44, "offset": "9024", "enqueued": "2026-12-17T09:00:44.308Z", "properties": {}, "body": "6576656e74203434"},
+    {"note": "an ordinary event", "seq": 45, "offset": "9136", "enqueued": "2026-12-17T09:00:45.315Z", "properties": {"kind": "sample"}, "body": "6576656e74203435"}
+  ],
+  "files": {}
+}

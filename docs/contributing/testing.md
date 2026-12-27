@@ -107,7 +107,8 @@ In C# and F#, put the same three paragraphs in the test's XML doc comment, insid
 > [`testdata/capture/`](../../testdata/capture/README.md),
 > [`testdata/stream/`](../../testdata/stream/README.md) and
 > [`testdata/partition/`](../../testdata/partition/README.md). Their tests compare the results
-> with what those files expect. Almost all of these files are made up. The tests with recorded AMQP messages, and those
+> with what those files expect. Almost all of these files are made up. The first cases for the live hub are in
+> [`testdata/live/`](../../testdata/live/README.md), and no library runs them yet. The tests with recorded AMQP messages, and those
 > of the live hub, the switches and the merge, are still to be written.
 
 The .NET and Rust implementations share one specification, in

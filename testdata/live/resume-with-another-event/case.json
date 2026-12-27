@@ -1,0 +1,17 @@
+{
+  "about": "The hub has another event under the checkpoint's number, as after it was deleted and made again. No other source holds the right one, so the read ends.",
+  "rules": ["ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Goes on behind the other event",
+    "Compares the number alone",
+    "Names an event as the next one, although the read ends"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": {"after_event": {"seq": 42, "offset": "8800", "enqueued": "2026-12-17T09:00:42.294Z", "merge_time": "2026-12-17T09:00:42.294Z"}},
+  "first_checkpoint": {"after_event": {"seq": 42, "offset": "8800", "enqueued": "2026-12-17T09:00:42.294Z", "merge_time": "2026-12-17T09:00:42.294Z"}},
+  "hub": {"holds": [40, 44], "last_given": 44},
+  "steps": [],
+  "lines_at_rest": [],
+  "other_event": {"seq": 42, "offset": "8850", "enqueued": "2026-12-17T10:30:00.000Z"}
+}

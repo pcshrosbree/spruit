@@ -102,6 +102,7 @@ The errors are those of [the stream cases](../stream/README.md#errors). `sequenc
 
 ## What the cases do not cover
 
+- **The hub.** Reads that need it are in [`testdata/live/`](../live/README.md).
 - **The listing:** its pages, and a listing that fails. Which names count, and in which order, is in [`testdata/names/`](../names/README.md).
 - **Storage:** requests that fail, and a file that changes or goes away after the reader has had a part of it. The result then depends on which bytes had arrived ([ITEM-22](../../spec/stream-items.md#what-is-not-an-item)). The same goes for one that is moved to the archive tier by then. A file that a later listing has in another version is missing too: a case has one list of files.
 - **That another history stops the question to the hub,** and what a later listing changes: every case forbids the question and has one listing.

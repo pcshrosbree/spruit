@@ -1,0 +1,14 @@
+{
+  "about": "The program asks for what comes after 38. That would be 39, and the hub has removed all events before 40.",
+  "rules": ["ITEM-16", "ITEM-17", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Names 38 in the gap item, and not 39"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": {"after_sequence_number": 38},
+  "first_checkpoint": {"after_sequence_number": 38},
+  "hub": {"holds": [40, 41], "last_given": 41},
+  "steps": [],
+  "lines_at_rest": [3]
+}

@@ -1,0 +1,16 @@
+{
+  "about": "The program names a number that lies ahead. The reader waits for it, and passes over what comes before it.",
+  "rules": ["ITEM-19"],
+  "wrong_reader": [
+    "Begins with 45",
+    "Ends when the hub refuses the start",
+    "Gives a gap item for 45 and 46"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": {"at_sequence_number": 47},
+  "first_checkpoint": {"at_event": {"seq": 47, "offset": "9360", "enqueued": "2026-12-17T09:00:47.329Z"}},
+  "hub": {"holds": [40, 44], "last_given": 44},
+  "steps": [{"arrives": 46}, {"arrives": 48}],
+  "lines_at_rest": [0, 0, 2]
+}

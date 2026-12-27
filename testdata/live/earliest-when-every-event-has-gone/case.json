@@ -1,0 +1,15 @@
+{
+  "about": "The hub has removed all events up to 44. The read waits, and begins with 45, without a gap item.",
+  "rules": ["ITEM-19", "ITEM-21"],
+  "wrong_reader": [
+    "Ends, since nothing is left",
+    "Gives a gap item"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 45, "offset": "9136", "enqueued": "2026-12-17T09:00:45.315Z"}},
+  "hub": {"holds": null, "last_given": 44},
+  "steps": [{"arrives": 45}],
+  "lines_at_rest": [0, 1]
+}

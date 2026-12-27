@@ -1,0 +1,1 @@
+{"event": {"seq": 45, "enqueued": "2026-12-17T09:00:45.315Z", "merge_time": "2026-12-17T09:00:45.315Z", "origin": "live", "partition_key": null, "offset": null, "body": "ZXZlbnQgNDU=", "properties": {"kind": {"string": "sample"}}, "annotations": {}, "fields": {}, "dropped": []}}

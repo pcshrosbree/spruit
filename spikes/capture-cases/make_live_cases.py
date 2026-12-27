@@ -1,0 +1,395 @@
+"""Makes the messages and the Capture files of the shared cases in testdata/live/, or checks that they are up to date.
+Both also check the form of each case, and work out its stream again.
+
+What a case expects is written by hand from the specification. The model of a reader here knows the rules of these
+cases alone, and says so if a case needs another one. testdata/live/README.md describes the cases.
+
+Usage: python3 make_live_cases.py [--check]
+"""
+
+import base64
+import datetime
+import json
+import pathlib
+import re
+import sys
+
+from make_stream_cases import RULE, Wrong, capture_file, is_long, need, parse, parse_file, same, unhex
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+OUT = ROOT / "testdata" / "live"
+KEYS = {
+    "about",
+    "rules",
+    "wrong_reader",
+    "read",
+    "include_offset",
+    "start",
+    "first_checkpoint",
+    "hub",
+    "steps",
+    "lines_at_rest",
+}
+EVENT_KEYS = ["note", "seq", "offset", "enqueued", "properties", "body"]
+TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z")
+STARTS = {"at_sequence_number", "after_sequence_number", "at_offset", "after_offset", "after_event", "at_event"}
+# Texts that EVENT-9 replaces or drops. No case here has one.
+SPECIAL = ("9999-12-31T23:59:59.9999999", "0001-01-01T00:00:00.0000000")
+EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)
+
+
+def moment(text):
+    need(isinstance(text, str) and TIME.fullmatch(text) is not None, "a time is in UTC, with three digits")
+    return datetime.datetime.fromisoformat(text)
+
+
+# ---- The bytes ----
+
+
+def sized(small, large, data):
+    """A value of variable size, in its short form if that is enough."""
+    if len(data) <= 255:
+        return bytes([small, len(data)]) + data
+    return bytes([large]) + len(data).to_bytes(4, "big") + data
+
+
+def string(value):
+    return sized(0xA1, 0xB1, value.encode())
+
+
+def symbol(value):
+    return sized(0xA3, 0xB3, value.encode("ascii"))
+
+
+def long(value):
+    """As the hub writes a number: in one byte from -128 to 127, and else in eight."""
+    if -128 <= value <= 127:
+        return b"\x55" + value.to_bytes(1, "big", signed=True)
+    return b"\x81" + value.to_bytes(8, "big", signed=True)
+
+
+def section(code, value):
+    return b"\x00\x53" + bytes([code]) + value
+
+
+def mapped(pairs):
+    """A map: its size, which includes the count, then the count of its keys and values, both in one byte or in four."""
+    data, count = b"".join(key + value for key, value in pairs), 2 * len(pairs)
+    if len(data) + 1 <= 255 and count <= 255:
+        return bytes([0xC1, len(data) + 1, count]) + data
+    return b"\xd1" + (len(data) + 4).to_bytes(4, "big") + count.to_bytes(4, "big") + data
+
+
+def milliseconds(event):
+    return (moment(event["enqueued"]) - EPOCH) // datetime.timedelta(milliseconds=1)
+
+
+def message(event):
+    """The event as the hub sends it: the annotations, the application properties if there are any, and the body.
+    The types and their order are those of real messages of a hub without a second region."""
+    annotations = [
+        (symbol("x-opt-sequence-number-epoch"), b"\x54\xff"),
+        (symbol("x-opt-sequence-number"), long(event["seq"])),
+        (symbol("x-opt-offset"), string(event["offset"])),
+        (symbol("x-opt-enqueued-time"), b"\x83" + milliseconds(event).to_bytes(8, "big", signed=True)),
+    ]
+    made = section(0x72, mapped(annotations))
+    if event["properties"]:
+        made += section(0x74, mapped([(string(key), string(value)) for key, value in event["properties"].items()]))
+    return made + section(0x75, sized(0xA0, 0xB0, unhex(event["body"])))
+
+
+def record(event):
+    """The same event in the form from which a Capture file is made."""
+    return {
+        "note": event["note"],
+        "seq": event["seq"],
+        "offset": event["offset"],
+        "enqueued_time_utc": moment(event["enqueued"]).strftime("%-m/%-d/%Y %-I:%M:%S %p"),
+        "system_properties": [["x-opt-enqueued-time", {"long": milliseconds(event)}]],
+        "properties": [[key, {"string": value}] for key, value in event["properties"].items()],
+        "body": event["body"],
+    }
+
+
+# ---- What has to come out ----
+
+
+class Model:
+    """The hub, the files and a reader that has the rules of these cases, and no others."""
+
+    def __init__(self, case, events, others, files):
+        self.case, self.start = case, case["start"]
+        self.hub = {**events, **others}
+        self.files = [events[seq] for blocks in files.values() for block in blocks for seq in block]
+        ends = [[seq for block in blocks for seq in block] for blocks in files.values()]
+        ends = [(numbers[0], numbers[-1]) for numbers in ends if numbers]
+        need(
+            all(b[0] == a[1] + 1 for a, b in zip(ends, ends[1:], strict=False)),
+            "the model has no rule for a step between files",
+        )
+        need([e["seq"] for e in self.files] == sorted({e["seq"] for e in self.files}), "the numbers in the files rise")
+        self.last = case["hub"]["last_given"]
+        holds = case["hub"]["holds"]
+        self.held = [seq for seq in self.hub if holds and holds[0] <= seq <= holds[1]]
+        need(not self.held or max(self.held) == self.last, "the hub holds the last event that it gave out, or none")
+        self.lines, self.merge, self.reference, self.first = [], None, None, None
+        # Before the first event: the number that it has to have at least, and the gap item that is due.
+        self.least, self.gap, self.over = None, None, False
+        self.other, self.rests = None, []
+
+    def named(self, event):
+        return {key: event[key] for key in ("seq", "offset", "enqueued")}
+
+    def bound(self, event):
+        return {"seq": event["seq"], "enqueued": event["enqueued"]}
+
+    def give(self, event, origin):
+        if self.gap:
+            reason, last_known, requested = self.gap
+            self.gap_item(reason, last_known, event, requested)
+            self.gap = None
+        elif self.first is None:
+            self.first = {"at_event": self.named(event)}
+        self.merge = max(self.merge or event["enqueued"], event["enqueued"])
+        self.reference = event
+        line = {
+            "seq": event["seq"],
+            "enqueued": event["enqueued"],
+            "merge_time": self.merge,
+            "origin": origin,
+            "partition_key": None,
+            "offset": event["offset"] if self.case["include_offset"] else None,
+            "body": base64.b64encode(unhex(event["body"])).decode(),
+            "properties": {key: {"string": value} for key, value in event["properties"].items()},
+            "annotations": {},
+            "fields": {},
+            "dropped": [],
+        }
+        self.lines.append({"event": line})
+
+    def gap_item(self, reason, last_known, next_found, requested=None):
+        bounds = [event and self.bound(event) for event in (last_known, next_found)]
+        self.lines.append(
+            {"gap": {"last_known": bounds[0], "next_found": bounds[1], "reason": reason, "requested": requested}}
+        )
+
+    def confirm(self, reference, yielded=True):
+        """The hub's first event from the reference on is the reference (invariant 4). Otherwise the rule that holds.
+        An event that the program has not had is no last event known (ITEM-16)."""
+        known = reference if yielded else None
+        first = next((self.hub[seq] for seq in self.held if seq >= reference["seq"]), None)
+        need(first is not None, "the model has no rule for a reference behind which the hub holds nothing")
+        if self.named(first) == self.named(reference):
+            return True
+        if first["seq"] > reference["seq"]:
+            self.gap = ("live-position-missing", known, None)
+            return False
+        need(first["enqueued"] != reference["enqueued"], "the model has no rule for a probable match")
+        self.gap_item("position-mismatch", known, None)
+        self.other = self.named(first)
+        self.lines.append({"end": {"error": "position-mismatch"}})
+        self.over = True
+        return False
+
+    def begin(self):
+        """Where the reader starts, and the first look at the files."""
+        kind, value = (self.start, None) if isinstance(self.start, str) else next(iter(self.start.items()))
+        self.after = -1
+        if kind == "newest":
+            self.after = self.last
+            # Without such an event, it is a start at the earliest one, until the reader has found that (decision 0066, point 6).
+            if self.last >= 0:
+                self.first = {"after_undelivered_event": self.named(self.hub[self.last])}
+        elif kind in ("at_sequence_number", "after_sequence_number"):
+            self.least = value + (kind == "after_sequence_number")
+            self.after = min(self.least - 1, self.last)
+            if self.held and self.held[0] > self.least:
+                self.gap = ("start-unavailable", None, self.least)
+        elif kind in ("at_offset", "after_offset"):
+            found = [self.hub[seq] for seq in self.held if self.hub[seq]["offset"] == value]
+            need(len(found) == 1, "the model has no rule for an offset that the hub does not hold")
+            self.after = found[0]["seq"] - (kind == "at_offset")
+            if kind == "after_offset":
+                self.first = {"after_undelivered_event": self.named(found[0])}
+        elif kind in ("after_event", "at_event"):
+            self.first = self.start
+            self.reference = value
+            self.merge = value.get("merge_time")
+            if self.case["read"] == "live-first":
+                if self.confirm(value, kind == "after_event"):
+                    self.after = value["seq"] - (kind == "at_event")
+                elif not self.over:
+                    self.after = value["seq"]
+        if self.gap and self.first is None:
+            self.first = self.start
+        if self.case["read"] == "files-first":
+            self.read_files(kind, value)
+
+    def read_files(self, kind, value):
+        need(kind in ("earliest", "after_event"), "the model has no rule for this start in the files")
+        ahead = self.files
+        if kind == "after_event":
+            numbers = [event["seq"] for event in self.files]
+            need(value["seq"] in numbers[:-1], "the files hold the checkpoint's event, and a later one")
+            place = numbers.index(value["seq"])
+            need(self.named(self.files[place]) == self.named(value), "the files hold the checkpoint's own event")
+            ahead = self.files[place + 1 :]
+        need(ahead, "the files hold an event")
+        begins = kind != "earliest" or not self.held or ahead[0]["seq"] <= self.held[0]
+        need(begins, "the model has no rule for an earliest event that only the hub holds")
+        for event in ahead:
+            self.give(event, "files")
+        # The files have run out, and the program accepts no lag (ITEM-12, caught-up).
+        need(self.confirm(self.reference), "the model has no rule for a switch whose check does not pass")
+        change = {"from": "files", "to": "live", "reason": "caught-up", "reference": self.reference["seq"]}
+        self.lines.append({"mode_change": change})
+        self.after = self.reference["seq"]
+
+    def read_live(self):
+        """Everything that a receiver has to give now."""
+        for seq in [seq for seq in self.held if seq > self.after]:
+            self.after = seq
+            if self.least is None or seq >= self.least:
+                self.give(self.hub[seq], "live")
+
+    def run(self):
+        self.begin()
+        for step in [None, *self.case["steps"]]:
+            need(step is None or not self.over, "nothing happens after the end of the read")
+            if step and "arrives" in step:
+                self.held += [seq for seq in self.hub if self.last < seq <= step["arrives"]]
+                self.last = step["arrives"]
+            elif step:
+                self.held = [seq for seq in self.held if seq > step["ages_out"]]
+            if not self.over:
+                self.read_live()
+                self.rests.append(len(self.lines))
+        if self.first is None:
+            # No event came, so the checkpoint is still the start (ITEM-19). One at the newest event is then at the earliest.
+            self.first = "earliest" if self.start == "newest" else self.start
+        return self
+
+
+# ---- The form ----
+
+
+def check_events(events):
+    need(isinstance(events, list), "events are a list")
+    for event in events:
+        need(
+            isinstance(event, dict) and list(event) == EVENT_KEYS, f"an event has the keys {EVENT_KEYS}, in this order"
+        )
+        need(is_long(event["seq"]) and event["seq"] >= 0, "seq is a number from 0 on")
+        moment(event["enqueued"])
+        need(isinstance(event["offset"], str) and event["offset"], "an offset is a text that is not empty")
+        properties = event["properties"]
+        need(
+            isinstance(properties, dict) and all(isinstance(v, str) for v in properties.values()),
+            "properties are texts",
+        )
+        plain = not any(v in SPECIAL or v.endswith(" cannot be converted to an Avro type") for v in properties.values())
+        need(plain, "no property has a text that EVENT-9 treats in its own way")
+    numbers = [event["seq"] for event in events]
+    need(numbers == sorted(set(numbers)), "each number is there once, in order")
+    return {event["seq"]: event for event in events}
+
+
+def check_case(case, rules, events, files):
+    need(
+        isinstance(case, dict) and set(case) - {"open", "files", "other_event"} == KEYS,
+        f"case.json has the keys {sorted(KEYS)}",
+    )
+    need(case["read"] in ("live-first", "files-first"), "read is live-first or files-first")
+    need(("files" in case) == (case["read"] == "files-first"), "a read that is files first has files, and no other")
+    need(case.get("files", []) == list(files), "events.json and case.json name the same files, in the same order")
+    need(all(isinstance(r, str) and r in rules for r in case["rules"]) and case["rules"], "rules holds ids of spec/")
+    need(case["wrong_reader"] and all(isinstance(t, str) and t for t in case["wrong_reader"]), "wrong_reader has text")
+    need(type(case["include_offset"]) is bool, "include_offset is a boolean")
+    start = case["start"]
+    known = start in ("earliest", "newest") if isinstance(start, str) else len(start) == 1 and set(start) <= STARTS
+    need(known, "start is one that the README names")
+    kind, value = ("", None) if isinstance(start, str) else next(iter(start.items()))
+    if kind.endswith("sequence_number"):
+        need(is_long(value) and value >= 0, "a start has a number from 0 on")
+        need(kind[:2] == "at" or value < 2**63 - 1, "no number comes after the greatest one")
+    elif kind.endswith("offset"):
+        need(isinstance(value, str) and value, "a start has an offset that is not empty")
+    elif kind:
+        wanted = {"seq", "offset", "enqueued"} | ({"merge_time"} if kind == "after_event" else set())
+        need(isinstance(value, dict) and set(value) == wanted and is_long(value["seq"]), "a checkpoint has its fields")
+        need(isinstance(value["offset"], str) and value["offset"], "a checkpoint has an offset that is not empty")
+        need(all(moment(value[key]) for key in wanted - {"seq", "offset"}), "a checkpoint has its times")
+    need(set(case["hub"]) == {"holds", "last_given"}, "hub has holds and last_given")
+    held, last = case["hub"]["holds"], case["hub"]["last_given"]
+    need(held is None or len(held) == 2 and all(map(is_long, held)), "holds has two numbers, or is null")
+    need(is_long(last), "last_given is a number")
+    need(all(is_long(value) for step in case["steps"] for value in step.values()), "a step has a number")
+    need(held is None or held[0] in events and held[1] in events, "the hub holds events of the case")
+    need(last == -1 or last in events, "the last number given is that of an event of the case")
+    for step in case["steps"]:
+        need(len(step) == 1 and set(step) <= {"arrives", "ages_out"}, "a step is one that the README names")
+        need(next(iter(step.values())) in events, "a step names an event of the case")
+    given = {seq for blocks in files.values() for block in blocks for seq in block}
+    need(given <= set(events), "a file holds events of the case")
+
+
+def make(folder, rules):
+    """The files that the script writes for a case, after a check of everything else in it."""
+    case, source = parse_file(folder / "case.json"), parse_file(folder / "events.json")
+    need(isinstance(source, dict) and set(source) - {"other_events"} == {"events", "files"}, "events.json has its keys")
+    events, others = check_events(source["events"]), check_events(source.get("other_events", []))
+    need(set(others) <= set(events), "another event has the number of an event of the case")
+    files = source["files"]
+    need(all(re.fullmatch(r"blobs/[a-z0-9-]+\.avro", name) for name in files), "a file is blobs/<name>.avro")
+    check_case(case, rules, events, files)
+    model = Model(case, events, others, files).run()
+    lines, first = model.lines, model.first
+    data = (folder / "expected.jsonl").read_bytes().decode()
+    need(data.endswith("\n") or not data, "each line ends in a line feed")
+    expected = [parse(line) for line in data.splitlines()]
+    for number, (want, have) in enumerate(zip(expected, lines, strict=False), 1):
+        need(same(want, have), f"line {number} of expected.jsonl should be {json.dumps(have)}")
+    need(len(expected) == len(lines), f"expected.jsonl should have {len(lines)} lines")
+    need(same(case["first_checkpoint"], first), f"first_checkpoint should be {json.dumps(first)}")
+    need(same(case["lines_at_rest"], model.rests), f"lines_at_rest should be {model.rests}")
+    need(same(case.get("other_event"), model.other), f"other_event should be {json.dumps(model.other)}")
+    hub = {**events, **others}
+    text = "".join(json.dumps({"seq": seq, "hex": message(event).hex()}) + "\n" for seq, event in hub.items())
+    made = {folder / "messages.jsonl": text.encode()}
+    for name, blocks in files.items():
+        made[folder / name] = capture_file([[record(events[seq]) for seq in block] for block in blocks], None)
+    return made
+
+
+def main():
+    if sys.argv[1:] not in ([], ["--check"]):
+        print(__doc__)
+        return 2
+    rules = {rule for page in (ROOT / "spec").glob("*.md") for rule in RULE.findall(page.read_text(encoding="utf-8"))}
+    folders = sorted(p for p in OUT.iterdir() if p.is_dir())
+    problems, wanted, known = [] if folders else ["no cases found"], {}, {OUT / "README.md"}
+    for folder in folders:
+        known |= {folder / name for name in ("case.json", "events.json", "expected.jsonl")}
+        try:
+            wanted |= make(folder, rules)
+        except (Wrong, OSError, UnicodeError) as error:
+            problems.append(f"{folder.name}: {error}")
+            known |= {p for p in folder.rglob("*") if p.is_file()}
+    strays = {p for p in OUT.rglob("*") if p.is_file()} - known - set(wanted)
+    problems += [f"not part of a case: {p.relative_to(ROOT).as_posix()}" for p in sorted(strays)]
+    stale = [p for p, data in wanted.items() if not p.is_file() or p.read_bytes() != data]
+    if sys.argv[1:]:
+        problems += [f"out of date: {p.relative_to(ROOT).as_posix()}" for p in stale]
+    else:
+        for path in stale:
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(wanted[path])
+    print(f"{len(folders)} live cases, {len(problems)} problems")
+    for problem in problems:
+        print(problem)
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

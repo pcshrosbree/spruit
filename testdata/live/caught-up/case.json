@@ -1,0 +1,18 @@
+{
+  "about": "The files run out with event 5. The hub holds it, so the read goes on there. The hub also holds 3 and 4, which came from the files.",
+  "rules": ["ITEM-4", "ITEM-9", "ITEM-10", "ITEM-12", "ITEM-18"],
+  "wrong_reader": [
+    "Gives event 5 twice",
+    "Leaves out the mode change",
+    "Gives events 3 and 4 again",
+    "Names 6 as the reference"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "files": ["blobs/1.avro", "blobs/2.avro"],
+  "hub": {"holds": [3, 7], "last_given": 7},
+  "steps": [{"arrives": 8}],
+  "lines_at_rest": [8, 9]
+}

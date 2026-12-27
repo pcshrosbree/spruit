@@ -1,0 +1,14 @@
+{
+  "about": "The checkpoint names an event that the program has not had. It comes first.",
+  "rules": ["ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Leaves out event 42"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": {"at_event": {"seq": 42, "offset": "8800", "enqueued": "2026-12-17T09:00:42.294Z"}},
+  "first_checkpoint": {"at_event": {"seq": 42, "offset": "8800", "enqueued": "2026-12-17T09:00:42.294Z"}},
+  "hub": {"holds": [40, 44], "last_given": 44},
+  "steps": [],
+  "lines_at_rest": [3]
+}

@@ -1,0 +1,14 @@
+{
+  "about": "The checkpoint's event is the last one that the hub holds. The read waits for the next.",
+  "rules": ["ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Takes the silence behind 44 for a loss"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": {"after_event": {"seq": 44, "offset": "9024", "enqueued": "2026-12-17T09:00:44.308Z", "merge_time": "2026-12-17T09:00:44.308Z"}},
+  "first_checkpoint": {"after_event": {"seq": 44, "offset": "9024", "enqueued": "2026-12-17T09:00:44.308Z", "merge_time": "2026-12-17T09:00:44.308Z"}},
+  "hub": {"holds": [40, 44], "last_given": 44},
+  "steps": [{"arrives": 45}],
+  "lines_at_rest": [0, 1]
+}

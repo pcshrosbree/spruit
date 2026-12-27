@@ -1,0 +1,16 @@
+{
+  "about": "There is no event after which the read could begin, so until one comes, its checkpoint is a start at the earliest one. Once the reader has found event 0, the checkpoint names it.",
+  "rules": ["ITEM-19"],
+  "wrong_reader": [
+    "Has no checkpoint before the first event",
+    "Names an event with the number -1",
+    "Keeps the start at the earliest event after it has found event 0"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "newest",
+  "first_checkpoint": {"at_event": {"seq": 0, "offset": "4096", "enqueued": "2026-12-17T09:00:00.000Z"}},
+  "hub": {"holds": null, "last_given": -1},
+  "steps": [{"arrives": 0}],
+  "lines_at_rest": [0, 1]
+}

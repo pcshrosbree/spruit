@@ -1,0 +1,16 @@
+{
+  "about": "The hub has removed the event that the program named, and all before 40.",
+  "rules": ["ITEM-16", "ITEM-17", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Begins with 40, and says nothing",
+    "Gives the gap item after the first event",
+    "Names the start itself as the last event known"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": {"at_sequence_number": 38},
+  "first_checkpoint": {"at_sequence_number": 38},
+  "hub": {"holds": [40, 41], "last_given": 41},
+  "steps": [],
+  "lines_at_rest": [3]
+}

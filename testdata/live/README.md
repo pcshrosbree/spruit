@@ -1,0 +1,101 @@
+# Live cases
+
+> *Reads of one partition from the hub, and reads that begin in Capture's files and go on in the hub. Each case says what the hub holds, what happens there, and which stream has to come out. The events are invented, and the expected streams are written by hand from the specification. No library runs these cases yet: neither has a live reader.*
+
+The cases in [`testdata/partition/`](../partition/README.md) read files only. These need a hub, or something that stands in for one in a test. The cases need no Azure and no clock.
+
+## A case
+
+Each folder is a case:
+
+| File | What it holds |
+| --- | --- |
+| `case.json` | What the program asks for, what the hub holds at the beginning, and what happens then |
+| `events.json` | The events, in a form for people. Written by hand |
+| `messages.jsonl` | The same events as the hub sends them: one line for each, with its number and the whole message in hexadecimal digits |
+| `blobs/` | The Capture files, if the case has any |
+| `expected.jsonl` | The stream that the reader has to give, written as in [the stream cases](../stream/README.md#a-case). Written by hand |
+
+[`make_live_cases.py`](../../spikes/capture-cases/make_live_cases.py) makes `messages.jsonl` and `blobs/` from `events.json`. It also works the stream out again, with a small model of a hub and a reader, and compares it with `expected.jsonl`. After a change to an `events.json`, run it and commit what it makes. With `--check` it changes nothing, and reports what is out of date.
+
+### `case.json`
+
+`about`, `rules`, `wrong_reader`, `open`, `include_offset`, `start` and `first_checkpoint` mean what they mean in [a partition case](../partition/README.md#a-case). A `start` here is one of `earliest`, `newest`, `at_sequence_number`, `after_sequence_number`, `at_offset` and `after_offset`, or from a checkpoint, `after_event` or `at_event`. For `newest` and `after_offset`, the hub's events take the place of the files'. New are:
+
+| Key | Meaning |
+| --- | --- |
+| `read` | `live-first`: the read begins in the hub, with no limit on how far it may lie behind. `files-first`: it begins in the files and goes live when they have run out, with a lag of zero ([decision 0053](../../docs/decisions/0053-which-source-a-read-uses.md)) |
+| `files` | The files that the listing gives, in their order. Without this key, the program has said that the hub has no Capture ([decision 0063](../../docs/decisions/0063-a-hub-without-capture.md)) |
+| `hub` | What the hub holds at the beginning. `holds` has the numbers of the oldest and the newest event, or is `null` if none is left. `last_given` is the last number that the hub has given to an event of this partition, whether the event is still there or not, and −1 if there never was one |
+| `steps` | What happens, in order. Each step is an object with one key |
+| `lines_at_rest` | How many lines of `expected.jsonl` there are each time the reader rests: before the first step, and after each step. A read that has ended by itself rests no more |
+| `other_event` | Present when the read ends with `position-mismatch`: the `seq`, `offset` and `enqueued` of the hub's event under the checkpoint's number. The error has to give it, the checkpoint's event, and `live` as the origin, and nothing of their contents |
+
+| Step | What happens |
+| --- | --- |
+| `arrives` | The next events come to the hub, up to this number |
+| `ages_out` | The hub removes its oldest events, up to this number. No case has this yet |
+
+### `events.json`
+
+- **`events`:** each event once, with a `note`, its `seq`, `offset`, `enqueued` time in whole milliseconds, `properties` (texts only) and its `body` in hexadecimal digits. The files and the hub take theirs from this one list, so an event is the same in both.
+- **`other_events`:** present if the hub has another event under a number. Then the hub has this one, and not the one in `events`.
+- **`files`:** for each Capture file its blocks, each a list of numbers.
+
+If a number is missing between two events that the hub holds, or between two in a file, the hub has left it out. A number below them can also be one that the hub has removed.
+
+### `messages.jsonl`
+
+Each message is whole: all its sections one after another, without the frames in which AMQP carries them. The digits are lowercase. A message has the message annotations, the application properties if the event has any, and one data section. The annotations are those that a hub without a second region sent in our runs, in the same order and with the same AMQP types. How each AMQP type is converted, and what happens with a message that is wrong inside, is not shown here.
+
+## Running a case
+
+1. Give the reader a hub that behaves as [the table below](#what-the-hub-does) says, and the files as in [a partition case](../partition/README.md#running-a-case). Open the read as `case.json` asks.
+2. Take each item as soon as there is one, and write it as a line of the canonical form. What the lines leave out, such as that no batch is empty, [is checked apart](../../spec/stream-items.md#comparison).
+3. When the reader rests, compare the number of lines with `lines_at_rest`, and then do the next step. So a reader that holds an item back until something else happens fails. After the last step, when it rests again and the number is right, cancel the read. The cancellation is not part of the case: `expected.jsonl` has an `end` line only if the read ends by itself.
+4. Compare the lines as in [the stream cases](../stream/README.md#running-a-case).
+5. If the library gives checkpoints, compare the one right before the first event with `first_checkpoint`, or the one at the end if no event comes. If the case has `other_event`, check the error too.
+6. Check that no receiver is still open once the read has ended.
+
+**The reader rests** when the program's request for the next item is open, and the reader has at least one call open at a stand-in, and every such call can be answered only by a step: a receiver with nothing more to give, or a wait on the test's clock. Read this from the calls that are open, and not from what threads do. The hub, the storage and the clock of the test share one small counter for it. This is exact for a reader that does one thing at a time. If a reader has several tasks, one can be ready to go on while another waits at a stand-in. A test in Rust can run such a reader on a runtime with one thread, let it do all that it can, and look at the calls only then. .NET has no such means for this library: after each wait, it goes on in the thread pool. There, a reader with several tasks has to report each of them to the counter. If a test does take a step too early, `lines_at_rest` shows it, as long as the reader still had a line to give. No step here moves the clock, so a reader that waits for the clock alone gets nothing more. If a reader never rests, the test fails by its own time limit.
+
+**Run each case twice:** once with a hub that hands over one event at a time, and once with one that hands over all it has. The stream has to be the same.
+
+A case does not say by which place the reader opens a receiver, nor how often. In the three cases that begin at the newest event, the reader has to learn which event that is, so it asks the hub. In `at-the-next-number` and `at-a-number-further-ahead`, a reader that opens a receiver right at the wanted number is refused, and has to ask too. One that opens at an earlier place and passes events over is not refused. Both are right.
+
+## What the hub does
+
+"Measured" means that we saw it in [one run](../../spikes/results/hub-run.md), on one Standard namespace. It is no promise of the service. "Assumed" means that no run shows it.
+
+A receiver stays open from step to step, and goes on right behind the last event that it gave. If events arrive, it gives them. The answers to a question follow what the hub holds at that moment. A refusal ends the opening, with the condition in the table.
+
+**A stand-in fails the test if it is asked for a place that this table does not cover,** and does not guess.
+
+| The receiver opens | Events are held | None is left | There never was one |
+| --- | --- | --- | --- |
+| At the beginning, which is after the offset −1 or after the number −1 | The oldest one held comes first. Measured | It waits. Measured for the offset, assumed for the number | It waits. Measured for the number, assumed for the offset |
+| From a number up to `last_given` | The first event held that has this number or a greater one. Measured | It waits. Measured | Can't be |
+| After a number up to `last_given` | The first event held that has a greater number. If there is none, it waits. Measured | It waits, and gets the next event that comes. Measured after the last number | Can't be, but for −1 (above) |
+| From or after a number greater than `last_given` | Refused, with the condition `com.microsoft:argument-error`. Measured from the next number, and from and after one 1,000 beyond the last. Assumed for all others | Refused. Assumed | Refused. Measured from 0, assumed for all others |
+| From or after the offset of an event | As from or after that event's number. From it: measured once, in [spike C](../../spikes/results/spike-c.md#a-start-at-a-position-the-hub-no-longer-keeps), with one client that does not show what it asks for. After it: assumed | The same. Assumed | Can't be |
+| After the newest event, by the hub's own filter for that | The next event that comes. Assumed | The same. Assumed | The same. Assumed |
+
+| Asked for its oldest and newest event, the hub answers | |
+| --- | --- |
+| Events are held | The numbers of both, and the offset and the time of the newest. Measured |
+| None is left | The number of the last one for both, with its offset and time. Measured |
+| There never was one | −1 for both numbers, the offset `-1`, and no time. Over AMQP, "no time" is a timestamp of 0. Measured |
+
+The answer over AMQP also says whether the partition is empty. In [another run](../../spikes/results/renewal-run.md#isempty-was-true-while-events-were-left) that was true while events could still be read, so no case rests on it.
+
+**No case needs** a start at or after a number that the hub left out between two events, which no run shows. Nor does one need a start at an offset that belongs to no event of the hub. The run has some of those.
+
+## What the cases do not cover
+
+- **A read that goes from live to files,** a lag other than zero, and a check that does not pass at a switch.
+- **Whether the reader makes the check at a switch at all.** Here it always passes, so a reader that opens right behind the last event of the files gives the same stream. A library's own test has to look at the place where the receiver opens ([ITEM-18](../../spec/stream-items.md#gap-items)).
+- **A receiver that breaks off,** and events that age out while a program reads.
+- **A slow program,** and how much may wait in memory.
+- **A wrong or late answer** about the newest event.
+- **A start at a time.**
+- **A probable match:** an event whose offset alone differs ([ITEM-18](../../spec/stream-items.md#gap-items)).

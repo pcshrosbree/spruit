@@ -1,0 +1,15 @@
+{
+  "about": "The read begins with the oldest event that the hub holds, and goes on with one that comes later.",
+  "rules": ["ITEM-1", "ITEM-19", "ITEM-21"],
+  "wrong_reader": [
+    "Ends when it has given what the hub held",
+    "Waits for a new event before it gives the ones that are there"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 0, "offset": "4096", "enqueued": "2026-12-17T09:00:00.000Z"}},
+  "hub": {"holds": [0, 2], "last_given": 2},
+  "steps": [{"arrives": 4}],
+  "lines_at_rest": [3, 5]
+}

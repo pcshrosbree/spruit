@@ -1,0 +1,15 @@
+{
+  "about": "The partition never had an event. The read waits, and begins with number 0.",
+  "rules": ["ITEM-19", "ITEM-21"],
+  "wrong_reader": [
+    "Ends when the hub refuses a start at number 0",
+    "Ends, since the partition is empty"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 0, "offset": "4096", "enqueued": "2026-12-17T09:00:00.000Z"}},
+  "hub": {"holds": null, "last_given": -1},
+  "steps": [{"arrives": 1}],
+  "lines_at_rest": [0, 2]
+}
