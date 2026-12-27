@@ -11,8 +11,10 @@ changes come first in each section.
 
 ### Added
 
-- The Cargo feature `storage`, on by default. It brings `tokio`, and is there for reading Capture's files from Azure
-  Storage, which is not built yet. A program that reads files from a disk or from memory can turn it off.
+- The Cargo feature `storage`, on by default. It is there for reading Capture's files from Azure Storage, which is not
+  built yet. It brings Microsoft's storage library, an HTTP client and `tokio`, more than 120 crates in all. On Linux
+  and macOS, building them needs a C compiler. A program that reads files from a disk or from memory can turn the
+  feature off, and then needs neither.
 - `LocalCaptureFile`, which reads a Capture file on a local disk. It decodes one block at a time, so the file
   can be larger than the memory. A fault of the disk or the path is a `ReadError::Io`.
 - `CaptureFile`, which reads a Capture file from its bytes. `CaptureFile::blocks` gives its events in blocks,

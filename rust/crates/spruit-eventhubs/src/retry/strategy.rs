@@ -9,7 +9,7 @@ use super::{RetryContext, TryResult};
 ///
 /// One object serves all requests of a hub, from several threads at once. Its methods have to return promptly, since Spruit cannot
 /// interrupt them.
-pub(super) trait RetryStrategy: Send + Sync {
+pub(crate) trait RetryStrategy: Send + Sync {
     /// How long to wait before the next try, the first one included. `None` gives the request up.
     fn wait_before(&self, next: &RetryContext) -> Option<Duration>;
 

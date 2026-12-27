@@ -26,6 +26,18 @@ publish = false
 [workspace.dependencies]
 # The checksum in our copy of miniz_oxide's decompressor. 0BSD OR MIT OR Apache-2.0.
 adler2 = { version = "2.0.1", default-features = false }
+# Microsoft's library for storage, and what it rests on (decisions 0072 and 0099). Without their default features: those bring
+# encryption and unpacking that Spruit chooses itself. MIT.
+azure_core = { version = "1.1.0", default-features = false }
+azure_storage_blob = { version = "1.1.0", default-features = false }
+# That library gives the pages of a listing as a stream. MIT OR Apache-2.0.
+futures-core = { version = "0.3.34", default-features = false }
+# Checks the bounds of a page of a listing. In the version that Microsoft's library uses, and not the newest, so that a program gets
+# one of them. MIT.
+quick-xml = { version = "0.41.0", default-features = false }
+# The HTTP client below that library (decision 0099). Its encryption differs from system to system, so each crate chooses it.
+# MIT OR Apache-2.0.
+reqwest = { version = "0.13.5", default-features = false }
 # MIT OR Apache-2.0.
 thiserror = "2.0.21"
 # Tests only: compresses. With it, `just rust-deny` still checks this release for advisories, which could concern our copy

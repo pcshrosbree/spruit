@@ -40,6 +40,7 @@ itself. Install only what the work you plan needs.
 - **Rust:** the Rust toolchain named in [`rust-toolchain.toml`](rust-toolchain.toml), installed
   through [rustup](https://rustup.rs/), which reads that file, plus
   [`cargo-nextest`](https://nexte.st/) and [`cargo-deny`](https://embarkstudios.github.io/cargo-deny/).
+  On Linux and macOS, also a C compiler, for the encryption that reading from storage brings.
   Run `just rust-check`.
 - **.NET:** the .NET SDK version named in [`global.json`](global.json), and the .NET 10 runtime,
   because the tests also run on `net10.0`. Run `just dotnet-check`.

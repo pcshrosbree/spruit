@@ -6,7 +6,7 @@ use super::{RequestKind, RetryContext, RetryFailure, StorageMemory, TryResult};
 
 /// What is to be done next for a request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum RequestStep {
+pub(crate) enum RequestStep {
     /// See to it that it has the room and the token that it needs. This comes before each question for a wait, since a token can run out during a try.
     Prepare,
     /// Ask the strategy how long to wait.
@@ -26,20 +26,20 @@ pub(super) enum RequestStep {
 }
 
 /// So that a strategy that always says no keeps no processor busy.
-pub(super) const PAUSE_AFTER_NO: Duration = Duration::from_millis(100);
+pub(crate) const PAUSE_AFTER_NO: Duration = Duration::from_millis(100);
 
 /// The time of a request at one moment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct RequestTime {
+pub(crate) struct RequestTime {
     /// Since it began.
-    pub(super) elapsed: Duration,
+    pub(crate) elapsed: Duration,
     /// Until its limit. `None` if it has none, and zero once it is over.
-    pub(super) left: Option<Duration>,
+    pub(crate) left: Option<Duration>,
 }
 
 /// Why a request with all its tries is over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum EndReason {
+pub(crate) enum EndReason {
     /// The service has answered.
     Answered,
     /// The last try failed in a way that allows no other one.
@@ -62,19 +62,19 @@ pub(super) enum EndReason {
 
 /// How a request ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct RequestEnd {
-    pub(super) reason: EndReason,
+pub(crate) struct RequestEnd {
+    pub(crate) reason: EndReason,
     /// How long it took.
-    pub(super) elapsed: Duration,
+    pub(crate) elapsed: Duration,
     /// How many tries went out.
-    pub(super) tries: u64,
+    pub(crate) tries: u64,
     /// Why the last failed try failed. `None` if none has.
-    pub(super) last_failure: Option<RetryFailure>,
+    pub(crate) last_failure: Option<RetryFailure>,
 }
 
 /// Why a request has to stop before it has an answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Stop {
+pub(crate) enum Stop {
     /// The time is up.
     Limit,
     /// The program has dropped the stream.
@@ -83,11 +83,11 @@ pub(super) enum Stop {
 
 /// Why a try failed, and what came with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct TryFailure {
-    pub(super) why: RetryFailure,
-    pub(super) http_status: Option<u16>,
+pub(crate) struct TryFailure {
+    pub(crate) why: RetryFailure,
+    pub(crate) http_status: Option<u16>,
     /// How long storage asks to wait.
-    pub(super) requested_wait: Option<Duration>,
+    pub(crate) requested_wait: Option<Duration>,
 }
 
 /// It is told what has happened and says what is to be done next. It has no clock, waits for nothing and calls nobody.
@@ -95,7 +95,7 @@ pub(super) struct TryFailure {
 /// While the strategy is being asked, only [`stop`](Self::stop) may come, since Spruit cannot interrupt it: the stop is kept, and
 /// counts when the call has returned.
 #[derive(Debug)]
-pub(super) struct RequestSteps {
+pub(crate) struct RequestSteps {
     step: RequestStep,
     /// What the strategy is told with the next call.
     context: RetryContext,
@@ -111,7 +111,7 @@ pub(super) struct RequestSteps {
 }
 
 impl RequestSteps {
-    pub(super) fn new(request_number: u64, kind: RequestKind) -> Self {
+    pub(crate) fn new(request_number: u64, kind: RequestKind) -> Self {
         Self {
             step: RequestStep::Prepare,
             context: RetryContext {
@@ -134,23 +134,23 @@ impl RequestSteps {
     }
 
     /// What to do now.
-    pub(super) fn step(&self) -> RequestStep {
+    pub(crate) fn step(&self) -> RequestStep {
         self.step
     }
 
     /// What the strategy is told with the next call.
-    pub(super) fn context(&self) -> &RetryContext {
+    pub(crate) fn context(&self) -> &RetryContext {
         &self.context
     }
 
     /// The room and the token that it needs are there.
-    pub(super) fn ready(&mut self, now: RequestTime) {
+    pub(crate) fn ready(&mut self, now: RequestTime) {
         debug_assert_eq!(self.step, RequestStep::Prepare);
         self.ask(RequestStep::AskWaitBefore, now);
     }
 
     /// The token did not come, before a question or after a wait.
-    pub(super) fn has_no_token(&mut self, now: RequestTime) {
+    pub(crate) fn has_no_token(&mut self, now: RequestTime) {
         debug_assert!(matches!(
             self.step,
             RequestStep::Prepare | RequestStep::Wait(_)
@@ -159,7 +159,7 @@ impl RequestSteps {
     }
 
     /// The strategy has said how long to wait. `None` gives the request up.
-    pub(super) fn granted(&mut self, wait: Option<Duration>, now: RequestTime) {
+    pub(crate) fn granted(&mut self, wait: Option<Duration>, now: RequestTime) {
         debug_assert_eq!(self.step, RequestStep::AskWaitBefore);
         let Some(wait) = wait else {
             // Nothing was granted, so nothing is owed. It counts also if the limit has passed meanwhile.
@@ -180,13 +180,13 @@ impl RequestSteps {
     }
 
     /// The wait is over, and the token is good.
-    pub(super) fn wait_is_over(&mut self, now: RequestTime) {
+    pub(crate) fn wait_is_over(&mut self, now: RequestTime) {
         debug_assert!(matches!(self.step, RequestStep::Wait(_)));
         self.ask(RequestStep::AskMaySend, now);
     }
 
     /// The strategy has said whether the try may go out.
-    pub(super) fn may_go(&mut self, yes: bool, now: RequestTime) {
+    pub(crate) fn may_go(&mut self, yes: bool, now: RequestTime) {
         debug_assert_eq!(self.step, RequestStep::AskMaySend);
         if let Some(stop) = self.stop_at(now) {
             self.finish(stop, now);
@@ -199,14 +199,14 @@ impl RequestSteps {
     }
 
     /// The service has answered. That counts, also if the time is up by now or the program has cancelled.
-    pub(super) fn answer_came(&mut self, now: RequestTime) {
+    pub(crate) fn answer_came(&mut self, now: RequestTime) {
         debug_assert_eq!(self.step, RequestStep::Send);
         self.end = Some(self.end_of(EndReason::Answered, now));
         self.step = RequestStep::TellEnded(TryResult::Answered);
     }
 
     /// The try has failed. That counts as an answer does.
-    pub(super) fn try_failed(
+    pub(crate) fn try_failed(
         &mut self,
         failure: TryFailure,
         hub: &StorageMemory,
@@ -226,7 +226,7 @@ impl RequestSteps {
     }
 
     /// The strategy has been told.
-    pub(super) fn told(&mut self, now: RequestTime) {
+    pub(crate) fn told(&mut self, now: RequestTime) {
         debug_assert!(matches!(self.step, RequestStep::TellEnded(_)));
         if let Some(end) = self.end {
             self.close_with(end);
@@ -238,14 +238,14 @@ impl RequestSteps {
     }
 
     /// The pause after a no is over.
-    pub(super) fn pause_is_over(&mut self, now: RequestTime) {
+    pub(crate) fn pause_is_over(&mut self, now: RequestTime) {
         debug_assert_eq!(self.step, RequestStep::Pause);
         self.go_on_with(RequestStep::Prepare, now);
     }
 
     /// The time is up, or the program has cancelled. During a call to the strategy, this is only kept. If the request has ended with an
     /// error, a cancellation still goes before that, as long as the program has not taken the end.
-    pub(super) fn stop(&mut self, stop: Stop, now: RequestTime) {
+    pub(crate) fn stop(&mut self, stop: Stop, now: RequestTime) {
         if self.stop != Some(Stop::Cancelled) {
             self.stop = Some(stop);
         }
@@ -260,7 +260,7 @@ impl RequestSteps {
     }
 
     /// The strategy has panicked. If it does so twice, the first panic stays.
-    pub(super) fn panicked(&mut self, now: RequestTime) {
+    pub(crate) fn panicked(&mut self, now: RequestTime) {
         debug_assert!(matches!(
             self.step,
             RequestStep::AskWaitBefore | RequestStep::AskMaySend | RequestStep::TellEnded(_)

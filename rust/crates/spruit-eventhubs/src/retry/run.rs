@@ -26,7 +26,7 @@ use super::{RequestKind, RetryContext, RetryFailure, StorageMemory, TryResult};
 /// What a request needs from the outside. The tests play it from a script, and what talks to storage is the other one.
 ///
 /// Each future is dropped if the request has to stop before it is ready.
-pub(super) trait Sender: Send + 'static {
+pub(crate) trait Sender: Send + 'static {
     /// What a whole answer gives.
     type Answer: Send + 'static;
 
@@ -45,21 +45,21 @@ pub(super) trait Sender: Send + 'static {
 
 /// A token that the request needs did not come.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct NoToken;
+pub(crate) struct NoToken;
 
 /// Which request it is, and how long it may take.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Request {
+pub(crate) struct Request {
     /// No other request in the process has this number.
-    pub(super) number: u64,
-    pub(super) kind: RequestKind,
+    pub(crate) number: u64,
+    pub(crate) kind: RequestKind,
     /// The time for all its tries. `None` for no limit.
-    pub(super) limit: Option<Duration>,
+    pub(crate) limit: Option<Duration>,
 }
 
 /// Why a request gave no answer.
 #[derive(Debug)]
-pub(super) enum RequestError {
+pub(crate) enum RequestError {
     /// It ended without one.
     Ended(RequestEnd),
     /// The strategy panicked, and this is what it panicked with.
@@ -71,18 +71,18 @@ pub(super) enum RequestError {
 /// The program polls the stream outside tokio, or in a runtime without timers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("a read from storage has to run inside a tokio runtime with its timers enabled")]
-pub(super) struct NoRuntime;
+pub(crate) struct NoRuntime;
 
 /// A request that is under way. To drop it cancels the request. The strategy still hears how its last wait ended.
 #[derive(Debug)]
-pub(super) struct RunningRequest<A> {
+pub(crate) struct RunningRequest<A> {
     outcome: oneshot::Receiver<Result<A, RequestError>>,
 }
 
 impl<A> RunningRequest<A> {
     /// Waits for the end. A program can give up this wait and begin it again, and nothing is lost. After the end, there is nothing more
     /// to wait for: it then says [`RequestError::TaskIsGone`].
-    pub(super) async fn outcome(&mut self) -> Result<A, RequestError> {
+    pub(crate) async fn outcome(&mut self) -> Result<A, RequestError> {
         if self.outcome.is_terminated() {
             return Err(RequestError::TaskIsGone);
         }
@@ -96,7 +96,7 @@ impl<A> RunningRequest<A> {
 ///
 /// The request goes on, and hears that it was dropped, as long as the runtime runs. A runtime of the current thread runs only while
 /// somebody blocks on it.
-pub(super) fn start<S: Sender>(
+pub(crate) fn start<S: Sender>(
     request: Request,
     strategy: Arc<dyn RetryStrategy>,
     hub: Arc<StorageMemory>,
@@ -154,7 +154,7 @@ impl RequestClock {
 }
 
 /// Comes back once so much time has passed since then.
-pub(super) async fn passes(since: Instant, whole: Duration) {
+pub(crate) async fn passes(since: Instant, whole: Duration) {
     while since.elapsed() < whole {
         match since.checked_add(whole) {
             Some(end) => time::sleep_until(end).await,
@@ -405,11 +405,11 @@ fn caught<T>(call: impl FnOnce() -> T) -> Result<T, PanicPayload> {
 /// What the program's own code has panicked with. That can panic again when it is dropped, and here it does so without harm, wherever
 /// nobody takes it.
 #[derive(Debug)]
-pub(super) struct PanicPayload(Option<Box<dyn Any + Send>>);
+pub(crate) struct PanicPayload(Option<Box<dyn Any + Send>>);
 
 impl PanicPayload {
     /// For who lets the program meet the panic.
-    pub(super) fn into_inner(mut self) -> Option<Box<dyn Any + Send>> {
+    pub(crate) fn into_inner(mut self) -> Option<Box<dyn Any + Send>> {
         self.0.take()
     }
 }

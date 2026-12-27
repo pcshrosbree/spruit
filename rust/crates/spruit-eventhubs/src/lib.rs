@@ -84,6 +84,12 @@ mod read_error;
     expect(dead_code, reason = "nothing sends a request to storage yet")
 )]
 mod retry;
+#[cfg(feature = "storage")]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no public read goes to storage yet")
+)]
+mod storage;
 mod timestamp;
 
 pub use capture::{CaptureErrorKind, CaptureFormatError, CaptureLimitName, PropertyValue};

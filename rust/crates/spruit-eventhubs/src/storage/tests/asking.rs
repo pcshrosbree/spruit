@@ -1,0 +1,136 @@
+//! Asks for a page through the task that runs each request, as the reader will.
+
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
+
+use azure_core::http::Url;
+use tokio::task::{self, JoinHandle};
+
+use crate::retry::run::{Request, RequestError, RunningRequest, Sender, start};
+use crate::retry::steps::EndReason;
+use crate::retry::strategy::RetryStrategy;
+use crate::retry::{RequestKind, RetryContext, RetryFailure, TryResult};
+use crate::storage::NoPage;
+use crate::storage::list_page::{Container, Entry, ListPage, PageSender, WhichPage};
+
+/// No test needs that long.
+pub(super) const REAL_MINUTE: Duration = Duration::from_secs(60);
+
+pub(super) type Answer = Result<ListPage, NoPage>;
+
+/// Allows so many tries, without a wait, and writes down what it hears.
+#[derive(Debug)]
+pub(super) struct Tries {
+    most: u64,
+    heard: Mutex<Vec<(TryResult, Option<RetryFailure>)>>,
+}
+
+impl Tries {
+    pub(super) fn at_most(most: u64) -> Arc<Self> {
+        Arc::new(Self {
+            most,
+            heard: Mutex::default(),
+        })
+    }
+
+    /// The failure before each try. `None` for the first one.
+    pub(super) fn failures_before(&self) -> Vec<Option<RetryFailure>> {
+        self.heard
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|heard| heard.1)
+            .collect()
+    }
+
+    /// The outcome of each try.
+    pub(super) fn heard(&self) -> Vec<TryResult> {
+        self.heard
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|heard| heard.0)
+            .collect()
+    }
+}
+
+impl RetryStrategy for Tries {
+    fn wait_before(&self, next: &RetryContext) -> Option<Duration> {
+        (next.failed_tries < self.most).then_some(Duration::ZERO)
+    }
+
+    fn ended(&self, what: &RetryContext, result: TryResult) {
+        self.heard.lock().unwrap().push((result, what.last_failure));
+    }
+}
+
+pub(super) fn sender(address: Url, which: WhichPage) -> PageSender {
+    PageSender {
+        container: Container::at(address).unwrap(),
+        which,
+    }
+}
+
+/// Starts a request that goes on until the strategy gives up.
+pub(super) fn request<S: Sender>(sender: S, strategy: &Arc<Tries>) -> RunningRequest<S::Answer> {
+    let request = Request {
+        number: 1,
+        kind: RequestKind::ListFiles,
+        limit: None,
+    };
+    let strategy: Arc<dyn RetryStrategy> = Arc::<Tries>::clone(strategy);
+    start(request, strategy, Arc::default(), sender).unwrap()
+}
+
+/// Asks for the first page with one try.
+pub(super) async fn ask(address: Url) -> Result<Answer, RequestError> {
+    let sender = sender(address, WhichPage::default());
+    request(sender, &Tries::at_most(1)).outcome().await
+}
+
+/// The failure of the last try. The request must have ended because the strategy gave up.
+pub(super) fn last_failure(outcome: &Result<Answer, RequestError>) -> Option<RetryFailure> {
+    let Err(RequestError::Ended(end)) = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(end.reason, EndReason::GivenUp);
+    end.last_failure
+}
+
+/// The page that a server gives with `one_file`.
+pub(super) fn page_with_one_file() -> ListPage {
+    ListPage {
+        entries: vec![Entry {
+            name: "a/0.avro".to_owned(),
+            length: Some(7),
+            etag: Some("0x8D".to_owned()),
+            is_archived: false,
+        }],
+        next: None,
+    }
+}
+
+/// Keeps tokio's paused clock still while the test waits for the network. Without it, the clock jumps to the next timer as soon as
+/// nothing runs.
+///
+/// After a real minute it goes by itself again. So a test in which something is missing fails and does not hang.
+pub(super) struct StillClock {
+    _until_dropped: mpsc::SyncSender<()>,
+    holds: JoinHandle<bool>,
+}
+
+impl StillClock {
+    pub(super) fn new() -> Self {
+        let (until_dropped, dropped) = mpsc::sync_channel::<()>(1);
+        // Tokio does not move its clock while such a task runs.
+        let holds = task::spawn_blocking(move || dropped.recv_timeout(REAL_MINUTE).is_err());
+        Self {
+            _until_dropped: until_dropped,
+            holds,
+        }
+    }
+
+    pub(super) fn is_still(&self) -> bool {
+        !self.holds.is_finished()
+    }
+}

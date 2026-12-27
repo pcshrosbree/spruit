@@ -14,18 +14,45 @@ publish.workspace = true
 [features]
 default = ["storage"]
 # Reading Capture's files from Azure Storage (decision 0099, point 4). Nothing public uses it yet.
-storage = ["dep:tokio"]
+storage = [
+    "dep:azure_core",
+    "dep:azure_storage_blob",
+    "dep:futures-core",
+    "dep:quick-xml",
+    "dep:reqwest",
+    "dep:tokio",
+]
 
 [dependencies]
 adler2.workspace = true
+azure_core = { workspace = true, optional = true, features = ["tokio", "xml"] }
+azure_storage_blob = { workspace = true, optional = true, features = ["tokio"] }
+futures-core = { workspace = true, optional = true }
+quick-xml = { workspace = true, optional = true }
 thiserror.workspace = true
 tokio = { workspace = true, optional = true, features = ["macros", "sync", "time"] }
+
+# What Windows brings, so that nobody needs a C compiler there (decision 0099, point 3).
+[target.'cfg(windows)'.dependencies]
+reqwest = { workspace = true, optional = true, features = ["native-tls", "stream"] }
+
+[target.'cfg(not(windows))'.dependencies]
+reqwest = { workspace = true, optional = true, features = ["rustls", "stream"] }
 
 [dev-dependencies]
 miniz_oxide.workspace = true
 proptest.workspace = true
+# With its other encodings, as if another dependency of the program had turned them on.
+quick-xml = { workspace = true, features = ["encoding"] }
+# With unpacking, as if another dependency of the program had turned it on (decision 0099, point 2).
+reqwest = { workspace = true, features = ["deflate"] }
 serde_json.workspace = true
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = [
+    "io-util",
+    "net",
+    "rt-multi-thread",
+    "test-util",
+] }
 
 # docs.rs builds the documentation with every feature, and with `--cfg docsrs` so that code can
 # mark feature-gated items for the docs.

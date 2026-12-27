@@ -201,8 +201,8 @@ What this does not cover:
 - **A second person's approval.** Every change to `main` needs a pull request and passing checks. But Spruit has one maintainer, so no approval by somebody else is required
   ([Pull requests](../contributing/git-workflow.md#pull-requests), point 7).
 - **Older versions.** Once there are releases, only the newest version of a package gets fixes, so a fix can mean an upgrade ([security policy](../../SECURITY.md#supported-versions)).
-- **Microsoft's libraries.** Once Spruit reads from Azure, its Event Hubs package for .NET brings them along, also for a program that only reads files from a disk. So does the crate for Rust, unless the program turns off
-  its Cargo feature `storage` ([decision 0099](../decisions/0099-storage-dependencies-logs-and-two-rules-for-retries.md), point 4).
+- **Microsoft's libraries.** Once Spruit reads from Azure, its Event Hubs package for .NET brings them along, also for a program that only reads files from a disk. The Rust crate already brings Microsoft's storage library by default. A program can leave it out
+  by disabling the Cargo feature `storage`, provided no other dependency enables it ([decision 0099](../decisions/0099-storage-dependencies-logs-and-two-rules-for-retries.md), point 4).
 - **Spruit's own copy of a decompressor for Rust.** It is exempt from the strict lints of the crate, and no tool checks it for advisories. Corrections are brought over by hand, and the dependencies of Rust's fuzz targets are checked by hand too
   ([decision 0046](../decisions/0046-our-own-copy-of-a-decompressor-for-rust.md)).
 - **Where an assembly comes from.** A strong name is no proof of that: the private key for the .NET assemblies is public on purpose
