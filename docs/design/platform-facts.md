@@ -141,8 +141,12 @@ experiments. Decision 0019 records the later Capture stall experiments.
 - **Data Lake Storage Gen2.** Capture wrote files with the usual names and schema there. Asked in the Blob service's form, a listing without a delimiter also has
   folders, with `ResourceType` `directory` and a length of 0. In the names that we tried, `/` sorted before a space, a hyphen and `0`. The role Storage Blob Data Reader was enough to list and to read
   ([Data Lake run](../../spikes/results/data-lake-run.md#captures-files-in-data-lake-storage-gen2)).
-- **`AvroDeflate`.** One hub was set to it, and Azure showed the setting. None of its 37 files was compressed: their headers name the codec `null`. We don't know why
-  ([Data Lake run](../../spikes/results/data-lake-run.md#a-hub-set-to-avrodeflate)).
+- **`AvroDeflate`.** Two hubs were set to it, one on Premium and one on Standard, and Azure reported the setting. None of their 48 files was compressed: the headers name the codec `null`. We don't know why
+  ([Data Lake run](../../spikes/results/data-lake-run.md#a-hub-set-to-avrodeflate), [run with a hub made again](../../spikes/results/hub-made-again-run.md#a-hub-set-to-avrodeflate-once-more)).
+- **A hub deleted and made again under the same name.** Its numbers began at 0 again. The first 40 new events on each partition had the same offsets as the 40 old ones, number by number; all bodies had one length. Capture put the files of both into the same folders. With 10 events on a partition,
+  starts at the saved numbers and offsets that we tried were refused. With 50, they gave the new hub's events ([run with a hub made again](../../spikes/results/hub-made-again-run.md#a-hub-that-is-deleted-and-made-again)).
+- **A receiver that falls silent.** Without owner levels, a partition allows five receivers in one consumer group. In four rounds, a silent one still took up its place for about four minutes after its last byte to the hub, which had named an idle time of
+  two minutes. When the connection to the hub was closed instead, the next one got in at the first try ([run with a hub made again](../../spikes/results/hub-made-again-run.md#a-receiver-that-falls-silent)).
 - **A network rule and a missing role.** An account whose default is to refuse answered 403 `AuthorizationFailure`, with and without a role. An identity without a role
   got 403 `AuthorizationPermissionMismatch` when the account was open ([Data Lake run](../../spikes/results/data-lake-run.md#what-a-network-rule-answers)).
 - **A file brought back from the archive tier.** Two small files, asked back with high priority, could be read after 50 minutes, with the same ETag and content
