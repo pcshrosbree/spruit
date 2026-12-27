@@ -206,8 +206,8 @@ public sealed class StorageConnectionTests
     public async Task Handler_NameOfTheAccount_CountsAsFoundOnceItHasAnAddress(string host, bool isFound)
     {
         StorageMemory hub = new();
-        using Socket taken = TakenPort();
-        using HttpClient connection = ToServer.Client(((IPEndPoint)taken.LocalEndPoint!).Port, hub, host);
+        using RefusingPort refusing = new(IPAddress.Loopback);
+        using HttpClient connection = ToServer.Client(refusing.Port, hub, host);
 
         TryAnswer<StorageAnswer<ListingPage>> answer = await ListAsync(
             new Uri("https://account.example/files"),
@@ -231,9 +231,7 @@ public sealed class StorageConnectionTests
         using TcpListener listener = new(IPAddress.Loopback, 0);
         listener.Start();
         int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        // It holds the port of the other kind, without listening.
-        using Socket taken = new(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp);
-        taken.Bind(new IPEndPoint(IPAddress.IPv6Loopback, port));
+        using RefusingPort refusing = new(IPAddress.IPv6Loopback, port);
         IPAddress[] addresses = [IPAddress.IPv6Loopback, IPAddress.IPv6Loopback, IPAddress.IPv6Loopback];
         addresses[place] = IPAddress.Loopback;
 
@@ -264,12 +262,34 @@ public sealed class StorageConnectionTests
         connection.CanWrite.ShouldBeTrue();
     }
 
-    /// <summary>Takes a port on which nobody listens. It refuses every connection, and nobody else can take it meanwhile.</summary>
-    private static Socket TakenPort()
+    /// <summary>
+    /// Holds a port that refuses every connection. Its socket is connected to somewhere else, so it does not listen, and nobody else can
+    /// take the port. One that is only held, without a connection, gives no answer at all on macOS, and connecting takes 75 seconds to fail.
+    /// </summary>
+    private sealed class RefusingPort : IDisposable
     {
-        Socket socket = new(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
-        socket.Bind(new IPEndPoint(IPAddress.Loopback, 0));
-        return socket;
+        private readonly TcpListener _elsewhere;
+        private readonly Socket _holder;
+
+        /// <param name="address">Whose port it is.</param>
+        /// <param name="port">Which one. Zero for any.</param>
+        public RefusingPort(IPAddress address, int port = 0)
+        {
+            _elsewhere = new TcpListener(address, 0);
+            _elsewhere.Start();
+            _holder = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+            _holder.Bind(new IPEndPoint(address, port));
+            _holder.Connect(_elsewhere.LocalEndpoint);
+            Port = ((IPEndPoint)_holder.LocalEndPoint!).Port;
+        }
+
+        public int Port { get; }
+
+        public void Dispose()
+        {
+            _holder.Dispose();
+            _elsewhere.Dispose();
+        }
     }
 
 #pragma warning disable CA2000, CA5359, IDISP001 // The client disposes of its handler. Only for tests about something else than the certificate.
