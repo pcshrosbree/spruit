@@ -23,7 +23,20 @@ KINDS = {"list_files", "read_file", "get_token"}
 # A cancellation goes before these, as long as the program has not taken the error.
 BEFORE_IT_IS_OUT = {"refused", "gave_up", "not_tried_again", "time_up", "no_token"}
 FAULTS = {"no_connection", "host_not_found", "no_token", "broken_off"}
-TRY_KEYS = {"after", "status", "token", "fault", "hangs", "requested_wait", "bytes_at", "sign_in", "name_found"}
+TRY_KEYS = {
+    "after",
+    "status",
+    "token",
+    "fault",
+    "hangs",
+    "requested_wait",
+    "bytes_at",
+    "sign_in",
+    "name_found",
+    "token_runs_out",
+}
+# If `ended` throws while the request is ending with one of these, the exception does not come out.
+FIRST_CAUSES = {"time_up", "cancelled", "not_tried_again"}
 
 
 class Open(Exception):
@@ -48,7 +61,8 @@ class Request:
         self.answers, self.events = list(given["strategy"]), list(given["tries"])
         self.now = 0
         self.failed, self.failure, self.status, self.storage_until = 0, None, None, None
-        self.calls, self.sent, self.told = [], [], 0
+        self.calls, self.sent, self.told, self.renewed = [], [], 0, 0
+        self.by_ended = False
 
     # ---- Time ----
 
@@ -111,12 +125,15 @@ class Request:
             end = over.end
         taken = self.given.get("taken_at")
         cancelled = taken is not None and self.cancel is not None and self.cancel < taken
+        if cancelled and end["outcome"] == "threw":
+            raise Open("a cancellation after an exception of the strategy")
         if cancelled and end["outcome"] in BEFORE_IT_IS_OUT:
             end = {"outcome": "cancelled"}
         return {"calls": self.calls, "tries": self.sent, "end": {"at": self.now, "tries": len(self.sent), **end}}
 
     def one_round(self):
         """One granted wait and what follows from it."""
+        self.renewal = None
         answer = self.ask("wait_before")
         if "give_up" in answer:
             raise Over("gave_up", last_failure=self.failure) if self.failed else Over("refused")
@@ -125,17 +142,25 @@ class Request:
             result, over = self.send() if allowed else ("abandoned", None)
         except Over as stop:
             # The first exception stays (0093, point 21).
-            if self.tell("abandoned") and stop.end["outcome"] != "threw":
+            if self.tell("abandoned") and stop.end["outcome"] not in FIRST_CAUSES | {"threw"}:
                 raise Open("ended throws when the request is over already") from None
             raise
         thrown = self.tell(result)
         answered = over and over.end["outcome"] == "answered"
-        if over and thrown or (over or thrown) and self.stopped() and not answered:
+        if thrown and not over and (stop := self.stopped()):
+            raise stop
+        if answered and thrown or over and self.stopped() and not answered:
             raise Open("two things end the request at once")
+        self.by_ended = not over and thrown is not None
         if over or thrown:
             raise over or thrown
         if stop := self.stopped() if allowed else self.pass_until(self.now + self.pause):
             raise stop
+        # Spruit has the token before it asks (0090, point 5).
+        if self.renewal is not None:
+            self.renewed += 1
+            if stop := self.pass_until(self.now + self.renewal):
+                raise stop
 
     def wait_and_ask(self, answer):
         end = self.now + max(answer["wait"], 0)
@@ -173,6 +198,7 @@ class Request:
         self.failed, self.failure = self.failed + 1, failure
         self.status = event.get("status") if failure in ("busy", "server_error") else None
         self.storage_until = end + event["requested_wait"] if "requested_wait" in event else None
+        self.renewal = event.get("token_runs_out", {}).get("takes")
         worked = {"no_token": self.had_token, "host_not_found": self.found_name}.get(failure, True)
         return "failed", None if worked else Over("not_tried_again", last_failure=failure)
 
@@ -244,7 +270,10 @@ def form(case):
             and event.get("fault") not in (None, "broken_off")
         ):
             return f"a try has a fault that does not fit: {event}"
-        if token and {"bytes_at", "sign_in", "requested_wait", "status"} & set(event):
+        renewal = event.get("token_runs_out", {"takes": 0})
+        if set(renewal) != {"takes"} or type(renewal["takes"]) is not int or renewal["takes"] < 0:
+            return f"token_runs_out has the wrong keys, or no whole number: {event}"
+        if token and {"bytes_at", "sign_in", "requested_wait", "status", "token_runs_out"} & set(event):
             return f"a try for a token has keys that only storage's answers have: {event}"
         if "sign_in" in event and not {"at", "takes"} <= set(event["sign_in"]) <= {"at", "takes", "fails"}:
             return f"sign_in has the wrong keys: {event}"
@@ -274,6 +303,10 @@ def check(case):
             return f"the decisions leave this open: {error}"
         if request.answers or request.events or any(int(n) > request.told for n in given.get("ended_throws", {})):
             return "not all of its events are used"
+        if request.renewed != sum("token_runs_out" in event for event in given["tries"]):
+            return "a token runs out during a try that no other question follows"
+        if request.by_ended and "only" not in case:
+            return "the exception of ended comes out, which is for .NET alone"
         expected = with_pauses(case["expected"], pause)
         for part in ("calls", "tries"):
             for number, (want, have) in enumerate(zip(expected[part], found[part], strict=False), 1):

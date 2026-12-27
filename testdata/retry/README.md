@@ -24,7 +24,7 @@ All times are whole milliseconds. `at` in `expected`, `from`, `to`, `ready_at`, 
 | `tries` | How each try goes that is sent, in their order |
 | `cancel_at` | When the program cancels. In Rust, that is when it drops the stream |
 | `taken_at` | When the program takes the result. Without this key, at once |
-| `ended_throws` | Which call of `ended` throws, and which exception. `{"1": "B"}` means that the first call throws `B` |
+| `ended_throws` | Which call of `ended` throws, and which exception. `{"1": "B"}` means that the first call throws `B`. In Rust, that call panics |
 
 An answer of the strategy has one of these keys: `wait` (`wait_before` grants a wait), `give_up` (`true`: `wait_before` gives `None`, or `null` in .NET), `may_send` (what `may_send` answers, `true` or `false`), or `throws`, with a name for the exception. In Rust, the strategy panics, and the test needs a build in which a panic unwinds. An answer can have more:
 
@@ -47,6 +47,7 @@ A try has these keys:
 | `bytes_at` | When single bytes come that do not make the answer whole. If a try has an outcome and not this key, no byte comes before the outcome |
 | `sign_in` | Storage demands a token `at` this time after the start of the try. The credential `takes` so long from then on, and the request goes out again at once. With `fails`, it gives none, and the try has failed at that moment |
 | `name_found` | The name server has given an address, although the try fails |
+| `token_runs_out` | The token runs out during this try. Once the try has failed, Spruit begins to get a new one. That `takes` so long, and the next question comes only then. Only for a failure after which there is to be another try |
 | `before_stop` | The outcome comes at the moment of the limit or the cancellation, or later, and is there before Spruit acts on that. So the test lets Spruit see the outcome first |
 
 ### What is expected
@@ -78,12 +79,23 @@ A cancellation or a limit has its effect at its own moment. Spruit cannot interr
 | `not_tried_again` | The try failed, and the rules allow no other. `last_failure` says how |
 | `time_up` | The limit is over, or a wait did not end before it |
 | `no_token` | The token ran out, and there was no new one |
-| `cancelled` | The program cancelled before the request had an answer. It also counts if the request had already failed in another way, but the program had not taken the error yet, unless that error is an exception of the strategy. In Rust, nothing comes out then |
+| `cancelled` | The program cancelled before the request had an answer. It also counts if the request had already failed in one of the ways from `refused` to `no_token`, but the program had not taken the error yet. In Rust, nothing comes out then |
 | `threw` | The strategy threw this `exception` |
 
 **The pause after a "no".** How long Spruit pauses after `may_send` has said no is its own matter. A test adds it: `pauses` says how many have passed since the request began, and each one is added to `at`, `from`, `to` and `elapsed`, and taken from `time_left` and `requested_wait`. Without this key, there was none. In the cases, every pause that is taken from `requested_wait` comes after the failure with which storage asked for that wait. The cases hold for every pause of more than a millisecond and less than a second, if all pauses of one request are equally long. No decision sets these bounds. With a shorter pause, `the-limit-after-a-no` and `cancelled-after-a-no` would need one more answer of the strategy. The script tries 2, 100 and 999 milliseconds.
 
-**A cancellation and another error.** Decision 0093 says that a cancellation goes before the end of a limit as long as that error has not come out, and leaves the other errors open. The cases go further: a cancellation also goes before the errors of `refused`, `gave_up`, `not_tried_again` and `no_token`. A decision record that says so is to come with the first code for storage. What holds for an exception of the strategy stays open.
+**A cancellation and another error.** Decision 0093 says that a cancellation goes before the end of a limit as long as that error has not come out, and leaves the other errors open. The cases go further: a cancellation also goes before the errors of `refused`, `gave_up`, `not_tried_again` and `no_token`.
+
+**`ended` throws while the request is ending already.** If that is because of the limit, a cancellation, or a failure after which the rules allow no other try (`not_tried_again`), that first cause counts, and the exception does not come out. In Rust, Spruit catches the panic of `ended` for this. If the request would have gone on, it ends with the exception in .NET. In Rust, `ended` must not panic, and no case asks what follows.
+
+A decision record that says both is to come with the first code for storage.
+
+**No case asks for these,** since the decisions leave them open or can be read in two ways:
+
+- The program cancels after the strategy has thrown, and before it has taken that error.
+- The limit is over, or the program cancels, while a call of `wait_before` or `may_send` runs, and that call then throws. The same for the limit if `wait_before` gives up.
+- `ended` throws after a try whose result is `answered`, or after a token could not be renewed.
+- A failure that by itself ends the request as `not_tried_again` comes just when the limit is over or the program cancels.
 
 ## What the cases do not cover
 
