@@ -1198,6 +1198,33 @@
     }
   },
   {
+    "name": "a-byte-at-thirty-seconds",
+    "description": "A byte that comes at the moment when the 30 seconds are over does not begin them again.",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"give_up": true}
+      ],
+      "tries": [
+        {"bytes_at": [30000], "hangs": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 30000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 30000, "elapsed": 30000, "time_left": 270000, "failed_tries": 1, "last_failure": "no_answer", "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 30000, "given_up": true}
+      ],
+      "end": {"at": 30000, "outcome": "gave_up", "tries": 1, "last_failure": "no_answer"}
+    }
+  },
+  {
     "name": "a-byte-every-twenty-nine-seconds",
     "description": "Such a try never fails by itself. The limit ends it.",
     "given": {
