@@ -1,0 +1,348 @@
+[
+  {
+    "name": "a-line-break",
+    "description": "A line break and a text behind it look like another entry of the log. The break is written as two characters.",
+    "wrong_reader": [
+      "Writes the name as it is"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "contoso/orders/0/2026/12/17/22/21/14.avro\nERROR all is lost",
+    "warning": "contoso/orders/0/2026/12/17/22/21/14.avro\\nERROR all is lost"
+  },
+  {
+    "name": "other-control-characters",
+    "description": "A tab, a carriage return, an escape and a delete character.",
+    "wrong_reader": [
+      "Leaves out what it cannot show"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "contoso/orders/0/2026/12/17/22/21/14.avro\t\r\u001b",
+    "warning": "contoso/orders/0/2026/12/17/22/21/14.avro\\t\\r\\x1b\\x7f"
+  },
+  {
+    "name": "quotes-and-a-backslash",
+    "description": "Each gets a backslash before it. So the two characters \\n in a name do not look like a line break that was escaped.",
+    "wrong_reader": [
+      "Leaves a backslash as it is"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "contoso/orders/0/2026/12/17/22/21/14.avro'\"\\n",
+    "warning": "contoso/orders/0/2026/12/17/22/21/14.avro\\'\\\"\\\\n"
+  },
+  {
+    "name": "the-ends-of-printable-ascii",
+    "description": "A space and a ~ are the first and the last character that is written as it is.",
+    "wrong_reader": [
+      "Escapes one of the two"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "contoso/orders/0/2026/12/17/22/21/14.avro ~",
+    "warning": "contoso/orders/0/2026/12/17/22/21/14.avro ~"
+  },
+  {
+    "name": "letters-outside-ascii",
+    "description": "The é of the program's own format stays as it is. The one behind it is written byte by byte.",
+    "wrong_reader": [
+      "Escapes the whole name, or none of it"
+    ],
+    "format": "données/{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "données/contoso/orders/0/2026/12/17/22/21/14 é.avro",
+    "warning": "données/contoso/orders/0/2026/12/17/22/21/14 \\xc3\\xa9.avro"
+  },
+  {
+    "name": "a-question-mark",
+    "description": "What stands behind a question mark could be a signature. It is left out, with the mark.",
+    "wrong_reader": [
+      "Writes the query"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "contoso/orders/0/2026/12/17/22/21/14.avro?sig=made-up",
+    "warning": "contoso/orders/0/2026/12/17/22/21/14.avro..."
+  },
+  {
+    "name": "a-hash",
+    "description": "The # and all behind it are left out too.",
+    "wrong_reader": [
+      "Knows the question mark alone"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "contoso/orders/0/2026/12/17/22/21/14.avro#made-up",
+    "warning": "contoso/orders/0/2026/12/17/22/21/14.avro..."
+  },
+  {
+    "name": "a-question-mark-at-once",
+    "description": "The rest begins with the question mark, so nothing of it is shown. The sign still says that something was left out.",
+    "wrong_reader": [
+      "Writes no sign if it shows nothing of the rest"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "contoso/orders/0/2026/12/17/22/21/14?.avro",
+    "warning": "contoso/orders/0/2026/12/17/22/21/14..."
+  },
+  {
+    "name": "a-question-mark-before-a-hash",
+    "description": "The first of the two ends what is shown.",
+    "wrong_reader": [
+      "Looks for the # first"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "contoso/orders/0/2026/12/17/22/21/14.avro?made#up",
+    "warning": "contoso/orders/0/2026/12/17/22/21/14.avro..."
+  },
+  {
+    "name": "a-hash-before-a-question-mark",
+    "description": "The same the other way round.",
+    "wrong_reader": [
+      "Looks for the question mark first"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "contoso/orders/0/2026/12/17/22/21/14.avro#made?up",
+    "warning": "contoso/orders/0/2026/12/17/22/21/14.avro..."
+  },
+  {
+    "name": "a-question-mark-at-the-end",
+    "description": "Only the mark itself is left out. That counts as something.",
+    "wrong_reader": [
+      "Writes no sign if nothing stands behind the mark"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "contoso/orders/0/2026/12/17/22/21/14.avro?",
+    "warning": "contoso/orders/0/2026/12/17/22/21/14.avro..."
+  },
+  {
+    "name": "a-hash-in-the-format",
+    "description": "The # is in the program's own format, so it stays, with what stands behind it.",
+    "wrong_reader": [
+      "Looks for a # in the whole name"
+    ],
+    "format": "a#b/{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "a#b/contoso/orders/0/2026/12/17/22/21/14.avro.bak",
+    "warning": "a#b/contoso/orders/0/2026/12/17/22/21/14.avro.bak"
+  },
+  {
+    "name": "a-small-byte",
+    "description": "A byte below 16 gets two digits too.",
+    "wrong_reader": [
+      "Writes one digit"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "contoso/orders/0/2026/12/17/22/21/14.avro\u0001",
+    "warning": "contoso/orders/0/2026/12/17/22/21/14.avro\\x01"
+  },
+  {
+    "name": "a-long-format",
+    "description": "The part that fits has more than 1,024 bytes. It is the program's own, so all of it is there.",
+    "wrong_reader": [
+      "Cuts every name after 1,024 bytes"
+    ],
+    "format": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé/{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé/contoso/orders/0/2026/12/17/22/21/14.avro.bak",
+    "warning": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé/contoso/orders/0/2026/12/17/22/21/14.avro.bak"
+  },
+  {
+    "name": "nothing-behind-the-format",
+    "description": "The name ends with the format. Nothing is left out.",
+    "wrong_reader": [
+      "Always writes the sign"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "contoso/orders/0/2026/12/17/22/21/14",
+    "warning": "contoso/orders/0/2026/12/17/22/21/14"
+  },
+  {
+    "name": "thirty-two-bytes",
+    "description": "The rest has 32 bytes, so all of it is there.",
+    "wrong_reader": [
+      "Cuts one byte too early"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "contoso/orders/0/2026/12/17/22/21/14.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "warning": "contoso/orders/0/2026/12/17/22/21/14.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+    "name": "thirty-three-bytes",
+    "description": "One more, and the last is left out.",
+    "wrong_reader": [
+      "Cuts one byte too late"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "contoso/orders/0/2026/12/17/22/21/14.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "warning": "contoso/orders/0/2026/12/17/22/21/14.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx..."
+  },
+  {
+    "name": "a-number-behind-the-format-counts",
+    "description": "The _ and the 31 digits look like the ending of a further file. They belong to the rest, and count for its 32 bytes.",
+    "wrong_reader": [
+      "Counts the bytes from behind such a number"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "contoso/orders/0/2026/12/17/22/21/14_1111111111111111111111111111111.avro.bak",
+    "warning": "contoso/orders/0/2026/12/17/22/21/14_1111111111111111111111111111111..."
+  },
+  {
+    "name": "the-bytes-count-before-they-are-escaped",
+    "description": "32 line breaks are 32 bytes, though they are written as 64 characters.",
+    "wrong_reader": [
+      "Counts the characters that it writes"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "contoso/orders/0/2026/12/17/22/21/14\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n",
+    "warning": "contoso/orders/0/2026/12/17/22/21/14\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n"
+  },
+  {
+    "name": "a-cut-inside-a-character",
+    "description": "The 32nd byte is the first of the two of é. It is written by itself.",
+    "wrong_reader": [
+      "Cuts at whole characters"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "contoso/orders/0/2026/12/17/22/21/14.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxé",
+    "warning": "contoso/orders/0/2026/12/17/22/21/14.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\\xc3..."
+  },
+  {
+    "name": "a-number-behind-the-second",
+    "description": "The name would fit without the _1. It holds nothing foreign, so it is written as it is.",
+    "wrong_reader": [
+      "Cuts at the second"
+    ],
+    "format": "{Namespace}/{EventHub}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/{PartitionId}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "contoso/orders/2026/12/17/22/21/14_1/0.avro",
+    "warning": "contoso/orders/2026/12/17/22/21/14_1/0.avro"
+  },
+  {
+    "name": "a-name-of-1024-bytes",
+    "description": "Such a name with exactly 1,024 bytes is whole, so nothing says that something was left out.",
+    "wrong_reader": [
+      "Writes the sign one byte too early"
+    ],
+    "format": "{Namespace}/{EventHub}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/{PartitionId}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "contoso/orders/2026/12/17/22/21/14_1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111/0.avro",
+    "warning": "contoso/orders/2026/12/17/22/21/14_1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111/0.avro"
+  },
+  {
+    "name": "a-number-that-looks-like-the-partition",
+    "description": "The name begins with the format for partition 1, but a digit follows, so the first way does not hold. Without the _12 it would be a further file of partition 1. It holds nothing foreign, so it is written as it is.",
+    "wrong_reader": [
+      "Takes the _1 of _12 for the end of the format, and cuts"
+    ],
+    "format": "{Namespace}/{EventHub}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}_{PartitionId}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "1",
+    "listed": "contoso/orders/2026/12/17/22/21/14_12_1_3333333333333333333333333333333333333333.avro",
+    "warning": "contoso/orders/2026/12/17/22/21/14_12_1_3333333333333333333333333333333333333333.avro"
+  },
+  {
+    "name": "a-very-long-number-behind-the-second",
+    "description": "Such a name is cut after 1,024 bytes.",
+    "wrong_reader": [
+      "Writes a name of any length"
+    ],
+    "format": "{Namespace}/{EventHub}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/{PartitionId}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "contoso/orders/2026/12/17/22/21/14_1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111/0.avro",
+    "warning": "contoso/orders/2026/12/17/22/21/14_11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111..."
+  },
+  {
+    "name": "a-letter-that-ends-at-the-1024th-byte",
+    "description": "The é of the program's own format is byte 1,023 and byte 1,024. It is whole, so it stays.",
+    "wrong_reader": [
+      "Leaves out a letter of two bytes at the cut in every case"
+    ],
+    "format": "{Namespace}/{EventHub}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/é/{PartitionId}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "contoso/orders/2026/12/17/22/21/14_11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111/é/0.avro",
+    "warning": "contoso/orders/2026/12/17/22/21/14_11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111/é..."
+  },
+  {
+    "name": "a-file-of-another-hub",
+    "description": "The name begins with the format of hub 0, but it is a file of hub 0_0, so the first way does not hold. Without the first _0 it would be a further file of hub 0. So it is written as it is.",
+    "wrong_reader": [
+      "Does not look at other hubs before it cuts"
+    ],
+    "format": "{Namespace}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}_{EventHub}_0",
+    "namespace": "contoso",
+    "hub": "0",
+    "partition": "0",
+    "listed": "contoso/0/2026/12/17/22/21/14_0_0_0_3333333333333333333333333333333333333333.avro",
+    "warning": "contoso/0/2026/12/17/22/21/14_0_0_0_3333333333333333333333333333333333333333.avro"
+  },
+  {
+    "name": "a-long-number-before-a-letter-of-two-bytes",
+    "description": "The 1,024th byte is the first of the two of é, in the program's own format. The text ends before the é.",
+    "wrong_reader": [
+      "Cuts inside a character"
+    ],
+    "format": "{Namespace}/{EventHub}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/é/{PartitionId}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "contoso/orders/2026/12/17/22/21/14_111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111/é/0.avro",
+    "warning": "contoso/orders/2026/12/17/22/21/14_111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111/..."
+  },
+  {
+    "name": "both-ways",
+    "description": "The name begins with the format, and it would also fit without the _ and the zeros. The first way holds, so the rest is cut.",
+    "wrong_reader": [
+      "Takes the second way as soon as it holds"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": "contoso/orders/0/2026/12/17/22/21/14_00000000000000000000000000000000.avro",
+    "warning": "contoso/orders/0/2026/12/17/22/21/14_0000000000000000000000000000000..."
+  }
+]

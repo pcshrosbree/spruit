@@ -1,5 +1,5 @@
-"""Check the cases in testdata/names/ against ITEM-23: which names are Capture files of a partition, in which order, and
-which formats are refused.
+"""Check the cases in testdata/names/ against ITEM-23: which names are Capture files of a partition, in which order,
+which formats are refused, and how a warning writes a name that almost fits.
 
 Usage: python3 spikes/capture-cases/check_name_cases.py
 
@@ -29,6 +29,7 @@ GOES_ON = {"Namespace": "[A-Za-z0-9-]", "PartitionId": "[0-9]"}
 FORBIDDEN = set("{}?&;%")
 FILE_KEYS = {"name", "description", "wrong_reader", "namespace", "hub", "partition", "listed", "files", "almost"}
 FORMAT_KEYS = {"description", "format", "namespace", "hub", "refused"}
+WARNING_KEYS = {"name", "description", "wrong_reader", "namespace", "hub", "partition", "listed", "warning"}
 
 
 def pieces(name_format):
@@ -80,6 +81,26 @@ def place(name_format, namespace, hub, partition, listed):
         elif (found := re.match(mine, name)) and not (goes_on and re.match(goes_on, name[found.end() :])):
             almost.append(name)
     return [name for _, name in sorted(files)], almost
+
+
+def warning(name_format, namespace, hub, partition, name):
+    """The name as the warning writes it, or None if it does not almost fit."""
+    if place(name_format, namespace, hub, partition, [name])[1] != [name]:
+        return None
+    found = re.match(pattern(name_format, namespace, re.escape(hub), partition), name)
+    last = pieces(name_format)[-1][0]
+    goes_on = GOES_ON.get(last) if (last, partition) != ("PartitionId", "0") else None
+    elsewhere = re.fullmatch(pattern(name_format, namespace, ANY_HUB, ANY_PARTITION) + ENDING, name)
+    if not found or elsewhere or (goes_on and re.match(goes_on, name[found.end() :])):
+        # It almost fits by the second point of ITEM-23 alone, so nothing in it is foreign.
+        whole = name.encode()
+        text = whole[:1024].decode(errors="ignore")
+        return text + ("..." if len(whole) > 1024 else "")
+    rest = name[found.end() :].encode()
+    shown = re.split(rb"[?#]", rest)[0][:32]
+    signs = {9: "\\t", 13: "\\r", 10: "\\n", 39: "\\'", 34: '\\"', 92: "\\\\"}
+    text = "".join(signs.get(byte) or (chr(byte) if 32 <= byte <= 126 else f"\\x{byte:02x}") for byte in shown)
+    return found.group() + text + ("..." if len(shown) < len(rest) else "")
 
 
 def late(files, read):
@@ -249,9 +270,26 @@ def check_format(case):
     return None
 
 
+def check_warning(case):
+    """What is wrong with a case of warnings.json."""
+    if not WARNING_KEYS <= set(case) <= WARNING_KEYS | {"format"}:
+        return "its keys are not the ones that the README names"
+    name_format = case.get("format", DEFAULT)
+    if not is_well_formed(name_format) or shared_name(name_format, case["namespace"], case["hub"]):
+        return "its format is one that Spruit refuses"
+    text = warning(name_format, case["namespace"], case["hub"], case["partition"], case["listed"])
+    if text is None:
+        return "the name does not almost fit"
+    return None if case["warning"] == text else f"warning should be {text!r}"
+
+
 def main():
     wrong = 0
-    for file, check, title in (("files.json", check_files, "name"), ("formats.json", check_format, "format")):
+    for file, check, title in (
+        ("files.json", check_files, "name"),
+        ("formats.json", check_format, "format"),
+        ("warnings.json", check_warning, "name"),
+    ):
         cases = json.loads((NAMES / file).read_text(encoding="utf-8"))
         titles = [(case[title], case["hub"]) for case in cases]
         if not cases or len(set(titles)) != len(titles):

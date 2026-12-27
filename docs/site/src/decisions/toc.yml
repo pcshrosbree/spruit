@@ -204,3 +204,5 @@
   href: ../../../decisions/0105-what-spruit-promises-about-delivery.md
 - name: "0106. What Spruit asks other hosts while it checks a certificate"
   href: ../../../decisions/0106-what-spruit-asks-other-hosts-while-it-checks-a-certificate.md
+- name: "0108. File names in a listing: what a warning shows, and one name twice"
+  href: ../../../decisions/0108-file-names-in-a-listing.md
