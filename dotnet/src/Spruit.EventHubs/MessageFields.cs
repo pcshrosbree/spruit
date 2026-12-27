@@ -53,7 +53,7 @@ public sealed class MessageFields
     /// <summary>The group that an answer is to belong to.</summary>
     public string? ReplyToGroupId { get; private set; }
 
-    /// <summary>Whether an entry of <c>SystemProperties</c> with this key is a field.</summary>
+    /// <summary>Whether an annotation with this key is a field.</summary>
     internal static bool Has(string key) =>
         key
             is "message-id"
@@ -76,6 +76,10 @@ public sealed class MessageFields
     /// </summary>
     internal static bool TrySet(ref MessageFields? fields, in StoredProperty stored)
     {
+        if (stored.IsUnusable)
+        {
+            return false;
+        }
         StoredProperty property = LostValue.Replaced(stored);
         return property.Key switch
         {

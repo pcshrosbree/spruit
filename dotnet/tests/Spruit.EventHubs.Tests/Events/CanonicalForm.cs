@@ -199,7 +199,11 @@ internal static class CanonicalForm
         IEnumerable<JsonNode> written = dropped
             .Select(key => (Place: key.Place.ToString().ToLowerInvariant(), key.Key))
             .OrderBy(key => key.Place, StringComparer.Ordinal)
-            .ThenBy(key => Convert.ToHexString(System.Text.Encoding.UTF8.GetBytes(key.Key)), StringComparer.Ordinal)
+            .ThenBy(key => key.Key is not null)
+            .ThenBy(
+                key => Convert.ToHexString(System.Text.Encoding.UTF8.GetBytes(key.Key ?? "")),
+                StringComparer.Ordinal
+            )
             .Select(key => new JsonObject { ["place"] = key.Place, ["key"] = key.Key });
         return [.. written];
     }

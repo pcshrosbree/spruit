@@ -5,8 +5,8 @@ using Spruit.EventHubs.Capture;
 namespace Spruit.EventHubs.Events;
 
 /// <summary>
-/// Works out what the values of the stored events mean, block after block and file after file, in one read. For one
-/// caller at a time.
+/// Works out what the values of the events mean, block after block and file after file, and message after message from the hub, in one read.
+/// For one caller at a time.
 /// </summary>
 /// <remarks>
 /// Its input comes from bytes that others wrote. A value that cannot be kept is dropped and named (EVENT-14), and an event
@@ -109,6 +109,21 @@ internal sealed class EventResolver
         }
     }
 
+    /// <summary>Makes one event, such as the one that a message of the hub is.</summary>
+    /// <returns>What is wrong with it, or null. The state is then as before.</returns>
+    public EventFault? ResolveOne(StoredEvent stored, out EventHubsEvent? result)
+    {
+        try
+        {
+            return Resolve(stored, out result);
+        }
+        finally
+        {
+            _dropped.Clear();
+            _kept.Clear();
+        }
+    }
+
     /// <summary>
     /// Gives back all memory that would be used again. The merge time and the last event's position stay. Allocates nothing, since nothing
     /// is in the lists between blocks.
@@ -148,7 +163,7 @@ internal sealed class EventResolver
             return EventFault.SequenceNumberNotRising;
         }
         _dropped.Clear();
-        SystemValues system = ResolveSystemProperties(stored.SystemProperties.Span);
+        SystemValues system = ResolveSystemProperties(stored);
         if (system.EnqueuedTime is not DateTimeOffset enqueuedTime)
         {
             return EventFault.EnqueuedTimeUnusable;
@@ -160,6 +175,10 @@ internal sealed class EventResolver
         }
         string? partitionKey = ChoosePartitionKey(ref system);
         StoredProperty[] properties = ResolveProperties(stored.Properties);
+        if (stored.HasUnusablePropertyKey)
+        {
+            _dropped.Add(new DroppedKey(DroppedPlace.Property, null));
+        }
         DateTimeOffset mergeTime = _mergeTime is DateTimeOffset before && before > enqueuedTime ? before : enqueuedTime;
         _mergeTime = mergeTime;
         Last = new EventPosition(stored.SequenceNumber, enqueuedTime);
@@ -180,7 +199,7 @@ internal sealed class EventResolver
         return null;
     }
 
-    /// <summary>What the pass over <c>SystemProperties</c> finds.</summary>
+    /// <summary>What the pass over the fields and the annotations finds.</summary>
     private struct SystemValues
     {
         /// <summary>Set only if the entry is there once, and is a time in range.</summary>
@@ -198,11 +217,20 @@ internal sealed class EventResolver
         public StoredProperty[] Annotations;
     }
 
-    /// <summary>Goes through <c>SystemProperties</c> (EVENT-10, EVENT-12, EVENT-15).</summary>
-    private SystemValues ResolveSystemProperties(ReadOnlySpan<StoredProperty> entries)
+    /// <summary>Goes through the message's own fields, and then through <c>SystemProperties</c> (EVENT-10, EVENT-12, EVENT-15).</summary>
+    private SystemValues ResolveSystemProperties(StoredEvent stored)
     {
         SystemValues values = default;
+        ReadOnlySpan<StoredProperty> own = stored.Fields.Span;
+        foreach (ref readonly StoredProperty field in own)
+        {
+            if (!MessageFields.TrySet(ref values.Fields, field))
+            {
+                _dropped.Add(new DroppedKey(DroppedPlace.Field, field.Key));
+            }
+        }
         _kept.Clear();
+        ReadOnlySpan<StoredProperty> entries = stored.SystemProperties.Span;
         ReadOnlySpan<int> order = _order.Of(entries);
         for (int start = 0, end; start < entries.Length; start = end)
         {
@@ -222,13 +250,33 @@ internal sealed class EventResolver
                 // The hub's own, which a record has elsewhere or only live has. They are left out unchecked (EVENT-12).
                 case "x-opt-sequence-number" or "x-opt-offset" or "x-opt-sequence-number-epoch":
                     break;
+                // The message's own value of a field wins, also over a repeated annotation, and also if it was dropped.
+                case string key when own.Length > 0 && IsIn(own, key):
+                    break;
                 default:
                     ResolveAnnotation(entry, repeated, ref values);
                     break;
             }
         }
+        if (stored.HasUnusableAnnotationKey)
+        {
+            _dropped.Add(new DroppedKey(DroppedPlace.Annotation, null));
+        }
         values.Annotations = _kept.Count == 0 ? [] : [.. _kept];
         return values;
+    }
+
+    /// <summary>Whether one of the message's own fields has this name. There are few, and none in a record.</summary>
+    private static bool IsIn(ReadOnlySpan<StoredProperty> fields, string key)
+    {
+        foreach (ref readonly StoredProperty field in fields)
+        {
+            if (string.Equals(field.Key, key, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>An entry that is not the hub's own: a field, or an annotation.</summary>
@@ -252,7 +300,7 @@ internal sealed class EventResolver
             }
             return;
         }
-        if (entry.Kind is PropertyKind.String && LostValue.IsIn(entry.Text))
+        if (entry.IsUnusable || (entry.Kind is PropertyKind.String && LostValue.IsIn(entry.Text)))
         {
             _dropped.Add(new DroppedKey(DroppedPlace.Annotation, entry.Key));
             return;

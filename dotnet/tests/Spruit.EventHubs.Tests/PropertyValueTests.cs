@@ -70,9 +70,9 @@ public sealed class PropertyValueTests
     public void Default_OfEachPublicStruct_IsEmpty()
     {
         default(PropertyValue).ShouldBe(new PropertyValue(PropertyKind.Null, 0, null));
-        default(DroppedKey).Key.ShouldBe("");
-        default(DroppedKey).ShouldBe(new DroppedKey(DroppedPlace.Annotation, ""));
-        default(DroppedKey).GetHashCode().ShouldBe(new DroppedKey(DroppedPlace.Annotation, "").GetHashCode());
+        default(DroppedKey).Key.ShouldBeNull();
+        default(DroppedKey).ShouldBe(new DroppedKey(DroppedPlace.Annotation, null));
+        default(DroppedKey).GetHashCode().ShouldBe(new DroppedKey(DroppedPlace.Annotation, null).GetHashCode());
         default(EventProperties).Count.ShouldBe(0);
         EventProperties.Enumerator none = default;
         none.MoveNext().ShouldBeFalse();
@@ -106,6 +106,7 @@ public sealed class PropertyValueTests
         key.ShouldBe(new DroppedKey(DroppedPlace.Field, new string("key".AsSpan())));
         key.ShouldNotBe(new DroppedKey(DroppedPlace.Property, "key"));
         key.ShouldNotBe(new DroppedKey(DroppedPlace.Field, "Key"));
+        new DroppedKey(DroppedPlace.Field, "").ShouldNotBe(new DroppedKey(DroppedPlace.Field, null));
     }
 
     private static EventProperties PropertiesOfACase(long number = 1)

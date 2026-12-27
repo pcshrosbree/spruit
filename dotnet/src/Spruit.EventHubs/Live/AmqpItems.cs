@@ -19,6 +19,16 @@ internal ref struct AmqpItems
         _left = compound.Count;
     }
 
+    /// <summary>
+    /// Starts before the first value of a map that says it has <paramref name="count"/> keys and values. Neither that nor the map's length
+    /// has been checked.
+    /// </summary>
+    public AmqpItems(ReadOnlySpan<byte> inside, int position, uint count)
+    {
+        _cursor = new AmqpCursor(inside, position);
+        _left = count;
+    }
+
     /// <summary>Reads the next value. False after the last one.</summary>
     /// <exception cref="MessageFormatException">The bytes are not a value of AMQP 1.0, or some are left after the last value.</exception>
     public bool TryRead(out AmqpValue value)

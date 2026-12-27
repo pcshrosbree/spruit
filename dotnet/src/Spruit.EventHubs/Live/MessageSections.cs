@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 
 namespace Spruit.EventHubs.Live;
@@ -23,8 +24,9 @@ internal enum MessageBodyKind
 /// valid as long as the message's bytes are.
 /// </summary>
 /// <remarks>
-/// The header, the delivery annotations and the footer are checked like the others and then left out, because the common view of an event
-/// has nothing of them. The native view (EVENT-1) needs them, and has to read them from the message itself.
+/// The header, the delivery annotations and the footer are read to their end and then left out, because the common view of an event has
+/// nothing of them. The native view (EVENT-1) needs them, and has to read them from the message itself. What is in the three sections that
+/// are kept is for the caller to read, and can still be refused then.
 /// </remarks>
 [StructLayout(LayoutKind.Auto)]
 internal ref struct MessageSections
@@ -80,17 +82,15 @@ internal ref struct MessageSections
         while (!cursor.AtEnd)
         {
             int start = cursor.Position;
-            int place = ReadPlace(ref cursor, start);
-            if (!CanFollow(last, place))
-            {
-                MessageFormatException.Throw(
-                    MessageError.SectionOutOfOrder,
-                    start,
-                    "a section comes twice, or after one that it has to come before"
-                );
-            }
+            int place = ReadNextPlace(ref cursor, last);
             last = place;
+            // A body stays as it is, so nobody looks into its lists, not even at their counts. Only the type has to be right.
+            bool isList = cursor.IsAtList;
             AmqpValue value = cursor.Read();
+            if (place is SequencePlace && !isList)
+            {
+                ThrowWrongType(value.Position, MessageError.WrongType);
+            }
             if (place is < DataPlace or FooterPlace)
             {
                 sections.Keep(place, value);
@@ -104,6 +104,44 @@ internal ref struct MessageSections
             sections.Body = message[bodyStart..cursor.Position];
         }
         return sections;
+    }
+
+    /// <summary>
+    /// The annotations of a message that cannot be read, as far as they stand before its fault. None, if the message has none. They come from
+    /// their start again, and the fault can be among them.
+    /// </summary>
+    /// <exception cref="MessageFormatException">The fault is before the annotations.</exception>
+    public static AmqpItems FindAnnotations(ReadOnlySpan<byte> message)
+    {
+        AmqpCursor cursor = new(message);
+        int last = -1;
+        while (!cursor.AtEnd)
+        {
+            last = ReadNextPlace(ref cursor, last);
+            if (last >= MessageAnnotationsPlace)
+            {
+                return last == MessageAnnotationsPlace ? cursor.OpenMap() : default;
+            }
+            ReadToEnd(last, cursor.Read());
+        }
+        return default;
+    }
+
+    /// <summary>Reads the descriptor of the next section, and gives the section's place in the order.</summary>
+    /// <exception cref="MessageFormatException">It is no descriptor of a section, or that section cannot come here.</exception>
+    private static int ReadNextPlace(ref AmqpCursor cursor, int last)
+    {
+        int start = cursor.Position;
+        int place = ReadPlace(ref cursor, start);
+        if (!CanFollow(last, place))
+        {
+            MessageFormatException.Throw(
+                MessageError.SectionOutOfOrder,
+                start,
+                "a section comes twice, or after one that it has to come before"
+            );
+        }
+        return place;
     }
 
     /// <summary>
@@ -162,7 +200,12 @@ internal ref struct MessageSections
     /// <exception cref="MessageFormatException">The value is of a type that the section cannot have.</exception>
     private void Keep(int place, in AmqpValue value)
     {
-        Require(value, place is 0 or PropertiesPlace ? AmqpKind.List : AmqpKind.Map);
+        if (place is not (MessageAnnotationsPlace or PropertiesPlace or ApplicationPropertiesPlace))
+        {
+            ReadToEnd(place, value);
+            return;
+        }
+        Require(value, place is PropertiesPlace ? AmqpKind.List : AmqpKind.Map);
         switch (place)
         {
             case MessageAnnotationsPlace:
@@ -173,12 +216,22 @@ internal ref struct MessageSections
                 HasProperties = true;
                 Properties = value;
                 break;
-            case ApplicationPropertiesPlace:
+            default:
                 HasApplicationProperties = true;
                 ApplicationProperties = value;
                 break;
-            default:
-                break;
+        }
+    }
+
+    /// <summary>Reads a section that no event has anything of.</summary>
+    /// <exception cref="MessageFormatException">It is of a type that the section cannot have, or cannot be read.</exception>
+    private static void ReadToEnd(int place, in AmqpValue value)
+    {
+        Require(value, place is 0 ? AmqpKind.List : AmqpKind.Map);
+        AmqpItems items = new(value);
+        while (items.TryRead(out _))
+        {
+            // Only whether it can be told where each value ends counts. Wrong contents harm nobody here, since no event has them.
         }
     }
 
@@ -192,7 +245,6 @@ internal ref struct MessageSections
                 BodyKind = MessageBodyKind.Data;
                 break;
             case SequencePlace:
-                Require(value, AmqpKind.List);
                 BodyKind = MessageBodyKind.Sequence;
                 break;
             default:
@@ -211,11 +263,12 @@ internal ref struct MessageSections
     {
         if (value.Kind != kind)
         {
-            MessageFormatException.Throw(
-                value.Kind is AmqpKind.Invalid ? value.Fault : MessageError.WrongType,
-                value.Position,
-                "a section has a value that it cannot have"
-            );
+            ThrowWrongType(value.Position, value.Kind is AmqpKind.Invalid ? value.Fault : MessageError.WrongType);
         }
     }
+
+    /// <exception cref="MessageFormatException">Always.</exception>
+    [DoesNotReturn]
+    private static void ThrowWrongType(int position, MessageError error) =>
+        MessageFormatException.Throw(error, position, "a section has a value that it cannot have");
 }

@@ -193,8 +193,7 @@ internal sealed class StandInConnection(HubStandIn hub, long number)
 internal sealed class StandInPartition(HubStandIn hub)
 {
     /// <summary>
-    /// In one consumer group, a sixth receiver of a partition was refused. With which condition was not written down: the one below is an
-    /// assumption.
+    /// In one consumer group, a sixth receiver of a partition was refused, with the condition below (<c>spikes/results/renewal-run.md</c>).
     /// </summary>
     private const int MostReceivers = 5;
 

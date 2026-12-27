@@ -25,9 +25,12 @@ internal static class LostValue
 
     /// <summary>Whether an application property with this value is dropped.</summary>
     public static bool DropsProperty(in StoredProperty property) =>
-        property.Kind is PropertyKind.String && (property.Text is Earliest || IsIn(property.Text));
+        property.IsUnusable
+        || (property.Kind is PropertyKind.String && (property.Text is Earliest || IsIn(property.Text)));
 
     /// <summary>The annotation or field, with the earliest time in the form that live gives: with a <c>Z</c> at its end.</summary>
     public static StoredProperty Replaced(in StoredProperty property) =>
-        property.Kind is PropertyKind.String && property.Text is Earliest ? property.WithText(EarliestUtc) : property;
+        property.Kind is PropertyKind.String && property.Text is Earliest
+            ? StoredProperty.OfText(property.Key, EarliestUtc)
+            : property;
 }

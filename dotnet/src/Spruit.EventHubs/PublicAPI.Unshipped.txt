@@ -48,7 +48,7 @@ Spruit.EventHubs.CaptureLimitName.MetadataEntryBytes = 1 -> Spruit.EventHubs.Cap
 Spruit.EventHubs.DroppedKey
 Spruit.EventHubs.DroppedKey.DroppedKey() -> void
 Spruit.EventHubs.DroppedKey.Equals(Spruit.EventHubs.DroppedKey other) -> bool
-Spruit.EventHubs.DroppedKey.Key.get -> string!
+Spruit.EventHubs.DroppedKey.Key.get -> string?
 Spruit.EventHubs.DroppedKey.Place.get -> Spruit.EventHubs.DroppedPlace
 Spruit.EventHubs.DroppedPlace
 Spruit.EventHubs.DroppedPlace.Annotation = 0 -> Spruit.EventHubs.DroppedPlace

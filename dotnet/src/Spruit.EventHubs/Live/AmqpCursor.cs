@@ -25,6 +25,12 @@ internal ref struct AmqpCursor
     /// <summary>The byte before a descriptor, which is before the value that it describes.</summary>
     public const byte Descriptor = 0x00;
 
+    private const byte EmptyList = 0x45;
+    private const byte ShortList = 0xC0;
+    private const byte LongList = 0xD0;
+    private const byte ShortMap = 0xC1;
+    private const byte LongMap = 0xD1;
+
     private readonly ReadOnlySpan<byte> _data;
 
     /// <summary>The bytes of the message before the data.</summary>
@@ -44,6 +50,9 @@ internal ref struct AmqpCursor
 
     /// <summary>Whether all bytes have been read.</summary>
     public readonly bool AtEnd => _next == _data.Length;
+
+    /// <summary>Whether a list comes next, by its first byte alone. Its count can still be wrong.</summary>
+    public readonly bool IsAtList => !AtEnd && _data[_next] is EmptyList or ShortList or LongList;
 
     /// <summary>Whether a descriptor comes next. If so, the byte that says it has been read.</summary>
     public bool TryReadDescriptor()
@@ -84,6 +93,31 @@ internal ref struct AmqpCursor
         return InBytes(AmqpKind.Described, start, _data[start.._next]);
     }
 
+    /// <summary>
+    /// Goes into a map without a check of its length and its count, so that what stands before a fault in it can still be read. It cannot be
+    /// used after this.
+    /// </summary>
+    /// <exception cref="MessageFormatException">What comes next is no map, or has no room for a count.</exception>
+    public AmqpItems OpenMap()
+    {
+        int start = _next;
+        byte code = Take(1, start)[0];
+        if (code is not (ShortMap or LongMap))
+        {
+            MessageFormatException.Throw(MessageError.WrongType, _before + start, "a section has to be a map");
+        }
+        bool isShort = code == ShortMap;
+        uint size = isShort ? Take(1, start)[0] : ReadUInt32(start);
+        uint sizeOfCount = isShort ? 1u : sizeof(uint);
+        if (size < sizeOfCount)
+        {
+            MessageFormatException.Throw(MessageError.InvalidCount, _before + start, "a map has no count");
+        }
+        uint count = isShort ? Take(1, start)[0] : ReadUInt32(start);
+        int left = (int)Math.Min(size - sizeOfCount, (uint)(_data.Length - _next));
+        return new AmqpItems(_data.Slice(_next, left), Position, count);
+    }
+
     /// <summary>Gives the value, or an invalid one in its place if its contents break a rule of its type.</summary>
     /// <remarks>Nobody may rely on a count before this: each value has a byte at least, so a larger count is wrong.</remarks>
     private static AmqpValue Checked(scoped in AmqpValue value) =>
@@ -110,7 +144,7 @@ internal ref struct AmqpCursor
             0x42 => Fixed(AmqpKind.Boolean, start, 0),
             0x43 => Fixed(AmqpKind.Unsigned, start, 0),
             0x44 => Fixed(AmqpKind.ULong, start, 0),
-            0x45 => InBytes(AmqpKind.List, start, default),
+            EmptyList => InBytes(AmqpKind.List, start, default),
             0x50 or 0x52 => Fixed(AmqpKind.Unsigned, start, Take(1, start)[0]),
             0x53 => Fixed(AmqpKind.ULong, start, Take(1, start)[0]),
             0x51 or 0x54 => Fixed(AmqpKind.Signed, start, (sbyte)Take(1, start)[0]),
@@ -136,10 +170,10 @@ internal ref struct AmqpCursor
             0xB1 => InBytes(AmqpKind.String, start, Take(ReadUInt32(start), start)),
             0xA3 => InBytes(AmqpKind.Symbol, start, Take(Take(1, start)[0], start)),
             0xB3 => InBytes(AmqpKind.Symbol, start, Take(ReadUInt32(start), start)),
-            0xC0 => ReadShortCompound(AmqpKind.List, start),
-            0xD0 => ReadLongCompound(AmqpKind.List, start),
-            0xC1 => ReadShortCompound(AmqpKind.Map, start),
-            0xD1 => ReadLongCompound(AmqpKind.Map, start),
+            ShortList => ReadShortCompound(AmqpKind.List, start),
+            LongList => ReadLongCompound(AmqpKind.List, start),
+            ShortMap => ReadShortCompound(AmqpKind.Map, start),
+            LongMap => ReadLongCompound(AmqpKind.Map, start),
             0xE0 => InBytes(AmqpKind.Array, start, Take(Take(1, start)[0], start)),
             0xF0 => InBytes(AmqpKind.Array, start, Take(ReadUInt32(start), start)),
             _ => Unknown(start),

@@ -14,24 +14,25 @@ public enum DroppedPlace
 }
 
 /// <summary>
-/// A key whose value the event does not have: Capture could not store it, the key was there more than once, or the value does
-/// not fit the field that it is for.
+/// A key whose value the event does not have: Capture could not store it, its contents are wrong, the key was there more than once, or the
+/// value does not fit the field that it is for. It also stands for keys that cannot be used themselves.
 /// </summary>
 public readonly record struct DroppedKey
 {
-    private readonly string? _key;
-
-    internal DroppedKey(DroppedPlace place, string key)
+    internal DroppedKey(DroppedPlace place, string? key)
     {
         Place = place;
-        _key = key;
+        Key = key;
     }
 
     /// <summary>Where it was.</summary>
     public DroppedPlace Place { get; }
 
-    /// <summary>The key.</summary>
-    public string Key => _key ?? "";
+    /// <summary>
+    /// The key. Null if it cannot be used, because it is no text or its contents are wrong. An event has one such entry for each place,
+    /// however many keys it stands for.
+    /// </summary>
+    public string? Key { get; }
 
     /// <summary>Whether both have the same place and the same key.</summary>
     /// <param name="other">The other one.</param>
@@ -40,5 +41,6 @@ public readonly record struct DroppedKey
         Place == other.Place && string.Equals(Key, other.Key, StringComparison.Ordinal);
 
     /// <inheritdoc/>
-    public override int GetHashCode() => HashCode.Combine(Place, StringComparer.Ordinal.GetHashCode(Key));
+    public override int GetHashCode() =>
+        HashCode.Combine(Place, Key is null ? 0 : StringComparer.Ordinal.GetHashCode(Key));
 }

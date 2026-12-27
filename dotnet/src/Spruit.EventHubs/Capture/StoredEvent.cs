@@ -23,15 +23,23 @@ internal readonly struct StoredProperty
         };
     }
 
-    private StoredProperty(string key, string text)
+    private StoredProperty(string key, PropertyKind kind, string? text, bool isUnusable)
     {
         Key = key;
-        Kind = PropertyKind.String;
+        Kind = kind;
         _value = text;
+        IsUnusable = isUnusable;
     }
 
-    /// <summary>An entry with the same key and this text, which is not copied.</summary>
-    public StoredProperty WithText(string text) => new(Key, text);
+    /// <summary>An entry with this text, which is not copied.</summary>
+    public static StoredProperty OfText(string key, string text) =>
+        new(key, PropertyKind.String, text, isUnusable: false);
+
+    /// <summary>
+    /// An entry whose value is there and cannot be used. It counts when the reader looks for repeated keys, and is dropped after that. Its
+    /// kind says nothing, but is not null: a null would be kept, or left out without a word.
+    /// </summary>
+    public static StoredProperty Unusable(string key) => new(key, PropertyKind.Bytes, null, isUnusable: true);
 
     /// <summary>The value alone, as a program gets it.</summary>
     public PropertyValue Value => new(Kind, _bits, _value);
@@ -41,6 +49,9 @@ internal readonly struct StoredProperty
 
     /// <summary>The value's type, which says which of the properties below to read.</summary>
     public PropertyKind Kind { get; }
+
+    /// <summary>Whether the value has no type that an event can have, or wrong contents. No program gets it.</summary>
+    public bool IsUnusable { get; }
 
     /// <summary>The value, if it is a <see cref="PropertyKind.Long"/>.</summary>
     public long Long => _bits;
@@ -95,7 +106,8 @@ internal readonly ref struct BorrowedValue
 }
 
 /// <summary>
-/// An event as a Capture file stores it (CAP-28). The batch that it is in fills the same object again for another block.
+/// An event as a Capture file stores it (CAP-28), or a message of the hub in the same form. Whoever made the object fills it again for
+/// another event.
 /// </summary>
 internal sealed class StoredEvent
 {
@@ -116,8 +128,20 @@ internal sealed class StoredEvent
     /// </summary>
     public ReadOnlyMemory<StoredProperty> SystemProperties { get; set; }
 
+    /// <summary>
+    /// The fields that the properties section of a message sets, each once. A record does not have them apart: they are among the
+    /// <see cref="SystemProperties"/>. Valid as long as those.
+    /// </summary>
+    public ReadOnlyMemory<StoredProperty> Fields { get; set; }
+
+    /// <summary>Whether an annotation had a key that cannot be used. It is not among the <see cref="SystemProperties"/>.</summary>
+    public bool HasUnusableAnnotationKey { get; set; }
+
     /// <summary><c>Properties</c>, in the order stored, with every repeated key.</summary>
     public StoredProperty[] Properties { get; set; } = [];
+
+    /// <summary>Whether an application property had a key that cannot be used. It is not among the <see cref="Properties"/>.</summary>
+    public bool HasUnusablePropertyKey { get; set; }
 
     /// <summary><c>Body</c>. Null is a null body, which is not the same as an empty one.</summary>
     public ReadOnlyMemory<byte>? Body { get; set; }
@@ -128,7 +152,10 @@ internal sealed class StoredEvent
         Offset = "";
         EnqueuedTimeUtc = default;
         SystemProperties = default;
+        Fields = default;
+        HasUnusableAnnotationKey = false;
         Properties = [];
+        HasUnusablePropertyKey = false;
         Body = null;
     }
 }

@@ -62,8 +62,8 @@ public sealed class EventHubsEvent
     public MessageFields Fields { get; internal init; } = MessageFields.None;
 
     /// <summary>
-    /// The keys whose values the event has lost, each pair of place and key once, in no promised order. It is empty for almost
-    /// every event.
+    /// The keys whose values the event has lost, each pair of place and key once, in no promised order. A key that cannot be used itself is
+    /// null there. It is empty for almost every event.
     /// </summary>
     public IReadOnlyList<DroppedKey> Dropped { get; internal init; } = [];
 }
