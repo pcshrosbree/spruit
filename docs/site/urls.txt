@@ -128,6 +128,7 @@ decisions/0105-what-spruit-promises-about-delivery.html
 decisions/0106-what-spruit-asks-other-hosts-while-it-checks-a-certificate.html
 decisions/0107-when-spruit-fetches-a-new-token-for-storage.html
 decisions/0108-file-names-in-a-listing.html
+decisions/0110-when-a-live-reads-connection-to-the-hub-breaks.html
 decisions/0111-when-storage-gives-wrong-answers-or-lists-without-an-end.html
 decisions/0113-a-live-message-that-is-wrong-inside.html
 decisions/0114-certificates-in-rust-on-windows.html

@@ -41,11 +41,13 @@ What this page says about searching or listing blobs, and about moving between t
 4. **Live.** Receive over AMQP.
 5. **Back to the files.** The reader looks for the last delivered event in the blobs, the reverse seam check
    ([invariant 5](invariants.md)).
-   - *When.* In one of three cases (see [Switching policy](#switching-policy)): lag behind the partition's newest event exceeds
-     a threshold, the hub reports the position is no longer retained, or the live link has stalled while Capture holds a later
-     event.
+   - *When.* In one of four cases (see [Switching policy](#switching-policy)): lag behind the partition's newest event exceeds
+     a threshold, the hub reports the position is no longer retained, the live link has stalled while Capture holds a later
+     event, or the connection to the hub has been in trouble for 30 seconds and no receiver is open.
    - *Far behind.* If the reader is only far behind, it returns to step 2 only if the blobs hold the last delivered event and a later
      one; otherwise it stays live ([decision 0054](../decisions/0054-a-chosen-switch-needs-the-position-in-both-sources.md)).
+   - *Hub away.* If the hub cannot be reached, it returns to step 2 only if the blobs hold the last delivered event and a later one
+     ([decision 0110](../decisions/0110-when-a-live-reads-connection-to-the-hub-breaks.md)).
    - *Place lost.* In the other two cases it has lost its place, and
      [decision 0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md) says where it goes on: in the blobs, at step 2, or live.
    - *Capture stall.* After Capture has stalled,
@@ -200,7 +202,7 @@ stalled live link, mode changes and the consumer group hold for live first too.
   refused, the reader goes on with the blobs, and may not notice a stall.
 - Return to the files only when lag behind the partition's newest event exceeds a few Capture
   windows, when the hub no longer retains the position (see [States](#states)), or when the live
-  link has stalled (next point). The lag threshold stops the reader switching back and forth
+  link has stalled or its connection has broken (next two points). The lag threshold stops the reader switching back and forth
   between sources when it is only slightly behind.
 - **By choice, the reader leaves a source only for one in which it can go on**
   ([decision 0054](../decisions/0054-a-chosen-switch-needs-the-position-in-both-sources.md)). Being far behind is such a choice, and
@@ -211,6 +213,7 @@ stalled live link, mode changes and the consumer group hold for live first too.
   conditions in decision 0054, point 5, hold, and goes on delivering until then. After it has gone back
   to the blobs, it first delivers an event from them. If it would pass
   the remembered event by, it reports a gap, unless one already covers the break.
+- **A broken connection** ([decision 0110](../decisions/0110-when-a-live-reads-connection-to-the-hub-breaks.md)). The reader opens the hub again at the last event that it delivered, for five minutes by default. If no receiver is open after 30 seconds, and the files hold this event and a later one, it goes on there until it can go back. On a hub without Capture, it only tries the hub. [ITEM-25](../../spec/stream-items.md#the-connection-to-the-hub) has the rules.
 - **A stalled live link,** if the program names a Capture location. How the reader notices one without is open ([decision 0063](../decisions/0063-a-hub-without-capture.md)). AMQP receivers have been seen to get no events for 10 to 15 minutes
   while the partition went on receiving them
   ([Platform facts](platform-facts.md#observed-behaviour-not-in-the-documentation)). A quiet
