@@ -11,14 +11,19 @@ import json
 import pathlib
 import sys
 
-CASES = pathlib.Path(__file__).resolve().parents[2] / "testdata" / "retry" / "cases.json"
+FOLDER = pathlib.Path(__file__).resolve().parents[2] / "testdata" / "retry"
 SILENCE = 30_000
+# How long an attempt to get a new token may take while the old one is valid (0107, point 4).
+ATTEMPT = 30_000
+# With less left than this, Spruit fetches a new one (0107, point 1).
+EARLY = 300_000
 # No case may depend on how long the pause after a "no" is, so each one is worked out with several.
 PAUSES = (2, 100, 999)
 STATUS = {408: "server_error", 429: "busy", 500: "server_error", 502: "server_error", 503: "busy", 504: "server_error"}
 VALUES = ("elapsed", "time_left", "failed_tries", "last_failure", "http_status", "requested_wait")
 GIVEN = {"limit", "strategy", "tries"}
 MAY_BE_GIVEN = {"kind", "had_token", "found_name", "ready_at", "cancel_at", "taken_at", "ended_throws"}
+RENEWAL_GIVEN = GIVEN | {"old_token_until"}
 KINDS = {"list_files", "read_file", "get_token"}
 # A cancellation goes before these, as long as the program has not taken the error.
 BEFORE_IT_IS_OUT = {"refused", "gave_up", "not_tried_again", "time_up", "no_token"}
@@ -221,6 +226,52 @@ class Request:
         return end, event.get("fault") or STATUS.get(event.get("status")), False
 
 
+class Renewal(Request):
+    """The fetch of a new token that begins while the old one is valid (0107, points 1 to 7)."""
+
+    def __init__(self, given, pause):
+        super().__init__({**given, "kind": "get_token"}, pause)
+        self.old_until = given["old_token_until"]
+
+    def old_is_valid(self):
+        return self.now < self.old_until
+
+    def one_round(self):
+        if not self.old_is_valid():
+            super().one_round()
+            return
+        if self.limit is not None and self.limit - self.now <= ATTEMPT:
+            raise Over("old_token")
+        answer = self.ask("wait_before")
+        if "give_up" in answer:
+            raise Over("old_token")
+        if answer["wait"] > 0:
+            self.tell("abandoned")
+            raise Over("old_token")
+        try:
+            allowed = self.wait_and_ask(answer)
+            result, over = self.send() if allowed else ("abandoned", None)
+        except Over:
+            self.tell("abandoned")
+            raise
+        self.tell(result)
+        if over:
+            raise over
+        if stop := self.stopped():
+            raise stop
+        if self.old_is_valid():
+            raise Over("old_token")
+
+    def outcome(self, event, start):
+        end, failure, given_up = super().outcome(event, start)
+        cut = start + ATTEMPT
+        in_time = end < cut or (end == cut and event.get("before_stop"))
+        # Once the old token has run out, nothing cuts an attempt off any more.
+        if cut < self.old_until and not in_time:
+            return cut, "no_token", True
+        return end, failure, given_up
+
+
 def with_pauses(expected, pause):
     """What the case expects, with the pauses after a "no" added to its times."""
 
@@ -259,6 +310,8 @@ def form(case):
         outcome = set(event) & {"status", "token", "fault"}
         if not set(event) <= TRY_KEYS | {"before_stop"} or ("after" in event) == ("hangs" in event):
             return f"a try has the wrong keys: {event}"
+        if event.get("token", True) is not True:
+            return f"token has another value than true: {event}"
         if "hangs" in event and outcome or "after" in event and outcome not in (whole, {"fault"}, {"status", "fault"}):
             return f"a try has no outcome, or a wrong one: {event}"
         if (
@@ -277,7 +330,29 @@ def form(case):
     return None
 
 
-def check(case):
+def renewal_form(case):
+    """What is wrong with the form of a case of renewals.json, beside what holds for all cases; or None."""
+    given = case["given"]
+    if not RENEWAL_GIVEN <= set(given) <= RENEWAL_GIVEN | {"cancel_at"}:
+        return "the keys of given are not the ones that the README names"
+    until = given["old_token_until"]
+    if type(until) is not int or not 0 < until < EARLY:
+        return "the old token has run out, or it is too early to fetch a new one"
+    if case.get("only") != ".NET" and any(answer.get("wait", 0) < 0 for answer in given["strategy"]):
+        return "a wait below zero is for .NET alone"
+    if any(event.get("fault", "no_token") != "no_token" for event in given["tries"]):
+        return "a credential fails with no_token alone"
+    for event in given["tries"][:1] if until > ATTEMPT else []:
+        # Whether Spruit sees the outcome or the end of the 30 seconds first has to be said, and only then.
+        after = event.get("after", 0)
+        if after == ATTEMPT and "before_stop" not in event or after > ATTEMPT and "before_stop" in event:
+            return "before_stop does not fit to the 30 seconds"
+    if any(set(answer) & {"takes", "cancelled_inside", "token_runs_out"} for answer in given["strategy"]):
+        return "an answer of the strategy has a key that these cases do not use"
+    return form({**case, "given": {**given, "kind": "get_token"}})
+
+
+def check(case, kind=Request):
     """What is wrong with a case, or None."""
     given = case["given"]
     if (
@@ -286,12 +361,12 @@ def check(case):
         <= {"name", "description", "only", "given", "expected"}
     ):
         return "its keys are not the ones that the README names"
-    if not GIVEN <= set(given) <= GIVEN | MAY_BE_GIVEN:
+    if kind is Request and not GIVEN <= set(given) <= GIVEN | MAY_BE_GIVEN:
         return "the keys of given are not the ones that the README names"
-    if fault := form(case):
+    if fault := form(case) if kind is Request else renewal_form(case):
         return fault
     for pause in PAUSES:
-        request = Request(given, pause)
+        request = kind(given, pause)
         try:
             found = request.run()
         except (IndexError, KeyError) as error:
@@ -322,17 +397,23 @@ def check(case):
 
 
 def main():
-    cases = json.loads(CASES.read_text(encoding="utf-8"))
-    names = [case["name"] for case in cases]
     wrong = 0
-    if not cases or len(set(names)) != len(names):
-        wrong += 1
-        print("no case, or two with the same name")
-    for case in cases:
-        if fault := check(case):
-            wrong += 1
-            print(f"{case['name']}: {fault}")
-    print(f"{len(cases)} cases of one request to storage, {wrong} wrong")
+    for file, kind, what in (
+        ("cases.json", Request, "one request to storage"),
+        ("renewals.json", Renewal, "a new token while an old one is valid"),
+    ):
+        cases = json.loads((FOLDER / file).read_text(encoding="utf-8"))
+        names = [case["name"] for case in cases]
+        here = 0
+        if not cases or len(set(names)) != len(names):
+            here += 1
+            print(f"{file}: no case, or two with the same name")
+        for case in cases:
+            if fault := check(case, kind):
+                here += 1
+                print(f"{case['name']}: {fault}")
+        print(f"{len(cases)} cases of {what}, {here} wrong")
+        wrong += here
     return 1 if wrong else 0
 
 

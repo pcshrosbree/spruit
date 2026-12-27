@@ -1,0 +1,681 @@
+[
+  {
+    "name": "a-new-token",
+    "description": "The credential gives a new token.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 240000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 400, "token": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 400, "result": "answered", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 400, "given_up": false}
+      ],
+      "end": {"at": 400, "tries": 1, "outcome": "answered", "http_status": null}
+    }
+  },
+  {
+    "name": "one-failed-attempt",
+    "description": "The credential gives none. One attempt is enough, and the old token is used.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 240000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 400, "fault": "no_token"}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 400, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 400, "given_up": false}
+      ],
+      "end": {"at": 400, "tries": 1, "outcome": "old_token"}
+    }
+  },
+  {
+    "name": "the-strategy-refuses",
+    "description": "The strategy gives up before the attempt. The old token is used at once.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 240000,
+      "strategy": [
+        {"give_up": true}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 0, "tries": 0, "outcome": "old_token"}
+    }
+  },
+  {
+    "name": "the-strategy-asks-for-a-wait",
+    "description": "Any wait of more than zero leads to the old token at once, and the granted wait was abandoned.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 240000,
+      "strategy": [
+        {"wait": 1}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 0, "result": "abandoned", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 0, "tries": 0, "outcome": "old_token"}
+    }
+  },
+  {
+    "name": "a-wait-below-zero",
+    "description": "A wait below zero counts as zero, so the attempt goes out. Rust has no such wait.",
+    "only": ".NET",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 240000,
+      "strategy": [
+        {"wait": -1},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 400, "token": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 400, "result": "answered", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 400, "given_up": false}
+      ],
+      "end": {"at": 400, "tries": 1, "outcome": "answered", "http_status": null}
+    }
+  },
+  {
+    "name": "the-strategy-says-no",
+    "description": "The strategy grants a wait of zero, and then says no. No attempt goes out, and there is no pause of 100 milliseconds either.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 240000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": false}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 0, "result": "abandoned", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 0, "tries": 0, "outcome": "old_token"}
+    }
+  },
+  {
+    "name": "a-wait-as-long-as-the-limit",
+    "description": "The strategy asks for a wait that would end with the limit. The request does not fail for it. The old token is used at once.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 240000,
+      "strategy": [
+        {"wait": 300000}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 0, "result": "abandoned", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 0, "tries": 0, "outcome": "old_token"}
+    }
+  },
+  {
+    "name": "wait-before-throws",
+    "description": "An exception of `wait_before` is a mistake in the program. The old token does not hide it.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 240000,
+      "strategy": [
+        {"throws": "A"}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 0, "tries": 0, "outcome": "threw", "exception": "A"}
+    }
+  },
+  {
+    "name": "may-send-throws",
+    "description": "An exception of `may_send` is one too, and comes out. The granted wait was abandoned.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 240000,
+      "strategy": [
+        {"wait": 0},
+        {"throws": "A"}
+      ],
+      "tries": []
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 0, "result": "abandoned", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [],
+      "end": {"at": 0, "tries": 0, "outcome": "threw", "exception": "A"}
+    }
+  },
+  {
+    "name": "cut-off-after-30-seconds",
+    "description": "The credential does not answer. After 30 seconds the attempt has failed, and the old token is used.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 240000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"hangs": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 30000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 30000, "given_up": true}
+      ],
+      "end": {"at": 30000, "tries": 1, "outcome": "old_token"}
+    }
+  },
+  {
+    "name": "a-token-at-30-seconds",
+    "description": "The token comes at the moment when the attempt would be cut off, and Spruit sees it first. So it counts.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 240000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 30000, "token": true, "before_stop": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 30000, "result": "answered", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 30000, "given_up": false}
+      ],
+      "end": {"at": 30000, "tries": 1, "outcome": "answered", "http_status": null}
+    }
+  },
+  {
+    "name": "too-late",
+    "description": "The credential would give a token after 40 seconds. By then, the attempt was cut off.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 240000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 40000, "token": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 30000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 30000, "given_up": true}
+      ],
+      "end": {"at": 30000, "tries": 1, "outcome": "old_token"}
+    }
+  },
+  {
+    "name": "no-limit",
+    "description": "Without a limit, the attempt has its 30 seconds all the same.",
+    "given": {
+      "limit": null,
+      "old_token_until": 240000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"hangs": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": null, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": null, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 30000, "result": "failed", "elapsed": 0, "time_left": null, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 30000, "given_up": true}
+      ],
+      "end": {"at": 30000, "tries": 1, "outcome": "old_token"}
+    }
+  },
+  {
+    "name": "30-seconds-left",
+    "description": "The request has 30 seconds left of its limit. It does not begin an attempt, and nobody is asked.",
+    "given": {
+      "limit": 30000,
+      "old_token_until": 240000,
+      "strategy": [],
+      "tries": []
+    },
+    "expected": {
+      "calls": [],
+      "tries": [],
+      "end": {"at": 0, "tries": 0, "outcome": "old_token"}
+    }
+  },
+  {
+    "name": "less-than-30-seconds-left",
+    "description": "The request has ten seconds left. It does not begin an attempt either.",
+    "given": {
+      "limit": 10000,
+      "old_token_until": 240000,
+      "strategy": [],
+      "tries": []
+    },
+    "expected": {
+      "calls": [],
+      "tries": [],
+      "end": {"at": 0, "tries": 0, "outcome": "old_token"}
+    }
+  },
+  {
+    "name": "a-little-more-than-30-seconds-left",
+    "description": "The request has 30.001 seconds left, so it begins an attempt. This is looked at once: the attempt has its 30 seconds, and leaves the request one millisecond.",
+    "given": {
+      "limit": 30001,
+      "old_token_until": 240000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"hangs": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 30001, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 30001, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 30000, "result": "failed", "elapsed": 0, "time_left": 30001, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 30000, "given_up": true}
+      ],
+      "end": {"at": 30000, "tries": 1, "outcome": "old_token"}
+    }
+  },
+  {
+    "name": "cancelled",
+    "description": "The program cancels during the attempt. Nobody else waits, so the attempt ends too.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 240000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"hangs": true}
+      ],
+      "cancel_at": 5000
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 5000, "result": "abandoned", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 5000, "given_up": true}
+      ],
+      "end": {"at": 5000, "tries": 1, "outcome": "cancelled"}
+    }
+  },
+  {
+    "name": "cancelled-as-the-attempt-fails",
+    "description": "The attempt fails, and the program cancels at the same moment. Spruit sees the failure first. The strategy hears of it, but the cancellation counts.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 240000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 400, "fault": "no_token", "before_stop": true}
+      ],
+      "cancel_at": 400
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 400, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 400, "given_up": false}
+      ],
+      "end": {"at": 400, "tries": 1, "outcome": "cancelled"}
+    }
+  },
+  {
+    "name": "the-old-token-runs-out-and-a-token-comes",
+    "description": "The old token runs out after 10 seconds. From then on nothing cuts the attempt off after 30 seconds, and the token that comes after 45 counts.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 10000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 45000, "token": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 45000, "result": "answered", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 45000, "given_up": false}
+      ],
+      "end": {"at": 45000, "tries": 1, "outcome": "answered", "http_status": null}
+    }
+  },
+  {
+    "name": "the-old-token-runs-out-at-30-seconds",
+    "description": "The old token runs out at the moment when the attempt would be cut off. It is no longer valid then, so the attempt goes on.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 30000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 31000, "token": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 31000, "result": "answered", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 31000, "given_up": false}
+      ],
+      "end": {"at": 31000, "tries": 1, "outcome": "answered", "http_status": null}
+    }
+  },
+  {
+    "name": "the-old-token-runs-out-and-the-attempt-fails",
+    "description": "The old token has run out when the attempt fails. The usual tries follow: it counts as the first failed one, and Spruit waits the two seconds that the strategy asks for.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 10000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 2000},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 12000, "fault": "no_token"},
+        {"after": 500, "token": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 12000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 12000, "elapsed": 12000, "time_left": 288000, "failed_tries": 1, "last_failure": "no_token", "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 14000, "elapsed": 14000, "time_left": 286000, "failed_tries": 1, "last_failure": "no_token", "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 14500, "result": "answered", "elapsed": 14000, "time_left": 286000, "failed_tries": 1, "last_failure": "no_token", "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 12000, "given_up": false},
+        {"from": 14000, "to": 14500, "given_up": false}
+      ],
+      "end": {"at": 14500, "tries": 2, "outcome": "answered", "http_status": null}
+    }
+  },
+  {
+    "name": "the-old-token-runs-out-and-the-strategy-gives-up",
+    "description": "The old token has run out when the attempt fails, and the strategy gives up. There is no old token to use any more, so the fetch has failed.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 10000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"give_up": true}
+      ],
+      "tries": [
+        {"after": 12000, "fault": "no_token"}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 12000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 12000, "elapsed": 12000, "time_left": 288000, "failed_tries": 1, "last_failure": "no_token", "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 12000, "given_up": false}
+      ],
+      "end": {"at": 12000, "tries": 1, "outcome": "gave_up", "last_failure": "no_token"}
+    }
+  },
+  {
+    "name": "the-old-token-runs-out-and-the-limit-ends",
+    "description": "The old token runs out, and the credential never answers. The request waits until its limit is over.",
+    "given": {
+      "limit": 60000,
+      "old_token_until": 10000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"hangs": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 60000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 60000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 60000, "result": "abandoned", "elapsed": 0, "time_left": 60000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 60000, "given_up": true}
+      ],
+      "end": {"at": 60000, "tries": 1, "outcome": "time_up"}
+    }
+  },
+  {
+    "name": "the-attempt-fails-just-before-the-old-token-runs-out",
+    "description": "One millisecond is left of the old token. It is still valid, so it is used.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 10000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 9999, "fault": "no_token"}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 9999, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 9999, "given_up": false}
+      ],
+      "end": {"at": 9999, "tries": 1, "outcome": "old_token"}
+    }
+  },
+  {
+    "name": "the-attempt-fails-as-the-old-token-runs-out",
+    "description": "The attempt fails at the moment when the old token runs out. It is no longer valid then, so the strategy is asked again.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 10000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"give_up": true}
+      ],
+      "tries": [
+        {"after": 10000, "fault": "no_token"}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 10000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 10000, "elapsed": 10000, "time_left": 290000, "failed_tries": 1, "last_failure": "no_token", "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 10000, "given_up": false}
+      ],
+      "end": {"at": 10000, "tries": 1, "outcome": "gave_up", "last_failure": "no_token"}
+    }
+  },
+  {
+    "name": "the-old-token-runs-out-and-the-strategy-says-no",
+    "description": "The old token has run out when the attempt fails. If the strategy then says no, the usual pause follows, and Spruit asks again.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 10000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 0},
+        {"may_send": false},
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 12000, "fault": "no_token"},
+        {"after": 500, "token": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 12000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 12000, "elapsed": 12000, "time_left": 288000, "failed_tries": 1, "last_failure": "no_token", "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 12000, "elapsed": 12000, "time_left": 288000, "failed_tries": 1, "last_failure": "no_token", "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 12000, "result": "abandoned", "elapsed": 12000, "time_left": 288000, "failed_tries": 1, "last_failure": "no_token", "http_status": null, "requested_wait": null},
+        {"pauses": 1, "call": "wait_before", "at": 12000, "elapsed": 12000, "time_left": 288000, "failed_tries": 1, "last_failure": "no_token", "http_status": null, "requested_wait": null},
+        {"pauses": 1, "call": "may_send", "at": 12000, "elapsed": 12000, "time_left": 288000, "failed_tries": 1, "last_failure": "no_token", "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 12500, "result": "answered", "elapsed": 12000, "time_left": 288000, "failed_tries": 1, "last_failure": "no_token", "http_status": null, "requested_wait": null, "pauses": 1}
+      ],
+      "tries": [
+        {"from": 0, "to": 12000, "given_up": false},
+        {"from": 12000, "to": 12500, "given_up": false, "pauses": 1}
+      ],
+      "end": {"at": 12500, "tries": 2, "outcome": "answered", "http_status": null, "pauses": 1}
+    }
+  },
+  {
+    "name": "a-second-attempt-is-not-cut-off",
+    "description": "The old token has run out, and the first attempt has failed. The next one can take as long as the request has.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 20000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 31000, "fault": "no_token"},
+        {"after": 40000, "token": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 31000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 31000, "elapsed": 31000, "time_left": 269000, "failed_tries": 1, "last_failure": "no_token", "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 31000, "elapsed": 31000, "time_left": 269000, "failed_tries": 1, "last_failure": "no_token", "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 71000, "result": "answered", "elapsed": 31000, "time_left": 269000, "failed_tries": 1, "last_failure": "no_token", "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 31000, "given_up": false},
+        {"from": 31000, "to": 71000, "given_up": false}
+      ],
+      "end": {"at": 71000, "tries": 2, "outcome": "answered", "http_status": null}
+    }
+  }
+]

@@ -1,6 +1,6 @@
 # Retry cases
 
-> *What Spruit asks and tells a retry strategy during one request to storage, which tries go out, and how the request ends. Each case has events with their times, and what has to come. Nothing here is a file or a real answer. A test needs no storage, and with a clock of its own it does not have to wait. The tests of both libraries run the cases.*
+> *What Spruit asks and tells a retry strategy during one request to storage, which tries go out, and how the request ends. Each case has events with their times, and what has to come. Nothing here is a file or a real answer. A test needs no storage, and with a clock of its own it does not have to wait. The tests of both libraries run `cases.json`. No library runs `renewals.json` yet.*
 
 They show [ITEM-24](../../spec/stream-items.md#requests-to-storage) and the decisions behind it, above all [0086](../../docs/decisions/0086-a-program-can-bring-its-own-retry-strategy.md), [0090](../../docs/decisions/0090-corrections-to-how-spruit-waits-and-tries-again.md) and [0093](../../docs/decisions/0093-more-exact-rules-for-waiting-and-trying-again.md). The names of the calls and values are those of [0094](../../docs/decisions/0094-names-for-retries-and-the-waits-that-spruit-brings-along.md), in Rust's form.
 
@@ -94,9 +94,24 @@ A cancellation or a limit has its effect at its own moment. Spruit cannot interr
 
 [Decision 0099](../../docs/decisions/0099-storage-dependencies-logs-and-two-rules-for-retries.md) and [decision 0104](../../docs/decisions/0104-rare-moments-of-a-storage-request.md) say all this.
 
+## A new token while an old one is valid
+
+`renewals.json` shows one fetch of a new token for storage that begins with less than five minutes left on the old one ([decision 0107](../../docs/decisions/0107-when-spruit-fetches-a-new-token-for-storage.md)). One request alone waits for it. The form is that of `cases.json`, but for this:
+
+- **Moments count from when Spruit looks at the token,** which is when a fetch would begin. `after` counts from the start of its attempt, as before. The kind is always `get_token`, and the hub has had a token before. Neither is written down.
+- **`old_token_until`,** in `given`, is the moment when the old token runs out, less than five minutes away. At that moment it is no longer valid.
+- **`limit`** is what the request that waits has left of its limit at the start, or `null` for none.
+- **`given_up`** is also `true` for an attempt that is cut off after 30 seconds. An outcome at exactly 30 seconds has `before_stop`, since otherwise nobody could say which of the two Spruit sees first. A later one can't have it.
+- **The outcome `old_token`** means that there is no new token, and that the request goes on with the old one. `answered` means that the credential has given a token. `gave_up` is about the fetch: the request that waits for it ends with `no_token`.
+- **The pause after a "no"** comes only once the old token has run out. While it is valid, there is none.
+- **Of the keys of `given`,** only `limit`, `strategy`, `tries` and `cancel_at` are used beside `old_token_until`. An answer of the strategy has none of the further keys.
+
 ## What the cases do not cover
 
-- **A token that several requests share.** The calls for a new token, which is a request of its own, are not listed either, and neither is why none came.
+- **The 30 seconds between two attempts for a new token,** and a token that comes with less than five minutes left.
+- **When an early fetch begins:** the five minutes themselves, that Spruit looks at the token before each try, and that the five minutes do not count after a wait of the strategy.
+- **What happens to the credential after the 30 seconds:** that Spruit asks it to stop, that a token which comes later is dropped, and that a credential which blocks its thread can't be cut off in Rust.
+- **A token that several requests share.** In `cases.json`, the calls for a new token, which is a request of its own, are not listed either, and neither is why none came.
 - **That Spruit has the room in memory before it starts to fetch a token.** `ready_at` is the moment when it has both.
 - **A part of a file that is fetched ahead** of being needed.
 - **The waits that Spruit's own strategy chooses.** The strategy here gives fixed answers.
