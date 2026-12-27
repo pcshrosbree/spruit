@@ -14,7 +14,7 @@ const FOR_LAST_TRY: Duration = Duration::from_secs(10);
 const LEAST_WHEN_SHORTENED: Duration = Duration::from_millis(500);
 
 /// So many steps take a nanosecond to the longest time, by doubling and by adding the two before. More change nothing.
-const MOST_STEPS: u32 = 150;
+const MOST_STEPS: u64 = 150;
 
 /// Each way to make one gives a ceiling. The wait is first drawn at random, between half of the ceiling and the whole. What storage
 /// asks for, and the time that is left, can then change it.
@@ -116,12 +116,12 @@ impl Backoff {
 }
 
 /// `first`, doubled after each failed try but the first one. It stops at the longest time that there is.
-fn doubled(first: Duration, failed_tries: u32) -> Duration {
+fn doubled(first: Duration, failed_tries: u64) -> Duration {
     (1..failed_tries.min(MOST_STEPS)).fold(first, |now, _| now.saturating_mul(2))
 }
 
 /// `unit` times the Fibonacci number with this place. It stops at the longest time that there is.
-fn summed(unit: Duration, place: u32) -> Duration {
+fn summed(unit: Duration, place: u64) -> Duration {
     let (_, sum) = (1..place.min(MOST_STEPS)).fold((Duration::ZERO, unit), |(before, now), _| {
         (now, before.saturating_add(now))
     });

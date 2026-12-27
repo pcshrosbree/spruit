@@ -1,6 +1,7 @@
-//! How long Spruit waits before it sends a request to storage again.
+//! When Spruit sends a request to storage, and when it sends it again.
 
 mod backoff;
+mod steps;
 #[cfg(test)]
 #[allow(
     clippy::unwrap_used,
@@ -11,6 +12,7 @@ mod backoff;
 )]
 mod tests;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// What a request to storage is for.
@@ -24,15 +26,86 @@ enum RequestKind {
     GetToken,
 }
 
-/// What the wait before the next try of a request can depend on.
+/// The failures after which Spruit can try again (decision 0094, point 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RetryFailure {
+    /// Connecting has failed.
+    NoConnection,
+    /// There is no such name, or the system does not tell this from a name server that is silent.
+    HostNotFound,
+    /// The credential gives no token.
+    NoToken,
+    /// No byte has come for 30 seconds.
+    NoAnswer,
+    /// The connection broke, or the answer is cut short or is not HTTP.
+    BrokenOff,
+    /// HTTP 429 or 503.
+    Busy,
+    /// HTTP 408, 500, 502 or 504.
+    ServerError,
+}
+
+/// What a strategy is told with each call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct RetryContext {
+    /// No other request in the process has this number, and it stays the same over all tries.
+    request_number: u64,
     /// What the request is for.
     kind: RequestKind,
     /// How many tries of it have failed.
-    failed_tries: u32,
+    failed_tries: u64,
+    /// Why the last one failed. `None` if none has.
+    last_failure: Option<RetryFailure>,
+    /// The HTTP status of the last failure, after `Busy` and `ServerError`.
+    http_status: Option<u16>,
+    /// The time since the request began.
+    elapsed: Duration,
     /// The time until the request's limit. `None` if it has none.
     time_left: Option<Duration>,
     /// What is left of the wait that storage asked for. `None` if it asked for none.
     requested_wait: Option<Duration>,
+}
+
+/// How a try has ended, or a wait that was granted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TryResult {
+    /// The service has answered, also with "not found" or "forbidden".
+    Answered,
+    /// One of the failures of [`RetryFailure`].
+    Failed,
+    /// Given up before its outcome was known, or the strategy itself said that it may not go out.
+    Abandoned,
+}
+
+/// What an open hub remembers of storage, for all its reads (decision 0087, point 6). Each of the two only ever becomes true, as soon
+/// as it has happened, also in a try that fails afterwards.
+#[derive(Debug, Default)]
+struct StorageMemory {
+    has_had_token: AtomicBool,
+    has_found_name: AtomicBool,
+}
+
+impl StorageMemory {
+    /// The credential has given a token for storage.
+    fn token_came(&self) {
+        self.has_had_token.store(true, Ordering::Relaxed);
+    }
+
+    /// The name server has given an address for the storage account.
+    fn name_was_found(&self) {
+        self.has_found_name.store(true, Ordering::Relaxed);
+    }
+
+    /// Without a token or the account's name, there is another try only if the hub has had it once.
+    fn allows_another_try(&self, after: RetryFailure) -> bool {
+        match after {
+            RetryFailure::NoToken => self.has_had_token.load(Ordering::Relaxed),
+            RetryFailure::HostNotFound => self.has_found_name.load(Ordering::Relaxed),
+            RetryFailure::NoConnection
+            | RetryFailure::NoAnswer
+            | RetryFailure::BrokenOff
+            | RetryFailure::Busy
+            | RetryFailure::ServerError => true,
+        }
+    }
 }

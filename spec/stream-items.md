@@ -13,7 +13,7 @@
 > storage or of the live hub. Golden data for a read of files only is in
 > [`testdata/stream/`](../testdata/stream/README.md) and [`testdata/partition/`](../testdata/partition/README.md).
 > [`testdata/names/`](../testdata/names/README.md) has cases for file names. The tests of both libraries run those.
-> [`testdata/retry/`](../testdata/retry/README.md) has cases for one request to storage with its tries. The .NET tests run those; the Rust ones don't yet.
+> [`testdata/retry/`](../testdata/retry/README.md) has cases for one request to storage with its tries. The tests of both libraries run those.
 > More golden data is to come ([#19](https://github.com/pcshrosbree/spruit/issues/19)).
 
 This page covers the stream of one Event Hubs partition source
