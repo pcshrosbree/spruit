@@ -67,7 +67,7 @@ All of this is *designed*, and we haven't tried WebSockets, a proxy, a private e
 ## Monitoring
 
 - **The reader of a partition reports metrics, log events and spans,** with names that .NET and Rust largely share. They hold no event body and no property, except for a sender's trace id, span id and flags, on a link between spans. All of them can name the hub, and only spans name the host that was asked. Logs and spans can hold sequence numbers. *Designed* ([telemetry](../../../design/telemetry.md)).
-- **The storage library writes logs of its own.** In .NET, Spruit switches them off for the client that it makes. In Rust, your program chooses what to keep. Don't turn on that library's Cargo feature `debug`: tokens can then appear in the log. *Designed* ([decision 0099](../../../decisions/0099-storage-dependencies-logs-and-two-rules-for-retries.md)).
+- **The storage library writes logs of its own.** In .NET, Spruit switches them off for the client that it makes. In Rust, your program chooses what to keep. Don't turn on that library's Cargo feature `debug`: if anything else in your program uses the library, which can include its credential, tokens can then appear in the log. In its own requests to storage, Spruit gives the library no token that it could read or print. *Designed* ([decision 0099](../../../decisions/0099-storage-dependencies-logs-and-two-rules-for-retries.md)).
 
 ## Versions and support
 
