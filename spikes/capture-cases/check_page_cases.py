@@ -117,11 +117,11 @@ class Page:
 
 
 def without_quotes(etag):
-    """An ETag without its pair of quotes. None if it is empty or has a quote in another place."""
+    """An ETag without its pair of quotes. None if it is empty or has a character that does not belong there."""
     if etag is None:
         return None
     bare = etag[1:-1] if len(etag) > 1 and etag[0] == etag[-1] == '"' else etag
-    return bare if bare and '"' not in bare else None
+    return bare if re.fullmatch(r"[!#-~]+", bare) else None
 
 
 def written(file):

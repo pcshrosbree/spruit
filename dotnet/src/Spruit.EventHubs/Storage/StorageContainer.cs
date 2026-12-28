@@ -194,7 +194,10 @@ internal sealed class StorageContainer
     }
 
     /// <summary>An ETag without its pair of quotes, if it has one.</summary>
-    /// <returns>Null for an empty one, and for one with a quote anywhere else: nobody knows which version that means.</returns>
+    /// <returns>
+    /// Null for an empty one, for one with a quote anywhere else, and for one with a character that is not a visible one of ASCII. HTTP
+    /// has no place for such a character in an ETag, or does not say which bytes it is, and an ETag is for the header of a request.
+    /// </returns>
     private static string? BareTag(string? tag)
     {
         ReadOnlySpan<char> bare = tag;
@@ -202,7 +205,8 @@ internal sealed class StorageContainer
         {
             bare = bare[1..^1];
         }
-        return bare.IsEmpty || bare.Contains('"') ? null : bare.ToString();
+        bool isUsable = !bare.IsEmpty && !bare.Contains('"') && !bare.ContainsAnyExceptInRange('!', '~');
+        return isUsable ? bare.ToString() : null;
     }
 
     /// <summary>

@@ -29,7 +29,7 @@ pub(crate) struct Entry {
     pub(crate) name: String,
     /// How many bytes it has. A folder has none.
     pub(crate) length: Option<u64>,
-    /// Without its quotes. `None` too if they stand in the wrong place.
+    /// Without its pair of quotes. `None` too if it is empty or has a character that does not belong in one.
     pub(crate) etag: Option<String>,
     /// It is in the archive tier, from which nothing can be read.
     pub(crate) is_archived: bool,
@@ -83,10 +83,16 @@ impl TryFrom<BlobItem> for Entry {
 }
 
 /// Storage writes an ETag with a pair of quotes or without. One with a quote anywhere else is half understood, so it guards nothing.
+/// Nor does one with a character that is not a visible one of ASCII: HTTP has no place for it in an ETag, or does not say which bytes it
+/// is, and an ETag is for the header of a request.
 fn without_quotes(etag: &str) -> Option<String> {
     let inside = etag
         .strip_prefix('"')
         .and_then(|rest| rest.strip_suffix('"'))
         .unwrap_or(etag);
-    (!inside.is_empty() && !inside.contains('"')).then(|| inside.to_owned())
+    let is_usable = !inside.is_empty()
+        && inside
+            .bytes()
+            .all(|byte| byte.is_ascii_graphic() && byte != b'"');
+    is_usable.then(|| inside.to_owned())
 }
