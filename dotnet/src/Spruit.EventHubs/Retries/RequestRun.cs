@@ -15,6 +15,10 @@ namespace Spruit.EventHubs.Retries;
 /// So long the caller can go on without the answer, counted from here. Null if it cannot. For a new token, it is as long as the old one is good.
 /// It is known when the request begins, so that the end of a try does not depend on who looks at the clock first.
 /// </param>
+/// <param name="isOptional">
+/// Whether the caller can still go on without it, if more than the time decides: storage can refuse the old token meanwhile. From then on,
+/// this request is like any other. Once it has said no, it must not say yes again. Null if the time alone decides.
+/// </param>
 internal sealed class RequestRun<T>(
     RequestKind kind,
     IRequestWork<T> work,
@@ -23,7 +27,8 @@ internal sealed class RequestRun<T>(
     TimeSpan? limit,
     TimeProvider clock,
     CancellationToken cancellationToken,
-    TimeSpan? optionalFor = null
+    TimeSpan? optionalFor = null,
+    Func<bool>? isOptional = null
 )
 {
     /// <summary>The limit runs from here: the request is made when the page or the part is needed.</summary>
@@ -42,9 +47,11 @@ internal sealed class RequestRun<T>(
         {
             TimeSpan elapsed = clock.GetElapsedTime(_began);
             TimeSpan? left = limit is { } all ? TimeSpan.FromTicks(all.Ticks - elapsed.Ticks) : null;
-            return new RequestTime(elapsed, left, elapsed < optionalFor);
+            return new RequestTime(elapsed, left, elapsed < optionalFor && IsStillOptional);
         }
     }
+
+    private bool IsStillOptional => isOptional?.Invoke() ?? true;
 
     /// <summary>Goes through all tries until the request is over. It does not fail: <see cref="Take"/> says how it ended.</summary>
     public async Task RunAsync()
@@ -245,6 +252,12 @@ internal sealed class RequestRun<T>(
         Task<TryAnswer<T>> sent = work.SendAsync(wait, stop.Token);
         TellWhenOver(sent, wait);
         WaitEnd end = await wait.SettledAsync().ConfigureAwait(false);
+        if (cut is not null && !IsStillOptional)
+        {
+            // The answer is needed after all, so the try is not cut off. If the limit was over first, or at once with it, that stays.
+            end = end is WaitEnd.TimeIsOver && !(limit <= cut) ? await WaitOnAsync(sent).ConfigureAwait(false) : end;
+            cut = null;
+        }
         // An outcome that is there goes before the limit and a cancellation, also if the wait has heard of those first. It does not go before
         // the silence: the first byte of an answer that comes in time would have ended that.
         if (end is not WaitEnd.Silence && sent.IsCompleted && !wait.CameAfter(cut))
@@ -269,6 +282,14 @@ internal sealed class RequestRun<T>(
             _steps.Stop(end is WaitEnd.Cancelled, Now);
         }
         stop.Tell();
+    }
+
+    /// <summary>Waits for a fetch of a token until the request's limit, once it is not cut off any more.</summary>
+    private async Task<WaitEnd> WaitOnAsync(Task sent)
+    {
+        using RequestWait wait = new(clock, _began, limit, countsSilence: false, cancellationToken);
+        TellWhenOver(sent, wait);
+        return await wait.SettledAsync().ConfigureAwait(false);
     }
 
     /// <summary>The try has failed and has left nothing. What an earlier one has left does not belong to this failure.</summary>

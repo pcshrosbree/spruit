@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Azure.Core;
@@ -535,6 +536,110 @@ public sealed class StorageSignInTests
         await EnsureAsync(signIn);
 
         credential.Asked.Count.ShouldBe(calls + 1);
+    }
+
+    /// <summary>
+    /// Storage refuses the old token while a new one is being fetched early. Now the new one is needed. So the fetch is not cut off after 30
+    /// seconds, and the credential is asked only once (ITEM-24).
+    /// </summary>
+    [Fact]
+    public async Task EnsureAsync_OldTokenIsRefusedDuringTheAttempt_TheAttemptGoesOn()
+    {
+        using RequestClock clock = new();
+        TaskCompletionSource isAsked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<AccessToken> comes = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ScriptedCredential credential = null!;
+        StorageSignIn signIn = await WithFourMinutesLeftAsync(
+            clock,
+            new OneTry(),
+            (call, given) =>
+            {
+                isAsked.TrySetResult();
+                return call == 2 ? comes.Task.WaitAsync(given) : Task.FromResult(ScriptedCredential.Numbered(call));
+            },
+            taken => credential = taken
+        );
+        Task<TokenResult> fetch = signIn.EnsureAsync(TimeSpan.FromMinutes(5), Cancel);
+        (await clock.WaitsAnewAsync(fetch)).ShouldBeTrue();
+        await isAsked.Task.WaitAsync(s_longEnough, Cancel);
+        clock.Now += TimeSpan.FromSeconds(10);
+        signIn.Refuse("token-1");
+        clock.Now += TimeSpan.FromSeconds(20);
+        clock.Fire();
+        (await clock.WaitsAnewAsync(fetch)).ShouldBeTrue();
+
+        clock.Now += TimeSpan.FromSeconds(5);
+        comes.SetResult(ScriptedCredential.Numbered(2));
+
+        TokenResult result = await fetch.WaitAsync(s_longEnough, Cancel);
+        (result.IsThere, result.End?.Reason, signIn.Token).ShouldBe((true, RequestEndReason.Answered, "token-2"));
+        credential.Asked.Count.ShouldBe(2);
+    }
+
+    /// <summary>
+    /// The old token has twenty seconds left when the attempt begins, and nobody refuses it. It runs out, so the attempt goes on beyond the 30
+    /// seconds (decision 0107, point 4).
+    /// </summary>
+    [Fact]
+    public async Task EnsureAsync_OldTokenRunsOutDuringTheAttempt_TheAttemptGoesOn()
+    {
+        using RequestClock clock = new();
+        TaskCompletionSource<AccessToken> comes = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ScriptedCredential credential = null!;
+        StorageSignIn signIn = await WithFourMinutesLeftAsync(
+            clock,
+            new OneTry(),
+            (call, given) =>
+                call == 2 ? comes.Task.WaitAsync(given) : Task.FromResult(ScriptedCredential.Numbered(call)),
+            taken => credential = taken
+        );
+        clock.Now += TimeSpan.FromSeconds(220);
+        TimeSpan limit = TimeSpan.FromMinutes(5);
+        TimeSpan until = clock.Now + limit;
+        Task<TokenResult> fetch = signIn.EnsureAsync(limit, Cancel);
+        (await clock.WaitsAnewAsync(fetch)).ShouldBeTrue();
+        clock.Due.ShouldBe(until);
+
+        clock.Now += TimeSpan.FromSeconds(35);
+        signIn.IsValid.ShouldBeFalse();
+        comes.SetResult(ScriptedCredential.Numbered(2));
+
+        TokenResult result = await fetch.WaitAsync(s_longEnough, Cancel);
+        (result.IsThere, result.End?.Reason, signIn.Token).ShouldBe((true, RequestEndReason.Answered, "token-2"));
+        credential.Asked.Count.ShouldBe(2);
+    }
+
+    /// <summary>
+    /// The old token was refused during the attempt, and then another request has brought a good one. The attempt goes on all the same, as
+    /// it does if the old token runs out meanwhile.
+    /// </summary>
+    [Fact]
+    public async Task EnsureAsync_AnotherTokenComesAfterTheRefusal_TheAttemptStillGoesOn()
+    {
+        using RequestClock clock = new();
+        TaskCompletionSource isAsked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<AccessToken> comes = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        StorageSignIn signIn = await WithFourMinutesLeftAsync(clock, new OneTry(), (call, given) =>
+        {
+            isAsked.TrySetResult();
+            return call == 2 ? comes.Task.WaitAsync(given) : Task.FromResult(ScriptedCredential.Numbered(call));
+        });
+        Task<TokenResult> fetch = signIn.EnsureAsync(TimeSpan.FromMinutes(5), Cancel);
+        (await clock.WaitsAnewAsync(fetch)).ShouldBeTrue();
+        await isAsked.Task.WaitAsync(s_longEnough, Cancel);
+        Action fire = clock.TimerOfNow();
+        signIn.Refuse("token-1");
+        await EnsureAsync(signIn);
+        (signIn.Token, signIn.IsFresh).ShouldBe(("token-3", true));
+        clock.ForgetWaits();
+
+        clock.Now += TimeSpan.FromSeconds(30);
+        fire();
+        (await clock.WaitsAnewAsync(fetch)).ShouldBeTrue();
+        comes.SetResult(ScriptedCredential.Numbered(2));
+
+        TokenResult result = await fetch.WaitAsync(s_longEnough, Cancel);
+        (result.IsThere, result.End?.Reason).ShouldBe((true, RequestEndReason.Answered));
     }
 
     /// <summary>The old token runs out after the failed attempt, and before it could be used. Now a new one is needed (point 4).</summary>
@@ -1346,6 +1451,125 @@ public sealed class StorageSignInTests
 
         (end.Reason, credential.Asked.Count).ShouldBe((RequestEndReason.Answered, held + 1));
         sent.ShouldBe([$"Bearer token-{held + 1}"]);
+    }
+
+    /// <summary>
+    /// Storage has refused the token, and the request ends before the try does: the program has cancelled, or the limit is up. The program
+    /// hears of that and not of the refusal. The token is dropped all the same (ITEM-24).
+    /// </summary>
+    /// <param name="isCancelled">The program has cancelled. Else the limit is up.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RunAsync_RequestEndsRightAfterTheRefusal_TheTokenIsDropped(bool isCancelled)
+    {
+        using RequestClock clock = new();
+        using CancellationTokenSource program = new();
+        using SlowEnd body = new();
+        TaskCompletionSource tryIsOver = new(TaskCreationOptions.RunContinuationsAsynchronously);
+#pragma warning disable CA2000, IDISP004 // The client disposes of its handler.
+        using HttpClient connection = new(new Refuses(body));
+#pragma warning restore CA2000, IDISP004
+        StorageSignIn signIn = await SignedIn.WithAsync(new ScriptedCredential());
+        StorageContainer container = new(s_address, signIn, connection, TimeProvider.System);
+        RequestRun<StorageAnswer<ListingPage>> request = new(
+            RequestKind.ListFiles,
+            new StorageWork<ListingPage>(signIn, async (silence, stop) =>
+            {
+                try
+                {
+                    return await container.ListAsync("", null, null, silence, stop);
+                }
+                finally
+                {
+                    tryIsOver.SetResult();
+                }
+            }),
+            new OneTry(),
+            new StorageMemory(),
+            TimeSpan.FromSeconds(10),
+            clock,
+            program.Token
+        );
+        Task run = request.RunAsync();
+        (await clock.WaitsAnewAsync(run)).ShouldBeTrue();
+        await body.IsLeft.Task.WaitAsync(s_longEnough, Cancel);
+        if (isCancelled)
+        {
+            await program.CancelAsync();
+        }
+        else
+        {
+            clock.Now += TimeSpan.FromSeconds(10);
+            clock.Fire();
+        }
+        await run.WaitAsync(s_longEnough, Cancel);
+        signIn.IsValid.ShouldBeTrue("the try has not ended yet");
+
+        body.MayGo.SetResult();
+
+        await tryIsOver.Task.WaitAsync(s_longEnough, Cancel);
+        request.Take().End.Reason.ShouldBe(isCancelled ? RequestEndReason.Cancelled : RequestEndReason.TimeIsUp);
+        signIn.IsValid.ShouldBeFalse();
+    }
+
+    /// <summary>A transport whose every answer is a 401 with this body.</summary>
+    private sealed class Refuses(Stream body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken
+        ) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StreamContent(body) });
+    }
+
+    /// <summary>A body that Spruit does not read. It disposes of it once it has noted the status, and that takes as long as the test wants.</summary>
+    private sealed class SlowEnd : MemoryStream
+    {
+        public TaskCompletionSource IsLeft { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource MayGo { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>A test that fails before its end must leave nobody waiting.</summary>
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                MayGo.TrySetResult();
+            }
+            base.Dispose(disposing);
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            IsLeft.TrySetResult();
+#pragma warning disable VSTHRD003 // The test ends it, and needs no thread for that.
+            await MayGo.Task;
+#pragma warning restore VSTHRD003
+            await base.DisposeAsync();
+        }
+    }
+
+    /// <summary>
+    /// The strategy throws when it hears of the answer. The program gets that and not the refusal. The token is dropped all the same (ITEM-24).
+    /// </summary>
+    [Fact]
+    public async Task RunAsync_StrategyThrowsAfterTheRefusal_TheTokenIsDropped()
+    {
+        StorageMemory hub = new();
+        InvalidOperationException mistake = new();
+        StorageSignIn signIn = SignIn(new ScriptedCredential(), hub: hub);
+
+        (RequestEnd end, _, _) = await RunAsync(signIn, hub, new ThrowsAtTheEnd(mistake), ServerAnswer.Of(401));
+
+        (end.Reason, end.Exception, signIn.IsValid).ShouldBe((RequestEndReason.StrategyThrew, mistake, false));
+    }
+
+    private sealed class ThrowsAtTheEnd(Exception mistake) : IRetryStrategy
+    {
+        public TimeSpan? WaitBefore(RetryContext next) => TimeSpan.Zero;
+
+        public void Ended(RetryContext what, TryResult result) => throw mistake;
     }
 
     /// <summary>The fetch of the token has the time that the request has left, and no more.</summary>

@@ -79,6 +79,10 @@ internal sealed class RequestClock : TimeProvider, IDisposable
         while (_made.Wait(0)) { }
     }
 
+    /// <summary>The timer that was made last, for a test in which another request makes one of its own meanwhile.</summary>
+    /// <returns>Runs it.</returns>
+    public Action TimerOfNow() => _run.ShouldNotBeNull();
+
     /// <summary>Runs the timer.</summary>
     /// <returns>False if it was set again, so that the wait goes on.</returns>
     public bool Fire()

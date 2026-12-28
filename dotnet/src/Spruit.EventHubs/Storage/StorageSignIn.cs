@@ -46,6 +46,9 @@ internal sealed class StorageSignIn(
     /// <summary>The token that is held had already run out when it came.</summary>
     private bool _cameRunOut;
 
+    /// <summary>How often storage has refused the token that was held.</summary>
+    private long _refusals;
+
     /// <summary>When the present pause began, on the clock's own count. Null if there is none.</summary>
     private long? _pausesFrom;
 
@@ -91,6 +94,18 @@ internal sealed class StorageSignIn(
         }
     }
 
+    /// <summary>A fetch compares this with what it was at the start: if storage has refused a token meanwhile, the fetch is needed, for good.</summary>
+    private long Refusals
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _refusals;
+            }
+        }
+    }
+
     /// <summary>No fetch is due: the token has enough time left, or it is good, and the pause after an attempt is not over.</summary>
     private bool IsEnough
     {
@@ -107,7 +122,7 @@ internal sealed class StorageSignIn(
 
     /// <summary>
     /// Fetches a token, if there is none with enough time left. While the old one is valid, the fetch must not stop a read: Spruit asks once,
-    /// not for long, and not again soon after a failure (decision 0107). If no new token comes, the old one is used. The task does not fail.
+    /// not for long, and not again soon after a failure (decision 0107). If that brings no token that can be used, the old one stays. The task does not fail.
     /// </summary>
     /// <param name="left">The time that is left for it. Null for no limit.</param>
     /// <param name="stop">Gives the fetch up.</param>
@@ -139,6 +154,8 @@ internal sealed class StorageSignIn(
 
     private async Task<TokenResult> FetchAsync(TimeSpan? left, CancellationToken stop)
     {
+        // This goes before the look at the old token. If that is refused in between, the look finds none, and the fetch is needed anyway.
+        long refusals = Refusals;
         RequestRun<StorageAnswer<AccessToken>> run = new(
             RequestKind.GetToken,
             new TokenWork(this),
@@ -147,7 +164,8 @@ internal sealed class StorageSignIn(
             left,
             clock,
             stop,
-            optionalFor: Left
+            optionalFor: Left,
+            isOptional: () => Refusals == refusals
         );
         await run.RunAsync().ConfigureAwait(false);
         RequestResult<StorageAnswer<AccessToken>> result = run.Take();
@@ -204,7 +222,11 @@ internal sealed class StorageSignIn(
     {
         lock (_gate)
         {
-            _isRefused |= string.Equals(_held?.Token, token, StringComparison.Ordinal);
+            if (!_isRefused && string.Equals(_held?.Token, token, StringComparison.Ordinal))
+            {
+                _isRefused = true;
+                _refusals++;
+            }
         }
     }
 

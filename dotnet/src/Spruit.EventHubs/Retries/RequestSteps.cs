@@ -38,7 +38,7 @@ internal enum RequestStep
 /// <param name="Left">Until its limit. Null if it has none.</param>
 /// <param name="IsOptional">
 /// At this moment, it goes on without the answer if there is any trouble: a new token is fetched while the old one is still good. Once that
-/// has run out, the same request is like any other.
+/// has run out, or Spruit has dropped it because storage refused it, the same request is like any other.
 /// </param>
 [StructLayout(LayoutKind.Auto)]
 internal readonly record struct RequestTime(TimeSpan Elapsed, TimeSpan? Left, bool IsOptional = false)
