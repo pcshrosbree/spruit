@@ -36,8 +36,7 @@ internal sealed class PartBody(FilePart part, PartProgress.Try one, ITryReport r
     private const string Frame = "x-ms-structured-body";
 
     /// <summary>
-    /// Whether the header Content-Length can be right. .NET's client takes one that it cannot read as none, and goes on until the connection closes. What the number is
-    /// does not matter here: the range says how many bytes there have to be.
+    /// Whether the header Content-Length can be right (ITEM-24). Whether it is the length that was asked for is not looked at here.
     /// </summary>
     public static bool HasPossibleLength(ResponseHeaders headers) =>
         // With it, the other header does not count.

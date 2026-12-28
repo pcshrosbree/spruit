@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::asking::{
-    Answer, StillClock, Tries, page_with_one_file, question, request, request_with,
+    Answer, StillClock, Tries, last_failure, page_with_one_file, question, request, request_with,
 };
 use super::entry_tests::properties;
 use super::server::{Gate, SECRET, Server, Step, answer, answer_with, one_file};
@@ -15,7 +15,7 @@ use crate::retry::run::{Request, RequestError, RunningRequest, Sender, start};
 use crate::retry::silence::Silence;
 use crate::retry::steps::{EndReason, WhyNoToken};
 use crate::retry::strategy::RetryStrategy;
-use crate::retry::{RequestKind, RetryContext, TryResult};
+use crate::retry::{RequestKind, RetryContext, RetryFailure, TryResult};
 use crate::storage::Unusable;
 use crate::storage::answer_head::StorageCode;
 use crate::storage::container::{Container, KindSender, PageSender};
@@ -109,6 +109,21 @@ async fn after_a_401_there_is_no_second_request_and_the_token_is_dropped() {
             assert_eq!(credential.calls(), requests);
         }
     }
+}
+
+/// Nobody has seen such a 401.
+#[tokio::test]
+async fn after_a_401_with_an_invalid_length_the_token_stays() {
+    let refusal = "HTTP/1.1 401 Unauthorized\r\nContent-Length: 00000000000000000000\r\n\r\n";
+    let server =
+        Server::with(move |_| vec![Step::Send(refusal.as_bytes().to_vec()), Step::Close]).await;
+    let credential = Scripted::doing(&[Way::Gives("one", 60), Way::Gives("two", 60)]);
+    let container = container(&server, &credential);
+    let sender = PageSender::asking(container.clone(), WhichPage::default());
+    let outcome = request(sender, &Tries::at_most(2)).outcome().await;
+    assert_eq!(last_failure(&outcome), Some(RetryFailure::BrokenOff));
+    assert_eq!(tokens(&server), ["Bearer one"; 2]);
+    assert_eq!(credential.calls(), 1);
 }
 
 /// It is about rights, which a new token seldom changes.

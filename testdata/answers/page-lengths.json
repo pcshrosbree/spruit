@@ -1,0 +1,66 @@
+[
+  {
+    "name": "the-right-length",
+    "description": "The page comes whole, and its length is right.",
+    "status": 200,
+    "headers": [["Content-Length", "100"]],
+    "page": "<?xml version=\"1.0\" encoding=\"utf-8\"?><EnumerationResults><Blobs/><NextMarker/></EnumerationResults>",
+    "result": "page"
+  },
+  {
+    "name": "the-right-length-with-19-digits",
+    "description": "Zeros before a number change nothing, as long as it has no more than 19 digits.",
+    "status": 200,
+    "headers": [["Content-Length", "0000000000000000100"]],
+    "page": "<?xml version=\"1.0\" encoding=\"utf-8\"?><EnumerationResults><Blobs/><NextMarker/></EnumerationResults>",
+    "result": "page"
+  },
+  {
+    "name": "a-length-that-is-no-number",
+    "description": "The page comes whole. But HTTP says that an answer with such a length cannot be used.",
+    "status": 200,
+    "headers": [["Content-Length", "abc"]],
+    "page": "<?xml version=\"1.0\" encoding=\"utf-8\"?><EnumerationResults><Blobs/><NextMarker/></EnumerationResults>",
+    "result": "broken-off"
+  },
+  {
+    "name": "an-empty-length",
+    "description": "The header is there and says nothing. That is no number either.",
+    "status": 200,
+    "headers": [["Content-Length", ""]],
+    "page": "<?xml version=\"1.0\" encoding=\"utf-8\"?><EnumerationResults><Blobs/><NextMarker/></EnumerationResults>",
+    "result": "broken-off"
+  },
+  {
+    "name": "a-length-of-20-digits",
+    "description": "The value is right. But a length with more than 19 digits is invalid, whatever its value.",
+    "status": 200,
+    "headers": [["Content-Length", "00000000000000000100"]],
+    "page": "<?xml version=\"1.0\" encoding=\"utf-8\"?><EnumerationResults><Blobs/><NextMarker/></EnumerationResults>",
+    "result": "broken-off"
+  },
+  {
+    "name": "a-length-above-the-largest",
+    "description": "It has 19 digits, and is one more than the largest length, 9,223,372,036,854,775,807.",
+    "status": 200,
+    "headers": [["Content-Length", "9223372036854775808"]],
+    "page": "<?xml version=\"1.0\" encoding=\"utf-8\"?><EnumerationResults><Blobs/><NextMarker/></EnumerationResults>",
+    "result": "broken-off"
+  },
+  {
+    "name": "a-refusal-with-a-length-that-is-no-number",
+    "description": "Storage refuses the right. But the length is invalid, and that goes first, so there may be another try.",
+    "status": 403,
+    "headers": [["Content-Length", "abc"]],
+    "page": "<?xml version=\"1.0\" encoding=\"utf-8\"?><EnumerationResults><Blobs/><NextMarker/></EnumerationResults>",
+    "result": "broken-off"
+  },
+  {
+    "name": "another-success-with-a-length-that-is-no-number",
+    "description": "With a right length, the request would fail at once, since only the status 200 brings a page.",
+    "status": 203,
+    "headers": [["Content-Length", "abc"]],
+    "page": "<?xml version=\"1.0\" encoding=\"utf-8\"?><EnumerationResults><Blobs/><NextMarker/></EnumerationResults>",
+    "result": "broken-off"
+  }
+]

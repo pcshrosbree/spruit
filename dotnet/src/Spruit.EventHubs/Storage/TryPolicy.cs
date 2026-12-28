@@ -47,10 +47,11 @@ internal sealed class TryPolicy(Uri container, TimeProvider clock) : HttpPipelin
         {
             await ProcessNextAsync(message, pipeline).ConfigureAwait(false);
             Response response = message.Response;
-            if (current.Part is not null && !PartBody.HasPossibleLength(response.Headers))
+            // The question about an entry is about its kind alone, whatever the length is.
+            if (!current.AsksForKind && !PartBody.HasPossibleLength(response.Headers))
             {
-                // Before anything else is looked at, also before the library sees a demand to sign in. Nobody knows where such an answer ends, and Rust's client mostly
-                // does not even hand it on. This exception is the one that .NET's client has for an answer that is no HTTP.
+                // Before anything else is looked at, also before the library sees a demand to sign in. The answer counts as one that broke off before its first byte. This
+                // exception is the one that .NET's client has for an answer that is no HTTP.
                 await using ((response.ContentStream ?? Stream.Null).ConfigureAwait(false))
                 {
                     // With a body, the connection closes too: nobody can say where the next answer would begin. After an answer that cannot have one, such as a 204,

@@ -891,6 +891,25 @@ public sealed class StorageSignInTests
         server.Requests.Count.ShouldBe(2);
     }
 
+    /// <summary>Nobody has seen such a demand. So there is no second request inside the try, and the token stays.</summary>
+    [Fact]
+    public async Task ListAsync_DemandWithAnInvalidLength_KeepsTheToken()
+    {
+        ScriptedCredential credential = new();
+        StorageSignIn signIn = await SignedIn.WithAsync(credential);
+
+        (TryAnswer<StorageAnswer<ListingPage>> answer, IReadOnlyList<ServerRequest> requests) = await ListAsync(
+            signIn,
+            new SilenceNotes(),
+            new ServerAnswer(401, [], $"{Demand}Content-Length: 00000000000000000000\r\n", GivesLength: false)
+        );
+
+        answer.Outcome.ShouldBe(new TryOutcome(RetryFailure.BrokenOff));
+        requests.Count.ShouldBe(1);
+        credential.Asked.Count.ShouldBe(1);
+        signIn.IsValid.ShouldBeTrue();
+    }
+
     /// <summary>What storage says about the sign-in can come from anybody who answers in its place.</summary>
     [Fact]
     public async Task ListAsync_DemandForAnotherService_AsksForStorageAllTheSame()

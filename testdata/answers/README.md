@@ -76,6 +76,16 @@ Spruit asks for the properties of an entry that could be a folder.
 
 Here, every 404 means `file-gone`. In `parts.json`, only the one with the code `BlobNotFound` does. Which entries Spruit asks about is in the [cases for names](../names/README.md#folders).
 
+## `page-lengths.json`
+
+Spruit asks for a page of a listing. The page is always the same whole one, without a file.
+
+| Key | Meaning |
+| --- | --- |
+| `status`, `headers` | The answer's HTTP status, and its headers as in `waits.json` |
+| `page` | The body of the answer, as text. A test writes it in UTF-8. Then the connection closes |
+| `result` | `page` if the answer brings the page, or `broken-off` if it counts as one that broke off before its first byte. Then there may be another try |
+
 ## What the cases do not cover
 
 - **What follows from the wait.** The [retry cases](../retry/README.md) show that, with `requested_wait`.

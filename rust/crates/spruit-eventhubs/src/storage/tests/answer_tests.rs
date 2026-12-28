@@ -24,7 +24,7 @@ use crate::storage::answer_head::{AnswerHead, StorageCode};
 use crate::storage::container::{Container, PageSender};
 use crate::storage::list_page::WhichPage;
 use crate::storage::lookup::Lookup;
-use crate::storage::wire::since_1970;
+use crate::storage::wire::{has_possible_length, since_1970};
 
 const ID: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
 
@@ -38,6 +38,58 @@ pub(super) fn headers(of: &[(&str, &str)]) -> HeaderMap {
             (name, HeaderValue::from_bytes(value.as_bytes()).unwrap())
         })
         .collect()
+}
+
+#[test]
+fn a_length_can_be_right_only_as_a_number_that_is_not_too_large() {
+    let can_be_right = |of: &[(&str, &str)]| has_possible_length(&headers(of));
+    for length in ["0", "0000000000000000007", "9223372036854775807"] {
+        assert!(can_be_right(&[("content-length", length)]), "{length}");
+    }
+    for length in [
+        "",
+        "ten",
+        "+7",
+        "-7",
+        "7 7",
+        "\u{e9}",
+        "9223372036854775808",
+        "00000000000000000007",
+    ] {
+        assert!(!can_be_right(&[("content-length", length)]), "{length}");
+        // Beside this header, it does not count.
+        let chunked = [("content-length", length), ("transfer-encoding", "chunked")];
+        assert!(can_be_right(&chunked), "{length}");
+    }
+    assert!(can_be_right(&[]));
+}
+
+/// Storage was busy, but nobody has seen that. So the strategy does not hear of it, nor of the wait.
+#[tokio::test]
+async fn a_busy_answer_with_an_invalid_length_tells_of_no_status_and_no_wait() {
+    for (length, expected) in [
+        (
+            "0",
+            (RetryFailure::Busy, Some(503), Some(Duration::from_secs(30))),
+        ),
+        (
+            "00000000000000000000",
+            (RetryFailure::BrokenOff, None, None),
+        ),
+    ] {
+        let answer =
+            format!("HTTP/1.1 503 Said\r\nRetry-After: 30\r\nContent-Length: {length}\r\n\r\n");
+        let server = Server::always(answer.into_bytes()).await;
+        let mut sender = sender(server.container(), WhichPage::default());
+        sender.prepare(TimeLimit::starting_now(None)).await.unwrap();
+        let silence = Silence::of(RequestKind::ListFiles);
+        let failure = sender.send(silence.hearing()).await.unwrap_err();
+        assert_eq!(
+            (failure.why, failure.http_status, failure.requested_wait),
+            expected
+        );
+        assert_eq!(sender.head().map(|head| head.status), expected.1);
+    }
 }
 
 /// The wait that a busy answer with these headers asks for, ten seconds before `DATE`.

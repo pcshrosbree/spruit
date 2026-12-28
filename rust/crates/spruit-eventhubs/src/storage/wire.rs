@@ -12,7 +12,7 @@ use azure_core::error::ErrorKind;
 use azure_core::http::headers::Headers;
 use azure_core::http::policies::{Policy, PolicyResult};
 use azure_core::http::{AsyncRawResponse, Context, Method, Request, StatusCode, Url};
-use reqwest::header::AUTHORIZATION;
+use reqwest::header::{AUTHORIZATION, CONTENT_LENGTH, HeaderMap, TRANSFER_ENCODING};
 use reqwest::{Client, ClientBuilder, Response, redirect};
 
 use super::Unusable;
@@ -186,6 +186,10 @@ impl Wire {
         }
         let to_send = to_send.header(AUTHORIZATION, token.header().clone());
         let answer = to_send.send().await.map_err(|error| why(&error))?;
+        // Before anything else is looked at, the status too. The question about an entry is about its kind alone, whatever the length is.
+        if request.method() != Method::Head && !has_possible_length(answer.headers()) {
+            return Err(broken_off());
+        }
         let head = AnswerHead::of(answer.status().as_u16(), answer.headers());
         watch.hearing.begins_anew();
         if !watch.hearing.was_too_long() {
@@ -252,6 +256,34 @@ fn without_time_limit(client: ClientBuilder) -> ClientBuilder {
 #[cfg(not(target_os = "linux"))]
 fn without_time_limit(client: ClientBuilder) -> ClientBuilder {
     client
+}
+
+/// The most digits that a length can have (ITEM-24).
+const MOST_DIGITS: usize = 19;
+
+/// Whether the header `Content-Length` can be right (ITEM-24).
+pub(super) fn has_possible_length(headers: &HeaderMap) -> bool {
+    // With it, the other header does not count.
+    if headers.contains_key(TRANSFER_ENCODING) {
+        return true;
+    }
+    let mut lengths = headers.get_all(CONTENT_LENGTH).iter();
+    let (Some(length), None) = (lengths.next(), lengths.next()) else {
+        return true;
+    };
+    length.len() <= MOST_DIGITS
+        && length.as_bytes().iter().all(u8::is_ascii_digit)
+        && length
+            .to_str()
+            .is_ok_and(|length| length.parse::<i64>().is_ok())
+}
+
+const fn broken_off() -> Fault {
+    Fault::Again(TryFailure {
+        why: RetryFailure::BrokenOff,
+        http_status: None,
+        requested_wait: None,
+    })
 }
 
 /// Only the kind of the error counts. Its text can hold an address.

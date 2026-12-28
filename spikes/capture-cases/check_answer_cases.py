@@ -177,6 +177,20 @@ def check_folder(case):
     return None if case["result"] == right else f"result should be {right}"
 
 
+def check_page_length(case):
+    """What is wrong with a case of page-lengths.json, or None."""
+    if set(case) != {"name", "description", "status", "headers", "page", "result"}:
+        return "its keys are not the ones that the README names"
+    length = only(case["headers"], "content-length")
+    if has_invalid_length(case["headers"]):
+        right = "broken-off"
+    elif case["status"] == 200 and length is not None and int(length) == len(case["page"].encode()):
+        right = "page"
+    else:
+        return "it shows something else than what an invalid length means"
+    return None if case["result"] == right else f"result should be {right}"
+
+
 def main():
     wrong = 0
     checks = {
@@ -185,6 +199,7 @@ def main():
         "ids.json": check_id,
         "parts.json": check_part,
         "folders.json": check_folder,
+        "page-lengths.json": check_page_length,
     }
     for file, check in checks.items():
         cases = json.loads((ANSWERS / file).read_text(encoding="utf-8"))

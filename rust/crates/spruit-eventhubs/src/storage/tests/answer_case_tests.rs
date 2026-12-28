@@ -8,7 +8,11 @@ use reqwest::header::HeaderMap;
 use serde_json::{Value, json};
 
 use super::answer_tests::headers;
+use super::asking::{ask, last_failure};
+use super::server::{Server, Step};
 use crate::canonical_form::json_of;
+use crate::retry::RetryFailure;
+use crate::retry::run::RequestError;
 use crate::storage::answer_head::AnswerHead;
 
 fn cases_of(file: &str, at_least: usize) -> Vec<Value> {
@@ -86,4 +90,34 @@ fn each_id_is_kept_as_its_case_says() {
     };
     let wrong = wrong(&cases_of("ids.json", 18), "id", id);
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Each answer goes over a real connection.
+#[tokio::test]
+async fn a_page_counts_only_with_a_length_that_can_be_right() {
+    for case in cases_of("page-lengths.json", 8) {
+        let (name, value) = (&case["headers"][0][0], &case["headers"][0][1]);
+        assert_eq!(case["headers"].as_array().unwrap().len(), 1);
+        let answer = format!(
+            "HTTP/1.1 {} Said\r\n{}: {}\r\n\r\n{}",
+            case["status"],
+            name.as_str().unwrap(),
+            value.as_str().unwrap(),
+            case["page"].as_str().unwrap()
+        );
+        let steps = vec![Step::Send(answer.into_bytes()), Step::Close];
+        let server = Server::with(move |_| steps.clone()).await;
+        let outcome = ask(server.container()).await;
+        let result = match &outcome {
+            Ok(Ok(_)) => "page",
+            // Nobody has seen the status, so nobody hears of it.
+            Err(RequestError::Ended { head: None, .. })
+                if last_failure(&outcome) == Some(RetryFailure::BrokenOff) =>
+            {
+                "broken-off"
+            }
+            _ => "another end",
+        };
+        assert_eq!(json!(result), case["result"], "{case} {outcome:?}");
+    }
 }

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Shouldly;
 using Spruit.EventHubs.Retries;
@@ -20,6 +21,7 @@ public sealed class AnswerCaseTests
     private const int PagesAtLeast = 101;
     private const int PartsAtLeast = 69;
     private const int FoldersAtLeast = 24;
+    private const int PageLengthsAtLeast = 8;
 
     private static readonly Uri s_address = new("https://account.example/files");
 
@@ -32,6 +34,7 @@ public sealed class AnswerCaseTests
     private static readonly List<JsonElement> s_pages = CasesIn("pages.json");
     private static readonly List<JsonElement> s_parts = CasesIn("parts.json");
     private static readonly List<JsonElement> s_folders = CasesIn("folders.json");
+    private static readonly List<JsonElement> s_pageLengths = CasesIn("page-lengths.json");
 
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
@@ -46,6 +49,8 @@ public sealed class AnswerCaseTests
     public static TheoryData<string> Parts() => [.. s_parts.Select(one => TextOf(one, "name"))];
 
     public static TheoryData<string> Folders() => [.. s_folders.Select(one => TextOf(one, "name"))];
+
+    public static TheoryData<string> PageLengths() => [.. s_pageLengths.Select(one => TextOf(one, "name"))];
 
     /// <summary>A clock that stands still.</summary>
     private sealed class StillClock(DateTimeOffset now) : TimeProvider
@@ -91,6 +96,7 @@ public sealed class AnswerCaseTests
         s_pages.Count.ShouldBeGreaterThanOrEqualTo(PagesAtLeast);
         s_parts.Count.ShouldBeGreaterThanOrEqualTo(PartsAtLeast);
         s_folders.Count.ShouldBeGreaterThanOrEqualTo(FoldersAtLeast);
+        s_pageLengths.Count.ShouldBeGreaterThanOrEqualTo(PageLengthsAtLeast);
     }
 
     [Theory]
@@ -174,6 +180,50 @@ public sealed class AnswerCaseTests
                 file.GetProperty("archived").GetBoolean()
             ))
         );
+    }
+
+    [Theory]
+    [MemberData(nameof(PageLengths))]
+    public async Task ListAsync_ACaseOfAPagesLength_TakesThePageOrSaysThatItBrokeOff(string name)
+    {
+        JsonElement one = CaseOf(s_pageLengths, name);
+
+        TryAnswer<StorageAnswer<ListingPage>> said = await AskAsync(
+            new ServerAnswer(
+                one.GetProperty("status").GetInt32(),
+                [Encoding.UTF8.GetBytes(TextOf(one, "page"))],
+                HeadersOf(one),
+                GivesLength: false
+            ),
+            TimeProvider.System
+        );
+
+        bool isPage = said.Outcome == new TryOutcome(null) && said.Answer.Value() is not null;
+        // Nobody has seen the status, so nobody hears of it.
+        bool isBrokenOff = said.Outcome == new TryOutcome(RetryFailure.BrokenOff) && said.Answer.Head is null;
+        (
+            isPage ? "page"
+            : isBrokenOff ? "broken-off"
+            : $"{said}"
+        ).ShouldBe(TextOf(one, "result"));
+    }
+
+    /// <summary>Storage was busy, but nobody has seen that. So the strategy does not hear of it, nor of the wait.</summary>
+    [Fact]
+    public async Task ListAsync_ABusyAnswerWithAnInvalidLength_TellsOfNoStatusAndNoWait()
+    {
+        TryAnswer<StorageAnswer<ListingPage>> sound = await AskAsync(
+            ServerAnswer.Of(503, headers: "Retry-After: 30\r\n"),
+            TimeProvider.System
+        );
+        TryAnswer<StorageAnswer<ListingPage>> invalid = await AskAsync(
+            new ServerAnswer(503, [], "Retry-After: 30\r\nContent-Length: ten\r\n", GivesLength: false),
+            TimeProvider.System
+        );
+
+        sound.Outcome.ShouldBe(new TryOutcome(RetryFailure.Busy, 503, TimeSpan.FromSeconds(30)));
+        invalid.Outcome.ShouldBe(new TryOutcome(RetryFailure.BrokenOff));
+        invalid.Answer.Head.ShouldBeNull();
     }
 
     /// <summary>Allows one try.</summary>
