@@ -19,7 +19,7 @@ public sealed class AnswerCaseTests
     private const int CodesAtLeast = 26;
     private const int IdsAtLeast = 18;
     private const int PagesAtLeast = 101;
-    private const int PartsAtLeast = 69;
+    private const int PartsAtLeast = 77;
     private const int FoldersAtLeast = 24;
     private const int LengthsAtLeast = 20;
     private const int PageLengthsAtLeast = 8;

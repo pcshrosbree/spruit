@@ -29,6 +29,9 @@ RANGE = re.compile(r"(?i:bytes) 0*([0-9]+)-0*([0-9]+)/(?:0*([0-9]+)|\*)")
 # A length in an answer has 19 digits at most, and is no larger than this.
 LENGTH = re.compile("[0-9]{1,19}")
 LARGEST_LENGTH = 2**63 - 1
+# As Spruit writes it, without zeros before a number.
+ASKED = re.compile("bytes=(0|[1-9][0-9]*)-(0|[1-9][0-9]*)")
+BODY = re.compile("([0-9a-fA-F]{2})*")
 LENGTH_KEYS = {"name", "description", "listed", "headers", "result", "length"}
 PART_KEYS = {"name", "description", "listed", "asked", "status", "headers", "body", "result", "counts"}
 CODES = {
@@ -129,7 +132,11 @@ def success(listed, asked, status, headers, came):
     size = asked[1] - asked[0] + 1
     if (named[1], named[2]) != tuple(map(str, asked)) or named[3] not in (None, str(listed["length"])) or came > size:
         return "not-what-was-asked-for", 0
-    return ("part" if came == size else "broken-off"), came
+    if came < size:
+        return "broken-off", came
+    # HTTP knows by this header whether the answer is over. Before that, one more byte could follow, so the last one does not count.
+    length = next((int(value) for name, value in headers if name.lower() == "content-length"), came)
+    return ("broken-off", came - 1) if came < length else ("part", came)
 
 
 def refusal(status, code):
@@ -149,14 +156,23 @@ def check_part(case):
     """What is wrong with a case of parts.json, or None."""
     if set(case) != PART_KEYS or set(case["listed"]) != {"etag", "length"}:
         return "its keys are not the ones that the README names"
-    first, last = (int(number) for number in case["asked"].removeprefix("bytes=").split("-"))
+    asked = ASKED.fullmatch(case["asked"])
+    if not asked:
+        return "asked is not in the form of the header Range"
+    if not BODY.fullmatch(case["body"]):
+        return "its body is not in hexadecimal digits, two for each byte"
+    if type(case["counts"]) is not int:
+        return "counts is not a whole number"
+    first, last = int(asked[1]), int(asked[2])
     if not 0 <= first <= last < case["listed"]["length"]:
         return "it asks for a range outside of the file"
-    status, headers = case["status"], case["headers"]
+    status, headers, came = case["status"], case["headers"], len(case["body"]) // 2
     if has_invalid_length(headers):
         right = "broken-off", 0
+    elif any(int(value) < came for name, value in headers if name.lower() == "content-length"):
+        return "its body has more bytes than Content-Length names, and HTTP hands over no more than that"
     elif 200 <= status < 300:
-        right = success(case["listed"], (first, last), status, headers, len(bytes.fromhex(case["body"])))
+        right = success(case["listed"], (first, last), status, headers, came)
     else:
         right = refusal(status, only(headers, "x-ms-error-code")), 0
     return None if (case["result"], case["counts"]) == right else f"result and counts should be {right}"

@@ -2,7 +2,7 @@
 
 > *What Spruit reads out of an answer of Azure Storage. From the headers: how long storage asks to wait before another try, which error code it names, and which id it gave the request. From the body: the files that a page of a listing names. From both: whether an answer to a request for a part of a file brings that part. And from the status and the headers, whether an entry of a listing is a folder, and what follows for a file that is listed without a length or with the length 0. Each case has the answer and what has to come of it. Nothing here is a real answer. The tests of both libraries, .NET and Rust, run these cases, but for the ones on a part of a file and on a file's length. Only .NET's run those so far, since Rust has no request for a part yet.*
 
-They show [ITEM-24](../../spec/stream-items.md#requests-to-storage) and [decision 0120](../../docs/decisions/0120-how-spruit-reads-storages-answers.md), points 1 to 5 and 8 to 11, [decision 0121](../../docs/decisions/0121-four-odd-kinds-of-page-in-storages-list-of-files.md), and [decision 0122](../../docs/decisions/0122-control-characters-in-a-name-format-and-how-spruit-knows-a-folder.md), points 3 to 5, 7 and 8. The answers to a request for a part show [decision 0111](../../docs/decisions/0111-when-storage-gives-wrong-answers-or-lists-without-an-end.md), points 1 to 3, and [decision 0127](../../docs/decisions/0127-what-an-answer-to-a-request-for-a-part-of-a-file-means.md), points 1 to 4, 8 and 9, too. The ids show [decision 0072](../../docs/decisions/0072-the-storage-library.md), point 11. The expected values were written by hand. [`check_answer_cases.py`](../../spikes/capture-cases/check_answer_cases.py) works them out again from the headers, and for a part from the body too, and [`check_page_cases.py`](../../spikes/capture-cases/check_page_cases.py) from the pages. `just spikes-cases-check` runs both.
+They show [ITEM-24](../../spec/stream-items.md#requests-to-storage) and [decision 0120](../../docs/decisions/0120-how-spruit-reads-storages-answers.md), points 1 to 5 and 8 to 11, [decision 0121](../../docs/decisions/0121-four-odd-kinds-of-page-in-storages-list-of-files.md), and [decision 0122](../../docs/decisions/0122-control-characters-in-a-name-format-and-how-spruit-knows-a-folder.md), points 3 to 5, 7 and 8. The answers to a request for a part show [decision 0111](../../docs/decisions/0111-when-storage-gives-wrong-answers-or-lists-without-an-end.md), points 1 to 3, and [decision 0127](../../docs/decisions/0127-what-an-answer-to-a-request-for-a-part-of-a-file-means.md), points 1 to 5, 8 and 9, too. The ids show [decision 0072](../../docs/decisions/0072-the-storage-library.md), point 11. The expected values were written by hand. [`check_answer_cases.py`](../../spikes/capture-cases/check_answer_cases.py) works them out again from the headers, and for a part from the body too, and [`check_page_cases.py`](../../spikes/capture-cases/check_page_cases.py) from the pages. `just spikes-cases-check` runs both.
 
 Each file is a list of cases with a `name` and a `description`.
 
@@ -50,16 +50,16 @@ Spruit asks for a part of a file that a listing has named, on the condition that
 | Key | Meaning |
 | --- | --- |
 | `listed` | The file's `etag` and `length` in the listing. The ETag stands without quotes there |
-| `asked` | The range that the request asks for, as in the header `Range` |
+| `asked` | The range that the request asks for, in the form of the header `Range`, without zeros before a number. The request can also send it as `x-ms-range` |
 | `status`, `headers` | The answer's HTTP status, and its headers as in `waits.json` |
-| `body` | The bytes that come, in hexadecimal digits. Then the answer is over: it ends, or the connection breaks. If fewer bytes have come than the range names, or than `Content-Length` says, the result is the same for both |
+| `body` | The bytes that come, in hexadecimal digits. After them, the connection closes. A valid `Content-Length` names at least as many bytes. If it names more, the end of the answer has not come. Otherwise the answer is over. With an invalid one, no byte counts |
 | `result` | What the answer means (below) |
 | `counts` | How many bytes of this answer count, from the beginning of the range |
 
 | `result` | Meaning |
 | --- | --- |
 | `part` | It is the whole part |
-| `broken-off` | Bytes are missing, or the answer counts as one that broke off before its first byte. If there is another try, it asks for the bytes that are missing |
+| `broken-off` | Bytes are missing, or the end of the answer is, or the answer counts as one that broke off before its first byte. If all bytes have come and only the end is missing, the last byte does not count. If there is another try, it asks for the bytes that do not count yet |
 | `tried-again` | There may be another try |
 | `file-changed`, `file-gone`, `file-in-archive-tier` | The errors of [ITEM-22](../../spec/stream-items.md#what-is-not-an-item) |
 | `not-what-was-asked-for` | The answer says success, and is not what was asked for. Somebody has to act |
@@ -102,6 +102,8 @@ A listing has named a file without a length, or with the length 0. Spruit has as
 - **What follows from the wait.** The [retry cases](../retry/README.md) show that, with `requested_wait`.
 - **Spaces before or after a value.** HTTP takes them away before Spruit sees it.
 - **The six things in a page that each implementation may take or refuse** (ITEM-24).
-- **An answer to a request for a part in which all bytes have come and the connection breaks before the end,** and one in which `Content-Range` comes twice.
+- **An answer to a request for a part in which `Content-Range` comes twice.**
+- **A try for a part that Spruit gives up.**
+- **What the next try for a part asks for,** after that or after an answer that broke off. Each case is about one answer.
 - **An answer to a request for a part with the header `Transfer-Encoding`.** Its `Content-Length` says nothing then.
 - **An answer with too many headers** (decision 0120, point 12). The bound differs between the languages.

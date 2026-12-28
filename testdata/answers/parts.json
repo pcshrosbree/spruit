@@ -617,7 +617,7 @@
   },
   {
     "name": "status-412-with-that-code",
-    "description": "The status says that the file has changed, and the code that it is archived. In this doubt, somebody has to look, so the code counts.",
+    "description": "The status says that the file has changed, and the code that it is archived. Spruit goes by BlobArchived here, and not by the status 412. So somebody has to look.",
     "listed": {"etag": "0x8D", "length": 10},
     "asked": "bytes=0-3",
     "status": 412,
@@ -756,6 +756,94 @@
     "headers": [["ETag", "\"0x8E\""], ["Content-Range", "bytes 0-3/10"], ["Content-Length", "abc"]],
     "body": "4f626a01",
     "result": "broken-off",
+    "counts": 0
+  },
+  {
+    "name": "all-bytes-but-no-end",
+    "description": "All bytes of the range have come, but Content-Length names one more, and the connection closes. Nobody knows whether the answer is right, so the last byte does not count.",
+    "listed": {"etag": "0x8D", "length": 10},
+    "asked": "bytes=0-3",
+    "status": 206,
+    "headers": [["ETag", "\"0x8D\""], ["Content-Range", "bytes 0-3/10"], ["Content-Length", "5"]],
+    "body": "4f626a01",
+    "result": "broken-off",
+    "counts": 3
+  },
+  {
+    "name": "a-single-byte-but-no-end",
+    "description": "The part has one byte. It has come, and the connection closes before the end of the answer. So nothing counts.",
+    "listed": {"etag": "0x8D", "length": 10},
+    "asked": "bytes=9-9",
+    "status": 206,
+    "headers": [["ETag", "\"0x8D\""], ["Content-Range", "bytes 9-9/10"], ["Content-Length", "2"]],
+    "body": "09",
+    "result": "broken-off",
+    "counts": 0
+  },
+  {
+    "name": "too-many-bytes-and-no-end",
+    "description": "A byte too many has come before the connection closes. That is enough to know that the answer is wrong.",
+    "listed": {"etag": "0x8D", "length": 10},
+    "asked": "bytes=0-3",
+    "status": 206,
+    "headers": [["ETag", "\"0x8D\""], ["Content-Range", "bytes 0-3/10"], ["Content-Length", "6"]],
+    "body": "4f626a0102",
+    "result": "not-what-was-asked-for",
+    "counts": 0
+  },
+  {
+    "name": "an-empty-header-of-a-frame",
+    "description": "The header for bytes in a frame is there. What it says makes no difference.",
+    "listed": {"etag": "0x8D", "length": 10},
+    "asked": "bytes=0-3",
+    "status": 206,
+    "headers": [["ETag", "\"0x8D\""], ["Content-Range", "bytes 0-3/10"], ["Content-Length", "4"], ["x-ms-structured-body", ""]],
+    "body": "4f626a01",
+    "result": "not-what-was-asked-for",
+    "counts": 0
+  },
+  {
+    "name": "the-header-of-a-frame-twice",
+    "description": "The header for bytes in a frame comes twice. The answer is not what was asked for, as with one.",
+    "listed": {"etag": "0x8D", "length": 10},
+    "asked": "bytes=0-3",
+    "status": 206,
+    "headers": [["ETag", "\"0x8D\""], ["Content-Range", "bytes 0-3/10"], ["Content-Length", "4"], ["x-ms-structured-body", "XSM/1.0; properties=crc64"], ["x-ms-structured-body", "XSM/1.0; properties=crc64"]],
+    "body": "4f626a01",
+    "result": "not-what-was-asked-for",
+    "counts": 0
+  },
+  {
+    "name": "gone-with-the-code-twice",
+    "description": "The code comes twice, so it counts as none. A 404 without a code does not say that the file has gone.",
+    "listed": {"etag": "0x8D", "length": 10},
+    "asked": "bytes=0-3",
+    "status": 404,
+    "headers": [["x-ms-error-code", "BlobNotFound"], ["x-ms-error-code", "BlobNotFound"]],
+    "body": "",
+    "result": "refused",
+    "counts": 0
+  },
+  {
+    "name": "archived-with-the-code-twice",
+    "description": "The code comes twice, so it counts as none. A 409 without a code does not say that the file is in the archive tier.",
+    "listed": {"etag": "0x8D", "length": 10},
+    "asked": "bytes=0-3",
+    "status": 409,
+    "headers": [["x-ms-error-code", "BlobArchived"], ["x-ms-error-code", "BlobArchived"]],
+    "body": "",
+    "result": "refused",
+    "counts": 0
+  },
+  {
+    "name": "status-412-with-another-known-code",
+    "description": "Spruit knows this code, and it is not BlobArchived. So the status counts, and the file has changed.",
+    "listed": {"etag": "0x8D", "length": 10},
+    "asked": "bytes=0-3",
+    "status": 412,
+    "headers": [["x-ms-error-code", "AuthorizationFailure"]],
+    "body": "",
+    "result": "file-changed",
     "counts": 0
   }
 ]
