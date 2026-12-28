@@ -2,7 +2,7 @@
 
 > *Azure Storage as we know it does none of this. But whoever answers in its place can: a proxy, a fault or a stranger. If an answer isn't what Spruit asked for, or if a list of files goes round in a circle or is far too long, the read ends with an error that asks somebody to act. A name format that no address can mean is refused at once. An error shows only a limited part of a file's name. And in Rust, the headers of an answer have 30 seconds in all.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0127](0127-what-an-answer-to-a-request-for-a-part-of-a-file-means.md)
 - **Date:** 2026-12-27
 - **Deciders:** Peter Shrosbree
 - **Adds to:** [0059](0059-a-hubs-settings-are-plain-data.md) (point 4), [0070](0070-a-file-that-cannot-be-read-ends-the-read.md) (point 2), [0072](0072-the-storage-library.md) (points 7 and 8), [0099](0099-storage-dependencies-logs-and-two-rules-for-retries.md) (point 2), [0104](0104-rare-moments-of-a-storage-request.md) (point 8) and [0108](0108-file-names-in-a-listing.md)

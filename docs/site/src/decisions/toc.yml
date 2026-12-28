@@ -242,3 +242,5 @@
   href: ../../../decisions/0124-when-storage-refuses-a-token-or-a-token-has-run-out.md
 - name: "0126. Rare moments of a token for storage, and of a strategy that hears of it"
   href: ../../../decisions/0126-rare-moments-of-a-token-for-storage.md
+- name: "0127. What an answer to a request for a part of a file means"
+  href: ../../../decisions/0127-what-an-answer-to-a-request-for-a-part-of-a-file-means.md
