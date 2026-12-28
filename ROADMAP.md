@@ -148,6 +148,21 @@ has to do.
 **Done when** the .NET and the Rust code pass the same tests with the same data, and a run in Azure
 has shown that the fields come through Capture unchanged.
 
+## Later
+
+This work comes after the reader in stage 3.
+
+**Going on past a damaged part of a Capture file.** Today the reader delivers the good events before the
+damage, and then the read ends with an error
+([decision 0070](docs/decisions/0070-a-file-that-cannot-be-read-ends-the-read.md)). For damage found in the
+middle of reading a partition, an option is planned that a program can turn on. The read would then report
+the damage as an item in the stream and go on. It could continue with the next file or, if the read may use
+the hub and the hub still has the events, from the hub. Without the option, the read would still end with
+an error.
+
+How this works isn't decided. Open points are where the read goes on, and what a checkpoint says once
+events have been left out.
+
 ## Where to start
 
 This is what exists in each language today:
