@@ -2,7 +2,7 @@
 
 > *Whoever may send to a hub decides what stands in a message. If Spruit can't read a live message at all, a gap item comes in the event's place, and the program's rule for gaps decides whether the read goes on. If only one value or one key is wrong, that one is dropped and the event comes. The second rule holds for Capture's files too, and comes there with the code.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0123](0123-limits-of-a-live-read.md)
 - **Date:** 2026-12-27
 - **Deciders:** Peter Shrosbree
 - **Adds to:** [0019](0019-event-fidelity-across-capture-and-the-hub.md) (point 7), [0045](0045-the-event-model.md) (points 6 and 7) and [0069](0069-the-good-events-before-a-bad-one-are-delivered.md)

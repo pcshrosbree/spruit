@@ -3,7 +3,7 @@
 > *This record settles the questions about an event that decision 0019 left to the event model, and how events sent through Kafka's endpoint or over HTTPS are read. The partition key of a Kafka-sent event comes from its Kafka key. An event without a usable time or offset
 > ends the read. The core knows three things of an event, a position, a time and a body, and a stream's type names the type of its events, so that a program has all the other fields too.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0123](0123-limits-of-a-live-read.md)
 - **Date:** 2026-12-23
 - **Deciders:** Peter Shrosbree
 - **Issues:** [#16](https://github.com/pcshrosbree/spruit/issues/16), [#33](https://github.com/pcshrosbree/spruit/issues/33)
