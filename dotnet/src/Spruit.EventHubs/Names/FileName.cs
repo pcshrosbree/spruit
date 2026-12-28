@@ -1,29 +1,18 @@
+using System.Runtime.InteropServices;
+
 namespace Spruit.EventHubs.Names;
 
-/// <summary>The name of a file of a partition, with its place in the order of the partition's files (ITEM-23).</summary>
-/// <param name="name">The whole name.</param>
-/// <param name="time">The date and time in it as one number, from the year down to the second.</param>
-/// <param name="endingStart">Where the <c>_</c> of a further file of that second stands.</param>
-/// <param name="endingLength">How long that ending is, with the <c>_</c>. Zero if there is none.</param>
-internal sealed class FileName(string name, long time, int endingStart, int endingLength)
+/// <summary>
+/// The name of a file of a partition, with what tells it from the names of the partition's other files, and gives its place in their order
+/// (ITEM-23). With the format, the time and the number are the whole name: <see cref="PartitionNames.NameOf"/>.
+/// </summary>
+/// <param name="Time">The date and time in it as one number, from the year down to the second, with two digits for each field behind the year.</param>
+/// <param name="Name">The whole name.</param>
+/// <param name="NumberStart">Where the number of a further file of that second begins, behind the <c>_</c>.</param>
+/// <param name="NumberDigits">How many digits it has. Zero if there is none.</param>
+[StructLayout(LayoutKind.Auto)]
+internal readonly record struct FileName(long Time, string Name, int NumberStart, int NumberDigits)
 {
-    private readonly long _time = time;
-    private readonly int _endingStart = endingStart;
-    private readonly int _endingLength = endingLength;
-
-    /// <summary>The whole name.</summary>
-    public string Name { get; } = name;
-
-    /// <summary>
-    /// Which file comes first: by the date and time, and within a second by the number, where a file without one is the first. The
-    /// number has no upper limit. It has no leading zero, so a longer one is greater.
-    /// </summary>
-    public static int Compare(FileName one, FileName other)
-    {
-        int order = one._time.CompareTo(other._time);
-        order = order != 0 ? order : one._endingLength.CompareTo(other._endingLength);
-        return order != 0
-            ? order
-            : string.CompareOrdinal(one.Name, one._endingStart, other.Name, other._endingStart, one._endingLength);
-    }
+    /// <summary>The digits of the number. It has no upper limit and no leading zero. Empty if there is none.</summary>
+    public ReadOnlySpan<char> Number => Name.AsSpan(NumberStart, NumberDigits);
 }

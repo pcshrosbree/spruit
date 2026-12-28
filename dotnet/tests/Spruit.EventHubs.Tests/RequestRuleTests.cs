@@ -70,8 +70,10 @@ public sealed partial class RequestRuleTests
         "Storage/FileStart.cs",
         "Storage/ListedBlob.cs",
         "Storage/ListingShape.cs",
+        "Storage/PartitionListing.cs",
         "Storage/RequestedWait.cs",
         "Storage/StorageFailure.cs",
+        "Storage/TextStore.cs",
     ];
 
     /// <summary>What none of them may name: clocks, whatever waits, and whatever sends or reads.</summary>

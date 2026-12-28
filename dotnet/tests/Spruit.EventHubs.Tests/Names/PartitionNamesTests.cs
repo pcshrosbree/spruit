@@ -3,6 +3,7 @@ using System.Numerics;
 using CsCheck;
 using Shouldly;
 using Spruit.EventHubs.Names;
+using Spruit.EventHubs.Storage;
 using Xunit;
 
 namespace Spruit.EventHubs.Tests.Names;
@@ -38,7 +39,18 @@ public sealed class PartitionNamesTests
     private static readonly Gen<Source> s_source = Gen.Select(AnyOf(s_hubs), AnyOf(s_partitions), (hub, partition) =>
         new Source(hub, partition)
     );
-    private static readonly Gen<string> s_ending = AnyOf("", "_1", "_2", "_9", "_10", "_11", "_99999999999999999999");
+    private static readonly Gen<string> s_ending = AnyOf(
+        "",
+        "_1",
+        "_2",
+        "_9",
+        "_10",
+        "_11",
+        "_999999999",
+        "_1000000000",
+        "_99999999999999999998",
+        "_99999999999999999999"
+    );
 
     /// <summary>Times whose fields can be taken for one another.</summary>
     private static readonly Gen<int[]> s_time = Gen.Select(
@@ -152,9 +164,40 @@ public sealed class PartitionNamesTests
             .SelectMany(sources => sources.Select(source => source.Hub))
             .Distinct(StringComparer.Ordinal);
 
+    /// <summary>Whatever the format, the time and the number give the whole name back.</summary>
+    [Fact]
+    public void NameOf_AnyFileInAnyFormat_IsTheNameThatWasJudged() =>
+        Gen.Select(s_format, s_source, s_time, s_ending)
+            .Sample(
+                (format, source, time, ending) =>
+                {
+                    if (NameFormat.Create(format, Namespace, source.Hub, out _) is not NameFormat made)
+                    {
+                        return;
+                    }
+                    PartitionNames names = new(made, source.Partition);
+                    string name = Filled(format, source, time, ending);
+                    names.Judge(name, out FileName? found).ShouldBe(NameKind.File);
+                    FileName file = found.ShouldNotBeNull();
+
+                    names.NameOf(file.Time, file.Number.ToString()).ShouldBe(name);
+                }
+            );
+
+    /// <summary>The reader does not check whether a date exists, so each digit has to come back as it was.</summary>
+    [Fact]
+    public void NameOf_ATimeThatIsNone_KeepsEachDigit()
+    {
+        const string Name = "contoso/orders/0/0007/99/00/99/01/00_1.avro";
+        PartitionNames names = new(FormatOf(NameFormat.Default), "0");
+        names.Judge(Name, out FileName? file).ShouldBe(NameKind.File);
+
+        names.NameOf(file.ShouldNotBeNull().Time, "1").ShouldBe(Name);
+    }
+
     /// <summary>The order is that of the times and then of the numbers, taken here as numbers of any size.</summary>
     [Fact]
-    public void Compare_AnyTwoFiles_GoesByTimeAndThenByNumber()
+    public void PutInOrder_AnyTwoFiles_GoesByTimeAndThenByNumber()
     {
         PartitionNames names = new(
             FormatOf("{Second}/{Minute}/{Hour}/{Day}/{Month}/{Year}/{PartitionId}/{EventHub}/{Namespace}"),
@@ -165,11 +208,21 @@ public sealed class PartitionNamesTests
             .Sample(
                 (one, other) =>
                 {
-                    int expected = Comparer<(long, BigInteger)>.Default.Compare(KeyOf(one), KeyOf(other));
+                    PartitionListing listing = new(names, ListBounds.Default);
+                    foreach ((int[] Time, string Ending) listed in new[] { one, other })
+                    {
+                        listing
+                            .Add(new ListedBlob(NameOf(listed), 508, null, IsArchived: false))
+                            .ShouldBe(NameKind.File);
+                    }
 
-                    int found = FileName.Compare(NameOf(names, one), NameOf(names, other));
+                    listing.PutInOrder(static () => { });
 
-                    Math.Sign(found).ShouldBe(expected);
+                    string[] expected =
+                    [
+                        .. new[] { one, other }.OrderBy(KeyOf).Select(NameOf).Distinct(StringComparer.Ordinal),
+                    ];
+                    Enumerable.Range(0, listing.Count).Select(index => listing[index].Name).ShouldBe(expected);
                 }
             );
     }
@@ -180,14 +233,13 @@ public sealed class PartitionNamesTests
             file.Ending.Length == 0 ? 0 : BigInteger.Parse(file.Ending[1..], CultureInfo.InvariantCulture)
         );
 
-    private static FileName NameOf(PartitionNames names, (int[] Time, string Ending) file)
-    {
-        const string Format = "{Second}/{Minute}/{Hour}/{Day}/{Month}/{Year}/{PartitionId}/{EventHub}/{Namespace}";
-        names
-            .Judge(Filled(Format, new Source("orders", "3"), file.Time, file.Ending), out FileName? found)
-            .ShouldBe(NameKind.File);
-        return found.ShouldNotBeNull();
-    }
+    private static string NameOf((int[] Time, string Ending) file) =>
+        Filled(
+            "{Second}/{Minute}/{Hour}/{Day}/{Month}/{Year}/{PartitionId}/{EventHub}/{Namespace}",
+            new Source("orders", "3"),
+            file.Time,
+            file.Ending
+        );
 
     /// <summary>A name can be anything that storage lists. None may throw.</summary>
     [Fact]

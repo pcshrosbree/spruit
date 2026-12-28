@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Spruit.EventHubs.Names;
 
 /// <summary>What a name in a listing is for a partition.</summary>
@@ -18,6 +20,9 @@ internal enum NameKind
 internal sealed class PartitionNames
 {
     private const string Extension = ".avro";
+
+    /// <summary>The sign before the number of a further file of one second.</summary>
+    private const char BeforeNumber = '_';
 
     private readonly NameFormat _format;
     private readonly string _partition;
@@ -54,7 +59,9 @@ internal sealed class PartitionNames
             ReadOnlySpan<char> rest = name.AsSpan(0, name.Length - Extension.Length);
             if (begins && end <= rest.Length && IsNumberOrNothing(rest[end..]))
             {
-                file = new FileName(name, time, end, rest.Length - end);
+                // Behind the format stands nothing, or the sign and a number.
+                int number = Math.Min(end + 1, rest.Length);
+                file = new FileName(time, name, number, rest.Length - number);
                 return NameKind.File;
             }
             if (_hubs.Fits(rest))
@@ -74,6 +81,52 @@ internal sealed class PartitionNames
     }
 
     /// <summary>
+    /// The name of a file of the partition. A format has each of its fields once, so the date, the time and the number say all that is not the same
+    /// in every name.
+    /// </summary>
+    /// <param name="time">The date and time as one number, as in <see cref="FileName.Time"/>.</param>
+    /// <param name="number">The digits of the number at the end, or nothing.</param>
+    public string NameOf(long time, string number)
+    {
+        // Four digits for the year, and two for each other field.
+        Span<char> digits = stackalloc char[14];
+        for (int i = digits.Length - 1; i >= 0; i--)
+        {
+            digits[i] = (char)('0' + (time % 10));
+            time /= 10;
+        }
+        StringBuilder name = new();
+        foreach (NamePart part in _format.Parts)
+        {
+            if (part.Field is >= NameField.Year and NameField field)
+            {
+                int start = field is NameField.Year ? 0 : 4 + (2 * (field - NameField.Month));
+                _ = name.Append(digits.Slice(start, NameFormat.DigitsOf(field)));
+            }
+            else
+            {
+                _ = name.Append(TextOf(part));
+            }
+        }
+        if (number.Length > 0)
+        {
+            _ = name.Append(BeforeNumber).Append(number);
+        }
+        return name.Append(Extension).ToString();
+    }
+
+    /// <summary>What stands for this part in every name of the partition. Null for the date and the time.</summary>
+    private string? TextOf(NamePart part) =>
+        part.Field switch
+        {
+            null => part.Text,
+            NameField.Namespace => _format.Namespace,
+            NameField.EventHub => _format.Hub,
+            NameField.PartitionId => _partition,
+            _ => null,
+        };
+
+    /// <summary>
     /// Whether the name begins with the format, filled in for this partition. All such beginnings are equally long:
     /// <paramref name="end"/>. <paramref name="time"/> is the date and time as one number, from the year down to the second.
     /// </summary>
@@ -84,14 +137,7 @@ internal sealed class PartitionNames
         Span<int> times = stackalloc int[(int)NameField.Second + 1];
         foreach (NamePart part in _format.Parts)
         {
-            string? text = part.Field switch
-            {
-                null => part.Text,
-                NameField.Namespace => _format.Namespace,
-                NameField.EventHub => _format.Hub,
-                NameField.PartitionId => _partition,
-                _ => null,
-            };
+            string? text = TextOf(part);
             ReadOnlySpan<char> rest = name.AsSpan(end);
             if (text is not null)
             {
@@ -130,7 +176,7 @@ internal sealed class PartitionNames
         ending.IsEmpty
         || (
             ending.Length >= 2
-            && ending[0] == '_'
+            && ending[0] == BeforeNumber
             && ending[1] != '0'
             && !ending[1..].ContainsAnyExceptInRange('0', '9')
         );

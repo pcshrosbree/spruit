@@ -2,6 +2,7 @@ using System.Text.Json;
 using Shouldly;
 using Spruit.EventHubs.Names;
 using Spruit.EventHubs.Reading;
+using Spruit.EventHubs.Storage;
 using Xunit;
 
 namespace Spruit.EventHubs.Tests.Names;
@@ -130,33 +131,30 @@ public sealed class NameCaseTests
         JsonElement one = s_files.Single(found => string.Equals(TextOf(found, "name"), name, StringComparison.Ordinal));
         NameFormat format = FormatOf(one, out _).ShouldNotBeNull();
         PartitionNames partition = new(format, TextOf(one, "partition"));
-        List<FileName> files = [];
+        PartitionListing listing = new(partition, ListBounds.Default);
         List<string> almost = [];
 
         foreach (string listed in NamesOf(one, "listed"))
         {
             NameKind kind = partition.Judge(listed, out FileName? file);
             (file is not null).ShouldBe(kind is NameKind.File);
-            if (file is not null)
-            {
-                files.Add(file);
-            }
-            else if (kind is NameKind.AlmostFits)
+            listing.Add(new ListedBlob(listed, 508, "0x8D", IsArchived: false)).ShouldBe(kind);
+            if (kind is NameKind.AlmostFits)
             {
                 almost.Add(listed);
             }
         }
-        files.Sort(FileName.Compare);
+        listing.PutInOrder(static () => { });
+        List<string> files = [.. Enumerable.Range(0, listing.Count).Select(index => listing[index].Name)];
 
-        files.Select(file => file.Name).ShouldBe(NamesOf(one, "files"));
+        files.ShouldBe(NamesOf(one, "files"));
         almost.ShouldBe(NamesOf(one, "almost"), ignoreOrder: true);
         if (one.TryGetProperty("read", out _))
         {
             List<string> read = NamesOf(one, "read");
-            FileName last = files.FindLast(file => read.Contains(file.Name)).ShouldNotBeNull();
             files
-                .Where(file => !read.Contains(file.Name) && FileName.Compare(file, last) < 0)
-                .Select(file => file.Name)
+                .Take(files.FindLastIndex(read.Contains))
+                .Where(file => !read.Contains(file))
                 .ShouldBe(NamesOf(one, "late"));
         }
     }
