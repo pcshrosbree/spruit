@@ -7,10 +7,11 @@ use super::super::value::{Compound, Value};
 use super::bytes::{NULL, TRUE, hex, list, long_compound, map, string};
 
 /// Reads the one value that these bytes are.
+#[track_caller]
 fn only(input: &[u8]) -> Value<'_> {
     let mut cursor = Cursor::new(input, 0);
     let value = cursor.read().unwrap();
-    assert!(cursor.at_end(), "{input:02x?} has more than {value:?}");
+    assert!(cursor.at_end(), "{input:02x?} has bytes left over");
     value
 }
 

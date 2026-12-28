@@ -80,13 +80,13 @@ fn a_value_that_does_not_fit_cannot_be_used() {
         (OFFSET.0, Value::Symbol("100"), Offset),
         (OFFSET.0, Value::Long(100), Offset),
     ];
-    for (name, value, expected) in cases {
+    for (case, (name, value, expected)) in cases.into_iter().enumerate() {
         let others = [NUMBER, TIME, OFFSET];
         let annotations = others.map(|one| if one.0 == name { (name, value) } else { one });
         assert_eq!(
             fields_of(&annotations).all(),
             Err(expected),
-            "{name}: {value:?}"
+            "case {case}, {name}"
         );
     }
 }

@@ -18,7 +18,7 @@ fn check(value: Value<'_>, places: &[Place], expected: Option<PropertyValue<'_>>
         assert_eq!(
             convert(value, *place, &mut made),
             Ok(expected),
-            "{value:?} as {place:?}"
+            "as {place:?}"
         );
     }
 }
@@ -82,23 +82,24 @@ fn a_float_is_widened_without_a_change() {
 #[test]
 fn a_character_of_one_utf16_unit_becomes_text() {
     let cases = [
-        (0x41, Some("A")),
-        (0, Some("\0")),
-        (0xd7ff, Some("\u{d7ff}")),
-        (0xd800, None),
-        (0xdfff, None),
-        (0xe000, Some("\u{e000}")),
-        (0xffff, Some("\u{ffff}")),
-        (0x1_0000, None),
-        (u32::MAX, None),
+        (0x41, "A"),
+        (0, "\0"),
+        (0xd7ff, "\u{d7ff}"),
+        (0xe000, "\u{e000}"),
+        (0xffff, "\u{ffff}"),
     ];
     for (number, expected) in cases {
         check(
             Value::Char(number),
             &PLACES,
-            expected.map(PropertyValue::String),
+            Some(PropertyValue::String(expected)),
         );
     }
+    // Each has its own line, which is what a failure names.
+    check(Value::Char(0xd800), &PLACES, None);
+    check(Value::Char(0xdfff), &PLACES, None);
+    check(Value::Char(0x1_0000), &PLACES, None);
+    check(Value::Char(u32::MAX), &PLACES, None);
 }
 
 #[test]
@@ -115,15 +116,13 @@ fn a_time_becomes_text_as_far_as_a_date_can_say_it() {
         let expected = Some(PropertyValue::String(expected));
         check(Value::Timestamp(milliseconds), &PLACES, expected);
     }
-    for milliseconds in [FIRST - 1, i64::MIN] {
-        let value = Value::Timestamp(milliseconds);
-        check(value, &[Place::Property], None);
-        let first = PropertyValue::String("0001-01-01T00:00:00.0000000Z");
-        check(value, lost_before_the_first, Some(first));
-    }
-    for milliseconds in [LAST + 1, i64::MAX] {
-        check(Value::Timestamp(milliseconds), &PLACES, None);
-    }
+    let first = Some(PropertyValue::String("0001-01-01T00:00:00.0000000Z"));
+    check(Value::Timestamp(FIRST - 1), &[Place::Property], None);
+    check(Value::Timestamp(FIRST - 1), lost_before_the_first, first);
+    check(Value::Timestamp(i64::MIN), &[Place::Property], None);
+    check(Value::Timestamp(i64::MIN), lost_before_the_first, first);
+    check(Value::Timestamp(LAST + 1), &PLACES, None);
+    check(Value::Timestamp(i64::MAX), &PLACES, None);
 }
 
 #[test]
@@ -156,17 +155,13 @@ fn a_value_that_capture_cannot_store_is_dropped() {
         position: 0,
         count: 0,
     };
-    let values = [
-        Value::Decimal,
-        Value::List(compound),
-        Value::Map(compound),
-        Value::Array,
-        Value::Described,
-        Value::Invalid(MessageFault::InvalidValue),
-        Value::Invalid(MessageFault::InvalidCount),
-    ];
-    for value in values {
-        check(value, &PLACES, None);
-    }
+    // Each has its own line, which is what a failure names.
+    check(Value::Decimal, &PLACES, None);
+    check(Value::List(compound), &PLACES, None);
+    check(Value::Map(compound), &PLACES, None);
+    check(Value::Array, &PLACES, None);
+    check(Value::Described, &PLACES, None);
+    check(Value::Invalid(MessageFault::InvalidValue), &PLACES, None);
+    check(Value::Invalid(MessageFault::InvalidCount), &PLACES, None);
     check(Value::Ulong(1 << 63), &PLACES[..2], None);
 }
