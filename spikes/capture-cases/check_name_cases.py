@@ -1,5 +1,6 @@
 """Check the cases in testdata/names/ against ITEM-23: which names are Capture files of a partition, in which order,
-which formats are refused, and how a warning writes a name that almost fits.
+which formats are refused, and how a warning writes a name that almost fits. And against CAP-33: how much of a name an
+error keeps.
 
 Usage: python3 spikes/capture-cases/check_name_cases.py
 
@@ -31,6 +32,8 @@ FORBIDDEN = set("{}?&;%")
 FILE_KEYS = {"name", "description", "wrong_reader", "namespace", "hub", "partition", "listed", "files", "almost"}
 FORMAT_KEYS = {"description", "format", "namespace", "hub", "refused"}
 WARNING_KEYS = {"name", "description", "wrong_reader", "namespace", "hub", "partition", "listed", "warning"}
+ERROR_KEYS = {"name", "description", "wrong_reader", "file", "field", "text"}
+WINDOWS_PREFIX = "\\\\?\\"
 
 
 def pieces(name_format):
@@ -287,15 +290,47 @@ def check_warning(case):
     return None if case["warning"] == text else f"warning should be {text!r}"
 
 
+def written_out(name):
+    """A name of errors.json: a text, or pieces with how often each comes."""
+    return name if name is None or isinstance(name, str) else "".join(text * count for text, count in name)
+
+
+def without_secrets(name):
+    """What CAP-33 leaves of a name, or None."""
+    prefix = WINDOWS_PREFIX if name.startswith(WINDOWS_PREFIX) else ""
+    rest = re.split("[?#]", name[len(prefix) :])[0]
+    controls = any(unicodedata.category(character) == "Cc" for character in rest)
+    if not rest or "@" in rest or controls or re.search(r":[0-9]*[^0-9/\\]", rest):
+        return None
+    return prefix + rest
+
+
+def check_error(case):
+    """What is wrong with a case of errors.json."""
+    if set(case) != ERROR_KEYS:
+        return "its keys are not the ones that the README names"
+    name = without_secrets(written_out(case["file"]))
+    field = text = name
+    if name is not None:
+        size = len(name.encode())
+        field = name if size <= 100_000 else None
+        text = name if size <= 1024 else name.encode()[:1024].decode(errors="ignore") + "..."
+    for key, right in (("field", field), ("text", text)):
+        if written_out(case[key]) != right:
+            return f"{key} should be {right and right[:40]!r}, with {right and len(right)} characters"
+    return None
+
+
 def main():
     wrong = 0
     for file, check, title in (
         ("files.json", check_files, "name"),
         ("formats.json", check_format, "format"),
         ("warnings.json", check_warning, "name"),
+        ("errors.json", check_error, "name"),
     ):
         cases = json.loads((NAMES / file).read_text(encoding="utf-8"))
-        titles = [(case[title], case["hub"]) for case in cases]
+        titles = [(case[title], case.get("hub")) for case in cases]
         if not cases or len(set(titles)) != len(titles):
             wrong += 1
             print(f"{file}: no case, or two with the same {title}")

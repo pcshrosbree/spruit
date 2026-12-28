@@ -3,7 +3,9 @@
 use std::error::Error;
 
 use proptest::prelude::*;
+use serde_json::Value;
 
+use crate::canonical_form::json_of;
 use crate::capture::error::{BlockError, DecodeError};
 use crate::{CaptureErrorKind as Kind, CaptureFormatError, CaptureLimitName, ReadError};
 
@@ -318,6 +320,45 @@ fn assert_kept(given: &str, kept: Option<&str>) {
     let words = marker().to_string();
     let words = kept.map_or_else(|| words.clone(), |kept| format!("{kept}: {words}"));
     assert_eq!(error.to_string(), words);
+}
+
+/// A name as a shared case gives it: a text, none, or pieces with how often each comes.
+fn written_out(name: &Value) -> Option<String> {
+    let Some(pieces) = name.as_array() else {
+        return name.as_str().map(str::to_owned);
+    };
+    let piece = |piece: &Value| {
+        let times = usize::try_from(piece[1].as_u64().unwrap()).unwrap();
+        piece[0].as_str().unwrap().repeat(times)
+    };
+    Some(pieces.iter().map(piece).collect())
+}
+
+/// The cases in `testdata/names/errors.json`, which both languages share.
+#[test]
+fn an_error_keeps_as_much_of_a_long_name_as_the_case_says() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../testdata/names/errors.json"
+    );
+    let cases = json_of(path.as_ref());
+    let cases = cases.as_array().unwrap();
+    assert!(cases.len() >= 15, "cases are missing");
+    for case in cases {
+        let name = &case["name"];
+        let error = refused(marker()).in_file(&written_out(&case["file"]).unwrap());
+        let (field, text) = (written_out(&case["field"]), written_out(&case["text"]));
+
+        assert_eq!(error.file_name(), field.as_deref(), "{name}");
+        let words = marker().to_string();
+        let expected = text
+            .as_ref()
+            .map_or_else(|| words.clone(), |text| format!("{text}: {words}"));
+        assert_eq!(error.to_string(), expected, "{name}");
+        // The form for finding faults counts as text.
+        let shown = format!("file_name: {text:?},");
+        assert!(format!("{error:?}").contains(&shown), "{name}: {error:?}");
+    }
 }
 
 proptest! {

@@ -5,7 +5,7 @@
 
 use std::time::SystemTime;
 
-use super::files_error::{FilesError, Group, safe_names};
+use super::files_error::{FilesError, Group, MOST_UNREAD_FILES, safe_names};
 use super::listed_file::{Content, ListedFile};
 use super::resume::Resume;
 use super::{FilesRead, Gap, GapReason, OpenFile, Ready};
@@ -150,8 +150,9 @@ impl<'f> FilesRead<'f> {
     /// The event with exactly this offset. Nothing else of the events before it counts, and a file that cannot be read does not
     /// end the search.
     fn find_offset(&mut self, offset: &str) -> Result<Place<'f>, FilesError> {
-        // Their places in the list, which cost little, since most searches find the event.
+        // The places of the first ones in the list, which cost little, since most searches find the event.
         let mut unread = Vec::new();
+        let mut count: usize = 0;
         for (index, file) in self.files.iter().enumerate() {
             let found = self.open(index, file).and_then(|mut place| {
                 let has = |event: StoredEvent<'_>| event.offset() == offset;
@@ -169,13 +170,17 @@ impl<'f> FilesRead<'f> {
                 Ok(None) => {}
                 Err(error) => {
                     error.passed_over()?;
-                    push_row(&mut unread, index).map_err(|_| ReadError::OutOfMemory)?;
+                    count = count.saturating_add(1);
+                    if unread.len() < MOST_UNREAD_FILES {
+                        push_row(&mut unread, index).map_err(|_| ReadError::OutOfMemory)?;
+                    }
                 }
             }
         }
         let files = unread.into_iter().filter_map(|index| self.files.get(index));
         Err(FilesError::OffsetNotFound {
             unread: safe_names(files.map(|file| file.name))?,
+            count,
         })
     }
 

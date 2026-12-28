@@ -3,7 +3,7 @@
 use super::listed_file::Unavailable;
 use super::resume::Reference;
 use crate::capture::batch::push_row;
-use crate::capture::format_error::without_secrets;
+use crate::capture::error_name::ErrorName;
 use crate::event::position::EventPosition;
 use crate::{CaptureErrorKind, ReadError};
 
@@ -16,15 +16,28 @@ pub(crate) enum FilesError {
     #[error(transparent)]
     Unavailable(#[from] UnavailableFile),
     /// The search for an offset has ended without the event (ITEM-19).
-    #[error("the offset at which the read is to start was not found; {} of the files could not be read to their end", .unread.len())]
+    #[error("the offset at which the read is to start was not found; {count} of the files could not be read to their end{}", first_of(.unread))]
     OffsetNotFound {
-        /// The files that could not be read to their end. The event can be in any of them.
-        unread: Vec<String>,
+        /// The first files that could not be read to their end, in their order, no more than [`MOST_UNREAD_FILES`]. The event can be in any
+        /// of them. A place is empty if no name may be shown.
+        unread: Vec<Option<ErrorName>>,
+        /// How many there were in all.
+        count: usize,
     },
     /// The files hold another event under the number of the checkpoint's event, or another history of the partition (ITEM-18, "A
     /// mismatch" and "Another history").
     #[error(transparent)]
     PositionMismatch(#[from] Box<Mismatch>),
+}
+
+/// Of so many files that could not be read, an error has the names (decision 0112). It counts all of them.
+pub(super) const MOST_UNREAD_FILES: usize = 100;
+
+fn first_of(unread: &[Option<ErrorName>]) -> String {
+    match unread.first() {
+        Some(Some(name)) => format!("; the first is {name}"),
+        Some(None) | None => String::new(),
+    }
 }
 
 /// Two events that do not fit together. Under one number, they are two different events. If the one in the files has a lower number, it
@@ -55,10 +68,11 @@ fn words_of(expected: EventPosition, found: EventPosition) -> String {
 
 /// None of a file's bytes can be had.
 #[derive(Debug, thiserror::Error)]
-#[error("{file}: {why}")]
+#[error("{}: {why}", shown(.file.as_ref()))]
 pub(crate) struct UnavailableFile {
     pub(crate) why: Unavailable,
-    pub(crate) file: String,
+    /// Its name. `None` if no name may be shown.
+    pub(crate) file: Option<ErrorName>,
     /// The number of the last event that the read has given.
     pub(crate) last_sequence_number: Option<i64>,
     /// The number at which a new read can start behind the file, if the reader found one (ITEM-22).
@@ -81,7 +95,7 @@ impl FilesError {
     pub(super) fn unavailable(why: Unavailable) -> Self {
         Self::Unavailable(UnavailableFile {
             why,
-            file: String::new(),
+            file: None,
             last_sequence_number: None,
             new_start: None,
         })
@@ -152,18 +166,20 @@ impl FilesError {
     }
 }
 
-/// The name for an error. As a second safeguard, what could hold a secret is left out here too.
-pub(super) fn safe_name(name: &str) -> &str {
-    without_secrets(name).unwrap_or("a file whose name is left out")
+fn shown(name: Option<&ErrorName>) -> String {
+    name.map_or_else(
+        || "a file whose name is left out".to_owned(),
+        ErrorName::to_string,
+    )
 }
 
-/// The names for an error, of which there can be as many as the list has files.
+/// The names for an error. As a second safeguard, what could hold a secret is left out here too.
 pub(super) fn safe_names<'f>(
     names: impl Iterator<Item = &'f str>,
-) -> Result<Vec<String>, ReadError> {
+) -> Result<Vec<Option<ErrorName>>, ReadError> {
     let mut safe = Vec::new();
-    for name in names.map(safe_name) {
-        push_row(&mut safe, copied(name)?).map_err(|_| ReadError::OutOfMemory)?;
+    for name in names {
+        push_row(&mut safe, ErrorName::copied(name)?).map_err(|_| ReadError::OutOfMemory)?;
     }
     Ok(safe)
 }

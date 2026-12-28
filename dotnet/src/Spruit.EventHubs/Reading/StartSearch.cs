@@ -36,8 +36,11 @@ internal sealed partial class StartSearch(IReadOnlyList<ListedFile> files, Captu
     /// <summary>Why a file that the start needs cannot be had.</summary>
     public Unavailable? Unavailable { get; private set; }
 
-    /// <summary>If the offset was not found, the files that could not be read to their end.</summary>
+    /// <summary>If the offset was not found, the first files that could not be read to their end.</summary>
     public List<string>? Unread { get; private set; }
+
+    /// <summary>How many files those were in all.</summary>
+    public int UnreadCount { get; private set; }
 
     /// <summary>The events of the open file's block, as stored.</summary>
     private List<StoredEvent> Block => state.Stored.Events;
@@ -166,7 +169,11 @@ internal sealed partial class StartSearch(IReadOnlyList<ListedFile> files, Captu
             }
             if (!isRead)
             {
-                unread.Add(files[index].Name);
+                UnreadCount++;
+                if (unread.Count < FilesFailure.MostUnreadFiles)
+                {
+                    unread.Add(files[index].Name);
+                }
             }
         }
         File = null;

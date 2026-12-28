@@ -362,6 +362,10 @@ error texts, is [the event model](event-model.md)'s.
     They then keep no name if nothing is left of the rest, or if it has an `@`, a control character (Unicode's category Cc), or a colon followed by anything
     but the digits 0 to 9 before the next `/`, the next `\` or the end. An `@` or such a colon can belong to a password, and
     a control character can break a line of a log.
+  - **How much of a long name it keeps** ([decision 0112](../docs/decisions/0112-how-much-of-a-files-name-an-error-keeps.md)). What the point above leaves is the name here, with a `\\?\` at its beginning. All sizes are in UTF-8.
+    - *The error's field* holds the name whole, up to 100,000 bytes. If it has more, the field is empty. The field never holds a name that was cut for its length.
+    - *The error's text* shows at most 1,024 bytes of the name, up to the last whole character, also if the field is empty for the name's length. If that leaves something out, `...` stands behind them and does not count ([decision 0111](../docs/decisions/0111-when-storage-gives-wrong-answers-or-lists-without-an-end.md), point 8). In Rust, the `Debug` form of an error counts as text.
+    - The cases in [`testdata/names/`](../testdata/names/README.md#errors) show both.
 
 This table lists every error in the shared cases.
 

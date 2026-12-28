@@ -1,8 +1,8 @@
 # Name cases
 
-> *Which names in a listing are Capture files of a partition, in which order the reader takes them, which name formats Spruit refuses, and how a warning writes a name that almost fits. The cases hold names alone and no files, so a test needs no storage. All names are invented. The tests of both libraries run `files.json` and `formats.json`.*
+> *Which names in a listing are Capture files of a partition, in which order the reader takes them, which name formats Spruit refuses, how a warning writes a name that almost fits, and how much of a long name an error keeps. The cases hold names alone and no files, so a test needs no storage. All names are invented. The tests of both libraries run `files.json`, `formats.json` and `errors.json`.*
 
-They show [ITEM-23](../../spec/stream-items.md#the-partitions-blobs). [`check_name_cases.py`](../../spikes/capture-cases/check_name_cases.py) checks them against an implementation of that rule in Python, and `just spikes-cases-check` runs it.
+They show [ITEM-23](../../spec/stream-items.md#the-partitions-blobs) and, for errors, [CAP-33](../../spec/capture-file.md#errors). [`check_name_cases.py`](../../spikes/capture-cases/check_name_cases.py) checks them against an implementation of these rules in Python, and `just spikes-cases-check` runs it.
 
 ## Files
 
@@ -43,10 +43,24 @@ A name in `listed` that is in neither `files` nor `almost` is passed over withou
 | `listed` | One name, as the listing gives it |
 | `warning` | The name as the warning writes it |
 
+## Errors
+
+`errors.json` is a list of names, each with what an error about a file of that name keeps of it ([decision 0112](../../docs/decisions/0112-how-much-of-a-files-name-an-error-keeps.md)).
+
+| Key | Meaning |
+| --- | --- |
+| `name`, `description`, `wrong_reader` | As in `files.json` |
+| `file` | The file's name |
+| `field` | The name in the error's field, or `null` if the field is empty |
+| `text` | The name as the error's text shows it, or `null` if the text shows none. A `...` for what was left out belongs to it. What stands around it in the text is each library's own |
+
+A long name is given as a list of pieces, each a text and how often it comes: `[["a", 1024], ["...", 1]]` is 1,024 times `a` and then three dots.
+
 ## What the cases do not cover
 
 - **How often the reader warns:** once for each name in a stream, and for a limited number of names.
 - **Folders** that a listing gives as entries.
 - **A name that a listing has twice.** Its last entry counts, with its version and its tier. The cases hold names alone.
 - **Several listings:** a file that goes away after it has given events, and the order of names over several pages.
+- **An error that lists files:** see `unread` in [the partition cases](../partition/README.md#a-case).
 - **What the reader does with the files:** see [the partition cases](../partition/README.md).

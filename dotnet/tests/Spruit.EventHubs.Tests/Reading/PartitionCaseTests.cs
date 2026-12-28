@@ -282,7 +282,8 @@ public sealed class PartitionCaseTests
             error.FileName.ShouldBeNull();
             error
                 .UnreadFiles.Select(name => paths[IndexOf(files, name)])
-                .ShouldBe(ItemsOf(question.GetProperty("unread")).Select(path => $"{path}"), ignoreOrder: true);
+                .ShouldBe(ItemsOf(question.GetProperty("unread")).Select(path => $"{path}"));
+            error.UnreadCount.ShouldBe(error.UnreadFiles.Count);
             return;
         }
         paths[IndexOf(files, error.FileName)].ShouldBe(question.GetProperty("failed_file").GetString());

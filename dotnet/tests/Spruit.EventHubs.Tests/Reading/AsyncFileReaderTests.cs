@@ -54,9 +54,12 @@ public sealed class AsyncFileReaderTests
     private static string Shared(string name) => Path.Combine(AppContext.BaseDirectory, "testdata", name);
 
     private IAsyncEnumerable<EventHubsEvent> ReadAsync(Held held, CancellationToken cancellationToken = default) =>
+        ReadAsync(held, Name, cancellationToken);
+
+    private IAsyncEnumerable<EventHubsEvent> ReadAsync(Held held, string name, CancellationToken cancellationToken) =>
         CaptureFile.ReadEventsFromFileAsync(
             new HeldDisk(held),
-            Name,
+            name,
             CaptureLimits.Default,
             new StepLimit(s_limit, _clock),
             _pending,
@@ -210,6 +213,22 @@ public sealed class AsyncFileReaderTests
             { (int)DiskStep.GetLength, 0, "Asking for the length of the file" },
             { (int)DiskStep.Read, 0, "A read of the file" },
         };
+
+    /// <summary>This error has no field for the name, and its text cuts a long one like every other (CAP-33).</summary>
+    [Fact]
+    public async Task Read_AStepTakesTooLongAndTheNameThatIsLong_IsCutInTheText()
+    {
+        using Held held = new(new Told(TwoBlocks()), DiskStep.Open);
+        Task<(List<long> Numbers, Exception? Error)> loop = RunAsync(ReadAsync(held, new string('a', 1025), OfTest));
+        await held.Reached.Task.WaitAsync(s_longEnough, OfTest);
+
+        _clock.Advance(s_limit);
+
+        (_, Exception? error) = await loop.WaitAsync(s_longEnough, OfTest);
+        error
+            .ShouldBeOfType<TimeoutException>()
+            .Message.ShouldStartWith(new string('a', 1024) + "...: Opening the file");
+    }
 
     [Theory]
     [MemberData(nameof(Steps))]

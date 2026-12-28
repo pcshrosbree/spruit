@@ -225,6 +225,6 @@ internal sealed class AsyncFileReader<TDisk>(
             _ => "Asking for the length of the file",
         };
         string message = $"{what} took longer than the limit of {limit.Longest:c}.";
-        return name is null ? message : $"{name}: {message}";
+        return name is not null && NameInError.Of(name).Text is { } shown ? $"{shown}: {message}" : message;
     }
 }

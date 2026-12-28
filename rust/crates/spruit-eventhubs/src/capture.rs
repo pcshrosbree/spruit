@@ -17,6 +17,7 @@ pub(crate) mod blocks;
 mod cursor;
 pub(crate) mod error;
 mod error_kind;
+pub(crate) mod error_name;
 pub(crate) mod format_error;
 pub(crate) mod header;
 pub(crate) mod header_needs;

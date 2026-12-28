@@ -1,0 +1,122 @@
+[
+  {
+    "name": "short",
+    "description": "An ordinary name stands whole in both.",
+    "wrong_reader": ["Shows no name"],
+    "file": "contoso/orders/0/2026/12/17/22/21/14.avro",
+    "field": "contoso/orders/0/2026/12/17/22/21/14.avro",
+    "text": "contoso/orders/0/2026/12/17/22/21/14.avro"
+  },
+  {
+    "name": "text-full",
+    "description": "1,024 bytes are the most that the text shows.",
+    "wrong_reader": ["Cuts at 1,023 bytes", "Puts ... behind a name that is whole"],
+    "file": [["a", 1024]],
+    "field": [["a", 1024]],
+    "text": [["a", 1024]]
+  },
+  {
+    "name": "text-one-too-many",
+    "description": "1,025 bytes. The text leaves out the last one.",
+    "wrong_reader": ["Cuts the field too", "Counts the ... among the 1,024 bytes"],
+    "file": [["a", 1025]],
+    "field": [["a", 1025]],
+    "text": [["a", 1024], ["...", 1]]
+  },
+  {
+    "name": "character-across-the-limit",
+    "description": "A character of two bytes begins with byte 1,024. The text leaves it out as a whole.",
+    "wrong_reader": ["Cuts the character in half", "Counts characters"],
+    "file": [["a", 1023], ["é", 1]],
+    "field": [["a", 1023], ["é", 1]],
+    "text": [["a", 1023], ["...", 1]]
+  },
+  {
+    "name": "character-up-to-the-limit",
+    "description": "A character of two bytes ends with byte 1,024. It fits.",
+    "wrong_reader": ["Leaves out a character that ends exactly with byte 1,024"],
+    "file": [["a", 1022], ["é", 1], ["a", 1]],
+    "field": [["a", 1022], ["é", 1], ["a", 1]],
+    "text": [["a", 1022], ["é", 1], ["...", 1]]
+  },
+  {
+    "name": "four-bytes-across-the-limit",
+    "description": "A character of four bytes has only two left. In UTF-16 it is two units, which stay together.",
+    "wrong_reader": ["Shows half of the pair"],
+    "file": [["a", 1022], ["😀", 1]],
+    "field": [["a", 1022], ["😀", 1]],
+    "text": [["a", 1022], ["...", 1]]
+  },
+  {
+    "name": "four-bytes-up-to-the-limit",
+    "description": "256 characters of four bytes each are 1,024 bytes, and one more is left out. In UTF-16 each is two units.",
+    "wrong_reader": ["Goes on by one unit for each character", "Counts six bytes for a pair"],
+    "file": [["😀", 257]],
+    "field": [["😀", 257]],
+    "text": [["😀", 256], ["...", 1]]
+  },
+  {
+    "name": "field-full",
+    "description": "100,000 bytes are the most that the field holds.",
+    "wrong_reader": ["Leaves the field empty at 100,000 bytes", "Leaves the field empty above 1,024 bytes"],
+    "file": [["a", 100000]],
+    "field": [["a", 100000]],
+    "text": [["a", 1024], ["...", 1]]
+  },
+  {
+    "name": "field-one-too-many",
+    "description": "100,001 bytes. The field is empty, and the text still shows how the name begins.",
+    "wrong_reader": ["Cuts the field at 100,000 bytes", "Shows no name in the text either"],
+    "file": [["a", 100001]],
+    "field": null,
+    "text": [["a", 1024], ["...", 1]]
+  },
+  {
+    "name": "field-counts-bytes",
+    "description": "50,001 characters of two bytes each are 100,002 bytes.",
+    "wrong_reader": ["Counts characters"],
+    "file": [["é", 50001]],
+    "field": null,
+    "text": [["é", 512], ["...", 1]]
+  },
+  {
+    "name": "cut-first-then-short",
+    "description": "100,001 bytes with a question mark behind the fiftieth. CAP-33 cuts there first, so the name has 50 bytes. The text has no ..., since nothing of it was left out for its length.",
+    "wrong_reader": ["Leaves the field empty for the length of the uncut name", "Puts ... behind what CAP-33 has cut"],
+    "file": [["a", 50], ["?", 1], ["a", 99950]],
+    "field": [["a", 50]],
+    "text": [["a", 50]]
+  },
+  {
+    "name": "cut-first-then-long",
+    "description": "CAP-33 cuts at the #, and what is left is still too long for the text.",
+    "wrong_reader": ["Puts no ... behind it"],
+    "file": [["a", 2000], ["#", 1], ["a", 10]],
+    "field": [["a", 2000]],
+    "text": [["a", 1024], ["...", 1]]
+  },
+  {
+    "name": "no-name-at-all",
+    "description": "An @ far behind the first 1,024 bytes can belong to a password. CAP-33 looks at the whole name, so the error has none.",
+    "wrong_reader": ["Looks only at the part that it would show"],
+    "file": [["a", 5000], ["@", 1], ["a", 10]],
+    "field": null,
+    "text": null
+  },
+  {
+    "name": "windows-prefix-counts",
+    "description": "The \\\\?\\ at the beginning counts too. This name has 1,025 bytes with it.",
+    "wrong_reader": ["Counts from behind the prefix"],
+    "file": [["\\\\?\\C:\\", 1], ["a", 1018]],
+    "field": [["\\\\?\\C:\\", 1], ["a", 1018]],
+    "text": [["\\\\?\\C:\\", 1], ["a", 1017], ["...", 1]]
+  },
+  {
+    "name": "windows-prefix-in-the-field",
+    "description": "100,001 bytes with the \\\\?\\, and 99,997 without it. The field is empty.",
+    "wrong_reader": ["Counts from behind the prefix"],
+    "file": [["\\\\?\\C:\\", 1], ["a", 99994]],
+    "field": null,
+    "text": [["\\\\?\\C:\\", 1], ["a", 1017], ["...", 1]]
+  }
+]

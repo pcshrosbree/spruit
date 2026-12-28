@@ -214,6 +214,8 @@
   href: ../../../decisions/0110-when-a-live-reads-connection-to-the-hub-breaks.md
 - name: "0111. When storage gives wrong answers or lists without an end"
   href: ../../../decisions/0111-when-storage-gives-wrong-answers-or-lists-without-an-end.md
+- name: "0112. How much of a file's name an error keeps"
+  href: ../../../decisions/0112-how-much-of-a-files-name-an-error-keeps.md
 - name: "0113. A live message that is wrong inside"
   href: ../../../decisions/0113-a-live-message-that-is-wrong-inside.md
 - name: "0114. Certificates in Rust on Windows: the system may ask other hosts"

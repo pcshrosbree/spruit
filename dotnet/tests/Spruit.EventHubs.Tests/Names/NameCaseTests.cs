@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Shouldly;
 using Spruit.EventHubs.Names;
+using Spruit.EventHubs.Reading;
 using Xunit;
 
 namespace Spruit.EventHubs.Tests.Names;
@@ -11,11 +12,15 @@ public sealed class NameCaseTests
     /// <summary>So that cases cannot get lost. There can be more, and each is read.</summary>
     private const int FilesAtLeast = 24;
     private const int FormatsAtLeast = 51;
+    private const int ErrorsAtLeast = 15;
 
     private static readonly List<JsonElement> s_files = CasesIn("files.json");
     private static readonly List<JsonElement> s_formats = CasesIn("formats.json");
+    private static readonly List<JsonElement> s_errors = CasesIn("errors.json");
 
     public static TheoryData<string> Files() => [.. s_files.Select(one => TextOf(one, "name"))];
+
+    public static TheoryData<string> Errors() => [.. s_errors.Select(one => TextOf(one, "name"))];
 
     /// <summary>By number, since a format can stand there twice, for two hubs.</summary>
     public static TheoryData<int, string> Formats()
@@ -54,6 +59,68 @@ public sealed class NameCaseTests
     {
         s_files.Count.ShouldBeGreaterThanOrEqualTo(FilesAtLeast);
         s_formats.Count.ShouldBeGreaterThanOrEqualTo(FormatsAtLeast);
+        s_errors.Count.ShouldBeGreaterThanOrEqualTo(ErrorsAtLeast);
+    }
+
+    /// <summary>A name as the case gives it: a text, none, or pieces with how often each comes.</summary>
+    private static string? WrittenOut(JsonElement name) =>
+        name.ValueKind is JsonValueKind.Array
+            ? string.Concat(
+                (name.Deserialize<List<JsonElement>>() ?? throw new InvalidDataException()).SelectMany(piece =>
+                    Enumerable.Repeat(piece[0].GetString(), piece[1].GetInt32())
+                )
+            )
+            : name.GetString();
+
+    /// <summary>Both errors that name a file: the one for what its bytes hold, and the one for a file that cannot be had.</summary>
+    [Theory]
+    [MemberData(nameof(Errors))]
+    public void Error_ACase_KeepsSoMuchOfTheName(string name)
+    {
+        JsonElement one = s_errors.Single(found =>
+            string.Equals(TextOf(found, "name"), name, StringComparison.Ordinal)
+        );
+        string file = WrittenOut(one.GetProperty("file")).ShouldNotBeNull();
+        string? field = WrittenOut(one.GetProperty("field"));
+        string? text = WrittenOut(one.GetProperty("text"));
+        CaptureFormatException fault = Should.Throw<CaptureFormatException>(() =>
+            CaptureFormatException.Throw(CaptureError.BadSyncMarker, 7, $"The marker is wrong.")
+        );
+
+        fault.SetFile(file);
+        FilesFailure gone = FilesFailure.OfFile(file, Unavailable.Gone, last: null);
+
+        (fault.FileName, fault.Message).ShouldBe(
+            (field, text is null ? "The marker is wrong." : $"{text}: The marker is wrong.")
+        );
+        (gone.FileName, gone.ShownName).ShouldBe((field, text));
+    }
+
+    /// <summary>Whoever answers in storage's place can send a name of any length. The error must not copy it to find out that it is too long.</summary>
+    [Fact]
+    public void Error_VeryLongName_IsNotCopied()
+    {
+        string name = new('a', 10_000_000);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+
+        NameInError kept = NameInError.Of(name);
+
+        (GC.GetAllocatedBytesForCurrentThread() - before).ShouldBeLessThan(100_000);
+        kept.Field.ShouldBeNull();
+    }
+
+    /// <summary>
+    /// JSON and Rust have no such name. .NET writes three bytes for half a surrogate pair, so this one has 1,026, and its text ends before it.
+    /// </summary>
+    [Fact]
+    public void Error_NameWithHalfASurrogatePair_CountsThreeBytes()
+    {
+        string name = new string('a', 1023) + '\ud83d';
+
+        NameInError kept = NameInError.Of(name);
+
+        kept.ShouldBe(new NameInError(name, new string('a', 1023) + "..."));
+        NameInError.Of(name[2..]).Text.ShouldBe(name[2..]);
     }
 
     [Theory]

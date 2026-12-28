@@ -11,6 +11,8 @@ namespace Spruit.EventHubs;
 /// </remarks>
 public sealed class CaptureFormatException : Exception
 {
+    private NameInError _name;
+
     // Private, so that every one of these comes from Spruit and has a kind.
     private CaptureFormatException(CaptureError error, long? offset, FormattableString message)
         : base(FormattableString.Invariant(message))
@@ -26,9 +28,10 @@ public sealed class CaptureFormatException : Exception
     /// The file: a blob's name, a path, or a URL without the user part, the query and the fragment. Null if it is not known,
     /// for example for bytes in memory. The name is cut at the first <c>?</c> or <c>#</c>. One <c>\\?\</c> that it begins with,
     /// as some Windows paths do, stays and is not looked at. The result is null if nothing else is left, or if what is left contains
-    /// a sign of a password or a control character.
+    /// a sign of a password or a control character. It is null too if the name has more than 100,000 bytes in UTF-8, and never a shortened
+    /// name: <see cref="Message"/> then shows how the name begins.
     /// </summary>
-    public string? FileName { get; private set; }
+    public string? FileName => _name.Field;
 
     /// <summary>
     /// Where the fault is, as a position in the file, counted from 0: where the faulty value starts or, for a fault in a record,
@@ -68,7 +71,10 @@ public sealed class CaptureFormatException : Exception
     /// </summary>
     internal long? NewStart { get; set; }
 
-    /// <summary>What is wrong and where, in English, for a person to read. The numbers have the same form in every culture.</summary>
+    /// <summary>
+    /// What is wrong and where, in English, for a person to read. The numbers have the same form in every culture. Of a long name, it shows
+    /// at most the first 1,024 bytes, and <c>...</c> behind them.
+    /// </summary>
     public override string Message
     {
         get
@@ -82,7 +88,7 @@ public sealed class CaptureFormatException : Exception
                     $" The last event before it has the sequence number {LastSequenceNumber}."
                 );
             }
-            return FileName is null ? message : $"{FileName}: {message}";
+            return _name.Text is null ? message : $"{_name.Text}: {message}";
         }
     }
 
@@ -104,7 +110,7 @@ public sealed class CaptureFormatException : Exception
     /// Says which file it is. <paramref name="name"/> is a blob's name, a path or a URL that the caller has cleared of secrets.
     /// As a second safeguard, what could hold one is left out here too, or the whole name is.
     /// </summary>
-    internal void SetFile(string name) => FileName = WithoutSecrets(name);
+    internal void SetFile(string name) => _name = NameInError.Of(name);
 
     /// <summary>
     /// How Windows begins a path that it takes as it stands. Its <c>?</c> is not the one that begins a URL's query.
@@ -116,7 +122,13 @@ public sealed class CaptureFormatException : Exception
     /// <c>#</c>. Null if nothing is left of the rest, or if what is left has a sign of a password, or a control character.
     /// Otherwise it is kept, with the prefix. A secret that has no such sign is not found.
     /// </summary>
-    internal static string? WithoutSecrets(ReadOnlySpan<char> name)
+    internal static string? WithoutSecrets(string name) =>
+        LengthWithoutSecrets(name) is int length ? name[..length] : null;
+
+    /// <summary>
+    /// The same, as the length of what is kept from the name's beginning. A name from outside can be very long, and this copies nothing.
+    /// </summary>
+    internal static int? LengthWithoutSecrets(ReadOnlySpan<char> name)
     {
         int start = name.StartsWith(WindowsPrefix, StringComparison.Ordinal) ? WindowsPrefix.Length : 0;
         ReadOnlySpan<char> rest = name[start..];
@@ -127,7 +139,7 @@ public sealed class CaptureFormatException : Exception
         }
         return rest.IsEmpty || rest.Contains('@') || HasTextAfterColon(rest) || HasControl(rest)
             ? null
-            : name[..(start + rest.Length)].ToString();
+            : start + rest.Length;
     }
 
     /// <summary>

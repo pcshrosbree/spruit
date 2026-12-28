@@ -1,6 +1,5 @@
 //! The partition cases in `testdata/partition/`, which both languages share, and what a case cannot show.
 
-use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
@@ -15,6 +14,7 @@ use super::{FilesRead, Gap, GapReason, Item};
 use crate::canonical_form::{
     cases, error_name, json_of, place_after, stored, written, written_time,
 };
+use crate::capture::error_name::ErrorName;
 use crate::capture::limits::Limits;
 use crate::event::batch::EventBatch;
 use crate::event::position::EventPosition;
@@ -339,19 +339,18 @@ fn check_other_error(error: &FilesError, asked: &Value, files: &Files) {
     };
     match error {
         FilesError::Unavailable(file) => {
-            let failed = files.index_of(Some(&file.file));
+            let failed = files.index_of(file.file.as_ref().and_then(ErrorName::field));
             assert_eq!(asked["failed_file"], asked["files"][failed]);
             let expected = asked.get("new_start").expect("a case with an error has it");
             assert_eq!(file.new_start, expected.as_i64());
         }
-        FilesError::OffsetNotFound { unread } => {
-            let named: BTreeSet<_> = unread
+        FilesError::OffsetNotFound { unread, count } => {
+            let named = unread
                 .iter()
-                .map(|name| files.index_of(Some(name)))
-                .collect();
-            assert_eq!(named.len(), unread.len());
+                .map(|name| files.index_of(name.as_ref().and_then(ErrorName::field)));
             let expected = asked["unread"].as_array().unwrap().iter().map(index_of);
-            assert_eq!(named, expected.collect());
+            assert_eq!(named.collect::<Vec<_>>(), expected.collect::<Vec<_>>());
+            assert_eq!(*count, unread.len());
         }
         FilesError::PositionMismatch(mismatch) => {
             let start = asked["start"].as_object().unwrap().values().next();
@@ -733,7 +732,10 @@ fn a_file_over_a_limit_ends_a_start_at_the_newest_event() {
     let Some(FilesError::Unavailable(gone)) = error else {
         panic!("{error:?}");
     };
-    assert_eq!(gone.file, "namespace/hub/0/02.avro");
+    assert_eq!(
+        gone.file.as_ref().and_then(ErrorName::field),
+        Some("namespace/hub/0/02.avro")
+    );
     // With the usual limits, the archived file alone counts, and it can be passed over.
     let passed = seen(Err(Unavailable::InArchiveTier), Limits::default());
     assert!(passed.error.is_none() && passed.other_error.is_none());
@@ -922,8 +924,75 @@ fn an_empty_list_has_no_offset_and_every_other_start_ends_at_once() {
     let offset = ends(Start::AtOffset("1".to_owned())).other_error;
     assert!(matches!(
         offset,
-        Some(FilesError::OffsetNotFound { unread }) if unread.is_empty()
+        Some(FilesError::OffsetNotFound { unread, count: 0 }) if unread.is_empty()
     ));
+}
+
+/// The error of a search for an offset among files of these names, none of which can be read: the names in its places, the number of
+/// all, and its text.
+fn offset_not_found_in(names: &[String]) -> (Vec<Option<String>>, usize, String) {
+    let content = Content::Unavailable(Unavailable::InArchiveTier);
+    let files: Vec<_> = names
+        .iter()
+        .map(|name| ListedFile { name, content })
+        .collect();
+    let start = Start::AtOffset("none".to_owned());
+    let error = read_from(start, &files, Limits::default(), false).other_error;
+    let text = error.as_ref().unwrap().to_string();
+    let Some(FilesError::OffsetNotFound { unread, count }) = error else {
+        panic!("{error:?}");
+    };
+    let field = |name: Option<ErrorName>| name?.field().map(str::to_owned);
+    (unread.into_iter().map(field).collect(), count, text)
+}
+
+/// An archive can have thousands of files that cannot be read. The error names the first 100, and counts all.
+#[test]
+fn an_error_names_the_first_hundred_files_and_counts_all() {
+    for count in [100, 101, 250] {
+        let names: Vec<_> = (0..count)
+            .map(|number| format!("namespace/hub/0/{number:03}.avro"))
+            .collect();
+
+        let (named, counted, text) = offset_not_found_in(&names);
+
+        let first: Vec<_> = names.iter().take(100).cloned().map(Some).collect();
+        assert_eq!((named, counted), (first, count));
+        assert!(text.contains(&format!("; {count} of the files")), "{text}");
+        assert!(
+            text.ends_with("; the first is namespace/hub/0/000.avro"),
+            "{text}"
+        );
+    }
+}
+
+/// A name that is left out leaves its place, so that the others stay where they are.
+#[test]
+fn a_name_that_no_error_may_show_leaves_its_place_empty() {
+    let found = |names: &[&str]| {
+        let names: Vec<_> = names.iter().map(|&name| name.to_owned()).collect();
+        offset_not_found_in(&names)
+    };
+    let some = |name: &str| Some(name.to_owned());
+
+    let (named, count, text) = found(&["0.avro", "me:secret/1.avro", "2.avro"]);
+    assert_eq!(
+        (named, count),
+        (vec![some("0.avro"), None, some("2.avro")], 3)
+    );
+    assert!(text.ends_with("; the first is 0.avro"), "{text}");
+
+    let (named, count, text) = found(&["me:secret/0.avro", "1.avro"]);
+    assert_eq!((named, count), (vec![None, some("1.avro")], 2));
+    assert!(text.ends_with("could not be read to their end"), "{text}");
+
+    let (named, count, text) = found(&["a".repeat(100_001).as_str(), "1.avro"]);
+    assert_eq!((named, count), (vec![None, some("1.avro")], 2));
+    let beginning = "a".repeat(1024);
+    assert!(
+        text.ends_with(&format!("; the first is {beginning}...")),
+        "{text}"
+    );
 }
 
 /// The number 2 has no offset, which does not count before the start. So the read ends at the damaged block behind it.

@@ -4,6 +4,7 @@ use std::fmt::Display;
 
 use super::error::{BlockError, DecodeError};
 use super::error_kind::CaptureErrorKind;
+use super::error_name::ErrorName;
 use super::limits::{self, CaptureLimitName};
 use crate::read_error::ReadError;
 
@@ -12,14 +13,14 @@ use crate::read_error::ReadError;
 ///
 /// It never holds an event's contents, or a secret such as a signed URL. Only Spruit makes it.
 #[derive(Debug, thiserror::Error)]
-#[error("{}{}{}", prefix(.0.file_name.as_deref()), .0.message, last_event(.0.last_sequence_number))]
+#[error("{}{}{}", prefix(.0.file_name.as_ref()), .0.message, last_event(.0.last_sequence_number))]
 pub struct CaptureFormatError(Box<Contents>);
 
 /// In a box, since a `Result` is as large as its error.
 #[derive(Debug)]
 struct Contents {
     kind: CaptureErrorKind,
-    file_name: Option<String>,
+    file_name: Option<ErrorName>,
     offset: Option<u64>,
     in_record: Option<InRecord>,
     limit: Option<(CaptureLimitName, u64)>,
@@ -45,10 +46,11 @@ impl CaptureFormatError {
     /// The file: a blob's name, a path, or a URL without the user part, the query and the fragment. `None` if it is not
     /// known, for example for bytes in memory. The name is cut at the first `?` or `#`. One `\\?\` that
     /// it begins with, as some Windows paths do, stays and is not looked at. The result is `None` if nothing else is
-    /// left, or if what is left contains a sign of a password or a control character.
+    /// left, or if what is left contains a sign of a password or a control character. It is `None` too if the name has more than
+    /// 100,000 bytes, and never a shortened name: the error's text then shows how the name begins, with at most 1,024 bytes of it.
     #[must_use]
     pub fn file_name(&self) -> Option<&str> {
-        self.0.file_name.as_deref()
+        self.0.file_name.as_ref().and_then(ErrorName::field)
     }
 
     /// Where the fault is, as a position in the file, counted from 0: where the faulty value starts or, for a fault in a
@@ -125,7 +127,7 @@ impl CaptureFormatError {
     /// Says which file it is. `name` is a blob's name, a path or a URL that the caller has cleared of secrets. As a second
     /// safeguard, what could hold one is left out here too, or the whole name is.
     pub(crate) fn in_file(mut self, name: &str) -> Self {
-        self.0.file_name = without_secrets(name).map(str::to_owned);
+        self.0.file_name = ErrorName::of(name);
         self
     }
 
@@ -145,7 +147,7 @@ impl CaptureFormatError {
     }
 }
 
-fn prefix(file_name: Option<&str>) -> String {
+fn prefix(file_name: Option<&ErrorName>) -> String {
     file_name.map_or_else(String::new, |name| format!("{name}: "))
 }
 

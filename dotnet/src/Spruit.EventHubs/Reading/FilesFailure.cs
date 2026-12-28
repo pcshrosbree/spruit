@@ -6,13 +6,22 @@ namespace Spruit.EventHubs.Reading;
 /// </summary>
 internal sealed record FilesFailure
 {
+    /// <summary>Of so many files that could not be read, the error has the names (decision 0112). It counts all of them.</summary>
+    public const int MostUnreadFiles = 100;
+
     private FilesFailure() { }
 
     /// <summary>Why a file's bytes cannot be had. Null for the other two reasons.</summary>
     public Unavailable? Why { get; private init; }
 
-    /// <summary>The file, if it cannot be had. Null too if the name could hold a secret.</summary>
+    /// <summary>The file, if it cannot be had. Null too if the name could hold a secret, or is too long.</summary>
     public string? FileName { get; private init; }
+
+    /// <summary>
+    /// The name for the error's text: of the file that cannot be had, or of the first one that could not be read to its end. It is cut if it
+    /// is long, and null if it could hold a secret.
+    /// </summary>
+    public string? ShownName { get; private init; }
 
     /// <summary>The sequence number of the last event that the read has given, or null if there is none.</summary>
     public long? LastSequenceNumber { get; private init; }
@@ -23,9 +32,13 @@ internal sealed record FilesFailure
     public long? NewStart { get; init; }
 
     /// <summary>
-    /// If the offset was not found, the files that could not be read to their end. The event can be in any of them.
+    /// If the offset was not found, the first files that could not be read to their end, in their order. The event can be in any of them. A
+    /// place is null if that name could hold a secret, or is too long.
     /// </summary>
-    public IReadOnlyList<string> UnreadFiles { get; private init; } = [];
+    public IReadOnlyList<string?> UnreadFiles { get; private init; } = [];
+
+    /// <summary>How many files could not be read to their end. There can be more than <see cref="UnreadFiles"/> names.</summary>
+    public int UnreadCount { get; private init; }
 
     /// <summary>
     /// If the files disagree with a checkpoint, its event and theirs (ITEM-18, "A mismatch" and "Another history").
@@ -36,23 +49,29 @@ internal sealed record FilesFailure
     public static FilesFailure Of(Mismatch mismatch) => new() { Mismatch = mismatch };
 
     /// <summary>For a file that cannot be had. As a second safeguard, its name is made safe.</summary>
-    public static FilesFailure OfFile(string name, Unavailable why, long? last) =>
-        new()
+    public static FilesFailure OfFile(string name, Unavailable why, long? last)
+    {
+        NameInError kept = NameInError.Of(name);
+        return new()
         {
             Why = why,
-            FileName = CaptureFormatException.WithoutSecrets(name),
+            FileName = kept.Field,
+            ShownName = kept.Text,
             LastSequenceNumber = last,
         };
+    }
 
     /// <summary>For an offset that was not found. The names are made safe too.</summary>
-    public static FilesFailure OffsetNotFound(IEnumerable<string> unread) =>
-        new()
+    /// <param name="first">The first files that could not be read to their end, no more than <see cref="MostUnreadFiles"/>.</param>
+    /// <param name="count">How many there were in all.</param>
+    public static FilesFailure OffsetNotFound(IReadOnlyList<string> first, int count)
+    {
+        List<NameInError> kept = [.. first.Select(NameInError.Of)];
+        return new()
         {
-            UnreadFiles =
-            [
-                .. unread.Select(name =>
-                    CaptureFormatException.WithoutSecrets(name) ?? "a file whose name is left out"
-                ),
-            ],
+            UnreadFiles = [.. kept.Select(name => name.Field)],
+            UnreadCount = count,
+            ShownName = kept.FirstOrDefault().Text,
         };
+    }
 }

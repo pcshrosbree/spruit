@@ -544,7 +544,7 @@ public sealed class FilesReaderTests
         {
             FilesFailure failure = ReadFrom(start, CaptureLimits.Default, gone).Failure.ShouldNotBeNull();
 
-            string text = $"{failure.FileName} {string.Join(' ', failure.UnreadFiles)}";
+            string text = $"{failure.FileName} {failure.ShownName} {string.Join(' ', failure.UnreadFiles)}";
             text.ShouldNotContain("secret");
         }
     }
@@ -836,6 +836,47 @@ public sealed class FilesReaderTests
         found.Numbers.ShouldBe([9]);
         found.Gaps.ShouldBeEmpty();
         missing.Failure.ShouldNotBeNull().UnreadFiles.ShouldBe(["namespace/hub/0/00.avro"]);
+    }
+
+    private static FilesFailure OffsetNotFoundIn(params IEnumerable<string> names) =>
+        ReadFrom(
+            new Start.AtOffset("none"),
+            CaptureLimits.Default,
+            [.. names.Select(name => new ListedFile(name, Unavailable.InArchiveTier))]
+        )
+            .Failure.ShouldNotBeNull();
+
+    /// <summary>An archive can have thousands of files that cannot be read. The error names the first 100, and counts all.</summary>
+    [Theory]
+    [InlineData(100)]
+    [InlineData(101)]
+    [InlineData(250)]
+    public void Read_ManyFilesThatCannotBeReadAtAnOffset_NamesTheFirstHundred(int count)
+    {
+        string[] names = [.. Enumerable.Range(0, count).Select(number => $"namespace/hub/0/{number:000}.avro")];
+
+        FilesFailure failure = OffsetNotFoundIn(names);
+
+        failure.UnreadFiles.ShouldBe(names.Take(100));
+        (failure.UnreadCount, failure.ShownName).ShouldBe((count, names[0]));
+    }
+
+    /// <summary>A name that is left out leaves its place, so that the others stay where they are.</summary>
+    [Fact]
+    public void Read_NamesThatNoErrorMayShowAtAnOffset_LeaveTheirPlacesEmpty()
+    {
+        string tooLong = new('a', 100_001);
+
+        FilesFailure second = OffsetNotFoundIn("0.avro", "me:secret/1.avro", "2.avro");
+        FilesFailure first = OffsetNotFoundIn("me:secret/0.avro", "1.avro");
+        FilesFailure longOne = OffsetNotFoundIn(tooLong, "1.avro");
+
+        second.UnreadFiles.ShouldBe(["0.avro", null, "2.avro"]);
+        (second.UnreadCount, second.ShownName).ShouldBe((3, "0.avro"));
+        first.UnreadFiles.ShouldBe([null, "1.avro"]);
+        (first.UnreadCount, first.ShownName).ShouldBe((2, null));
+        longOne.UnreadFiles.ShouldBe([null, "1.avro"]);
+        (longOne.UnreadCount, longOne.ShownName).ShouldBe((2, tooLong[..1024] + "..."));
     }
 
     /// <summary>No number comes after the greatest.</summary>

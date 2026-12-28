@@ -34,6 +34,7 @@ public sealed partial class RequestRuleTests
         "Live/LiveEventReader.cs",
         "Live/LiveReading.cs",
         "Live/LiveValues.cs",
+        "NameInError.cs",
         "Names/Characters.cs",
         "Names/FileName.cs",
         "Names/NameFormat.cs",

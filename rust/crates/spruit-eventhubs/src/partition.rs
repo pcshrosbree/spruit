@@ -12,11 +12,12 @@ mod search;
 use std::iter::FusedIterator;
 
 use crate::ReadError;
+use crate::capture::error_name::ErrorName;
 use crate::capture::limits::Limits;
 use crate::capture_file::{BlockEvents, FileEvents};
 use crate::event::batch::{EventBatch, ReadState};
 use crate::event::position::EventPosition;
-use files_error::{FilesError, safe_name};
+use files_error::FilesError;
 use listed_file::ListedFile;
 use search::{Start, events_of};
 
@@ -160,7 +161,7 @@ impl<'f> FilesRead<'f> {
                 error.in_file(name).after(last).with_new_start(new_start),
             )),
             FilesError::Unavailable(mut file) => {
-                safe_name(name).clone_into(&mut file.file);
+                file.file = ErrorName::of(name);
                 file.last_sequence_number = last;
                 file.new_start = new_start;
                 FilesError::Unavailable(file)
