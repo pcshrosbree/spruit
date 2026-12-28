@@ -15,6 +15,7 @@ public sealed class SmallListTests
 {
     /// <summary>All that there are, so that none can get lost. Whoever adds some raises it.</summary>
     private const int AtLeast = 6_865;
+    private const int EarliestAtLeast = 200;
 
     /// <summary>So many lists that differ are shown. A fault in a rule can be in hundreds of them.</summary>
     private const int Shown = 5;
@@ -27,25 +28,63 @@ public sealed class SmallListTests
     );
 
     [Fact]
-    public void Read_EachSmallList_GivesItsWholeStream()
+    public void Read_EachSmallList_GivesItsWholeStream() =>
+        ReadAll(_ => true, ReadFiles).ShouldBeGreaterThanOrEqualTo(AtLeast);
+
+    /// <summary>The reader that goes by <see cref="FilesSteps{TError}"/> knows one start so far.</summary>
+    [Fact]
+    public void Read_EachSmallListFromTheEarliestEvent_GivesTheSameByTheSteps() =>
+        ReadAll(start => start.ContainsKey("earliest"), ReadBySteps).ShouldBeGreaterThanOrEqualTo(EarliestAtLeast);
+
+    /// <summary>Reads the lists with such a start, and compares all that comes out.</summary>
+    /// <returns>How many they were.</returns>
+    private static int ReadAll(Predicate<JsonObject> isWanted, Func<ListedFile[], JsonObject, JsonObject> reader)
     {
         int read = 0;
         List<string> differ = [];
         foreach (string line in File.ReadLines(s_lists))
         {
-            read++;
             JsonObject list = JsonNode.Parse(line).ShouldNotBeNull().AsObject();
-            JsonObject given = Read(list);
+            JsonObject start = Of(list, "start").AsObject();
+            if (!isWanted(start))
+            {
+                continue;
+            }
+            read++;
+            ListedFile[] files =
+            [
+                .. Of(list, "files").AsArray().Select((file, index) => FileOf(file.ShouldNotBeNull(), index)),
+            ];
+            JsonObject given = reader(files, start);
             if (
                 !JsonNode.DeepEquals(given["items"], Of(list, "items"))
                 || !JsonNode.DeepEquals(given["end"], Of(list, "end"))
             )
             {
-                differ.Add($"line {read}: {line}\n  gives {given.ToJsonString()}");
+                differ.Add($"{line}\n  gives {given.ToJsonString()}");
             }
         }
         differ.Count.ShouldBe(0, string.Join('\n', differ.Take(Shown)));
-        read.ShouldBeGreaterThanOrEqualTo(AtLeast);
+        return read;
+    }
+
+    private static JsonObject ReadFiles(ListedFile[] files, JsonObject start)
+    {
+        Start from = StartOf(start);
+        FilesReader reader = new(files, from, SmallFile.Limits);
+        JsonObject stream = Play(files, reader.Read, () => reader.Gap, () => reader.Failure, reader.Events);
+        if (reader.Failure?.Mismatch is Mismatch mismatch)
+        {
+            // The lists have only the other event, since this one is that of the start.
+            mismatch.Expected.ShouldBe(from.ShouldBeOfType<Start.Resume>().Event);
+        }
+        return stream;
+    }
+
+    private static JsonObject ReadBySteps(ListedFile[] files, JsonObject start)
+    {
+        MemoryFilesReader reader = new(files, SmallFile.Limits);
+        return Play(files, reader.Read, () => reader.Gap, () => reader.Failure, reader.Events);
     }
 
     /// <summary>What stands under a key. It can be null, but the key has to be there, or a list would mean something else without a word.</summary>
@@ -127,28 +166,28 @@ public sealed class SmallListTests
     }
 
     /// <summary>The whole stream, in the form of the lists.</summary>
-    private static JsonObject Read(JsonObject list)
+    private static JsonObject Play(
+        ListedFile[] files,
+        Func<FilesItem> read,
+        Func<Gap> gap,
+        Func<FilesFailure?> failure,
+        List<EventHubsEvent> events
+    )
     {
-        ListedFile[] files =
-        [
-            .. Of(list, "files").AsArray().Select((file, index) => FileOf(file.ShouldNotBeNull(), index)),
-        ];
-        Start start = StartOf(Of(list, "start").AsObject());
-        FilesReader reader = new(files, start, SmallFile.Limits);
         JsonArray items = [];
         JsonObject end;
         try
         {
             FilesItem item;
-            while ((item = reader.Read()) is FilesItem.Events or FilesItem.Gap)
+            while ((item = read()) is FilesItem.Events or FilesItem.Gap)
             {
                 if (item is FilesItem.Gap)
                 {
-                    items.Add(Written(reader.Gap));
+                    items.Add(Written(gap()));
                     continue;
                 }
-                reader.Events.ShouldNotBeEmpty();
-                foreach (EventHubsEvent one in reader.Events)
+                events.ShouldNotBeEmpty();
+                foreach (EventHubsEvent one in events)
                 {
                     items.Add(
                         new JsonObject
@@ -164,7 +203,7 @@ public sealed class SmallListTests
             }
             end = item switch
             {
-                FilesItem.Failed => Written(reader.Failure.ShouldNotBeNull(), files),
+                FilesItem.Failed => Written(failure().ShouldNotBeNull(), files),
                 FilesItem.End => new JsonObject { ["error"] = null },
                 _ => throw new InvalidDataException($"{item}"),
             };
@@ -180,12 +219,7 @@ public sealed class SmallListTests
                 ["last_given"] = error.LastSequenceNumber,
             };
         }
-        reader.Read().ShouldBe(FilesItem.End, "nothing comes after the end");
-        if (reader.Failure?.Mismatch is Mismatch mismatch)
-        {
-            // The lists have only the other event, since this one is that of the start.
-            mismatch.Expected.ShouldBe(start.ShouldBeOfType<Start.Resume>().Event);
-        }
+        read().ShouldBe(FilesItem.End, "nothing comes after the end");
         return new JsonObject { ["items"] = items, ["end"] = end };
     }
 

@@ -42,6 +42,9 @@ internal sealed class CaptureFileReader
     /// <summary>The framing of the blocks, to ask what it needs of a file that arrives in pieces.</summary>
     public CaptureBlocks Blocks => _reader.Blocks;
 
+    /// <summary>Where the block that was read last starts in the file.</summary>
+    public long BlockOffset => _reader.BlockOffset;
+
     /// <summary>The events of the block that was read last, up to one that cannot be used.</summary>
     public List<EventHubsEvent> Events => _state.Events;
 
@@ -146,13 +149,16 @@ internal sealed class CaptureFileReader
     /// <summary>The error for the stored event at <paramref name="place"/> in the block.</summary>
     public CaptureFormatException Unusable(EventFault fault, int place)
     {
-        CaptureError error = fault switch
+        long number = _state.Stored.Events[place].SequenceNumber;
+        return CaptureFormatException.OfEvent(ErrorOf(fault), BlockOffset, place, number, Last);
+    }
+
+    /// <summary>The public name of what is wrong with an event.</summary>
+    public static CaptureError ErrorOf(EventFault fault) =>
+        fault switch
         {
             EventFault.SequenceNumberNotRising => CaptureError.SequenceNumberNotRising,
             EventFault.EnqueuedTimeUnusable => CaptureError.EnqueuedTimeUnusable,
             _ => CaptureError.OffsetUnusable,
         };
-        long number = _state.Stored.Events[place].SequenceNumber;
-        return CaptureFormatException.OfEvent(error, _reader.BlockOffset, place, number, Last);
-    }
 }

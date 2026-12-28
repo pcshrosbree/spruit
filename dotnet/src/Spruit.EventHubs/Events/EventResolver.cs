@@ -125,6 +125,41 @@ internal sealed class EventResolver
     }
 
     /// <summary>
+    /// Makes the first events of a block, which somebody else has judged: their numbers rise, and their times and offsets can be used. They come
+    /// in place of what was in <paramref name="events"/>. The last event and the merge time that this resolver keeps for itself play no part.
+    /// </summary>
+    /// <param name="block">The block's events as stored.</param>
+    /// <param name="events">Takes the events.</param>
+    /// <param name="count">How many to make.</param>
+    /// <param name="greatest">The greatest enqueued time before them (MERGE-2). Null if they are the first.</param>
+    /// <exception cref="InvalidOperationException">
+    /// An event has no usable enqueued time. The list contains only the events made before it. This method does not check sequence numbers or offsets
+    /// again.
+    /// </exception>
+    public void MakeEvents(List<StoredEvent> block, List<EventHubsEvent> events, int count, DateTimeOffset? greatest)
+    {
+        events.Clear();
+        try
+        {
+            for (int place = 0; place < count; place++)
+            {
+                _dropped.Clear();
+                SystemValues system = ResolveSystemProperties(block[place]);
+                DateTimeOffset time = system.EnqueuedTime
+                    ?? throw new InvalidOperationException("Nobody has judged this event. It has no time.");
+                DateTimeOffset mergeTime = Later(greatest, time);
+                greatest = mergeTime;
+                events.Add(EventOf(block[place], ref system, time, mergeTime));
+            }
+        }
+        finally
+        {
+            _dropped.Clear();
+            _kept.Clear();
+        }
+    }
+
+    /// <summary>
     /// Gives back all memory that would be used again. The merge time and the last event's position stay. Allocates nothing, since nothing
     /// is in the lists between blocks.
     /// </summary>
@@ -151,39 +186,51 @@ internal sealed class EventResolver
         return null;
     }
 
-    /// <summary>
-    /// Makes the event that a program gets. The faults are looked for in the order that CAP-3 gives: the number, the time, the
-    /// offset.
-    /// </summary>
+    /// <summary>Makes the event that a program gets, if it can come behind the last one.</summary>
     private EventFault? Resolve(StoredEvent stored, out EventHubsEvent? result)
     {
         result = null;
-        if (stored.SequenceNumber <= Last?.SequenceNumber)
+        long? last = Last?.SequenceNumber;
+        if (!EventFields.Rises(stored.SequenceNumber, last))
         {
+            // Before the rest is looked at, which can need memory.
             return EventFault.SequenceNumberNotRising;
         }
         _dropped.Clear();
         SystemValues system = ResolveSystemProperties(stored);
-        if (system.EnqueuedTime is not DateTimeOffset enqueuedTime)
-        {
-            return EventFault.EnqueuedTimeUnusable;
-        }
-        if (stored.Offset.Length == 0)
+        DateTimeOffset enqueuedTime = system.EnqueuedTime.GetValueOrDefault();
+        EventFields fields = new(stored.SequenceNumber, system.EnqueuedTime, stored.Offset);
+        if (fields.FaultBehind(last) is EventFault fault)
         {
             _timeWithoutOffset = enqueuedTime;
-            return EventFault.OffsetUnusable;
+            return fault;
         }
+        DateTimeOffset mergeTime = Later(_mergeTime, enqueuedTime);
+        result = EventOf(stored, ref system, enqueuedTime, mergeTime);
+        _mergeTime = mergeTime;
+        Last = new EventPosition(stored.SequenceNumber, enqueuedTime);
+        _given = true;
+        return null;
+    }
+
+    private static DateTimeOffset Later(DateTimeOffset? before, DateTimeOffset time) =>
+        before is DateTimeOffset known && known > time ? known : time;
+
+    /// <summary>The event with these values. What was dropped from it is in <see cref="_dropped"/>, and gets longer here.</summary>
+    private EventHubsEvent EventOf(
+        StoredEvent stored,
+        ref SystemValues system,
+        DateTimeOffset enqueuedTime,
+        DateTimeOffset mergeTime
+    )
+    {
         string? partitionKey = ChoosePartitionKey(ref system);
         StoredProperty[] properties = ResolveProperties(stored.Properties);
         if (stored.HasUnusablePropertyKey)
         {
             _dropped.Add(new DroppedKey(DroppedPlace.Property, null));
         }
-        DateTimeOffset mergeTime = _mergeTime is DateTimeOffset before && before > enqueuedTime ? before : enqueuedTime;
-        _mergeTime = mergeTime;
-        Last = new EventPosition(stored.SequenceNumber, enqueuedTime);
-        _given = true;
-        result = new EventHubsEvent
+        return new EventHubsEvent
         {
             SequenceNumber = stored.SequenceNumber,
             Offset = stored.Offset,
@@ -196,7 +243,6 @@ internal sealed class EventResolver
             Fields = system.Fields ?? MessageFields.None,
             Dropped = _dropped.Count == 0 ? [] : Array.AsReadOnly(_dropped.ToArray()),
         };
-        return null;
     }
 
     /// <summary>What the pass over the fields and the annotations finds.</summary>

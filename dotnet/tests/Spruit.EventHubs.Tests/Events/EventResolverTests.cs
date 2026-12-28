@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json.Nodes;
 using Shouldly;
 using Spruit.EventHubs.Capture;
 using Spruit.EventHubs.Events;
@@ -68,6 +69,106 @@ public sealed class EventResolverTests
         next.Dropped.ShouldBeEmpty();
         next.Annotations.Entries.ShouldBeEmpty();
         next.Properties.Entries.ShouldBeEmpty();
+    }
+
+    /// <summary>To say that a number does not rise, nothing of the event has to be read, so it needs no memory.</summary>
+    [Fact]
+    public void ResolveBlock_ANumberThatDoesNotRise_IsFoundBeforeTheRestIsRead()
+    {
+        EventResolver resolver = new();
+        int asked = 0;
+        using CaptureFileTests.WatchedMemory<StoredProperty> memory = new([Long("x-opt-enqueued-time", Time)], () =>
+            asked++
+        );
+        StoredEvent again = Stored(1, [], []);
+        again.SystemProperties = memory.Memory;
+        List<EventHubsEvent> events = [];
+
+        EventError? error = resolver.ResolveBlock([Stored(1, [Long("x-opt-enqueued-time", Time)], []), again], events);
+
+        error.ShouldNotBeNull().Fault.ShouldBe(EventFault.SequenceNumberNotRising);
+        events.ShouldHaveSingleItem();
+        asked.ShouldBe(0);
+    }
+
+    /// <summary>
+    /// The events are the same as if this resolver had judged them, up to the count that was asked for. What one of them lost is not in the next.
+    /// </summary>
+    [Fact]
+    public void MakeEvents_EventsThatWereJudged_AreThoseOfTheWholeWay()
+    {
+        StoredProperty[] twice = [Long("lost", 1), Long("lost", 2)];
+        List<StoredEvent> block =
+        [
+            Stored(1, [Long("x-opt-enqueued-time", Time + 5), .. twice], twice),
+            Stored(2, [Long("x-opt-enqueued-time", Time), Text("subject", "words")], [Long("own", 3)]),
+            Stored(3, [Long("x-opt-enqueued-time", Time + 9)], []),
+        ];
+        block[0].Body = "bytes"u8.ToArray();
+        block[1].Body = Array.Empty<byte>();
+        List<EventHubsEvent> whole = [];
+        new EventResolver().ResolveBlock(block, whole).ShouldBeNull();
+        List<EventHubsEvent> made = [whole[2]];
+
+        new EventResolver().MakeEvents(block, made, count: 2, greatest: null);
+
+        made.Select(one => one.SequenceNumber).ShouldBe([1, 2]);
+        foreach ((EventHubsEvent one, EventHubsEvent other) in made.Zip(whole))
+        {
+            one.MergeTime.ShouldBe(other.MergeTime);
+            JsonNode
+                .DeepEquals(
+                    CanonicalForm.Written(one, includeOffset: true),
+                    CanonicalForm.Written(other, includeOffset: true)
+                )
+                .ShouldBeTrue();
+        }
+        made[0].Dropped.Count.ShouldBe(2);
+        made[1].Dropped.ShouldBeEmpty();
+    }
+
+    /// <summary>No event may come out with a time that nobody gave it.</summary>
+    [Fact]
+    public void MakeEvents_AnEventWithoutATime_IsNotMade()
+    {
+        List<EventHubsEvent> made = [];
+
+        Should.Throw<InvalidOperationException>(() =>
+            new EventResolver().MakeEvents([Stored(1, [], [])], made, count: 1, greatest: null)
+        );
+
+        made.ShouldBeEmpty();
+    }
+
+    /// <summary>What the resolver knows of the events that it has judged itself is as before.</summary>
+    [Fact]
+    public void MakeEvents_LaterEvents_ChangeNothingForTheNextOneThatIsJudged()
+    {
+        EventResolver resolver = new();
+        Resolve(resolver, Stored(10, [Long("x-opt-enqueued-time", Time + 5)], []));
+
+        resolver.MakeEvents([Stored(20, [Long("x-opt-enqueued-time", Time + 9)], [])], [], count: 1, greatest: null);
+
+        (resolver.Last?.SequenceNumber, resolver.LastGiven).ShouldBe((10, 10));
+        Resolve(resolver, Stored(11, [Long("x-opt-enqueued-time", Time + 4)], []))
+            .MergeTime.ShouldBe(DateTimeOffset.FromUnixTimeMilliseconds(Time + 5));
+    }
+
+    [Theory]
+    [InlineData(-1, 0)]
+    [InlineData(1, 1)]
+    public void MakeEvents_TheGreatestTimeBefore_IsTheMergeTimeIfItIsLater(int before, int merge)
+    {
+        List<EventHubsEvent> made = [];
+
+        new EventResolver().MakeEvents(
+            [Stored(1, [Long("x-opt-enqueued-time", Time)], [])],
+            made,
+            count: 1,
+            DateTimeOffset.FromUnixTimeMilliseconds(Time + before)
+        );
+
+        made.ShouldHaveSingleItem().MergeTime.ShouldBe(DateTimeOffset.FromUnixTimeMilliseconds(Time + merge));
     }
 
     [Fact]
@@ -453,27 +554,38 @@ public sealed class EventResolverTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (WeakReference System, WeakReference Own, WeakReference Key) ResolveAndForget(
         EventResolver resolver,
-        StoredProperty[] time
+        StoredProperty[] time,
+        bool isJudged
     )
     {
         // Made here, since a literal is never collected.
         string twice = new('t', 3);
         StoredProperty annotation = Bytes("annotation", 1);
         StoredProperty property = Bytes("property", 2);
-        resolver.ResolveBlock([Stored(1, [.. time, annotation, Long(twice, 1), Long(twice, 2)], [property])], []);
+        StoredEvent stored = Stored(1, [.. time, annotation, Long(twice, 1), Long(twice, 2)], [property]);
+        if (isJudged)
+        {
+            resolver.MakeEvents([stored], [], count: 1, greatest: null);
+        }
+        else
+        {
+            resolver.ResolveBlock([stored], []);
+        }
         return (ToTheArrayOf(annotation), ToTheArrayOf(property), new WeakReference(twice));
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ResolveBlock_AfterABlock_KeepsNoneOfItsValues(bool hasATime)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void ResolveBlock_AfterABlock_KeepsNoneOfItsValues(bool hasATime, bool isJudged)
     {
         EventResolver resolver = new();
 
         (WeakReference system, WeakReference own, WeakReference key) = ResolveAndForget(
             resolver,
-            hasATime ? [Long("x-opt-enqueued-time", Time)] : []
+            hasATime ? [Long("x-opt-enqueued-time", Time)] : [],
+            isJudged
         );
         Collect();
 
