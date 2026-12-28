@@ -1,6 +1,6 @@
 # Testing strategy
 
-> **Status:** design, built in part: both libraries share cases for Capture files, for the files of a partition, for file names, for retries and for storage's answers. Some retry cases are for one language only. .NET also reads AMQP messages, made-up ones and 14 recorded ones. This page explains what the design needs tested,
+> **Status:** design, built in part: both libraries share cases for Capture files, for the files of a partition, for file names, for retries and for storage's answers. Some retry cases are for one language only. Both also read AMQP messages, made-up ones and 14 recorded ones. This page explains what the design needs tested,
 > and why. How to write and run tests (layout, commands, golden-data rules, coverage) is in the
 > contributor guide, [Testing](../contributing/testing.md). How the author of a program tests it is in [Testing a program that uses Spruit](testing-programs.md).
 

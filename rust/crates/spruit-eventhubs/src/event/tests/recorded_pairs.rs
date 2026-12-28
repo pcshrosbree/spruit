@@ -1,6 +1,5 @@
 //! The recorded pairs in `testdata/pairs/`: one event each, as the message that a hub sent and as the file that Capture
-//! wrote. Both have to give the same event. This crate reads no messages yet, so only the files are read here. The .NET
-//! implementation reads both.
+//! wrote. Both have to give the same event. The files are read here, and the messages in `live/tests/shared_cases.rs`.
 
 use std::fs;
 use std::path::{Path, PathBuf};

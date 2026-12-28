@@ -130,7 +130,7 @@ This is what exists in each language today:
 | Ask storage for one page of the list of files | built, not yet exposed | built, not yet exposed |
 | Try a request to storage again, with waits and a time limit | built, not yet exposed | built, not yet exposed |
 | Tell by the names which files belong to a partition | built, not yet exposed | built, not yet exposed |
-| Make an event from the bytes of a live message | built, not yet exposed | no code yet |
+| Make an event from the bytes of a live message | built, not yet exposed | built, not yet exposed |
 | Connect to a hub and receive | no code yet | no code yet |
 
 **Built, not yet exposed** means: the code is in the libraries, with tests. No program can call it yet. The reader of a partition's files doesn't get them from storage yet, and nothing receives events from a hub.
@@ -144,8 +144,8 @@ program can call it yet. It gets a list of files, each either whole in memory or
 gone or archived, and the read ends with that list. It asks no storage for files.
 
 **Beside it are parts that are not joined to it yet:** in both libraries, asking storage for one page of the list of files,
-the rules for trying a request again, and those for file names. .NET can also make an event from the
-bytes of a live message, and read the hub's answer to the question how far a partition goes. Nothing sends that question yet.
+the rules for trying a request again, those for file names, and making an event from the
+bytes of a live message. .NET can also read the hub's answer to the question how far a partition goes. Nothing sends that question yet.
 
 **The next part is reading files in parts from storage,** so that this reader no longer needs them whole.
 

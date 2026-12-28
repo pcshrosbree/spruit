@@ -1,6 +1,6 @@
 # Live cases
 
-> *Reads of one partition from the hub, and reads that begin in Capture's files and go on in the hub. Each case says what the hub holds, what happens there, and which stream has to come out. The events are invented, and the expected streams are written by hand from the specification. The tests of the .NET library read each message of these cases. No library runs the whole streams yet, since neither has a live reader.*
+> *Reads of one partition from the hub, and reads that begin in Capture's files and go on in the hub. Each case says what the hub holds, what happens there, and which stream has to come out. The events are invented, and the expected streams are written by hand from the specification. The tests of both libraries read each message of these cases. No library runs the whole streams yet, since neither has a live reader.*
 
 The cases in [`testdata/partition/`](../partition/README.md) read files only. These need a hub, or something that stands in for one in a test. The cases need no Azure and no clock.
 

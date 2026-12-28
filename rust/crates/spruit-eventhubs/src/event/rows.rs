@@ -73,14 +73,18 @@ pub(super) enum DroppedKey {
     System(usize),
     /// The key of this entry of `Properties`.
     Property(usize),
+    /// The key cannot be used, so it has no name.
+    Unnamed,
 }
 
 impl DroppedRow {
+    /// The key's name. `None` only for [`DroppedKey::Unnamed`]: the others were made for entries that are there.
     pub(super) fn key<'b>(&self, stored: StoredEvent<'b>) -> Option<&'b str> {
         match self.key {
             DroppedKey::PartitionKey => Some(PARTITION_KEY),
             DroppedKey::System(index) => stored.system_property(index).map(|(key, _)| key),
             DroppedKey::Property(index) => stored.property(index).map(|(key, _)| key),
+            DroppedKey::Unnamed => None,
         }
     }
 }

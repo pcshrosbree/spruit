@@ -10,8 +10,8 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 use spruit_eventhubs::{
-    CaptureBlock, CaptureErrorKind, CaptureFile, CaptureFormatError, DroppedKey, DroppedPlace,
-    PropertyValue, ReadError, Timestamp,
+    CaptureBlock, CaptureErrorKind, CaptureFile, CaptureFormatError, PropertyValue, ReadError,
+    Timestamp,
 };
 
 fn case(name: &str) -> Vec<u8> {
@@ -290,18 +290,6 @@ fn a_time_becomes_the_system_time_of_the_same_moment() {
     assert_eq!(time.unix_milliseconds(), 1_797_546_074_123);
     let expected = SystemTime::UNIX_EPOCH + Duration::from_millis(1_797_546_074_123);
     assert_eq!(time.to_system_time(), Some(expected));
-}
-
-#[test]
-fn dropped_keys_can_be_compared_and_sorted() {
-    let key = |place, key| DroppedKey { place, key };
-    let mut keys = [
-        key(DroppedPlace::Property, "a"),
-        key(DroppedPlace::Field, "b"),
-        key(DroppedPlace::Field, "a"),
-    ];
-    keys.sort_unstable();
-    assert_eq!(keys.map(|key| key.key), ["a", "b", "a"]);
 }
 
 #[test]

@@ -1,8 +1,8 @@
 # Test data
 
 Golden inputs and expected outputs for the .NET and Rust test suites. Both run the cases in `capture/`, `stream/`,
-`partition/` and `answers/`, read the files in `pairs/`, and those in `names/` but for the warnings. In `retry/`, each runs the cases that are for it. So
-far only .NET reads the messages in `pairs/` and the single ones in `live/`, and runs the cases in `hub-answers/`. No library runs the live
+`partition/` and `answers/`, and those in `names/` but for the warnings. Both read the files and the messages in `pairs/`, and the single messages in `live/`. In `retry/`, each runs the cases that are for it. So
+far only .NET runs the cases in `hub-answers/`. No library runs the live
 streams, or the cases in `merge/`, yet. Given the same
 inputs, both implementations must produce the same stream items in the same order, wherever
 the specification fixes that order. Where it leaves a freedom, as the merge cases do for some

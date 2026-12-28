@@ -116,11 +116,9 @@ impl<'b> EventHubsEvent<'b> {
     /// almost every event.
     pub fn dropped(&self) -> impl Iterator<Item = DroppedKey<'b>> + use<'b> {
         let stored = self.stored;
-        self.dropped.iter().filter_map(move |row| {
-            Some(DroppedKey {
-                place: row.place,
-                key: row.key(stored)?,
-            })
+        self.dropped.iter().map(move |row| DroppedKey {
+            place: row.place,
+            key: row.key(stored),
         })
     }
 }

@@ -6,8 +6,8 @@
 > however they were sent: over AMQP, through Kafka's endpoint or over HTTPS.*
 
 > **Status:** specified in part, with open points ([#16](https://github.com/pcshrosbree/spruit/issues/16)). Its golden data for events
-> from a Capture file is in [`testdata/stream/`](../testdata/stream/README.md); [`testdata/live/`](../testdata/live/README.md) has made-up live messages with the events that they give, some with wrong values in them. The tests of the .NET library read them. [`testdata/pairs/`](../testdata/pairs/README.md) has 14 recorded events, each as a live message and as Capture's file. Cases for all conversions are still to come
-> ([#19](https://github.com/pcshrosbree/spruit/issues/19)). Both libraries make events from a Capture file by these rules. The .NET library can also make one from the bytes of a live message. That part is internal, and no program can call it yet. Neither library receives messages yet.
+> from a Capture file is in [`testdata/stream/`](../testdata/stream/README.md); [`testdata/live/`](../testdata/live/README.md) has made-up live messages with the events that they give, some with wrong values in them. The tests of both libraries read them. [`testdata/pairs/`](../testdata/pairs/README.md) has 14 recorded events, each as a live message and as Capture's file. Cases for all conversions are still to come
+> ([#19](https://github.com/pcshrosbree/spruit/issues/19)). Both libraries make events by these rules, from a Capture file and from the bytes of a live message. The second part is internal, and no program can call it yet. Neither library receives messages yet.
 >
 > **Evidence:** the rules for events sent over AMQP rest on the runs of [decision 0019](../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md). For the other two there is [one run](../spikes/results/kafka-run.md), in December 2026 on one Standard namespace: ten events sent through
 > Kafka's endpoint and one over HTTPS, each read live and from Capture.

@@ -9,7 +9,7 @@ use crate::Timestamp;
 use crate::capture::PropertyValue;
 use crate::capture::batch::{Batch, BatchError, Event as StoredEvent, push_row};
 
-pub(super) const ENQUEUED_TIME: &str = "x-opt-enqueued-time";
+pub(crate) const ENQUEUED_TIME: &str = "x-opt-enqueued-time";
 const PARTITION_KEY: &str = "x-opt-partition-key";
 const KAFKA_KEY: &str = "x-opt-kafka-key";
 /// Names of the hub's own that a record has elsewhere, or that only live has. They are left out unchecked (EVENT-12).
@@ -150,6 +150,24 @@ impl EventBatch {
     #[cfg(test)]
     pub(crate) fn resolve(&mut self, read: &mut ReadState) -> Result<(), ResolveError> {
         self.resolve_from(0, read)
+    }
+
+    /// Says of the last event that it has lost a value whose key cannot be used (EVENT-21). Only a live message can have one:
+    /// Capture's files hold their keys as text.
+    ///
+    /// Call it right after a [`EventBatch::resolve_from`] that went well. After one that failed, rows can be left that are part of
+    /// no event, and they would become this one's.
+    pub(crate) fn drop_unnamed(&mut self, place: DroppedPlace) -> Result<(), BatchError> {
+        debug_assert!(!self.is_empty(), "the row would be nobody's");
+        let row = DroppedRow {
+            place,
+            key: DroppedKey::Unnamed,
+        };
+        push_row(&mut self.rows.dropped, row)?;
+        if let Some(event) = self.rows.events.last_mut() {
+            event.dropped.end = self.rows.dropped.len();
+        }
+        Ok(())
     }
 
     pub(crate) fn is_empty(&self) -> bool {

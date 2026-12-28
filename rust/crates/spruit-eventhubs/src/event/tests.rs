@@ -279,7 +279,7 @@ fn a_repeated_key_is_found_wherever_it_stands_among_many() {
     batch.resolve(&mut ReadState::default()).unwrap();
 
     let event = batch.events().next().unwrap();
-    let dropped: Vec<_> = event.dropped().map(|dropped| dropped.key).collect();
+    let dropped: Vec<_> = event.dropped().filter_map(|dropped| dropped.key).collect();
     assert_eq!(dropped, ["key-0"]);
     assert_eq!(event.properties().len(), MANY - 1);
 }
@@ -371,7 +371,7 @@ fn a_system_property_that_is_null_twice_is_reported() {
     let dropped: Vec<_> = event.dropped().collect();
     let subject = DroppedKey {
         place: DroppedPlace::Field,
-        key: "subject",
+        key: Some("subject"),
     };
     assert_eq!(dropped, [subject]);
     assert_eq!(event.fields().subject(), None);
@@ -405,4 +405,26 @@ fn an_event_that_a_read_starts_after_needs_a_time_and_an_offset() {
     assert_eq!(position_of("100", &[(key, PropertyValue::Null)]), without);
     let too_late = PropertyValue::Long(i64::MAX);
     assert_eq!(position_of("100", &[(key, too_late)]), without);
+}
+
+#[test]
+fn dropped_keys_can_be_compared_and_sorted() {
+    let key = |place, key| DroppedKey { place, key };
+    let mut keys = [
+        key(DroppedPlace::Property, Some("a")),
+        key(DroppedPlace::Field, Some("b")),
+        key(DroppedPlace::Field, Some("a")),
+        key(DroppedPlace::Field, None),
+    ];
+    keys.sort_unstable();
+    // By the place, then by the key. One without a name comes before every other.
+    let expected = [
+        key(DroppedPlace::Field, None),
+        key(DroppedPlace::Field, Some("a")),
+        key(DroppedPlace::Field, Some("b")),
+        key(DroppedPlace::Property, Some("a")),
+    ];
+    assert_eq!(keys, expected);
+    assert_ne!(expected[1], expected[2], "the key counts");
+    assert_ne!(expected[1], expected[3], "the place counts");
 }

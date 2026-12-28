@@ -14,7 +14,7 @@ const DAYS_IN_A_YEAR: i64 = 365;
 const FEBRUARY: i64 = 2;
 
 /// Whether the time lies in the years 1 to 9999.
-pub(super) fn in_range(milliseconds: i64) -> bool {
+pub(crate) fn in_range(milliseconds: i64) -> bool {
     (FIRST..=LAST).contains(&milliseconds)
 }
 

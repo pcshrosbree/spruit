@@ -1,6 +1,6 @@
 # Recorded pairs
 
-> *Fourteen events, each recorded twice: as the AMQP message that a hub sent, and as the file that Capture wrote. Both have to give the same event. What we sent is invented. The rest is what Azure made of it, byte for byte. The tests of both libraries, .NET and Rust, read the files. So far, only the .NET tests read the messages.*
+> *Fourteen events, each recorded twice: as the AMQP message that a hub sent, and as the file that Capture wrote. Both have to give the same event. What we sent is invented. The rest is what Azure made of it, byte for byte. The tests of both libraries, .NET and Rust, read both.*
 
 They come from [a run on Azure](../../spikes/results/hub-made-again-run.md) on 27 December 2026, with one Standard namespace. The other messages in the test data, in [`live/`](../live/README.md), are made up.
 

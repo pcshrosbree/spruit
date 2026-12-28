@@ -70,6 +70,11 @@ mod canonical_form;
 mod capture;
 mod capture_file;
 mod event;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "nothing receives messages from a hub yet")
+)]
+mod live;
 mod local_capture_file;
 #[cfg_attr(
     not(test),
@@ -132,4 +137,21 @@ pub fn fuzz_capture_header(input: &[u8]) -> Option<usize> {
 #[must_use]
 pub fn fuzz_capture_file(input: &[u8]) -> [usize; 2] {
     capture::count_events(input)
+}
+
+#[cfg(fuzzing)]
+#[doc(hidden)]
+pub use live::FuzzedMessage;
+
+/// Reads `input` as a live message for the fuzz target, and returns what came of it.
+///
+/// # Panics
+///
+/// If another message before it changes the result. Or if a byte behind a sound message does not make the same event
+/// unreadable. So a run that is short of memory can panic too.
+#[cfg(fuzzing)]
+#[doc(hidden)]
+#[must_use]
+pub fn fuzz_live_message(input: &[u8]) -> FuzzedMessage {
+    live::check_message(input)
 }

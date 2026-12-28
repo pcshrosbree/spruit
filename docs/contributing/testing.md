@@ -109,7 +109,7 @@ In C# and F#, put the same three paragraphs in the test's XML doc comment, insid
 > [`testdata/stream/`](../../testdata/stream/README.md) and
 > [`testdata/partition/`](../../testdata/partition/README.md). Their tests compare the results
 > with what those files expect. Almost all of these files are made up. The first cases for the live hub are in
-> [`testdata/live/`](../../testdata/live/README.md). The tests of the .NET library read each message of these cases. No library runs the whole streams yet, since neither has a live reader. [`testdata/pairs/`](../../testdata/pairs/README.md) has 14 recorded events, each as a message and as Capture's file. Both libraries read the files, and .NET the messages too. The tests
+> [`testdata/live/`](../../testdata/live/README.md). The tests of both libraries read each message of these cases. No library runs the whole streams yet, since neither has a live reader. [`testdata/pairs/`](../../testdata/pairs/README.md) has 14 recorded events, each as a message and as Capture's file. Both libraries read both. The tests
 > of the live hub, the switches and the merge, are still to be written.
 
 The .NET and Rust implementations share one specification, in
