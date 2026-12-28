@@ -1,6 +1,6 @@
 # Name cases
 
-> *Which names in a listing are Capture files of a partition, in which order the reader takes them, which name formats Spruit refuses, how a warning writes a name that almost fits, and how much of a long name an error keeps. The cases hold names alone and no files, so a test needs no storage. All names are invented. The tests of both libraries run `files.json`, `formats.json` and `errors.json`.*
+> *Which names in a listing are Capture files of a partition, in which order the reader takes them, which name formats Spruit refuses, how a warning writes a name that almost fits, how much of a long name an error keeps, and which entries are folders. The cases hold names and lengths and no files, so a test needs no storage. All names are invented. The tests of both libraries run `files.json`, `folders.json`, `formats.json` and `errors.json`.*
 
 They show [ITEM-23](../../spec/stream-items.md#the-partitions-blobs) and, for errors, [CAP-33](../../spec/capture-file.md#errors). [`check_name_cases.py`](../../spikes/capture-cases/check_name_cases.py) checks them against an implementation of these rules in Python, and `just spikes-cases-check` runs it.
 
@@ -21,6 +21,20 @@ They show [ITEM-23](../../spec/stream-items.md#the-partitions-blobs) and, for er
 | `late` | Present with `read`: the new files that come before one in `read`. They are in the order of `files`. The reader leaves them out and warns ([ITEM-22](../../spec/stream-items.md#what-is-not-an-item)) |
 
 A name in `listed` that is in neither `files` nor `almost` is passed over without a word.
+
+## Folders
+
+`folders.json` is a list of cases. Each is one partition and one listing in which an entry can be a folder ([decision 0122](../../docs/decisions/0122-control-characters-in-a-name-format-and-how-spruit-knows-a-folder.md), points 2 to 4).
+
+| Key | Meaning |
+| --- | --- |
+| `name`, `description`, `wrong_reader`, `format`, `namespace`, `hub`, `partition` | As in `files.json` |
+| `listed` | The entries as the listing gives them, each with its `name` and its `length`, or `null` if the listing gives none |
+| `folders` | The names that are a folder by storage's answer, if anybody asks. After a question about any other name, storage says that it is a file |
+| `asked` | The names that Spruit asks about if it needs every file of the listing. Each stands here once, and Spruit asks once about it, however many entries it has. It asks about no other name |
+| `files` | The files of the partition, in the order of ITEM-23, without the folders. Each name stands here once |
+
+What each answer to the question means is in the [cases for storage's answers](../answers/README.md#foldersjson).
 
 ## Formats
 
@@ -59,8 +73,8 @@ A long name is given as a list of pieces, each a text and how often it comes: `[
 ## What the cases do not cover
 
 - **How often the reader warns:** once for each name in a stream, and for a limited number of names.
-- **Folders** that a listing gives as entries.
-- **A name that a listing has twice.** Its last entry counts, with its version and its tier. The cases hold names alone.
+- **When Spruit asks whether an entry is a folder,** whether it asks again after another listing, and what follows if that question fails.
+- **Which entry counts if a listing has a name twice.** It is the last one, with its version and its tier. The cases hold neither.
 - **Several listings:** a file that goes away after it has given events, and the order of names over several pages.
 - **An error that lists files:** see `unread` in [the partition cases](../partition/README.md#a-case).
 - **What the reader does with the files:** see [the partition cases](../partition/README.md).

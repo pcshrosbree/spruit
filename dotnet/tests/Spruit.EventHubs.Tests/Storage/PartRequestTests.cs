@@ -649,13 +649,17 @@ public sealed class PartRequestTests
     }
 
     /// <summary>
-    /// These answers have a meaning of their own for a part of a file alone. For a page of a listing and for the question about a folder, each stays a refusal.
+    /// These answers have a meaning of their own for a part of a file alone. For a page of a listing, each stays a refusal. So it is for the question about a folder, but for a 404: that says that the entry has gone.
     /// </summary>
     [Theory]
-    [InlineData(412, "ConditionNotMet")]
-    [InlineData(404, "BlobNotFound")]
-    [InlineData(409, "BlobArchived")]
-    public async Task AskAsync_OtherRequestsGetTheSameAnswer_ItIsARefusal(int status, string code)
+    [InlineData(412, "ConditionNotMet", nameof(AnswerFault.Refused))]
+    [InlineData(404, "BlobNotFound", nameof(AnswerFault.Gone))]
+    [InlineData(409, "BlobArchived", nameof(AnswerFault.Refused))]
+    public async Task AskAsync_OtherRequestsGetTheSameAnswer_ItMeansSomethingElse(
+        int status,
+        string code,
+        string ofFolder
+    )
     {
         await using StorageServer server = new(_ => ServerAnswer.Of(status, headers: $"x-ms-error-code: {code}\r\n"));
         using HttpClient connection = ToServer.Client(server.Port);
@@ -668,7 +672,7 @@ public sealed class PartRequestTests
             .IsFolderAsync(container.AddressOf("a.avro").ShouldNotBeNull(), new SilenceCount(), Cancel)
             .WaitAsync(s_longEnough, Cancel);
 
-        (page.Answer.Fault, folder.Answer.Fault).ShouldBe((AnswerFault.Refused, AnswerFault.Refused));
+        (page.Answer.Fault, folder.Answer.Fault?.ToString()).ShouldBe((AnswerFault.Refused, ofFolder));
     }
 
     /// <summary>After these another try can help, whatever the code says.</summary>

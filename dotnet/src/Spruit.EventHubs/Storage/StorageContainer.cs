@@ -91,20 +91,20 @@ internal sealed class StorageContainer
         EntryAddress entry,
         ITryReport report,
         CancellationToken stop
-    ) => AskAsync(new StorageTry(RequestKind.ReadFile, report), async credential =>
+    )
+    {
+        StorageTry current = new(RequestKind.ReadFile, report) { AsksForKind = true };
+        return AskAsync(current, async credential =>
         {
 #pragma warning disable RS0030 // This is the one place that sends requests to storage.
             Response<BlobProperties> properties = await new BlobClient(entry.Address, credential, _options)
                 .GetPropertiesAsync(cancellationToken: stop)
                 .ConfigureAwait(false);
 #pragma warning restore RS0030
-            using Response answer = properties.GetRawResponse();
-            // Only an account with folders has the header.
-            return new StorageAnswer<bool>(
-                answer.Headers.TryGetValue("x-ms-resource-type", out string? type)
-                    && string.Equals(type, "directory", StringComparison.OrdinalIgnoreCase)
-            );
+            properties.GetRawResponse().Dispose();
+            return new StorageAnswer<bool>(current.IsFolder);
         });
+    }
 
     /// <summary>Asks once for what is missing of a part. The bytes go to their place while they come. The task does not fail: each failure is a value.</summary>
     /// <returns>How many bytes this try has brought, if it has brought all that were missing.</returns>
@@ -204,7 +204,7 @@ internal sealed class StorageContainer
         CancellationToken stop
     )
     {
-        GetBlobsOptions options = new() { Prefix = prefix, StartFrom = from };
+        GetBlobsOptions options = ListingOptions(prefix, from);
 #pragma warning disable RS0030 // This is the one place that sends requests to storage.
         IAsyncEnumerator<Page<BlobItem>> pages = client
             .GetBlobsAsync(options, stop)
@@ -223,6 +223,18 @@ internal sealed class StorageContainer
                 : new StorageAnswer<ListingPage>(AnswerFault.NoListing, head: null);
         }
     }
+
+    /// <summary>
+    /// What the library is told about a listing. The form has to be named: Spruit reads a page in XML alone (ITEM-24), and what the library asks for by itself
+    /// can change with its version.
+    /// </summary>
+    internal static GetBlobsOptions ListingOptions(string prefix, string? from) =>
+        new()
+        {
+            Prefix = prefix,
+            StartFrom = from,
+            ResponseFormat = StorageResponseFormat.Xml,
+        };
 
     /// <returns>Null if an entry has an empty name or a negative length.</returns>
     private static ListingPage? PageOf(Page<BlobItem> page)

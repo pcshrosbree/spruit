@@ -3,6 +3,7 @@
 
 mod characters;
 mod format;
+mod listing;
 mod machine;
 mod partition_names;
 #[cfg(test)]

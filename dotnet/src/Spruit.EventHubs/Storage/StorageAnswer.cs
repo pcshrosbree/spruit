@@ -20,13 +20,13 @@ internal enum AnswerFault
     /// <summary>The file is no longer the one that was listed (decision 0070, point 4).</summary>
     Changed,
 
-    /// <summary>The file is no longer there (decision 0070). Only the code BlobNotFound says so: a 404 without it can come from a proxy or a wrong address.</summary>
+    /// <summary>The file is no longer there (decision 0070). After a request for a part, only the code BlobNotFound says so: a 404 without it can come from a proxy or a wrong address. After the question whether an entry is a folder, every 404 does (decision 0122, point 5).</summary>
     Gone,
 
     /// <summary>The file was moved to the archive tier since it was listed. Nothing can be read from there (decision 0122, point 7).</summary>
     InArchiveTier,
 
-    /// <summary>It says that all went well, but is not the part of the file that was asked for (decision 0111, point 1).</summary>
+    /// <summary>It says that all went well, but is not the part of the file that was asked for (decision 0111, point 1), or is no answer to the question whether an entry is a folder.</summary>
     NotWhatWasAsked,
 
     /// <summary>

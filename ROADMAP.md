@@ -161,6 +161,7 @@ This is what exists in each language today:
 | Sign in to storage before a request | built, not yet exposed | built, not yet exposed |
 | Try a request to storage again, with waits and a time limit | built, not yet exposed | built, not yet exposed |
 | Tell by the names which files belong to a partition | built, not yet exposed | built, not yet exposed |
+| Leave real folders out of the list of files | built, not yet exposed | built, not yet exposed |
 | Make an event from the bytes of a live message | built, not yet exposed | built, not yet exposed |
 | Open an encrypted connection to a hub | built, not yet exposed | no code yet |
 | Open an AMQP connection on it, and notice when it breaks or falls silent | built, not yet exposed | no code yet |

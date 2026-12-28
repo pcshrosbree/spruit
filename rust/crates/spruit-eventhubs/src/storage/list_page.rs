@@ -35,14 +35,6 @@ pub(crate) struct Entry {
     pub(crate) is_archived: bool,
 }
 
-impl Entry {
-    /// Its length does not tell a folder from a file. Then its properties have to be asked for, but only if its name is that of a file to
-    /// read. This does not look at the name: whoever asks does so first (decision 0122, point 2).
-    pub(crate) fn can_be_a_folder(&self) -> bool {
-        self.length.is_none_or(|length| length == 0)
-    }
-}
-
 impl TryFrom<ListBlobsResponse> for ListPage {
     type Error = Unusable;
 

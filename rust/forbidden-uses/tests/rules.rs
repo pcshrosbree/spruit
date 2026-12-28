@@ -9,10 +9,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Below `crates/spruit-eventhubs/src/`. A new file with rules belongs in this list.
-const FILES: [&str; 18] = [
+const FILES: [&str; 19] = [
     "names.rs",
     "names/characters.rs",
     "names/format.rs",
+    "names/listing.rs",
     "names/machine.rs",
     "names/partition_names.rs",
     "partition.rs",

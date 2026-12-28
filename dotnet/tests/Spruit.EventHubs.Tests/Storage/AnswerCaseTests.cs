@@ -19,6 +19,7 @@ public sealed class AnswerCaseTests
     private const int IdsAtLeast = 18;
     private const int PagesAtLeast = 101;
     private const int PartsAtLeast = 69;
+    private const int FoldersAtLeast = 24;
 
     private static readonly Uri s_address = new("https://account.example/files");
 
@@ -30,6 +31,7 @@ public sealed class AnswerCaseTests
     private static readonly List<JsonElement> s_ids = CasesIn("ids.json");
     private static readonly List<JsonElement> s_pages = CasesIn("pages.json");
     private static readonly List<JsonElement> s_parts = CasesIn("parts.json");
+    private static readonly List<JsonElement> s_folders = CasesIn("folders.json");
 
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
@@ -42,6 +44,8 @@ public sealed class AnswerCaseTests
     public static TheoryData<string> Pages() => [.. s_pages.Select(one => TextOf(one, "name"))];
 
     public static TheoryData<string> Parts() => [.. s_parts.Select(one => TextOf(one, "name"))];
+
+    public static TheoryData<string> Folders() => [.. s_folders.Select(one => TextOf(one, "name"))];
 
     /// <summary>A clock that stands still.</summary>
     private sealed class StillClock(DateTimeOffset now) : TimeProvider
@@ -86,6 +90,7 @@ public sealed class AnswerCaseTests
         s_ids.Count.ShouldBeGreaterThanOrEqualTo(IdsAtLeast);
         s_pages.Count.ShouldBeGreaterThanOrEqualTo(PagesAtLeast);
         s_parts.Count.ShouldBeGreaterThanOrEqualTo(PartsAtLeast);
+        s_folders.Count.ShouldBeGreaterThanOrEqualTo(FoldersAtLeast);
     }
 
     [Theory]
@@ -180,19 +185,56 @@ public sealed class AnswerCaseTests
     /// <summary>What the answer means, in the words of the cases.</summary>
     private static string MeaningOf(RequestResult<StorageAnswer<int>> result) =>
         result.HasAnswer(out StorageAnswer<int> answer)
-            ? answer.Fault switch
-            {
-                null => "part",
-                AnswerFault.Changed => "file-changed",
-                AnswerFault.Gone => "file-gone",
-                AnswerFault.InArchiveTier => "file-in-archive-tier",
-                AnswerFault.NotWhatWasAsked => "not-what-was-asked-for",
-                AnswerFault.Refused => "refused",
-                { } other => other.ToString(),
-            }
-        : result.End.LastFailure is RetryFailure.BrokenOff ? "broken-off"
-        : result.End.LastFailure is RetryFailure.Busy or RetryFailure.ServerError ? "tried-again"
-        : result.End.ToString();
+            ? answer.Fault is { } fault
+                ? MeaningOf(fault)
+                : "part"
+            : MeaningOf(result.End.LastFailure);
+
+    private static string MeaningOf(AnswerFault fault) =>
+        fault switch
+        {
+            AnswerFault.Changed => "file-changed",
+            AnswerFault.Gone => "file-gone",
+            AnswerFault.InArchiveTier => "file-in-archive-tier",
+            AnswerFault.NotWhatWasAsked => "not-what-was-asked-for",
+            AnswerFault.Refused => "refused",
+            _ => fault.ToString(),
+        };
+
+    private static string MeaningOf(RetryFailure? failure) =>
+        failure switch
+        {
+            RetryFailure.BrokenOff => "broken-off",
+            RetryFailure.Busy or RetryFailure.ServerError => "tried-again",
+            _ => $"{failure}",
+        };
+
+    /// <summary>The question goes out as Spruit sends it, for the properties and not for bytes.</summary>
+    [Theory]
+    [MemberData(nameof(Folders))]
+    public async Task IsFolderAsync_ACaseOfAnEntry_SaysWhatItIs(string name)
+    {
+        JsonElement one = CaseOf(s_folders, name);
+        await using StorageServer server = new(_ =>
+        // The server adds no header of its own: a case can have the length too.
+        new ServerAnswer(one.GetProperty("status").GetInt32(), [], HeadersOf(one), GivesLength: false));
+        using HttpClient connection = ToServer.Client(server.Port);
+        StorageContainer container = await SignedIn.ContainerAsync(s_address, connection);
+
+        TryAnswer<StorageAnswer<bool>> said = await container
+            .IsFolderAsync(container.AddressOf("a.avro").ShouldNotBeNull(), new SilenceCount(), Cancel)
+            .WaitAsync(s_longEnough, Cancel);
+
+        string meaning =
+            said.Outcome.Failure is { } failure ? MeaningOf(failure)
+            : said.Answer.Fault is { } fault ? MeaningOf(fault)
+            : said.Answer.HasValue(out bool isFolder) && isFolder ? "folder"
+            : "file";
+        meaning.ShouldBe(TextOf(one, "result"));
+        server
+            .Requests.ShouldHaveSingleItem()
+            .Headers.Keys.ShouldNotContain(key => key.Equals("x-ms-range", StringComparison.OrdinalIgnoreCase));
+    }
 
     [Theory]
     [MemberData(nameof(Parts))]

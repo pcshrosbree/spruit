@@ -8,6 +8,7 @@ use proptest::sample::{select, subsequence};
 use serde_json::Value;
 
 use super::format::{DEFAULT, Field, FormatFault, NameFormat};
+use super::listing::Listing;
 use super::machine::{BehindSecond, Ending, Machine};
 use super::partition_names::{FileName, NameKind, PartitionNames};
 use crate::canonical_form::json_of;
@@ -15,6 +16,7 @@ use crate::canonical_form::json_of;
 /// So that cases cannot get lost. There can be more, and each is read.
 const FILES_AT_LEAST: usize = 24;
 const FORMATS_AT_LEAST: usize = 51;
+const FOLDERS_AT_LEAST: usize = 12;
 
 const NAMESPACE: &str = "contoso";
 
@@ -414,5 +416,121 @@ fn a_format_that_is_refused_says_why() {
     ] {
         let found = NameFormat::new(&format, NAMESPACE, "orders").err();
         assert_eq!(found, Some(fault), "{format}");
+    }
+}
+
+#[test]
+fn a_case_gives_the_names_in_doubt_and_the_files_without_the_folders() {
+    let cases = cases_in("folders.json");
+    assert!(cases.len() >= FOLDERS_AT_LEAST);
+    for case in &cases {
+        let about = text_of(case, "name");
+        let partition = PartitionNames::new(format_of(case).unwrap(), text_of(case, "partition"));
+        let mut listing = Listing::new(partition);
+        let mut asked = Vec::new();
+        for entry in case["listed"].as_array().unwrap() {
+            let name = text_of(entry, "name");
+            let (_, is_in_doubt) = listing.add(name, entry["length"].as_u64());
+            if is_in_doubt {
+                asked.push(name);
+            }
+        }
+        let folders = names_of(case, "folders");
+        for name in &asked {
+            if folders.contains(name) {
+                listing.is_a_folder(name);
+            }
+        }
+
+        // A name that is asked about twice would stand here twice.
+        asked.sort_unstable();
+        let mut expected = names_of(case, "asked");
+        expected.sort_unstable();
+        assert_eq!(asked, expected, "{about}");
+        let files: Vec<&str> = listing.files().into_iter().map(|(name, _)| name).collect();
+        assert_eq!(files, names_of(case, "files"), "{about}");
+    }
+}
+
+/// Its version and its tier are those of the last entry (decision 0108, point 4), and its place leads there. Entries with other names count too.
+#[test]
+fn the_last_entry_of_a_name_counts() {
+    let (first, second) = (HOUR.to_owned() + "14.avro", HOUR.to_owned() + "15.avro");
+    let mut listing = Listing::new(partition_zero());
+    for name in [&first, "something else", &second, &first] {
+        assert!(!listing.add(name, Some(508)).1);
+    }
+    assert_eq!(listing.files(), [(first.as_str(), 3), (second.as_str(), 2)]);
+}
+
+/// The answer can come before the last page. It holds for the entries behind it too.
+#[test]
+fn a_folder_that_is_known_early_stays_out() {
+    let name = HOUR.to_owned() + "14.avro";
+    let mut listing = Listing::new(partition_zero());
+    assert!(listing.add(&name, Some(0)).1);
+    listing.is_a_folder(&name);
+    assert!(!listing.add(&name, None).1);
+    assert_eq!(listing.files(), []);
+}
+
+/// By the number behind the time, and not by the letters of the name.
+#[test]
+fn the_tenth_file_of_a_second_comes_behind_the_second_one() {
+    let (tenth, second) = (
+        HOUR.to_owned() + "14_10.avro",
+        HOUR.to_owned() + "14_2.avro",
+    );
+    let mut listing = Listing::new(partition_zero());
+    for name in [&tenth, &second] {
+        listing.add(name, Some(508));
+    }
+    assert_eq!(listing.files(), [(second.as_str(), 1), (tenth.as_str(), 0)]);
+}
+
+#[test]
+fn a_name_that_almost_fits_is_not_in_doubt() {
+    let name = HOUR.to_owned() + "14";
+    let mut listing = Listing::new(partition_zero());
+    assert_eq!(listing.add(&name, Some(0)), (NameKind::AlmostFits, false));
+    assert_eq!(listing.files(), []);
+}
+
+const HOUR: &str = "contoso/orders/0/2026/12/17/22/21/";
+
+fn partition_zero() -> PartitionNames {
+    PartitionNames::new(NameFormat::new(DEFAULT, NAMESPACE, "orders").unwrap(), "0")
+}
+
+proptest! {
+    /// Whatever comes in whatever order: a name is left out only if storage calls it a folder and no entry of it has a byte. It is in doubt once,
+    /// and only if an entry has none.
+    #[test]
+    fn only_folders_are_missing(
+        listed in prop::collection::vec((0_usize..6, select(vec![None, Some(0), Some(1), Some(508)])), 0..12),
+        folders in prop::collection::btree_set(0_usize..6, 0..6),
+    ) {
+        let names: Vec<String> = (0..6).map(|second| format!("{HOUR}0{second}.avro")).collect();
+        let mut listing = Listing::new(partition_zero());
+        let mut asked = Vec::new();
+        for (which, length) in &listed {
+            if listing.add(&names[*which], *length).1 {
+                asked.push(*which);
+            }
+        }
+        for which in asked.iter().filter(|which| folders.contains(which)) {
+            listing.is_a_folder(&names[*which]);
+        }
+
+        asked.sort_unstable();
+        let in_doubt: BTreeSet<usize> = listed.iter().filter(|(_, length)| length.unwrap_or(0) == 0).map(|(which, _)| *which).collect();
+        prop_assert_eq!(asked, in_doubt.into_iter().collect::<Vec<_>>());
+        let expected: Vec<(&str, usize)> = (0..6)
+            .filter_map(|name| {
+                let last = listed.iter().rposition(|(which, length)| *which == name && (length.unwrap_or(0) > 0 || !folders.contains(&name)));
+                last.map(|place| (names[name].as_str(), place))
+            })
+            .collect();
+        prop_assert_eq!(listing.files(), expected);
     }
 }

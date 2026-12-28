@@ -1,8 +1,8 @@
 # Answers of storage
 
-> *What Spruit reads out of an answer of Azure Storage. From the headers: how long storage asks to wait before another try, which error code it names, and which id it gave the request. From the body: the files that a page of a listing names. And from both: whether an answer to a request for a part of a file brings that part. Each case has the answer and what has to come of it. Nothing here is a real answer. The tests of both libraries, .NET and Rust, run these cases, but for the ones on a part of a file. Only .NET's run those so far, since Rust has no request for a part yet.*
+> *What Spruit reads out of an answer of Azure Storage. From the headers: how long storage asks to wait before another try, which error code it names, and which id it gave the request. From the body: the files that a page of a listing names. From both: whether an answer to a request for a part of a file brings that part. And from the status and the headers, whether an entry of a listing is a folder. Each case has the answer and what has to come of it. Nothing here is a real answer. The tests of both libraries, .NET and Rust, run these cases, but for the ones on a part of a file. Only .NET's run those so far, since Rust has no request for a part yet.*
 
-They show [ITEM-24](../../spec/stream-items.md#requests-to-storage) and [decision 0120](../../docs/decisions/0120-how-spruit-reads-storages-answers.md), points 1 to 5 and 8 to 11, [decision 0121](../../docs/decisions/0121-four-odd-kinds-of-page-in-storages-list-of-files.md), and [decision 0122](../../docs/decisions/0122-control-characters-in-a-name-format-and-how-spruit-knows-a-folder.md), points 7 and 8. The answers to a request for a part show [decision 0111](../../docs/decisions/0111-when-storage-gives-wrong-answers-or-lists-without-an-end.md), points 1 to 3, too. The ids show [decision 0072](../../docs/decisions/0072-the-storage-library.md), point 11. The expected values were written by hand. [`check_answer_cases.py`](../../spikes/capture-cases/check_answer_cases.py) works them out again from the headers, and for a part from the body too, and [`check_page_cases.py`](../../spikes/capture-cases/check_page_cases.py) from the pages. `just spikes-cases-check` runs both.
+They show [ITEM-24](../../spec/stream-items.md#requests-to-storage) and [decision 0120](../../docs/decisions/0120-how-spruit-reads-storages-answers.md), points 1 to 5 and 8 to 11, [decision 0121](../../docs/decisions/0121-four-odd-kinds-of-page-in-storages-list-of-files.md), and [decision 0122](../../docs/decisions/0122-control-characters-in-a-name-format-and-how-spruit-knows-a-folder.md), points 3 to 5, 7 and 8. The answers to a request for a part show [decision 0111](../../docs/decisions/0111-when-storage-gives-wrong-answers-or-lists-without-an-end.md), points 1 to 3, too. The ids show [decision 0072](../../docs/decisions/0072-the-storage-library.md), point 11. The expected values were written by hand. [`check_answer_cases.py`](../../spikes/capture-cases/check_answer_cases.py) works them out again from the headers, and for a part from the body too, and [`check_page_cases.py`](../../spikes/capture-cases/check_page_cases.py) from the pages. `just spikes-cases-check` runs both.
 
 Each file is a list of cases with a `name` and a `description`.
 
@@ -64,6 +64,17 @@ Spruit asks for a part of a file that a listing has named, on the condition that
 | `file-changed`, `file-gone`, `file-in-archive-tier` | The errors of [ITEM-22](../../spec/stream-items.md#what-is-not-an-item) |
 | `not-what-was-asked-for` | The answer says success, and is not what was asked for. Somebody has to act |
 | `refused` | Any other answer that is no success. Somebody has to act |
+
+## `folders.json`
+
+Spruit asks for the properties of an entry that could be a folder.
+
+| Key | Meaning |
+| --- | --- |
+| `status`, `headers` | The answer's HTTP status, and its headers as in `waits.json`. It has no body |
+| `result` | What the answer means: `folder`, `file`, or one of the errors `file-gone`, `not-what-was-asked-for`, `refused` and `tried-again`, as in `parts.json` |
+
+Here, every 404 means `file-gone`. In `parts.json`, only the one with the code `BlobNotFound` does. Which entries Spruit asks about is in the [cases for names](../names/README.md#folders).
 
 ## What the cases do not cover
 

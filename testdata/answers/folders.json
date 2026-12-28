@@ -1,0 +1,296 @@
+[
+  {
+    "name": "a-folder",
+    "description": "Storage says so in the one way that Spruit knows.",
+    "status": 200,
+    "headers": [
+      [
+        "x-ms-resource-type",
+        "directory"
+      ]
+    ],
+    "result": "folder"
+  },
+  {
+    "name": "a-folder-in-capital-letters",
+    "description": "Capital letters in the value make no difference.",
+    "status": 200,
+    "headers": [
+      [
+        "x-ms-resource-type",
+        "Directory"
+      ]
+    ],
+    "result": "folder"
+  },
+  {
+    "name": "a-folder-and-the-header-in-capital-letters",
+    "description": "They make none in the header's name either, as in all of HTTP.",
+    "status": 200,
+    "headers": [
+      [
+        "X-MS-Resource-Type",
+        "directory"
+      ]
+    ],
+    "result": "folder"
+  },
+  {
+    "name": "a-file",
+    "description": "Storage says that it is a file.",
+    "status": 200,
+    "headers": [
+      [
+        "x-ms-resource-type",
+        "file"
+      ]
+    ],
+    "result": "file"
+  },
+  {
+    "name": "no-header",
+    "description": "An ordinary account has no such header.",
+    "status": 200,
+    "headers": [],
+    "result": "file"
+  },
+  {
+    "name": "an-empty-header",
+    "description": "It names no kind. Every doubt is decided for the file, since a folder is left out without a word.",
+    "status": 200,
+    "headers": [
+      [
+        "x-ms-resource-type",
+        ""
+      ]
+    ],
+    "result": "file"
+  },
+  {
+    "name": "an-unknown-kind",
+    "description": "Spruit does not know this value.",
+    "status": 200,
+    "headers": [
+      [
+        "x-ms-resource-type",
+        "symlink"
+      ]
+    ],
+    "result": "file"
+  },
+  {
+    "name": "more-than-the-word",
+    "description": "The value only begins with the word.",
+    "status": 200,
+    "headers": [
+      [
+        "x-ms-resource-type",
+        "directory; empty"
+      ]
+    ],
+    "result": "file"
+  },
+  {
+    "name": "a-folder-twice",
+    "description": "The header comes twice. Nobody knows which one holds, also if they are alike.",
+    "status": 200,
+    "headers": [
+      [
+        "x-ms-resource-type",
+        "directory"
+      ],
+      [
+        "x-ms-resource-type",
+        "directory"
+      ]
+    ],
+    "result": "file"
+  },
+  {
+    "name": "a-file-and-a-folder",
+    "description": "The header comes twice, with both kinds.",
+    "status": 200,
+    "headers": [
+      [
+        "x-ms-resource-type",
+        "file"
+      ],
+      [
+        "x-ms-resource-type",
+        "directory"
+      ]
+    ],
+    "result": "file"
+  },
+  {
+    "name": "a-folder-by-its-metadata",
+    "description": "Some tools mark a folder in the metadata. Spruit does not go by that.",
+    "status": 200,
+    "headers": [
+      [
+        "x-ms-meta-hdi_isfolder",
+        "true"
+      ]
+    ],
+    "result": "file"
+  },
+  {
+    "name": "a-folder-with-a-broken-length",
+    "description": "The length is no number. The question is about the kind alone, and that is there.",
+    "status": 200,
+    "headers": [
+      [
+        "Content-Length",
+        "abc"
+      ],
+      [
+        "x-ms-resource-type",
+        "directory"
+      ]
+    ],
+    "result": "folder"
+  },
+  {
+    "name": "a-file-with-a-broken-length",
+    "description": "The same with a file.",
+    "status": 200,
+    "headers": [
+      [
+        "Content-Length",
+        "abc"
+      ],
+      [
+        "x-ms-resource-type",
+        "file"
+      ]
+    ],
+    "result": "file"
+  },
+  {
+    "name": "another-status-of-success",
+    "description": "The header is right, but Spruit asked for the properties and not for a part.",
+    "status": 206,
+    "headers": [
+      [
+        "x-ms-resource-type",
+        "directory"
+      ]
+    ],
+    "result": "not-what-was-asked-for"
+  },
+  {
+    "name": "changed-on-the-way",
+    "description": "A proxy says that it has changed the answer.",
+    "status": 203,
+    "headers": [
+      [
+        "x-ms-resource-type",
+        "directory"
+      ]
+    ],
+    "result": "not-what-was-asked-for"
+  },
+  {
+    "name": "gone",
+    "description": "The entry has gone since it was listed.",
+    "status": 404,
+    "headers": [
+      [
+        "x-ms-error-code",
+        "BlobNotFound"
+      ]
+    ],
+    "result": "file-gone"
+  },
+  {
+    "name": "gone-without-a-code",
+    "description": "For this question, every 404 says that it has gone. For a part of a file, only the one with BlobNotFound does.",
+    "status": 404,
+    "headers": [],
+    "result": "file-gone"
+  },
+  {
+    "name": "gone-with-another-code",
+    "description": "The same with a code that speaks of the container.",
+    "status": 404,
+    "headers": [
+      [
+        "x-ms-error-code",
+        "ContainerNotFound"
+      ]
+    ],
+    "result": "file-gone"
+  },
+  {
+    "name": "gone-and-a-folder",
+    "description": "The status goes first. The header counts only after 200.",
+    "status": 404,
+    "headers": [
+      [
+        "x-ms-resource-type",
+        "directory"
+      ]
+    ],
+    "result": "file-gone"
+  },
+  {
+    "name": "no-right",
+    "description": "Storage refuses the question.",
+    "status": 403,
+    "headers": [
+      [
+        "x-ms-error-code",
+        "AuthorizationPermissionMismatch"
+      ]
+    ],
+    "result": "refused"
+  },
+  {
+    "name": "no-right-and-a-folder",
+    "description": "The header counts only after 200.",
+    "status": 403,
+    "headers": [
+      [
+        "x-ms-resource-type",
+        "directory"
+      ]
+    ],
+    "result": "refused"
+  },
+  {
+    "name": "the-token-is-refused",
+    "description": "A 401 speaks of the token.",
+    "status": 401,
+    "headers": [
+      [
+        "x-ms-error-code",
+        "InvalidAuthenticationInfo"
+      ]
+    ],
+    "result": "refused"
+  },
+  {
+    "name": "busy",
+    "description": "There may be another try.",
+    "status": 503,
+    "headers": [
+      [
+        "x-ms-error-code",
+        "ServerBusy"
+      ]
+    ],
+    "result": "tried-again"
+  },
+  {
+    "name": "busy-and-a-folder",
+    "description": "The header counts only after 200.",
+    "status": 503,
+    "headers": [
+      [
+        "x-ms-resource-type",
+        "directory"
+      ]
+    ],
+    "result": "tried-again"
+  }
+]

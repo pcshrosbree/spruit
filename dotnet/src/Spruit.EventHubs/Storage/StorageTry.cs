@@ -41,6 +41,14 @@ internal sealed class StorageTry(RequestKind kind, ITryReport report)
         init => _part = value;
     }
 
+    /// <summary>
+    /// The request asks whether an entry is a folder. That it takes no part of a file doesn't show this: <see cref="Part"/> is null too when the try for one is over.
+    /// </summary>
+    public bool AsksForKind { get; init; }
+
+    /// <summary>After a good answer to that question: storage has said that the entry is a folder (decision 0122, points 3 and 4).</summary>
+    public bool IsFolder { get; set; }
+
     /// <summary>What is wrong with the answer, although storage says that all went well. Null if nothing is, or nobody has looked.</summary>
     public AnswerFault? Fault { get; set; }
 

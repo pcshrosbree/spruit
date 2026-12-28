@@ -1,6 +1,6 @@
 """Check the cases in testdata/names/ against ITEM-23: which names are Capture files of a partition, in which order,
 which formats are refused, and how a warning writes a name that almost fits. And against CAP-33: how much of a name an
-error keeps.
+error keeps. And which entries of a listing are folders.
 
 Usage: python3 spikes/capture-cases/check_name_cases.py
 
@@ -32,6 +32,7 @@ FORBIDDEN = set("{}?&;%")
 FILE_KEYS = {"name", "description", "wrong_reader", "namespace", "hub", "partition", "listed", "files", "almost"}
 FORMAT_KEYS = {"description", "format", "namespace", "hub", "refused"}
 WARNING_KEYS = {"name", "description", "wrong_reader", "namespace", "hub", "partition", "listed", "warning"}
+FOLDER_KEYS = FILE_KEYS - {"almost"} | {"folders", "asked"}
 ERROR_KEYS = {"name", "description", "wrong_reader", "file", "field", "text"}
 WINDOWS_PREFIX = "\\\\?\\"
 
@@ -290,6 +291,24 @@ def check_warning(case):
     return None if case["warning"] == text else f"warning should be {text!r}"
 
 
+def check_folders(case):
+    """What is wrong with a case of folders.json."""
+    if not FOLDER_KEYS <= set(case) <= FOLDER_KEYS | {"format"}:
+        return "its keys are not the ones that the README names"
+    listed = case["listed"]
+    names = {entry["name"] for entry in listed}
+    if any(set(entry) != {"name", "length"} for entry in listed) or not set(case["folders"]) <= names:
+        return "its entries are not as the README says"
+    source = (case.get("format", DEFAULT), case["namespace"], case["hub"], case["partition"])
+    ours = set(place(*source, sorted(names))[0])
+    asked = {entry["name"] for entry in listed if entry["name"] in ours and not entry["length"]}
+    left = {entry["name"] for entry in listed if entry["length"] or entry["name"] not in asked & set(case["folders"])}
+    if sorted(case["asked"]) != sorted(asked):
+        return f"asked should be {sorted(asked)}"
+    files = place(*source, sorted(left))[0]
+    return None if case["files"] == files else f"files should be {files}"
+
+
 def written_out(name):
     """A name of errors.json: a text, or pieces with how often each comes."""
     return name if name is None or isinstance(name, str) else "".join(text * count for text, count in name)
@@ -325,6 +344,7 @@ def main():
     wrong = 0
     for file, check, title in (
         ("files.json", check_files, "name"),
+        ("folders.json", check_folders, "name"),
         ("formats.json", check_format, "format"),
         ("warnings.json", check_warning, "name"),
         ("errors.json", check_error, "name"),

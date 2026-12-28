@@ -1,5 +1,6 @@
 """Check the cases in testdata/answers/ against ITEM-24: which wait an answer of storage asks for, which error codes
-Spruit knows, in which form it keeps the id of a request, and what an answer to a request for a part of a file means.
+Spruit knows, in which form it keeps the id of a request, what an answer to a request for a part of a file means, and
+whether an entry of a listing is a folder.
 
 Usage: python3 spikes/capture-cases/check_answer_cases.py
 
@@ -160,9 +161,31 @@ def check_part(case):
     return None if (case["result"], case["counts"]) == right else f"result and counts should be {right}"
 
 
+def check_folder(case):
+    """What is wrong with a case of folders.json, or None."""
+    if set(case) != {"name", "description", "status", "headers", "result"}:
+        return "its keys are not the ones that the README names"
+    status = case["status"]
+    if status == 200:
+        right = "folder" if (only(case["headers"], "x-ms-resource-type") or "").lower() == "directory" else "file"
+    elif 200 < status < 300:
+        right = "not-what-was-asked-for"
+    elif status == 404:
+        right = "file-gone"
+    else:
+        right = "tried-again" if status in AGAIN else "refused"
+    return None if case["result"] == right else f"result should be {right}"
+
+
 def main():
     wrong = 0
-    checks = {"waits.json": check_wait, "codes.json": check_code, "ids.json": check_id, "parts.json": check_part}
+    checks = {
+        "waits.json": check_wait,
+        "codes.json": check_code,
+        "ids.json": check_id,
+        "parts.json": check_part,
+        "folders.json": check_folder,
+    }
     for file, check in checks.items():
         cases = json.loads((ANSWERS / file).read_text(encoding="utf-8"))
         if not cases or len({case["name"] for case in cases}) != len(cases):

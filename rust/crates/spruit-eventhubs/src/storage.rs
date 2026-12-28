@@ -32,6 +32,8 @@ mod wire;
 pub(crate) enum Unusable {
     /// The answer has a status that is no success, and after which there is no other try.
     Refused,
+    /// The entry is no longer there. Only the question about an entry has this: there, every 404 says so (decision 0122, point 5).
+    Gone,
     /// A page of a listing exceeds one of Spruit's limits. Even a valid page can exceed the byte limit.
     TooLarge,
     /// It has a status of success, and is not what was asked for.

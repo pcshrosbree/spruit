@@ -372,6 +372,11 @@ public sealed class StorageFailureTests
     [InlineData("x-ms-resource-type: file\r\n", false)]
     [InlineData("x-ms-resource-type: directory\r\n", true)]
     [InlineData("x-ms-resource-type: Directory\r\n", true)]
+    [InlineData("x-ms-resource-type: \r\n", false)]
+    [InlineData("x-ms-resource-type: link\r\n", false)]
+    [InlineData("x-ms-resource-type: directory\r\nx-ms-resource-type: directory\r\n", false)]
+    [InlineData("x-ms-resource-type: directory\r\nx-ms-resource-type: \r\n", false)]
+    [InlineData("x-ms-resource-type: directory\r\nx-ms-resource-type: file\r\n", false)]
     public async Task IsFolderAsync_Entry_SaysWhatStorageSays(string header, bool isFolder)
     {
         TryAnswer<StorageAnswer<bool>> answer = await IsFolderAsync(ServerAnswer.Of(200, headers: header));
@@ -578,7 +583,7 @@ public sealed class StorageFailureTests
         (await IsFolderAsync(ServerAnswer.Of(404, headers: "x-ms-error-code: BlobNotFound\r\n"))).ShouldBe(
             new(
                 new TryOutcome(null),
-                new StorageAnswer<bool>(AnswerFault.Refused, new AnswerHead(404, ServiceError.BlobNotFound, null))
+                new StorageAnswer<bool>(AnswerFault.Gone, new AnswerHead(404, ServiceError.BlobNotFound, null))
             )
         );
 
@@ -596,7 +601,7 @@ public sealed class StorageFailureTests
         (await IsFolderAsync(ServerAnswer.Of(status, headers: "x-ms-resource-type: directory\r\n"))).ShouldBe(
             new(
                 new TryOutcome(null),
-                new StorageAnswer<bool>(AnswerFault.Unexpected, new AnswerHead(status, null, null))
+                new StorageAnswer<bool>(AnswerFault.NotWhatWasAsked, new AnswerHead(status, null, null))
             )
         );
 

@@ -1,3 +1,4 @@
+using Azure.Storage;
 using Azure.Storage.Blobs;
 using Shouldly;
 using Spruit.EventHubs.Retries;
@@ -65,6 +66,11 @@ public sealed class StorageContainerTests
         request.Query("marker").ShouldBeNull();
         request.Headers["Authorization"].ShouldBe($"Bearer {ReadyCredential.Token}");
     }
+
+    /// <summary>The library's own choice is XML today, so an answer could not show the difference.</summary>
+    [Fact]
+    public void ListingOptions_FormOfThePage_IsXmlByName() =>
+        StorageContainer.ListingOptions(Prefix, from: null).ResponseFormat.ShouldBe(StorageResponseFormat.Xml);
 
     [Fact]
     public async Task ListAsync_LaterPage_SendsTheMarkerOfThePageBefore()

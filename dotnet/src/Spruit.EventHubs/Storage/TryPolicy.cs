@@ -66,7 +66,12 @@ internal sealed class TryPolicy(Uri container, TimeProvider clock) : HttpPipelin
                 RequestedWait.Of(response.Headers, clock.GetUtcNow())
             );
             await TakeBodyAsync(response, current, message.CancellationToken).ConfigureAwait(false);
-            if (current is { Part: not null, IsGood: true })
+            if (current is { AsksForKind: true, IsGood: true })
+            {
+                current.IsFolder = IsFolder(response.Headers);
+                message.Response = new TakenAnswer(response);
+            }
+            else if (current is { Part: not null, IsGood: true })
             {
                 // The whole part is in its place, or the line above would have thrown. An answer without any body gets here too: `TryFinish` says no to that one later.
                 message.Response = new TakenAnswer(response);
@@ -77,6 +82,11 @@ internal sealed class TryPolicy(Uri container, TimeProvider clock) : HttpPipelin
             // The filter never says yes.
         }
     }
+
+    /// <summary>Only an account with folders has the header. If it comes more than once, the library joins the values, and that is no folder.</summary>
+    private static bool IsFolder(ResponseHeaders headers) =>
+        headers.TryGetValue("x-ms-resource-type", out string? kind)
+        && string.Equals(kind, "directory", StringComparison.OrdinalIgnoreCase);
 
     private bool LeadsToTheContainer(RequestUriBuilder address) =>
         string.Equals(address.Scheme, container.Scheme, StringComparison.OrdinalIgnoreCase)
@@ -112,6 +122,11 @@ internal sealed class TryPolicy(Uri container, TimeProvider clock) : HttpPipelin
                     current.Fault = await part.TakeAsync(response, cancellationToken).ConfigureAwait(false);
                 }
             }
+        }
+        if (current is { AsksForKind: true, Head: { IsSuccess: true, Status: not 200 } })
+        {
+            // Only a 200 says what an entry is.
+            current.Fault = AnswerFault.NotWhatWasAsked;
         }
         response.ContentStream = body ?? new MemoryStream();
         if (current.Fault is not null)

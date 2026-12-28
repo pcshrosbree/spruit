@@ -1,13 +1,16 @@
 //! Requests about one entry: its address, and whether it is a file or a folder.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde_json::Value;
 use tokio::time;
 
 use super::asking::{StillClock, Tries, container_of, last_failure, question};
 use super::server::{Gate, SECRET, Server, Step};
 use super::shown::shown_question;
+use crate::canonical_form::json_of;
 use crate::retry::run::RequestError;
 use crate::retry::{RetryFailure, TryResult};
 use crate::storage::Unusable;
@@ -16,12 +19,25 @@ use crate::storage::answer_head::StorageCode;
 use crate::storage::container::KindSender;
 use crate::storage::entry_address::EntryAddress;
 use crate::storage::entry_kind::EntryKind;
-use crate::storage::list_page::Entry;
 
 /// An answer to a question for properties. It names the length of the entry, and has no body.
 pub(super) fn properties(status: &str, headers: &str) -> Vec<u8> {
     format!("HTTP/1.1 {status}\r\nContent-Length: 7\r\nSet-Cookie: id={SECRET}\r\n{headers}\r\n")
         .into_bytes()
+}
+
+/// The answer of a case, with the headers that the case names and no other one.
+fn answer_of(case: &Value) -> Vec<u8> {
+    let headers: String = case["headers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|header| {
+            let [name, value] = [&header[0], &header[1]].map(|text| text.as_str().unwrap());
+            format!("{name}: {value}\r\n")
+        })
+        .collect();
+    format!("HTTP/1.1 {} Said\r\n{headers}\r\n", case["status"]).into_bytes()
 }
 
 pub(super) fn asking_for(name: &str, server: &Server) -> KindSender {
@@ -126,7 +142,7 @@ async fn only_the_status_200_says_what_an_entry_is() {
         (
             "404 Not Found",
             Some(StorageCode::BlobNotFound),
-            Unusable::Refused,
+            Unusable::Gone,
         ),
         ("403 Forbidden", None, Unusable::Refused),
         ("204 No Content", None, Unusable::Unexpected),
@@ -223,15 +239,33 @@ async fn the_silence_ends_with_the_headers() {
     assert_eq!(hearing.get().unwrap().heard_at(), None);
 }
 
-#[test]
-fn only_a_length_above_zero_shows_that_an_entry_is_no_folder() {
-    for (length, expected) in [(None, true), (Some(0), true), (Some(1), false)] {
-        let entry = Entry {
-            name: "a".to_owned(),
-            length,
-            etag: None,
-            is_archived: false,
-        };
-        assert_eq!(entry.can_be_a_folder(), expected, "{length:?}");
+/// What the answer means, in the words of the cases.
+fn meaning(outcome: &Result<Result<EntryKind, AnswerError>, RequestError>) -> &'static str {
+    match outcome {
+        Ok(Ok(EntryKind::Folder)) => "folder",
+        Ok(Ok(EntryKind::File)) => "file",
+        Ok(Err(error)) => match error.why {
+            Unusable::Gone => "file-gone",
+            Unusable::Unexpected => "not-what-was-asked-for",
+            Unusable::Refused => "refused",
+            Unusable::TooLarge | Unusable::NoMemory | Unusable::NoRequest => "another end",
+        },
+        Err(_) if last_failure(outcome) == Some(RetryFailure::Busy) => "tried-again",
+        Err(_) => "another failure",
+    }
+}
+
+/// The cases are in `testdata/answers/folders.json`, which both languages share. Each answer goes over a real connection.
+#[tokio::test]
+async fn each_answer_about_an_entry_means_what_its_case_says() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../testdata/answers/folders.json");
+    let cases = json_of(&path).as_array().unwrap().clone();
+    // So that cases cannot get lost. There can be more, and each is read.
+    assert!(cases.len() >= 24);
+    for case in &cases {
+        let server = Server::always(answer_of(case)).await;
+        let outcome = kind(&server).await;
+        assert_eq!(Value::from(meaning(&outcome)), case["result"], "{case}");
+        assert_eq!(server.requests().len(), 1);
     }
 }

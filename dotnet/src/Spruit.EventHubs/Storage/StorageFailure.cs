@@ -56,6 +56,8 @@ internal static class StorageFailure
                 AnswerFault.Gone,
                 current
             ),
+            // Whatever its code says (decision 0122, point 5).
+            404 when current.AsksForKind => Over<T>(AnswerFault.Gone, current),
             // This speaks of the token, whatever else it says, and that has to be dropped (decision 0124, point 5).
             401 => Over<T>(AnswerFault.Refused, current),
             _ when current.Part is not null && head.Error is ServiceError.BlobArchived => Over<T>(

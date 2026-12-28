@@ -232,6 +232,15 @@ impl Sender for PageSender {
     }
 }
 
+/// What a refusal says to the question about an entry. After a 404 it has gone since it was listed, whatever the error code is.
+fn gone_if_not_found(error: AnswerError) -> AnswerError {
+    let is_gone = error.head.is_some_and(|head| head.status == 404);
+    AnswerError {
+        why: if is_gone { Unusable::Gone } else { error.why },
+        ..error
+    }
+}
+
 /// Asks whether an entry is a file or a folder.
 pub(crate) struct KindSender {
     container: Container,
@@ -266,7 +275,8 @@ impl Sender for KindSender {
             .ask_for_properties(&self.address, context)
             .await;
         // Nothing seen and no failure: the library has not sent the request.
-        Attempt::ends(&watch, || watch.kind().ok_or(Unusable::NoRequest))
+        let said = Attempt::ends(&watch, || watch.kind().ok_or(Unusable::NoRequest))?;
+        Ok(said.map_err(gone_if_not_found))
     }
 
     fn head(&self) -> Option<AnswerHead> {

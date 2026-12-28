@@ -1,0 +1,362 @@
+[
+  {
+    "name": "a-folder-with-the-name-of-a-file",
+    "description": "The entry has no byte, and storage says that it is a folder.",
+    "wrong_reader": [
+      "Takes every entry with the right name for a file"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": [
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/14.avro",
+        "length": 0
+      },
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/15.avro",
+        "length": 508
+      }
+    ],
+    "folders": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro"
+    ],
+    "asked": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro"
+    ],
+    "files": [
+      "contoso/orders/0/2026/12/17/22/21/15.avro"
+    ]
+  },
+  {
+    "name": "a-file-without-a-byte",
+    "description": "Storage says that it is no folder. So it stays, and its read shows that it is damaged.",
+    "wrong_reader": [
+      "Takes an entry of length 0 for a folder without asking"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": [
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/14.avro",
+        "length": 0
+      },
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/15.avro",
+        "length": 508
+      }
+    ],
+    "folders": [],
+    "asked": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro"
+    ],
+    "files": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro",
+      "contoso/orders/0/2026/12/17/22/21/15.avro"
+    ]
+  },
+  {
+    "name": "a-folder-without-a-length",
+    "description": "The listing gives no length, so it could be a folder.",
+    "wrong_reader": [
+      "Asks only about entries of length 0"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": [
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/14.avro",
+        "length": null
+      },
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/15.avro",
+        "length": 508
+      }
+    ],
+    "folders": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro"
+    ],
+    "asked": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro"
+    ],
+    "files": [
+      "contoso/orders/0/2026/12/17/22/21/15.avro"
+    ]
+  },
+  {
+    "name": "a-file-without-a-length",
+    "description": "A listing may leave the length out. The file is as good as any other.",
+    "wrong_reader": [
+      "Takes an entry without a length for a folder"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": [
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/14.avro",
+        "length": null
+      },
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/15.avro",
+        "length": 508
+      }
+    ],
+    "folders": [],
+    "asked": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro"
+    ],
+    "files": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro",
+      "contoso/orders/0/2026/12/17/22/21/15.avro"
+    ]
+  },
+  {
+    "name": "a-single-byte",
+    "description": "A length above 0 shows that it is a file. Nobody asks, although storage would now say that there is a folder.",
+    "wrong_reader": [
+      "Asks about every entry",
+      "Asks about every entry that is too short for a Capture file"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": [
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/14.avro",
+        "length": 1
+      },
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/15.avro",
+        "length": 508
+      }
+    ],
+    "folders": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro"
+    ],
+    "asked": [],
+    "files": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro",
+      "contoso/orders/0/2026/12/17/22/21/15.avro"
+    ]
+  },
+  {
+    "name": "names-of-others",
+    "description": "The entries without a byte belong to another partition, to no source, or only almost fit. Nobody asks about them.",
+    "wrong_reader": [
+      "Asks about every entry without a byte"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": [
+      {
+        "name": "contoso/orders/1/2026/12/17/22/21/14.avro",
+        "length": 0
+      },
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21",
+        "length": 0
+      },
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/14",
+        "length": null
+      },
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/15.avro",
+        "length": 508
+      }
+    ],
+    "folders": [
+      "contoso/orders/1/2026/12/17/22/21/14.avro",
+      "contoso/orders/0/2026/12/17/22/21",
+      "contoso/orders/0/2026/12/17/22/21/14"
+    ],
+    "asked": [],
+    "files": [
+      "contoso/orders/0/2026/12/17/22/21/15.avro"
+    ]
+  },
+  {
+    "name": "a-folder-between-files-of-one-second",
+    "description": "The folder has a number behind the second, as further files of that second have.",
+    "wrong_reader": [
+      "Asks only about the plain name"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": [
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/14.avro",
+        "length": 508
+      },
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/14_1.avro",
+        "length": 0
+      },
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/14_2.avro",
+        "length": 508
+      }
+    ],
+    "folders": [
+      "contoso/orders/0/2026/12/17/22/21/14_1.avro"
+    ],
+    "asked": [
+      "contoso/orders/0/2026/12/17/22/21/14_1.avro"
+    ],
+    "files": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro",
+      "contoso/orders/0/2026/12/17/22/21/14_2.avro"
+    ]
+  },
+  {
+    "name": "two-entries-without-a-byte",
+    "description": "One is a folder and one is a file. Each has its own answer.",
+    "wrong_reader": [
+      "Takes the first answer for all entries"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": [
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/14.avro",
+        "length": 0
+      },
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/15.avro",
+        "length": 0
+      }
+    ],
+    "folders": [
+      "contoso/orders/0/2026/12/17/22/21/15.avro"
+    ],
+    "asked": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro",
+      "contoso/orders/0/2026/12/17/22/21/15.avro"
+    ],
+    "files": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro"
+    ]
+  },
+  {
+    "name": "one-name-as-a-file-and-then-as-a-folder",
+    "description": "The listing has the name twice. The folder is left out first, so the file stays, although the last entry of a name counts.",
+    "wrong_reader": [
+      "Lets the last entry count, and then leaves the folder out"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": [
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/14.avro",
+        "length": 508
+      },
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/14.avro",
+        "length": 0
+      }
+    ],
+    "folders": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro"
+    ],
+    "asked": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro"
+    ],
+    "files": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro"
+    ]
+  },
+  {
+    "name": "one-name-twice-as-a-folder",
+    "description": "Both entries are left out, after one question.",
+    "wrong_reader": [
+      "Leaves only one of the two out",
+      "Asks twice"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": [
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/14.avro",
+        "length": 0
+      },
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/14.avro",
+        "length": 0
+      },
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/15.avro",
+        "length": 508
+      }
+    ],
+    "folders": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro"
+    ],
+    "asked": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro"
+    ],
+    "files": [
+      "contoso/orders/0/2026/12/17/22/21/15.avro"
+    ]
+  },
+  {
+    "name": "only-a-folder",
+    "description": "No file is left, as in an empty listing.",
+    "wrong_reader": [
+      "Takes every entry with the right name for a file"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": [
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/14.avro",
+        "length": 0
+      }
+    ],
+    "folders": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro"
+    ],
+    "asked": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro"
+    ],
+    "files": []
+  },
+  {
+    "name": "a-folder-in-another-format",
+    "description": "The format is the program's own. The rule is the same.",
+    "wrong_reader": [
+      "Knows folders only under Capture's default format"
+    ],
+    "format": "{EventHub}/{Namespace}/{Year}-{Month}-{Day}/{Hour}-{Minute}-{Second}/{PartitionId}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": [
+      {
+        "name": "orders/contoso/2026-12-17/22-21-14/0.avro",
+        "length": 0
+      },
+      {
+        "name": "orders/contoso/2026-12-17/22-21-15/0.avro",
+        "length": 508
+      }
+    ],
+    "folders": [
+      "orders/contoso/2026-12-17/22-21-14/0.avro"
+    ],
+    "asked": [
+      "orders/contoso/2026-12-17/22-21-14/0.avro"
+    ],
+    "files": [
+      "orders/contoso/2026-12-17/22-21-15/0.avro"
+    ]
+  }
+]

@@ -1,0 +1,74 @@
+//! Which entries of a listing are a partition's files, and which of them storage has to be asked about.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::partition_names::{FileName, NameKind, PartitionNames};
+
+/// The entries of one listing, over all its pages. A listing shows a folder like a file without a byte, so whoever uses this asks storage
+/// about each name in doubt, and says here which ones are folders.
+pub(super) struct Listing<'n> {
+    names: PartitionNames,
+    entries: Vec<Entry<'n>>,
+    /// How many entries have come, also those with other names.
+    count: usize,
+    in_doubt: BTreeSet<&'n str>,
+    folders: BTreeSet<&'n str>,
+}
+
+/// An entry with the name of a file of the partition.
+struct Entry<'n> {
+    file: FileName<'n>,
+    place: usize,
+    can_be_a_folder: bool,
+}
+
+impl<'n> Listing<'n> {
+    pub(super) const fn new(names: PartitionNames) -> Self {
+        Self {
+            names,
+            entries: Vec::new(),
+            count: 0,
+            in_doubt: BTreeSet::new(),
+            folders: BTreeSet::new(),
+        }
+    }
+
+    /// Takes the next entry, and says what its name is. With `true`, storage has to be asked whether the name is a folder. That comes once
+    /// for each name: the answer holds for all of its entries that could be one.
+    pub(super) fn add(&mut self, name: &'n str, length: Option<u64>) -> (NameKind<'n>, bool) {
+        let place = self.count;
+        self.count = self.count.saturating_add(1);
+        let kind = self.names.judge(name);
+        let NameKind::File(file) = kind else {
+            return (kind, false);
+        };
+        // A greater length shows that it is a file. A listing may leave the length out (decision 0122, point 2).
+        let can_be_a_folder = length.is_none_or(|length| length == 0);
+        self.entries.push(Entry {
+            file,
+            place,
+            can_be_a_folder,
+        });
+        (kind, can_be_a_folder && self.in_doubt.insert(name))
+    }
+
+    /// Storage has said that this name is a folder.
+    pub(super) fn is_a_folder(&mut self, name: &'n str) {
+        self.folders.insert(name);
+    }
+
+    /// The partition's files in the order in which they are read, each name once, with the place of its entry in the listing, counted from
+    /// zero.
+    pub(super) fn files(&self) -> Vec<(&'n str, usize)> {
+        // Folders go out first. Otherwise one that is listed last would take the place of a file.
+        let files = self
+            .entries
+            .iter()
+            .filter(|entry| !(entry.can_be_a_folder && self.folders.contains(entry.file.name)));
+        // Two entries have the same place in the order only if they have the same name. Then the last one counts (decision 0108, point 4).
+        let by_order: BTreeMap<_, _> = files
+            .map(|entry| (entry.file.order(), (entry.file.name, entry.place)))
+            .collect();
+        by_order.into_values().collect()
+    }
+}

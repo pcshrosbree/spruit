@@ -828,6 +828,69 @@ public sealed class StorageSignInTests
         silence.Seen.SkipWhile(seen => seen is "anew").Skip(1).ShouldNotBeEmpty();
     }
 
+    /// <summary>What the entry is stands in the last answer. The demand to sign in says nothing about it, whatever headers it has.</summary>
+    [Theory]
+    [InlineData("directory", "file", false)]
+    [InlineData("file", "directory", true)]
+    public async Task IsFolderAsync_StorageDemandsASignIn_GoesByTheSecondAnswer(
+        string first,
+        string second,
+        bool isFolder
+    )
+    {
+        int next = 0;
+        await using StorageServer server = new(_ =>
+            Interlocked.Increment(ref next) == 1
+                ? ServerAnswer.Of(401, headers: $"{Demand}x-ms-resource-type: {first}\r\n")
+                : ServerAnswer.Of(200, headers: $"x-ms-resource-type: {second}\r\n")
+        );
+        using HttpClient connection = ToServer.Client(server.Port);
+        StorageContainer container = new(
+            s_address,
+            await SignedIn.WithAsync(new ScriptedCredential()),
+            connection,
+            TimeProvider.System
+        );
+
+        TryAnswer<StorageAnswer<bool>> said = await container
+            .IsFolderAsync(container.AddressOf("a").ShouldNotBeNull(), new SilenceNotes(), Cancel)
+            .WaitAsync(s_longEnough, Cancel);
+
+        said.Outcome.Failure.ShouldBeNull();
+        said.Answer.HasValue(out bool found).ShouldBeTrue();
+        found.ShouldBe(isFolder);
+        said.Answer.Head.ShouldNotBeNull().Status.ShouldBe(200);
+        server.Requests.Count.ShouldBe(2);
+    }
+
+    /// <summary>If the second answer doesn't come, nothing of the first one is left, and another try can help.</summary>
+    [Fact]
+    public async Task IsFolderAsync_NoAnswerAfterTheDemand_KeepsNothingOfTheDemand()
+    {
+        int next = 0;
+        await using StorageServer server = new(_ =>
+            Interlocked.Increment(ref next) == 1
+                ? ServerAnswer.Of(401, headers: $"{Demand}x-ms-resource-type: directory\r\n")
+                : null
+        );
+        using HttpClient connection = ToServer.Client(server.Port);
+        StorageContainer container = new(
+            s_address,
+            await SignedIn.WithAsync(new ScriptedCredential()),
+            connection,
+            TimeProvider.System
+        );
+
+        TryAnswer<StorageAnswer<bool>> said = await container
+            .IsFolderAsync(container.AddressOf("a").ShouldNotBeNull(), new SilenceNotes(), Cancel)
+            .WaitAsync(s_longEnough, Cancel);
+
+        said.Outcome.Failure.ShouldNotBeNull();
+        said.Answer.HasValue(out _).ShouldBeFalse();
+        said.Answer.Head.ShouldBeNull();
+        server.Requests.Count.ShouldBe(2);
+    }
+
     /// <summary>What storage says about the sign-in can come from anybody who answers in its place.</summary>
     [Fact]
     public async Task ListAsync_DemandForAnotherService_AsksForStorageAllTheSame()
