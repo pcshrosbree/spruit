@@ -506,13 +506,15 @@ public sealed class StorageFailureTests
         );
     }
 
-    private sealed class NoRoom : ISilence
+    private sealed class NoRoom : ITryReport
     {
 #pragma warning disable CA2201, MA0012 // It stands in for the runtime's.
         public void BeginAnew() => throw new OutOfMemoryException(Secret);
 #pragma warning restore CA2201, MA0012
 
         public void StandStill() => throw new InvalidOperationException();
+
+        public void Holds(int bytes) { }
     }
 
     /// <summary>A body that fails in a way that has nothing to do with the connection.</summary>

@@ -83,7 +83,7 @@ internal static class SignedIn
 
 /// <summary>Counts how often the silence began anew.</summary>
 #pragma warning disable CA1001 // It holds nothing to free, as nobody asks for its wait handle.
-internal sealed class SilenceCount : ISilence
+internal sealed class SilenceCount : ITryReport
 #pragma warning restore CA1001
 {
     /// <summary>Of real time. Without the byte the test fails, and does not wait for ever.</summary>
@@ -101,6 +101,8 @@ internal sealed class SilenceCount : ISilence
     }
 
     public void StandStill() => throw new InvalidOperationException("Nobody has asked the credential.");
+
+    public void Holds(int bytes) { }
 
     /// <summary>Waits until it has begun anew more often than this.</summary>
     public async Task MoreThanAsync(int count)

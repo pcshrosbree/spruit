@@ -124,7 +124,9 @@ public sealed class RetryCaseTests
 
         public RequestEnd? NotPrepared => null;
 
-        public Task<TryAnswer<int?>> SendAsync(ISilence silence, CancellationToken stop)
+        public void TryIsOver(bool counts) { }
+
+        public Task<TryAnswer<int?>> SendAsync(ITryReport report, CancellationToken stop)
         {
             _isReady.ShouldBeTrue();
             HasToken.ShouldBeTrue();
@@ -133,11 +135,11 @@ public sealed class RetryCaseTests
             Sent sent = Send(outcome.Task, stop);
             foreach (JsonElement at in RetryCase.List(sent.Script, "bytes_at"))
             {
-                Come(sent, TimeSpan.FromMilliseconds(at.GetInt64()), silence.BeginAnew);
+                Come(sent, TimeSpan.FromMilliseconds(at.GetInt64()), report.BeginAnew);
             }
             if (RetryCase.Get(sent.Script, "sign_in") is { } signIn)
             {
-                SignIn(sent, silence, outcome, signIn);
+                SignIn(sent, report, outcome, signIn);
             }
             ComeToAnEnd(sent, () => End(sent, outcome, OutcomeOf(sent.Script)));
             return outcome.Task;
@@ -145,14 +147,14 @@ public sealed class RetryCaseTests
 
         private void SignIn(
             Sent sent,
-            ISilence silence,
+            ITryReport report,
             TaskCompletionSource<TryAnswer<int?>> outcome,
             JsonElement signIn
         )
         {
             TimeSpan at = RetryCase.Time(signIn, "at").ShouldNotBeNull();
             TimeSpan until = at + RetryCase.Time(signIn, "takes").ShouldNotBeNull();
-            Come(sent, at, silence.StandStill);
+            Come(sent, at, report.StandStill);
             if (RetryCase.Has(signIn, "fails"))
             {
                 Come(sent.From + until, () => End(sent, outcome, new(new TryOutcome(RetryFailure.NoToken))));
@@ -161,7 +163,7 @@ public sealed class RetryCaseTests
             Come(sent, until, () =>
             {
                 Hub.TokenCame();
-                silence.BeginAnew();
+                report.BeginAnew();
             });
         }
 

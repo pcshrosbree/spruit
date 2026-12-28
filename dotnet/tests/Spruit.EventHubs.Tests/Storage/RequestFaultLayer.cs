@@ -16,11 +16,14 @@ public enum RequestFault
     /// <summary>It sends nothing, and says that there is no connection.</summary>
     Refuse,
 
-    /// <summary>It sends the request, and says that the answer broke off. If the try has brought nothing by itself, that stays.</summary>
+    /// <summary>
+    /// It sends the request, and says that the answer broke off. If the try has brought nothing by itself, that stays. Of a part, the request hears of
+    /// <see cref="RequestFaultLayer{T}.CutsAfter"/> bytes at most.
+    /// </summary>
     CutOff,
 
     /// <summary>
-    /// It sends the request and keeps a good answer to itself until the try is given up. The silence still hears of the bytes. If the try has
+    /// It sends the request and keeps a good answer to itself until the try is given up. The silence still hears of the bytes, but nobody hears how many of a part are there. If the try has
     /// failed by itself, that comes out at once.
     /// </summary>
     LoseReply,
@@ -29,11 +32,20 @@ public enum RequestFault
 /// <summary>
 /// Stands around a request and makes faults. The product needs no change for it. It never makes up an answer: it lets a real one through or keeps it back.
 /// </summary>
-/// <param name="inner">What really sends. It says what the request is for, and the address that it asks about.</param>
+/// <param name="inner">What really sends.</param>
+/// <param name="kind">What the request is for.</param>
+/// <param name="resource">The address that it asks about.</param>
 /// <param name="decides">Gets these two and the number of the try, from one on, and says what happens to it. It gets no contents.</param>
-internal sealed class RequestFaultLayer<T>(StorageWork<T> inner, Func<RequestKind, Uri, int, RequestFault> decides)
-    : IRequestWork<StorageAnswer<T>>
+internal sealed class RequestFaultLayer<T>(
+    IRequestWork<StorageAnswer<T>> inner,
+    RequestKind kind,
+    Uri resource,
+    Func<RequestKind, Uri, int, RequestFault> decides
+) : IRequestWork<StorageAnswer<T>>
 {
+    public RequestFaultLayer(StorageWork<T> inner, Func<RequestKind, Uri, int, RequestFault> decides)
+        : this(inner, inner.Kind, inner.Resource, decides) { }
+
     /// <param name="inner">What really sends.</param>
     /// <param name="tries">What happens to the first try, the second and so on. All later ones go through.</param>
     public RequestFaultLayer(StorageWork<T> inner, params RequestFault[] tries)
@@ -50,6 +62,9 @@ internal sealed class RequestFaultLayer<T>(StorageWork<T> inner, Func<RequestKin
 
     /// <inheritdoc/>
     public bool HasToken => inner.HasToken;
+
+    /// <summary>So many bytes of a part each <see cref="RequestFault.CutOff"/> lets through.</summary>
+    public int CutsAfter { get; init; }
 
     /// <summary>Ends each <see cref="RequestFault.Delay"/>, now and later. The other faults stay.</summary>
     public void LetThrough() => _isThrough.SetResult();
@@ -68,15 +83,15 @@ internal sealed class RequestFaultLayer<T>(StorageWork<T> inner, Func<RequestKin
     public RequestEnd? NotPrepared => inner.NotPrepared;
 
     /// <inheritdoc/>
-    public Task<TryAnswer<StorageAnswer<T>>> SendAsync(ISilence silence, CancellationToken stop)
+    public Task<TryAnswer<StorageAnswer<T>>> SendAsync(ITryReport report, CancellationToken stop)
     {
-        RequestFault fault = decides(inner.Kind, inner.Resource, ++_sent);
-        return fault is RequestFault.None ? inner.SendAsync(silence, stop) : SendAsync(fault, silence, stop);
+        RequestFault fault = decides(kind, resource, ++_sent);
+        return fault is RequestFault.None ? inner.SendAsync(report, stop) : SendAsync(fault, report, stop);
     }
 
     private async Task<TryAnswer<StorageAnswer<T>>> SendAsync(
         RequestFault fault,
-        ISilence silence,
+        ITryReport report,
         CancellationToken stop
     )
     {
@@ -84,10 +99,17 @@ internal sealed class RequestFaultLayer<T>(StorageWork<T> inner, Func<RequestKin
         {
             return new(new TryOutcome(RetryFailure.NoConnection));
         }
-        TryAnswer<StorageAnswer<T>> answer = await inner.SendAsync(silence, stop);
+        Less hears = new(
+            report,
+            fault is RequestFault.Delay ? int.MaxValue
+                : fault is RequestFault.CutOff ? CutsAfter
+                : 0
+        );
+        TryAnswer<StorageAnswer<T>> answer = await inner.SendAsync(hears, stop);
         if (fault is RequestFault.Delay || !answer.Answer.HasValue(out _))
         {
-            // A try that has failed brings nothing. That goes before the planned fault, and comes at once.
+            report.Holds(hears.Real);
+            // What has really gone wrong goes before the planned fault, and comes at once, with the bytes that came before it.
             return answer;
         }
         if (fault is RequestFault.LoseReply)
@@ -96,6 +118,25 @@ internal sealed class RequestFaultLayer<T>(StorageWork<T> inner, Func<RequestKin
             await IsLetThroughAsync(NewSource(), stop);
         }
         return Failed();
+    }
+
+    /// <inheritdoc/>
+    public void TryIsOver(bool counts) => inner.TryIsOver(counts);
+
+    /// <summary>Tells of no more bytes than these, and keeps how many there really were.</summary>
+    private sealed class Less(ITryReport request, int most) : ITryReport
+    {
+        public void BeginAnew() => request.BeginAnew();
+
+        public void StandStill() => request.StandStill();
+
+        public int Real { get; private set; }
+
+        public void Holds(int bytes)
+        {
+            Real = bytes;
+            request.Holds(Math.Min(bytes, most));
+        }
     }
 
     /// <summary>The answer was thrown away. So nothing of it is shown, not even its status.</summary>

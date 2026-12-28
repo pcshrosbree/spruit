@@ -69,8 +69,8 @@ internal sealed class TryPolicy(Uri container, TimeProvider clock) : HttpPipelin
         throw new NotSupportedException();
 
     /// <summary>
-    /// Puts a checked body in the place of the one that comes from the network. A body that comes with any status but 200 is not read at
-    /// all: no other one brings a page, and its text would only have to be kept out of everything.
+    /// Puts a checked body in the place of the one that comes from the network. A page of a listing comes with the status 200 alone, and the bytes of a part go straight to
+    /// their place, so that the library gets none. No other body is read at all: its text would only have to be kept out of everything.
     /// </summary>
     /// <exception cref="IOException">The answer has broken off, or is refused.</exception>
     /// <exception cref="OperationCanceledException">The request was given up.</exception>
@@ -86,6 +86,10 @@ internal sealed class TryPolicy(Uri container, TimeProvider clock) : HttpPipelin
                 {
                     body = await ListingBody.ReadAsync(answer, cancellationToken).ConfigureAwait(false);
                     current.Fault = body is null ? AnswerFault.TooLarge : ListingBody.FaultOf(body);
+                }
+                else if (current is { Part: { } part, Head.IsSuccess: true })
+                {
+                    current.Fault = await part.TakeAsync(response, cancellationToken).ConfigureAwait(false);
                 }
             }
         }

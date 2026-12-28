@@ -1,5 +1,7 @@
 [
   {"name": "BlobNotFound", "description": "Spruit knows it.", "status": 404, "header": "BlobNotFound", "code": "BlobNotFound"},
+  {"name": "BlobArchived", "description": "Spruit knows it.", "status": 409, "header": "BlobArchived", "code": "BlobArchived"},
+  {"name": "BlobBeingRehydrated", "description": "Spruit knows it.", "status": 409, "header": "BlobBeingRehydrated", "code": "BlobBeingRehydrated"},
   {"name": "ContainerNotFound", "description": "Spruit knows it.", "status": 404, "header": "ContainerNotFound", "code": "ContainerNotFound"},
   {"name": "ContainerBeingDeleted", "description": "Spruit knows it.", "status": 404, "header": "ContainerBeingDeleted", "code": "ContainerBeingDeleted"},
   {"name": "ResourceNotFound", "description": "Spruit knows it.", "status": 404, "header": "ResourceNotFound", "code": "ResourceNotFound"},
@@ -18,7 +20,7 @@
   {"name": "unknown-after-a-status-with-another-try", "description": "The status stays, and the code is left out.", "status": 503, "header": "SomethingNew", "code": null},
   {"name": "no-header", "description": "The answer names no code.", "status": 404, "header": null, "code": null},
   {"name": "an-empty-header", "description": "It names nothing.", "status": 404, "header": "", "code": null},
-  {"name": "another-code-of-storage", "description": "Storage has it, and Spruit does not know it.", "status": 404, "header": "BlobArchived", "code": null},
+  {"name": "another-code-of-storage", "description": "Storage has it, and Spruit does not know it.", "status": 400, "header": "UnsupportedHeader", "code": null},
   {"name": "small-letters", "description": "The code is compared letter by letter.", "status": 404, "header": "blobnotfound", "code": null},
   {"name": "a-longer-text", "description": "It begins with a known code. The rest is foreign text.", "status": 404, "header": "ServerBusy: call 555-0100", "code": null},
   {"name": "a-number", "description": "A number is no code, also if a library could read one as the place of a code in a list.", "status": 404, "header": "3", "code": null},

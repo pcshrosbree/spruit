@@ -74,7 +74,7 @@ fn each_code_is_read_as_its_case_says() {
         assert_eq!(head.status, status_of(case));
         json!(head.code.map(|code| format!("{code:?}")))
     };
-    let wrong = wrong(&cases_of("codes.json", 24), "code", code);
+    let wrong = wrong(&cases_of("codes.json", 26), "code", code);
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 

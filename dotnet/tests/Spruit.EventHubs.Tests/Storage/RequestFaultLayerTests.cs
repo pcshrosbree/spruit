@@ -176,9 +176,9 @@ public sealed class RequestFaultLayerTests
     public async Task SendAsync_ReplyIsLost_TheSilenceHearsOfItsBytes()
     {
         StorageSignIn signIn = await SignedIn.WithAsync(new ReadyCredential());
-        StorageWork<bool> work = MadeUp(signIn, (silence, _) =>
+        StorageWork<bool> work = MadeUp(signIn, (report, _) =>
         {
-            silence.BeginAnew();
+            report.BeginAnew();
             return Task.FromResult(Good);
         });
         SilenceCount silence = new();
@@ -342,7 +342,7 @@ public sealed class RequestFaultLayerTests
     /// <summary>A question about an entry whose answer the test makes up.</summary>
     private static StorageWork<bool> MadeUp(
         StorageSignIn signIn,
-        Func<ISilence, CancellationToken, Task<TryAnswer<StorageAnswer<bool>>>> send
+        Func<ITryReport, CancellationToken, Task<TryAnswer<StorageAnswer<bool>>>> send
     ) => new(RequestKind.ReadFile, new Uri("https://account.example/files/a"), signIn, send);
 
     /// <summary>A layer that makes no fault costs a request nothing, and one that does costs a request and no event.</summary>
@@ -383,5 +383,45 @@ public sealed class RequestFaultLayerTests
         switchedOff.ShouldBe(without);
         without.ShouldBeLessThan(2_000);
         refused.ShouldBeGreaterThan(without);
+    }
+
+    /// <summary>Notes what it is told of its tries.</summary>
+    private sealed class Listens : IRequestWork<StorageAnswer<bool>>
+    {
+        public List<bool> Heard { get; } = [];
+
+        public bool HasToken => true;
+
+        public bool KeepsTime => false;
+
+        public RequestEnd? NotPrepared => null;
+
+        public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop) => Task.FromResult(true);
+
+        public Task<bool> PrepareAfterWaitAsync(TimeSpan? left, CancellationToken stop) => Task.FromResult(true);
+
+        public Task<TryAnswer<StorageAnswer<bool>>> SendAsync(ITryReport report, CancellationToken stop) =>
+            Task.FromResult(Good);
+
+        public void TryIsOver(bool counts) => Heard.Add(counts);
+    }
+
+    /// <summary>Work inside the layer hears of each decision about a try. Otherwise a try that was given up could go on writing.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TryIsOver_LayerAroundTheWork_PassesItOn(bool counts)
+    {
+        Listens inner = new();
+        RequestFaultLayer<bool> layer = new(
+            inner,
+            RequestKind.ReadFile,
+            new Uri("https://account.example/files/a"),
+            (_, _, _) => RequestFault.None
+        );
+
+        layer.TryIsOver(counts);
+
+        inner.Heard.ShouldBe([counts]);
     }
 }

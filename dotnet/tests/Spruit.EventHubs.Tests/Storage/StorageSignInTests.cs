@@ -79,13 +79,15 @@ public sealed class StorageSignInTests
     }
 
     /// <summary>Notes what the time of the silence does.</summary>
-    private sealed class SilenceNotes : ISilence
+    private sealed class SilenceNotes : ITryReport
     {
         public ConcurrentQueue<string> Seen { get; } = new();
 
         public void BeginAnew() => Seen.Enqueue("anew");
 
         public void StandStill() => Seen.Enqueue("still");
+
+        public void Holds(int bytes) { }
     }
 
     private static StorageSignIn SignIn(
@@ -785,14 +787,14 @@ public sealed class StorageSignInTests
     private static async Task<(
         TryAnswer<StorageAnswer<ListingPage>> Answer,
         IReadOnlyList<ServerRequest> Requests
-    )> ListAsync(StorageSignIn signIn, ISilence silence, params ServerAnswer?[] answers)
+    )> ListAsync(StorageSignIn signIn, ITryReport report, params ServerAnswer?[] answers)
     {
         int next = -1;
         await using StorageServer server = new(_ => answers[Interlocked.Increment(ref next)]);
         using HttpClient connection = ToServer.Client(server.Port);
         StorageContainer container = new(s_address, signIn, connection, TimeProvider.System);
         TryAnswer<StorageAnswer<ListingPage>> answer = await container
-            .ListAsync("", null, null, silence, Cancel)
+            .ListAsync("", null, null, report, Cancel)
             .WaitAsync(s_longEnough, Cancel);
         return (answer, server.Requests);
     }
@@ -1480,11 +1482,11 @@ public sealed class StorageSignInTests
         StorageContainer container = new(s_address, signIn, connection, TimeProvider.System);
         RequestRun<StorageAnswer<ListingPage>> request = new(
             RequestKind.ListFiles,
-            new StorageWork<ListingPage>(RequestKind.ListFiles, s_address, signIn, async (silence, stop) =>
+            new StorageWork<ListingPage>(RequestKind.ListFiles, s_address, signIn, async (report, stop) =>
             {
                 try
                 {
-                    return await container.ListAsync("", null, null, silence, stop);
+                    return await container.ListAsync("", null, null, report, stop);
                 }
                 finally
                 {

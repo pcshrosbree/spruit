@@ -162,7 +162,7 @@ fn a_status_says_whether_another_try_can_help() {
 fn a_code_counts_only_if_spruit_knows_it() {
     let code = |of: &[(&str, &str)]| AnswerHead::of(404, &headers(of)).code;
     let name = "x-ms-error-code";
-    assert_eq!(StorageCode::ALL.len(), 15);
+    assert_eq!(StorageCode::ALL.len(), 17);
     for known in StorageCode::ALL {
         assert_eq!(code(&[(name, &format!("{known:?}"))]), Some(*known));
     }

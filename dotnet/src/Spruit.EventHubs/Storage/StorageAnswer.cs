@@ -17,6 +17,18 @@ internal enum AnswerFault
     /// <summary>It has more bytes, entries or parts than a page may have.</summary>
     TooLarge,
 
+    /// <summary>The file is no longer the one that was listed (decision 0070, point 4).</summary>
+    Changed,
+
+    /// <summary>The file is no longer there (decision 0070). Only the code BlobNotFound says so: a 404 without it can come from a proxy or a wrong address.</summary>
+    Gone,
+
+    /// <summary>The file was moved to the archive tier since it was listed. Nothing can be read from there (decision 0122, point 7).</summary>
+    InArchiveTier,
+
+    /// <summary>It says that all went well, but is not the part of the file that was asked for (decision 0111, point 1).</summary>
+    NotWhatWasAsked,
+
     /// <summary>
     /// Storage has answered well, but then a step that the program has added to all of Azure's clients wanted to send the request again.
     /// Only the program can change that, and another try would end in the same way.
@@ -40,6 +52,8 @@ internal enum ServiceError
     AuthenticationFailed,
     AuthorizationFailure,
     AuthorizationPermissionMismatch,
+    BlobArchived,
+    BlobBeingRehydrated,
     BlobNotFound,
     ContainerBeingDeleted,
     ContainerDisabled,
@@ -153,7 +167,7 @@ internal sealed class StorageWork<T>(
     RequestKind kind,
     Uri resource,
     StorageSignIn signIn,
-    Func<ISilence, CancellationToken, Task<TryAnswer<StorageAnswer<T>>>> send
+    Func<ITryReport, CancellationToken, Task<TryAnswer<StorageAnswer<T>>>> send
 ) : IRequestWork<StorageAnswer<T>>
 {
     /// <summary>
@@ -203,11 +217,14 @@ internal sealed class StorageWork<T>(
         EnsureAsync(left, isAfterWait: true, stop);
 
     /// <inheritdoc/>
-    public Task<TryAnswer<StorageAnswer<T>>> SendAsync(ISilence silence, CancellationToken stop)
+    public Task<TryAnswer<StorageAnswer<T>>> SendAsync(ITryReport report, CancellationToken stop)
     {
         _isPrepared = false;
-        return send(silence, stop);
+        return send(report, stop);
     }
+
+    /// <summary>Nothing to do: what this has brought is the answer, and there is nothing of it before that.</summary>
+    public void TryIsOver(bool counts) { }
 
     private async Task<bool> EnsureAsync(TimeSpan? left, bool isAfterWait, CancellationToken stop)
     {

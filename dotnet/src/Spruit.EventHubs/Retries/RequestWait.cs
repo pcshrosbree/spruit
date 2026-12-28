@@ -20,7 +20,7 @@ internal enum WaitEnd
 /// One wait of a request. What comes first settles it, and all else is too late: so an answer that is there counts, also if the time is
 /// up before the request goes on.
 /// </summary>
-internal sealed class RequestWait : ISilence, IDisposable
+internal sealed class RequestWait : ITryReport, IDisposable
 {
     /// <summary>So long nothing may come from storage.</summary>
     public static readonly TimeSpan LongestSilence = TimeSpan.FromSeconds(30);
@@ -104,6 +104,19 @@ internal sealed class RequestWait : ISilence, IDisposable
         return (at < 0 ? now : at) > last.Ticks;
     }
 
+    /// <summary>Waits for this work. It counts as there when it is over, in whichever way.</summary>
+    public void ComesWith(Task work)
+    {
+        if (work.IsCompleted)
+        {
+            Came();
+        }
+        else
+        {
+            work.ConfigureAwait(false).GetAwaiter().UnsafeOnCompleted(Came);
+        }
+    }
+
     /// <summary>What was waited for is there. This is told once, and can come after the wait has ended.</summary>
     public void Came()
     {
@@ -116,6 +129,9 @@ internal sealed class RequestWait : ISilence, IDisposable
 
     /// <inheritdoc/>
     public void StandStill() => CountSilence(false);
+
+    /// <summary>Nothing to do: only work that keeps a part of an answer needs this, and hears of it first.</summary>
+    public void Holds(int bytes) { }
 
     /// <summary>A late byte can still come after this. It changes nothing.</summary>
     public void Dispose()

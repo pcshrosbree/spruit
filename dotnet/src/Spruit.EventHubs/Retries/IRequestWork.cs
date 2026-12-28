@@ -10,7 +10,7 @@ internal readonly record struct TryAnswer<T>(TryOutcome Outcome, T? Answer = def
 
 /// <summary>What one kind of request does, apart from when.</summary>
 /// <remarks>
-/// Both methods come back at once with a task, since no time counts before that. Neither task fails: each failure is a value. If <c>stop</c> fires, nobody waits for the task any more, nor for what <c>stop</c>
+/// The methods with a task come back at once with it, since no time counts before that. Neither task fails: each failure is a value. If <c>stop</c> fires, nobody waits for the task any more, nor for what <c>stop</c>
 /// calls. The task comes to an end by itself, with whatever memory it still writes to.
 /// </remarks>
 internal interface IRequestWork<T>
@@ -43,17 +43,34 @@ internal interface IRequestWork<T>
     public RequestEnd? NotPrepared { get; }
 
     /// <summary>Sends the request once.</summary>
-    /// <param name="silence">Is told of each byte of the answer, and of a sign-in in the middle of the try.</param>
+    /// <param name="report">Is told what happens in the try.</param>
     /// <param name="stop">Fires when the try is given up.</param>
-    public Task<TryAnswer<T>> SendAsync(ISilence silence, CancellationToken stop);
+    public Task<TryAnswer<T>> SendAsync(ITryReport report, CancellationToken stop);
+
+    /// <summary>
+    /// The request has decided about the try that it sent last. This comes before all that follows from it: before the strategy hears of it, before another try and before
+    /// the end. What the try still does then changes nothing. It never throws, and takes no time.
+    /// </summary>
+    /// <param name="counts">The outcome of the try counts. False if the try was given up.</param>
+    public void TryIsOver(bool counts);
 }
 
-/// <summary>The time in which nothing comes from storage (decision 0093, point 3).</summary>
-internal interface ISilence
+/// <summary>
+/// What a try tells while it is under way. The first two are about the time in which nothing comes from storage (decision 0093, point 3). Whoever stands
+/// around a request passes all of it on, or keeps it back.
+/// </summary>
+internal interface ITryReport
 {
     /// <summary>Bytes of the answer have come, or the request goes out again after a sign-in. The time begins anew.</summary>
     public void BeginAnew();
 
     /// <summary>The credential is asked. Its time does not count.</summary>
     public void StandStill();
+
+    /// <summary>
+    /// So many bytes of what was asked for are in their place, counted from where this try began. They stay if the try fails or is given up. It is never told
+    /// of the last one: only a good outcome says that all is there.
+    /// </summary>
+    /// <param name="bytes">All so far, and not only the new ones.</param>
+    public void Holds(int bytes);
 }

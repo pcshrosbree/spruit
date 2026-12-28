@@ -1,6 +1,7 @@
 using Azure;
 using Azure.Core;
 using Azure.Core.Pipeline;
+using Azure.Storage;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using Spruit.EventHubs.Retries;
@@ -9,7 +10,7 @@ namespace Spruit.EventHubs.Storage;
 
 /// <summary>
 /// A container in storage, and the one place that sends requests to it (decision 0118, point 1). Whoever needs something from it
-/// takes the work that is made here, so that a layer can stand around it. The two methods behind that send one request each, or two if storage
+/// takes the work that is made here, so that a layer can stand around it. The methods behind that send one request each, or two if storage
 /// demands a sign-in.
 /// </summary>
 internal sealed class StorageContainer
@@ -34,29 +35,41 @@ internal sealed class StorageContainer
     /// <param name="from">The first name that can come, or one before it. Null to begin with the first of all.</param>
     /// <param name="marker">Where the page begins, as the page before it says. Null for the first page.</param>
     public StorageWork<ListingPage> PageWork(string prefix, string? from, string? marker) =>
-        new(RequestKind.ListFiles, _address, _signIn, (silence, stop) =>
-            ListAsync(prefix, from, marker, silence, stop)
-        );
+        new(RequestKind.ListFiles, _address, _signIn, (report, stop) => ListAsync(prefix, from, marker, report, stop));
 
     /// <summary>The question whether an entry is a folder, with all its tries.</summary>
     /// <param name="entry">From <see cref="AddressOf"/>.</param>
     public StorageWork<bool> FolderWork(EntryAddress entry) =>
-        new(RequestKind.ReadFile, entry.Address, _signIn, (silence, stop) => IsFolderAsync(entry, silence, stop));
+        new(RequestKind.ReadFile, entry.Address, _signIn, (report, stop) => IsFolderAsync(entry, report, stop));
+
+    /// <summary>The request for a part of a file. <see cref="PartRequest"/> runs it, and nobody else.</summary>
+    /// <param name="part">What is asked for.</param>
+    /// <param name="progress">How far it has come. Each try asks for what is missing when it begins.</param>
+    public StorageWork<int> PartWork(FilePart part, PartProgress progress) =>
+        new(RequestKind.ReadFile, part.Entry.Address, _signIn, (report, stop) =>
+        {
+            // In this order. Whatever stands around the request can let it through only when its try was given up and the next one has begun. That one is not its
+            // own, and it was told to stop before the next one could begin.
+            PartProgress.Try one = progress.Current;
+            return stop.IsCancellationRequested
+                ? Task.FromResult(new TryAnswer<StorageAnswer<int>>(new TryOutcome(RetryFailure.NoAnswer)))
+                : PartAsync(part, one, report, stop);
+        });
 
     /// <summary>Asks for one page, once. The task does not fail: each failure is a value.</summary>
     /// <param name="prefix">All names begin so.</param>
     /// <param name="from">The first name that can come, or one before it. Null to begin with the first of all.</param>
     /// <param name="marker">Where the page begins, as the page before it says. Null for the first page.</param>
-    /// <param name="silence">Is told when bytes of the answer come.</param>
+    /// <param name="report">Is told when bytes of the answer come.</param>
     /// <param name="stop">Gives the request up.</param>
     public Task<TryAnswer<StorageAnswer<ListingPage>>> ListAsync(
         string prefix,
         string? from,
         string? marker,
-        ISilence silence,
+        ITryReport report,
         CancellationToken stop
     ) =>
-        AskAsync(new StorageTry(RequestKind.ListFiles, silence), credential =>
+        AskAsync(new StorageTry(RequestKind.ListFiles, report), credential =>
 #pragma warning disable RS0030 // This is the one place that sends requests to storage.
             PageAsync(new BlobContainerClient(_address, credential, _options), prefix, from, marker, stop)
 #pragma warning restore RS0030
@@ -72,13 +85,13 @@ internal sealed class StorageContainer
     /// zero. The task does not fail: each failure is a value.
     /// </summary>
     /// <param name="entry">From <see cref="AddressOf"/>.</param>
-    /// <param name="silence">Is told when bytes of the answer come.</param>
+    /// <param name="report">Is told when bytes of the answer come.</param>
     /// <param name="stop">Gives the request up.</param>
     public Task<TryAnswer<StorageAnswer<bool>>> IsFolderAsync(
         EntryAddress entry,
-        ISilence silence,
+        ITryReport report,
         CancellationToken stop
-    ) => AskAsync(new StorageTry(RequestKind.ReadFile, silence), async credential =>
+    ) => AskAsync(new StorageTry(RequestKind.ReadFile, report), async credential =>
         {
 #pragma warning disable RS0030 // This is the one place that sends requests to storage.
             Response<BlobProperties> properties = await new BlobClient(entry.Address, credential, _options)
@@ -92,6 +105,46 @@ internal sealed class StorageContainer
                     && string.Equals(type, "directory", StringComparison.OrdinalIgnoreCase)
             );
         });
+
+    /// <summary>Asks once for what is missing of a part. The bytes go to their place while they come. The task does not fail: each failure is a value.</summary>
+    /// <returns>How many bytes this try has brought, if it has brought all that were missing.</returns>
+    private Task<TryAnswer<StorageAnswer<int>>> PartAsync(
+        FilePart part,
+        PartProgress.Try one,
+        ITryReport report,
+        CancellationToken stop
+    )
+    {
+        StorageTry current = new(RequestKind.ReadFile, report) { Part = new PartBody(part, one, report) };
+        int missing = part.Count - one.From;
+        BlobDownloadOptions options = new()
+        {
+            Range = new HttpRange(part.From + one.From, missing),
+            // In quotes, also if it is a star: without them, that would mean any version.
+            Conditions = new BlobRequestConditions { IfMatch = new ETag($"\"{part.ETag}\"") },
+            // With a checksum, storage would put a frame around the bytes.
+            TransferValidation = new DownloadTransferValidationOptions
+            {
+                ChecksumAlgorithm = StorageChecksumAlgorithm.None,
+            },
+        };
+        return AskAsync(current, async credential =>
+        {
+#pragma warning disable RS0030 // This is the one place that sends requests to storage.
+            Response<BlobDownloadStreamingResult> answer = await new BlobClient(
+                part.Entry.Address,
+                credential,
+                _options
+            )
+                .DownloadStreamingAsync(options, stop)
+                .ConfigureAwait(false);
+#pragma warning restore RS0030
+            using Response raw = answer.GetRawResponse();
+            // It is empty: the bytes are in their place by now.
+            answer.Value.Dispose();
+            return new StorageAnswer<int>(missing);
+        });
+    }
 
     /// <summary>Runs one try over a client of its own, and lets none of the library's exceptions out.</summary>
     private async Task<TryAnswer<StorageAnswer<T>>> AskAsync<T>(

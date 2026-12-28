@@ -157,6 +157,7 @@ This is what exists in each language today:
 | Read one Capture file | a program can use it | a program can use it |
 | Read a partition's Capture files one after the other, from memory | built, not yet exposed | built, not yet exposed |
 | Ask storage for one page of the list of files | built, not yet exposed | built, not yet exposed |
+| Ask storage for one part of a file | built, not yet exposed | no code yet |
 | Sign in to storage before a request | built, not yet exposed | built, not yet exposed |
 | Try a request to storage again, with waits and a time limit | built, not yet exposed | built, not yet exposed |
 | Tell by the names which files belong to a partition | built, not yet exposed | built, not yet exposed |
@@ -179,11 +180,11 @@ gone or archived, and the read ends with that list. It asks no storage for files
 **Beside it are parts that are not joined to it yet:** in both libraries, signing in to storage, asking it for one page of the list of files,
 the rules for trying a request again, those for file names, making an event from the
 bytes of a live message, and reading the hub's answer to the question how far a partition goes. Nothing sends that question yet.
-.NET can also open an encrypted connection to a hub. It checks the
+.NET can also ask storage for one part of a file, and open an encrypted connection to a hub. It checks the
 hub's certificate, speaks AMQP on that connection, and can hand the hub a token there. Getting that token from the program's
 credential, and receiving events, are still missing.
 
-**The next part is reading files in parts from storage,** so that this reader no longer needs them whole.
+**The next part is joining the request for one part of a file to this reader,** so that it no longer needs files whole. Rust needs that request first.
 
 What the partition cases leave out is listed on their page. The AMQP messages in `testdata/live/` are made up. The first
 59 recorded ones are in [`testdata/pairs/`](testdata/pairs/README.md), and more are to come ([#19](https://github.com/pcshrosbree/spruit/issues/19)).

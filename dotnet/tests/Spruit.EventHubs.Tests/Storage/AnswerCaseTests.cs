@@ -15,9 +15,10 @@ public sealed class AnswerCaseTests
 {
     /// <summary>So that cases cannot get lost. There can be more, and each is read.</summary>
     private const int WaitsAtLeast = 48;
-    private const int CodesAtLeast = 24;
+    private const int CodesAtLeast = 26;
     private const int IdsAtLeast = 18;
     private const int PagesAtLeast = 101;
+    private const int PartsAtLeast = 63;
 
     private static readonly Uri s_address = new("https://account.example/files");
 
@@ -28,6 +29,7 @@ public sealed class AnswerCaseTests
     private static readonly List<JsonElement> s_codes = CasesIn("codes.json");
     private static readonly List<JsonElement> s_ids = CasesIn("ids.json");
     private static readonly List<JsonElement> s_pages = CasesIn("pages.json");
+    private static readonly List<JsonElement> s_parts = CasesIn("parts.json");
 
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
@@ -38,6 +40,8 @@ public sealed class AnswerCaseTests
     public static TheoryData<string> Ids() => [.. s_ids.Select(one => TextOf(one, "name"))];
 
     public static TheoryData<string> Pages() => [.. s_pages.Select(one => TextOf(one, "name"))];
+
+    public static TheoryData<string> Parts() => [.. s_parts.Select(one => TextOf(one, "name"))];
 
     /// <summary>A clock that stands still.</summary>
     private sealed class StillClock(DateTimeOffset now) : TimeProvider
@@ -81,6 +85,7 @@ public sealed class AnswerCaseTests
         s_codes.Count.ShouldBeGreaterThanOrEqualTo(CodesAtLeast);
         s_ids.Count.ShouldBeGreaterThanOrEqualTo(IdsAtLeast);
         s_pages.Count.ShouldBeGreaterThanOrEqualTo(PagesAtLeast);
+        s_parts.Count.ShouldBeGreaterThanOrEqualTo(PartsAtLeast);
     }
 
     [Theory]
@@ -164,5 +169,77 @@ public sealed class AnswerCaseTests
                 file.GetProperty("archived").GetBoolean()
             ))
         );
+    }
+
+    /// <summary>Allows one try.</summary>
+    private sealed class OneTry : IRetryStrategy
+    {
+        public TimeSpan? WaitBefore(RetryContext next) => next.FailedTries == 0 ? TimeSpan.Zero : null;
+    }
+
+    /// <summary>What the answer means, in the words of the cases.</summary>
+    private static string MeaningOf(RequestResult<StorageAnswer<int>> result) =>
+        result.HasAnswer(out StorageAnswer<int> answer)
+            ? answer.Fault switch
+            {
+                null => "part",
+                AnswerFault.Changed => "file-changed",
+                AnswerFault.Gone => "file-gone",
+                AnswerFault.InArchiveTier => "file-in-archive-tier",
+                AnswerFault.NotWhatWasAsked => "not-what-was-asked-for",
+                AnswerFault.Refused => "refused",
+                { } other => other.ToString(),
+            }
+        : result.End.LastFailure is RetryFailure.BrokenOff ? "broken-off"
+        : result.End.LastFailure is RetryFailure.Busy or RetryFailure.ServerError ? "tried-again"
+        : result.End.ToString();
+
+    [Theory]
+    [MemberData(nameof(Parts))]
+    public async Task RunAsync_ACaseOfAPart_SaysWhatItMeansAndHowManyBytesCount(string name)
+    {
+        JsonElement one = CaseOf(s_parts, name);
+        JsonElement listed = one.GetProperty("listed");
+        long[] asked =
+        [
+            .. TextOf(one, "asked")["bytes=".Length..]
+                .Split('-')
+                .Select(end => long.Parse(end, CultureInfo.InvariantCulture)),
+        ];
+        byte[] body = Convert.FromHexString(TextOf(one, "body"));
+        await using StorageServer server = new(_ => new ServerAnswer(
+            one.GetProperty("status").GetInt32(),
+            [body],
+            HeadersOf(one),
+            GivesLength: false
+        ));
+        using HttpClient connection = ToServer.Client(server.Port);
+        StorageContainer container = await SignedIn.ContainerAsync(s_address, connection);
+        byte[] into = new byte[asked[1] - asked[0] + 1L];
+        FilePart part = new(
+            container.AddressOf("a.avro").ShouldNotBeNull(),
+            TextOf(listed, "etag"),
+            listed.GetProperty("length").GetInt64(),
+            asked[0],
+            into.Length
+        );
+
+        PartResult result = await PartRequest
+            .RunAsync(
+                container,
+                part,
+                into,
+                new OneTry(),
+                new StorageMemory(),
+                limit: null,
+                TimeProvider.System,
+                Cancel
+            )
+            .WaitAsync(s_longEnough, Cancel);
+
+        int counts = one.GetProperty("counts").GetInt32();
+        (MeaningOf(result.Request), result.BytesFromTheStart).ShouldBe((TextOf(one, "result"), counts));
+        into[..counts].ShouldBe(body[..counts]);
+        server.Requests.ShouldHaveSingleItem().Headers["x-ms-range"].ShouldBe(TextOf(one, "asked"));
     }
 }

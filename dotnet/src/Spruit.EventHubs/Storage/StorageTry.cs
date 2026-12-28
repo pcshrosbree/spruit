@@ -7,8 +7,8 @@ namespace Spruit.EventHubs.Storage;
 
 /// <summary>One try of a request: what <see cref="TryPolicy"/> and <see cref="ConnectionStream"/> have to know, and what they have seen.</summary>
 /// <param name="kind">What the request is for.</param>
-/// <param name="silence">Is told when bytes of the answer come.</param>
-internal sealed class StorageTry(RequestKind kind, ISilence silence)
+/// <param name="report">Is told when bytes of the answer come.</param>
+internal sealed class StorageTry(RequestKind kind, ITryReport report)
 {
     private const string Key = "Spruit.EventHubs.StorageTry";
     private const int SignIn = 401;
@@ -20,7 +20,10 @@ internal sealed class StorageTry(RequestKind kind, ISilence silence)
     private StrongBox<CertificateRefusal?> _note = new();
 
     /// <summary>Null when the try is over. A kept connection remembers its last try, and must not hold the whole request with it.</summary>
-    private volatile ISilence? _silence = silence;
+    private volatile ITryReport? _report = report;
+
+    /// <summary>The same. The caller's memory hangs on it.</summary>
+    private volatile PartBody? _part;
 
     private ConnectionStream? _connection;
     private int _requests;
@@ -31,7 +34,14 @@ internal sealed class StorageTry(RequestKind kind, ISilence silence)
     /// <summary>What the request is for.</summary>
     public RequestKind Kind => kind;
 
-    /// <summary>What is wrong with the body of the answer. Null if nothing is, or nobody has read it.</summary>
+    /// <summary>Takes the answer if it is a part of a file. Null for every other request, and when the try is over.</summary>
+    public PartBody? Part
+    {
+        get => _part;
+        init => _part = value;
+    }
+
+    /// <summary>What is wrong with the answer, although storage says that all went well. Null if nothing is, or nobody has looked.</summary>
     public AnswerFault? Fault { get; set; }
 
     /// <summary>The beginning of the last answer. Null as long as none has come.</summary>
@@ -102,7 +112,7 @@ internal sealed class StorageTry(RequestKind kind, ISilence silence)
         RequestedWait = null;
         _note = new();
         s_onItsWay.Value = (this, _note);
-        _silence?.BeginAnew();
+        _report?.BeginAnew();
     }
 
     /// <summary>Whether the request may be written to this connection. It may not if it has begun to go out over another one.</summary>
@@ -135,7 +145,7 @@ internal sealed class StorageTry(RequestKind kind, ISilence silence)
         {
             return false;
         }
-        _silence?.StandStill();
+        _report?.StandStill();
         return true;
     }
 
@@ -157,8 +167,12 @@ internal sealed class StorageTry(RequestKind kind, ISilence silence)
     }
 
     /// <summary>Bytes of the answer have come.</summary>
-    public void Hears() => _silence?.BeginAnew();
+    public void Hears() => _report?.BeginAnew();
 
     /// <summary>The try is over, and tells nobody of anything any more.</summary>
-    public void Ends() => _silence = null;
+    public void Ends()
+    {
+        _report = null;
+        _part = null;
+    }
 }

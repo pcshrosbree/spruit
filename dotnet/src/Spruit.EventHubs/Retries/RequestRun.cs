@@ -219,7 +219,7 @@ internal sealed class RequestRun<T>(
         WorkStop stop = new();
         using RequestWait wait = new(clock, _began, limit, countsSilence: false, cancellationToken);
         Task<bool> prepared = PrepareAsync(isAfterWait, stop.Token);
-        TellWhenOver(prepared, wait);
+        wait.ComesWith(prepared);
         WaitEnd end = await wait.SettledAsync().ConfigureAwait(false);
         if (end is not WaitEnd.Came)
         {
@@ -306,8 +306,19 @@ internal sealed class RequestRun<T>(
         WorkStop stop = new();
         using RequestWait wait = new(clock, _began, limit, countsSilence: true, cancellationToken);
         Task<TryAnswer<T>> sent = work.SendAsync(wait, stop.Token);
-        TellWhenOver(sent, wait);
-        WaitEnd end = await wait.SettledAsync().ConfigureAwait(false);
+        WaitEnd end;
+        try
+        {
+            wait.ComesWith(sent);
+            end = await wait.SettledAsync().ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Memory can be lacking for a timer. Nobody would wait for the try any more, and nobody would tell it.
+            work.TryIsOver(counts: false);
+            stop.Tell();
+            throw;
+        }
         // An outcome that is there goes before the limit and a cancellation, also if the wait has heard of those first. It does not go before
         // the silence: the first byte of an answer that comes in time would have ended that.
         if (end is not WaitEnd.Silence && sent.IsCompleted)
@@ -315,9 +326,11 @@ internal sealed class RequestRun<T>(
             TryAnswer<T> answer = await sent.ConfigureAwait(false);
             _brought = answer.Answer;
             _isAnswer = answer.Outcome.Failure is null;
+            work.TryIsOver(counts: true);
             _steps.TryIsOver(answer.Outcome, Now);
             return;
         }
+        work.TryIsOver(counts: false);
         if (end is WaitEnd.Silence)
         {
             FailsWithNothing(RetryFailure.NoAnswer);
@@ -334,18 +347,6 @@ internal sealed class RequestRun<T>(
     {
         _brought = default;
         _steps.TryIsOver(new TryOutcome(failure), Now);
-    }
-
-    private static void TellWhenOver(Task work, RequestWait wait)
-    {
-        if (work.IsCompleted)
-        {
-            wait.Came();
-        }
-        else
-        {
-            work.ConfigureAwait(false).GetAwaiter().UnsafeOnCompleted(wait.Came);
-        }
     }
 }
 

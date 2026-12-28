@@ -45,8 +45,20 @@ internal static class StorageFailure
         }
         return head.Status switch
         {
+            // The request for a part asks for one version of the file alone.
+            412 when current.Part is not null => Over<T>(AnswerFault.Changed, current),
             429 or 503 => Again<T>(RetryFailure.Busy, current, current.RequestedWait),
             408 or 500 or 502 or 504 => Again<T>(RetryFailure.ServerError, current, current.RequestedWait),
+            404 when current.Part is not null && head.Error is ServiceError.BlobNotFound => Over<T>(
+                AnswerFault.Gone,
+                current
+            ),
+            // This speaks of the token, whatever else it says, and that has to be dropped (decision 0124, point 5).
+            401 => Over<T>(AnswerFault.Refused, current),
+            _ when current.Part is not null && head.Error is ServiceError.BlobArchived => Over<T>(
+                AnswerFault.InArchiveTier,
+                current
+            ),
             _ => Over<T>(AnswerFault.Refused, current),
         };
     }

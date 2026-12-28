@@ -222,10 +222,12 @@ public sealed class CredentialFaultLayerTests
     }
 
     /// <summary>Nobody asks here how long the silence is.</summary>
-    private sealed class Quiet : ISilence
+    private sealed class Quiet : ITryReport
     {
         public void BeginAnew() { }
 
         public void StandStill() { }
+
+        public void Holds(int bytes) { }
     }
 }

@@ -74,6 +74,8 @@ storage_codes![
     AuthenticationFailed,
     AuthorizationFailure,
     AuthorizationPermissionMismatch,
+    BlobArchived,
+    BlobBeingRehydrated,
     BlobNotFound,
     ContainerBeingDeleted,
     ContainerDisabled,

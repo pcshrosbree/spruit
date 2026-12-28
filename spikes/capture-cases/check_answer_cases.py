@@ -1,5 +1,5 @@
 """Check the cases in testdata/answers/ against ITEM-24: which wait an answer of storage asks for, which error codes
-Spruit knows, and in which form it keeps the id of a request.
+Spruit knows, in which form it keeps the id of a request, and what an answer to a request for a part of a file means.
 
 Usage: python3 spikes/capture-cases/check_answer_cases.py
 
@@ -22,8 +22,14 @@ MOMENT = re.compile(r"(\w{3}), ([0-9]{2}) (\w{3}) ([0-9]{4}) ([0-9]{2}):([0-9]{2
 ID = re.compile("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 # After an answer with one of these, there may be another try.
 AGAIN = {408, 429, 500, 502, 503, 504}
+TAG = re.compile(r'"([!#-~]+)"')
+# The numbers without the zeros before them, so that they can be compared as texts, however long they are.
+RANGE = re.compile(r"(?i:bytes) 0*([0-9]+)-0*([0-9]+)/(?:0*([0-9]+)|\*)")
+PART_KEYS = {"name", "description", "listed", "asked", "status", "headers", "body", "result", "counts"}
 CODES = {
     "BlobNotFound",
+    "BlobArchived",
+    "BlobBeingRehydrated",
     "ContainerNotFound",
     "ContainerBeingDeleted",
     "ResourceNotFound",
@@ -101,9 +107,52 @@ def check_id(case):
     return None if case["id"] == right else f"id should be {right}"
 
 
+def success(listed, asked, status, headers, came):
+    """What an answer with a status of success means, and how many of its bytes count (decision 0111)."""
+    # Any other form of an ETag counts as none, a weak one too.
+    etag, named = TAG.fullmatch(only(headers, "etag") or ""), RANGE.fullmatch(only(headers, "content-range") or "")
+    if etag and etag[1] != listed["etag"]:
+        return "file-changed", 0
+    if status != 206 or not etag or not named or any(name.lower() == "x-ms-structured-body" for name, _ in headers):
+        return "not-what-was-asked-for", 0
+    size = asked[1] - asked[0] + 1
+    if (named[1], named[2]) != tuple(map(str, asked)) or named[3] not in (None, str(listed["length"])) or came > size:
+        return "not-what-was-asked-for", 0
+    return ("part" if came == size else "broken-off"), came
+
+
+def refusal(status, code):
+    """What an answer without success means for the file."""
+    if status in AGAIN:
+        return "tried-again"
+    if status == 412:
+        return "file-changed"
+    if status != 401 and code == "BlobArchived":
+        return "file-in-archive-tier"
+    if status == 404 and code == "BlobNotFound":
+        return "file-gone"
+    return "refused"
+
+
+def check_part(case):
+    """What is wrong with a case of parts.json, or None."""
+    if set(case) != PART_KEYS or set(case["listed"]) != {"etag", "length"}:
+        return "its keys are not the ones that the README names"
+    first, last = (int(number) for number in case["asked"].removeprefix("bytes=").split("-"))
+    if not 0 <= first <= last < case["listed"]["length"]:
+        return "it asks for a range outside of the file"
+    status, headers = case["status"], case["headers"]
+    if 200 <= status < 300:
+        right = success(case["listed"], (first, last), status, headers, len(bytes.fromhex(case["body"])))
+    else:
+        right = refusal(status, only(headers, "x-ms-error-code")), 0
+    return None if (case["result"], case["counts"]) == right else f"result and counts should be {right}"
+
+
 def main():
     wrong = 0
-    for file, check in (("waits.json", check_wait), ("codes.json", check_code), ("ids.json", check_id)):
+    checks = {"waits.json": check_wait, "codes.json": check_code, "ids.json": check_id, "parts.json": check_part}
+    for file, check in checks.items():
         cases = json.loads((ANSWERS / file).read_text(encoding="utf-8"))
         if not cases or len({case["name"] for case in cases}) != len(cases):
             wrong += 1
