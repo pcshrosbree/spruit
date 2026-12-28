@@ -19,8 +19,14 @@ internal sealed class StorageTry(RequestKind kind, ISilence silence)
     /// <summary>Of the present request alone. A check for an earlier one can end late, and still has that one's.</summary>
     private StrongBox<CertificateRefusal?> _note = new();
 
+    /// <summary>Null when the try is over. A kept connection remembers its last try, and must not hold the whole request with it.</summary>
+    private volatile ISilence? _silence = silence;
+
     private ConnectionStream? _connection;
     private int _requests;
+
+    /// <summary>Storage has demanded another token, and it is there.</summary>
+    private bool _hasNewToken;
 
     /// <summary>What the request is for.</summary>
     public RequestKind Kind => kind;
@@ -43,6 +49,9 @@ internal sealed class StorageTry(RequestKind kind, ISilence silence)
         get => _note.Value;
         set => _note.Value = value;
     }
+
+    /// <summary>Storage has demanded another token, and none has come.</summary>
+    public bool HasNoToken { get; private set; }
 
     /// <summary>Somebody has tried to send a further request.</summary>
     public bool WasAskedAgain { get; private set; }
@@ -74,12 +83,12 @@ internal sealed class StorageTry(RequestKind kind, ISilence silence)
         );
 
     /// <summary>
-    /// Asks for leave to send. A try has one request, and a second one only if storage has answered the first with a demand to sign in
-    /// (decision 0072, point 5). What the try has seen stays as it is if the answer is no.
+    /// Asks for leave to send. A try has one request, and a second one only if storage has demanded another token and it has come (decision
+    /// 0072, point 5). What the try has seen stays as it is if the answer is no.
     /// </summary>
     public bool MaySend()
     {
-        bool may = _requests == 0 || (_requests == 1 && Head?.Status == SignIn);
+        bool may = _requests == 0 || (_requests == 1 && _hasNewToken);
         WasAskedAgain |= !may;
         return may;
     }
@@ -93,7 +102,7 @@ internal sealed class StorageTry(RequestKind kind, ISilence silence)
         RequestedWait = null;
         _note = new();
         s_onItsWay.Value = (this, _note);
-        silence.BeginAnew();
+        _silence?.BeginAnew();
     }
 
     /// <summary>Whether the request may be written to this connection. It may not if it has begun to go out over another one.</summary>
@@ -118,6 +127,38 @@ internal sealed class StorageTry(RequestKind kind, ISilence silence)
         return false;
     }
 
+    /// <summary>The credential is asked for the token that storage has demanded. The time of the silence stands still until the next request.</summary>
+    /// <returns>False if storage has not demanded one.</returns>
+    public bool AsksForToken()
+    {
+        if (Head?.Status != SignIn)
+        {
+            return false;
+        }
+        _silence?.StandStill();
+        return true;
+    }
+
+    /// <summary>The token that storage has demanded is there.</summary>
+    public void HasNewToken() => _hasNewToken = true;
+
+    /// <summary>Keeps that the token did not come.</summary>
+    /// <param name="exception">What the credential has thrown. Nothing of it is kept.</param>
+    public void LacksToken(Exception exception)
+    {
+        if (StorageFailure.IsLackOfMemory(exception))
+        {
+            Fault = AnswerFault.NoMemory;
+        }
+        else
+        {
+            HasNoToken = true;
+        }
+    }
+
     /// <summary>Bytes of the answer have come.</summary>
-    public void Hears() => silence.BeginAnew();
+    public void Hears() => _silence?.BeginAnew();
+
+    /// <summary>The try is over, and tells nobody of anything any more.</summary>
+    public void Ends() => _silence = null;
 }

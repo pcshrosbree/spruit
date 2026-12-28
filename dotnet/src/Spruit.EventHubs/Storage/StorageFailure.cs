@@ -19,6 +19,18 @@ internal static class StorageFailure
             {
                 return true;
             }
+            if (one is AggregateException several)
+            {
+                // The first of them is also the inner one. So the way ends here.
+                foreach (Exception each in several.InnerExceptions)
+                {
+                    if (IsLackOfMemory(each))
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
         }
         return false;
     }
@@ -32,9 +44,18 @@ internal static class StorageFailure
     /// <param name="current">The try.</param>
     public static TryAnswer<StorageAnswer<T>> Of<T>(StorageTry current)
     {
+        if (current.Failure is { } failure && IsLackOfMemory(failure))
+        {
+            // A step of the program can catch it, and let something else come out.
+            return WithoutMemory<T>(current);
+        }
         if (current.Fault is { } fault)
         {
             return Over<T>(fault, current);
+        }
+        if (current.HasNoToken)
+        {
+            return Again<T>(RetryFailure.NoToken, current);
         }
         if (current.Head is not { } head)
         {
@@ -120,7 +141,7 @@ internal static class StorageFailure
     }
 
     private static TryAnswer<StorageAnswer<T>> Over<T>(AnswerFault fault, StorageTry current) =>
-        new(new TryOutcome(null), new StorageAnswer<T>(default, fault, current.Head));
+        new(new TryOutcome(null), new StorageAnswer<T>(fault, current.Head));
 
     private static TryAnswer<StorageAnswer<T>> Again<T>(
         RetryFailure failure,
@@ -130,6 +151,6 @@ internal static class StorageFailure
     ) =>
         new(
             new TryOutcome(failure, current.Head?.Status, requestedWait),
-            new StorageAnswer<T>(default, null, current.Head, certificate)
+            new StorageAnswer<T>(fault: null, current.Head, certificate)
         );
 }

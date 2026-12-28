@@ -19,8 +19,10 @@ internal interface IRequestWork<T>
     public bool HasToken { get; }
 
     /// <summary>Gets room and a token, as far as they are missing.</summary>
+    /// <param name="left">The time until the request's limit. Null if it has none.</param>
+    /// <param name="stop">Fires when nobody waits for it any more.</param>
     /// <returns>False if no token came.</returns>
-    public Task<bool> PrepareAsync(CancellationToken stop);
+    public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop);
 
     /// <summary>Sends the request once.</summary>
     /// <param name="silence">Is told of each byte of the answer, and of a sign-in in the middle of the try.</param>

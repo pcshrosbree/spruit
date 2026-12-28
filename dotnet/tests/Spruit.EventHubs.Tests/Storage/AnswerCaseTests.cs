@@ -70,9 +70,8 @@ public sealed class AnswerCaseTests
     {
         await using StorageServer server = new(_ => answer);
         using HttpClient connection = ToServer.Client(server.Port);
-        return await new StorageContainer(s_address, new ReadyCredential(), connection, clock)
-            .ListAsync("", null, null, new SilenceCount(), Cancel)
-            .WaitAsync(s_longEnough, Cancel);
+        StorageContainer container = await SignedIn.ContainerAsync(s_address, connection, clock);
+        return await container.ListAsync("", null, null, new SilenceCount(), Cancel).WaitAsync(s_longEnough, Cancel);
     }
 
     [Fact]
@@ -151,11 +150,11 @@ public sealed class AnswerCaseTests
         List<JsonElement>? files = one.GetProperty("files").Deserialize<List<JsonElement>?>();
         if (files is null)
         {
-            (answer.Value, answer.Fault).ShouldBe((null, AnswerFault.NoListing));
+            (answer.Value(), answer.Fault).ShouldBe((null, AnswerFault.NoListing));
             return;
         }
         answer.Fault.ShouldBeNull();
-        ListingPage page = answer.Value.ShouldNotBeNull();
+        ListingPage page = answer.Value().ShouldNotBeNull();
         page.Next.ShouldBe(one.GetProperty("next").GetString());
         page.Blobs.ShouldBe(
             files.Select(file => new ListedBlob(

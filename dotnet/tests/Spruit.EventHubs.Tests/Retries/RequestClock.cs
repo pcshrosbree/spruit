@@ -11,6 +11,7 @@ internal sealed class RequestClock : TimeProvider, IDisposable
 {
     private readonly SemaphoreSlim _made = new(0);
     private Action? _run;
+    private RequestTimer? _timer;
 
     /// <summary>The time now.</summary>
     public TimeSpan Now { get; set; }
@@ -20,6 +21,14 @@ internal sealed class RequestClock : TimeProvider, IDisposable
 
     /// <summary>The times for which a timer was set, in order.</summary>
     public List<TimeSpan> Set { get; } = [];
+
+    /// <summary>The time of day at the beginning.</summary>
+    public static DateTimeOffset Start { get; } = new(2026, 12, 27, 12, 0, 0, TimeSpan.Zero);
+
+    /// <summary>By how much somebody has set the time of day anew. No wait is longer or shorter for it.</summary>
+    public TimeSpan SetAnewBy { get; set; }
+
+    public override DateTimeOffset GetUtcNow() => Start + Now + SetAnewBy;
 
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
@@ -39,6 +48,7 @@ internal sealed class RequestClock : TimeProvider, IDisposable
     {
         _run = () => callback(state);
         RequestTimer timer = new(this);
+        _timer = timer;
         timer.Change(dueTime, period);
         _made.Release();
         return timer;
@@ -63,21 +73,32 @@ internal sealed class RequestClock : TimeProvider, IDisposable
         return true;
     }
 
+    /// <summary>Forgets the waits until now, also those that nobody has asked about.</summary>
+    public void ForgetWaits()
+    {
+        while (_made.Wait(0)) { }
+    }
+
     /// <summary>Runs the timer.</summary>
     /// <returns>False if it was set again, so that the wait goes on.</returns>
     public bool Fire()
     {
-        int before = Set.Count;
+        // The next wait can make a timer of its own meanwhile, on another thread.
+        RequestTimer timer = _timer.ShouldNotBeNull();
+        int before = timer.Changes;
         _run.ShouldNotBeNull()();
-        return Set.Count == before;
+        return timer.Changes == before;
     }
 
     public void Dispose() => _made.Dispose();
 
     private sealed class RequestTimer(RequestClock clock) : ITimer
     {
+        public int Changes { get; private set; }
+
         public bool Change(TimeSpan dueTime, TimeSpan period)
         {
+            Changes++;
             clock.Set.Add(dueTime);
             clock.Due = dueTime == Timeout.InfiniteTimeSpan ? null : clock.Now + dueTime;
             return true;

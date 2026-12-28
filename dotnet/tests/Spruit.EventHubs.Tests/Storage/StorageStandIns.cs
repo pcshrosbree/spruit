@@ -42,6 +42,13 @@ internal sealed class ToServer(int port, HttpMessageHandler handler, string host
     }
 }
 
+/// <summary>For a test that looks at an answer and knows what it expects.</summary>
+internal static class Answers
+{
+    /// <summary>What was asked for, or nothing.</summary>
+    public static T? Value<T>(this StorageAnswer<T> answer) => answer.HasValue(out T? value) ? value : default;
+}
+
 /// <summary>A credential that has a token at once.</summary>
 internal sealed class ReadyCredential : TokenCredential
 {
@@ -54,6 +61,24 @@ internal sealed class ReadyCredential : TokenCredential
         TokenRequestContext requestContext,
         CancellationToken cancellationToken
     ) => new(GetToken(requestContext, cancellationToken));
+}
+
+/// <summary>Containers whose token is there already.</summary>
+internal static class SignedIn
+{
+    /// <summary>Has fetched a token from the credential, as a request does before its first try.</summary>
+    public static async Task<StorageSignIn> WithAsync(TokenCredential credential, TimeProvider? clock = null)
+    {
+        StorageSignIn signIn = new(credential, new StorageMemory(), Backoff.Default, clock ?? TimeProvider.System);
+        (await signIn.EnsureAsync(null, TestContext.Current.CancellationToken)).IsThere.ShouldBeTrue();
+        return signIn;
+    }
+
+    public static async Task<StorageContainer> ContainerAsync(
+        Uri address,
+        HttpClient connection,
+        TimeProvider? clock = null
+    ) => new(address, await WithAsync(new ReadyCredential(), clock), connection, clock ?? TimeProvider.System);
 }
 
 /// <summary>Counts how often the silence began anew.</summary>

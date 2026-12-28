@@ -37,7 +37,7 @@ public sealed class RequestRunTests
         /// <summary>Runs before the outcome of a try is there.</summary>
         public Action<ISilence>? InSend { get; init; }
 
-        public Task<bool> PrepareAsync(CancellationToken stop)
+        public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop)
         {
             Prepared++;
             return Task.FromResult(true);
@@ -106,6 +106,34 @@ public sealed class RequestRunTests
             program ?? TestContext.Current.CancellationToken
         );
 
+    private static string? AnswerOf(RequestRun<string> request) =>
+        request.Take().HasAnswer(out string? answer) ? answer : null;
+
+    [Fact]
+    public void Take_RequestThatIsNotOver_Throws()
+    {
+        using RequestClock clock = new();
+        RequestRun<string> request = Request(new AtOnce(failures: 0), new NoWait(), clock);
+
+        Should.Throw<InvalidOperationException>(() => request.Take());
+    }
+
+    /// <summary>The strategy hears of the answer and throws. That ends the read, and what came is neither its answer nor a failure's.</summary>
+    [Fact]
+    public async Task Take_StrategyThrowsAfterTheAnswer_HasNothing()
+    {
+        using RequestClock clock = new();
+        NoWait strategy = new() { InEnded = () => throw new TimeZoneNotFoundException() };
+        RequestRun<string> request = Request(new AtOnce(failures: 0), strategy, clock);
+
+        await request.RunAsync().WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
+
+        RequestResult<string> result = request.Take();
+        (result.End.Reason, result.HasAnswer(out _), result.LastFailed).ShouldBe(
+            (RequestEndReason.StrategyThrew, false, null)
+        );
+    }
+
     [Fact]
     public async Task RunAsync_NothingToWaitFor_MakesNoTimerAndIsOverAtOnce()
     {
@@ -116,8 +144,8 @@ public sealed class RequestRunTests
 
         run.IsCompletedSuccessfully.ShouldBeTrue();
         await run.WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
-        request.Take().ShouldBe(new RequestEnd(RequestEndReason.Answered, TimeSpan.Zero, 4, RetryFailure.Busy));
-        request.Answer.ShouldBe("whole");
+        request.Take().End.ShouldBe(new RequestEnd(RequestEndReason.Answered, TimeSpan.Zero, 4, RetryFailure.Busy));
+        AnswerOf(request).ShouldBe("whole");
         clock.Set.ShouldBeEmpty();
     }
 
@@ -147,7 +175,7 @@ public sealed class RequestRunTests
 
         await request.RunAsync().WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
 
-        request.Take().Reason.ShouldBe(RequestEndReason.Cancelled);
+        request.Take().End.Reason.ShouldBe(RequestEndReason.Cancelled);
         storage.Prepared.ShouldBe(0);
         storage.Sent.ShouldBe(0);
         strategy.Numbers.ShouldBeEmpty();
@@ -165,7 +193,7 @@ public sealed class RequestRunTests
 
         await request.RunAsync().WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
 
-        request.Take().Reason.ShouldBe(RequestEndReason.Cancelled);
+        request.Take().End.Reason.ShouldBe(RequestEndReason.Cancelled);
         strategy.Asked.ShouldBe(0);
         strategy.Results.ShouldBe([TryResult.Abandoned]);
     }
@@ -191,7 +219,7 @@ public sealed class RequestRunTests
 
         await request.RunAsync().WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
 
-        request.Take().Reason.ShouldBe((RequestEndReason)reason);
+        request.Take().End.Reason.ShouldBe((RequestEndReason)reason);
         strategy.Results.ShouldBe([(TryResult)result]);
     }
 
@@ -217,14 +245,14 @@ public sealed class RequestRunTests
         await request.RunAsync().WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
 
         strategy.Results.ShouldBe([TryResult.Failed, TryResult.Answered]);
-        request.Take().LastFailure.ShouldBe(RetryFailure.NoAnswer);
+        request.Take().End.LastFailure.ShouldBe(RetryFailure.NoAnswer);
     }
 
     /// <summary>The end says that no answer came. So nothing of an earlier try stands beside it.</summary>
     [Theory]
     [InlineData(1, "what came with it")]
     [InlineData(2, null)]
-    public async Task RunAsync_SilenceAfterAFailure_LeavesNothingOfTheEarlierTry(int tries, string? answer)
+    public async Task RunAsync_SilenceAfterAFailure_LeavesNothingOfTheEarlierTry(int tries, string? left)
     {
         using RequestClock clock = new();
         int sent = 0;
@@ -244,10 +272,10 @@ public sealed class RequestRunTests
 
         await request.RunAsync().WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
 
-        RequestEnd end = request.Take();
-        (end.Reason, end.Tries).ShouldBe((RequestEndReason.TimeIsUp, tries));
-        end.LastFailure.ShouldBe(tries == 1 ? RetryFailure.Busy : RetryFailure.NoAnswer);
-        request.Answer.ShouldBe(answer);
+        RequestResult<string> result = request.Take();
+        (result.End.Reason, result.End.Tries).ShouldBe((RequestEndReason.TimeIsUp, tries));
+        result.End.LastFailure.ShouldBe(tries == 1 ? RetryFailure.Busy : RetryFailure.NoAnswer);
+        (result.HasAnswer(out _), result.LastFailed).ShouldBe((false, left));
     }
 
     /// <summary>The wait ends before the limit, but its timer comes after it. The token has run out, and nobody asks for a new one.</summary>
@@ -265,7 +293,7 @@ public sealed class RequestRunTests
         clock.Fire().ShouldBeTrue();
 
         await run.WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
-        request.Take().Reason.ShouldBe(RequestEndReason.TimeIsUp);
+        request.Take().End.Reason.ShouldBe(RequestEndReason.TimeIsUp);
         storage.Prepared.ShouldBe(1);
         strategy.HasEnded.ShouldBeTrue();
     }
@@ -291,7 +319,7 @@ public sealed class RequestRunTests
         await program.CancelAsync();
 
         await run.WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
-        request.Take().Reason.ShouldBe(RequestEndReason.Cancelled);
+        request.Take().End.Reason.ShouldBe(RequestEndReason.Cancelled);
         strategy.Results.ShouldBe(isInTry ? [TryResult.Abandoned] : []);
         (await isTold.WaitAsync(s_longEnough, TestContext.Current.CancellationToken)).ShouldBeTrue();
         isOver.Set();
@@ -303,7 +331,7 @@ public sealed class RequestRunTests
     {
         public bool HasToken => true;
 
-        public Task<bool> PrepareAsync(CancellationToken stop) =>
+        public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop) =>
             isInTry ? Task.FromResult(true) : NeverAsync<bool>(stop);
 
         public Task<TryAnswer<string>> SendAsync(ISilence silence, CancellationToken stop) =>
@@ -337,7 +365,7 @@ public sealed class RequestRunTests
 
         public bool HasToken => true;
 
-        public Task<bool> PrepareAsync(CancellationToken stop) => Task.FromResult(true);
+        public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop) => Task.FromResult(true);
 
         public Task<TryAnswer<string>> SendAsync(ISilence silence, CancellationToken stop)
         {
@@ -392,7 +420,9 @@ public sealed class RequestRunTests
         await run.WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
         request
             .Take()
-            .ShouldBe(new RequestEnd(RequestEndReason.NotNeeded, TimeSpan.FromSeconds(30), 1, RetryFailure.NoToken));
+            .End.ShouldBe(
+                new RequestEnd(RequestEndReason.NotNeeded, TimeSpan.FromSeconds(30), 1, RetryFailure.NoToken)
+            );
         strategy.Results.ShouldBe([TryResult.Failed]);
         credential.Stop.IsCancellationRequested.ShouldBeTrue();
     }
@@ -418,7 +448,7 @@ public sealed class RequestRunTests
         clock.Now = TimeSpan.FromSeconds(29);
         credential.Answer();
         await run.WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
-        (request.Take().Reason, request.Answer).ShouldBe((RequestEndReason.Answered, "token"));
+        (request.Take().End.Reason, AnswerOf(request)).ShouldBe((RequestEndReason.Answered, "token"));
         credential.Stop.IsCancellationRequested.ShouldBeFalse();
     }
 
@@ -457,9 +487,9 @@ public sealed class RequestRunTests
         credential.Answer();
 
         await run.WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
-        request.Take().Reason.ToString().ShouldBe(reason.ToString());
+        request.Take().End.Reason.ToString().ShouldBe(reason.ToString());
         strategy.Results.Select(one => one.ToString()).ShouldBe([result.ToString()]);
-        request.Answer.ShouldBe(reason is RequestEndReasonOf.Answered ? "token" : null);
+        AnswerOf(request).ShouldBe(reason is RequestEndReasonOf.Answered ? "token" : null);
     }
 
     /// <summary>The token has come, and the request goes on only much later. What counts is when it came.</summary>
@@ -478,7 +508,7 @@ public sealed class RequestRunTests
         credential.Answer();
 
         await run.WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
-        RequestEnd end = request.Take();
+        RequestEnd end = request.Take().End;
         end.Reason.ShouldBe(counts ? RequestEndReason.Answered : RequestEndReason.NotNeeded);
         // So the request did go on late.
         end.Elapsed.ShouldBe(TimeSpan.FromSeconds(99));
@@ -557,7 +587,7 @@ public sealed class RequestRunTests
         await program.CancelAsync();
         await run.WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
         // It is the program that has ended the try, and not the 30 seconds.
-        request.Take().Reason.ShouldBe(RequestEndReason.Cancelled);
+        request.Take().End.Reason.ShouldBe(RequestEndReason.Cancelled);
         strategy.Results.ShouldBe([TryResult.Abandoned]);
     }
 
@@ -592,7 +622,7 @@ public sealed class RequestRunTests
         }
 
         await run.WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
-        request.Take().Reason.ShouldBe(isCancelled ? RequestEndReason.Cancelled : RequestEndReason.TimeIsUp);
+        request.Take().End.Reason.ShouldBe(isCancelled ? RequestEndReason.Cancelled : RequestEndReason.TimeIsUp);
         strategy.Results.ShouldBe([TryResult.Abandoned]);
     }
 
@@ -623,7 +653,7 @@ public sealed class RequestRunTests
 
         await run.WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
         strategy.Results.ShouldBe([hasFailed ? TryResult.Failed : TryResult.Abandoned]);
-        request.Take().Reason.ShouldBe(now >= limit ? RequestEndReason.TimeIsUp : RequestEndReason.NotNeeded);
+        request.Take().End.Reason.ShouldBe(now >= limit ? RequestEndReason.TimeIsUp : RequestEndReason.NotNeeded);
     }
 
     /// <summary>One second into the request, the end of such a wait is beyond all times.</summary>
@@ -662,7 +692,7 @@ public sealed class RequestRunTests
         }
 
         await run.WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
-        request.Take().Reason.ShouldBeOneOf(RequestEndReason.TimeIsUp, RequestEndReason.WaitTooLong);
+        request.Take().End.Reason.ShouldBeOneOf(RequestEndReason.TimeIsUp, RequestEndReason.WaitTooLong);
         // The longest waits together are 31 seconds for the first five, and 30 for each further one.
         storage.Sent.ShouldBeGreaterThanOrEqualTo(10);
         clock.Now.ShouldBeLessThanOrEqualTo(TimeSpan.FromMinutes(5));

@@ -10,15 +10,20 @@ namespace Spruit.EventHubs.Storage;
 /// <summary>A container in storage. Each call here sends one request, or two if storage demands a sign-in.</summary>
 internal sealed class StorageContainer
 {
-    private readonly BlobContainerClient _client;
+    private readonly Uri _address;
+    private readonly StorageSignIn _signIn;
+    private readonly BlobClientOptions _options;
 
-    /// <summary>A client of Spruit's own, in which the library decides nothing by itself.</summary>
     /// <param name="address">The container's address.</param>
-    /// <param name="credential">Gives the tokens.</param>
+    /// <param name="signIn">Holds the token, and gets another one if storage demands it.</param>
     /// <param name="connection">From <see cref="StorageConnection"/>. It stays the caller's, and has to live as long as this.</param>
     /// <param name="clock">Tells the time of day.</param>
-    public StorageContainer(Uri address, TokenCredential credential, HttpClient connection, TimeProvider clock) =>
-        _client = new BlobContainerClient(address, credential, OptionsFor(connection, clock));
+    public StorageContainer(Uri address, StorageSignIn signIn, HttpClient connection, TimeProvider clock)
+    {
+        _address = address;
+        _signIn = signIn;
+        _options = OptionsFor(address, connection, clock);
+    }
 
     /// <summary>Asks for one page, once. The task does not fail: each failure is a value.</summary>
     /// <param name="prefix">All names begin so.</param>
@@ -32,12 +37,15 @@ internal sealed class StorageContainer
         string? marker,
         ISilence silence,
         CancellationToken stop
-    ) => AskAsync(new StorageTry(RequestKind.ListFiles, silence), () => PageAsync(prefix, from, marker, stop));
+    ) =>
+        AskAsync(new StorageTry(RequestKind.ListFiles, silence), credential =>
+            PageAsync(new BlobContainerClient(_address, credential, _options), prefix, from, marker, stop)
+        );
 
     /// <summary>The address of an entry, for every request about it.</summary>
     /// <param name="name">Its whole name, as a listing gives it.</param>
     /// <returns>Null if no address can mean this name. The entry must not be passed over without a word.</returns>
-    public EntryAddress? AddressOf(string name) => EntryAddress.Of(_client, name);
+    public EntryAddress? AddressOf(string name) => EntryAddress.Of(_address, name);
 
     /// <summary>
     /// Asks once whether an entry is a folder. A listing does not say so in a way that the library hands on, and gives a folder the length
@@ -46,14 +54,14 @@ internal sealed class StorageContainer
     /// <param name="entry">From <see cref="AddressOf"/>.</param>
     /// <param name="silence">Is told when bytes of the answer come.</param>
     /// <param name="stop">Gives the request up.</param>
-    public static Task<TryAnswer<StorageAnswer<bool>>> IsFolderAsync(
+    public Task<TryAnswer<StorageAnswer<bool>>> IsFolderAsync(
         EntryAddress entry,
         ISilence silence,
         CancellationToken stop
-    ) => AskAsync(new StorageTry(RequestKind.ReadFile, silence), async () =>
+    ) => AskAsync(new StorageTry(RequestKind.ReadFile, silence), async credential =>
         {
-            Response<BlobProperties> properties = await entry
-                .Client.GetPropertiesAsync(cancellationToken: stop)
+            Response<BlobProperties> properties = await new BlobClient(entry.Address, credential, _options)
+                .GetPropertiesAsync(cancellationToken: stop)
                 .ConfigureAwait(false);
             using Response answer = properties.GetRawResponse();
             // Only an account with folders has the header.
@@ -63,16 +71,20 @@ internal sealed class StorageContainer
             );
         });
 
-    /// <summary>Runs one try, and lets none of the library's exceptions out.</summary>
-    private static async Task<TryAnswer<StorageAnswer<T>>> AskAsync<T>(
+    /// <summary>Runs one try over a client of its own, and lets none of the library's exceptions out.</summary>
+    private async Task<TryAnswer<StorageAnswer<T>>> AskAsync<T>(
         StorageTry current,
-        Func<Task<StorageAnswer<T>>> ask
+        Func<TryCredential, Task<StorageAnswer<T>>> ask
     )
     {
-        using IDisposable scope = current.Begin();
+        if (_signIn.Token is not { } token)
+        {
+            return new TryAnswer<StorageAnswer<T>>(new TryOutcome(RetryFailure.NoToken));
+        }
         try
         {
-            StorageAnswer<T> answer = await ask().ConfigureAwait(false);
+            using IDisposable scope = current.Begin();
+            StorageAnswer<T> answer = await ask(new TryCredential(current, token, _signIn)).ConfigureAwait(false);
             // A step of the program can return a good answer although the try has recorded a failure.
             return current.IsGood
                 ? new TryAnswer<StorageAnswer<T>>(new TryOutcome(null), answer with { Head = current.Head })
@@ -86,9 +98,14 @@ internal sealed class StorageContainer
                 ? StorageFailure.WithoutMemory<T>(current)
                 : StorageFailure.Of<T>(current);
         }
+        finally
+        {
+            current.Ends();
+        }
     }
 
-    private async Task<StorageAnswer<ListingPage>> PageAsync(
+    private static async Task<StorageAnswer<ListingPage>> PageAsync(
+        BlobContainerClient client,
         string prefix,
         string? from,
         string? marker,
@@ -96,7 +113,7 @@ internal sealed class StorageContainer
     )
     {
         GetBlobsOptions options = new() { Prefix = prefix, StartFrom = from };
-        IAsyncEnumerator<Page<BlobItem>> pages = _client
+        IAsyncEnumerator<Page<BlobItem>> pages = client
             .GetBlobsAsync(options, stop)
             .AsPages(marker, ListingBody.MostEntries)
             .GetAsyncEnumerator(stop);
@@ -109,7 +126,7 @@ internal sealed class StorageContainer
                 PageOf(pages.Current) is { } page
                 && (page.Next is null || !string.Equals(page.Next, marker, StringComparison.Ordinal))
                 ? new StorageAnswer<ListingPage>(page)
-                : new StorageAnswer<ListingPage>(null, AnswerFault.NoListing);
+                : new StorageAnswer<ListingPage>(AnswerFault.NoListing, head: null);
         }
     }
 
@@ -152,14 +169,9 @@ internal sealed class StorageContainer
     /// environment too. Steps that it has added there cannot be taken out. <see cref="TryPolicy"/> comes after them, and lets none of them
     /// send a request again, but for the one after a demand to sign in.
     /// </summary>
-    internal static BlobClientOptions OptionsFor(HttpClient connection, TimeProvider clock)
+    internal static BlobClientOptions OptionsFor(Uri address, HttpClient connection, TimeProvider clock)
     {
-        // A name can begin with a slash. Without it, the address would mean another entry.
-        BlobClientOptions options = new()
-        {
-            Transport = new HttpClientTransport(connection),
-            TrimBlobNameSlashes = false,
-        };
+        BlobClientOptions options = new() { Transport = new HttpClientTransport(connection) };
         // One rule decides about every retry and every time limit, and it is Spruit's (decision 0072, point 3).
         options.Retry.MaxRetries = 0;
         options.RetryPolicy = null;
@@ -167,7 +179,7 @@ internal sealed class StorageContainer
         // Spruit reports its requests itself (decision 0099, point 5).
         options.Diagnostics.IsLoggingEnabled = false;
         options.Diagnostics.IsDistributedTracingEnabled = false;
-        options.AddPolicy(new TryPolicy(clock), HttpPipelinePosition.BeforeTransport);
+        options.AddPolicy(new TryPolicy(address, clock), HttpPipelinePosition.BeforeTransport);
         return options;
     }
 }

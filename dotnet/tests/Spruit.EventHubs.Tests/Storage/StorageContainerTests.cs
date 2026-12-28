@@ -25,7 +25,7 @@ public sealed class StorageContainerTests
     )
     {
         using HttpClient connection = ToServer.Client(server.Port);
-        StorageContainer container = new(s_address, new ReadyCredential(), connection, TimeProvider.System);
+        StorageContainer container = await SignedIn.ContainerAsync(s_address, connection);
         TryAnswer<StorageAnswer<ListingPage>> answer = await container.ListAsync(
             Prefix,
             from,
@@ -35,19 +35,19 @@ public sealed class StorageContainerTests
         );
         answer.Outcome.Failure.ShouldBeNull();
         answer.Answer.Fault.ShouldBeNull();
-        return answer.Answer.Value;
+        return answer.Answer.Value();
     }
 
     private static async Task<TryAnswer<StorageAnswer<ListingPage>>> AskAsync(StorageServer server)
     {
         using HttpClient connection = ToServer.Client(server.Port);
-        StorageContainer container = new(s_address, new ReadyCredential(), connection, TimeProvider.System);
+        StorageContainer container = await SignedIn.ContainerAsync(s_address, connection);
         return await container.ListAsync(Prefix, null, null, new SilenceCount(), Cancel);
     }
 
     /// <summary>An answer that ends the request without a page.</summary>
     private static TryAnswer<StorageAnswer<ListingPage>> Over(int status, AnswerFault fault) =>
-        new(new TryOutcome(null), new StorageAnswer<ListingPage>(null, fault, new AnswerHead(status, null, null)));
+        new(new TryOutcome(null), new StorageAnswer<ListingPage>(fault, new AnswerHead(status, null, null)));
 
     [Fact]
     public async Task ListAsync_FirstPage_AsksFromTheGivenNameOn()
@@ -152,7 +152,7 @@ public sealed class StorageContainerTests
         ServerAnswer answer = new(200, [new byte[1]], Before: async () => await never.WaitAsync(Cancel));
         await using StorageServer server = new(_ => answer);
         using HttpClient connection = ToServer.Client(server.Port);
-        StorageContainer container = new(s_address, new ReadyCredential(), connection, TimeProvider.System);
+        StorageContainer container = await SignedIn.ContainerAsync(s_address, connection);
         using CancellationTokenSource stop = new();
         SilenceCount silence = new();
 
@@ -168,7 +168,7 @@ public sealed class StorageContainerTests
         await stop.CancelAsync();
 
         // Nobody waits for it any more, so it does not matter what it says. But it must neither hang nor throw.
-        (await listing.WaitAsync(s_longEnough, Cancel)).Answer.Value.ShouldBeNull();
+        (await listing.WaitAsync(s_longEnough, Cancel)).Answer.Value().ShouldBeNull();
     }
 
     [Fact]
@@ -238,7 +238,7 @@ public sealed class StorageContainerTests
         }
         await using StorageServer server = new(Answer);
         using HttpClient connection = ToServer.Client(server.Port);
-        StorageContainer container = new(s_address, new ReadyCredential(), connection, TimeProvider.System);
+        StorageContainer container = await SignedIn.ContainerAsync(s_address, connection);
 
         TryAnswer<StorageAnswer<ListingPage>>[] answers = await Task.WhenAll(
                 container.ListAsync(Prefix, null, "a", new SilenceCount(), Cancel),
@@ -246,7 +246,7 @@ public sealed class StorageContainerTests
             )
             .WaitAsync(s_longEnough, Cancel);
 
-        answers.Select(answer => answer.Answer.Value?.Next).ShouldBe(["a-next", "b-next"]);
+        answers.Select(answer => answer.Answer.Value()?.Next).ShouldBe(["a-next", "b-next"]);
     }
 
     /// <summary>First .NET's client as it is, so that it is clear that it would send the second request again by itself.</summary>
@@ -261,7 +261,7 @@ public sealed class StorageContainerTests
 
         await using StorageServer server = AnswersOnce();
         using HttpClient connection = ToServer.Client(server.Port);
-        StorageContainer container = new(s_address, new ReadyCredential(), connection, TimeProvider.System);
+        StorageContainer container = await SignedIn.ContainerAsync(s_address, connection);
         await container.ListAsync(Prefix, null, null, new SilenceCount(), Cancel);
         (await container.ListAsync(Prefix, null, null, new SilenceCount(), Cancel)).Outcome.ShouldBe(
             new TryOutcome(RetryFailure.BrokenOff)
@@ -310,7 +310,7 @@ public sealed class StorageContainerTests
     {
         using HttpClient connection = StorageConnection.CreateClient(new StorageMemory());
 
-        BlobClientOptions options = StorageContainer.OptionsFor(connection, TimeProvider.System);
+        BlobClientOptions options = StorageContainer.OptionsFor(s_address, connection, TimeProvider.System);
 
         options.Retry.NetworkTimeout.ShouldBe(Timeout.InfiniteTimeSpan);
         options.Retry.MaxRetries.ShouldBe(0);
@@ -325,7 +325,7 @@ public sealed class StorageContainerTests
         BlobContainerClient client = new(
             s_address,
             new ReadyCredential(),
-            StorageContainer.OptionsFor(connection, TimeProvider.System)
+            StorageContainer.OptionsFor(s_address, connection, TimeProvider.System)
         );
 
         await Should.ThrowAsync<InvalidOperationException>(() => client.GetPropertiesAsync(cancellationToken: Cancel));
@@ -341,7 +341,7 @@ public sealed class StorageContainerTests
         BlobContainerClient client = new(
             s_address,
             new ReadyCredential(),
-            StorageContainer.OptionsFor(connection, TimeProvider.System)
+            StorageContainer.OptionsFor(s_address, connection, TimeProvider.System)
         );
 
         Should.Throw<NotSupportedException>(() => client.GetProperties(cancellationToken: Cancel));

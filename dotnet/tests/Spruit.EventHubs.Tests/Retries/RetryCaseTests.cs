@@ -252,7 +252,8 @@ public sealed class RetryCaseTests
             }
             _answers.ShouldBeEmpty();
             _tries.ShouldBeEmpty();
-            return Show(request.Take(), request.Answer);
+            RequestResult<int?> result = request.Take();
+            return Show(result.End, result.HasAnswer(out int? answer) ? answer : null);
         }
 
         /// <summary>The next thing that happens.</summary>
@@ -298,7 +299,7 @@ public sealed class RetryCaseTests
         }
 
         /// <summary>Room and a token at the beginning, or a new token after a wait.</summary>
-        public Task<bool> PrepareAsync(CancellationToken stop)
+        public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop)
         {
             if (_isReady && HasToken)
             {

@@ -9,8 +9,9 @@ namespace Spruit.EventHubs.Storage;
 /// Sits right before the network, so it sees each request that goes out, and an answer before the library does. It reads the answer to a
 /// listing itself: the library would copy all of it into memory, however long it is.
 /// </summary>
+/// <param name="container">The address of the container. A request that leads anywhere else does not go out: it has the token with it.</param>
 /// <param name="clock">Tells the time of day, for a wait that storage gives as a moment.</param>
-internal sealed class TryPolicy(TimeProvider clock) : HttpPipelinePolicy
+internal sealed class TryPolicy(Uri container, TimeProvider clock) : HttpPipelinePolicy
 {
     /// <summary>
     /// The library puts the program's current span in these, also with its own traces off. A read can go on for long after that span has
@@ -19,7 +20,7 @@ internal sealed class TryPolicy(TimeProvider clock) : HttpPipelinePolicy
     private static readonly string[] s_traceHeaders = ["traceparent", "tracestate", "Request-Id"];
 
     /// <inheritdoc/>
-    /// <exception cref="InvalidOperationException">The library has sent a request of its own accord.</exception>
+    /// <exception cref="InvalidOperationException">The library has sent a request of its own accord, or to another host.</exception>
     /// <exception cref="IOException">The answer has broken off, or is refused. Then the try says why.</exception>
     /// <exception cref="OperationCanceledException">The request was given up.</exception>
     /// <exception cref="NotSupportedException">The answer cannot be read.</exception>
@@ -31,6 +32,10 @@ internal sealed class TryPolicy(TimeProvider clock) : HttpPipelinePolicy
         {
             // A program can add steps of its own to all of the library's clients, and such a step can send again.
             throw new InvalidOperationException("A try sends its request once.");
+        }
+        if (!LeadsToTheContainer(message.Request.Uri))
+        {
+            throw new InvalidOperationException("The request leads to another host than the container's.");
         }
         foreach (string name in s_traceHeaders)
         {
@@ -52,6 +57,11 @@ internal sealed class TryPolicy(TimeProvider clock) : HttpPipelinePolicy
             // The filter never says yes.
         }
     }
+
+    private bool LeadsToTheContainer(RequestUriBuilder address) =>
+        string.Equals(address.Scheme, container.Scheme, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(address.Host, container.Host, StringComparison.OrdinalIgnoreCase)
+        && address.Port == container.Port;
 
     /// <inheritdoc/>
     /// <exception cref="NotSupportedException">Always: Spruit never blocks a thread for storage.</exception>

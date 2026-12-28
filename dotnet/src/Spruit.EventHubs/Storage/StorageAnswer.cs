@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using Azure.Core;
 using Spruit.EventHubs.Retries;
@@ -94,30 +95,87 @@ internal readonly record struct AnswerHead(int Status, ServiceError? Error, Guid
     }
 }
 
-/// <summary>What came of a try, apart from whether there is another one.</summary>
-/// <param name="Value">What was asked for. There is one if <paramref name="Fault"/> is null and the try has not failed.</param>
-/// <param name="Fault">Why there is none, if another try would not help.</param>
-/// <param name="Head">The beginning of the answer. Null if none came.</param>
-/// <param name="Certificate">Why there was no connection, if the server's certificate was refused and this try knows of it.</param>
+/// <summary>
+/// What came of a try, apart from whether there is another one. Whoever wants what was asked for has to ask whether it is there: a missing
+/// one could look like a good one, such as "no" to a question.
+/// </summary>
 [StructLayout(LayoutKind.Auto)]
-internal readonly record struct StorageAnswer<T>(
-    T? Value,
-    AnswerFault? Fault = null,
-    AnswerHead? Head = null,
-    CertificateRefusal? Certificate = null
-);
+internal readonly record struct StorageAnswer<T>
+{
+    private readonly T? _value;
+    private readonly bool _hasValue;
+
+    /// <summary>What was asked for.</summary>
+    /// <param name="value">It.</param>
+    /// <param name="head">The beginning of the answer. Null if nobody has kept it.</param>
+    public StorageAnswer(T value, AnswerHead? head = null)
+    {
+        _value = value;
+        _hasValue = true;
+        Head = head;
+    }
+
+    /// <summary>An answer without what was asked for.</summary>
+    /// <param name="fault">Why there is none, if another try would not help. Null if one can.</param>
+    /// <param name="head">The beginning of the answer. Null if none came.</param>
+    /// <param name="certificate">Why there was no connection, if the server's certificate was refused and this try knows of it.</param>
+    public StorageAnswer(AnswerFault? fault, AnswerHead? head, CertificateRefusal? certificate = null)
+    {
+        Fault = fault;
+        Head = head;
+        Certificate = certificate;
+    }
+
+    /// <summary>Why there is nothing, if another try would not help.</summary>
+    public AnswerFault? Fault { get; }
+
+    /// <summary>The beginning of the answer. Null if none came.</summary>
+    public AnswerHead? Head { get; init; }
+
+    /// <summary>Why there was no connection, if the server's certificate was refused and this try knows of it.</summary>
+    public CertificateRefusal? Certificate { get; }
+
+    /// <summary>Whether what was asked for is there.</summary>
+    /// <param name="value">It, if so.</param>
+    public bool HasValue([MaybeNullWhen(false)] out T value)
+    {
+        value = _value;
+        return _hasValue;
+    }
+}
 
 /// <summary>One kind of request to storage.</summary>
-/// <param name="send">Sends it once.</param>
-internal sealed class StorageWork<T>(Func<ISilence, CancellationToken, Task<TryAnswer<StorageAnswer<T>>>> send)
-    : IRequestWork<StorageAnswer<T>>
+/// <param name="signIn">Gets the token before a try.</param>
+/// <param name="send">Sends the request once.</param>
+internal sealed class StorageWork<T>(
+    StorageSignIn signIn,
+    Func<ISilence, CancellationToken, Task<TryAnswer<StorageAnswer<T>>>> send
+) : IRequestWork<StorageAnswer<T>>
 {
-    /// <inheritdoc/>
-    public bool HasToken => true;
+    /// <summary>
+    /// A token was looked for, and no try has gone out since. Until then, a token is good as long as it has not run out: a new one was fetched
+    /// just now, or could not be had.
+    /// </summary>
+    private bool _isPrepared;
+
+    /// <summary>What came of the last look for a token. If the request has ended without one, this says why.</summary>
+    public TokenResult Token { get; private set; }
 
     /// <inheritdoc/>
-    public Task<bool> PrepareAsync(CancellationToken stop) => Task.FromResult(true);
+    public bool HasToken => signIn.IsFresh || (_isPrepared && (signIn.IsValid || Token.HasRunOut));
 
     /// <inheritdoc/>
-    public Task<TryAnswer<StorageAnswer<T>>> SendAsync(ISilence silence, CancellationToken stop) => send(silence, stop);
+    public async Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop)
+    {
+        Token = await signIn.EnsureAsync(left, stop).ConfigureAwait(false);
+        _isPrepared = Token.IsThere;
+        return Token.IsThere;
+    }
+
+    /// <inheritdoc/>
+    public Task<TryAnswer<StorageAnswer<T>>> SendAsync(ISilence silence, CancellationToken stop)
+    {
+        _isPrepared = false;
+        return send(silence, stop);
+    }
 }

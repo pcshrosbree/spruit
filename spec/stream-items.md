@@ -593,6 +593,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
     - *A request with 30 seconds or less left of its limit* neither begins nor joins an attempt, and uses the old token. The reader looks at this once.
     - *If the old token runs out during an attempt or a pause,* the other points hold from that moment on. An attempt that is under way goes on, and is not cut off after 30 seconds. If it fails, that is the first failed try.
     - *After a wait that the strategy has granted,* only a token that has run out is renewed. An exception of `WaitBefore` or `MaySend` comes out as always, also while the old token is valid. A lack of memory is no failed attempt, and ends the read.
+  - *A token that has already run out when it comes,* by the machine's clock, is fetched once more before the try goes out. If the next one has run out too, the try goes out with it all the same, and storage decides. The machine's clock can be the one that is wrong.
   - *How long storage asks to wait* ([decision 0120](../docs/decisions/0120-how-spruit-reads-storages-answers.md)). The reader takes such a wait only from an answer after which there may be another try. The first of these that makes sense counts:
     1. `retry-after-ms`, in milliseconds;
     2. `x-ms-retry-after-ms`, in milliseconds;

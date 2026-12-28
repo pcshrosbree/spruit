@@ -276,7 +276,13 @@ internal sealed class MadeUpChain : IDisposable
 /// <param name="Answer">What the caller gets.</param>
 /// <param name="Asked">What the server that the certificates name was asked for.</param>
 /// <param name="Found">What the system said of the chain, for the message of a test that fails.</param>
-internal sealed record Heard(TryAnswer<StorageAnswer<ListingPage>> Answer, IReadOnlyList<string> Asked, string Found);
+/// <param name="IsOnlyIncomplete">The system said that a part of the chain is missing, and nothing else.</param>
+internal sealed record Heard(
+    TryAnswer<StorageAnswer<ListingPage>> Answer,
+    IReadOnlyList<string> Asked,
+    string Found,
+    bool IsOnlyIncomplete
+);
 
 /// <summary>
 /// Spruit's settings tell .NET to ask no other host while it checks the certificate of a server (decision 0106). Here over a connection,
@@ -313,22 +319,27 @@ public sealed class CertificateCheckTests
         policy.CustomTrustStore.Add(chain.Root);
         change(policy);
         string found = "The certificate was not checked.";
+        bool isOnlyIncomplete = false;
         RemoteCertificateValidationCallback check =
             handler.SslOptions.RemoteCertificateValidationCallback.ShouldNotBeNull();
         handler.SslOptions.RemoteCertificateValidationCallback = (sender, certificate, built, errors) =>
         {
             found = $"{errors}: {MadeUpChain.Found(built)}";
+            isOnlyIncomplete =
+                errors == SslPolicyErrors.RemoteCertificateChainErrors
+                && built?.ChainStatus is { Length: > 0 } all
+                && all.All(one => one.Status == X509ChainStatusFlags.PartialChain);
             return check(sender, certificate, built, errors);
         };
         using HttpClient connection = StorageConnection.CreateClient(handler);
         Uri address = new(string.Create(CultureInfo.InvariantCulture, $"https://localhost:{server.Port}/files"));
-        StorageContainer container = new(address, new ReadyCredential(), connection, TimeProvider.System);
+        StorageContainer container = await SignedIn.ContainerAsync(address, connection);
 
         TryAnswer<StorageAnswer<ListingPage>> answer = await container
             .ListAsync("", null, null, new SilenceCount(), Cancel)
             .WaitAsync(s_longEnough, Cancel);
 
-        return new Heard(answer, await MadeUpChain.AskedAsync(named), found);
+        return new Heard(answer, await MadeUpChain.AskedAsync(named), found, isOnlyIncomplete);
     }
 
     [Fact]
@@ -359,7 +370,7 @@ public sealed class CertificateCheckTests
     {
         Heard heard = await ListAsync(isBetweenSent: true, _ => { }, flaw);
 
-        (heard.Answer.Answer.Value is not null).ShouldBe(isAccepted, heard.Found);
+        (heard.Answer.Answer.Value() is not null).ShouldBe(isAccepted, heard.Found);
         heard.Answer.Outcome.Failure.ShouldBe(isAccepted ? null : RetryFailure.NoConnection, heard.Found);
         heard.Answer.Answer.Certificate.ShouldBe(isAccepted ? null : CertificateRefusal.Refused, heard.Found);
     }
@@ -373,15 +384,12 @@ public sealed class CertificateCheckTests
         Heard heard = await ListAsync(isBetweenSent: false, _ => { }, flaw);
 
         heard.Answer.Outcome.Failure.ShouldBe(RetryFailure.NoConnection, heard.Found);
-        // On macOS, this asks only that a refusal stands there. A wrong name is found apart from the chain.
-        if (OperatingSystem.IsMacOS() && flaw is CertificateFlaw.HasRunOut)
-        {
-            heard.Answer.Answer.Certificate.ShouldNotBeNull(heard.Found);
-        }
-        else
-        {
-            heard.Answer.Answer.Certificate.ShouldBe(CertificateRefusal.Refused, heard.Found);
-        }
+        // A system need not tell of both. On macOS, the note has to fit what the system tells. A wrong name is found apart from the chain.
+        bool canMissOne = OperatingSystem.IsMacOS() && flaw is CertificateFlaw.HasRunOut;
+        heard.Answer.Answer.Certificate.ShouldBe(
+            canMissOne && heard.IsOnlyIncomplete ? CertificateRefusal.PartMayBeMissing : CertificateRefusal.Refused,
+            heard.Found
+        );
     }
 
     /// <summary>A server does not send its root. So one that nobody trusts can look like a chain with a part missing.</summary>
@@ -502,11 +510,9 @@ public sealed class CertificateCheckTests
             })
         );
 #pragma warning restore CA2000, IDISP004
-        StorageContainer container = new(
+        StorageContainer container = await SignedIn.ContainerAsync(
             new Uri("https://account.example/files"),
-            new ReadyCredential(),
-            connection,
-            TimeProvider.System
+            connection
         );
 
         await container.ListAsync("", null, null, new SilenceCount(), Cancel);
@@ -545,7 +551,7 @@ public sealed class CertificateCheckTests
         Heard heard = await ListAsync(isBetweenSent: true, _ => { });
 
         heard.Asked.ShouldBeEmpty(heard.Found);
-        heard.Answer.Answer.Value.ShouldNotBeNull(heard.Found);
+        heard.Answer.Answer.Value().ShouldNotBeNull(heard.Found);
     }
 
     /// <summary>The control: with this one thing allowed, the test sees the request. So the connection goes by Spruit's policy.</summary>
@@ -575,6 +581,17 @@ public sealed class CertificateCheckTests
         }
 
         MadeUpChain.CountInStores(thumbprint).ShouldBe(0);
+    }
+
+    /// <summary>The tests with a server see what follows from these settings, but not on every system.</summary>
+    [Fact]
+    public void Handler_Policy_FetchesNoCertificateAndAsksAboutNone()
+    {
+        using SocketsHttpHandler handler = StorageConnection.CreateHandler(new StorageMemory());
+
+        X509ChainPolicy policy = handler.SslOptions.CertificateChainPolicy.ShouldNotBeNull();
+        policy.DisableCertificateDownloads.ShouldBeTrue();
+        policy.RevocationMode.ShouldBe(X509RevocationMode.NoCheck);
     }
 
     /// <summary>The other tests here put a root of their own in its place.</summary>

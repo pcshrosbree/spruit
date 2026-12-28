@@ -30,8 +30,11 @@ internal sealed class RequestRun<T>(
     private readonly long _began = clock.GetTimestamp();
     private readonly RequestSteps _steps = new(RequestNumbers.Next(), kind, hub);
 
-    /// <summary>The answer. There is one if the end says so. Otherwise it is what came with the last failure, if anything did.</summary>
-    public T? Answer { get; private set; }
+    /// <summary>What the last try has brought that was answered or failed.</summary>
+    private T? _brought;
+
+    /// <summary>The last try has been answered, so that what it has brought is no failure's.</summary>
+    private bool _isAnswer;
 
     private RequestTime Now
     {
@@ -82,10 +85,14 @@ internal sealed class RequestRun<T>(
     }
 
     /// <summary>How it ended, as the program gets it now: if it has cancelled in the meantime, that goes before another error.</summary>
-    public RequestEnd Take()
+    /// <exception cref="InvalidOperationException">The request is not over.</exception>
+    public RequestResult<T> Take()
     {
         HearCancellation();
-        return _steps.End.GetValueOrDefault();
+        RequestEnd end = _steps.End ?? throw new InvalidOperationException("The request is not over.");
+        // The strategy can throw when it hears of an answer. Then nobody gets that, and it is not what a failure has left.
+        bool isLost = _isAnswer && end.Reason is not RequestEndReason.Answered;
+        return new RequestResult<T>(end, isLost ? default : _brought);
     }
 
     /// <summary>Tells the steps what is over now. If the program has cancelled in the meantime, they hear that and nothing else.</summary>
@@ -154,7 +161,7 @@ internal sealed class RequestRun<T>(
         }
         WorkStop stop = new();
         using RequestWait wait = new(clock, _began, limit, countsSilence: false, cancellationToken);
-        Task<bool> prepared = work.PrepareAsync(stop.Token);
+        Task<bool> prepared = work.PrepareAsync(Now.Left, stop.Token);
         TellWhenOver(prepared, wait);
         WaitEnd end = await wait.SettledAsync().ConfigureAwait(false);
         if (end is not WaitEnd.Came)
@@ -167,7 +174,15 @@ internal sealed class RequestRun<T>(
         {
             return true;
         }
-        _steps.HasNoToken(Now);
+        if (wait.CameAfter(limit))
+        {
+            // The strategy can block this thread beyond the limit while a token is looked for. What was over first counts.
+            _steps.Stop(isCancelled: false, Now);
+        }
+        else
+        {
+            _steps.HasNoToken(Now);
+        }
         return false;
     }
 
@@ -235,25 +250,32 @@ internal sealed class RequestRun<T>(
         if (end is not WaitEnd.Silence && sent.IsCompleted && !wait.CameAfter(cut))
         {
             TryAnswer<T> answer = await sent.ConfigureAwait(false);
-            Answer = answer.Answer;
+            _brought = answer.Answer;
+            _isAnswer = answer.Outcome.Failure is null;
             _steps.TryIsOver(answer.Outcome, Now);
             return;
         }
         if (end is WaitEnd.Silence)
         {
-            Answer = default;
-            _steps.TryIsOver(new TryOutcome(RetryFailure.NoAnswer), Now);
+            FailsWithNothing(RetryFailure.NoAnswer);
         }
         else if (end is not WaitEnd.Cancelled && cut is not null && !(limit <= cut))
         {
             // What was over first counts, and the limit if both were over at once.
-            _steps.TryIsOver(new TryOutcome(RetryFailure.NoToken), Now);
+            FailsWithNothing(RetryFailure.NoToken);
         }
         else
         {
             _steps.Stop(end is WaitEnd.Cancelled, Now);
         }
         stop.Tell();
+    }
+
+    /// <summary>The try has failed and has left nothing. What an earlier one has left does not belong to this failure.</summary>
+    private void FailsWithNothing(RetryFailure failure)
+    {
+        _brought = default;
+        _steps.TryIsOver(new TryOutcome(failure), Now);
     }
 
     private static void TellWhenOver(Task work, RequestWait wait)
@@ -271,7 +293,8 @@ internal sealed class RequestRun<T>(
 
 /// <summary>
 /// Tells work that nobody waits for it any more. The request does not wait for this either: the program's credential can hear of it, and
-/// what it does then can take long or throw. .NET reports such an exception as one that nobody has observed.
+/// what it does then can take long or throw. Such an exception is looked at here and dropped, since its text can hold a secret. Otherwise .NET
+/// would tell the whole program of it.
 /// </summary>
 #pragma warning disable CA1001, IDISP006 // The work can use the token for as long as it runs. Without a timer or a wait handle, the source holds nothing that has to be freed.
 internal sealed class WorkStop
@@ -282,7 +305,15 @@ internal sealed class WorkStop
     public CancellationToken Token => _source.Token;
 
 #pragma warning disable MA0134 // Nobody is left who could wait for it.
-    public void Tell() => _ = _source.CancelAsync();
+    public void Tell() =>
+        _ = _source
+            .CancelAsync()
+            .ContinueWith(
+                static told => told.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default
+            );
 #pragma warning restore MA0134
 }
 

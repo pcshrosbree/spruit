@@ -35,8 +35,8 @@ public sealed class StorageConnectionTests
     private static Uri AddressOf(StorageServer server) =>
         new(string.Create(CultureInfo.InvariantCulture, $"https://localhost:{server.Port}/files"));
 
-    private static Task<TryAnswer<StorageAnswer<ListingPage>>> ListAsync(Uri address, HttpClient connection) =>
-        new StorageContainer(address, new ReadyCredential(), connection, TimeProvider.System).ListAsync(
+    private static async Task<TryAnswer<StorageAnswer<ListingPage>>> ListAsync(Uri address, HttpClient connection) =>
+        await (await SignedIn.ContainerAsync(address, connection)).ListAsync(
             "",
             null,
             null,
@@ -79,7 +79,7 @@ public sealed class StorageConnectionTests
 
         // The certificate alone was the reason: without the check, the same server answers.
         using HttpClient open = TrustingClient();
-        (await ListAsync(AddressOf(server), open)).Answer.Value.ShouldNotBeNull();
+        (await ListAsync(AddressOf(server), open)).Answer.Value().ShouldNotBeNull();
         server.Requests.Count.ShouldBe(1);
     }
 
@@ -102,7 +102,7 @@ public sealed class StorageConnectionTests
         heard.Clear();
 
         using HttpClient connection = ToServer.Client(server.Port);
-        (await ListAsync(new Uri("https://account.example/files"), connection)).Answer.Value.ShouldNotBeNull();
+        (await ListAsync(new Uri("https://account.example/files"), connection)).Answer.Value().ShouldNotBeNull();
 
         server.Requests.Count.ShouldBe(2);
         heard.Events.ShouldBeEmpty();
@@ -200,7 +200,7 @@ public sealed class StorageConnectionTests
 
         listing.Outcome.ShouldBe(new TryOutcome(isRead ? null : RetryFailure.BrokenOff));
         listing.Answer.Fault.ShouldBeNull();
-        (listing.Answer.Value is not null).ShouldBe(isRead);
+        (listing.Answer.Value() is not null).ShouldBe(isRead);
     }
 
     /// <summary>An answer in pieces can have further headers behind its body. The same limit counts for them.</summary>
@@ -227,7 +227,7 @@ public sealed class StorageConnectionTests
 
         listing.Outcome.ShouldBe(isRead ? new TryOutcome(null) : new TryOutcome(RetryFailure.BrokenOff, 200));
         listing.Answer.Fault.ShouldBeNull();
-        (listing.Answer.Value is not null).ShouldBe(isRead);
+        (listing.Answer.Value() is not null).ShouldBe(isRead);
     }
 
     [Theory]
@@ -305,10 +305,11 @@ public sealed class StorageConnectionTests
         /// <param name="port">Which one. Zero for any.</param>
         public RefusingPort(IPAddress address, int port = 0)
         {
+            _holder = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+            // First, since the other one could get the same port by chance.
+            _holder.Bind(new IPEndPoint(address, port));
             _elsewhere = new TcpListener(address, 0);
             _elsewhere.Start();
-            _holder = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
-            _holder.Bind(new IPEndPoint(address, port));
             _holder.Connect(_elsewhere.LocalEndpoint);
             Port = ((IPEndPoint)_holder.LocalEndPoint!).Port;
         }
@@ -339,7 +340,7 @@ public sealed class StorageConnectionTests
         await using StorageServer server = new(_ => ServerAnswer.Of(200, ListingText.Page("")), certificate);
         using HttpClient connection = TrustingClient();
 
-        (await ListAsync(AddressOf(server), connection)).Answer.Value.ShouldNotBeNull();
+        (await ListAsync(AddressOf(server), connection)).Answer.Value().ShouldNotBeNull();
 
         // The same handler, for a request that wants the later version: it gets no connection.
         using HttpRequestMessage later = new(HttpMethod.Get, AddressOf(server))
@@ -375,7 +376,9 @@ public sealed class StorageConnectionTests
             using HttpClient connection = ToServer.Client(server.Port);
             (await ListAsync(address, connection)).Outcome.ShouldBe(new TryOutcome(RetryFailure.Busy, 503));
             // A second request is refused anyway. But the program's rule would still wait before it.
-            StorageContainer.OptionsFor(connection, TimeProvider.System).RetryPolicy.ShouldBeNull();
+            StorageContainer
+                .OptionsFor(new Uri("https://account.example/files"), connection, TimeProvider.System)
+                .RetryPolicy.ShouldBeNull();
         }
         finally
         {
@@ -427,25 +430,25 @@ public sealed class StorageConnectionTests
     }
 
     /// <summary>
-    /// After a demand to sign in, a second request may go out, and no third one. Any other second request is refused, and what the first
-    /// one has shown still counts.
+    /// No second request goes out, also after a 401 without a demand for another token: it would have the old one with it. What the first one
+    /// has shown still counts.
     /// </summary>
     [Theory]
     [InlineData(HttpPipelinePosition.PerCall, 200, 1, 1, null, AnswerFault.SentAgain)]
     [InlineData(HttpPipelinePosition.PerCall, 503, 1, 1, RetryFailure.Busy, null)]
     [InlineData(HttpPipelinePosition.PerCall, null, 1, 1, RetryFailure.BrokenOff, null)]
-    [InlineData(HttpPipelinePosition.PerCall, 401, 1, 2, null, AnswerFault.Refused)]
-    [InlineData(HttpPipelinePosition.PerCall, 401, 2, 2, null, AnswerFault.Refused)]
+    [InlineData(HttpPipelinePosition.PerCall, 401, 1, 1, null, AnswerFault.Refused)]
+    [InlineData(HttpPipelinePosition.PerCall, 401, 2, 1, null, AnswerFault.Refused)]
     [InlineData(HttpPipelinePosition.PerRetry, 200, 1, 1, null, AnswerFault.SentAgain)]
     [InlineData(HttpPipelinePosition.PerRetry, 503, 1, 1, RetryFailure.Busy, null)]
     [InlineData(HttpPipelinePosition.PerRetry, null, 1, 1, RetryFailure.BrokenOff, null)]
-    [InlineData(HttpPipelinePosition.PerRetry, 401, 1, 2, null, AnswerFault.Refused)]
-    [InlineData(HttpPipelinePosition.PerRetry, 401, 2, 2, null, AnswerFault.Refused)]
+    [InlineData(HttpPipelinePosition.PerRetry, 401, 1, 1, null, AnswerFault.Refused)]
+    [InlineData(HttpPipelinePosition.PerRetry, 401, 2, 1, null, AnswerFault.Refused)]
     [InlineData(HttpPipelinePosition.BeforeTransport, 200, 1, 1, null, AnswerFault.SentAgain)]
     [InlineData(HttpPipelinePosition.BeforeTransport, 503, 1, 1, RetryFailure.Busy, null)]
     [InlineData(HttpPipelinePosition.BeforeTransport, null, 1, 1, RetryFailure.BrokenOff, null)]
-    [InlineData(HttpPipelinePosition.BeforeTransport, 401, 1, 2, null, AnswerFault.Refused)]
-    [InlineData(HttpPipelinePosition.BeforeTransport, 401, 2, 2, null, AnswerFault.Refused)]
+    [InlineData(HttpPipelinePosition.BeforeTransport, 401, 1, 1, null, AnswerFault.Refused)]
+    [InlineData(HttpPipelinePosition.BeforeTransport, 401, 2, 1, null, AnswerFault.Refused)]
     internal async Task Request_StepOfTheProgramThatSendsAgain_IsRefused(
         HttpPipelinePosition place,
         int? status,
@@ -474,7 +477,7 @@ public sealed class StorageConnectionTests
             connection
         );
 
-        (answer.Outcome.Failure, answer.Answer.Fault, answer.Answer.Value).ShouldBe((failure, fault, null));
+        (answer.Outcome.Failure, answer.Answer.Fault, answer.Answer.Value()).ShouldBe((failure, fault, null));
         server.Requests.Count.ShouldBe(requests);
         // Each answer has an id of its own. The last one that came is kept.
         AnswerHead? head = status is { } last
@@ -498,25 +501,6 @@ public sealed class StorageConnectionTests
         );
 
         server.Requests.Count.ShouldBe(1);
-    }
-
-    /// <summary>The second request, after the demand to sign in, gets no answer. Nothing of the first one stays.</summary>
-    [Fact]
-    public async Task Request_ConnectionThatBreaksAfterTheDemandToSignIn_IsBrokenOff()
-    {
-        int answers = 0;
-        await using StorageServer server = new(_ =>
-            Interlocked.Increment(ref answers) == 1 ? ServerAnswer.Of(401) : null
-        );
-        using HttpClient connection = ToServer.Client(server.Port);
-        SendsAgain.Added.ShouldBe(3);
-        SendsAgain.Now.Value = (HttpPipelinePosition.PerCall, 1);
-
-        (await ListAsync(new Uri("https://account.example/files"), connection)).ShouldBe(
-            new(new TryOutcome(RetryFailure.BrokenOff))
-        );
-
-        server.Requests.Count.ShouldBe(2);
     }
 
     /// <summary>A step of the program that gives the library a page of its own, whatever has come. It does nothing outside of its test.</summary>
@@ -673,7 +657,7 @@ public sealed class StorageConnectionTests
         );
 
         answer.Outcome.Failure.ShouldBeNull();
-        (answer.Answer.Value, answer.Answer.Fault).ShouldBe((null, AnswerFault.NoListing));
+        (answer.Answer.Value(), answer.Answer.Fault).ShouldBe((null, AnswerFault.NoListing));
     }
 
     private static X509Certificate2 OwnCertificate()

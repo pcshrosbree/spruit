@@ -43,11 +43,11 @@ public sealed class StorageFailureTests
     private static HttpClient Failing(Exception exception) => new(new Fails(exception));
 #pragma warning restore CA2000, IDISP004
 
-    private static Task<TryAnswer<StorageAnswer<ListingPage>>> ListAsync(
+    private static async Task<TryAnswer<StorageAnswer<ListingPage>>> ListAsync(
         HttpClient connection,
         string? marker = null
     ) =>
-        new StorageContainer(s_address, new ReadyCredential(), connection, new NoonClock())
+        await (await SignedIn.ContainerAsync(s_address, connection, new NoonClock()))
             .ListAsync("", null, marker, new SilenceCount(), Cancel)
             .WaitAsync(s_longEnough, Cancel);
 
@@ -65,8 +65,8 @@ public sealed class StorageFailureTests
     {
         await using StorageServer server = new(_ => answer);
         using HttpClient connection = ToServer.Client(server.Port);
-        StorageContainer container = new(s_address, new ReadyCredential(), connection, new NoonClock());
-        TryAnswer<StorageAnswer<bool>> result = await StorageContainer
+        StorageContainer container = await SignedIn.ContainerAsync(s_address, connection, new NoonClock());
+        TryAnswer<StorageAnswer<bool>> result = await container
             .IsFolderAsync(container.AddressOf("a/b")!, new SilenceCount(), Cancel)
             .WaitAsync(s_longEnough, Cancel);
         server.Requests.ShouldHaveSingleItem().Target.ShouldBe("/files/a/b");
@@ -85,7 +85,7 @@ public sealed class StorageFailureTests
         TryAnswer<StorageAnswer<ListingPage>> answer = await ListAsync(ServerAnswer.Of(status));
 
         answer.Outcome.ShouldBe(new TryOutcome(failure, status));
-        answer.Answer.ShouldBe(new StorageAnswer<ListingPage>(null, null, new AnswerHead(status, null, null)));
+        answer.Answer.ShouldBe(new StorageAnswer<ListingPage>(fault: null, new AnswerHead(status, null, null)));
     }
 
     [Theory]
@@ -134,7 +134,7 @@ public sealed class StorageFailureTests
         TryAnswer<StorageAnswer<ListingPage>> answer = await ListAsync(ServerAnswer.Of(200, page));
 
         answer.Outcome.ShouldBe(new TryOutcome(null));
-        (answer.Answer.Value, answer.Answer.Fault).ShouldBe((null, AnswerFault.NoListing));
+        (answer.Answer.Value(), answer.Answer.Fault).ShouldBe((null, AnswerFault.NoListing));
     }
 
     [Theory]
@@ -164,7 +164,7 @@ public sealed class StorageFailureTests
         );
 
         answer.Outcome.ShouldBe(new TryOutcome(null));
-        (answer.Answer.Fault, answer.Answer.Value?.Next).ShouldBe(
+        (answer.Answer.Fault, answer.Answer.Value()?.Next).ShouldBe(
             isRefused ? (AnswerFault.NoListing, null) : (null, "again")
         );
     }
@@ -267,7 +267,7 @@ public sealed class StorageFailureTests
         using HttpClient connection = Failing(new InvalidOperationException(Secret));
 
         (await ListAsync(connection)).ShouldBe(
-            new(new TryOutcome(null), new StorageAnswer<ListingPage>(null, AnswerFault.Unexpected))
+            new(new TryOutcome(null), new StorageAnswer<ListingPage>(AnswerFault.Unexpected, head: null))
         );
     }
 
@@ -377,7 +377,7 @@ public sealed class StorageFailureTests
         TryAnswer<StorageAnswer<bool>> answer = await IsFolderAsync(ServerAnswer.Of(200, headers: header));
 
         answer.Outcome.ShouldBe(new TryOutcome(null));
-        answer.Answer.ShouldBe(new StorageAnswer<bool>(isFolder, null, new AnswerHead(200, null, null)));
+        answer.Answer.ShouldBe(new StorageAnswer<bool>(isFolder, new AnswerHead(200, null, null)));
     }
 
     /// <summary>An address is tidied up when it is made, and would then mean another entry, or lead out of the container.</summary>
@@ -387,26 +387,27 @@ public sealed class StorageFailureTests
     [InlineData("../other/x")]
     [InlineData("a/../../other/x")]
     [InlineData("a/../b")]
+    [InlineData("")]
     [InlineData("a/./b")]
     [InlineData("a/..")]
     [InlineData("./a")]
-    public void AddressOf_NameThatNoAddressCanMean_IsRefused(string name)
+    public async Task AddressOf_NameThatNoAddressCanMean_IsRefused(string name)
     {
         using HttpClient connection = Failing(new InvalidOperationException());
-        StorageContainer container = new(s_address, new ReadyCredential(), connection, new NoonClock());
+        StorageContainer container = await SignedIn.ContainerAsync(s_address, connection, new NoonClock());
 
         container.AddressOf(name).ShouldBeNull();
     }
 
     /// <summary>Storage has no such name, but a server can send one.</summary>
     [Fact]
-    public void AddressOf_VeryLongName_IsTaken()
+    public async Task AddressOf_VeryLongName_IsTaken()
     {
         string name = new('a', 100_000);
         using HttpClient connection = Failing(new InvalidOperationException());
-        StorageContainer container = new(s_address, new ReadyCredential(), connection, new NoonClock());
+        StorageContainer container = await SignedIn.ContainerAsync(s_address, connection, new NoonClock());
 
-        container.AddressOf(name).ShouldNotBeNull().Client.Uri.AbsoluteUri.ShouldEndWith("/files/" + name);
+        container.AddressOf(name).ShouldNotBeNull().Address.AbsoluteUri.ShouldEndWith("/files/" + name);
     }
 
     [Theory]
@@ -426,9 +427,9 @@ public sealed class StorageFailureTests
     {
         await using StorageServer server = new(_ => ServerAnswer.Of(200));
         using HttpClient connection = ToServer.Client(server.Port);
-        StorageContainer container = new(s_address, new ReadyCredential(), connection, new NoonClock());
+        StorageContainer container = await SignedIn.ContainerAsync(s_address, connection, new NoonClock());
 
-        await StorageContainer
+        await container
             .IsFolderAsync(container.AddressOf(name).ShouldNotBeNull(), new SilenceCount(), Cancel)
             .WaitAsync(s_longEnough, Cancel);
 
@@ -438,12 +439,43 @@ public sealed class StorageFailureTests
     [Theory]
     [InlineData("https://account.example/files")]
     [InlineData("https://account.example/files/")]
-    public void AddressOf_AddressOfTheContainerWithASlashAtItsEnd_MakesNoDifference(string address)
+    public async Task AddressOf_AddressOfTheContainerWithASlashAtItsEnd_MakesNoDifference(string address)
     {
         using HttpClient connection = Failing(new InvalidOperationException());
-        StorageContainer container = new(new Uri(address), new ReadyCredential(), connection, new NoonClock());
+        StorageContainer container = await SignedIn.ContainerAsync(new Uri(address), connection, new NoonClock());
 
-        container.AddressOf("a").ShouldNotBeNull().Client.Uri.AbsoluteUri.ShouldBe("https://account.example/files/a");
+        container.AddressOf("a").ShouldNotBeNull().Address.AbsoluteUri.ShouldBe("https://account.example/files/a");
+    }
+
+    /// <summary>A step of the program can catch it and go on. Then only the try knows of it.</summary>
+    [Fact]
+    public void Of_LackOfMemoryThatOnlyTheTryHasSeen_HasAWordOfItsOwn()
+    {
+        StorageTry current = new(RequestKind.ListFiles, new SilenceCount());
+        current.Begins(new AnswerHead(200, null, null), null);
+#pragma warning disable CA2201 // It stands in for the runtime's.
+        current.Fails(new IOException(Secret, new OutOfMemoryException(Secret)));
+#pragma warning restore CA2201
+
+        TryAnswer<StorageAnswer<bool>> answer = StorageFailure.Of<bool>(current);
+
+        (answer.Outcome.Failure, answer.Answer.Fault).ShouldBe((null, AnswerFault.NoMemory));
+    }
+
+    /// <summary>It can stand behind another failure, and as deep as somebody likes.</summary>
+    [Fact]
+    public void IsLackOfMemory_SeveralExceptionsInOne_LooksAtEach()
+    {
+        InvalidOperationException other = new(Secret);
+#pragma warning disable CA2201 // It stands in for the runtime's.
+        OutOfMemoryException lack = new(Secret);
+#pragma warning restore CA2201
+
+        StorageFailure.IsLackOfMemory(new AggregateException(other, lack)).ShouldBeTrue();
+        StorageFailure
+            .IsLackOfMemory(new IOException(Secret, new AggregateException(other, new AggregateException(other, lack))))
+            .ShouldBeTrue();
+        StorageFailure.IsLackOfMemory(new AggregateException(other, other)).ShouldBeFalse();
     }
 
     /// <summary>A lack of memory is a failure of its own, wherever it shows.</summary>
@@ -458,8 +490,29 @@ public sealed class StorageFailureTests
         using HttpClient connection = Failing(isInside ? new HttpRequestException(Secret, lack) : lack);
 
         (await ListAsync(connection)).ShouldBe(
-            new(new TryOutcome(null), new StorageAnswer<ListingPage>(null, AnswerFault.NoMemory))
+            new(new TryOutcome(null), new StorageAnswer<ListingPage>(AnswerFault.NoMemory, head: null))
         );
+    }
+
+    /// <summary>It can also come before the request goes out, where the try does not see it.</summary>
+    [Fact]
+    public async Task ListAsync_LackOfMemoryBeforeTheRequest_HasTheSameWord()
+    {
+        using HttpClient connection = Failing(new InvalidOperationException());
+        StorageContainer container = await SignedIn.ContainerAsync(s_address, connection);
+
+        (await container.ListAsync("", null, null, new NoRoom(), Cancel)).ShouldBe(
+            new(new TryOutcome(null), new StorageAnswer<ListingPage>(AnswerFault.NoMemory, head: null))
+        );
+    }
+
+    private sealed class NoRoom : ISilence
+    {
+#pragma warning disable CA2201, MA0012 // It stands in for the runtime's.
+        public void BeginAnew() => throw new OutOfMemoryException(Secret);
+#pragma warning restore CA2201, MA0012
+
+        public void StandStill() => throw new InvalidOperationException();
     }
 
     /// <summary>A body that fails in a way that has nothing to do with the connection.</summary>
@@ -523,11 +576,7 @@ public sealed class StorageFailureTests
         (await IsFolderAsync(ServerAnswer.Of(404, headers: "x-ms-error-code: BlobNotFound\r\n"))).ShouldBe(
             new(
                 new TryOutcome(null),
-                new StorageAnswer<bool>(
-                    false,
-                    AnswerFault.Refused,
-                    new AnswerHead(404, ServiceError.BlobNotFound, null)
-                )
+                new StorageAnswer<bool>(AnswerFault.Refused, new AnswerHead(404, ServiceError.BlobNotFound, null))
             )
         );
 
@@ -545,7 +594,7 @@ public sealed class StorageFailureTests
         (await IsFolderAsync(ServerAnswer.Of(status, headers: "x-ms-resource-type: directory\r\n"))).ShouldBe(
             new(
                 new TryOutcome(null),
-                new StorageAnswer<bool>(false, AnswerFault.Unexpected, new AnswerHead(status, null, null))
+                new StorageAnswer<bool>(AnswerFault.Unexpected, new AnswerHead(status, null, null))
             )
         );
 
@@ -577,11 +626,12 @@ public sealed class StorageFailureTests
         int next = -1;
         await using StorageServer server = new(_ => answers[Interlocked.Increment(ref next)]);
         using HttpClient connection = ToServer.Client(server.Port);
-        StorageContainer container = new(s_address, new ReadyCredential(), connection, TimeProvider.System);
+        StorageSignIn signIn = await SignedIn.WithAsync(new ReadyCredential());
+        StorageContainer container = new(s_address, signIn, connection, TimeProvider.System);
         RequestRun<StorageAnswer<ListingPage>> run = new(
             RequestKind.ListFiles,
-            new StorageWork<ListingPage>(
-                async (silence, stop) => await container.ListAsync("", null, null, silence, stop)
+            new StorageWork<ListingPage>(signIn, async (silence, stop) =>
+                await container.ListAsync("", null, null, silence, stop)
             ),
             strategy,
             new StorageMemory(),
@@ -591,7 +641,8 @@ public sealed class StorageFailureTests
         );
         await run.RunAsync().WaitAsync(s_longEnough, Cancel);
         server.Requests.Count.ShouldBe(answers.Length);
-        return (run.Take(), run.Answer);
+        RequestResult<StorageAnswer<ListingPage>> result = run.Take();
+        return (result.End, result.HasAnswer(out StorageAnswer<ListingPage> answer) ? answer : result.LastFailed);
     }
 
     [Fact]
@@ -608,7 +659,7 @@ public sealed class StorageFailureTests
         );
 
         (end.Reason, end.Tries, end.LastFailure).ShouldBe((RequestEndReason.Answered, 4, RetryFailure.ServerError));
-        answer.Value!.Blobs.ShouldHaveSingleItem().Name.ShouldBe("a");
+        answer.Value()!.Blobs.ShouldHaveSingleItem().Name.ShouldBe("a");
         strategy
             .Asked.Select(asked => (asked.LastFailure, asked.HttpStatus, asked.RequestedWait is not null))
             .ShouldBe([
