@@ -17,6 +17,7 @@ use super::server::{
     page,
 };
 use super::shown::{hears_now, shown};
+use super::token_keeper_tests::keeper_with_the_secret;
 use crate::retry::{RetryFailure, TryResult};
 use crate::storage::Unusable;
 use crate::storage::container::Container;
@@ -248,10 +249,23 @@ fn a_request_that_cannot_be_written_is_not_tried_again() {
 }
 
 #[test]
-fn an_address_that_is_not_one_of_http_is_refused_before_any_request() {
-    let container = |address: &str| Container::at(address.parse().unwrap(), Arc::default()).err();
-    assert_eq!(container("ftp://127.0.0.1/files"), Some(NoClient));
+fn only_an_encrypted_address_without_a_secret_gets_a_container() {
+    let container = |address: &str| {
+        let keeper = keeper_with_the_secret(Arc::default());
+        Container::at(address.parse().unwrap(), keeper).err()
+    };
     assert_eq!(container("https://127.0.0.1/files"), None);
+    for refused in [
+        "http://127.0.0.1/files",
+        "ftp://127.0.0.1/files",
+        "https://user@127.0.0.1/files",
+        "https://:password@127.0.0.1/files",
+        "https://127.0.0.1/files?sig=secret",
+        "https://127.0.0.1/files?",
+        "https://127.0.0.1/files#part",
+    ] {
+        assert_eq!(container(refused), Some(NoClient), "{refused}");
+    }
 }
 
 /// Set in the environment of the process that the test below starts.

@@ -13,9 +13,10 @@ use tokio::task;
 use tokio::time::{self, Instant};
 
 use super::run_tests::{BUSY, Listening, MINUTE, Scripted, Way, begin, paused_runtime};
-use crate::retry::run::{NoToken, Request, RequestError, Sender, start};
+use crate::retry::clock::TimeLimit;
+use crate::retry::run::{NotReady, Request, RequestError, Sender, SharedPanic, caught, start};
 use crate::retry::silence::{Hearing, Silence};
-use crate::retry::steps::{EndReason, TryFailure};
+use crate::retry::steps::{EndReason, TryFailure, WhyNoToken};
 use crate::retry::strategy::RetryStrategy;
 use crate::retry::{RequestKind, RetryContext, RetryFailure, TryResult};
 
@@ -54,12 +55,12 @@ impl Gated {
 impl Sender for Gated {
     type Answer = ();
 
-    async fn prepare(&mut self) -> Result<(), NoToken> {
+    async fn prepare(&mut self, _limit: TimeLimit) -> Result<(), NotReady> {
         self.pass(Place::Prepare).await;
         Ok(())
     }
 
-    async fn renew(&mut self) -> Result<(), NoToken> {
+    async fn renew(&mut self, _limit: TimeLimit) -> Result<(), NotReady> {
         self.pass(Place::Renew).await;
         Ok(())
     }
@@ -168,11 +169,11 @@ struct FailsAfter(Duration, RetryFailure);
 impl Sender for FailsAfter {
     type Answer = ();
 
-    async fn prepare(&mut self) -> Result<(), NoToken> {
+    async fn prepare(&mut self, _limit: TimeLimit) -> Result<(), NotReady> {
         Ok(())
     }
 
-    async fn renew(&mut self) -> Result<(), NoToken> {
+    async fn renew(&mut self, _limit: TimeLimit) -> Result<(), NotReady> {
         Ok(())
     }
 
@@ -285,12 +286,12 @@ impl Sender for Preparing {
     type Answer = ();
 
     // It begins with the call, and not only when somebody polls the future.
-    fn prepare(&mut self) -> impl Future<Output = Result<(), NoToken>> + Send {
+    fn prepare(&mut self, _limit: TimeLimit) -> impl Future<Output = Result<(), NotReady>> + Send {
         self.0.store(true, Ordering::Relaxed);
         future::ready(Ok(()))
     }
 
-    async fn renew(&mut self) -> Result<(), NoToken> {
+    async fn renew(&mut self, _limit: TimeLimit) -> Result<(), NotReady> {
         Ok(())
     }
 
@@ -308,14 +309,14 @@ struct NoNewToken {
 impl Sender for NoNewToken {
     type Answer = ();
 
-    async fn prepare(&mut self) -> Result<(), NoToken> {
+    async fn prepare(&mut self, _limit: TimeLimit) -> Result<(), NotReady> {
         Ok(())
     }
 
-    async fn renew(&mut self) -> Result<(), NoToken> {
+    async fn renew(&mut self, _limit: TimeLimit) -> Result<(), NotReady> {
         self.renewals.fetch_add(1, Ordering::Relaxed);
         time::sleep(self.after).await;
-        Err(NoToken)
+        Err(NotReady::NoToken(WhyNoToken::Failed))
     }
 
     async fn send(&mut self, _hearing: Hearing) -> Result<(), TryFailure> {
@@ -342,7 +343,10 @@ fn the_limit_goes_before_a_token_that_does_not_come_at_the_same_moment() {
     };
 
     assert_eq!(reason_with(10 * SECOND), EndReason::TimeIsUp);
-    assert_eq!(reason_with(11 * SECOND), EndReason::NoToken);
+    assert_eq!(
+        reason_with(11 * SECOND),
+        EndReason::NoToken(WhyNoToken::Failed)
+    );
 }
 
 #[test]
@@ -374,11 +378,11 @@ struct Busy {
 impl Sender for Busy {
     type Answer = ();
 
-    async fn prepare(&mut self) -> Result<(), NoToken> {
+    async fn prepare(&mut self, _limit: TimeLimit) -> Result<(), NotReady> {
         Ok(())
     }
 
-    async fn renew(&mut self) -> Result<(), NoToken> {
+    async fn renew(&mut self, _limit: TimeLimit) -> Result<(), NotReady> {
         Ok(())
     }
 
@@ -458,11 +462,11 @@ struct FailsAtOnce {
 impl Sender for FailsAtOnce {
     type Answer = ();
 
-    async fn prepare(&mut self) -> Result<(), NoToken> {
+    async fn prepare(&mut self, _limit: TimeLimit) -> Result<(), NotReady> {
         Ok(())
     }
 
-    async fn renew(&mut self) -> Result<(), NoToken> {
+    async fn renew(&mut self, _limit: TimeLimit) -> Result<(), NotReady> {
         Ok(())
     }
 
@@ -720,5 +724,71 @@ fn a_request_for_a_token_has_no_silence() {
         assert_eq!(strategy.questions.load(Ordering::Relaxed), 2);
         assert_eq!(strategy.heard(), []);
         drop(running);
+    });
+}
+
+/// The strategy has panicked when it was asked about the token, and the request hears of it at the end of its limit.
+struct PanicAboutTheToken(SharedPanic);
+
+impl Sender for PanicAboutTheToken {
+    type Answer = ();
+
+    async fn prepare(&mut self, _limit: TimeLimit) -> Result<(), NotReady> {
+        time::sleep(5 * SECOND).await;
+        Err(NotReady::StrategyPanicked(self.0.clone()))
+    }
+
+    async fn renew(&mut self, _limit: TimeLimit) -> Result<(), NotReady> {
+        Ok(())
+    }
+
+    async fn send(&mut self, _hearing: Hearing) -> Result<(), TryFailure> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_panic_about_the_token_goes_before_the_limit_at_the_same_moment() {
+    paused_runtime().block_on(async {
+        let panic = caught(|| panic::resume_unwind(Box::new("of the strategy"))).unwrap_err();
+        let sender = PanicAboutTheToken(SharedPanic::of(panic));
+        let request = request(RequestKind::ReadFile, Some(5 * SECOND));
+        let strategy = Arc::new(Listening::default());
+        let mut running = start(request, strategy, Arc::default(), sender).unwrap();
+        let outcome = running.outcome().await;
+        let is_the_panic = matches!(outcome, Err(RequestError::StrategyPanicked(_)));
+        assert!(is_the_panic, "{outcome:?}");
+    });
+}
+
+/// Both have waited for the token. The program drops the first one before it hears how that ended.
+#[test]
+fn a_panic_that_one_program_never_hears_of_goes_to_the_other() {
+    paused_runtime().block_on(async {
+        let panic = caught(|| panic::resume_unwind(Box::new("of the strategy"))).unwrap_err();
+        let panic = SharedPanic::of(panic);
+        let start = || {
+            let sender = PanicAboutTheToken(panic.clone());
+            let request = request(RequestKind::ReadFile, None);
+            start(
+                request,
+                Arc::new(Listening::default()),
+                Arc::default(),
+                sender,
+            )
+            .unwrap()
+        };
+        let [first, mut second, mut third] = [start(), start(), start()];
+        // The tasks of all three have ended by then.
+        time::sleep(6 * SECOND).await;
+        drop(first);
+        let outcome = second.outcome().await;
+        let is_the_panic = matches!(outcome, Err(RequestError::StrategyPanicked(_)));
+        assert!(is_the_panic, "{outcome:?}");
+        let Err(RequestError::Ended { end, .. }) = third.outcome().await else {
+            panic!("another panic, or an answer");
+        };
+        let reason = EndReason::NoToken(WhyNoToken::StrategyPanicked);
+        assert_eq!((end.reason, end.tries), (reason, 0));
     });
 }

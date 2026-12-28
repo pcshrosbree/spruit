@@ -13,8 +13,10 @@ use tokio::sync::Notify;
 use tokio::time::{self, Instant};
 
 use super::*;
-use crate::retry::run::{NoToken, Request, RequestError, RunningRequest, Sender, start};
+use crate::retry::clock::TimeLimit;
+use crate::retry::run::{NotReady, Request, RequestError, RunningRequest, Sender, start};
 use crate::retry::silence::Hearing;
+use crate::retry::steps::WhyNoToken;
 use crate::retry::strategy::RetryStrategy;
 
 /// More often than any task of a case has to run before it waits for the clock.
@@ -120,7 +122,7 @@ impl Stage {
     }
 
     /// Gets a new token if the old one has run out.
-    async fn token(&self) -> Result<(), NoToken> {
+    async fn token(&self) -> Result<(), NotReady> {
         let Some(renewal) = self.act(|acts| acts.runs_out.take()) else {
             return Ok(());
         };
@@ -129,7 +131,7 @@ impl Stage {
         };
         time::sleep(Duration::from_millis(takes)).await;
         if is_true(&renewal, "fails") {
-            Err(NoToken)
+            Err(NotReady::NoToken(WhyNoToken::Failed))
         } else {
             Ok(())
         }
@@ -196,7 +198,7 @@ impl Sender for Storage {
     /// The status, or none for a token.
     type Answer = Option<u64>;
 
-    async fn prepare(&mut self) -> Result<(), NoToken> {
+    async fn prepare(&mut self, _limit: TimeLimit) -> Result<(), NotReady> {
         match self.0.given.get("ready_at").map(Value::as_u64) {
             Some(None) => return future::pending().await,
             Some(Some(at)) => self.0.until(at).await,
@@ -205,7 +207,7 @@ impl Sender for Storage {
         self.0.token().await
     }
 
-    async fn renew(&mut self) -> Result<(), NoToken> {
+    async fn renew(&mut self, _limit: TimeLimit) -> Result<(), NotReady> {
         self.0.token().await
     }
 

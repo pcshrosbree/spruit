@@ -8,7 +8,7 @@ use std::time::Duration;
 use tokio::task::{JoinSet, yield_now};
 use tokio::time::timeout;
 
-use super::asking::{Answer, REAL_MINUTE, page_with_one_file};
+use super::asking::{Answer, REAL_MINUTE, container_of, page_with_one_file};
 use super::server::{Gate, Server, Step, answer, one_file};
 use super::shown::{FirstTry, Shown};
 use crate::retry::run::{Request, RunningRequest, start};
@@ -85,7 +85,7 @@ async fn each_try_of_many_requests_ends_once() {
         }
     })
     .await;
-    let container = Container::at(server.container(), Arc::default()).unwrap();
+    let container = container_of(server.container(), Arc::default());
     let mut failed_in_all = 0;
     for round in 0..ROUNDS {
         let mut waiting = JoinSet::new();
@@ -120,7 +120,7 @@ async fn each_of_many_requests_that_are_dropped_in_the_middle_is_abandoned_once(
         ]
     })
     .await;
-    let container = Container::at(server.container(), Arc::default()).unwrap();
+    let container = container_of(server.container(), Arc::default());
     let mut running = Vec::new();
     let mut counting = Vec::new();
     let mut heard = Vec::new();

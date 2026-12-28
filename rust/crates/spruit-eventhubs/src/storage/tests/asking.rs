@@ -7,6 +7,7 @@ use std::time::Duration;
 use azure_core::http::Url;
 use tokio::task::{self, JoinHandle};
 
+use super::token_keeper_tests::keeper_with_the_secret;
 use crate::retry::run::{Request, RequestError, RunningRequest, Sender, start};
 use crate::retry::steps::EndReason;
 use crate::retry::strategy::RetryStrategy;
@@ -15,6 +16,8 @@ use crate::storage::Unusable;
 use crate::storage::answer_error::AnswerError;
 use crate::storage::container::{Container, PageSender};
 use crate::storage::list_page::{Entry, ListPage, WhichPage};
+use crate::storage::lookup::Lookup;
+use crate::storage::wire::since_1970;
 
 /// No test needs that long.
 pub(super) const REAL_MINUTE: Duration = Duration::from_secs(60);
@@ -68,8 +71,14 @@ impl RetryStrategy for Tries {
 }
 
 pub(super) fn sender(address: Url, which: WhichPage) -> PageSender {
-    let container = Container::at(address, Arc::default()).unwrap();
-    PageSender::asking(container, which)
+    PageSender::asking(container_of(address, Arc::default()), which)
+}
+
+/// A container at a server of the test, without encryption. Its requests carry the secret as their token.
+pub(super) fn container_of(address: Url, hub: Arc<StorageMemory>) -> Container {
+    let keeper = keeper_with_the_secret(Arc::clone(&hub));
+    let lookup = Lookup::of_the_system(hub);
+    Container::with(address, keeper, lookup, since_1970).unwrap()
 }
 
 /// Starts a request that goes on until the strategy gives up.

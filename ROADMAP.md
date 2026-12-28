@@ -157,7 +157,7 @@ This is what exists in each language today:
 | Read one Capture file | a program can use it | a program can use it |
 | Read a partition's Capture files one after the other, from memory | built, not yet exposed | built, not yet exposed |
 | Ask storage for one page of the list of files | built, not yet exposed | built, not yet exposed |
-| Sign in to storage before a request | built, not yet exposed | no code yet |
+| Sign in to storage before a request | built, not yet exposed | built, not yet exposed |
 | Try a request to storage again, with waits and a time limit | built, not yet exposed | built, not yet exposed |
 | Tell by the names which files belong to a partition | built, not yet exposed | built, not yet exposed |
 | Make an event from the bytes of a live message | built, not yet exposed | built, not yet exposed |
@@ -176,10 +176,10 @@ shared [partition cases](testdata/partition/README.md), which cover each kind of
 program can call it yet. It gets a list of files, each either whole in memory or marked as changed,
 gone or archived, and the read ends with that list. It asks no storage for files.
 
-**Beside it are parts that are not joined to it yet:** in both libraries, asking storage for one page of the list of files,
+**Beside it are parts that are not joined to it yet:** in both libraries, signing in to storage, asking it for one page of the list of files,
 the rules for trying a request again, those for file names, making an event from the
 bytes of a live message, and reading the hub's answer to the question how far a partition goes. Nothing sends that question yet.
-.NET can also sign in to storage before a request, and open an encrypted connection to a hub. It checks the
+.NET can also open an encrypted connection to a hub. It checks the
 hub's certificate, speaks AMQP on that connection, and can hand the hub a token there. Getting that token from the program's
 credential, and receiving events, are still missing.
 

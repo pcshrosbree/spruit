@@ -11,8 +11,11 @@ use tokio::sync::Notify;
 use tokio::task::yield_now;
 use tokio::time::{advance, timeout};
 
-use super::asking::{REAL_MINUTE, StillClock, Tries, last_failure, page_with_one_file, request_of};
+use super::asking::{
+    REAL_MINUTE, StillClock, Tries, container_of, last_failure, page_with_one_file, request_of,
+};
 use super::server::{RefusingPort, SECRET, Server, Step, answer, one_file};
+use super::token_keeper_tests::keeper_with_the_secret;
 use crate::retry::{RetryFailure, StorageMemory, TryResult};
 use crate::storage::container::{Container, PageSender};
 use crate::storage::list_page::WhichPage;
@@ -26,7 +29,13 @@ fn named(port: u16) -> Url {
 
 fn sender(port: u16, lookup: Lookup) -> PageSender {
     PageSender::asking(
-        Container::with(named(port), lookup, || Duration::ZERO).unwrap(),
+        Container::with(
+            named(port),
+            keeper_with_the_secret(Arc::default()),
+            lookup,
+            || Duration::ZERO,
+        )
+        .unwrap(),
         WhichPage::default(),
     )
 }
@@ -229,7 +238,7 @@ async fn the_system_finds_this_machine() {
     let hub = Arc::<StorageMemory>::default();
     let address = format!("http://localhost:{}/files", server.port());
     let sender = PageSender::asking(
-        Container::at(address.parse().unwrap(), Arc::clone(&hub)).unwrap(),
+        container_of(address.parse().unwrap(), Arc::clone(&hub)),
         WhichPage::default(),
     );
     let outcome = request_of(&hub, sender, &Tries::at_most(1)).outcome().await;

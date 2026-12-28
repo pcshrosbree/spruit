@@ -22,6 +22,9 @@ mod page_shape;
     reason = "a test reports failure by panicking"
 )]
 mod tests;
+mod token;
+mod token_keeper;
+mod token_sender;
 mod wire;
 
 /// Why a request has not brought what was asked for, and another try would not help.

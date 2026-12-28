@@ -59,7 +59,7 @@ pub(crate) enum EndReason {
     /// The wait that the strategy chose does not end before the limit.
     WaitTooLong,
     /// A token that the request needs before a try did not come.
-    NoToken,
+    NoToken(WhyNoToken),
     /// It goes on without what this request was to bring: a new token, while the old one is still good. One try has failed, the
     /// strategy has held it back, or there was too little time for a try (decision 0107).
     NotNeeded,
@@ -67,6 +67,19 @@ pub(crate) enum EndReason {
     StrategyPanicked,
     /// The program has dropped the stream.
     Cancelled,
+}
+
+/// What ended the request for the token (decision 0093, points 20 and 22).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WhyNoToken {
+    /// The strategy gave up before the credential was asked.
+    Refused,
+    /// The strategy gave up after the credential had failed.
+    GivenUp,
+    /// The credential failed, and could not be asked again.
+    Failed,
+    /// The strategy panicked, and another request that waited for the same token passes the panic on.
+    StrategyPanicked,
 }
 
 /// How a request ended.
@@ -147,6 +160,11 @@ impl RequestSteps {
         self.step
     }
 
+    /// It is decided how the request ends. The strategy may still have to hear of it.
+    pub(crate) fn is_ending(&self) -> bool {
+        self.end.is_some() || matches!(self.step, RequestStep::Done(_))
+    }
+
     /// What the strategy is told with the next call.
     pub(crate) fn context(&self) -> &RetryContext {
         &self.context
@@ -164,12 +182,12 @@ impl RequestSteps {
     }
 
     /// The token did not come, before a question or after a wait.
-    pub(crate) fn has_no_token(&mut self, now: RequestTime) {
+    pub(crate) fn has_no_token(&mut self, why: WhyNoToken, now: RequestTime) {
         debug_assert!(matches!(
             self.step,
             RequestStep::Prepare | RequestStep::Wait(_)
         ));
-        self.finish(EndReason::NoToken, now);
+        self.finish(EndReason::NoToken(why), now);
     }
 
     /// The strategy has said how long to wait. `None` gives the request up.
@@ -281,15 +299,16 @@ impl RequestSteps {
         }
     }
 
-    /// The strategy has panicked. If it does so twice, the first panic stays.
+    /// The strategy has panicked: when this request asked it, or when it was asked about the token that this request waits for. If it does
+    /// so twice, the first panic stays.
     pub(crate) fn panicked(&mut self, now: RequestTime) {
-        debug_assert!(matches!(
+        debug_assert!(!matches!(
             self.step,
-            RequestStep::AskWaitBefore | RequestStep::AskMaySend | RequestStep::TellEnded(_)
+            RequestStep::Send | RequestStep::Pause | RequestStep::Done(_)
         ));
         let end = self.end_of(EndReason::StrategyPanicked, now);
         match self.step {
-            RequestStep::AskMaySend => {
+            RequestStep::Wait(_) | RequestStep::AskMaySend => {
                 self.end = Some(end);
                 self.step = RequestStep::TellEnded(TryResult::Abandoned);
             }
@@ -300,7 +319,6 @@ impl RequestSteps {
             }
             RequestStep::Prepare
             | RequestStep::AskWaitBefore
-            | RequestStep::Wait(_)
             | RequestStep::Send
             | RequestStep::Pause
             | RequestStep::Done(_) => self.close_with(end),

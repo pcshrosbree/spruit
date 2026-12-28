@@ -3,7 +3,7 @@
 //! Each try of a request is one call of a [`Sender`]. The senders are in this file, and only they can make the calls of the library that
 //! send something. So a layer around a sender meets every request.
 
-use std::future::{self, Future};
+use std::future;
 use std::pin::pin;
 use std::sync::Arc;
 
@@ -23,9 +23,11 @@ use super::entry_kind::EntryKind;
 use super::list_page::{ListPage, WhichPage};
 use super::lookup::Lookup;
 use super::page_bounds::MOST_ENTRIES;
+use super::token::Token;
+use super::token_keeper::TokenKeeper;
 use super::wire::{DateClock, Fault, NoClient, Watch, Wire, since_1970};
-use crate::retry::StorageMemory;
-use crate::retry::run::{NoToken, Sender};
+use crate::retry::clock::TimeLimit;
+use crate::retry::run::{NotReady, Sender};
 use crate::retry::silence::Hearing;
 use crate::retry::steps::TryFailure;
 
@@ -33,19 +35,30 @@ use crate::retry::steps::TryFailure;
 #[derive(Clone)]
 pub(crate) struct Container {
     client: Arc<BlobContainerClient>,
+    keeper: Arc<TokenKeeper>,
 }
 
 impl Container {
-    /// Nothing is sent yet. `hub` hears once the account's name is found.
-    pub(crate) fn at(address: Url, hub: Arc<StorageMemory>) -> Result<Self, NoClient> {
-        Self::with(address, Lookup::of_the_system(hub), since_1970)
-    }
-
-    pub(super) fn with(address: Url, lookup: Lookup, date: DateClock) -> Result<Self, NoClient> {
-        if !matches!(address.scheme(), "http" | "https") {
+    /// Nothing is sent yet. A token goes with each request, so the address has to be one of `https`. It names no user, and has no query and
+    /// no fragment: a signature would stand there (decision 0059, point 4).
+    pub(crate) fn at(address: Url, keeper: Arc<TokenKeeper>) -> Result<Self, NoClient> {
+        let names_a_user = !address.username().is_empty() || address.password().is_some();
+        let has_more = address.query().is_some() || address.fragment().is_some();
+        if address.scheme() != "https" || names_a_user || has_more {
             return Err(NoClient);
         }
-        let transport = Transport::with_policy(Arc::new(Wire::new(lookup, date)?));
+        let lookup = Lookup::of_the_system(Arc::clone(keeper.hub()));
+        Self::with(address, keeper, lookup, since_1970)
+    }
+
+    /// Takes `http` too: a server in a test has no certificate.
+    pub(super) fn with(
+        address: Url,
+        keeper: Arc<TokenKeeper>,
+        lookup: Lookup,
+        date: DateClock,
+    ) -> Result<Self, NoClient> {
+        let transport = Transport::with_policy(Arc::new(Wire::new(&address, lookup, date)?));
         let options = BlobContainerClientOptions {
             client_options: ClientOptions {
                 // Spruit's own rule decides about every retry (decision 0072, point 3).
@@ -59,16 +72,21 @@ impl Container {
             BlobContainerClient::new(address, None, Some(options)).map_err(|_| NoClient)?;
         Ok(Self {
             client: Arc::new(client),
+            keeper,
         })
     }
 
-    /// The library's answer, or `None` if it has none. Its error says nothing that `watch` does not know better.
-    async fn list(&self, which: &WhichPage, watch: Watch) -> Option<ListBlobsResponse> {
+    /// The library's answer, or `None` if it has none. Its error says nothing that the watch in the context does not know better.
+    async fn list(
+        &self,
+        which: &WhichPage,
+        context: Context<'static>,
+    ) -> Option<ListBlobsResponse> {
         let options = BlobContainerClientListBlobsOptions {
             marker: which.marker.clone(),
             maxresults: i32::try_from(MOST_ENTRIES).ok(),
             method_options: PagerOptions {
-                context: Context::new().with_value(watch),
+                context,
                 ..PagerOptions::default()
             },
             prefix: Some(which.prefix.clone()),
@@ -85,12 +103,10 @@ impl Container {
         answer.ok()?.into_model().ok()
     }
 
-    /// Asks for an entry's properties. `watch` hears what came of it, and the library's answer says nothing more.
-    async fn ask_for_properties(&self, address: &EntryAddress, watch: Watch) {
+    /// Asks for an entry's properties. The watch in the context hears what came of it, and the library's answer says nothing more.
+    async fn ask_for_properties(&self, address: &EntryAddress, context: Context<'static>) {
         let options = BlobClientGetPropertiesOptions {
-            method_options: ClientMethodOptions {
-                context: Context::new().with_value(watch),
-            },
+            method_options: ClientMethodOptions { context },
             ..BlobClientGetPropertiesOptions::default()
         };
         let entry = self.client.blob_client(address.name());
@@ -103,28 +119,75 @@ impl Container {
     }
 }
 
-/// What came of a try. What the watch has seen goes before what the library made of the answer.
-fn outcome<T>(
-    watch: &Watch,
-    answer: impl FnOnce() -> Result<T, Unusable>,
-) -> Result<Result<T, AnswerError>, TryFailure> {
-    let answer = match watch.fault() {
-        Some(Fault::Again(failure)) => return Err(failure),
-        Some(Fault::Final(why)) => Err(why),
-        None => answer(),
-    };
-    Ok(answer.map_err(|why| AnswerError {
-        why,
-        head: watch.head(),
-    }))
+/// What the present try of a request needs and sees.
+#[derive(Default)]
+struct Attempt {
+    token: Option<Token>,
+    /// It had run out already when it came.
+    has_come_too_old: bool,
+    /// Of the last try.
+    watch: Option<Watch>,
+}
+
+impl Attempt {
+    /// Before the strategy is asked how long to wait: a token that is still good stays.
+    async fn prepare(&mut self, container: &Container, limit: TimeLimit) -> Result<(), NotReady> {
+        let token = container.keeper.token(limit).await?;
+        // Not whether it is good: another request can hear at any moment that storage has refused it.
+        self.has_come_too_old = container.keeper.has_run_out(&token);
+        self.token = Some(token);
+        Ok(())
+    }
+
+    /// The same after the wait, before the strategy is asked whether the try may go. After that, the try goes out with what it has.
+    ///
+    /// A token that has already run out when it comes is fetched once more, and the next one is taken as it is (decision 0124, point 4).
+    /// If the one before the wait had come like that, this is the second one.
+    async fn renew(&mut self, container: &Container, limit: TimeLimit) -> Result<(), NotReady> {
+        let is_second = self.has_come_too_old;
+        self.prepare(container, limit).await?;
+        if self.has_come_too_old && !is_second {
+            self.prepare(container, limit).await?;
+        }
+        Ok(())
+    }
+
+    /// What goes with the try, down to our own HTTP client. The library sees no token.
+    fn begins(&mut self, hearing: Hearing) -> (Context<'static>, Watch) {
+        let watch = Watch::telling(hearing);
+        // Kept before the first wait: nothing after that runs if the try is given up.
+        self.watch = Some(watch.clone());
+        let mut context = Context::new().with_value(watch.clone());
+        if let Some(token) = &self.token {
+            context = context.with_value(token.clone());
+        }
+        (context, watch)
+    }
+
+    /// What came of the try. What the watch has seen goes before what the library made of the answer.
+    fn ends<T>(
+        watch: &Watch,
+        answer: impl FnOnce() -> Result<T, Unusable>,
+    ) -> Result<Result<T, AnswerError>, TryFailure> {
+        let answer = match watch.fault() {
+            Some(Fault::Again(failure)) => return Err(failure),
+            Some(Fault::Final(why)) => Err(why),
+            None => answer(),
+        };
+        let head = watch.head();
+        Ok(answer.map_err(|why| AnswerError { why, head }))
+    }
+
+    fn head(&self) -> Option<AnswerHead> {
+        self.watch.as_ref()?.head()
+    }
 }
 
 /// Sends the request for one page.
 pub(crate) struct PageSender {
     pub(crate) container: Container,
     pub(crate) which: WhichPage,
-    /// Of the last try.
-    watch: Option<Watch>,
+    attempt: Attempt,
 }
 
 impl PageSender {
@@ -132,7 +195,7 @@ impl PageSender {
         Self {
             container,
             which,
-            watch: None,
+            attempt: Attempt::default(),
         }
     }
 
@@ -146,20 +209,18 @@ impl PageSender {
 impl Sender for PageSender {
     type Answer = Result<ListPage, AnswerError>;
 
-    fn prepare(&mut self) -> impl Future<Output = Result<(), NoToken>> + Send {
-        future::ready(Ok(()))
+    async fn prepare(&mut self, limit: TimeLimit) -> Result<(), NotReady> {
+        self.attempt.prepare(&self.container, limit).await
     }
 
-    fn renew(&mut self) -> impl Future<Output = Result<(), NoToken>> + Send {
-        future::ready(Ok(()))
+    async fn renew(&mut self, limit: TimeLimit) -> Result<(), NotReady> {
+        self.attempt.renew(&self.container, limit).await
     }
 
     async fn send(&mut self, hearing: Hearing) -> Result<Self::Answer, TryFailure> {
-        let watch = Watch::telling(hearing);
-        // Kept before the first wait: nothing below that runs if the try is given up.
-        self.watch = Some(watch.clone());
-        let page = self.container.list(&self.which, watch.clone()).await;
-        outcome(&watch, || {
+        let (context, watch) = self.attempt.begins(hearing);
+        let page = self.container.list(&self.which, context).await;
+        Attempt::ends(&watch, || {
             page.ok_or(Unusable::Unexpected)
                 .and_then(ListPage::try_from)
                 .and_then(|page| self.leads_on(page))
@@ -167,7 +228,7 @@ impl Sender for PageSender {
     }
 
     fn head(&self) -> Option<AnswerHead> {
-        self.watch.as_ref()?.head()
+        self.attempt.head()
     }
 }
 
@@ -175,8 +236,7 @@ impl Sender for PageSender {
 pub(crate) struct KindSender {
     container: Container,
     address: EntryAddress,
-    /// Of the last try.
-    watch: Option<Watch>,
+    attempt: Attempt,
 }
 
 impl KindSender {
@@ -184,7 +244,7 @@ impl KindSender {
         Self {
             container,
             address,
-            watch: None,
+            attempt: Attempt::default(),
         }
     }
 }
@@ -192,26 +252,24 @@ impl KindSender {
 impl Sender for KindSender {
     type Answer = Result<EntryKind, AnswerError>;
 
-    fn prepare(&mut self) -> impl Future<Output = Result<(), NoToken>> + Send {
-        future::ready(Ok(()))
+    async fn prepare(&mut self, limit: TimeLimit) -> Result<(), NotReady> {
+        self.attempt.prepare(&self.container, limit).await
     }
 
-    fn renew(&mut self) -> impl Future<Output = Result<(), NoToken>> + Send {
-        future::ready(Ok(()))
+    async fn renew(&mut self, limit: TimeLimit) -> Result<(), NotReady> {
+        self.attempt.renew(&self.container, limit).await
     }
 
     async fn send(&mut self, hearing: Hearing) -> Result<Self::Answer, TryFailure> {
-        let watch = Watch::telling(hearing);
-        // Kept before the first wait, as for a page.
-        self.watch = Some(watch.clone());
+        let (context, watch) = self.attempt.begins(hearing);
         self.container
-            .ask_for_properties(&self.address, watch.clone())
+            .ask_for_properties(&self.address, context)
             .await;
         // Nothing seen and no failure: the library has not sent the request.
-        outcome(&watch, || watch.kind().ok_or(Unusable::NoRequest))
+        Attempt::ends(&watch, || watch.kind().ok_or(Unusable::NoRequest))
     }
 
     fn head(&self) -> Option<AnswerHead> {
-        self.watch.as_ref()?.head()
+        self.attempt.head()
     }
 }

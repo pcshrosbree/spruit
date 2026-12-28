@@ -12,6 +12,8 @@ use super::server::{
     Gate, RefusingPort, SECRET, Server, Step, answer, answer_with, container_at, one_file, page,
 };
 use super::shown::{hears_now, shown};
+use super::token_keeper_tests::keeper_with_the_secret;
+use crate::retry::clock::TimeLimit;
 use crate::retry::run::{RequestError, Sender};
 use crate::retry::silence::Silence;
 use crate::retry::strategy::RetryStrategy;
@@ -238,9 +240,12 @@ async fn a_busy_answer_is_tried_again_and_the_strategy_hears_of_the_wait() {
             limit: None,
         };
         let lookup = Lookup::of_the_system(Arc::default());
-        let container = Container::with(server.container(), lookup, || {
-            Duration::from_secs(DATE - 3600)
-        });
+        let container = Container::with(
+            server.container(),
+            keeper_with_the_secret(Arc::default()),
+            lookup,
+            || Duration::from_secs(DATE - 3600),
+        );
         let sender = PageSender::asking(container.unwrap(), WhichPage::default());
         let strategy: Arc<dyn RetryStrategy> = Arc::<Told>::clone(&told);
         let outcome = start(request, strategy, Arc::default(), sender)
@@ -356,8 +361,9 @@ async fn a_failure_that_came_in_time_stays_what_it_is() {
         (closing.container(), RetryFailure::BrokenOff),
         (container_at(refusing.port), RetryFailure::NoConnection),
     ] {
-        let silence = Silence::of(RequestKind::ListFiles);
         let mut sender = sender(container, WhichPage::default());
+        sender.prepare(TimeLimit::starting_now(None)).await.unwrap();
+        let silence = Silence::of(RequestKind::ListFiles);
         let sent = sender.send(silence.hearing()).await;
         assert_eq!(sent.unwrap_err().why, why);
         advance(Duration::from_secs(31)).await;
@@ -389,9 +395,10 @@ async fn headers_after_a_silence_that_was_too_long_are_not_kept() {
     let _still = StillClock::new();
     let server = Server::always(answer_that_says("503 busy", "", b"")).await;
     for (silent, expected) in [(29, Some(head(503))), (30, None)] {
+        let mut sender = sender(server.container(), WhichPage::default());
+        sender.prepare(TimeLimit::starting_now(None)).await.unwrap();
         let silence = Silence::of(RequestKind::ListFiles);
         advance(Duration::from_secs(silent)).await;
-        let mut sender = sender(server.container(), WhichPage::default());
         let sent = sender.send(silence.hearing()).await;
         assert_eq!(sent.unwrap_err().why, RetryFailure::Busy);
         assert_eq!(sender.head(), expected);

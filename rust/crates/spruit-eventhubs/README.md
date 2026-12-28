@@ -92,7 +92,7 @@ damaged files, errors, asynchronous programs and tests.
 **Built, not yet exposed:** some parts of the reader are in this crate already, with tests, and no program can call them yet. There is code that
 
 - reads a partition's files one after the other from memory;
-- gets one page of the list of files from Azure Storage;
+- signs in to Azure Storage, and gets one page of the list of files;
 - makes an event from the bytes of a live message;
 - reads the hub's answer on how far a partition goes.
 

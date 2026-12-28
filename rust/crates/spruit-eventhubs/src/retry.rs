@@ -2,6 +2,8 @@
 
 mod backoff;
 #[cfg(feature = "storage")]
+pub(crate) mod clock;
+#[cfg(feature = "storage")]
 pub(crate) mod run;
 #[cfg(feature = "storage")]
 pub(crate) mod silence;
@@ -93,7 +95,7 @@ pub(crate) struct StorageMemory {
 
 impl StorageMemory {
     /// The credential has given a token for storage.
-    fn token_came(&self) {
+    pub(crate) fn token_came(&self) {
         self.has_had_token.store(true, Ordering::Relaxed);
     }
 

@@ -12,9 +12,12 @@ use tokio::runtime::{Builder, Runtime};
 use tokio::time;
 
 use crate::retry::backoff::Backoff;
-use crate::retry::run::{NoRuntime, NoToken, Request, RequestError, RunningRequest, Sender, start};
+use crate::retry::clock::TimeLimit;
+use crate::retry::run::{
+    NoRuntime, NotReady, Request, RequestError, RunningRequest, Sender, start,
+};
 use crate::retry::silence::Hearing;
-use crate::retry::steps::{EndReason, TryFailure};
+use crate::retry::steps::{EndReason, TryFailure, WhyNoToken};
 use crate::retry::strategy::RetryStrategy;
 use crate::retry::{RequestKind, RetryContext, RetryFailure, StorageMemory, TryResult};
 
@@ -73,11 +76,12 @@ async fn go(way: Way) -> Result<(), TryFailure> {
 impl Sender for Scripted {
     type Answer = u32;
 
-    async fn prepare(&mut self) -> Result<(), NoToken> {
-        go(self.prepare).await.map_err(|_| NoToken)
+    async fn prepare(&mut self, _limit: TimeLimit) -> Result<(), NotReady> {
+        let ready = go(self.prepare).await;
+        ready.map_err(|_| NotReady::NoToken(WhyNoToken::Failed))
     }
 
-    fn renew(&mut self) -> impl Future<Output = Result<(), NoToken>> + Send {
+    fn renew(&mut self, _limit: TimeLimit) -> impl Future<Output = Result<(), NotReady>> + Send {
         future::ready(Ok(()))
     }
 
@@ -284,7 +288,8 @@ fn without_a_token_before_the_first_question_nobody_is_asked() {
     let Err(RequestError::Ended { end, .. }) = outcome else {
         panic!("{outcome:?}");
     };
-    assert_eq!((end.reason, end.tries), (EndReason::NoToken, 0));
+    let reason = EndReason::NoToken(WhyNoToken::Failed);
+    assert_eq!((end.reason, end.tries), (reason, 0));
     assert_eq!(strategy.questions.load(Ordering::Relaxed), 0);
 }
 
@@ -395,10 +400,16 @@ fn the_memory_of_the_hub_decides_about_another_try() {
     struct NotFound;
     impl Sender for NotFound {
         type Answer = u32;
-        fn prepare(&mut self) -> impl Future<Output = Result<(), NoToken>> + Send {
+        fn prepare(
+            &mut self,
+            _limit: TimeLimit,
+        ) -> impl Future<Output = Result<(), NotReady>> + Send {
             future::ready(Ok(()))
         }
-        fn renew(&mut self) -> impl Future<Output = Result<(), NoToken>> + Send {
+        fn renew(
+            &mut self,
+            _limit: TimeLimit,
+        ) -> impl Future<Output = Result<(), NotReady>> + Send {
             future::ready(Ok(()))
         }
         async fn send(&mut self, _hearing: Hearing) -> Result<u32, TryFailure> {

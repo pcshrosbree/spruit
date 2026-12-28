@@ -6,12 +6,12 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::RequestKind;
-use super::run::passes;
+use super::clock::passes;
 
 /// So long nothing may come from storage.
 const LONGEST_SILENCE: Duration = Duration::from_secs(30);
 
-/// Since when a try has heard nothing. `None` while a token is fetched in the middle of it: that is no silence of storage.
+/// Since when a try has heard nothing. `None` once its answer is whole: what comes after that is no silence of storage.
 type SilentSince = Option<Instant>;
 
 /// The silence of one try.
@@ -29,7 +29,7 @@ pub(crate) struct Hearing {
 }
 
 impl Hearing {
-    /// Bytes of the answer have come, or the request goes out again with a new token.
+    /// Bytes of the answer have come.
     pub(crate) fn begins_anew(&self) {
         let mut since = self.since();
         if !self.is_over(*since) {
@@ -37,8 +37,7 @@ impl Hearing {
         }
     }
 
-    /// Nothing more is waited for from storage: the answer is whole, or storage demands a token and the credential is being asked. The
-    /// time stands still until [`begins_anew`](Self::begins_anew).
+    /// Nothing more is waited for from storage: it is known what came of the try. From now on, the time stands still.
     pub(crate) fn stands_still(&self) {
         let mut since = self.since();
         if !self.is_over(*since) {

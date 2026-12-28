@@ -5,15 +5,15 @@ use std::time::Duration;
 
 use tokio::time;
 
-use super::asking::{StillClock, Tries, last_failure, question};
+use super::asking::{StillClock, Tries, container_of, last_failure, question};
 use super::server::{Gate, SECRET, Server, Step};
-use super::shown::shown;
+use super::shown::shown_question;
 use crate::retry::run::RequestError;
 use crate::retry::{RetryFailure, TryResult};
 use crate::storage::Unusable;
 use crate::storage::answer_error::AnswerError;
 use crate::storage::answer_head::StorageCode;
-use crate::storage::container::{Container, KindSender};
+use crate::storage::container::KindSender;
 use crate::storage::entry_address::EntryAddress;
 use crate::storage::entry_kind::EntryKind;
 use crate::storage::list_page::Entry;
@@ -25,7 +25,7 @@ pub(super) fn properties(status: &str, headers: &str) -> Vec<u8> {
 }
 
 pub(super) fn asking_for(name: &str, server: &Server) -> KindSender {
-    let container = Container::at(server.container(), Arc::default()).unwrap();
+    let container = container_of(server.container(), Arc::default());
     KindSender::asking(container, EntryAddress::of(name).unwrap())
 }
 
@@ -70,7 +70,7 @@ async fn a_request_names_the_entry_and_no_other_one() {
         "C:/a",
         "http://b/c",
     ];
-    let container = Container::at(server.container(), Arc::default()).unwrap();
+    let container = container_of(server.container(), Arc::default());
     for name in names {
         let address = EntryAddress::of(name).unwrap();
         let asking = KindSender::asking(container.clone(), address);
@@ -134,7 +134,12 @@ async fn only_the_status_200_says_what_an_entry_is() {
     ] {
         let named = code.map_or(SECRET.to_owned(), |code| format!("{code:?}"));
         let headers = format!("x-ms-resource-type: directory\r\nx-ms-error-code: {named}\r\n");
-        let server = Server::always(properties(status, &headers)).await;
+        let mut answer = String::from_utf8(properties(status, &headers)).unwrap();
+        if status.starts_with("204") {
+            // Such an answer has no length, and the client would take one with it for broken.
+            answer = answer.replace("Content-Length: 7\r\n", "");
+        }
+        let server = Server::always(answer.into_bytes()).await;
         let strategy = Tries::at_most(5);
         let outcome = question(asking_for("a", &server), &strategy)
             .outcome()
@@ -213,7 +218,7 @@ async fn a_question_without_an_answer_ends_after_the_silence() {
 #[tokio::test]
 async fn the_silence_ends_with_the_headers() {
     let server = Server::always(properties("200 OK", "")).await;
-    let (mut asked, hearing) = shown(asking_for("a", &server), &Tries::at_most(1));
+    let (mut asked, hearing) = shown_question(asking_for("a", &server), &Tries::at_most(1));
     assert_eq!(asked.outcome().await.unwrap(), Ok(EntryKind::File));
     assert_eq!(hearing.get().unwrap().heard_at(), None);
 }

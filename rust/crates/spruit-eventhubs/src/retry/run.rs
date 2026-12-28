@@ -8,7 +8,10 @@ use std::any::Any;
 use std::future::{self, Future};
 use std::mem;
 use std::panic::{self, AssertUnwindSafe};
-use std::sync::Arc;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use tokio::runtime::Handle;
@@ -16,9 +19,11 @@ use tokio::sync::oneshot;
 use tokio::task;
 use tokio::time::{self, Instant};
 
+use super::clock::{RequestClock, TimeLimit, Waiters, passes};
 use super::silence::{Hearing, Silence};
 use super::steps::{
-    EndReason, PAUSE_AFTER_NO, RequestEnd, RequestStep, RequestSteps, RequestTime, Stop, TryFailure,
+    EndReason, PAUSE_AFTER_NO, RequestEnd, RequestStep, RequestSteps, RequestTime, Stop,
+    TryFailure, WhyNoToken,
 };
 use super::strategy::RetryStrategy;
 use super::{RequestKind, RetryContext, RetryFailure, StorageMemory, TryResult};
@@ -31,13 +36,14 @@ pub(crate) trait Sender: Send + 'static {
     /// What a whole answer gives.
     type Answer: Send + 'static;
 
-    /// Sees to it that the request has the room and the token that it needs, before the strategy is asked for a wait.
-    fn prepare(&mut self) -> impl Future<Output = Result<(), NoToken>> + Send;
+    /// Sees to it that the request has the room and the token that it needs, before the strategy is asked for a wait. `limit` is that of
+    /// the request.
+    fn prepare(&mut self, limit: TimeLimit) -> impl Future<Output = Result<(), NotReady>> + Send;
 
     /// Gets a new token if the old one has run out during a wait.
-    fn renew(&mut self) -> impl Future<Output = Result<(), NoToken>> + Send;
+    fn renew(&mut self, limit: TimeLimit) -> impl Future<Output = Result<(), NotReady>> + Send;
 
-    /// Sends one try. It tells `hearing` of each byte that comes, and the hub's memory of a token and of the account's name.
+    /// Sends one try. It tells `hearing` of each byte that comes, and the hub's memory of the account's name.
     fn send(
         &mut self,
         hearing: Hearing,
@@ -49,9 +55,23 @@ pub(crate) trait Sender: Send + 'static {
     }
 }
 
-/// A token that the request needs did not come.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct NoToken;
+/// Why a try cannot go out.
+#[derive(Debug)]
+pub(crate) enum NotReady {
+    /// A token that the request needs did not come.
+    NoToken(WhyNoToken),
+    /// The strategy panicked when it was asked about the token. Each request that waits for the token gets this, and the first one whose
+    /// program hears of its end takes the panic.
+    StrategyPanicked(SharedPanic),
+    /// The token cannot come before the limit of this request is over. It ends at once, as if the limit were over.
+    TimeIsUp,
+}
+
+/// A number that no other request in the process has.
+pub(crate) fn next_request_number() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
 
 /// Which request it is, and how long it may take.
 #[derive(Debug, Clone, Copy)]
@@ -86,19 +106,60 @@ pub(crate) struct NoRuntime;
 /// A request that is under way. To drop it cancels the request. The strategy still hears how its last wait ended.
 #[derive(Debug)]
 pub(crate) struct RunningRequest<A> {
-    outcome: oneshot::Receiver<Result<A, RequestError>>,
+    outcome: oneshot::Receiver<Result<A, Failure>>,
 }
 
 impl<A> RunningRequest<A> {
     /// Waits for the end. A program can give up this wait and begin it again, and nothing is lost. After the end, there is nothing more
     /// to wait for: it then says [`RequestError::TaskIsGone`].
     pub(crate) async fn outcome(&mut self) -> Result<A, RequestError> {
+        future::poll_fn(|context| self.poll_outcome(context)).await
+    }
+
+    /// The same for who waits together with others.
+    pub(crate) fn poll_outcome(
+        &mut self,
+        context: &mut Context<'_>,
+    ) -> Poll<Result<A, RequestError>> {
         if self.outcome.is_terminated() {
-            return Err(RequestError::TaskIsGone);
+            return Poll::Ready(Err(RequestError::TaskIsGone));
         }
-        (&mut self.outcome)
-            .await
-            .unwrap_or(Err(RequestError::TaskIsGone))
+        Pin::new(&mut self.outcome)
+            .poll(context)
+            .map(|outcome| match outcome {
+                Ok(outcome) => outcome.map_err(RequestError::from),
+                Err(_) => Err(RequestError::TaskIsGone),
+            })
+    }
+}
+
+/// How a request ended without an answer, on the way to the program.
+#[derive(Debug)]
+struct Failure {
+    end: RequestEnd,
+    head: Option<AnswerHead>,
+    /// What the strategy panicked with, if that is the end.
+    panic: Option<SharedPanic>,
+}
+
+impl From<Failure> for RequestError {
+    /// Only here is a panic taken. A request that the program has dropped meanwhile gets nothing, so another one that waited for the
+    /// same token still finds it (decision 0093, point 22).
+    fn from(
+        Failure {
+            mut end,
+            head,
+            panic,
+        }: Failure,
+    ) -> Self {
+        if end.reason == EndReason::StrategyPanicked {
+            if let Some(panic) = panic.and_then(|shared| shared.take()) {
+                return Self::StrategyPanicked(panic);
+            }
+            end.reason = EndReason::NoToken(WhyNoToken::StrategyPanicked);
+        }
+        // What ended the request came before a panic, if there is one.
+        Self::Ended { end, head }
     }
 }
 
@@ -112,11 +173,34 @@ pub(crate) fn start<S: Sender>(
     hub: Arc<StorageMemory>,
     sender: S,
 ) -> Result<RunningRequest<S::Answer>, NoRuntime> {
+    let clock = |limit| RequestClock::with_own_limit(limit);
+    start_with(request, clock, strategy, hub, sender)
+}
+
+/// The same for a request that has the time of all those that wait for it, and no limit of its own.
+pub(crate) fn start_for<S: Sender>(
+    waiters: &Arc<Waiters>,
+    request: Request,
+    strategy: Arc<dyn RetryStrategy>,
+    hub: Arc<StorageMemory>,
+    sender: S,
+) -> Result<RunningRequest<S::Answer>, NoRuntime> {
+    let clock = |_| RequestClock::with_that_of(Arc::clone(waiters));
+    start_with(request, clock, strategy, hub, sender)
+}
+
+fn start_with<S: Sender>(
+    request: Request,
+    clock: impl FnOnce(Option<Duration>) -> RequestClock,
+    strategy: Arc<dyn RetryStrategy>,
+    hub: Arc<StorageMemory>,
+    sender: S,
+) -> Result<RunningRequest<S::Answer>, NoRuntime> {
     let runtime = Handle::try_current().map_err(|_| NoRuntime)?;
     // Tokio does not say whether a runtime has timers. Without them, this panics.
     caught(|| drop(time::sleep(Duration::ZERO))).map_err(|_| NoRuntime)?;
     let (reply, outcome) = oneshot::channel();
-    let clock = RequestClock::starting_now(request.limit);
+    let clock = clock(request.limit);
     let run = RequestRun {
         kind: request.kind,
         steps: RequestSteps::new(request.number, request.kind),
@@ -132,56 +216,11 @@ pub(crate) fn start<S: Sender>(
     Ok(RunningRequest { outcome })
 }
 
-/// The time of one request.
-#[derive(Debug, Clone, Copy)]
-struct RequestClock {
-    began: Instant,
-    limit: Option<Duration>,
-}
-
-impl RequestClock {
-    fn starting_now(limit: Option<Duration>) -> Self {
-        Self {
-            began: Instant::now(),
-            limit,
-        }
-    }
-
-    fn now(&self) -> RequestTime {
-        let elapsed = self.began.elapsed();
-        RequestTime {
-            elapsed,
-            left: self.limit.map(|limit| limit.saturating_sub(elapsed)),
-            // Nothing fetches a new token yet while the old one is still good.
-            is_optional: false,
-        }
-    }
-
-    /// Comes back when the limit is over, and never if there is none.
-    async fn limit_is_over(&self) {
-        match self.limit {
-            Some(limit) => passes(self.began, limit).await,
-            None => future::pending().await,
-        }
-    }
-}
-
-/// Comes back once so much time has passed since then.
-pub(crate) async fn passes(since: Instant, whole: Duration) {
-    while since.elapsed() < whole {
-        match since.checked_add(whole) {
-            Some(end) => time::sleep_until(end).await,
-            // Longer than the clock can count. Tokio sleeps for some years then, and this looks again.
-            None => time::sleep(whole).await,
-        }
-    }
-}
-
 /// Does the work until it is done or the request has to stop. Work that is done goes first: the outcome of a try counts, as long as
 /// Spruit has not acted on a stop (decision 0093, point 8). A cancellation goes before the limit (point 9).
 async fn unless_stopped<T, A>(
     work: impl Future<Output = T>,
-    clock: RequestClock,
+    clock: &RequestClock,
     reply: &mut Reply<A>,
 ) -> Result<T, Stop> {
     let stopped = async {
@@ -200,20 +239,26 @@ async fn unless_stopped<T, A>(
 }
 
 /// The same for getting what a try needs. If the request has to stop already, the work does not begin. If it has to stop by the time when the work
-/// is done, that counts, also if the work has failed.
-async fn unless_over<T, A, W: Future<Output = T>>(
+/// is done, that counts, also if the work has failed. But the end of the limit does not hide a panic of the strategy: all that wait for
+/// the token can have the same limit, and then nobody would pass it on.
+async fn unless_over<A, W: Future<Output = Result<(), NotReady>>>(
     work: impl FnOnce() -> W,
-    clock: RequestClock,
+    clock: &RequestClock,
     reply: &mut Reply<A>,
-) -> Result<T, Stop> {
+) -> Result<Result<(), NotReady>, Stop> {
     if let Some(stop) = stop_by_now(clock, reply) {
         return Err(stop);
     }
-    let done = unless_stopped(work(), clock, reply).await?;
-    stop_by_now(clock, reply).map_or(Ok(done), Err)
+    let ready = unless_stopped(work(), clock, reply).await?;
+    let is_a_panic = matches!(ready, Err(NotReady::StrategyPanicked(_)));
+    match stop_by_now(clock, reply) {
+        Some(Stop::Limit) if is_a_panic => Ok(ready),
+        Some(stop) => Err(stop),
+        None => Ok(ready),
+    }
 }
 
-fn stop_by_now<A>(clock: RequestClock, reply: &Reply<A>) -> Option<Stop> {
+fn stop_by_now<A>(clock: &RequestClock, reply: &Reply<A>) -> Option<Stop> {
     if reply.is_closed() {
         Some(Stop::Cancelled)
     } else {
@@ -229,7 +274,7 @@ const NO_ANSWER: TryFailure = TryFailure {
 };
 
 /// Where the task sends the outcome. It is closed once the program has dropped the request.
-type Reply<A> = oneshot::Sender<Result<A, RequestError>>;
+type Reply<A> = oneshot::Sender<Result<A, Failure>>;
 
 struct RequestRun<S: Sender> {
     kind: RequestKind,
@@ -243,12 +288,15 @@ struct RequestRun<S: Sender> {
     /// Of the last try that failed.
     head: Option<AnswerHead>,
     /// What the strategy panicked with, the first time.
-    panic: Option<PanicPayload>,
+    panic: Option<SharedPanic>,
 }
 
 impl<S: Sender> RequestRun<S> {
     async fn go_to_the_end(mut self, mut reply: Reply<S::Answer>) {
         let end = loop {
+            if self.steps.is_ending() {
+                self.clock.stops();
+            }
             match self.steps.step() {
                 RequestStep::Prepare => self.prepare(&mut reply).await,
                 RequestStep::AskWaitBefore => self.ask_wait_before(&reply),
@@ -260,52 +308,70 @@ impl<S: Sender> RequestRun<S> {
                 RequestStep::Done(end) => break end,
             }
         };
-        let outcome =
-            match (self.answer.take(), self.panic.take()) {
-                (_, Some(panic)) if end.reason == EndReason::StrategyPanicked => {
-                    Err(RequestError::StrategyPanicked(panic))
-                }
-                // What ended the request came before a panic, if there is one.
-                (answer, _) => answer.filter(|_| end.reason == EndReason::Answered).ok_or(
-                    RequestError::Ended {
-                        end,
-                        head: self.head,
-                    },
-                ),
-            };
+        let answer = self.answer.take();
+        let is_answered = end.reason == EndReason::Answered;
+        // A panic that is not the end goes no further. To drop it can take its time, so the outcome is sent first.
+        let panicked = end.reason == EndReason::StrategyPanicked;
+        let (panic, hidden) = if panicked {
+            (self.panic.take(), None)
+        } else {
+            (None, self.panic.take())
+        };
+        let outcome = answer.filter(|_| is_answered).ok_or(Failure {
+            end,
+            head: self.head,
+            panic,
+        });
         // If this fails, the program has dropped the request, and nobody wants the outcome.
         drop(reply.send(outcome));
+        drop(hidden);
     }
 
     async fn prepare(&mut self, reply: &mut Reply<S::Answer>) {
         // If each try fails at once and no wait is granted, nothing else here would let the program's other tasks run.
         task::consume_budget().await;
-        let ready = unless_over(|| self.sender.prepare(), self.clock, reply).await;
+        let limit = self.clock.limit();
+        let ready = unless_over(|| self.sender.prepare(limit), &self.clock, reply).await;
         let now = self.clock.now();
         match ready {
             Ok(Ok(())) => self.steps.ready(now),
-            Ok(Err(NoToken)) => self.steps.has_no_token(now),
+            Ok(Err(why)) => self.is_not_ready(why, now),
             Err(stop) => self.steps.stop(stop, now),
         }
     }
 
+    fn is_not_ready(&mut self, why: NotReady, now: RequestTime) {
+        match why {
+            NotReady::NoToken(why) => self.steps.has_no_token(why, now),
+            NotReady::StrategyPanicked(panic) => {
+                self.panic.get_or_insert(panic);
+                self.steps.panicked(now);
+            }
+            NotReady::TimeIsUp => self.steps.stop(Stop::Limit, now),
+        }
+    }
+
     async fn wait(&mut self, wait: Duration, reply: &mut Reply<S::Answer>) {
-        let passed = unless_stopped(passes(Instant::now(), wait), self.clock, reply).await;
+        let since = Instant::now();
+        self.clock.begins_to_wait(since, wait);
+        let passed = unless_stopped(passes(since, wait), &self.clock, reply).await;
+        self.clock.waits_no_more();
+        let limit = self.clock.limit();
         let over = match passed {
-            Ok(()) => unless_over(|| self.sender.renew(), self.clock, reply).await,
+            Ok(()) => unless_over(|| self.sender.renew(limit), &self.clock, reply).await,
             Err(stop) => Err(stop),
         };
         let now = self.clock.now();
         match over {
             Ok(Ok(())) => self.steps.wait_is_over(now),
-            Ok(Err(NoToken)) => self.steps.has_no_token(now),
+            Ok(Err(why)) => self.is_not_ready(why, now),
             Err(stop) => self.steps.stop(stop, now),
         }
     }
 
     async fn pause(&mut self, reply: &mut Reply<S::Answer>) {
         let pause = time::sleep(PAUSE_AFTER_NO);
-        let over = unless_stopped(pause, self.clock, reply).await;
+        let over = unless_stopped(pause, &self.clock, reply).await;
         let now = self.clock.now();
         match over {
             Ok(()) => self.steps.pause_is_over(now),
@@ -319,13 +385,13 @@ impl<S: Sender> RequestRun<S> {
         // If the limit ends together with the silence, the limit counts.
         let outcome = tokio::select! {
             biased;
-            outcome = unless_stopped(sent, self.clock, reply) => outcome,
+            outcome = unless_stopped(sent, &self.clock, reply) => outcome,
             () = task::unconstrained(silence.is_too_long()) => Ok(Err(NO_ANSWER)),
         };
         // Nothing undoes a silence that was too long, however late this looks: no answer, and no failure to connect either.
         let outcome = match outcome {
             Ok(_) if silence.was_too_long() => {
-                stop_by_now(self.clock, reply).map_or(Ok(Err(NO_ANSWER)), Err)
+                stop_by_now(&self.clock, reply).map_or(Ok(Err(NO_ANSWER)), Err)
             }
             other => other,
         };
@@ -379,7 +445,7 @@ impl<S: Sender> RequestRun<S> {
         match answer {
             Ok(answer) => Some(answer),
             Err(panic) => {
-                self.panic.get_or_insert(panic);
+                self.panic.get_or_insert(SharedPanic::of(panic));
                 self.steps.panicked(now);
                 None
             }
@@ -412,7 +478,7 @@ impl<S: Sender> Drop for RequestRun<S> {
 }
 
 /// Calls the program's own code. What it leaves behind after a panic is its own matter: Spruit keeps nothing of the call.
-fn caught<T>(call: impl FnOnce() -> T) -> Result<T, PanicPayload> {
+pub(crate) fn caught<T>(call: impl FnOnce() -> T) -> Result<T, PanicPayload> {
     panic::catch_unwind(AssertUnwindSafe(call)).map_err(|payload| PanicPayload(Some(payload)))
 }
 
@@ -420,6 +486,23 @@ fn caught<T>(call: impl FnOnce() -> T) -> Result<T, PanicPayload> {
 /// nobody takes it.
 #[derive(Debug)]
 pub(crate) struct PanicPayload(Option<Box<dyn Any + Send>>);
+
+/// The same for several requests, of which one passes it on.
+#[derive(Debug, Clone)]
+pub(crate) struct SharedPanic(Arc<Mutex<Option<PanicPayload>>>);
+
+impl SharedPanic {
+    pub(crate) fn of(panic: PanicPayload) -> Self {
+        Self(Arc::new(Mutex::new(Some(panic))))
+    }
+
+    /// `None` if another one has it.
+    pub(crate) fn take(&self) -> Option<PanicPayload> {
+        // Nothing can panic while it is held, so it is never poisoned.
+        let mut panic = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        panic.take()
+    }
+}
 
 impl PanicPayload {
     /// For who lets the program meet the panic.

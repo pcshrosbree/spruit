@@ -5,8 +5,9 @@ use std::sync::{Arc, OnceLock};
 use tokio::task;
 use tokio::time::Instant;
 
-use super::asking::{StillClock, Tries, request};
-use crate::retry::run::{NoToken, RunningRequest, Sender};
+use super::asking::{StillClock, Tries, question, request};
+use crate::retry::clock::TimeLimit;
+use crate::retry::run::{NotReady, RunningRequest, Sender};
 use crate::retry::silence::Hearing;
 use crate::retry::steps::TryFailure;
 use crate::storage::answer_head::AnswerHead;
@@ -39,12 +40,12 @@ impl FirstTry {
 impl<S: Sender> Sender for Shown<S> {
     type Answer = S::Answer;
 
-    async fn prepare(&mut self) -> Result<(), NoToken> {
-        self.sender.prepare().await
+    async fn prepare(&mut self, limit: TimeLimit) -> Result<(), NotReady> {
+        self.sender.prepare(limit).await
     }
 
-    async fn renew(&mut self) -> Result<(), NoToken> {
-        self.sender.renew().await
+    async fn renew(&mut self, limit: TimeLimit) -> Result<(), NotReady> {
+        self.sender.renew(limit).await
     }
 
     async fn send(&mut self, hearing: Hearing) -> Result<S::Answer, TryFailure> {
@@ -74,10 +75,24 @@ pub(super) fn shown<S: Sender>(
     sender: S,
     strategy: &Arc<Tries>,
 ) -> (RunningRequest<S::Answer>, Arc<OnceLock<FirstTry>>) {
+    let (shown, first) = view(sender);
+    (request(shown, strategy), first)
+}
+
+/// The same for a question about one entry.
+pub(super) fn shown_question<S: Sender>(
+    sender: S,
+    strategy: &Arc<Tries>,
+) -> (RunningRequest<S::Answer>, Arc<OnceLock<FirstTry>>) {
+    let (shown, first) = view(sender);
+    (question(shown, strategy), first)
+}
+
+fn view<S>(sender: S) -> (Shown<S>, Arc<OnceLock<FirstTry>>) {
     let first = Arc::new(OnceLock::new());
     let shown = Shown {
         sender,
         first: Arc::clone(&first),
     };
-    (request(shown, strategy), first)
+    (shown, first)
 }

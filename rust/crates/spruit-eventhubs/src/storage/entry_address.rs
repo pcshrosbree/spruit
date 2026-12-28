@@ -2,8 +2,10 @@
 
 /// The name of an entry that an address can mean. A request about an entry takes this and no plain name.
 ///
-/// Without the check, the library would leave out what an address cannot hold, and ask about another file: a tab or the end of a line,
-/// and the whole name if it is `.` or `..`. An address with plain slashes would also lose each part of a name that is one of these two.
+/// Without the check, the library would ask about another file for some names: it leaves out a tab and the end of a line, and the whole
+/// name if it is `.` or `..`. The other names that are refused here are so by the rules for a name format: every other control
+/// character (decision 0122, point 1), and `.` or `..` between slashes, which an address with plain slashes would lose (decision 0111,
+/// point 7).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct EntryAddress {
     name: String,

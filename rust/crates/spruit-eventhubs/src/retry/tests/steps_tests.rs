@@ -7,7 +7,7 @@ use proptest::prelude::*;
 
 use crate::retry::steps::{
     EndReason, LONGEST_OPTIONAL_TRY, PAUSE_AFTER_NO, RequestEnd, RequestStep, RequestSteps,
-    RequestTime, Stop, TryFailure,
+    RequestTime, Stop, TryFailure, WhyNoToken,
 };
 use crate::retry::{RequestKind, RetryContext, RetryFailure, StorageMemory, TryResult};
 
@@ -95,7 +95,7 @@ impl Walk {
         }
         match self.steps.step() {
             RequestStep::Prepare | RequestStep::Wait(_) if what % 7 == 1 => {
-                self.steps.has_no_token(self.time());
+                self.steps.has_no_token(WhyNoToken::Failed, self.time());
             }
             RequestStep::Prepare => {
                 let RequestTime {
@@ -560,11 +560,57 @@ fn a_token_that_is_gone_before_the_next_question_is_missed_there() {
     for (mut steps, tries) in [(after_failure, 1), (after_no, 0)] {
         assert_eq!(steps.step(), RequestStep::Prepare);
 
-        steps.has_no_token(at(2));
+        steps.has_no_token(WhyNoToken::Refused, at(2));
 
         let end = end_of(&steps);
-        assert_eq!((end.reason, end.tries), (EndReason::NoToken, tries));
+        let reason = EndReason::NoToken(WhyNoToken::Refused);
+        assert_eq!((end.reason, end.tries), (reason, tries));
     }
+}
+
+/// The strategy hears of a try also if another one follows. Only what ends the request decides anything about it.
+#[test]
+fn an_end_is_decided_before_the_strategy_hears_of_it() {
+    let hub = StorageMemory::default();
+    let mut steps = RequestSteps::new(1, RequestKind::ListFiles);
+    steps.ready(at(0));
+    steps.granted(Some(seconds(0)), at(0));
+    steps.wait_is_over(at(0));
+    steps.may_go(true, at(0));
+    steps.try_failed(busy(None), &hub, at(1));
+    assert_eq!(steps.step(), RequestStep::TellEnded(TryResult::Failed));
+    assert!(!steps.is_ending());
+
+    steps.told(at(1));
+    steps.ready(at(1));
+    let too_little = RequestTime {
+        left: Some(seconds(5)),
+        ..at(1)
+    };
+    steps.granted(Some(seconds(10)), too_little);
+    assert_eq!(steps.step(), RequestStep::TellEnded(TryResult::Abandoned));
+    assert!(steps.is_ending());
+    steps.told(at(1));
+    assert_eq!(end_of(&steps).reason, EndReason::WaitTooLong);
+    assert!(steps.is_ending());
+}
+
+/// The strategy was asked about the token, and not about this request. A wait that this request was granted is still owed its result.
+#[test]
+fn a_panic_about_the_token_ends_the_request_before_a_question_and_after_a_wait() {
+    let begun = || RequestSteps::new(1, RequestKind::ListFiles);
+
+    let mut before = begun();
+    before.panicked(at(1));
+    assert_eq!(end_of(&before).reason, EndReason::StrategyPanicked);
+
+    let mut after = begun();
+    after.ready(at(0));
+    after.granted(Some(seconds(1)), at(0));
+    after.panicked(at(1));
+    assert_eq!(after.step(), RequestStep::TellEnded(TryResult::Abandoned));
+    after.told(at(1));
+    assert_eq!(end_of(&after).reason, EndReason::StrategyPanicked);
 }
 
 /// There is no pause then, and no new round.
@@ -801,11 +847,11 @@ fn ended_with(reason: EndReason) -> RequestSteps {
             told_and_ready(&mut steps, at(1));
             steps.granted(None, at(1));
         }
-        EndReason::NoToken => {
+        EndReason::NoToken(why) => {
             steps.try_failed(busy(None), &hub, at(1));
             told_and_ready(&mut steps, at(1));
             steps.granted(Some(seconds(1)), at(1));
-            steps.has_no_token(at(2));
+            steps.has_no_token(why, at(2));
         }
         EndReason::NotNeeded => steps.try_failed(busy(None), &hub, optional_at(1)),
         EndReason::Cancelled => steps.stop(Stop::Cancelled, at(1)),
@@ -825,7 +871,8 @@ fn a_cancellation_after_the_end_goes_before_every_error_but_a_panic() {
         (EndReason::Refused, true),
         (EndReason::GivenUp, true),
         (EndReason::Failed, true),
-        (EndReason::NoToken, true),
+        (EndReason::NoToken(WhyNoToken::GivenUp), true),
+        (EndReason::NoToken(WhyNoToken::StrategyPanicked), true),
         (EndReason::NotNeeded, true),
         (EndReason::Answered, false),
         (EndReason::StrategyPanicked, false),

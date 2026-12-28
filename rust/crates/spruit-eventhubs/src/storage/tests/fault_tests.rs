@@ -14,7 +14,8 @@ use super::asking::{
 };
 use super::entry_tests::{asking_for, properties};
 use super::server::{Gate, RefusingPort, Server, Step, answer, container_at, one_file, page};
-use crate::retry::run::{NoToken, RequestError, Sender};
+use crate::retry::clock::TimeLimit;
+use crate::retry::run::{NotReady, RequestError, Sender};
 use crate::retry::silence::Hearing;
 use crate::retry::steps::{EndReason, TryFailure};
 use crate::retry::{RetryFailure, TryResult};
@@ -104,12 +105,12 @@ where
 {
     type Answer = S::Answer;
 
-    async fn prepare(&mut self) -> Result<(), NoToken> {
-        self.sender.prepare().await
+    async fn prepare(&mut self, limit: TimeLimit) -> Result<(), NotReady> {
+        self.sender.prepare(limit).await
     }
 
-    async fn renew(&mut self) -> Result<(), NoToken> {
-        self.sender.renew().await
+    async fn renew(&mut self, limit: TimeLimit) -> Result<(), NotReady> {
+        self.sender.renew(limit).await
     }
 
     async fn send(&mut self, hearing: Hearing) -> Result<S::Answer, TryFailure> {

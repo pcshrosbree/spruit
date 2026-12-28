@@ -1,5 +1,5 @@
 //! The files with the reader's rules use no clock and send nothing. They are told what arrived and what time it is. And only one file has
-//! a client of the storage library.
+//! a client of the storage library, and one other asks the program's credential.
 //!
 //! `clippy.toml` cannot say this: it holds for a whole crate, and the code around the rules needs a clock. It also knows only the calls
 //! on its list, and any file can make an exception for itself. So this looks for names. That finds what somebody writes without thinking of the rule, and not every way round it. It is about requests,
@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Below `crates/spruit-eventhubs/src/`. A new file with rules belongs in this list.
-const FILES: [&str; 17] = [
+const FILES: [&str; 18] = [
     "names.rs",
     "names/characters.rs",
     "names/format.rs",
@@ -25,6 +25,7 @@ const FILES: [&str; 17] = [
     "retry/steps.rs",
     "retry/strategy.rs",
     "storage/entry_address.rs",
+    "storage/entry_kind.rs",
     "storage/page_bounds.rs",
     "storage/page_shape.rs",
 ];
@@ -54,6 +55,9 @@ const NAMES: [(&str, &str); 19] = [
 
 /// The one file that sends requests to storage.
 const SENDING: &str = "storage/container.rs";
+
+/// The one file that asks the program's credential for a token.
+const ASKING: &str = "storage/token_sender.rs";
 
 fn sources() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/spruit-eventhubs/src")
@@ -87,6 +91,10 @@ fn clients(code: &str) -> Vec<(usize, &str)> {
     let mut found = words(code);
     found.retain(|(_, word)| word.contains("Blob") && word.ends_with("Client"));
     found
+}
+
+fn asks_a_credential(code: &str) -> bool {
+    words(code).iter().any(|(_, word)| *word == "get_token")
 }
 
 /// Of Rust alone: a system or an editor can leave files of its own there, and they are no text.
@@ -126,6 +134,30 @@ fn only_one_file_has_a_client_of_the_storage_library() {
     rust_files(&sources(), &mut files);
     files.retain(|file| !clients(&fs::read_to_string(file).unwrap()).is_empty());
     assert_eq!(files, [sending]);
+}
+
+/// The tests have credentials of their own, and a layer for faults around them. Those don't count.
+#[test]
+fn only_one_file_asks_the_credential() {
+    let mut files = Vec::new();
+    rust_files(&sources(), &mut files);
+    files.retain(|file| {
+        // Below the sources: the checkout itself can stand in a folder of that name.
+        let below = file.strip_prefix(sources()).unwrap();
+        let is_test = below.components().any(|part| part.as_os_str() == "tests");
+        !is_test && asks_a_credential(&fs::read_to_string(file).unwrap())
+    });
+    assert_eq!(files, [sources().join(ASKING)]);
+}
+
+#[test]
+fn a_call_of_a_credential_is_found() {
+    assert!(asks_a_credential(
+        "let token = credential\n    .get_token(&[SCOPE], None);"
+    ));
+    assert!(!asks_a_credential(
+        "// get_token\nlet kind = RequestKind::GetToken;"
+    ));
 }
 
 #[test]

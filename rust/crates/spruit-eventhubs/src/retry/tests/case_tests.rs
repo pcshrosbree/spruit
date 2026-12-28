@@ -14,7 +14,8 @@ use serde_json::Value;
 
 use crate::canonical_form::json_of;
 use crate::retry::steps::{
-    EndReason, PAUSE_AFTER_NO, RequestEnd, RequestStep, RequestSteps, RequestTime, Stop, TryFailure,
+    EndReason, PAUSE_AFTER_NO, RequestEnd, RequestStep, RequestSteps, RequestTime, Stop,
+    TryFailure, WhyNoToken,
 };
 use crate::retry::{RequestKind, RetryContext, RetryFailure, StorageMemory, TryResult};
 
@@ -258,7 +259,7 @@ impl<'c> Player<'c> {
         }
         let fails = is_true(&renewal, "fails");
         if fails {
-            self.steps.has_no_token(self.time());
+            self.steps.has_no_token(WhyNoToken::Failed, self.time());
         }
         !fails
     }
@@ -467,7 +468,7 @@ fn written_end(end: RequestEnd, player: &Player<'_>) -> String {
         EndReason::Refused => ("refused", String::new()),
         EndReason::GivenUp => ("gave_up", failure_name(end.last_failure)),
         EndReason::TimeIsUp | EndReason::WaitTooLong => ("time_up", String::new()),
-        EndReason::NoToken => ("no_token", String::new()),
+        EndReason::NoToken(_) => ("no_token", String::new()),
         EndReason::NotNeeded => ("old_token", String::new()),
         EndReason::StrategyPanicked => ("threw", player.panic.clone().unwrap()),
         EndReason::Cancelled => ("cancelled", String::new()),

@@ -11,20 +11,22 @@ use std::time::{Duration, SystemTime};
 use azure_core::error::ErrorKind;
 use azure_core::http::headers::Headers;
 use azure_core::http::policies::{Policy, PolicyResult};
-use azure_core::http::{AsyncRawResponse, Context, Method, Request, StatusCode};
+use azure_core::http::{AsyncRawResponse, Context, Method, Request, StatusCode, Url};
+use reqwest::header::AUTHORIZATION;
 use reqwest::{Client, ClientBuilder, Response, redirect};
 
 use super::Unusable;
-use super::answer_head::AnswerHead;
+use super::answer_head::{AnswerHead, only};
 use super::entry_kind::EntryKind;
 use super::lookup::{Lookup, NameNotFound};
 use super::page_bounds::{self, MOST_BYTES};
 use super::page_shape;
+use super::token::Token;
 use crate::retry::RetryFailure;
 use crate::retry::silence::Hearing;
 use crate::retry::steps::TryFailure;
 
-/// The address is not one of HTTP, or the HTTP client cannot be made, as when the system's encryption is not there.
+/// The container's address is not one that Spruit takes, or the HTTP client cannot be made, as when the system's encryption is not there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct NoClient;
 
@@ -78,11 +80,18 @@ pub(super) type DateClock = fn() -> Duration;
 #[derive(Debug)]
 pub(super) struct Wire {
     client: Client,
+    /// Scheme, host and port of the container, and nothing else of its address: this type can be printed. No request goes anywhere else,
+    /// since a token goes with each.
+    origin: String,
     since_1970: DateClock,
 }
 
 impl Wire {
-    pub(super) fn new(lookup: Lookup, since_1970: DateClock) -> Result<Self, NoClient> {
+    pub(super) fn new(
+        container: &Url,
+        lookup: Lookup,
+        since_1970: DateClock,
+    ) -> Result<Self, NoClient> {
         let client = with_our_encryption(Client::builder())
             // A program can turn on any of these for all that use this HTTP client: by a Cargo feature, or by its environment.
             .no_gzip()
@@ -97,18 +106,23 @@ impl Wire {
             .redirect(redirect::Policy::none())
             .retry(reqwest::retry::never());
         let client = without_time_limit(client).build().map_err(|_| NoClient)?;
-        Ok(Self { client, since_1970 })
+        Ok(Self {
+            client,
+            origin: container.origin().ascii_serialization(),
+            since_1970,
+        })
     }
 
     async fn answer(&self, context: &Context<'_>, request: &Request) -> PolicyResult {
-        let watch = context
+        let (watch, token) = context
             .value::<Watch>()
+            .zip(context.value::<Token>())
             .ok_or_else(|| ErrorKind::Other.into_error())?;
         let body = if request.method() == Method::Head {
             // Such an answer has headers alone.
-            self.kind(request, watch).await.map(|()| Vec::new())
+            self.kind(request, watch, token).await.map(|()| Vec::new())
         } else {
-            self.page(request, watch).await
+            self.page(request, watch, token).await
         };
         match body {
             // The library needs none of the headers.
@@ -118,7 +132,7 @@ impl Wire {
                 body,
             )),
             Err(fault) => {
-                // A second request of the same try does not change what the first one has seen.
+                // A try is one request. If the library ever sent another one, that would not change what the first one has seen.
                 watch.fault.get_or_init(|| fault);
                 Err(ErrorKind::Io.into_error())
             }
@@ -126,17 +140,22 @@ impl Wire {
     }
 
     /// Sends the request for an entry's properties once, and tells the watch what the entry is.
-    async fn kind(&self, request: &Request, watch: &Watch) -> Result<(), Fault> {
-        let answer = self.sent(request, watch).await;
+    async fn kind(&self, request: &Request, watch: &Watch, token: &Token) -> Result<(), Fault> {
+        let answer = self.sent(request, watch, token).await;
         watch.hearing.stands_still();
-        let kind = EntryKind::of(answer?.headers());
+        let kind = EntryKind::of(only(answer?.headers(), "x-ms-resource-type"));
         watch.kind.get_or_init(|| kind);
         Ok(())
     }
 
     /// Sends the request once and reads its page.
-    async fn page(&self, request: &Request, watch: &Watch) -> Result<Vec<u8>, Fault> {
-        let body = self.body(request, watch).await;
+    async fn page(
+        &self,
+        request: &Request,
+        watch: &Watch,
+        token: &Token,
+    ) -> Result<Vec<u8>, Fault> {
+        let body = self.body(request, watch, token).await;
         // It is known what came of the try. What is done with that is no silence of storage, however long it takes.
         watch.hearing.stands_still();
         let page = body?;
@@ -147,8 +166,16 @@ impl Wire {
     }
 
     /// Sends the request once. What comes back has the status 200, and nothing of its body has been read.
-    async fn sent(&self, request: &Request, watch: &Watch) -> Result<Response, Fault> {
+    async fn sent(
+        &self,
+        request: &Request,
+        watch: &Watch,
+        token: &Token,
+    ) -> Result<Response, Fault> {
         let url = request.url().clone();
+        if url.origin().ascii_serialization() != self.origin {
+            return Err(Fault::Final(Unusable::NoRequest));
+        }
         let mut to_send = if request.method() == Method::Head {
             self.client.head(url)
         } else {
@@ -157,11 +184,16 @@ impl Wire {
         for (name, value) in request.headers().iter() {
             to_send = to_send.header(name.as_str(), value.as_str());
         }
+        let to_send = to_send.header(AUTHORIZATION, token.header().clone());
         let answer = to_send.send().await.map_err(|error| why(&error))?;
         let head = AnswerHead::of(answer.status().as_u16(), answer.headers());
         watch.hearing.begins_anew();
         if !watch.hearing.was_too_long() {
             watch.head.get_or_init(|| head);
+            // The try ends with this, whatever ends the request. So the next question needs another token (decision 0124, point 5).
+            if head.status == 401 {
+                token.was_refused();
+            }
         }
         // Nobody reads the text of a failure, or waits for it.
         if head.status != 200 {
@@ -177,8 +209,13 @@ impl Wire {
         Ok(answer)
     }
 
-    async fn body(&self, request: &Request, watch: &Watch) -> Result<Vec<u8>, Fault> {
-        let mut answer = self.sent(request, watch).await?;
+    async fn body(
+        &self,
+        request: &Request,
+        watch: &Watch,
+        token: &Token,
+    ) -> Result<Vec<u8>, Fault> {
+        let mut answer = self.sent(request, watch, token).await?;
         let mut page = Vec::new();
         while let Some(piece) = answer.chunk().await.map_err(|error| why(&error))? {
             watch.hearing.begins_anew();
