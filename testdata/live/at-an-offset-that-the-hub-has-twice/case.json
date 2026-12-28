@@ -1,0 +1,16 @@
+{
+  "about": "Nobody has seen a hub with two such events. Event 42 has the offset, and so has event 44, which also has the number that the start names. Only the first event that the receiver brings counts. There are no files, so the read ends.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Reads on in the hub up to event 44"
+  ],
+  "unread": [],
+  "other_number": 42,
+  "read": "live-first",
+  "include_offset": true,
+  "start": {"at_offset": {"offset": "12200", "seq": 44}},
+  "first_checkpoint": {"at_offset": {"offset": "12200", "seq": 44}},
+  "hub": {"holds": [40, 44], "last_given": 44},
+  "steps": [],
+  "lines_at_rest": []
+}

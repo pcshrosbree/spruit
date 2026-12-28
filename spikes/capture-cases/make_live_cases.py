@@ -18,6 +18,7 @@ import sys
 
 import read_messages
 from make_stream_cases import RULE, Wrong, capture_file, is_long, need, parse, parse_file, same, unhex
+from partition_starts import is_offset
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT = ROOT / "testdata" / "live"
@@ -250,6 +251,8 @@ class Model:
         # Before the first event: the number that it has to have at least, and the gap item that is due.
         self.least, self.gap, self.over = None, None, False
         self.other, self.rests = None, []
+        self.search = {}  # What the error for an offset that is not found has to say.
+        self.remembered = None  # An event that the search for an offset has found in the hub.
         # What the reader makes of each message, and the last event that it has reported as unreadable.
         self.read = {seq: read_messages.read(message(event)) for seq, event in self.hub.items()}
         self.reported, self.had = None, None
@@ -285,6 +288,7 @@ class Model:
             self.first = "earliest" if self.start == "newest" else self.start
         if self.reported and seq <= self.reported["seq"] and found["enqueued"] <= self.reported["enqueued"]:
             return
+        self.comes_to(found)
         self.reported = found
         self.gap_item("event-unreadable", self.had, None)
         self.lines[-1]["gap"]["unreadable_event"] = self.bound(found)
@@ -300,7 +304,16 @@ class Model:
         self.lines.append({"end": {"error": error}})
         self.over = True
 
+    def comes_to(self, event):
+        """The reader is at this event: it is the one that it remembers, or it passes that one."""
+        if self.remembered and event["seq"] >= self.remembered["seq"]:
+            if event["seq"] > self.remembered["seq"]:
+                need(self.had, "the model has no rule for a remembered event before the first one")
+                self.gap_item("known-event-missing", self.had, event)
+            self.remembered = None
+
     def give(self, event, origin):
+        self.comes_to(event)
         if not self.due(event) and self.first is None:
             self.first = {"at_event": self.named(event)}
         self.had = event
@@ -373,9 +386,13 @@ class Model:
             if self.held and self.held[0] > self.least:
                 self.gap = ("start-unavailable", None, self.least)
         elif kind in ("at_offset", "after_offset"):
-            found = [(what, event) for what, event in map(self.found, self.held) if event["offset"] == value]
-            need(len(found) == 1, "the model has no rule for an offset that the hub does not hold")
-            what, event = found[0]
+            offset, number = (value["offset"], value["seq"]) if isinstance(value, dict) else (value, None)
+            what, event = self.found(self.first_from(offset))
+            need(event["offset"], "the model has no rule for a first event whose offset cannot be used")
+            is_other = number not in (None, event["seq"]) and event["seq"] is not None
+            if event["offset"] != offset or is_other:
+                self.look_in_files(offset, number, kind == "at_offset", event)
+                return
             if what not in ("event", "unreadable"):
                 # The event with the offset needs a number and a time too, also if the read starts behind it (ITEM-19).
                 self.end(what)
@@ -397,6 +414,37 @@ class Model:
         if self.case["read"] == "files-first":
             self.read_files(kind, value)
 
+    def first_from(self, offset):
+        """The first event that a receiver gives from this offset on, by the table in the README."""
+        having = [seq for seq in self.held if self.hub[seq]["offset"] == offset]
+        if having:
+            return having[0]
+        gone = [seq for seq, event in self.hub.items() if event["offset"] == offset and seq <= self.last]
+        need(len(gone) == 1, "the model has no rule for an offset that belongs to no event")
+        behind = [seq for seq in self.held if seq >= gone[0]]
+        need(behind, "the model has no rule for an offset behind which the hub holds nothing")
+        return behind[0]
+
+    def look_in_files(self, offset, number, at, other):
+        """The hub gave another event than the one that is meant (ITEM-19, decision 0119)."""
+        having = [event for event in self.files if event["offset"] == offset]
+        fits = [event for event in having if number in (None, event["seq"])]
+        if not fits:
+            self.search = {"unread": []}
+            if number is not None:
+                met = [event["seq"] for event in [other, *having] if event["offset"] == offset]
+                self.search["other_number"] = met[0] if met else None
+            self.end("offset-not-found")
+            return
+        event = fits[0]
+        need(event["seq"] < other["seq"], "the model has a rule only if the hub gave a later event")
+        same = all(self.named(e) == self.named(other) for e in self.files if e["seq"] == other["seq"])
+        need(same, "the model has no rule for another event under the number of the hub's")
+        self.remembered = other
+        if not at:
+            self.first = {"after_undelivered_event": self.named(event)}
+        self.give_files(self.files[self.files.index(event) + (not at) :])
+
     def read_files(self, kind, value):
         need(kind in ("earliest", "after_event"), "the model has no rule for this start in the files")
         ahead = self.files
@@ -409,6 +457,11 @@ class Model:
         need(ahead, "the files hold an event")
         begins = kind != "earliest" or not self.held or ahead[0]["seq"] <= self.held[0]
         need(begins, "the model has no rule for an earliest event that only the hub holds")
+        self.give_files(ahead)
+
+    def give_files(self, ahead):
+        """These events, and the way to the hub behind them."""
+        need(ahead, "the files hold an event that comes out")
         for event in ahead:
             texts = {key: {"string": value} for key, value in event["properties"].items()}
             self.give({**event, "body": unhex(event["body"]), "properties": texts}, "files")
@@ -483,7 +536,7 @@ def check_events(events):
 
 def check_case(case, rules, events, files):
     need(
-        isinstance(case, dict) and set(case) - {"open", "files", "other_event"} == KEYS,
+        isinstance(case, dict) and set(case) - {"open", "files", "other_event", "unread", "other_number"} == KEYS,
         f"case.json has the keys {sorted(KEYS)}",
     )
     need(case["read"] in ("live-first", "files-first"), "read is live-first or files-first")
@@ -500,7 +553,7 @@ def check_case(case, rules, events, files):
         need(is_long(value) and value >= 0, "a start has a number from 0 on")
         need(kind[:2] == "at" or value < 2**63 - 1, "no number comes after the greatest one")
     elif kind.endswith("offset"):
-        need(isinstance(value, str) and value, "a start has an offset that is not empty")
+        need(is_offset(value), "a start has an offset that is not empty, alone or with a number")
     elif kind:
         wanted = {"seq", "offset", "enqueued"} | ({"merge_time"} if kind == "after_event" else set())
         need(isinstance(value, dict) and set(value) == wanted and is_long(value["seq"]), "a checkpoint has its fields")
@@ -510,6 +563,8 @@ def check_case(case, rules, events, files):
     held, last = case["hub"]["holds"], case["hub"]["last_given"]
     need(held is None or len(held) == 2 and all(map(is_long, held)), "holds has two numbers, or is null")
     need(is_long(last), "last_given is a number")
+    other = case.get("other_number")
+    need(other is None or is_long(other), "other_number is a number, or null")
     need(all(is_long(value) for step in case["steps"] for value in step.values()), "a step has a number")
     need(held is None or held[0] in events and held[1] in events, "the hub holds events of the case")
     need(last == -1 or last in events, "the last number given is that of an event of the case")
@@ -542,6 +597,8 @@ def make(folder, rules):
     need(same(case["first_checkpoint"], first), f"first_checkpoint should be {json.dumps(first)}")
     need(same(case["lines_at_rest"], model.rests), f"lines_at_rest should be {model.rests}")
     need(same(case.get("other_event"), model.other), f"other_event should be {json.dumps(model.other)}")
+    search = {key: case[key] for key in ("unread", "other_number") if key in case}
+    need(same(search, model.search), f"what the error of the search says should be {json.dumps(model.search)}")
     hub = {**events, **others}
     text = "".join(json.dumps({"seq": seq, "hex": message(event).hex()}) + "\n" for seq, event in hub.items())
     made = {folder / "messages.jsonl": text.encode()}

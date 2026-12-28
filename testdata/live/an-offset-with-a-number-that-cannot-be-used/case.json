@@ -1,0 +1,15 @@
+{
+  "about": "The hub's event at the offset has its number twice, so the reader cannot tell whether it is the one that is meant. The read ends.",
+  "rules": ["ITEM-19", "EVENT-5"],
+  "wrong_reader": [
+    "Takes the event for the one that is meant",
+    "Passes it over and ends with the error for an offset that is not found"
+  ],
+  "read": "live-first",
+  "include_offset": true,
+  "start": {"at_offset": {"offset": "12200", "seq": 42}},
+  "first_checkpoint": {"at_offset": {"offset": "12200", "seq": 42}},
+  "hub": {"holds": [40, 44], "last_given": 44},
+  "steps": [],
+  "lines_at_rest": []
+}

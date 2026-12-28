@@ -1,0 +1,20 @@
+{
+  "about": "Event 2 has the offset and another number. The second file is no longer there. The error names the file, and the number of event 2.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Begins with event 2",
+    "Names only one of the two, the file or the number"
+  ],
+  "storage": [
+    {"file": "blobs/2.avro", "state": "gone"}
+  ],
+  "unread": ["blobs/2.avro"],
+  "other_number": 2,
+  "read": "files-only",
+  "start": {"at_offset": {"offset": "200", "seq": 5}},
+  "first_checkpoint": {"at_offset": {"offset": "200", "seq": 5}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

@@ -21,7 +21,7 @@ ENDS_THE_READ = ({"file-changed", "file-gone"}, {"unsupported-codec"})
 ANOTHER_HISTORY = 10_000
 RESUMES = {"at_event", "after_event", "after_undelivered_event"}
 # The keys that a case has only with one of these ends.
-END_KEYS = {"offset-not-found": {"unread"}, "position-mismatch": {"other_event"}}
+END_KEYS = {"offset-not-found": {"unread", "other_number"}, "position-mismatch": {"other_event"}}
 
 
 def is_long(value):
@@ -51,12 +51,23 @@ def is_position(value, keys):
     )
 
 
+def is_text(value):
+    return isinstance(value, str) and value != ""
+
+
+def is_offset(value):
+    """Whether this is an offset, or one with the sequence number that the event has to have too (decision 0119)."""
+    if isinstance(value, dict):
+        return set(value) == {"offset", "seq"} and is_long(value["seq"]) and is_text(value["offset"])
+    return is_text(value)
+
+
 STARTS = {
     "at_sequence_number": is_long,
     "after_sequence_number": lambda value: is_long(value) and value < INT64_MAX,
     "at_time": lambda value: is_time(value, 3) or is_time(value, 7) and not value.endswith("0000Z"),
-    "at_offset": lambda value: isinstance(value, str) and value != "",
-    "after_offset": lambda value: isinstance(value, str) and value != "",
+    "at_offset": lambda value: is_offset(value),
+    "after_offset": lambda value: is_offset(value),
     "at_event": lambda value: is_position(value, POSITION),
     "after_event": lambda value: is_position(value, (*POSITION, "merge_time")),
     "after_undelivered_event": lambda value: is_position(value, POSITION),
@@ -319,15 +330,20 @@ class Read:
             if n in self.errors:
                 raise Unsettled("a start at a time after a file that cannot be read")
 
-    def from_offset(self, offset, at):
+    def from_offset(self, wanted, at):
+        offset, number = (wanted["offset"], wanted["seq"]) if isinstance(wanted, dict) else (wanted, None)
+        others = []
         for n, events in enumerate(self.files):
             for place, event in enumerate(events):
-                if event[2] == offset:
+                if event[2] == offset and number not in (None, event[0]):
+                    others.append(event[0])
+                elif event[2] == offset:
                     self.usable(event, n)
                     if not at:
                         self.first_checkpoint = {"after_undelivered_event": named(event)}
                     self.go_on(n, place + (not at), None if at else (event, n))
-        raise Ended("offset-not-found", unread=[self.names[n] for n in self.errors])
+        other = {} if number is None else {"other_number": others[0] if others else None}
+        raise Ended("offset-not-found", unread=[self.names[n] for n in self.errors], **other)
 
     def from_undelivered_event(self, position, at):
         self.from_event(position, at)

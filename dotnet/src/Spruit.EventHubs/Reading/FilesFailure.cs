@@ -41,6 +41,12 @@ internal sealed record FilesFailure
     public int UnreadCount { get; private init; }
 
     /// <summary>
+    /// If the offset was not found together with the number of the start, the number of the first event that has this offset and another
+    /// number. Null if the read has met none (decision 0119).
+    /// </summary>
+    public long? OtherNumber { get; private init; }
+
+    /// <summary>
     /// If the files disagree with a checkpoint, its event and theirs (ITEM-18, "A mismatch" and "Another history").
     /// </summary>
     public Mismatch? Mismatch { get; private init; }
@@ -64,13 +70,15 @@ internal sealed record FilesFailure
     /// <summary>For an offset that was not found. The names are made safe too.</summary>
     /// <param name="first">The first files that could not be read to their end, no more than <see cref="MostUnreadFiles"/>.</param>
     /// <param name="count">How many there were in all.</param>
-    public static FilesFailure OffsetNotFound(IReadOnlyList<string> first, int count)
+    /// <param name="otherNumber">The number of the first event that has the offset and not the number of the start.</param>
+    public static FilesFailure OffsetNotFound(IReadOnlyList<string> first, int count, long? otherNumber)
     {
         List<NameInError> kept = [.. first.Select(NameInError.Of)];
         return new()
         {
             UnreadFiles = [.. kept.Select(name => name.Field)],
             UnreadCount = count,
+            OtherNumber = otherNumber,
             ShownName = kept.FirstOrDefault().Text,
         };
     }

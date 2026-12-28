@@ -1,0 +1,15 @@
+{
+  "about": "Events 2 and 5 have the same offset, and the start also names the number 5. The read begins right after event 5.",
+  "rules": ["ITEM-19"],
+  "wrong_reader": [
+    "Begins after event 2",
+    "Gives event 5"
+  ],
+  "read": "files-only",
+  "start": {"after_offset": {"offset": "200", "seq": 5}},
+  "first_checkpoint": {"after_undelivered_event": {"seq": 5, "offset": "200", "enqueued": "2026-12-17T22:21:18.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

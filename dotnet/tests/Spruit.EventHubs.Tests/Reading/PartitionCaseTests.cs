@@ -16,7 +16,7 @@ namespace Spruit.EventHubs.Tests.Reading;
 public sealed class PartitionCaseTests
 {
     /// <summary>So that cases cannot get lost. There can be more, and each is read.</summary>
-    private const int AtLeast = 245;
+    private const int AtLeast = 265;
 
     private static readonly string s_root = Path.Combine(AppContext.BaseDirectory, "testdata", "partition");
 
@@ -56,8 +56,8 @@ public sealed class PartitionCaseTests
             "at_sequence_number" => new Start.AtNumber(value.GetInt64()),
             "after_sequence_number" => new Start.AtNumber(checked(value.GetInt64() + 1)),
             "at_time" => new Start.AtTime(TimeOf($"{value}")),
-            "at_offset" => new Start.AtOffset($"{value}"),
-            "after_offset" => new Start.AfterOffset($"{value}"),
+            "at_offset" => AtOffsetOf(value),
+            "after_offset" when AtOffsetOf(value) is var (offset, number) => new Start.AfterOffset(offset, number),
             // Only an event that the program has had gives a merge time.
             "after_event" => ResumeOf(question, value, TimeOf($"{value.GetProperty("merge_time")}")),
             "after_undelivered_event" => ResumeOf(question, value, mergeTime: null),
@@ -65,6 +65,12 @@ public sealed class PartitionCaseTests
             _ => throw new InvalidDataException(property.Name),
         };
     }
+
+    /// <summary>The offset alone, or an object that has the number too.</summary>
+    private static Start.AtOffset AtOffsetOf(JsonElement value) =>
+        value.ValueKind is JsonValueKind.Object
+            ? new($"{value.GetProperty("offset")}", value.GetProperty("seq").GetInt64())
+            : new($"{value}");
 
     private static Start.Resume ResumeOf(JsonElement question, JsonElement start, DateTimeOffset? mergeTime) =>
         new(ReferenceOf(start), IsDue: false, mergeTime, question.TryGetProperty("past_unreadable", out _));
@@ -151,7 +157,8 @@ public sealed class PartitionCaseTests
         }
         JsonElement events = JsonOf(folder, "events.json");
         JsonElement[] stored = [.. PathsOf(question).Select(path => events.GetProperty(path))];
-        CheckEvents(seen, stored);
+        // A file that cannot be had gives no event, whatever the folder of the case has for it.
+        CheckEvents(seen, [.. stored.Where((_, index) => files[index].Why is null)]);
         switch ((seen.Error, seen.Failure))
         {
             case (CaptureFormatException error, null):
@@ -284,6 +291,14 @@ public sealed class PartitionCaseTests
                 .UnreadFiles.Select(name => paths[IndexOf(files, name)])
                 .ShouldBe(ItemsOf(question.GetProperty("unread")).Select(path => $"{path}"));
             error.UnreadCount.ShouldBe(error.UnreadFiles.Count);
+            error.LastSequenceNumber.ShouldBeNull("nothing has come out");
+            bool isAsked = question.TryGetProperty("other_number", out JsonElement other);
+            bool hasNumber =
+                StartOf(question) is Start.AtOffset { Number: not null } or Start.AfterOffset { Number: not null };
+            isAsked.ShouldBe(hasNumber, "a case whose start has a number says it");
+            // Anything else but a number or null fails here.
+            bool isNumber = isAsked && other.ValueKind is not JsonValueKind.Null;
+            error.OtherNumber.ShouldBe(isNumber ? other.GetInt64() : null);
             return;
         }
         paths[IndexOf(files, error.FileName)].ShouldBe(question.GetProperty("failed_file").GetString());

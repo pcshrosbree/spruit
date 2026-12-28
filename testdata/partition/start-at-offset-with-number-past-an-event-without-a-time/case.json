@@ -1,0 +1,14 @@
+{
+  "about": "Event 2 has the offset, another number, and no enqueued time. It is not the event that is meant, so its fault does no harm.",
+  "rules": ["ITEM-19"],
+  "wrong_reader": [
+    "Ends with the error for event 2"
+  ],
+  "read": "files-only",
+  "start": {"at_offset": {"offset": "200", "seq": 5}},
+  "first_checkpoint": {"at_event": {"seq": 5, "offset": "200", "enqueued": "2026-12-17T22:21:18.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

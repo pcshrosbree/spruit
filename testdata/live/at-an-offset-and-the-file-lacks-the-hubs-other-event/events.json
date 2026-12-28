@@ -1,0 +1,12 @@
+{
+  "events": [
+    {"note": "an ordinary event", "seq": 1, "offset": "100", "enqueued": "2026-12-17T09:00:01.007Z", "properties": {}, "body": "6576656e742031"},
+    {"note": "it has the offset and the number", "seq": 2, "offset": "200", "enqueued": "2026-12-17T09:00:02.014Z", "properties": {}, "body": "6576656e742032"},
+    {"note": "an ordinary event", "seq": 3, "offset": "300", "enqueued": "2026-12-17T09:00:03.021Z", "properties": {}, "body": "6576656e742033"},
+    {"note": "an ordinary event", "seq": 4, "offset": "400", "enqueued": "2026-12-17T09:00:04.028Z", "properties": {}, "body": "6576656e742034"},
+    {"note": "it has the offset, and another number. The file does not have it", "seq": 5, "offset": "200", "enqueued": "2026-12-17T09:00:05.035Z", "properties": {}, "body": "6576656e742035"},
+    {"note": "an ordinary event", "seq": 6, "offset": "600", "enqueued": "2026-12-17T09:00:06.042Z", "properties": {}, "body": "6576656e742036"},
+    {"note": "an ordinary event", "seq": 7, "offset": "700", "enqueued": "2026-12-17T09:00:07.049Z", "properties": {}, "body": "6576656e742037"}
+  ],
+  "files": {"blobs/1.avro": [[1, 2, 3, 4, 6]]}
+}

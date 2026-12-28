@@ -224,7 +224,7 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
         }
         if (search.Unread is List<string> unread)
         {
-            Failure = FilesFailure.OffsetNotFound(unread, search.UnreadCount);
+            Failure = FilesFailure.OffsetNotFound(unread, search.UnreadCount, search.OtherNumber);
             return FilesItem.Failed;
         }
         if (search.Mismatch is Mismatch mismatch)

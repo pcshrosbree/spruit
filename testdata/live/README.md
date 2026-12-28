@@ -20,7 +20,7 @@ Each folder is a case:
 
 ### `case.json`
 
-`about`, `rules`, `wrong_reader`, `open`, `include_offset`, `start` and `first_checkpoint` mean what they mean in [a partition case](../partition/README.md#a-case). A `start` here is one of `earliest`, `newest`, `at_sequence_number`, `after_sequence_number`, `at_offset` and `after_offset`, or from a checkpoint, `after_event`, `at_event` or `after_undelivered_event`. For `newest` and `after_offset`, the hub's events take the place of the files'. New are:
+`about`, `rules`, `wrong_reader`, `open`, `include_offset`, `start` and `first_checkpoint` mean what they mean in [a partition case](../partition/README.md#a-case). A `start` here is one of `earliest`, `newest`, `at_sequence_number`, `after_sequence_number`, `at_offset` and `after_offset`, or from a checkpoint, `after_event`, `at_event` or `after_undelivered_event`. For `newest` and `after_offset`, the hub's events take the place of the files'. At a start at or after an offset, the reader looks in the hub first, whatever `read` says. If it finds the event only in the files, that one counts. New are:
 
 | Key | Meaning |
 | --- | --- |
@@ -29,6 +29,8 @@ Each folder is a case:
 | `hub` | What the hub holds at the beginning. `holds` has the numbers of the oldest and the newest event, or is `null` if none is left. `last_given` is the last number that the hub has given to an event of this partition, whether the event is still there or not, and −1 if there never was one |
 | `steps` | What happens, in order. Each step is an object with one key |
 | `lines_at_rest` | How many lines of `expected.jsonl` there are each time the reader rests: before the first step, and after each step. A read that has ended by itself rests no more |
+| `unread` | Present when the error is `offset-not-found`, as in [a partition case](../partition/README.md#a-case) |
+| `other_number` | Present when the error is `offset-not-found` and the start has a number: the number of the first event that the reader met with that offset and another number, which the error has to give, or `null` if it met none. It can be an event of the hub |
 | `other_event` | Present when the read ends with `position-mismatch`: the `seq`, `offset` and `enqueued` of the hub's event under the checkpoint's number. The error has to give it, the checkpoint's event, and `live` as the origin, and nothing of their contents |
 
 | Step | What happens |
@@ -88,7 +90,7 @@ Each message is whole: all its sections one after another, without the frames in
 2. Take each item as soon as there is one, and write it as a line of the canonical form. What the lines leave out, such as that no batch is empty, [is checked apart](../../spec/stream-items.md#comparison).
 3. When the reader rests, compare the number of lines with `lines_at_rest`, and then do the next step. So a reader that holds an item back until something else happens fails. After the last step, when it rests again and the number is right, cancel the read. The cancellation is not part of the case: `expected.jsonl` has an `end` line only if the read ends by itself.
 4. Compare the lines as in [the stream cases](../stream/README.md#running-a-case).
-5. If the library gives checkpoints, compare the one right before the first event with `first_checkpoint`, or the one at the end if no event comes. If the case has `other_event`, check the error too.
+5. If the library gives checkpoints, compare the one right before the first event with `first_checkpoint`, or the one at the end if no event comes. If the case has `other_event`, check the error too. If the read ends with `offset-not-found`, check the files in `unread` as in [a partition case](../partition/README.md#running-a-case). If the start has a number, also check `other_number`, and that the error gives nothing else of the event with that number.
 6. Check that no receiver is still open once the read has ended.
 
 **The reader rests** when the program's request for the next item is open, and the reader has at least one call open at a stand-in, and every such call can be answered only by a step: a receiver with nothing more to give, or a wait on the test's clock. Read this from the calls that are open, and not from what threads do. The hub, the storage and the clock of the test share one small counter for it. This is exact for a reader that does one thing at a time. If a reader has several tasks, one can be ready to go on while another waits at a stand-in. A test in Rust can run such a reader on a runtime with one thread, let it do all that it can, and look at the calls only then. .NET has no such means for this library: after each wait, it goes on in the thread pool. There, a reader with several tasks has to report each of them to the counter. If a test does take a step too early, `lines_at_rest` shows it, as long as the reader still had a line to give. No step here moves the clock, so a reader that waits for the clock alone gets nothing more. If a reader never rests, the test fails by its own time limit.
@@ -111,7 +113,7 @@ A receiver stays open from step to step, and goes on right behind the last event
 | From a number up to `last_given` | The first event held that has this number or a greater one. Measured | It waits. Measured | Can't be |
 | After a number up to `last_given` | The first event held that has a greater number. If there is none, it waits. Measured | It waits, and gets the next event that comes. Measured after the last number | Can't be, but for −1 (above) |
 | From or after a number greater than `last_given` | Refused, with the condition `com.microsoft:argument-error`. Measured from the next number, and from and after one 1,000 beyond the last. Assumed for all others | Refused. Assumed | Refused. Measured from 0, assumed for all others |
-| From or after the offset of an event | As from or after that event's number. From it: measured once, in [spike C](../../spikes/results/spike-c.md#a-start-at-a-position-the-hub-no-longer-keeps), with one client that does not show what it asks for. After it: assumed | The same. Assumed | Can't be |
+| From or after the offset of an event | As from or after that event's number. From it: measured once, in [spike C](../../spikes/results/spike-c.md#a-start-at-a-position-the-hub-no-longer-keeps), with one client that does not show what it asks for. After it: assumed. If the hub holds two events with that offset, the first of them counts: assumed | The same. Assumed | Can't be |
 | After the newest event, by the hub's own filter for that | The next event that comes. Assumed | The same. Assumed | The same. Assumed |
 
 | Asked for its oldest and newest event, the hub answers | |
@@ -122,13 +124,13 @@ A receiver stays open from step to step, and goes on right behind the last event
 
 The answer over AMQP also says whether the partition is empty. In [another run](../../spikes/results/renewal-run.md#isempty-was-true-while-events-were-left) that was true while events could still be read, so no case rests on it.
 
-**No case needs** a start at or after a number that the hub left out between two events, which no run shows. Nor does one need a start at an offset that belongs to no event of the hub. The run has some of those.
+**No case needs** a start at or after a number that the hub left out between two events, which no run shows. Nor does one need a start at an offset that never belonged to an event of the hub. The run has some of those.
 
 ## What the cases do not cover
 
 - **How each AMQP type is converted** ([EVENT-9](../../spec/event-model.md#property-values)), but for those that the cases on wrong values have.
 - **An unreadable message that the reader meets twice,** after it has opened the hub again, and one whose event the files give afterwards ([ITEM-18](../../spec/stream-items.md#gap-items), "An unreadable event"). No step here ends a receiver.
-- **An event that the reader remembers from a check,** and passes, or finds to be unreadable. The model has no check that does not pass at a switch.
+- **An event that the reader remembers from a check,** and passes, or finds to be unreadable. The model has no check that does not pass at a switch. One that the search for an offset has found in the hub is in the cases.
 - **Which event an error names,** when the number, the time or the offset cannot be used.
 - **A wrong value inside a body,** which stays as it is.
 - **What the log and the metrics say,** such as how often a dropped value is counted, and a program that stops at a gap item. Here every program goes on.

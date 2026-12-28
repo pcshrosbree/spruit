@@ -1,0 +1,17 @@
+{
+  "about": "Three events have the offset, with the numbers 9, 11 and 3 in this order, and the start names the number 7. The error gives the number of the first one, which is 9.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Gives the smallest of the numbers",
+    "Gives the last one"
+  ],
+  "unread": [],
+  "other_number": 9,
+  "read": "files-only",
+  "start": {"at_offset": {"offset": "200", "seq": 7}},
+  "first_checkpoint": {"at_offset": {"offset": "200", "seq": 7}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

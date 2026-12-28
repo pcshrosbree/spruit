@@ -1,0 +1,17 @@
+{
+  "about": "Event 2 has the number that the start names, and another offset. No event has the offset, so the error says that there was none with another number.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Begins with event 3, right after the one that has the number",
+    "Gives the number 2 as that of an event with the offset"
+  ],
+  "unread": [],
+  "other_number": null,
+  "read": "files-only",
+  "start": {"after_offset": {"offset": "250", "seq": 2}},
+  "first_checkpoint": {"after_offset": {"offset": "250", "seq": 2}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

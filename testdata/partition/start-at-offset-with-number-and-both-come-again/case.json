@@ -1,0 +1,17 @@
+{
+  "about": "Both files have an event with the offset and the number that the start names, as when a hub was deleted and made again. The two have other times. The read begins with the first one. It ends where the numbers begin again, and the error gives 2 for a new start.",
+  "rules": ["ITEM-19", "ITEM-18", "ITEM-22"],
+  "wrong_reader": [
+    "Begins with the event 3 of the second file",
+    "Ends with the error for an offset that is not found, since two events have both"
+  ],
+  "stopped_at": 2,
+  "new_start": 2,
+  "read": "files-only",
+  "start": {"at_offset": {"offset": "300", "seq": 3}},
+  "first_checkpoint": {"at_event": {"seq": 3, "offset": "300", "enqueued": "2026-12-17T22:21:16.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

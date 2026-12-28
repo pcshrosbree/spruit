@@ -1,0 +1,16 @@
+{
+  "about": "The hub has only event 5 at the offset, and the start names the number 2. The reader looks in the files and finds event 2 there. The read begins right after it, and goes live when the files have run out.",
+  "rules": ["ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Begins after event 5",
+    "Gives event 2"
+  ],
+  "read": "files-first",
+  "include_offset": true,
+  "start": {"after_offset": {"offset": "200", "seq": 2}},
+  "first_checkpoint": {"after_undelivered_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T09:00:02.014Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [4, 6], "last_given": 6},
+  "steps": [],
+  "lines_at_rest": [5]
+}

@@ -138,6 +138,7 @@ decisions/0115-certificates-on-macos.html
 decisions/0116-which-encryption-library-rust-uses.html
 decisions/0117-requests-to-the-outside-do-not-become-data.html
 decisions/0118-where-faults-enter-and-what-an-incident-is.html
+decisions/0119-a-start-at-an-offset-can-carry-the-number.html
 decisions/0120-how-spruit-reads-storages-answers.html
 decisions/0121-four-odd-kinds-of-page-in-storages-list-of-files.html
 decisions/0122-control-characters-in-a-name-format-and-how-spruit-knows-a-folder.html

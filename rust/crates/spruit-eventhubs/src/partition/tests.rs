@@ -24,7 +24,7 @@ use crate::{
 };
 
 /// So that cases cannot get lost. There can be more, and each is read.
-const AT_LEAST: usize = 245;
+const AT_LEAST: usize = 265;
 
 /// What a read of a list gave.
 struct Seen {
@@ -179,6 +179,20 @@ impl Files {
     }
 }
 
+fn at_offset(offset: &str) -> Start {
+    Start::AtOffset {
+        offset: offset.to_owned(),
+        sequence_number: None,
+    }
+}
+
+fn after_offset(offset: &str) -> Start {
+    Start::AfterOffset {
+        offset: offset.to_owned(),
+        sequence_number: None,
+    }
+}
+
 /// The start of a case.
 fn start_of(asked: &Value) -> Start {
     let start = &asked["start"];
@@ -198,8 +212,23 @@ fn start_of(asked: &Value) -> Start {
             Start::AtNumber(next.unwrap())
         }
         "at_time" => Start::AtTime(moment(&text())),
-        "at_offset" => Start::AtOffset(text()),
-        "after_offset" => Start::AfterOffset(text()),
+        "at_offset" | "after_offset" => {
+            // The offset alone, or an object that has the number too.
+            let offset = value.get("offset").unwrap_or(value);
+            let offset = offset.as_str().unwrap().to_owned();
+            let sequence_number = value.get("seq").map(|number| number.as_i64().unwrap());
+            if kind == "at_offset" {
+                Start::AtOffset {
+                    offset,
+                    sequence_number,
+                }
+            } else {
+                Start::AfterOffset {
+                    offset,
+                    sequence_number,
+                }
+            }
+        }
         "after_event" | "after_undelivered_event" | "at_event" => {
             let merge_time = value.get("merge_time").map(milliseconds);
             // Only an event that the program has had gives one.
@@ -344,13 +373,26 @@ fn check_other_error(error: &FilesError, asked: &Value, files: &Files) {
             let expected = asked.get("new_start").expect("a case with an error has it");
             assert_eq!(file.new_start, expected.as_i64());
         }
-        FilesError::OffsetNotFound { unread, count } => {
+        FilesError::OffsetNotFound {
+            unread,
+            count,
+            other_number,
+        } => {
             let named = unread
                 .iter()
                 .map(|name| files.index_of(name.as_ref().and_then(ErrorName::field)));
             let expected = asked["unread"].as_array().unwrap().iter().map(index_of);
             assert_eq!(named.collect::<Vec<_>>(), expected.collect::<Vec<_>>());
             assert_eq!(*count, unread.len());
+            let start = asked["start"].as_object().unwrap().values().next();
+            let other = asked.get("other_number");
+            assert_eq!(
+                other.is_some(),
+                start.unwrap().get("seq").is_some(),
+                "a case whose start has a number says it"
+            );
+            let other = other.filter(|other| !other.is_null());
+            assert_eq!(*other_number, other.map(|other| other.as_i64().unwrap()));
         }
         FilesError::PositionMismatch(mismatch) => {
             let start = asked["start"].as_object().unwrap().values().next();
@@ -419,6 +461,12 @@ fn check_events(seen: &Seen, asked: &Value, files: &Files, events: &Value) {
     let blocks = there.flat_map(|(path, _)| events[path.as_str().unwrap()].as_array().unwrap());
     // From the event on at which the read starts. After an offset, that is the one behind the event that has it.
     let after = asked["start"].get("after_offset");
+    let begins_after = |event: &Value| {
+        after.is_some_and(|after| match after.get("offset") {
+            Some(offset) => *offset == event["offset"] && after["seq"] == event["seq"],
+            None => *after == event["offset"],
+        })
+    };
     let (mut started, mut found) = (false, false);
     let blocks: Value = blocks
         .map(|block| {
@@ -427,7 +475,7 @@ fn check_events(seen: &Seen, asked: &Value, files: &Files, events: &Value) {
                 let is_first =
                     event["seq"] == *first && event["offset"] == **offset && stored.contains(&time);
                 started |= is_first && (found || after.is_none());
-                found |= after == Some(&event["offset"]);
+                found |= begins_after(event);
                 started
             });
             due.cloned().collect::<Value>()
@@ -785,7 +833,7 @@ fn the_event_after_which_a_read_starts_was_not_given() {
     let (_, offset) = events.last().unwrap();
 
     let seen = read_from(
-        Start::AfterOffset(offset.clone()),
+        after_offset(offset),
         &files.listed(),
         Limits::default(),
         false,
@@ -804,7 +852,7 @@ fn a_name_that_can_hold_a_secret_is_left_out_of_every_error() {
         name,
         content: Content::Unavailable(Unavailable::Gone),
     }];
-    for start in [Start::Earliest, Start::AtOffset("1".to_owned())] {
+    for start in [Start::Earliest, at_offset("1")] {
         let error = read_from(start, &listed, Limits::default(), false).other_error;
         let text = format!("{error:?} {}", error.as_ref().unwrap());
         assert!(!text.contains("secret"), "{text}");
@@ -853,16 +901,31 @@ fn the_same_number_again_before_the_start_ends_the_read() {
 #[test]
 fn an_offset_that_another_one_begins_with_is_not_found() {
     let files = Files::of([file("holes-inside-the-files", "1.avro")]);
-    let at = |offset: &str| {
-        let start = Start::AtOffset(offset.to_owned());
-        read_from(start, &files.listed(), Limits::default(), false)
-    };
+    let at = |offset: &str| read_from(at_offset(offset), &files.listed(), Limits::default(), false);
 
     assert_eq!(at("300").events, [(3, "300".to_owned())]);
     assert!(matches!(
         at("30").other_error,
         Some(FilesError::OffsetNotFound { .. })
     ));
+}
+
+/// The text says so only if there is such an event.
+#[test]
+fn the_text_of_an_offset_that_is_not_found_names_the_other_number() {
+    let files = Files::of([file("holes-inside-the-files", "1.avro")]);
+    let text = |offset: &str| {
+        let start = Start::AtOffset {
+            offset: offset.to_owned(),
+            sequence_number: Some(7),
+        };
+        let seen = read_from(start, &files.listed(), Limits::default(), false);
+        seen.other_error.unwrap().to_string()
+    };
+
+    let other = "with its sequence number; an event with this offset has the number 3;";
+    assert!(text("300").contains(other), "{}", text("300"));
+    assert!(text("30").contains("was not found; 0 of"), "{}", text("30"));
 }
 
 /// The file has the number 4 in a block and 6 in the next.
@@ -895,10 +958,10 @@ fn the_event_behind_an_offset_is_compared_with_the_one_that_has_it() {
     );
     let first_two = &blocks["blobs/events.avro"][0][1];
     assert_eq!(first_two["seq"], 2);
-    let offset = first_two["offset"].as_str().unwrap().to_owned();
+    let offset = first_two["offset"].as_str().unwrap();
 
     let seen = read_from(
-        Start::AfterOffset(offset),
+        after_offset(offset),
         &files.listed(),
         Limits::default(),
         false,
@@ -921,10 +984,10 @@ fn an_empty_list_has_no_offset_and_every_other_start_ends_at_once() {
     ] {
         assert_eq!(ends(start).lines, [json!({ "end": { "error": null } })]);
     }
-    let offset = ends(Start::AtOffset("1".to_owned())).other_error;
+    let offset = ends(at_offset("1")).other_error;
     assert!(matches!(
         offset,
-        Some(FilesError::OffsetNotFound { unread, count: 0 }) if unread.is_empty()
+        Some(FilesError::OffsetNotFound { unread, count: 0, .. }) if unread.is_empty()
     ));
 }
 
@@ -936,10 +999,9 @@ fn offset_not_found_in(names: &[String]) -> (Vec<Option<String>>, usize, String)
         .iter()
         .map(|name| ListedFile { name, content })
         .collect();
-    let start = Start::AtOffset("none".to_owned());
-    let error = read_from(start, &files, Limits::default(), false).other_error;
+    let error = read_from(at_offset("none"), &files, Limits::default(), false).other_error;
     let text = error.as_ref().unwrap().to_string();
-    let Some(FilesError::OffsetNotFound { unread, count }) = error else {
+    let Some(FilesError::OffsetNotFound { unread, count, .. }) = error else {
         panic!("{error:?}");
     };
     let field = |name: Option<ErrorName>| name?.field().map(str::to_owned);

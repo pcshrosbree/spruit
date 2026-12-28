@@ -16,13 +16,16 @@ pub(crate) enum FilesError {
     #[error(transparent)]
     Unavailable(#[from] UnavailableFile),
     /// The search for an offset has ended without the event (ITEM-19).
-    #[error("the offset at which the read is to start was not found; {count} of the files could not be read to their end{}", first_of(.unread))]
+    #[error("the offset at which the read is to start was not found{}; {count} of the files could not be read to their end{}", other_of(*.other_number), first_of(.unread))]
     OffsetNotFound {
         /// The first files that could not be read to their end, in their order, no more than [`MOST_UNREAD_FILES`]. The event can be in any
         /// of them. A place is empty if no name may be shown.
         unread: Vec<Option<ErrorName>>,
         /// How many there were in all.
         count: usize,
+        /// The number of the first event that has the offset and not the number of the start. `None` if the read has met none
+        /// (decision 0119).
+        other_number: Option<i64>,
     },
     /// The files hold another event under the number of the checkpoint's event, or another history of the partition (ITEM-18, "A
     /// mismatch" and "Another history").
@@ -32,6 +35,12 @@ pub(crate) enum FilesError {
 
 /// Of so many files that could not be read, an error has the names (decision 0112). It counts all of them.
 pub(super) const MOST_UNREAD_FILES: usize = 100;
+
+fn other_of(number: Option<i64>) -> String {
+    number.map_or_else(String::new, |number| {
+        format!(" with its sequence number; an event with this offset has the number {number}")
+    })
+}
 
 fn first_of(unread: &[Option<ErrorName>]) -> String {
     match unread.first() {

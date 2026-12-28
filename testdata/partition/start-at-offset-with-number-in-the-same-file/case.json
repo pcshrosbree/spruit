@@ -1,0 +1,14 @@
+{
+  "about": "Events 2 and 3 have the same offset and are in one file. The start also names the number 3, and the read begins with event 3.",
+  "rules": ["ITEM-19"],
+  "wrong_reader": [
+    "Leaves the file once event 2 has the wrong number"
+  ],
+  "read": "files-only",
+  "start": {"at_offset": {"offset": "200", "seq": 3}},
+  "first_checkpoint": {"at_event": {"seq": 3, "offset": "200", "enqueued": "2026-12-17T22:21:16.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

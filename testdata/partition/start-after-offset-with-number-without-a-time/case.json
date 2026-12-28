@@ -1,0 +1,17 @@
+{
+  "about": "Event 5 is the one that is meant, and has no enqueued time. The read ends, also at a start after it.",
+  "rules": ["ITEM-19", "EVENT-4", "ITEM-22"],
+  "wrong_reader": [
+    "Begins with event 6",
+    "Looks for another event and ends with the error for an offset that is not found"
+  ],
+  "stopped_at": 5,
+  "new_start": null,
+  "read": "files-only",
+  "start": {"after_offset": {"offset": "200", "seq": 5}},
+  "first_checkpoint": {"after_offset": {"offset": "200", "seq": 5}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

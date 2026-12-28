@@ -515,6 +515,8 @@ def check_case(case, rules, read):
     )
     others = {key for of_end in END_KEYS.values() for key in of_end} & set(case)
     need(not others or case.get("start", "earliest") != "earliest", f"{sorted(others)} go with another start")
+    other = case.get("other_number")
+    need(other is None or is_long(other), "other_number is a number, or null")
     need(
         type(case["include_offset"]) is bool and case["asks_hub"] is False,
         "include_offset is a boolean, asks_hub false",

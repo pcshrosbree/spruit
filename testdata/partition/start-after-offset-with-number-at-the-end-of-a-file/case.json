@@ -1,0 +1,15 @@
+{
+  "about": "Event 5 is the one that is meant, and the last one of its file. The next file begins with event 7. So a gap item goes from event 5 to event 7.",
+  "rules": ["ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Gives event 7 without a gap item, since event 5 does not come out",
+    "Leaves out event 5 in the gap item"
+  ],
+  "read": "files-only",
+  "start": {"after_offset": {"offset": "200", "seq": 5}},
+  "first_checkpoint": {"after_undelivered_event": {"seq": 5, "offset": "200", "enqueued": "2026-12-17T22:21:18.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

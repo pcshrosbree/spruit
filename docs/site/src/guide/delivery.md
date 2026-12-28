@@ -123,7 +123,7 @@ This is built: Spruit reads one Capture file from a disk or from memory. Such a 
 
 A forced promotion that loses events ends the promise (point 1). What a live read does when a partition's history changes is for a later decision, which can change points 1 and 3 ([#15](https://github.com/pcshrosbree/spruit/issues/15)).
 
-**If you make a hub again under the same name,** give Capture a new place for its files, and start without the old checkpoints.
+**If you make a hub again under the same name,** give Capture a new place for its files, and start without the old checkpoints. Don't start at an old sequence number or offset either, not even with both: the new hub can have other events there, and nothing would say so.
 
 ### If you have to know which event is which
 

@@ -228,6 +228,8 @@
   href: ../../../decisions/0117-requests-to-the-outside-do-not-become-data.md
 - name: "0118. Where faults enter, and what an incident is"
   href: ../../../decisions/0118-where-faults-enter-and-what-an-incident-is.md
+- name: "0119. A start at an offset can also carry the number"
+  href: ../../../decisions/0119-a-start-at-an-offset-can-carry-the-number.md
 - name: "0120. How Spruit reads storage's answers"
   href: ../../../decisions/0120-how-spruit-reads-storages-answers.md
 - name: "0121. Four odd kinds of page in storage's list of files"

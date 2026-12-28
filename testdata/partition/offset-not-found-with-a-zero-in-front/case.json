@@ -1,0 +1,17 @@
+{
+  "about": "Events 2 and 3 have the offset 200, and event 2 also has the number that the start names. The start names the offset 0200. An offset is a text, so event 2 is not the one, and no event had the offset 0200.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Compares offsets as numbers and begins with event 2",
+    "Gives the number 3 as that of an event with the offset"
+  ],
+  "unread": [],
+  "other_number": null,
+  "read": "files-only",
+  "start": {"at_offset": {"offset": "0200", "seq": 2}},
+  "first_checkpoint": {"at_offset": {"offset": "0200", "seq": 2}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

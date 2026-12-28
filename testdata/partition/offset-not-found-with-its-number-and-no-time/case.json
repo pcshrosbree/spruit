@@ -1,0 +1,17 @@
+{
+  "about": "Event 2 has the offset, another number, and no enqueued time. No event has both. The number of event 2 can be used, so the error gives it.",
+  "rules": ["ITEM-19", "EVENT-4", "ITEM-22"],
+  "wrong_reader": [
+    "Says that no event had the offset, since event 2 has no time",
+    "Ends with the error for event 2"
+  ],
+  "unread": [],
+  "other_number": 2,
+  "read": "files-only",
+  "start": {"at_offset": {"offset": "200", "seq": 5}},
+  "first_checkpoint": {"at_offset": {"offset": "200", "seq": 5}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

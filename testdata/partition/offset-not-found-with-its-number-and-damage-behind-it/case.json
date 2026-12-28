@@ -1,0 +1,18 @@
+{
+  "about": "Event 2 has the offset and another number. It is in the first block of its file, and the second block is damaged. The error gives the number of event 2, and names the file too, since it could not be read to its end. The event that is meant is in the damaged block.",
+  "rules": ["CAP-3", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Forgets event 2, since its file is damaged",
+    "Does not name the file, since event 2 could be read"
+  ],
+  "damage": {"file": "blobs/1.avro", "kind": "other-sync-marker", "block": 1},
+  "unread": ["blobs/1.avro"],
+  "other_number": 2,
+  "read": "files-only",
+  "start": {"at_offset": {"offset": "200", "seq": 5}},
+  "first_checkpoint": {"at_offset": {"offset": "200", "seq": 5}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

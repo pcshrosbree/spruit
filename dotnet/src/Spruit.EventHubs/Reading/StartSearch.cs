@@ -42,6 +42,9 @@ internal sealed partial class StartSearch(IReadOnlyList<ListedFile> files, Captu
     /// <summary>How many files those were in all.</summary>
     public int UnreadCount { get; private set; }
 
+    /// <summary>The number of the first event that has the offset, and not the number that the start asks for.</summary>
+    public long? OtherNumber { get; private set; }
+
     /// <summary>The events of the open file's block, as stored.</summary>
     private List<StoredEvent> Block => state.Stored.Events;
 
@@ -62,11 +65,11 @@ internal sealed partial class StartSearch(IReadOnlyList<ListedFile> files, Captu
                 // earlier one.
                 _ = GoToNextBlock() && GoTo(new FromTime(time));
                 break;
-            case Start.AtOffset(string offset):
-                _ = FindOffset(offset);
+            case Start.AtOffset(string offset, var number):
+                _ = FindOffset(offset, number);
                 break;
-            case Start.AfterOffset(string offset):
-                if (FindOffset(offset) is CaptureFileReader file)
+            case Start.AfterOffset(string offset, var number):
+                if (FindOffset(offset, number) is CaptureFileReader file)
                 {
                     GoBehind(file);
                 }
@@ -140,10 +143,10 @@ internal sealed partial class StartSearch(IReadOnlyList<ListedFile> files, Captu
     }
 
     /// <summary>
-    /// Goes to the event with exactly this offset, and gives its file. Nothing else of the events before it counts, and a file
-    /// that cannot be read does not end the search. Null if it was not found: <see cref="Unread"/>.
+    /// Goes to the event with exactly this offset, and with this number if one is given. Gives its file. Nothing else of the events before it
+    /// counts, and a file that cannot be read does not end the search. Null if it was not found: <see cref="Unread"/>.
     /// </summary>
-    private CaptureFileReader? FindOffset(string offset)
+    private CaptureFileReader? FindOffset(string offset, long? number)
     {
         List<string> unread = [];
         for (int index = 0; index < files.Count; index++)
@@ -155,7 +158,7 @@ internal sealed partial class StartSearch(IReadOnlyList<ListedFile> files, Captu
                 {
                     while (file.ReadStored())
                     {
-                        if (GoToOffset(offset))
+                        if (GoToOffset(offset, number))
                         {
                             return file;
                         }
@@ -181,15 +184,22 @@ internal sealed partial class StartSearch(IReadOnlyList<ListedFile> files, Captu
         return null;
     }
 
-    private bool GoToOffset(string offset)
+    private bool GoToOffset(string offset, long? number)
     {
         for (int place = 0; place < Block.Count; place++)
         {
-            if (string.Equals(Block[place].Offset, offset, StringComparison.Ordinal))
+            if (!string.Equals(Block[place].Offset, offset, StringComparison.Ordinal))
+            {
+                continue;
+            }
+            long found = Block[place].SequenceNumber;
+            if (number is null || number == found)
             {
                 Place = place;
                 return true;
             }
+            // It counts also if a later block of this file is damaged.
+            OtherNumber ??= found;
         }
         return false;
     }

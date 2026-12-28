@@ -22,11 +22,13 @@ internal abstract record Start
     /// <summary>At the first event, in the order of the files, that was enqueued at this time or later.</summary>
     public sealed record AtTime(DateTimeOffset Time) : Start;
 
-    /// <summary>At the event with exactly this offset.</summary>
-    public sealed record AtOffset(string Offset) : Start;
+    /// <summary>
+    /// At the event with exactly this offset. Offsets can come again. With a number, only an event that has both counts (decision 0119).
+    /// </summary>
+    public sealed record AtOffset(string Offset, long? Number = null) : Start;
 
-    /// <summary>Right after the event with exactly this offset.</summary>
-    public sealed record AfterOffset(string Offset) : Start;
+    /// <summary>Right after the event that <see cref="AtOffset"/> would begin at.</summary>
+    public sealed record AfterOffset(string Offset, long? Number = null) : Start;
 
     /// <summary>At a checkpoint that names an event.</summary>
     /// <param name="Event">The event.</param>

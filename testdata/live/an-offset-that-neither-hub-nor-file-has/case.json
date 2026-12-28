@@ -1,0 +1,18 @@
+{
+  "about": "Event 2 is gone from the hub, and the file begins behind it. The hub's first event from that offset on is event 4, which has another offset. The read ends, and the error says that no event had the offset.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Begins with event 3 or 4",
+    "Gives the number 4 as that of an event with the offset"
+  ],
+  "unread": [],
+  "other_number": null,
+  "read": "files-first",
+  "include_offset": true,
+  "start": {"at_offset": {"offset": "200", "seq": 2}},
+  "first_checkpoint": {"at_offset": {"offset": "200", "seq": 2}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [4, 6], "last_given": 6},
+  "steps": [],
+  "lines_at_rest": []
+}

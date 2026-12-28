@@ -1,0 +1,16 @@
+{
+  "about": "The hub's event at the offset is event 5, whose message cannot be read, and the start names the number 2. The reader finds event 2 in the file, and remembers event 5. When it comes to event 5 in the hub, one gap item stands for it.",
+  "rules": ["ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Reports event 5 as missing too, before event 6",
+    "Ends the read when it meets event 5 in the search"
+  ],
+  "read": "files-first",
+  "include_offset": true,
+  "start": {"at_offset": {"offset": "200", "seq": 2}},
+  "first_checkpoint": {"at_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T09:00:02.014Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [4, 6], "last_given": 6},
+  "steps": [],
+  "lines_at_rest": [6]
+}

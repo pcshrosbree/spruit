@@ -29,10 +29,17 @@ pub(crate) enum Start {
     /// At the first event, in the order of the files, that was enqueued at this time or later. The time is rounded up to a
     /// whole millisecond.
     AtTime(SystemTime),
-    /// At the event with exactly this offset.
-    AtOffset(String),
+    /// At the event with exactly this offset. Offsets can come again. With a number, only an event that has both counts
+    /// (decision 0119).
+    AtOffset {
+        offset: String,
+        sequence_number: Option<i64>,
+    },
     /// Right after that event.
-    AfterOffset(String),
+    AfterOffset {
+        offset: String,
+        sequence_number: Option<i64>,
+    },
     /// At a checkpoint that names an event.
     Resume(Resume),
 }
@@ -54,12 +61,18 @@ impl<'f> FilesRead<'f> {
             Start::Newest => self.begin_at_the_end(),
             Start::AtNumber(number) => self.begin_at_number(number),
             Start::AtTime(time) => self.begin_at_time(rounded_up(time)),
-            Start::AtOffset(offset) => {
-                let place = self.find_offset(&offset)?;
+            Start::AtOffset {
+                offset,
+                sequence_number,
+            } => {
+                let place = self.find_offset(&offset, sequence_number)?;
                 self.begin_at(place)
             }
-            Start::AfterOffset(offset) => {
-                let place = self.find_offset(&offset)?;
+            Start::AfterOffset {
+                offset,
+                sequence_number,
+            } => {
+                let place = self.find_offset(&offset, sequence_number)?;
                 self.begin_after(place)
             }
             Start::Resume(resume) => self.resume(&resume),
@@ -147,17 +160,29 @@ impl<'f> FilesRead<'f> {
         }
     }
 
-    /// The event with exactly this offset. Nothing else of the events before it counts, and a file that cannot be read does not
-    /// end the search.
-    fn find_offset(&mut self, offset: &str) -> Result<Place<'f>, FilesError> {
+    /// The event with exactly this offset, and with this number if one is given. Nothing else of the events before it counts, and a
+    /// file that cannot be read does not end the search.
+    fn find_offset(&mut self, offset: &str, number: Option<i64>) -> Result<Place<'f>, FilesError> {
         // The places of the first ones in the list, which cost little, since most searches find the event.
         let mut unread = Vec::new();
         let mut count: usize = 0;
+        // It counts also if a later block of its file is damaged.
+        let mut other_number = None;
+        let mut is_it = |event: StoredEvent<'_>| {
+            if event.offset() != offset {
+                return false;
+            }
+            let found = event.sequence_number();
+            let has_both = number.is_none_or(|number| number == found);
+            if !has_both {
+                other_number.get_or_insert(found);
+            }
+            has_both
+        };
         for (index, file) in self.files.iter().enumerate() {
             let found = self.open(index, file).and_then(|mut place| {
-                let has = |event: StoredEvent<'_>| event.offset() == offset;
                 while place.read_block()? {
-                    let found = place.stored().events().position(has);
+                    let found = place.stored().events().position(&mut is_it);
                     if let Some(event) = found {
                         place.event = event;
                         return Ok(Some(place));
@@ -181,6 +206,7 @@ impl<'f> FilesRead<'f> {
         Err(FilesError::OffsetNotFound {
             unread: safe_names(files.map(|file| file.name))?,
             count,
+            other_number,
         })
     }
 

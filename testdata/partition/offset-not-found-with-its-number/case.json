@@ -1,0 +1,18 @@
+{
+  "about": "Events 0 and 5 have the offset, and the start names the number 7. The read ends, and the error gives the number of the first of the two, which is 0.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Begins with event 0",
+    "Gives the number of the last event that has the offset",
+    "Takes the number 0 for none"
+  ],
+  "unread": [],
+  "other_number": 0,
+  "read": "files-only",
+  "start": {"at_offset": {"offset": "200", "seq": 7}},
+  "first_checkpoint": {"at_offset": {"offset": "200", "seq": 7}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

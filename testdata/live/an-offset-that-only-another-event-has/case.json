@@ -1,0 +1,17 @@
+{
+  "about": "The hub has event 42 at the offset, and the start names the number 7. There are no files. The read ends, and the error gives the number 42.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Begins with event 42",
+    "Waits for an event that has both"
+  ],
+  "unread": [],
+  "other_number": 42,
+  "read": "live-first",
+  "include_offset": true,
+  "start": {"at_offset": {"offset": "12200", "seq": 7}},
+  "first_checkpoint": {"at_offset": {"offset": "12200", "seq": 7}},
+  "hub": {"holds": [40, 44], "last_given": 44},
+  "steps": [],
+  "lines_at_rest": []
+}
