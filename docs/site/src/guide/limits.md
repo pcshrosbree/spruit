@@ -98,6 +98,6 @@ A sound file can go over one of these limits too. The read then ends with an err
 ## What comes along
 
 - **In Rust,** the default feature `storage` brings Microsoft's storage library, an HTTP client and more than 120 crates in all. On Linux and macOS, building them needs a C compiler. Nothing public uses the feature yet. You can turn it off with `--no-default-features`, as long as no other dependency turns it on.
-- **In .NET,** the package brings the storage library too, and it can't be left out. No public API uses it yet.
+- **In .NET,** the package brings Microsoft's libraries for storage and for AMQP, and neither can be left out. No public API uses them yet.
 
 [Evaluate Spruit for your company](evaluate.md#what-comes-along) has the numbers.

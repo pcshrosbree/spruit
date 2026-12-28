@@ -2,7 +2,7 @@
 
 > *Spruit is a library for .NET and Rust that is to read each partition of an Azure event hub as one stream, from old events to live ones. The old ones come from Capture, the Azure feature that saves a hub's events to files in storage. This page is for people who decide whether a company can use it.*
 
-> **In short:** there is no release yet, and nothing reads from Azure. Today you can judge the design, the specification and the first code, and read a Capture file. You can't run Spruit in production.
+> **In short:** there is no release yet, and no program can read from Azure with Spruit. Today you can judge the design, the specification and the first code, and read a Capture file. You can't run Spruit in production.
 
 The marks mean:
 
@@ -48,7 +48,7 @@ All of this is *designed*, and we haven't tried WebSockets, a proxy, a private e
 
 ## Sign-in and rights
 
-- **Microsoft Entra ID, with a credential that your program supplies,** best a managed identity. The addresses of the namespace and the container decide who gets the tokens, so take them only from a source that you trust. *Designed.* Whether a key or a connection string can be used instead is *open* ([#34](https://github.com/pcshrosbree/spruit/issues/34)).
+- **Microsoft Entra ID, with a credential that your program supplies,** best a managed identity. The addresses of the namespace and the container decide who gets the tokens, so take them only from a source that you trust. In Rust, the credential has to be made for the tenant of the storage account ([decision 0124](../../../decisions/0124-when-storage-refuses-a-token-or-a-token-has-run-out.md)). *Designed.* Whether a key or a connection string can be used instead is *open* ([#34](https://github.com/pcshrosbree/spruit/issues/34)).
 - **Read access is enough to read the events:** *Azure Event Hubs Data Receiver* on the hub, and *Storage Blob Data Reader* on the Capture container. Checkpoints need write access to a container of their own. If Spruit is to look up the settings of Capture by itself, it also needs a right such as *Reader* on the hub. Give it the settings, and it doesn't. *Designed* ([using Spruit safely](../../../../SECURITY.md#using-spruit-safely)).
 
 ## Security

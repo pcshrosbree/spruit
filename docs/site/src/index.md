@@ -11,7 +11,7 @@ _layout: landing
 </div>
 <div>
 <p class="lede">A client library for .NET and Rust. It will read each partition of an Azure event hub as one continuous stream: old events from the files that <a href="https://learn.microsoft.com/azure/event-hubs/event-hubs-capture-overview">Event Hubs Capture</a> writes to storage, as far back as they go, and recent ones live from the hub. The switch between the two will be automatic, with a check each time.</p>
-<p class="stage"><strong>Early development.</strong> Nothing is released yet, and nothing reads from Azure.</p>
+<p class="stage"><strong>Early development.</strong> Nothing is released yet, and no program can read from Azure with Spruit.</p>
 </div>
 </section>
 
@@ -86,7 +86,7 @@ _layout: landing
 <h2 id="today-title">Where Spruit stands</h2>
 <ol class="road">
 <li class="done"><strong>Exists</strong> <span>Spruit reads the events of one Capture file: from a local disk, one block at a time, or from bytes that your program has, such as a download. If Spruit finds a fault in the file, the events that it could read before the fault come first, then an error that says what is wrong and which event came out last, if any did.</span></li>
-<li><strong>Built, not yet exposed</strong> <span>Both libraries have code that reads several files of a partition, code that asks storage for a page of the list of files, code that makes an event from a live message, and code that reads the hub's answer on how far a partition goes. No program can use these parts yet, so Spruit can't read from Azure yet.</span></li>
+<li><strong>Built, not yet exposed</strong> <span>Both libraries have code that reads several files of a partition, code that asks storage for a page of the list of files, code that makes an event from a live message, and code that reads the hub's answer on how far a partition goes. No program can use these parts yet.</span></li>
 <li><strong>Next</strong> <span>Reading a partition from its Capture files alone.</span></li>
 <li><strong>Later</strong> <span>The live hub, the switch, merged partitions, and sending events.</span></li>
 </ol>
