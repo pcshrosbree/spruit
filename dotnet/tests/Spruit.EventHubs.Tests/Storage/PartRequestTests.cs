@@ -668,8 +668,8 @@ public sealed class PartRequestTests
         TryAnswer<StorageAnswer<ListingPage>> page = await container
             .ListAsync("", null, null, new SilenceCount(), Cancel)
             .WaitAsync(s_longEnough, Cancel);
-        TryAnswer<StorageAnswer<bool>> folder = await container
-            .IsFolderAsync(container.AddressOf("a.avro").ShouldNotBeNull(), new SilenceCount(), Cancel)
+        TryAnswer<StorageAnswer<EntryProperties>> folder = await container
+            .PropertiesAsync(container.AddressOf("a.avro").ShouldNotBeNull(), new SilenceCount(), Cancel)
             .WaitAsync(s_longEnough, Cancel);
 
         (page.Answer.Fault, folder.Answer.Fault?.ToString()).ShouldBe((AnswerFault.Refused, ofFolder));

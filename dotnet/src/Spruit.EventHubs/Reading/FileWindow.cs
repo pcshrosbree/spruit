@@ -9,12 +9,15 @@ namespace Spruit.EventHubs.Reading;
 /// <remarks>
 /// It reads nothing itself, and has no clock and no thread. Whoever drives it asks <see cref="NeedsHeader"/> until the answer is
 /// no, and then <see cref="NeedsBlock"/> for one block after another. After each yes it makes one read into <see cref="Room"/>
-/// and says what came of it, with <see cref="Add"/> or <see cref="ReadNothingAhead"/>. After any other failure, the window is not
-/// used again.
+/// and says what came of it, with <see cref="Add"/> or <see cref="ReadNothingAhead"/>. After any other failure of a disk, the window
+/// is not used again. If a request to storage has failed, <see cref="PlanNoMore"/> comes next.
 /// </remarks>
 /// <param name="length">How long the file was when it was opened. Nothing is read beyond it (CAP-37).</param>
 /// <param name="limits">One for a stored block bounds how far it reads ahead (CAP-35).</param>
-internal sealed class FileWindow(long length, CaptureLimits limits)
+/// <param name="part">
+/// The most that one read asks for, if each is a request to storage. The window then takes whole parts, as far as it may. Null for a disk.
+/// </param>
+internal sealed class FileWindow(long length, CaptureLimits limits, int? part = null)
 {
     /// <summary>How much one read asks for if it may, so that small blocks do not need a call to the system each.</summary>
     private const int ReadBytes = 64 * 1024;
@@ -42,6 +45,9 @@ internal sealed class FileWindow(long length, CaptureLimits limits)
     /// <summary>How long the file was when it was opened.</summary>
     public long FileLength => length;
 
+    /// <summary>Set once nothing more comes.</summary>
+    private bool _isOver;
+
     /// <summary>What is there. It is valid until the next question.</summary>
     public CaptureWindow Bytes => new(new ReadOnlyMemory<byte>(_buffer)[.._filled], _start, length);
 
@@ -49,7 +55,7 @@ internal sealed class FileWindow(long length, CaptureLimits limits)
     public long Place => _start + _filled;
 
     /// <summary>Where the next read puts its bytes, after a yes. It is as long as what the read asks for.</summary>
-    public Memory<byte> Room => _buffer.AsMemory(_filled, (int)(_target - Place)); // Within the buffer.
+    public Memory<byte> Room => _buffer.AsMemory(_filled, (int)Math.Min(_target - Place, part ?? int.MaxValue)); // Within the buffer.
 
     /// <summary>Whether the next read, after a yes, also asks for bytes that nobody needs yet.</summary>
     public bool IsAhead => _target > _needed;
@@ -118,13 +124,37 @@ internal sealed class FileWindow(long length, CaptureLimits limits)
     }
 
     /// <summary>
+    /// To be called if a request has failed for good. What is there can still be enough for the decoder. A yes from then on means that needed
+    /// bytes are missing. No room is made for them, and nothing is read.
+    /// </summary>
+    public void PlanNoMore() => _isOver = true;
+
+    /// <summary>How many bytes behind the needed ones a plan takes in.</summary>
+    /// <param name="wanted">So many if they may be. Below zero for none.</param>
+    /// <param name="most">Never more than this.</param>
+    /// <param name="needed">Where the needed bytes end in the file.</param>
+    /// <param name="from">Where the bytes start that have to stay.</param>
+    /// <param name="length">How long the file is.</param>
+    /// <remarks>
+    /// No sum here can overflow, however long the file is. All that stays has to fit into one array: a block that does would otherwise
+    /// fail for the bytes behind it.
+    /// </remarks>
+    public static long Ahead(long wanted, long most, long needed, long from, long length) =>
+        Math.Max(0, Math.Min(Math.Min(wanted, most), Math.Min(length - needed, Array.MaxLength - (needed - from))));
+
+    /// <summary>
     /// Plans to read the bytes up to <paramref name="needed"/>, a place in the file behind those that are there, and some ahead of
     /// it. Those before <paramref name="from"/> are not needed any more.
     /// </summary>
     private void Plan(long needed, long from, long atLeast)
     {
-        long ahead = Math.Min(Math.Min(Place + ReadBytes, needed + _mostAhead), length);
-        long target = Math.Max(needed, ahead);
+        if (_isOver)
+        {
+            return;
+        }
+        long missing = needed - Place;
+        long wanted = part is int whole ? (whole - (missing % whole)) % whole : ReadBytes - missing;
+        long target = needed + Ahead(wanted, _mostAhead, needed, from, length);
         MakeRoom(target, from, atLeast);
         _needed = needed;
         _target = target;

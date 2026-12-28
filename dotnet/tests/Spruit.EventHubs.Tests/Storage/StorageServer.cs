@@ -3,16 +3,23 @@ using System.Globalization;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 
 namespace Spruit.EventHubs.Tests.Storage;
 
 /// <summary>A request as the server has read it.</summary>
+/// <param name="Method">Such as <c>HEAD</c>.</param>
 /// <param name="Target">The path with the query, as sent.</param>
-/// <param name="Headers">All headers. The case of their names does not count.</param>
+/// <param name="Headers">All headers. The case of their names does not count. All values of one name stand together, with a comma between them.</param>
 /// <param name="Connection">Which connection it came over, counted from one.</param>
-internal sealed record ServerRequest(string Target, IReadOnlyDictionary<string, string> Headers, int Connection)
+internal sealed record ServerRequest(
+    string Method,
+    string Target,
+    IReadOnlyDictionary<string, string> Headers,
+    int Connection
+)
 {
     /// <summary>The value of a part of the query, or null.</summary>
     public string? Query(string name) =>
@@ -52,10 +59,10 @@ internal sealed record ServerAnswer(
 /// <summary>How a client has left a connection.</summary>
 internal enum ClientEnd
 {
-    /// <summary>It has closed it, and nothing was on its way any more.</summary>
+    /// <summary>What it sends has come to an end. A client that closes only its sending side looks the same.</summary>
     InOrder,
 
-    /// <summary>It has closed it before it had read all that was sent. The system then breaks the connection off.</summary>
+    /// <summary>The connection was broken off. A system does so if a client closes it before it has read all that was sent, and a client can also want it.</summary>
     Reset,
 }
 
@@ -76,6 +83,9 @@ internal sealed class StorageServer : IAsyncDisposable
 
     /// <summary>How each connection stands, by its number. It is for the message of a test that fails.</summary>
     private readonly ConcurrentDictionary<int, string> _states = new();
+
+    /// <summary>By its number: is over once the server has done with a connection.</summary>
+    private readonly ConcurrentDictionary<int, TaskCompletionSource> _over = new();
     private int _connections;
 
     /// <param name="answer">Gives the answer to a request. Null closes the connection without one.</param>
@@ -126,6 +136,20 @@ internal sealed class StorageServer : IAsyncDisposable
         }
     }
 
+    /// <summary>Is over once the server has done with a connection.</summary>
+    /// <param name="connection">Its number, from one on.</param>
+    /// <param name="longest">After that, the test fails.</param>
+    /// <param name="cancellationToken">The test's.</param>
+    /// <returns>How it ended.</returns>
+    public async Task<string> OverAsync(int connection, TimeSpan longest, CancellationToken cancellationToken)
+    {
+        await Over(connection).Task.WaitAsync(longest, cancellationToken);
+        return _states[connection];
+    }
+
+    private TaskCompletionSource Over(int connection) =>
+        _over.GetOrAdd(connection, static _ => new(TaskCreationOptions.RunContinuationsAsynchronously));
+
     /// <summary>All requests that have come so far.</summary>
     public IReadOnlyList<ServerRequest> Requests => [.. _requests];
 
@@ -152,6 +176,8 @@ internal sealed class StorageServer : IAsyncDisposable
 #pragma warning disable IDISP001 // Whoever serves it disposes of it.
                 TcpClient client = await _listener.AcceptTcpClientAsync(_stop.Token);
 #pragma warning restore IDISP001
+                // Each piece goes out at once. Otherwise a small one waits until the client's system has confirmed the one before it.
+                client.NoDelay = true;
                 open.Add(ServeAsync(client, Interlocked.Increment(ref _connections)));
             }
         }
@@ -169,18 +195,20 @@ internal sealed class StorageServer : IAsyncDisposable
 #pragma warning restore IDISP007
         {
             bool goesOn = true;
+            // Only there does an error speak of the client, and not in what the test runs in between.
+            StrongBox<bool> isAtTheSocket = new();
             _states[number] = "is open";
             try
             {
                 await using Stream stream = await StreamOfAsync(client);
-                while (goesOn && await ReadAsync(stream, number) is { } request)
+                while (goesOn && await ReadAsync(stream, number, isAtTheSocket) is { } request)
                 {
                     _requests.Enqueue(request);
                     ServerAnswer? answer = _answer(request);
                     goesOn = answer is { KeepsOpen: true };
                     if (answer is not null)
                     {
-                        await WriteAsync(stream, answer);
+                        await WriteAsync(stream, answer, isAtTheSocket);
                     }
                 }
                 _states[number] = goesOn ? "was closed by the client" : "was closed by the server";
@@ -189,7 +217,8 @@ internal sealed class StorageServer : IAsyncDisposable
                     _isLeft.TrySetResult(ClientEnd.InOrder);
                 }
             }
-            catch (IOException exception) when (goesOn && !_stop.IsCancellationRequested && IsBrokenOff(exception))
+            catch (IOException exception)
+                when (goesOn && isAtTheSocket.Value && !_stop.IsCancellationRequested && IsBrokenOff(exception))
             {
                 _states[number] = "was broken off by the client";
                 _isLeft.TrySetResult(ClientEnd.Reset);
@@ -205,12 +234,16 @@ internal sealed class StorageServer : IAsyncDisposable
                 SocketError? why = (exception.InnerException as SocketException)?.SocketErrorCode;
                 _states[number] = $"ended with {exception.GetType().Name} {why}";
             }
+            finally
+            {
+                Over(number).TrySetResult();
+            }
         }
     }
 
     /// <summary>
-    /// Whether the other side has broken the connection off. A read hears of a reset. A write behind that hears of an aborted connection on Windows, and
-    /// elsewhere of one that takes no more. The server itself never breaks one off, so none of the three can come from it.
+    /// Whether the connection was broken off. A read hears of a reset. A write behind that hears of an aborted connection on Windows, and elsewhere of one
+    /// that takes no more. Nothing in this server breaks one off. On Windows, the machine itself can.
     /// </summary>
     private static bool IsBrokenOff(IOException exception) =>
         exception.InnerException
@@ -253,13 +286,16 @@ internal sealed class StorageServer : IAsyncDisposable
         return secure;
     }
 
-    private async Task<ServerRequest?> ReadAsync(Stream stream, int connection)
+    private async Task<ServerRequest?> ReadAsync(Stream stream, int connection, StrongBox<bool> isAtTheSocket)
     {
         StringBuilder text = new();
         byte[] one = new byte[1];
         while (!text.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal))
         {
-            if (await stream.ReadAsync(one, _stop.Token) == 0)
+            isAtTheSocket.Value = true;
+            int count = await stream.ReadAsync(one, _stop.Token);
+            isAtTheSocket.Value = false;
+            if (count == 0)
             {
                 return null;
             }
@@ -270,12 +306,14 @@ internal sealed class StorageServer : IAsyncDisposable
         foreach (string line in lines.Skip(1))
         {
             string[] parts = line.Split(':', 2);
-            headers[parts[0]] = parts[1].Trim();
+            string value = parts[1].Trim();
+            headers[parts[0]] = headers.TryGetValue(parts[0], out string? before) ? $"{before}, {value}" : value;
         }
-        return new ServerRequest(lines[0].Split(' ')[1], headers, connection);
+        string[] first = lines[0].Split(' ');
+        return new ServerRequest(first[0], first[1], headers, connection);
     }
 
-    private async Task WriteAsync(Stream stream, ServerAnswer answer)
+    private async Task WriteAsync(Stream stream, ServerAnswer answer, StrongBox<bool> isAtTheSocket)
     {
         string length = answer.GivesLength
             ? string.Create(
@@ -289,14 +327,21 @@ internal sealed class StorageServer : IAsyncDisposable
         );
         byte[] first = Encoding.ASCII.GetBytes(head);
         int half = answer.SplitsHeaders ? first.Length / 2 : first.Length;
-        await stream.WriteAsync(first.AsMemory(0, half), _stop.Token);
+        await SendAsync(first.AsMemory(0, half));
         foreach (byte[] piece in answer.SplitsHeaders ? [first[half..], .. answer.Body] : answer.Body)
         {
             if (answer.Before is { } before)
             {
                 await before().WaitAsync(_stop.Token);
             }
+            await SendAsync(piece);
+        }
+
+        async Task SendAsync(ReadOnlyMemory<byte> piece)
+        {
+            isAtTheSocket.Value = true;
             await stream.WriteAsync(piece, _stop.Token);
+            isAtTheSocket.Value = false;
         }
     }
 }

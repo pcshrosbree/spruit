@@ -1,6 +1,6 @@
 # Performance
 
-> **Status:** design. Of the techniques below, only the parser is built. An early experiment, spike B, has measured the speed of a simple blob reader. What the decoder allocates [has been counted](../../spikes/results/allocations.md). The speed of no technique below has been
+> **Status:** design. Of the techniques below, only the parser is built. In .NET, a file is also [read from storage in parts](#a-file-from-storage-in-parts), one after the other. An early experiment, spike B, has measured the speed of a simple blob reader. What the decoder allocates [has been counted](../../spikes/results/allocations.md). The speed of no technique below has been
 > measured on its own.
 
 Measure before optimising. A statement about Spruit's speed cites a measurement.
@@ -39,6 +39,33 @@ A planned benchmark harness will report MB/s and events/s separately for Capture
 AMQP reads. It will also report both rates for the merged output of a
 [partition group](groups-and-merge.md#partition-groups). See
 [Testing strategy](testing-strategy.md#benchmarks).
+
+## A file from storage, in parts
+
+Spruit reads a Capture file from Azure Storage with one request for each part. **A part has 4 MiB at most, for every file.** The last one of a file can be shorter. So far only .NET has this code, and no program can call it yet. It asks for one part at a time.
+
+**Why 4 MiB:**
+
+- **No event comes out before its whole block is there.** The largest block that we have seen had [2,700,306 bytes](../../spikes/results/block-size-run.md#the-largest-blocks). A part of 4 MiB has room for the header and a first block of that size, so one request is mostly enough for the first events.
+- **A smaller part means more requests.** Each one is paid for and takes a round trip. A file of 105 MB takes 26 requests with 4 MiB, and 101 with 1 MiB, if none has to be made again.
+- **A larger part takes more memory,** and the first event has to wait for all of it.
+
+The maintainer chose this size. No program can set it.
+
+**What the stored bytes of a file take in memory while it is read.** Spruit keeps them in one buffer. All of this is calculated, not measured:
+
+| When | What the buffer needs room for |
+| --- | --- |
+| A block begins in the part that is being fetched | What lies between the block's start and the end of that part: 4 MiB at most |
+| A block began in an earlier part, and the next one completes it | The bytes of it that have come, and the next part |
+| A block began in an earlier part, and the next part cannot complete it | The whole block, and less than one part more, as soon as Spruit knows the block's length. The parts come one after the other |
+
+Besides, each request reads into two pieces of its own, of 64 KiB each at most. They are not in the numbers below.
+
+So a partition in the middle of a busy file takes about 4 to 6 MiB for its stored bytes, if the header is small and all blocks up to and including the present one have about 2 MB. That is 128 to 192 MiB for 32 partitions, and 4 to 6 GiB for 1,024. The events of the block that is being read come on top, with the memory for decompressing it if the file is compressed, and so does what the program keeps. A budget for the memory of all partitions together is still to be decided ([#31](https://github.com/pcshrosbree/spruit/issues/31)).
+
+- **The buffer never gets smaller within a file.** After a large header or a large block, it keeps that size, and it grows again if a later block needs more. While Spruit reads the header, it at least doubles each time that it grows, or grows to the length of the file if that is less. The old buffer and the new one are there together for a moment.
+- **A small `block-bytes` makes the requests small too.** Spruit never reads further ahead than [that limit](../../spec/capture-file.md#limits) for one stored block. If a program sets it well below 4 MiB, a file takes more requests.
 
 ## Planned techniques
 

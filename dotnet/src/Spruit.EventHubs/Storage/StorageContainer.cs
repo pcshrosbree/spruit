@@ -37,10 +37,10 @@ internal sealed class StorageContainer
     public StorageWork<ListingPage> PageWork(string prefix, string? from, string? marker) =>
         new(RequestKind.ListFiles, _address, _signIn, (report, stop) => ListAsync(prefix, from, marker, report, stop));
 
-    /// <summary>The question whether an entry is a folder, with all its tries.</summary>
+    /// <summary>The question what an entry is, with all its tries.</summary>
     /// <param name="entry">From <see cref="AddressOf"/>.</param>
-    public StorageWork<bool> FolderWork(EntryAddress entry) =>
-        new(RequestKind.ReadFile, entry.Address, _signIn, (report, stop) => IsFolderAsync(entry, report, stop));
+    public StorageWork<EntryProperties> PropertiesWork(EntryAddress entry) =>
+        new(RequestKind.ReadFile, entry.Address, _signIn, (report, stop) => PropertiesAsync(entry, report, stop));
 
     /// <summary>The request for a part of a file. <see cref="PartRequest"/> runs it, and nobody else.</summary>
     /// <param name="part">What is asked for.</param>
@@ -87,7 +87,7 @@ internal sealed class StorageContainer
     /// <param name="entry">From <see cref="AddressOf"/>.</param>
     /// <param name="report">Is told when bytes of the answer come.</param>
     /// <param name="stop">Gives the request up.</param>
-    public Task<TryAnswer<StorageAnswer<bool>>> IsFolderAsync(
+    public Task<TryAnswer<StorageAnswer<EntryProperties>>> PropertiesAsync(
         EntryAddress entry,
         ITryReport report,
         CancellationToken stop
@@ -102,7 +102,7 @@ internal sealed class StorageContainer
                 .ConfigureAwait(false);
 #pragma warning restore RS0030
             properties.GetRawResponse().Dispose();
-            return new StorageAnswer<bool>(current.IsFolder);
+            return new StorageAnswer<EntryProperties>(current.Properties);
         });
     }
 

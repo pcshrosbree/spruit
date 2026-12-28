@@ -1,6 +1,6 @@
 # Answers of storage
 
-> *What Spruit reads out of an answer of Azure Storage. From the headers: how long storage asks to wait before another try, which error code it names, and which id it gave the request. From the body: the files that a page of a listing names. From both: whether an answer to a request for a part of a file brings that part. And from the status and the headers, whether an entry of a listing is a folder. Each case has the answer and what has to come of it. Nothing here is a real answer. The tests of both libraries, .NET and Rust, run these cases, but for the ones on a part of a file. Only .NET's run those so far, since Rust has no request for a part yet.*
+> *What Spruit reads out of an answer of Azure Storage. From the headers: how long storage asks to wait before another try, which error code it names, and which id it gave the request. From the body: the files that a page of a listing names. From both: whether an answer to a request for a part of a file brings that part. And from the status and the headers, whether an entry of a listing is a folder, and what follows for a file that is listed without a length or with the length 0. Each case has the answer and what has to come of it. Nothing here is a real answer. The tests of both libraries, .NET and Rust, run these cases, but for the ones on a part of a file and on a file's length. Only .NET's run those so far, since Rust has no request for a part yet.*
 
 They show [ITEM-24](../../spec/stream-items.md#requests-to-storage) and [decision 0120](../../docs/decisions/0120-how-spruit-reads-storages-answers.md), points 1 to 5 and 8 to 11, [decision 0121](../../docs/decisions/0121-four-odd-kinds-of-page-in-storages-list-of-files.md), and [decision 0122](../../docs/decisions/0122-control-characters-in-a-name-format-and-how-spruit-knows-a-folder.md), points 3 to 5, 7 and 8. The answers to a request for a part show [decision 0111](../../docs/decisions/0111-when-storage-gives-wrong-answers-or-lists-without-an-end.md), points 1 to 3, too. The ids show [decision 0072](../../docs/decisions/0072-the-storage-library.md), point 11. The expected values were written by hand. [`check_answer_cases.py`](../../spikes/capture-cases/check_answer_cases.py) works them out again from the headers, and for a part from the body too, and [`check_page_cases.py`](../../spikes/capture-cases/check_page_cases.py) from the pages. `just spikes-cases-check` runs both.
 
@@ -85,6 +85,17 @@ Spruit asks for a page of a listing. The page is always the same whole one, with
 | `status`, `headers` | The answer's HTTP status, and its headers as in `waits.json` |
 | `page` | The body of the answer, as text. A test writes it in UTF-8. Then the connection closes |
 | `result` | `page` if the answer brings the page, or `broken-off` if it counts as one that broke off before its first byte. Then there may be another try |
+
+## `lengths.json`
+
+A listing has named a file without a length, or with the length 0. Spruit has asked for the entry's properties, and the answer has the status 200 and says that it is no folder.
+
+| Key | Meaning |
+| --- | --- |
+| `listed` | The file's `etag` and `length` in the listing. `length` is `null` if there is none |
+| `headers` | The answer's headers, as in `waits.json`. It has no body |
+| `result` | What follows: `read`, `file-changed`, `damaged` or `somebody-has-to-act` |
+| `length` | The length by which Spruit reads the file, or `null` if it doesn't read it |
 
 ## What the cases do not cover
 

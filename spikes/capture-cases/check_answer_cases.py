@@ -1,6 +1,6 @@
 """Check the cases in testdata/answers/ against ITEM-24: which wait an answer of storage asks for, which error codes
-Spruit knows, in which form it keeps the id of a request, what an answer to a request for a part of a file means, and
-whether an entry of a listing is a folder.
+Spruit knows, in which form it keeps the id of a request, what an answer to a request for a part of a file means,
+whether an entry of a listing is a folder, and what follows for a file without a listed length or with the length 0.
 
 Usage: python3 spikes/capture-cases/check_answer_cases.py
 
@@ -29,6 +29,7 @@ RANGE = re.compile(r"(?i:bytes) 0*([0-9]+)-0*([0-9]+)/(?:0*([0-9]+)|\*)")
 # A length in an answer has 19 digits at most, and is no larger than this.
 LENGTH = re.compile("[0-9]{1,19}")
 LARGEST_LENGTH = 2**63 - 1
+LENGTH_KEYS = {"name", "description", "listed", "headers", "result", "length"}
 PART_KEYS = {"name", "description", "listed", "asked", "status", "headers", "body", "result", "counts"}
 CODES = {
     "BlobNotFound",
@@ -191,6 +192,30 @@ def check_page_length(case):
     return None if case["result"] == right else f"result should be {right}"
 
 
+def check_length(case):
+    """What is wrong with a case of lengths.json, or None."""
+    if set(case) != LENGTH_KEYS or set(case["listed"]) != {"etag", "length"}:
+        return "its keys are not the ones that the README names"
+    listed, headers = case["listed"], case["headers"]
+    if listed["length"] not in (None, 0):
+        return "Spruit asks about no file with a length above 0"
+    text = only(headers, "content-length")
+    named = int(text) if text and LENGTH.fullmatch(text) and int(text) <= LARGEST_LENGTH else None
+    etag = TAG.fullmatch(only(headers, "etag") or "")
+    length = listed["length"] if listed["length"] is not None else named
+    if length is None:
+        right = "somebody-has-to-act", None
+    elif length > 0:
+        right = "read", length
+    elif not etag:
+        right = "somebody-has-to-act", None
+    elif etag[1] != listed["etag"]:
+        right = "file-changed", None
+    else:
+        right = ("somebody-has-to-act" if named else "damaged"), None
+    return None if (case["result"], case["length"]) == right else f"result and length should be {right}"
+
+
 def main():
     wrong = 0
     checks = {
@@ -199,6 +224,7 @@ def main():
         "ids.json": check_id,
         "parts.json": check_part,
         "folders.json": check_folder,
+        "lengths.json": check_length,
         "page-lengths.json": check_page_length,
     }
     for file, check in checks.items():

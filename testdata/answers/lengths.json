@@ -1,0 +1,162 @@
+[
+  {
+    "name": "no-length-listed",
+    "description": "The length comes from the answer.",
+    "listed": {"etag": "0x8D", "length": null},
+    "headers": [["Content-Length", "508"], ["ETag", "\"0x8D\""]],
+    "result": "read",
+    "length": 508
+  },
+  {
+    "name": "no-length-listed-and-zeros-before-the-number",
+    "description": "Zeros before a number change nothing.",
+    "listed": {"etag": "0x8D", "length": null},
+    "headers": [["Content-Length", "0508"], ["ETag", "\"0x8D\""]],
+    "result": "read",
+    "length": 508
+  },
+  {
+    "name": "no-length-listed-and-another-etag",
+    "description": "The ETag needs no look here, since the request for the first part shows a change.",
+    "listed": {"etag": "0x8D", "length": null},
+    "headers": [["Content-Length", "508"], ["ETag", "\"0x8E\""]],
+    "result": "read",
+    "length": 508
+  },
+  {
+    "name": "no-length-listed-and-no-etag",
+    "description": "The same with an answer that has no ETag.",
+    "listed": {"etag": "0x8D", "length": null},
+    "headers": [["Content-Length", "508"]],
+    "result": "read",
+    "length": 508
+  },
+  {
+    "name": "the-largest-length",
+    "description": "It is 9,223,372,036,854,775,807.",
+    "listed": {"etag": "0x8D", "length": null},
+    "headers": [["Content-Length", "9223372036854775807"], ["ETag", "\"0x8D\""]],
+    "result": "read",
+    "length": 9223372036854775807
+  },
+  {
+    "name": "no-length-anywhere",
+    "description": "Neither the listing nor the answer has a length.",
+    "listed": {"etag": "0x8D", "length": null},
+    "headers": [["ETag", "\"0x8D\""]],
+    "result": "somebody-has-to-act",
+    "length": null
+  },
+  {
+    "name": "no-length-anywhere-and-another-etag",
+    "description": "Without a length, the ETag is not looked at either.",
+    "listed": {"etag": "0x8D", "length": null},
+    "headers": [["ETag", "\"0x8E\""]],
+    "result": "somebody-has-to-act",
+    "length": null
+  },
+  {
+    "name": "a-length-that-is-no-number",
+    "description": "It counts as none.",
+    "listed": {"etag": "0x8D", "length": null},
+    "headers": [["Content-Length", "abc"], ["ETag", "\"0x8D\""]],
+    "result": "somebody-has-to-act",
+    "length": null
+  },
+  {
+    "name": "an-empty-length",
+    "description": "It counts as none.",
+    "listed": {"etag": "0x8D", "length": null},
+    "headers": [["Content-Length", ""], ["ETag", "\"0x8D\""]],
+    "result": "somebody-has-to-act",
+    "length": null
+  },
+  {
+    "name": "a-length-of-20-digits",
+    "description": "It has more than 19 digits, so it counts as none, whatever its value.",
+    "listed": {"etag": "0x8D", "length": null},
+    "headers": [["Content-Length", "00000000000000000508"], ["ETag", "\"0x8D\""]],
+    "result": "somebody-has-to-act",
+    "length": null
+  },
+  {
+    "name": "a-length-above-the-largest",
+    "description": "It is one more than the largest length.",
+    "listed": {"etag": "0x8D", "length": null},
+    "headers": [["Content-Length", "9223372036854775808"], ["ETag", "\"0x8D\""]],
+    "result": "somebody-has-to-act",
+    "length": null
+  },
+  {
+    "name": "empty-by-the-answer",
+    "description": "It is the listed version, and it has no byte. So it is no whole Capture file.",
+    "listed": {"etag": "0x8D", "length": null},
+    "headers": [["Content-Length", "0"], ["ETag", "\"0x8D\""]],
+    "result": "damaged",
+    "length": null
+  },
+  {
+    "name": "empty-by-the-answer-and-another-etag",
+    "description": "The length is 0, so nothing else would show the change.",
+    "listed": {"etag": "0x8D", "length": null},
+    "headers": [["Content-Length", "0"], ["ETag", "\"0x8E\""]],
+    "result": "file-changed",
+    "length": null
+  },
+  {
+    "name": "empty-by-the-answer-and-no-etag",
+    "description": "Nobody knows whether it is the listed version.",
+    "listed": {"etag": "0x8D", "length": null},
+    "headers": [["Content-Length", "0"]],
+    "result": "somebody-has-to-act",
+    "length": null
+  },
+  {
+    "name": "empty-by-both",
+    "description": "It is the listed version, and it has no byte.",
+    "listed": {"etag": "0x8D", "length": 0},
+    "headers": [["Content-Length", "0"], ["ETag", "\"0x8D\""]],
+    "result": "damaged",
+    "length": null
+  },
+  {
+    "name": "empty-by-the-listing-and-no-length-in-the-answer",
+    "description": "Nothing contradicts the listing.",
+    "listed": {"etag": "0x8D", "length": 0},
+    "headers": [["ETag", "\"0x8D\""]],
+    "result": "damaged",
+    "length": null
+  },
+  {
+    "name": "empty-by-the-listing-and-another-etag",
+    "description": "The file has changed since it was listed. A new read may be able to read it.",
+    "listed": {"etag": "0x8D", "length": 0},
+    "headers": [["Content-Length", "508"], ["ETag", "\"0x8E\""]],
+    "result": "file-changed",
+    "length": null
+  },
+  {
+    "name": "empty-by-the-listing-and-no-etag",
+    "description": "Nobody knows whether it is the listed version.",
+    "listed": {"etag": "0x8D", "length": 0},
+    "headers": [["Content-Length", "0"]],
+    "result": "somebody-has-to-act",
+    "length": null
+  },
+  {
+    "name": "empty-by-the-listing-and-a-weak-etag",
+    "description": "A weak ETag counts as none, also if its text is the listed one.",
+    "listed": {"etag": "0x8D", "length": 0},
+    "headers": [["Content-Length", "0"], ["ETag", "W/\"0x8D\""]],
+    "result": "somebody-has-to-act",
+    "length": null
+  },
+  {
+    "name": "empty-by-the-listing-and-not-by-the-answer",
+    "description": "The listing and the answer disagree about the length of the same version. Nobody can tell which of them is wrong.",
+    "listed": {"etag": "0x8D", "length": 0},
+    "headers": [["Content-Length", "508"], ["ETag", "\"0x8D\""]],
+    "result": "somebody-has-to-act",
+    "length": null
+  }
+]

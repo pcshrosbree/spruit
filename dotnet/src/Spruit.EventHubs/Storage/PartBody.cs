@@ -26,9 +26,6 @@ internal sealed class PartBody(FilePart part, PartProgress.Try one, ITryReport r
 {
     private const int PartialContent = 206;
 
-    /// <summary>So many digits the greatest length has that .NET's client can read. With more, it reads none, whatever they are.</summary>
-    private const int MostDigits = 19;
-
     /// <summary>
     /// With this header, the bytes come in a frame with sums. Spruit never asks for it. If such an answer breaks off, the bytes of the frame could be taken for
     /// the file's.
@@ -41,12 +38,8 @@ internal sealed class PartBody(FilePart part, PartProgress.Try one, ITryReport r
     public static bool HasPossibleLength(ResponseHeaders headers) =>
         // With it, the other header does not count.
         headers.Contains("Transfer-Encoding")
-        || Only(headers, "Content-Length") is not { } length
-        || (
-            length.Length is > 0 and <= MostDigits
-            && !length.AsSpan().ContainsAnyExceptInRange('0', '9')
-            && long.TryParse(length, NumberStyles.None, CultureInfo.InvariantCulture, out _)
-        );
+        || AnswerHeaders.Only(headers, "Content-Length") is not { } length
+        || AnswerHeaders.LengthOf(length) is not null;
 
     /// <summary>Takes an answer that says that all went well.</summary>
     /// <param name="response">It. Its body is read only if all headers are right.</param>
@@ -71,7 +64,7 @@ internal sealed class PartBody(FilePart part, PartProgress.Try one, ITryReport r
     /// </summary>
     private AnswerFault? FaultOf(int status, ResponseHeaders headers)
     {
-        string? tag = TagOf(Only(headers, "ETag"));
+        string? tag = AnswerHeaders.TagOf(AnswerHeaders.Only(headers, "ETag"));
         if (tag is not null && !string.Equals(tag, part.ETag, StringComparison.Ordinal))
         {
             return AnswerFault.Changed;
@@ -79,7 +72,7 @@ internal sealed class PartBody(FilePart part, PartProgress.Try one, ITryReport r
         return
             status is PartialContent
             && tag is not null
-            && IsTheRange(Only(headers, "Content-Range"))
+            && IsTheRange(AnswerHeaders.Only(headers, "Content-Range"))
             && !headers.Contains(Frame)
             ? null
             : AnswerFault.NotWhatWasAsked;
@@ -128,38 +121,6 @@ internal sealed class PartBody(FilePart part, PartProgress.Try one, ITryReport r
         }
         throw new OperationCanceledException("The try is over.");
     }
-
-    /// <summary>The value of a header that comes once.</summary>
-    /// <returns>Null if there is none, or more than one: nobody knows which one holds.</returns>
-    private static string? Only(ResponseHeaders headers, string name)
-    {
-        if (!headers.TryGetValues(name, out IEnumerable<string>? values))
-        {
-            return null;
-        }
-        string? only = null;
-        foreach (string value in values)
-        {
-            if (only is not null)
-            {
-                return null;
-            }
-            only = value;
-        }
-        return only;
-    }
-
-    /// <summary>An ETag without its quotes. HTTP writes it with them, and with nothing before or behind.</summary>
-    /// <returns>
-    /// Null if it is none. It is one only if it has the characters that a listed one can have. A weak one does not say that the bytes are the same, and a proxy can make
-    /// one of a strong one, so it does not show either that the file has changed.
-    /// </returns>
-    private static string? TagOf(string? header) =>
-        header is ['"', .. { Length: > 0 } inside, '"']
-        && !inside.Contains('"', StringComparison.Ordinal)
-        && !inside.AsSpan().ContainsAnyExceptInRange('!', '~')
-            ? inside
-            : null;
 
     /// <summary>Whether a header Content-Range names all that was asked for. It may leave the length of the whole file open, with a star.</summary>
     private bool IsTheRange(string? header)

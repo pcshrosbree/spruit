@@ -69,7 +69,7 @@ internal sealed class TryPolicy(Uri container, TimeProvider clock) : HttpPipelin
             await TakeBodyAsync(response, current, message.CancellationToken).ConfigureAwait(false);
             if (current is { AsksForKind: true, IsGood: true })
             {
-                current.IsFolder = IsFolder(response.Headers);
+                current.Properties = PropertiesIn(response.Headers);
                 message.Response = new TakenAnswer(response);
             }
             else if (current is { Part: not null, IsGood: true })
@@ -84,10 +84,17 @@ internal sealed class TryPolicy(Uri container, TimeProvider clock) : HttpPipelin
         }
     }
 
-    /// <summary>Only an account with folders has the header. If it comes more than once, the library joins the values, and that is no folder.</summary>
-    private static bool IsFolder(ResponseHeaders headers) =>
-        headers.TryGetValue("x-ms-resource-type", out string? kind)
-        && string.Equals(kind, "directory", StringComparison.OrdinalIgnoreCase);
+    /// <summary>Only an account with folders has the header for the kind.</summary>
+    private static EntryProperties PropertiesIn(ResponseHeaders headers) =>
+        new(
+            string.Equals(
+                AnswerHeaders.Only(headers, "x-ms-resource-type"),
+                "directory",
+                StringComparison.OrdinalIgnoreCase
+            ),
+            AnswerHeaders.LengthOf(AnswerHeaders.Only(headers, "Content-Length")),
+            AnswerHeaders.TagOf(AnswerHeaders.Only(headers, "ETag"))
+        );
 
     private bool LeadsToTheContainer(RequestUriBuilder address) =>
         string.Equals(address.Scheme, container.Scheme, StringComparison.OrdinalIgnoreCase)

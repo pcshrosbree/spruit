@@ -61,13 +61,13 @@ public sealed class StorageFailureTests
         return await ListAsync(connection, marker);
     }
 
-    private static async Task<TryAnswer<StorageAnswer<bool>>> IsFolderAsync(ServerAnswer answer)
+    private static async Task<TryAnswer<StorageAnswer<EntryProperties>>> PropertiesAsync(ServerAnswer answer)
     {
         await using StorageServer server = new(_ => answer);
         using HttpClient connection = ToServer.Client(server.Port);
         StorageContainer container = await SignedIn.ContainerAsync(s_address, connection, new NoonClock());
-        TryAnswer<StorageAnswer<bool>> result = await container
-            .IsFolderAsync(container.AddressOf("a/b")!, new SilenceCount(), Cancel)
+        TryAnswer<StorageAnswer<EntryProperties>> result = await container
+            .PropertiesAsync(container.AddressOf("a/b")!, new SilenceCount(), Cancel)
             .WaitAsync(s_longEnough, Cancel);
         server.Requests.ShouldHaveSingleItem().Target.ShouldBe("/files/a/b");
         return result;
@@ -377,12 +377,14 @@ public sealed class StorageFailureTests
     [InlineData("x-ms-resource-type: directory\r\nx-ms-resource-type: directory\r\n", false)]
     [InlineData("x-ms-resource-type: directory\r\nx-ms-resource-type: \r\n", false)]
     [InlineData("x-ms-resource-type: directory\r\nx-ms-resource-type: file\r\n", false)]
-    public async Task IsFolderAsync_Entry_SaysWhatStorageSays(string header, bool isFolder)
+    public async Task PropertiesAsync_Entry_SaysWhatStorageSays(string header, bool isFolder)
     {
-        TryAnswer<StorageAnswer<bool>> answer = await IsFolderAsync(ServerAnswer.Of(200, headers: header));
+        TryAnswer<StorageAnswer<EntryProperties>> answer = await PropertiesAsync(ServerAnswer.Of(200, headers: header));
 
         answer.Outcome.ShouldBe(new TryOutcome(null));
-        answer.Answer.ShouldBe(new StorageAnswer<bool>(isFolder, new AnswerHead(200, null, null)));
+        answer.Answer.HasValue(out EntryProperties said).ShouldBeTrue();
+        said.IsFolder.ShouldBe(isFolder);
+        answer.Answer.Head.ShouldBe(new AnswerHead(200, null, null));
     }
 
     /// <summary>An address is tidied up when it is made, and would then mean another entry, or lead out of the container.</summary>
@@ -428,14 +430,14 @@ public sealed class StorageFailureTests
     [InlineData("...", "...")]
     [InlineData("a b+c\r\nd", "a%20b%2Bc%0D%0Ad")]
     [InlineData("\u00E9\uD83D\uDE00~_-", "%C3%A9%F0%9F%98%80~_-")]
-    public async Task IsFolderAsync_AnyOtherName_IsAskedAboutAsItIs(string name, string target)
+    public async Task PropertiesAsync_AnyOtherName_IsAskedAboutAsItIs(string name, string target)
     {
         await using StorageServer server = new(_ => ServerAnswer.Of(200));
         using HttpClient connection = ToServer.Client(server.Port);
         StorageContainer container = await SignedIn.ContainerAsync(s_address, connection, new NoonClock());
 
         await container
-            .IsFolderAsync(container.AddressOf(name).ShouldNotBeNull(), new SilenceCount(), Cancel)
+            .PropertiesAsync(container.AddressOf(name).ShouldNotBeNull(), new SilenceCount(), Cancel)
             .WaitAsync(s_longEnough, Cancel);
 
         server.Requests.ShouldHaveSingleItem().Target.ShouldBe("/files/" + target);
@@ -579,11 +581,14 @@ public sealed class StorageFailureTests
     }
 
     [Fact]
-    public async Task IsFolderAsync_EntryThatIsGone_IsAnAnswer() =>
-        (await IsFolderAsync(ServerAnswer.Of(404, headers: "x-ms-error-code: BlobNotFound\r\n"))).ShouldBe(
+    public async Task PropertiesAsync_EntryThatIsGone_IsAnAnswer() =>
+        (await PropertiesAsync(ServerAnswer.Of(404, headers: "x-ms-error-code: BlobNotFound\r\n"))).ShouldBe(
             new(
                 new TryOutcome(null),
-                new StorageAnswer<bool>(AnswerFault.Gone, new AnswerHead(404, ServiceError.BlobNotFound, null))
+                new StorageAnswer<EntryProperties>(
+                    AnswerFault.Gone,
+                    new AnswerHead(404, ServiceError.BlobNotFound, null)
+                )
             )
         );
 
@@ -597,17 +602,17 @@ public sealed class StorageFailureTests
     [InlineData(203)]
     [InlineData(204)]
     [InlineData(206)]
-    public async Task IsFolderAsync_AnotherSuccessThan200_IsNoAnswerAndIsNotTriedAgain(int status) =>
-        (await IsFolderAsync(ServerAnswer.Of(status, headers: "x-ms-resource-type: directory\r\n"))).ShouldBe(
+    public async Task PropertiesAsync_AnotherSuccessThan200_IsNoAnswerAndIsNotTriedAgain(int status) =>
+        (await PropertiesAsync(ServerAnswer.Of(status, headers: "x-ms-resource-type: directory\r\n"))).ShouldBe(
             new(
                 new TryOutcome(null),
-                new StorageAnswer<bool>(AnswerFault.NotWhatWasAsked, new AnswerHead(status, null, null))
+                new StorageAnswer<EntryProperties>(AnswerFault.NotWhatWasAsked, new AnswerHead(status, null, null))
             )
         );
 
     [Fact]
-    public async Task IsFolderAsync_BusyStorage_CanBeTriedAgain() =>
-        (await IsFolderAsync(ServerAnswer.Of(503))).Outcome.ShouldBe(new TryOutcome(RetryFailure.Busy, 503));
+    public async Task PropertiesAsync_BusyStorage_CanBeTriedAgain() =>
+        (await PropertiesAsync(ServerAnswer.Of(503))).Outcome.ShouldBe(new TryOutcome(RetryFailure.Busy, 503));
 
     /// <summary>Grants no wait, and notes what it hears.</summary>
     private sealed class Notes : IRetryStrategy

@@ -46,8 +46,8 @@ internal sealed class StorageTry(RequestKind kind, ITryReport report)
     /// </summary>
     public bool AsksForKind { get; init; }
 
-    /// <summary>After a good answer to that question: storage has said that the entry is a folder (decision 0122, points 3 and 4).</summary>
-    public bool IsFolder { get; set; }
+    /// <summary>What storage has said about the entry, after a good answer to that question.</summary>
+    public EntryProperties Properties { get; set; }
 
     /// <summary>What is wrong with the answer, although storage says that all went well. Null if nothing is, or nobody has looked.</summary>
     public AnswerFault? Fault { get; set; }

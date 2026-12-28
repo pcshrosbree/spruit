@@ -832,7 +832,7 @@ public sealed class StorageSignInTests
     [Theory]
     [InlineData("directory", "file", false)]
     [InlineData("file", "directory", true)]
-    public async Task IsFolderAsync_StorageDemandsASignIn_GoesByTheSecondAnswer(
+    public async Task PropertiesAsync_StorageDemandsASignIn_GoesByTheSecondAnswer(
         string first,
         string second,
         bool isFolder
@@ -852,20 +852,20 @@ public sealed class StorageSignInTests
             TimeProvider.System
         );
 
-        TryAnswer<StorageAnswer<bool>> said = await container
-            .IsFolderAsync(container.AddressOf("a").ShouldNotBeNull(), new SilenceNotes(), Cancel)
+        TryAnswer<StorageAnswer<EntryProperties>> said = await container
+            .PropertiesAsync(container.AddressOf("a").ShouldNotBeNull(), new SilenceNotes(), Cancel)
             .WaitAsync(s_longEnough, Cancel);
 
         said.Outcome.Failure.ShouldBeNull();
-        said.Answer.HasValue(out bool found).ShouldBeTrue();
-        found.ShouldBe(isFolder);
+        said.Answer.HasValue(out EntryProperties found).ShouldBeTrue();
+        found.IsFolder.ShouldBe(isFolder);
         said.Answer.Head.ShouldNotBeNull().Status.ShouldBe(200);
         server.Requests.Count.ShouldBe(2);
     }
 
     /// <summary>If the second answer doesn't come, nothing of the first one is left, and another try can help.</summary>
     [Fact]
-    public async Task IsFolderAsync_NoAnswerAfterTheDemand_KeepsNothingOfTheDemand()
+    public async Task PropertiesAsync_NoAnswerAfterTheDemand_KeepsNothingOfTheDemand()
     {
         int next = 0;
         await using StorageServer server = new(_ =>
@@ -881,8 +881,8 @@ public sealed class StorageSignInTests
             TimeProvider.System
         );
 
-        TryAnswer<StorageAnswer<bool>> said = await container
-            .IsFolderAsync(container.AddressOf("a").ShouldNotBeNull(), new SilenceNotes(), Cancel)
+        TryAnswer<StorageAnswer<EntryProperties>> said = await container
+            .PropertiesAsync(container.AddressOf("a").ShouldNotBeNull(), new SilenceNotes(), Cancel)
             .WaitAsync(s_longEnough, Cancel);
 
         said.Outcome.Failure.ShouldNotBeNull();
@@ -1049,15 +1049,15 @@ public sealed class StorageSignInTests
     [InlineData("https://account.example.other/files", false)]
     [InlineData("http://account.example:443/files", false)]
     [InlineData("https://account.example:444/files", false)]
-    public async Task IsFolderAsync_EntryOfAnotherContainer_DoesNotGoOut(string address, bool isSent)
+    public async Task PropertiesAsync_EntryOfAnotherContainer_DoesNotGoOut(string address, bool isSent)
     {
         await using StorageServer server = new(_ => ServerAnswer.Of(200));
         using HttpClient connection = ToServer.Client(server.Port);
         StorageContainer container = await SignedIn.ContainerAsync(s_address, connection);
         EntryAddress entry = EntryAddress.Of(new Uri(address), "a").ShouldNotBeNull();
 
-        TryAnswer<StorageAnswer<bool>> answer = await container
-            .IsFolderAsync(entry, new SilenceNotes(), Cancel)
+        TryAnswer<StorageAnswer<EntryProperties>> answer = await container
+            .PropertiesAsync(entry, new SilenceNotes(), Cancel)
             .WaitAsync(s_longEnough, Cancel);
 
         server.Requests.Count.ShouldBe(isSent ? 1 : 0);

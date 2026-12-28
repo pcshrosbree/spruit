@@ -21,6 +21,7 @@ public sealed class AnswerCaseTests
     private const int PagesAtLeast = 101;
     private const int PartsAtLeast = 69;
     private const int FoldersAtLeast = 24;
+    private const int LengthsAtLeast = 20;
     private const int PageLengthsAtLeast = 8;
 
     private static readonly Uri s_address = new("https://account.example/files");
@@ -34,6 +35,7 @@ public sealed class AnswerCaseTests
     private static readonly List<JsonElement> s_pages = CasesIn("pages.json");
     private static readonly List<JsonElement> s_parts = CasesIn("parts.json");
     private static readonly List<JsonElement> s_folders = CasesIn("folders.json");
+    private static readonly List<JsonElement> s_lengths = CasesIn("lengths.json");
     private static readonly List<JsonElement> s_pageLengths = CasesIn("page-lengths.json");
 
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
@@ -49,6 +51,8 @@ public sealed class AnswerCaseTests
     public static TheoryData<string> Parts() => [.. s_parts.Select(one => TextOf(one, "name"))];
 
     public static TheoryData<string> Folders() => [.. s_folders.Select(one => TextOf(one, "name"))];
+
+    public static TheoryData<string> Lengths() => [.. s_lengths.Select(one => TextOf(one, "name"))];
 
     public static TheoryData<string> PageLengths() => [.. s_pageLengths.Select(one => TextOf(one, "name"))];
 
@@ -96,6 +100,7 @@ public sealed class AnswerCaseTests
         s_pages.Count.ShouldBeGreaterThanOrEqualTo(PagesAtLeast);
         s_parts.Count.ShouldBeGreaterThanOrEqualTo(PartsAtLeast);
         s_folders.Count.ShouldBeGreaterThanOrEqualTo(FoldersAtLeast);
+        s_lengths.Count.ShouldBeGreaterThanOrEqualTo(LengthsAtLeast);
         s_pageLengths.Count.ShouldBeGreaterThanOrEqualTo(PageLengthsAtLeast);
     }
 
@@ -262,7 +267,7 @@ public sealed class AnswerCaseTests
     /// <summary>The question goes out as Spruit sends it, for the properties and not for bytes.</summary>
     [Theory]
     [MemberData(nameof(Folders))]
-    public async Task IsFolderAsync_ACaseOfAnEntry_SaysWhatItIs(string name)
+    public async Task PropertiesAsync_ACaseOfAnEntry_SaysWhatItIs(string name)
     {
         JsonElement one = CaseOf(s_folders, name);
         await using StorageServer server = new(_ =>
@@ -271,19 +276,56 @@ public sealed class AnswerCaseTests
         using HttpClient connection = ToServer.Client(server.Port);
         StorageContainer container = await SignedIn.ContainerAsync(s_address, connection);
 
-        TryAnswer<StorageAnswer<bool>> said = await container
-            .IsFolderAsync(container.AddressOf("a.avro").ShouldNotBeNull(), new SilenceCount(), Cancel)
+        TryAnswer<StorageAnswer<EntryProperties>> said = await container
+            .PropertiesAsync(container.AddressOf("a.avro").ShouldNotBeNull(), new SilenceCount(), Cancel)
             .WaitAsync(s_longEnough, Cancel);
 
         string meaning =
             said.Outcome.Failure is { } failure ? MeaningOf(failure)
             : said.Answer.Fault is { } fault ? MeaningOf(fault)
-            : said.Answer.HasValue(out bool isFolder) && isFolder ? "folder"
+            : said.Answer.HasValue(out EntryProperties found) && found.IsFolder ? "folder"
             : "file";
         meaning.ShouldBe(TextOf(one, "result"));
-        server
-            .Requests.ShouldHaveSingleItem()
-            .Headers.Keys.ShouldNotContain(key => key.Equals("x-ms-range", StringComparison.OrdinalIgnoreCase));
+        ServerRequest request = server.Requests.ShouldHaveSingleItem();
+        request.Method.ShouldBe("HEAD");
+        request.Headers.Keys.ShouldNotContain(key => key.Equals("x-ms-range", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The answer goes over a real connection. What follows from it is decided without a further request.</summary>
+    [Theory]
+    [MemberData(nameof(Lengths))]
+    public async Task Of_ACaseOfAFileWithoutAListedByte_SaysWhatFollows(string name)
+    {
+        JsonElement one = CaseOf(s_lengths, name);
+        JsonElement listed = one.GetProperty("listed");
+        await using StorageServer server = new(_ => new ServerAnswer(200, [], HeadersOf(one), GivesLength: false));
+        using HttpClient connection = ToServer.Client(server.Port);
+        StorageContainer container = await SignedIn.ContainerAsync(s_address, connection);
+        EntryAddress address = container.AddressOf("a.avro").ShouldNotBeNull();
+        TryAnswer<StorageAnswer<EntryProperties>> said = await container
+            .PropertiesAsync(address, new SilenceCount(), Cancel)
+            .WaitAsync(s_longEnough, Cancel);
+        said.Answer.HasValue(out EntryProperties properties).ShouldBeTrue();
+        long? listedLength = listed.GetProperty("length").Deserialize<long?>();
+        ListedBlob blob = new("a.avro", listedLength, TextOf(listed, "etag"), IsArchived: false);
+
+        FileStart start = FileStart.Of(blob, address, properties);
+
+        string result =
+            start.Obstacle is { } obstacle
+                ? FileStart.KindOf(obstacle) switch
+                {
+                    FileFailureKind.SomebodyHasToAct => "somebody-has-to-act",
+                    FileFailureKind.Changed => "file-changed",
+                    var other => $"{other}",
+                }
+            : start.File.ShouldNotBeNull().Length > 0 ? "read"
+            : "damaged";
+        result.ShouldBe(TextOf(one, "result"));
+        // The first request for a part has to name the listed version, and not the one of the answer.
+        (start.File?.ETag ?? TextOf(listed, "etag")).ShouldBe(TextOf(listed, "etag"));
+        long? length = start.File is { Length: > 0 } file ? file.Length : null;
+        length.ShouldBe(one.GetProperty("length").Deserialize<long?>());
     }
 
     [Theory]

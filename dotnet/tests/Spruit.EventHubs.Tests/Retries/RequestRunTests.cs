@@ -750,6 +750,44 @@ public sealed class RequestRunTests
         seen.ShouldBe(["prepared", "given up", "ended, told to stop"]);
     }
 
+    /// <summary>
+    /// Sending never fails by its contract, but memory can be lacking anywhere. The exception comes out as it is, and what the try has begun hears that nobody waits for it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RunAsync_SendingFails_TheTryIsClosedAndToldToStop(bool atOnce)
+    {
+        using RequestClock clock = new();
+        List<string> seen = [];
+        CancellationToken stops = default;
+        TimeZoneNotFoundException failure = new();
+        NoWait strategy = new()
+        {
+            InEnded = () => seen.Add(stops.IsCancellationRequested ? "ended, told to stop" : "ended"),
+        };
+        Noted work = FailsToSend(seen, failure, atOnce, stop => stops = stop);
+
+        TimeZoneNotFoundException thrown = await Should.ThrowAsync<TimeZoneNotFoundException>(() =>
+            Request(work, strategy, clock).RunAsync()
+        );
+
+        thrown.ShouldBeSameAs(failure);
+        seen.ShouldBe(["prepared", "given up", "ended, told to stop"]);
+    }
+
+    /// <summary>Work whose try throws at once, or whose task fails. It hands out its signal to stop first.</summary>
+    private static Noted FailsToSend(
+        List<string> seen,
+        Exception failure,
+        bool atOnce,
+        Action<CancellationToken> hears
+    ) => new(seen, (_, stop) =>
+        {
+            hears(stop);
+            return atOnce ? throw failure : Task.FromException<TryAnswer<string>>(failure);
+        });
+
     /// <summary>Work whose try never ends by itself, and that hands out its signal to stop.</summary>
     private static Noted Hears(List<string> seen, Task<TryAnswer<string>> comes, Action<CancellationToken> hears) =>
         new(seen, (_, stop) =>

@@ -22,10 +22,26 @@ public sealed class StorageServerTests
 
     private static async Task<Socket> AskAsync(StorageServer server)
     {
+        byte[] request = "GET / HTTP/1.1\r\n\r\n"u8.ToArray();
         Socket client = new(SocketType.Stream, ProtocolType.Tcp);
-        await client.ConnectAsync(new IPEndPoint(IPAddress.Loopback, server.Port), Cancel);
-        await client.SendAsync("GET / HTTP/1.1\r\n\r\n"u8.ToArray(), Cancel);
-        return client;
+        bool isSent = false;
+        try
+        {
+            await client
+                .ConnectAsync(new IPEndPoint(IPAddress.Loopback, server.Port), Cancel)
+                .AsTask()
+                .WaitAsync(s_longEnough, Cancel);
+            (await client.SendAsync(request, Cancel).AsTask().WaitAsync(s_longEnough, Cancel)).ShouldBe(request.Length);
+            isSent = true;
+            return client;
+        }
+        finally
+        {
+            if (!isSent)
+            {
+                client.Dispose();
+            }
+        }
     }
 
     /// <summary>Reads the whole answer, so that nothing is on its way any more.</summary>
@@ -35,7 +51,7 @@ public sealed class StorageServerTests
         byte[] one = new byte[1];
         while (!text.ToString().EndsWith("\r\n\r\nx", StringComparison.Ordinal))
         {
-            (await client.ReceiveAsync(one, Cancel)).ShouldBe(1);
+            (await client.ReceiveAsync(one, Cancel).AsTask().WaitAsync(s_longEnough, Cancel)).ShouldBe(1);
             text.Append((char)one[0]);
         }
     }
@@ -116,6 +132,25 @@ public sealed class StorageServerTests
         BreakOff(client);
         isBroken.SetResult();
 
+        // Before that, nobody could have said that the client has left.
+        (await server.OverAsync(1, s_longEnough, Cancel)).ShouldStartWith("ended with IOException");
+        await Should.ThrowAsync<TimeoutException>(() => server.LeftAsync(s_aMoment, Cancel));
+    }
+
+    /// <summary>What the test itself does between two pieces can fail like a connection. The client has not left for that.</summary>
+    [Fact]
+    public async Task LeftAsync_TheTestsOwnStepFailsLikeAConnection_DoesNotCount()
+    {
+        await using StorageServer server = new(_ => new ServerAnswer(
+            200,
+            ["x"u8.ToArray()],
+            Before: static () =>
+                throw new IOException("made up", new SocketException((int)SocketError.ConnectionReset)),
+            KeepsOpen: true
+        ));
+        using Socket client = await AskAsync(server);
+
+        (await server.OverAsync(1, s_longEnough, Cancel)).ShouldBe("ended with IOException ConnectionReset");
         await Should.ThrowAsync<TimeoutException>(() => server.LeftAsync(s_aMoment, Cancel));
     }
 }

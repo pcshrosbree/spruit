@@ -88,12 +88,12 @@ errors, asynchronous programs and tests.
 **Built, not yet exposed:** some parts of the reader are in this package already, with tests, and no program can call them yet. There is code that
 
 - reads a partition's files one after the other from memory;
-- signs in to Azure Storage, and gets one page of the list of files or one part of a file;
+- signs in to Azure Storage, gets one page of the list of files, and reads one Capture file part by part;
 - makes an event from the bytes of a live message;
 - reads the hub's answer on how far a partition goes;
 - opens an encrypted connection to a hub, with AMQP on it, and hands the hub a token there.
 
-These parts don't work together yet. The code that reads a partition's files doesn't get them from storage. Nothing gets a token for a hub, asks it how far a
+These parts don't work together yet. The code that reads a partition's files one after the other doesn't get them from storage. Nothing gets a token for a hub, asks it how far a
 partition goes, or receives events from it. So no program can read from storage or from a hub.
 
 The [roadmap](https://github.com/pcshrosbree/spruit/blob/main/ROADMAP.md#where-to-start) shows how far each part is. What the reader will promise,

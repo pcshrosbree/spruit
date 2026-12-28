@@ -128,6 +128,13 @@ public sealed class SharedCaseTests
     private static bool StopsInHeader(JsonDocument expected) =>
         Text(expected, "schema") is null && !s_schemaErrors.Contains(Text(expected, "error"));
 
+    /// <summary>The file of a case and the limits that it names, for a read from another source.</summary>
+    internal static (byte[] File, CaptureLimits Limits) FileAndLimits(string name)
+    {
+        using JsonDocument expected = Expected(name);
+        return (File.ReadAllBytes(Path.Combine(s_root, name)), Limits(expected));
+    }
+
     /// <summary>The limits of a case: the defaults, but for those that its <c>limits</c> names.</summary>
     private static CaptureLimits Limits(JsonDocument expected)
     {

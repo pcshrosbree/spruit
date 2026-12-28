@@ -86,7 +86,7 @@ _layout: landing
 <h2 id="today-title">Where Spruit stands</h2>
 <ol class="road">
 <li class="done"><strong>Exists</strong> <span>Spruit reads the events of one Capture file: from a local disk, one block at a time, or from bytes that your program has, such as a download. If Spruit finds a fault in the file, the events that it could read before the fault come first, then an error that says what is wrong and which event came out last, if any did.</span></li>
-<li><strong>Built, not yet exposed</strong> <span>Both libraries have code that reads several files of a partition, code that signs in to storage and asks it for a page of the list of files, code that makes an event from a live message, and code that reads the hub's answer on how far a partition goes. In .NET there is also code that asks storage for a part of a file. No program can use these parts yet.</span></li>
+<li><strong>Built, not yet exposed</strong> <span>Both libraries have code that reads several files of a partition, code that signs in to storage and asks it for a page of the list of files, code that makes an event from a live message, and code that reads the hub's answer on how far a partition goes. In .NET there is also code that reads one Capture file from storage, part by part. No program can use these parts yet.</span></li>
 <li><strong>Next</strong> <span>Reading a partition from its Capture files alone.</span></li>
 <li><strong>Later</strong> <span>The live hub, the switch, merged partitions, and sending events.</span></li>
 </ol>

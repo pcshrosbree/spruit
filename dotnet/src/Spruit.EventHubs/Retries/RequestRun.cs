@@ -305,25 +305,29 @@ internal sealed class RequestRun<T>(
     {
         WorkStop stop = new();
         using RequestWait wait = new(clock, _began, limit, countsSilence: true, cancellationToken);
-        Task<TryAnswer<T>> sent = work.SendAsync(wait, stop.Token);
+        TryAnswer<T>? came = null;
         WaitEnd end;
         try
         {
+            Task<TryAnswer<T>> sent = work.SendAsync(wait, stop.Token);
             wait.ComesWith(sent);
             end = await wait.SettledAsync().ConfigureAwait(false);
+            // An outcome that is there goes before the limit and a cancellation, also if the wait has heard of those first. It does not go before
+            // the silence: the first byte of an answer that comes in time would have ended that.
+            if (end is not WaitEnd.Silence && sent.IsCompleted)
+            {
+                came = await sent.ConfigureAwait(false);
+            }
         }
         catch (Exception)
         {
-            // Memory can be lacking for a timer. Nobody would wait for the try any more, and nobody would tell it.
+            // Memory can be lacking for a timer, or for the try itself. Nobody would wait for the try any more, and nobody would tell it.
             work.TryIsOver(counts: false);
             stop.Tell();
             throw;
         }
-        // An outcome that is there goes before the limit and a cancellation, also if the wait has heard of those first. It does not go before
-        // the silence: the first byte of an answer that comes in time would have ended that.
-        if (end is not WaitEnd.Silence && sent.IsCompleted)
+        if (came is { } answer)
         {
-            TryAnswer<T> answer = await sent.ConfigureAwait(false);
             _brought = answer.Answer;
             _isAnswer = answer.Outcome.Failure is null;
             work.TryIsOver(counts: true);

@@ -210,7 +210,7 @@ public sealed class RequestFaultLayerTests
         StorageContainer container = await SignedIn.ContainerAsync(s_address, connection);
 
         StorageWork<ListingPage> page = container.PageWork("a/", null, null);
-        StorageWork<bool> folder = container.FolderWork(container.AddressOf("a/b c").ShouldNotBeNull());
+        StorageWork<EntryProperties> folder = container.PropertiesWork(container.AddressOf("a/b c").ShouldNotBeNull());
 
         (page.Kind, page.Resource.AbsoluteUri).ShouldBe((RequestKind.ListFiles, "https://account.example/files"));
         (folder.Kind, folder.Resource.AbsoluteUri).ShouldBe(
@@ -279,9 +279,9 @@ public sealed class RequestFaultLayerTests
         }
 
         (await ComesAsync(first.PageWork("", null, null))).ShouldBe(page);
-        (await ComesAsync(first.FolderWork(first.AddressOf("a").ShouldNotBeNull()))).ShouldBe(folder);
+        (await ComesAsync(first.PropertiesWork(first.AddressOf("a").ShouldNotBeNull()))).ShouldBe(folder);
         (await ComesAsync(second.PageWork("", null, null))).ShouldBeTrue();
-        (await ComesAsync(second.FolderWork(second.AddressOf("a").ShouldNotBeNull()))).ShouldBeTrue();
+        (await ComesAsync(second.PropertiesWork(second.AddressOf("a").ShouldNotBeNull()))).ShouldBeTrue();
 
         // Whatever was refused has not been sent.
         server.Requests.Count.ShouldBe(2 + (page ? 1 : 0) + (folder ? 1 : 0));

@@ -63,7 +63,9 @@ public sealed partial class RequestRuleTests
         "Retries/RequestResult.cs",
         "Retries/RequestSteps.cs",
         "Retries/RetryContext.cs",
+        "Storage/AnswerHeaders.cs",
         "Storage/EntryAddress.cs",
+        "Storage/FileStart.cs",
         "Storage/ListedBlob.cs",
         "Storage/ListingShape.cs",
         "Storage/RequestedWait.cs",
@@ -150,7 +152,7 @@ public sealed partial class RequestRuleTests
     /// <summary>
     /// The two methods that send one try. Whoever calls them goes round a layer that stands around the work of the whole request.
     /// </summary>
-    private static bool IsOneTry(string word) => word is "ListAsync" or "IsFolderAsync";
+    private static bool IsOneTry(string word) => word is "ListAsync" or "PropertiesAsync";
 
     /// <summary>.NET's own way to send, or the method that makes it for the library: with <c>var</c>, its type stands nowhere.</summary>
     private static bool IsHttp(string word) => word is "HttpClient" or "HttpMessageInvoker" or "CreateClient";
@@ -201,6 +203,21 @@ public sealed partial class RequestRuleTests
                     .Select(_ => Path.GetRelativePath(s_sources, file).Replace('\\', '/'))
             )
             .ShouldBe(["Tokens/CredentialCalls.cs"]);
+
+    [GeneratedRegex(@"\bnew StoredFile\(", RegexOptions.None, matchTimeoutMilliseconds: 10_000)]
+    private static partial Regex NewStoredFile { get; }
+
+    /// <summary>What decides whether a listed file is read makes it, and nobody goes round that.</summary>
+    [Fact]
+    public void StoredFile_ToRead_IsMadeInOnePlace() =>
+        Directory
+            .EnumerateFiles(s_sources, "*.cs", SearchOption.AllDirectories)
+            .SelectMany(file =>
+                File.ReadLines(file)
+                    .Where(line => NewStoredFile.IsMatch(TextOrComment.Replace(line, " ")))
+                    .Select(_ => Path.GetRelativePath(s_sources, file).Replace('\\', '/'))
+            )
+            .ShouldBe(["Storage/FileStart.cs"]);
 
     public static TheoryData<string> Names() => [.. s_names];
 
