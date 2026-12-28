@@ -63,6 +63,8 @@ Standard. The receiver's speed varied widely in tuning, so neither figure is a p
   it needs to. At each seam (a switch between the two) it checks continuity,
   and reports a possible gap if it goes on without having established it.
 - Starting anywhere: earliest, latest, a sequence number or a time.
+- Sending events with an identifier and a counter in each, and using both when reading, to find
+  missing and repeated events. This is planned for the first release.
 - Partition groups: partitions from several hubs, namespaces and subscriptions merged into one
   deterministic, watermarked stream (unless a group is set to carry on through a stall; see
   [Stall policy](docs/design/groups-and-merge.md#stall-policy)).
@@ -74,7 +76,7 @@ Standard. The receiver's speed varied widely in tuning, so neither figure is a p
 | `Spruit.Core` | `spruit-core` | Event type, stream items, groups, merge, interfaces |
 | `Spruit.EventHubs` | `spruit-eventhubs` | Hybrid reader for Event Hubs with Capture |
 
-More packages follow once the reader passes its fidelity tests, which check that reading the
+More packages follow. Those that build on the reader wait until it passes its fidelity tests, which check that reading the
 same range from Capture and from the hub gives the same events, as
 [invariant 8](docs/design/invariants.md) defines it.
 
@@ -86,8 +88,8 @@ same range from Capture and from the hub gives the same events, as
 | [`docs/decisions/`](docs/decisions/README.md) | Decision records |
 | [`spec/`](spec/README.md) | The specification: Capture files, event model, stream items, seam and merge rules, the source of truth for both languages |
 | [`testdata/`](testdata/README.md) | Golden Capture files and expected outputs, shared by both languages, and AMQP messages, made-up ones and 14 that a hub sent |
-| `dotnet/` | .NET packages and their tests; for now, a skeleton of `Spruit.Core`, and in `Spruit.EventHubs` the read of one Capture file. Separate internal parts read a partition's Capture files from memory, ask storage for one page of the list of files, and make an event from the bytes of a live message. Nothing connects to a hub yet. F# packages are planned |
-| `rust/` | Rust crates and their tests; for now, a skeleton of `spruit-core`, and in `spruit-eventhubs` the read of one Capture file. Separate internal parts read a partition's Capture files from memory, and ask storage for one page of the list of files |
+| `dotnet/` | .NET packages and their tests; for now, a skeleton of `Spruit.Core`, and in `Spruit.EventHubs` the read of one Capture file. Separate internal parts read a partition's Capture files from memory, sign in to storage and ask it for one page of the list of files, make an event from the bytes of a live message, and open an encrypted connection to a hub. Nothing uses that connection yet, and no program can read from a hub. F# packages are planned |
+| `rust/` | Rust crates and their tests; for now, a skeleton of `spruit-core`, and in `spruit-eventhubs` the read of one Capture file. Separate internal parts read a partition's Capture files from memory, ask storage for one page of the list of files, and make an event from the bytes of a live message |
 | [`tools/`](tools/README.md) | `tasks.cs`, the contributor tasks for .NET coverage and the docs build, and the brand-asset check. Planned: a Capture inspector, an event generator and a benchmark harness |
 | [`docs/contributing/`](docs/contributing/) | Coding, testing and workflow conventions; start with [CONTRIBUTING.md](CONTRIBUTING.md) |
 | [`docs/site/`](docs/site/README.md) | Source of the documentation site |

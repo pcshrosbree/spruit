@@ -51,10 +51,11 @@ not do.
   [Trill fork](https://github.com/pcshrosbree/Trill).
 - A Rust adapter that produces Arrow record batches for a columnar Rust stream-processing
   engine built on Arrow. See [Architecture](architecture.md).
+- Sending events with an identifier and a counter in each, and using both when reading, to find
+  missing and repeated events. See [stage 6 of the roadmap](../../ROADMAP.md#6-an-identifier-and-a-counter-in-each-event).
 
 ## Out of scope for now
 
-- Sending events.
 - Other brokers. The design leaves room for them; see [Other brokers](other-brokers.md).
 - Reading the Parquet files that a separate Stream Analytics job writes (the Parquet capture
   path), which is not part of Capture itself.

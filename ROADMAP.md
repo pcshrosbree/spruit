@@ -1,10 +1,11 @@
 # Roadmap
 
 > *Spruit has a design, and can read one Capture file, from a local disk or from bytes that a program supplies. No
-> program can read a partition with it yet. The work comes in five stages: spikes
+> program can read a partition with it yet. The work comes in six stages: spikes
 > against real Capture files and a real hub, a written specification with golden test data, the
 > per-partition reader in .NET and Rust, then groups, merging and coordination, then the
-> adapters. The first three overlap: a part of the reader can be built once the rules that it
+> adapters. The sixth is sending events, with an identifier and a counter in each. It comes before
+> the first release. The first three overlap: a part of the reader can be built once the rules that it
 > rests on are accepted and have golden data. Reading Capture files comes before the live hub.*
 
 [Spruit](README.md) is a client library for .NET and Rust that will present each Azure Event
@@ -102,6 +103,8 @@ cross-implementation tests, in which the .NET and Rust readers give the same eve
 changes and gap items in the same order, and the same end of the stream, from the same inputs;
 and differential fidelity tests, in which the same range read from blobs and from the hub gives the same events, as [invariant 8](docs/design/invariants.md) defines it.
 
+**The first release waits for this stage and for [stage 6](#6-an-identifier-and-a-counter-in-each-event).**
+
 **At the first release,** the pages [Why Spruit](docs/design/why-spruit.md) and
 [The same tasks with both libraries](docs/design/side-by-side.md) are brought up to date: what is in
 place, what changed, and what is still planned. The README then also shows one job done with the
@@ -119,6 +122,32 @@ F#, Reactive Extensions (Rx) and Trill, a streaming query engine
 ([decision 0015](docs/decisions/0015-fsharp-package-priorities.md)). In Rust, the
 Arrow adapter ([decision 0036](docs/decisions/0036-who-owns-an-events-memory.md)).
 
+## 6. An identifier and a counter in each event
+
+**This stage comes before the first release.** It has the last number because other pages and
+decision records name the stages by number.
+
+Azure gives each event a sequence number, a time and an offset. These alone can't always show
+whether an event is missing or came twice. If the sender gives each event an identifier and numbers
+its events without holes, a reader can find both.
+
+The stage has three parts, each in .NET and in Rust:
+
+- **Envelopes** writes and reads the identifier and the counter. A program can use it without the
+  rest of Spruit.
+- **A check when reading** reports missing and repeated events.
+- **A writer** sends events with these fields, through Microsoft's own client.
+
+**What the check can't do:** it works only for events that were sent with these fields. It reports a
+missing event and can't bring it back. If the newest event is missing, that shows only when a later
+one arrives.
+
+None of this is built yet. A decision record comes first. It settles the format, and what a sender
+has to do.
+
+**Done when** the .NET and the Rust code pass the same tests with the same data, and a run in Azure
+has shown that the fields come through Capture unchanged.
+
 ## Where to start
 
 This is what exists in each language today:
@@ -128,10 +157,12 @@ This is what exists in each language today:
 | Read one Capture file | a program can use it | a program can use it |
 | Read a partition's Capture files one after the other, from memory | built, not yet exposed | built, not yet exposed |
 | Ask storage for one page of the list of files | built, not yet exposed | built, not yet exposed |
+| Sign in to storage before a request | built, not yet exposed | no code yet |
 | Try a request to storage again, with waits and a time limit | built, not yet exposed | built, not yet exposed |
 | Tell by the names which files belong to a partition | built, not yet exposed | built, not yet exposed |
 | Make an event from the bytes of a live message | built, not yet exposed | built, not yet exposed |
-| Connect to a hub and receive | no code yet | no code yet |
+| Open an encrypted connection to a hub | built, not yet exposed | no code yet |
+| Sign in to a hub and receive events | no code yet | no code yet |
 
 **Built, not yet exposed** means: the code is in the libraries, with tests. No program can call it yet. The reader of a partition's files doesn't get them from storage yet, and nothing receives events from a hub.
 
@@ -146,6 +177,8 @@ gone or archived, and the read ends with that list. It asks no storage for files
 **Beside it are parts that are not joined to it yet:** in both libraries, asking storage for one page of the list of files,
 the rules for trying a request again, those for file names, and making an event from the
 bytes of a live message. .NET can also read the hub's answer to the question how far a partition goes. Nothing sends that question yet.
+.NET can also sign in to storage before a request, and open an encrypted connection to a hub, whose certificate it checks. Nothing uses
+that connection yet: signing in to the hub, and receiving events from it over AMQP, are still missing.
 
 **The next part is reading files in parts from storage,** so that this reader no longer needs them whole.
 

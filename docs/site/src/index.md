@@ -88,7 +88,7 @@ _layout: landing
 <li class="done"><strong>Exists</strong> <span>Spruit reads the events of one Capture file: from a local disk, one block at a time, or from bytes that your program has, such as a download. If Spruit finds a fault in the file, the events that it could read before the fault come first, then an error that says what is wrong and which event came out last, if any did.</span></li>
 <li><strong>Built, not yet exposed</strong> <span>Both libraries have code that reads several files of a partition, code that asks storage for a page of the list of files, and code that makes an event from a live message. No program can use these parts yet, so Spruit can't read from Azure yet.</span></li>
 <li><strong>Next</strong> <span>Reading a partition from its Capture files alone.</span></li>
-<li><strong>Later</strong> <span>The live hub, the switch, merged partitions.</span></li>
+<li><strong>Later</strong> <span>The live hub, the switch, merged partitions, and sending events.</span></li>
 </ol>
 <p class="small">No packages yet: build from <code>main</code>. <a href="samples/read-file.md">Run this example</a> · <a href="../../../ROADMAP.md#where-to-start">How far each part is</a> · <a href="../../../ROADMAP.md">Roadmap</a></p>
 </div>
@@ -132,7 +132,7 @@ _layout: landing
 </nav>
 
 <div class="closing">
-<p><strong>Spruit is for reading.</strong> It will join a hub's recent events with the older ones in the files, check each join, and merge partitions into one order. It doesn't send events. <a href="../../design/why-spruit.md">Why Spruit</a></p>
+<p><strong>What Spruit is for.</strong> It will join a hub's recent events with the older ones in the files, check each join, and merge partitions into one order. We plan that it also sends events, with an identifier and a counter in each. <a href="../../design/why-spruit.md">Why Spruit</a></p>
 <p>Source, issues and pull requests: <a href="https://github.com/pcshrosbree/spruit">Spruit on GitHub</a></p>
 </div>
 </div>

@@ -82,11 +82,19 @@ errors, asynchronous programs and tests.
   establish that nothing is missing, it stays with the source that it has, or puts a *gap item* into the stream before it goes on, or ends
   the read with an error. Some losses can't be noticed.
 - **A start where you want it:** the oldest event, only new events, a time, a sequence number, an offset or a checkpoint.
+- **An identifier and a counter in each event,** for a program that has to know whether an event is missing or came twice. We plan that
+  Spruit writes both when it sends, and checks them when it reads. None of this is built yet.
 
-**Built, not yet exposed:** some of it is in this package already, with tests, and no program can call it yet. One part reads a partition's
-files one after the other from memory. Another gets one page of the list of files from Azure Storage. A third makes an event from the
-bytes of a live message, and a fourth reads the hub's answer on how far a partition goes. They aren't connected to each other. Nothing fetches
-the files, asks the hub or receives events from it yet.
+**Built, not yet exposed:** some parts of the reader are in this package already, with tests, and no program can call them yet. There is code that
+
+- reads a partition's files one after the other from memory;
+- signs in to Azure Storage, and gets one page of the list of files;
+- makes an event from the bytes of a live message;
+- reads the hub's answer on how far a partition goes;
+- opens an encrypted connection to a hub.
+
+These parts don't work together yet. Nothing fetches the files, signs in to a hub, asks it or receives events from it. So no program can
+read from a hub.
 
 The [roadmap](https://github.com/pcshrosbree/spruit/blob/main/ROADMAP.md#where-to-start) shows how far each part is. What the reader will promise,
 and what it can't, is in [What Spruit promises about delivery](https://pcshrosbree.github.io/spruit/guide/delivery.html).

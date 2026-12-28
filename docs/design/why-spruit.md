@@ -1,6 +1,6 @@
 # Why Spruit
 
-> *Spruit will read a partition of an event hub as one stream: older events from the files that Event Hubs Capture has written to storage, recent ones from the hub. At each switch it will check that the two fit together, and report a possible gap if the check fails and it cannot stay where it is. It will also merge several partitions into one order, and let a test stage a gap or a restart. It has no release yet, and it will only read: it does not send events.*
+> *Spruit will read a partition of an event hub as one stream: older events from the files that Event Hubs Capture has written to storage, recent ones from the hub. At each switch it will check that the two fit together, and report a possible gap if the check fails and it cannot stay where it is. It will also merge several partitions into one order, and let a test stage a gap or a restart. It has no release yet. We plan that the first one can also send events, with an identifier and a counter in each.*
 
 > **Status:** early development, with no release yet. So far, a program can only read one Capture file, from a local disk or from its bytes. The rest of what this page says about Spruit is planned or not usable yet, and each part names its stage of the [roadmap](../../ROADMAP.md) if it has one. [What Spruit does not do](#what-spruit-does-not-do) has the limits, also for a program that needs only the events in the hub. What the page says about Microsoft's library was read in its documentation in December 2026.
 
@@ -92,7 +92,7 @@ Both languages follow [one specification](../../spec/README.md) and already shar
 ## What Spruit does not do
 
 - **It has no release yet.** The note at the top says what exists so far, and each part above names its stage of the roadmap if it has one.
-- **It does not send events.** Sending is [out of scope](overview.md#out-of-scope-for-now). A program can send with Microsoft's library and read with Spruit.
+- **It can't send events yet.** Sending is planned for the first release, as [stage 6 of the roadmap](../../ROADMAP.md#6-an-identifier-and-a-counter-in-each-event). A program can send with Microsoft's library and read with Spruit.
 - **It adds little if the events in the hub are enough** and a program needs nothing else from the list of [what only Spruit plans](#what-only-one-of-them-offers). If you tell Spruit that a hub has no Capture, it will [read only from the hub](../decisions/0063-a-hub-without-capture.md), as far back as the hub keeps events. Gap reporting, partition merging, the testing packages, recordings and the adapters still apply then.
 - **It is for .NET and Rust only,** and in .NET at first for .NET 10 and .NET 11. The [second list below](#what-only-one-of-them-offers) names the languages and platforms that Microsoft's clients have and Spruit won't.
 - **Speed is no reason to use it.** The design [does not depend on being faster](../decisions/0034-spike-b-does-not-decide-whether-to-build.md). [Performance](performance.md) has what was measured.
@@ -123,7 +123,7 @@ Both languages follow [one specification](../../spec/README.md) and already shar
 
 | What | Will Spruit have it? | Source |
 | --- | --- | --- |
-| Send events | Not planned | [Client library for .NET](https://learn.microsoft.com/dotnet/api/overview/azure/messaging.eventhubs-readme) |
+| Send events | Stage 6, through Microsoft's own client | [Client library for .NET](https://learn.microsoft.com/dotnet/api/overview/azure/messaging.eventhubs-readme) |
 | Java, Python, JavaScript, Go and C | Not planned | [Client SDKs](https://learn.microsoft.com/azure/event-hubs/sdks) |
 | .NET Framework, through .NET Standard | No: [.NET 10 and .NET 11](../decisions/0005-dotnet-sdk-and-targets.md) at first | [Client SDKs](https://learn.microsoft.com/azure/event-hubs/sdks) |
 | Share a hub's partitions among the instances of a program | Stage 4, by [groups of partitions](coordination.md) | [Partition load balancing](https://learn.microsoft.com/azure/event-hubs/event-processor-balance-partition-load) |
@@ -137,7 +137,7 @@ Microsoft also has [a client for Rust](https://docs.rs/azure_messaging_eventhubs
 
 ## How the two are related
 
-- **Spruit is not built on Microsoft's Event Hubs client.** Its live reader is to speak AMQP itself, for two reasons ([decision 0018](../decisions/0018-dotnet-amqp-transport-microsoft-azure-amqp.md)):
+- **Spruit's live reader is not built on Microsoft's Event Hubs client.** It is to speak AMQP itself, for two reasons ([decision 0018](../decisions/0018-dotnet-amqp-transport-microsoft-azure-amqp.md)):
   - It has to grant the link's *credit* itself, the number of events that the hub may send. So a slow program stalls the reader, and memory stays bounded.
   - It has to see every reconnect, to check its place again.
 

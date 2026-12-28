@@ -21,7 +21,7 @@ The marks mean:
 | Merge partitions of several hubs into one stream ([groups and merge](../../../design/groups-and-merge.md)) | Designed |
 | Share the work among several copies of a service, and store checkpoints ([coordination](../../../design/coordination.md)) | Designed. How a store refuses the writes of a former owner is open |
 
-Spruit only reads events, and doesn't send any. The [roadmap](../../../../ROADMAP.md) has the order of the parts.
+Spruit can't send events yet. For the first release, we plan that it writes an identifier and a counter into each event that it sends, and uses both when reading, to find missing and repeated events. We haven't chosen the format yet. The [roadmap](../../../../ROADMAP.md) has the order of the parts.
 
 ## Delivery
 
@@ -49,7 +49,7 @@ All of this is *designed*, and we haven't tried WebSockets, a proxy, a private e
 ## Sign-in and rights
 
 - **Microsoft Entra ID, with a credential that your program supplies,** best a managed identity. The addresses of the namespace and the container decide who gets the tokens, so take them only from a source that you trust. *Designed.* Whether a key or a connection string can be used instead is *open* ([#34](https://github.com/pcshrosbree/spruit/issues/34)).
-- **Read access is enough for the events:** *Azure Event Hubs Data Receiver* on the hub, and *Storage Blob Data Reader* on the Capture container. Checkpoints need write access to a container of their own. If Spruit is to look up the settings of Capture by itself, it also needs a right such as *Reader* on the hub. Give it the settings, and it doesn't. *Designed* ([using Spruit safely](../../../../SECURITY.md#using-spruit-safely)).
+- **Read access is enough to read the events:** *Azure Event Hubs Data Receiver* on the hub, and *Storage Blob Data Reader* on the Capture container. Checkpoints need write access to a container of their own. If Spruit is to look up the settings of Capture by itself, it also needs a right such as *Reader* on the hub. Give it the settings, and it doesn't. *Designed* ([using Spruit safely](../../../../SECURITY.md#using-spruit-safely)).
 
 ## Security
 
