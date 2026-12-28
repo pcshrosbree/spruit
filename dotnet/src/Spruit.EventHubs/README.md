@@ -91,7 +91,7 @@ errors, asynchronous programs and tests.
 - signs in to Azure Storage, and gets one page of the list of files;
 - makes an event from the bytes of a live message;
 - reads the hub's answer on how far a partition goes;
-- opens an encrypted connection to a hub.
+- opens an encrypted connection to a hub, with AMQP on it.
 
 These parts don't work together yet. Nothing fetches the files, signs in to a hub, asks it or receives events from it. So no program can
 read from a hub.
@@ -110,8 +110,8 @@ and what it can't, is in [What Spruit promises about delivery](https://pcshrosbr
   for the disk without your thread, five minutes for each step unless you set another limit.
 - **Limit the memory of a program that reads files from others.** A crafted file of less than 1 MB can need almost 2 GB. If memory runs
   out, the loop throws an `OutOfMemoryException`, or the system ends the process.
-- **The package brings Microsoft's storage library,** also if you read only local files. With what that library needs, these are 20 packages
-  on .NET 10 and 12 on .NET 11, Spruit's own not counted. Nothing public uses it yet.
+- **The package brings Microsoft's libraries for storage and for AMQP,** also if you read only local files. With what they need, these are 21
+  packages on .NET 10 and 13 on .NET 11, Spruit's own not counted. Nothing public uses them yet.
 
 [All the limits, and what happens at each](https://pcshrosbree.github.io/spruit/guide/limits.html)
 

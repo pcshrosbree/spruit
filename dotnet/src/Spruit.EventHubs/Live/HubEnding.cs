@@ -40,7 +40,7 @@ internal enum HubEndingKind
     /// <summary>The connection could not be made, or it broke. The step says which.</summary>
     ConnectionFailed,
 
-    /// <summary>The hub closed the link and gave no error.</summary>
+    /// <summary>The hub closed the link or the connection and gave no error.</summary>
     ClosedWithoutError,
 
     /// <summary>What came breaks the protocol, or one of Spruit's limits.</summary>
@@ -62,7 +62,7 @@ internal enum HubStep
     /// <summary>Agreeing on the encryption, and checking the certificate.</summary>
     Tls,
 
-    /// <summary>Handing over the token.</summary>
+    /// <summary>Greeting the hub, and handing over the token.</summary>
     SignIn,
 
     /// <summary>Opening the link to the partition.</summary>

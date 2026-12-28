@@ -8,6 +8,8 @@ extend-ignore-identifiers-re = [
 
 [default.extend-identifiers]
 # Valid identifiers that typos would otherwise split and flag. Keep this list short and sorted.
+# A property of Microsoft.Azure.Amqp, spelled so.
+BytesTransfered = "BytesTransfered"
 PNGs = "PNGs"
 
 [default.extend-words]

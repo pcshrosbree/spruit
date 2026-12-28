@@ -162,6 +162,7 @@ This is what exists in each language today:
 | Tell by the names which files belong to a partition | built, not yet exposed | built, not yet exposed |
 | Make an event from the bytes of a live message | built, not yet exposed | built, not yet exposed |
 | Open an encrypted connection to a hub | built, not yet exposed | no code yet |
+| Open an AMQP connection on it, and notice when it breaks or falls silent | built, not yet exposed | no code yet |
 | Sign in to a hub and receive events | no code yet | no code yet |
 
 **Built, not yet exposed** means: the code is in the libraries, with tests. No program can call it yet. The reader of a partition's files doesn't get them from storage yet, and nothing receives events from a hub.
@@ -177,8 +178,8 @@ gone or archived, and the read ends with that list. It asks no storage for files
 **Beside it are parts that are not joined to it yet:** in both libraries, asking storage for one page of the list of files,
 the rules for trying a request again, those for file names, making an event from the
 bytes of a live message, and reading the hub's answer to the question how far a partition goes. Nothing sends that question yet.
-.NET can also sign in to storage before a request, and open an encrypted connection to a hub, whose certificate it checks. Nothing uses
-that connection yet: signing in to the hub, and receiving events from it over AMQP, are still missing.
+.NET can also sign in to storage before a request, and open an encrypted connection to a hub. It checks the
+hub's certificate and speaks AMQP on that connection. Signing in to the hub, and receiving events from it, are still missing.
 
 **The next part is reading files in parts from storage,** so that this reader no longer needs them whole.
 

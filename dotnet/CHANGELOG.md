@@ -27,3 +27,5 @@ each section. The Rust crates keep their own changelogs, beside each crate.
   because too many earlier ones still wait for the disk.
 - `Spruit.EventHubs` depends on `Azure.Storage.Blobs`, for reading Capture's files from Azure
   Storage, which is still planned. With it come 20 packages in all on .NET 10, and 12 on .NET 11.
+- `Spruit.EventHubs` depends on `Microsoft.Azure.Amqp`, for reading live events from a hub, which is still
+  planned. It brings no other package.

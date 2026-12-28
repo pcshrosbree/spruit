@@ -29,6 +29,8 @@
     <!-- The lowest version that Spruit asks for, not only the one that it is built with (decision 0099). It brings
          Apache.Arrow, which is Apache-2.0 (decision 0072). -->
     <PackageVersion Include="Azure.Storage.Blobs" Version="12.30.2" />
+    <!-- MIT. Reads live events over AMQP (decision 0018). It brings nothing else along. -->
+    <PackageVersion Include="Microsoft.Azure.Amqp" Version="2.7.5" />
   </ItemGroup>
 
   <ItemGroup Label="Samples">

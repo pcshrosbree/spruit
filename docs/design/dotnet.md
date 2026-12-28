@@ -40,7 +40,7 @@
   and, when they were opened, chose the same transport, the same host, and the same proxy or none. Links are
   multiplexed over that connection ([decision 0101](../decisions/0101-how-spruit-connects.md), point 16).
 - An internal part of its own opens the connection, over TCP or WebSockets, and gives the library a transport.
-  It is designed and not built (the same record, points 17 to 19).
+  Over TCP, it is built and not yet exposed. WebSockets are designed and not built (the same record, points 17 to 19).
 
 ## Tokens
 
