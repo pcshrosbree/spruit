@@ -39,6 +39,9 @@ internal enum NameFormatFault
     /// <summary>It has one of the characters that shared access signatures and connection strings need.</summary>
     ForbiddenCharacter,
 
+    /// <summary>It has a control character, such as a line break.</summary>
+    ControlCharacter,
+
     /// <summary>It has a brace outside its fields.</summary>
     StrayBrace,
 
@@ -101,7 +104,9 @@ internal sealed class NameFormat
     public static NameFormat? Create(string format, string namespaceName, string hub, out NameFormatFault? fault)
     {
         List<NamePart> parts = PartsOf(format);
-        fault = FaultOf(parts) ?? (HasDotsAlone(format) ? NameFormatFault.DotsAlone : null);
+        fault = format.Any(char.IsControl)
+            ? NameFormatFault.ControlCharacter
+            : FaultOf(parts) ?? (HasDotsAlone(format) ? NameFormatFault.DotsAlone : null);
         if (fault is not null)
         {
             return null;

@@ -17,7 +17,7 @@ public sealed class AnswerCaseTests
     private const int WaitsAtLeast = 48;
     private const int CodesAtLeast = 24;
     private const int IdsAtLeast = 18;
-    private const int PagesAtLeast = 90;
+    private const int PagesAtLeast = 91;
 
     private static readonly Uri s_address = new("https://account.example/files");
 

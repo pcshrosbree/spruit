@@ -25,7 +25,6 @@ TEXTS = {MARKER, (*FILE, "Name"), *((*FILE, "Properties", name) for name in ("Et
 PLACES = {LIST[:1], LIST, FILE, (*FILE, "Properties"), *TEXTS}
 # What could be a file, or the way to the next page. It may stand in its own place alone.
 USED = {"Blobs", "Blob", "NextMarker"}
-FORBIDDEN = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
 
 
 class UnreadableError(Exception):
@@ -33,7 +32,7 @@ class UnreadableError(Exception):
 
 
 class Page:
-    """Reads one page. Python's reader finds what is not XML at all, and this the rest."""
+    """Reads one page. Python's reader finds what is not XML at all, also any other character that XML does not allow, and this the rest."""
 
     def __init__(self, text):
         self.path = []
@@ -43,7 +42,9 @@ class Page:
         self.next = None
         self.text = ""
         self.is_encoded = False
-        self.check_characters(text)
+        if "\0" in text:
+            # With one behind each character, Python's reader would take the bytes for UTF-16.
+            raise UnreadableError("a character that XML does not allow")
         reader = expat.ParserCreate()
         reader.StartElementHandler = self.start
         reader.EndElementHandler = self.end
@@ -57,12 +58,6 @@ class Page:
             raise UnreadableError(str(error)) from error
         if LIST not in self.seen:
             raise UnreadableError("no list")
-
-    @staticmethod
-    def check_characters(text):
-        # Python's reader refuses one that is written as a number, but takes U+FFFE and U+FFFF as they are.
-        if FORBIDDEN.search(text):
-            raise UnreadableError("a character that XML does not allow")
 
     def start(self, name, attributes):
         if ":" in name or any(key == "xmlns" or ":" in key for key in attributes):

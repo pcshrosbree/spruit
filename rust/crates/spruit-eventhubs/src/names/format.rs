@@ -72,6 +72,8 @@ pub(super) enum Part {
 pub(super) enum FormatFault {
     #[error("the name format has one of the characters `?`, `&`, `;` and `%`")]
     ForbiddenCharacter,
+    #[error("the name format has a control character, such as a line break")]
+    ControlCharacter,
     #[error("the name format has a brace outside its fields")]
     StrayBrace,
     #[error("the name format does not have all nine fields")]
@@ -99,6 +101,9 @@ pub(super) struct NameFormat {
 impl NameFormat {
     /// The format for this hub, from Azure's own text for it. The names of the namespace and the hub are not checked here.
     pub(super) fn new(format: &str, namespace: &str, hub: &str) -> Result<Self, FormatFault> {
+        if format.contains(char::is_control) {
+            return Err(FormatFault::ControlCharacter);
+        }
         let parts = parts_of(format);
         check(&parts)?;
         if has_dots_alone(format) {

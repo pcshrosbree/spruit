@@ -368,5 +368,96 @@
     "namespace": "contoso",
     "hub": "orders",
     "refused": false
+  },
+  {
+    "description": "A line feed at the end, as when the format is read from a file.",
+    "format": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}\n",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true
+  },
+  {
+    "description": "A carriage return and a line feed at the end.",
+    "format": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}\r\n",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true
+  },
+  {
+    "description": "A line feed at the beginning.",
+    "format": "\n{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true
+  },
+  {
+    "description": "A tab in the middle.",
+    "format": "{Namespace}/{EventHub}\t/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true
+  },
+  {
+    "description": "U+0000, the first control character.",
+    "format": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/a\u0000",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true
+  },
+  {
+    "description": "U+001F, the last one before the space.",
+    "format": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/a\u001f",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true
+  },
+  {
+    "description": "A space is no control character.",
+    "format": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/a b",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": false
+  },
+  {
+    "description": "U+007E, right before the next control character.",
+    "format": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/a~",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": false
+  },
+  {
+    "description": "U+007F, a control character behind ASCII's printable ones.",
+    "format": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/a\u007f",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true
+  },
+  {
+    "description": "U+0080, the first control character beyond ASCII.",
+    "format": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/a\u0080",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true
+  },
+  {
+    "description": "U+009F, the last control character.",
+    "format": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/a\u009f",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": true
+  },
+  {
+    "description": "U+00A0, a space that does not break, is none.",
+    "format": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/a\u00a0b",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": false
+  },
+  {
+    "description": "U+200B is not seen either, but it is no control character.",
+    "format": "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/a\u200bb",
+    "namespace": "contoso",
+    "hub": "orders",
+    "refused": false
   }
 ]

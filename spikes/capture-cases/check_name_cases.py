@@ -12,6 +12,7 @@ import pathlib
 import re
 import string
 import sys
+import unicodedata
 from collections import deque
 
 NAMES = pathlib.Path(__file__).resolve().parents[2] / "testdata" / "names"
@@ -44,7 +45,8 @@ def is_well_formed(name_format):
     once = sorted(field for field, _ in parts if field) == sorted(FIELDS)
     # An address with such a part means another blob. Behind the last slash, .avro follows.
     dots = {".", ".."} & set(name_format.split("/")[:-1])
-    return once and not dots and not any(FORBIDDEN & set(text) for _, text in parts if text)
+    controls = any(unicodedata.category(character) == "Cc" for character in name_format)
+    return once and not dots and not controls and not any(FORBIDDEN & set(text) for _, text in parts if text)
 
 
 def pattern(name_format, namespace, hub, partition, behind_second=""):

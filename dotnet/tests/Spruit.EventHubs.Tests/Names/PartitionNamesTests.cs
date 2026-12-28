@@ -327,6 +327,18 @@ public sealed class PartitionNamesTests
         (int)NameFormatFault.ForbiddenCharacter
     )]
     [InlineData(
+        "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}\n",
+        (int)NameFormatFault.ControlCharacter
+    )]
+    [InlineData(
+        "{Namespace}/{EventHub}/{PartitionId}/{Ye\nar}/{Month}/{Day}/{Hour}/{Minute}/{Second}",
+        (int)NameFormatFault.ControlCharacter
+    )]
+    [InlineData(
+        "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}?\n",
+        (int)NameFormatFault.ControlCharacter
+    )]
+    [InlineData(
         "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}{",
         (int)NameFormatFault.StrayBrace
     )]

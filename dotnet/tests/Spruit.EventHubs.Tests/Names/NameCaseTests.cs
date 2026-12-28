@@ -10,7 +10,7 @@ public sealed class NameCaseTests
 {
     /// <summary>So that cases cannot get lost. There can be more, and each is read.</summary>
     private const int FilesAtLeast = 24;
-    private const int FormatsAtLeast = 38;
+    private const int FormatsAtLeast = 51;
 
     private static readonly List<JsonElement> s_files = CasesIn("files.json");
     private static readonly List<JsonElement> s_formats = CasesIn("formats.json");
