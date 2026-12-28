@@ -115,6 +115,12 @@ def name_of(key):
     return text(*key) if key[0] in ("string", "symbol") else WRONG
 
 
+def moment(data):
+    milliseconds = int.from_bytes(data, "big", signed=True)
+    need(FIRST_TIME <= milliseconds <= LAST_TIME, "the cases have no rule for a timestamp outside the years 1 to 9999")
+    return EPOCH + datetime.timedelta(milliseconds=milliseconds)
+
+
 def converted(value):
     """The value in the common view, and None or the reason why it is dropped (EVENT-9, EVENT-21)."""
     kind, data = value
@@ -142,6 +148,8 @@ def converted(value):
         return {"bytes": data}, None
     if kind == "uuid":
         return {"string": str(uuid.UUID(bytes=data))}, None
+    if kind == "timestamp":
+        return {"string": moment(data).isoformat(timespec="microseconds")[:-6] + "0Z"}, None
     need(False, f"the cases have no rule for a {kind}")
     return None
 
@@ -236,8 +244,12 @@ def fields_of(values, annotations, dropped):
         if name in ("message-id", "correlation-id") and name in own:
             value = id_of(value)
         content, why = converted(value)
-        need(FIELDS[name] == "string", "the cases have no rule for this field")
-        if why or "string" not in content:
+        if FIELDS[name] == "time":
+            need(value[0] == "timestamp", "the cases have no rule for a time that is no timestamp")
+            content = {"time": moment(value[1]).isoformat(timespec="milliseconds")[:-6] + "Z"}
+        elif FIELDS[name] == "long" and not why:
+            need(0 <= content.get("long", 0) < 2**32, "the cases have no rule for this group sequence")
+        if why or FIELDS[name] not in content:
             dropped.add(("field", name))
         else:
             kept[name] = content

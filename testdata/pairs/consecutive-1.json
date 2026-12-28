@@ -1,0 +1,17 @@
+{
+  "about": "The events 3 to 14 of one partition, sent five seconds apart, in one file. `consecutive-2` and `consecutive-3` follow, with no hole between the files.",
+  "events": [
+    {"seq": 3, "enqueued": "2026-12-24T15:46:51.333Z", "partition_key": null, "offset": "288", "body": "eyJpZCI6InNlYW0tMS0wMDAwMDMiLCJuIjozfQ==", "properties": {}, "annotations": {}, "fields": {}, "dropped": []},
+    {"seq": 4, "enqueued": "2026-12-24T15:46:56.334Z", "partition_key": null, "offset": "384", "body": "eyJpZCI6InNlYW0tMS0wMDAwMDQiLCJuIjo0fQ==", "properties": {}, "annotations": {}, "fields": {}, "dropped": []},
+    {"seq": 5, "enqueued": "2026-12-24T15:47:01.334Z", "partition_key": null, "offset": "480", "body": "eyJpZCI6InNlYW0tMS0wMDAwMDUiLCJuIjo1fQ==", "properties": {}, "annotations": {}, "fields": {}, "dropped": []},
+    {"seq": 6, "enqueued": "2026-12-24T15:47:06.335Z", "partition_key": null, "offset": "576", "body": "eyJpZCI6InNlYW0tMS0wMDAwMDYiLCJuIjo2fQ==", "properties": {}, "annotations": {}, "fields": {}, "dropped": []},
+    {"seq": 7, "enqueued": "2026-12-24T15:47:11.336Z", "partition_key": null, "offset": "672", "body": "eyJpZCI6InNlYW0tMS0wMDAwMDciLCJuIjo3fQ==", "properties": {}, "annotations": {}, "fields": {}, "dropped": []},
+    {"seq": 8, "enqueued": "2026-12-24T15:47:16.336Z", "partition_key": null, "offset": "768", "body": "eyJpZCI6InNlYW0tMS0wMDAwMDgiLCJuIjo4fQ==", "properties": {}, "annotations": {}, "fields": {}, "dropped": []},
+    {"seq": 9, "enqueued": "2026-12-24T15:47:21.336Z", "partition_key": null, "offset": "864", "body": "eyJpZCI6InNlYW0tMS0wMDAwMDkiLCJuIjo5fQ==", "properties": {}, "annotations": {}, "fields": {}, "dropped": []},
+    {"seq": 10, "enqueued": "2026-12-24T15:47:26.367Z", "partition_key": null, "offset": "960", "body": "eyJpZCI6InNlYW0tMS0wMDAwMTAiLCJuIjoxMH0=", "properties": {}, "annotations": {}, "fields": {}, "dropped": []},
+    {"seq": 11, "enqueued": "2026-12-24T15:47:31.339Z", "partition_key": null, "offset": "1056", "body": "eyJpZCI6InNlYW0tMS0wMDAwMTEiLCJuIjoxMX0=", "properties": {}, "annotations": {}, "fields": {}, "dropped": []},
+    {"seq": 12, "enqueued": "2026-12-24T15:47:36.339Z", "partition_key": null, "offset": "1152", "body": "eyJpZCI6InNlYW0tMS0wMDAwMTIiLCJuIjoxMn0=", "properties": {}, "annotations": {}, "fields": {}, "dropped": []},
+    {"seq": 13, "enqueued": "2026-12-24T15:47:41.342Z", "partition_key": null, "offset": "1248", "body": "eyJpZCI6InNlYW0tMS0wMDAwMTMiLCJuIjoxM30=", "properties": {}, "annotations": {}, "fields": {}, "dropped": []},
+    {"seq": 14, "enqueued": "2026-12-24T15:47:46.343Z", "partition_key": null, "offset": "1344", "body": "eyJpZCI6InNlYW0tMS0wMDAwMTQiLCJuIjoxNH0=", "properties": {}, "annotations": {}, "fields": {}, "dropped": []}
+  ]
+}

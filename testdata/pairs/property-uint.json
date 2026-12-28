@@ -1,18 +1,6 @@
 {
   "about": "A property of the type uint, 4000000000.",
-  "event": {
-    "seq": 0,
-    "enqueued": "2026-12-27T21:56:38.846Z",
-    "partition_key": null,
-    "offset": "0",
-    "body": "YSAxIHA0IDAwMDAwMCAuLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4u",
-    "properties": {
-      "value": {
-        "long": 4000000000
-      }
-    },
-    "annotations": {},
-    "fields": {},
-    "dropped": []
-  }
+  "events": [
+    {"seq": 0, "enqueued": "2026-12-27T21:56:38.846Z", "partition_key": null, "offset": "0", "body": "YSAxIHA0IDAwMDAwMCAuLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4u", "properties": {"value": {"long": 4000000000}}, "annotations": {}, "fields": {}, "dropped": []}
+  ]
 }

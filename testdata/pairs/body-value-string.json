@@ -1,0 +1,6 @@
+{
+  "about": "The body is one AMQP value, a string. The body of the event is the encoded section (EVENT-6).",
+  "events": [
+    {"seq": 4, "enqueued": "2026-12-23T00:52:19.154Z", "partition_key": null, "offset": "1136", "body": "AFN3oQZzcHJ1aXQ=", "properties": {"spruit-probe": {"string": "e41-body-string.r20261223t005206z2fe4"}}, "annotations": {}, "fields": {}, "dropped": []}
+  ]
+}

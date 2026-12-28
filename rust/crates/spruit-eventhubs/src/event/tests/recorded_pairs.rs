@@ -1,5 +1,5 @@
-//! The recorded pairs in `testdata/pairs/`: one event each, as the message that a hub sent and as the file that Capture
-//! wrote. Both have to give the same event. The files are read here, and the messages in `live/tests/shared_cases.rs`.
+//! The recorded pairs in `testdata/pairs/`: a file that Capture wrote, and each of its events as the message that a hub sent.
+//! Both have to give the same events. The files are read here, and the messages in `live/tests/shared_cases.rs`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -9,8 +9,8 @@ use serde_json::Value;
 use crate::canonical_form::{json_of, written};
 use crate::{CaptureBlocks, CaptureFile, LocalCaptureFile};
 
-/// So that a pair cannot get lost. There can be more, and each one there is read.
-const AT_LEAST: usize = 14;
+/// So that a file cannot get lost. There can be more, and each one there is read.
+const AT_LEAST: usize = 22;
 
 fn pairs() -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../testdata/pairs");
@@ -42,16 +42,22 @@ fn events(blocks: CaptureBlocks<'_>) -> Vec<Value> {
 }
 
 #[test]
-fn every_recorded_file_gives_the_event_of_its_pair() {
+fn every_recorded_file_gives_its_events() {
     let pairs = pairs();
     for pair in &pairs {
         let path = pair.with_extension("avro");
-        let expected = [json_of(pair)["event"].take()];
+        let expected = json_of(pair)["events"].take();
+        let expected = expected.as_array().unwrap();
         let file = fs::read(&path).unwrap();
         let from_memory = CaptureFile::open(&file).unwrap();
-        assert_eq!(events(from_memory.blocks()), expected, "{}", path.display());
+        assert_eq!(
+            &events(from_memory.blocks()),
+            expected,
+            "{}",
+            path.display()
+        );
         let from_disk = LocalCaptureFile::open(&path).unwrap();
-        assert_eq!(events(from_disk.blocks()), expected, "{}", path.display());
+        assert_eq!(&events(from_disk.blocks()), expected, "{}", path.display());
     }
-    assert!(pairs.len() >= AT_LEAST, "{} pairs", pairs.len());
+    assert!(pairs.len() >= AT_LEAST, "{} files", pairs.len());
 }

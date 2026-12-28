@@ -2,7 +2,7 @@
 
 > *On 24 December 2026 (UTC), 51 test events that a Standard namespace had stored before were sent once more, with the same bytes, to one small Premium namespace. **Premium delivered and stored every one of them as Standard had:** live over AMQP, in Capture's files, and for a Kafka consumer where there was a Standard record to compare with. Times, positions and other values that belong to a run differ, and [were not compared](#what-was-not-compared). **Capture did not stop** on any of the unusual values among them.*
 
-The tools that made this run are not in the repository, and its raw records are not published. The events, the comparison and what it leaves out were fixed before the first event was sent.
+The tools that made this run are not in the repository, and its raw records are not published, but for [three events](../../testdata/pairs/README.md), each as the message and in Capture's file. The events, the comparison and what it leaves out were fixed before the first event was sent.
 
 ## Results
 

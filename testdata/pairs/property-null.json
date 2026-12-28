@@ -1,0 +1,7 @@
+{
+  "about": "Two events in one file. The first has a property whose value is null, beside a string, a binary value and an int. The second has no properties.",
+  "events": [
+    {"seq": 2, "enqueued": "2026-12-24T05:41:56.658Z", "partition_key": null, "offset": "128", "body": "QTQ=", "properties": {"s": {"string": "hello"}, "b": {"bytes": "/wA="}, "i": {"long": 1234}, "n": {"null": null}}, "annotations": {}, "fields": {}, "dropped": []},
+    {"seq": 3, "enqueued": "2026-12-24T05:41:59.205Z", "partition_key": null, "offset": "232", "body": "QzM=", "properties": {}, "annotations": {}, "fields": {}, "dropped": []}
+  ]
+}

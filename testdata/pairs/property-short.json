@@ -1,18 +1,6 @@
 {
   "about": "A property of the type short, -30000.",
-  "event": {
-    "seq": 0,
-    "enqueued": "2026-12-27T21:56:38.944Z",
-    "partition_key": null,
-    "offset": "0",
-    "body": "YSAxIHAyIDAwMDAwMCAuLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4u",
-    "properties": {
-      "value": {
-        "long": -30000
-      }
-    },
-    "annotations": {},
-    "fields": {},
-    "dropped": []
-  }
+  "events": [
+    {"seq": 0, "enqueued": "2026-12-27T21:56:38.944Z", "partition_key": null, "offset": "0", "body": "YSAxIHAyIDAwMDAwMCAuLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4u", "properties": {"value": {"long": -30000}}, "annotations": {}, "fields": {}, "dropped": []}
+  ]
 }

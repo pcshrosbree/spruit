@@ -17,6 +17,12 @@ PNGs = "PNGs"
 # The Paeth filter, one of PNG's five, which tools/brand/check_assets.py decodes.
 paeth = "paeth"
 
+[type.json]
+extend-ignore-re = [
+    # Base64: the body of an event in the golden data. No word is that long.
+    '"body": "[A-Za-z0-9+/]{40,}={0,2}"',
+]
+
 [files]
 extend-exclude = [
     "target/",

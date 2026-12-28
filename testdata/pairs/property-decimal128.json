@@ -1,19 +1,6 @@
 {
   "about": "A property of the type decimal128, 12.5. Capture stores a text about its type in its place, so the property is dropped from both (EVENT-9).",
-  "event": {
-    "seq": 0,
-    "enqueued": "2026-12-27T21:56:40.292Z",
-    "partition_key": null,
-    "offset": "0",
-    "body": "YSAxIHA5IDAwMDAwMCAuLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4u",
-    "properties": {},
-    "annotations": {},
-    "fields": {},
-    "dropped": [
-      {
-        "place": "property",
-        "key": "value"
-      }
-    ]
-  }
+  "events": [
+    {"seq": 0, "enqueued": "2026-12-27T21:56:40.292Z", "partition_key": null, "offset": "0", "body": "YSAxIHA5IDAwMDAwMCAuLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4u", "properties": {}, "annotations": {}, "fields": {}, "dropped": [{"place": "property", "key": "value"}]}
+  ]
 }

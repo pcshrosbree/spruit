@@ -1,14 +1,6 @@
 {
   "about": "The body is an AMQP sequence: the int 1, the string `a` and the double 1.5. Both hold the encoded section.",
-  "event": {
-    "seq": 0,
-    "enqueued": "2026-12-27T22:06:04.422Z",
-    "partition_key": null,
-    "offset": "0",
-    "body": "AFN2wBIDcQAAAAGhAWGCP/gAAAAAAAA=",
-    "properties": {},
-    "annotations": {},
-    "fields": {},
-    "dropped": []
-  }
+  "events": [
+    {"seq": 0, "enqueued": "2026-12-27T22:06:04.422Z", "partition_key": null, "offset": "0", "body": "AFN2wBIDcQAAAAGhAWGCP/gAAAAAAAA=", "properties": {}, "annotations": {}, "fields": {}, "dropped": []}
+  ]
 }

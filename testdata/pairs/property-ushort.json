@@ -1,18 +1,6 @@
 {
   "about": "A property of the type ushort, 65000.",
-  "event": {
-    "seq": 0,
-    "enqueued": "2026-12-27T21:56:39.005Z",
-    "partition_key": null,
-    "offset": "0",
-    "body": "YSAxIHAzIDAwMDAwMCAuLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4u",
-    "properties": {
-      "value": {
-        "long": 65000
-      }
-    },
-    "annotations": {},
-    "fields": {},
-    "dropped": []
-  }
+  "events": [
+    {"seq": 0, "enqueued": "2026-12-27T21:56:39.005Z", "partition_key": null, "offset": "0", "body": "YSAxIHAzIDAwMDAwMCAuLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4u", "properties": {"value": {"long": 65000}}, "annotations": {}, "fields": {}, "dropped": []}
+  ]
 }

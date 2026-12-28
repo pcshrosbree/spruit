@@ -168,34 +168,41 @@ fn each_message_of_the_live_cases_gives_what_its_case_says() {
     );
 }
 
-/// What a hub sent. Capture's file of the same event is read with the other files, against the same expected event.
+/// What a hub sent. Capture's file with the same event is read with the other files, against the same expected event. A message is named
+/// after its file and its number, and each expected event has one.
 #[test]
-fn every_recorded_message_gives_the_event_of_its_pair() {
+fn every_recorded_message_gives_its_expected_event() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../testdata/pairs");
     let mut read = 0;
-    for entry in fs::read_dir(root).unwrap() {
+    for entry in fs::read_dir(&root).unwrap() {
         let path = entry.unwrap().path();
-        if path.extension().is_none_or(|extension| extension != "bin") {
+        if path.extension().is_none_or(|extension| extension != "json") {
             continue;
         }
-        let mut batch = EventBatch::new();
-        let message = fs::read(&path).unwrap();
-        let found = LiveEventReader::new(Limits::default().max_map_entries).read(
-            &message,
-            &mut ReadState::default(),
-            &mut batch,
-        );
-        assert_eq!(found, Ok(LiveReading::Event), "{}", path.display());
-        let mut form = written(batch.events().next().unwrap(), true)["event"].take();
-        // The pair leaves out where the event comes from, and what depends on the read as a whole.
-        for key in ["origin", "merge_time"] {
-            assert!(form.as_object_mut().unwrap().remove(key).is_some());
+        for expected in json_of(&path)["events"].as_array().unwrap() {
+            let message = path.with_extension(format!("{}.bin", number(expected)));
+            assert_eq!(&recorded_event(&message), expected, "{}", message.display());
+            read += 1;
         }
-        let expected = json_of(&path.with_extension("json"));
-        assert_eq!(form, expected["event"], "{}", path.display());
-        read += 1;
     }
-    assert!(read >= 14, "{read} messages");
+    assert!(read >= 59, "{read} messages");
+}
+
+/// The one event of a recorded message, without where it comes from, and without what depends on the read as a whole.
+fn recorded_event(path: &Path) -> Value {
+    let mut batch = EventBatch::new();
+    let found = LiveEventReader::new(Limits::default().max_map_entries).read(
+        &fs::read(path).unwrap(),
+        &mut ReadState::default(),
+        &mut batch,
+    );
+    assert_eq!(found, Ok(LiveReading::Event), "{}", path.display());
+    assert_eq!(batch.events().count(), 1, "{}", path.display());
+    let mut form = written(batch.events().next().unwrap(), true)["event"].take();
+    for key in ["origin", "merge_time"] {
+        assert!(form.as_object_mut().unwrap().remove(key).is_some());
+    }
+    form
 }
 
 /// A key without a name is for live messages alone. If one came out of a file, the decoder of files would have lost something.

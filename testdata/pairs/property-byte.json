@@ -1,18 +1,6 @@
 {
   "about": "A property of the type byte, -5.",
-  "event": {
-    "seq": 0,
-    "enqueued": "2026-12-27T21:56:38.846Z",
-    "partition_key": null,
-    "offset": "0",
-    "body": "YSAxIHAxIDAwMDAwMCAuLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4u",
-    "properties": {
-      "value": {
-        "long": -5
-      }
-    },
-    "annotations": {},
-    "fields": {},
-    "dropped": []
-  }
+  "events": [
+    {"seq": 0, "enqueued": "2026-12-27T21:56:38.846Z", "partition_key": null, "offset": "0", "body": "YSAxIHAxIDAwMDAwMCAuLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4u", "properties": {"value": {"long": -5}}, "annotations": {}, "fields": {}, "dropped": []}
+  ]
 }

@@ -5,7 +5,7 @@
 > Capture should store was stored. By the rules fixed before the run, 35 events match and 2 settle an open rule. **Six are not closed:** four with a time around
 > year 1, one with a far year in an annotation, and one whose check missed a time margin by 0.7 ms.*
 
-The tools that made this run are not in the repository yet, and its raw records are not published. The events, the rules for what counts as a match and the script that applies them were
+The tools that made this run are not in the repository yet, and its raw records are not published, but for [six events](../../testdata/pairs/README.md), each as the message and in Capture's file. The events, the rules for what counts as a match and the script that applies them were
 fixed before the first event was sent. "The present rules" below are those that decision 0019 proposed at that time.
 
 ## Results

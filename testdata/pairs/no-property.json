@@ -1,14 +1,6 @@
 {
   "about": "No property, and ordinary data as the body. It was sent beside the ten with a property.",
-  "event": {
-    "seq": 0,
-    "enqueued": "2026-12-27T21:56:40.380Z",
-    "partition_key": null,
-    "offset": "0",
-    "body": "YSAxIHBhIDAwMDAwMCAuLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4u",
-    "properties": {},
-    "annotations": {},
-    "fields": {},
-    "dropped": []
-  }
+  "events": [
+    {"seq": 0, "enqueued": "2026-12-27T21:56:40.380Z", "partition_key": null, "offset": "0", "body": "YSAxIHBhIDAwMDAwMCAuLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4u", "properties": {}, "annotations": {}, "fields": {}, "dropped": []}
+  ]
 }

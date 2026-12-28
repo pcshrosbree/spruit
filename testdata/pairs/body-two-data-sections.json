@@ -1,0 +1,6 @@
+{
+  "about": "The body is in two data sections, `ab` and `cd`. The body of the event is both, one after the other (EVENT-6).",
+  "events": [
+    {"seq": 0, "enqueued": "2026-12-23T00:57:58.601Z", "partition_key": null, "offset": "0", "body": "YWJjZA==", "properties": {"spruit-probe": {"string": "e43-two-data-sections.r20261223t005757za0a6"}}, "annotations": {}, "fields": {}, "dropped": []}
+  ]
+}
