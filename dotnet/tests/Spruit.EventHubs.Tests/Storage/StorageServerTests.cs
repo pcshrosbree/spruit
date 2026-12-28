@@ -114,26 +114,41 @@ public sealed class StorageServerTests
         error.Message.ShouldContain("1 was closed by the server");
     }
 
-    /// <summary>The server would have closed the connection anyway, so it does not count that the client was first.</summary>
-    [Fact]
-    public async Task LeftAsync_TheClientBreaksOffWhereTheServerWouldClose_DoesNotCount()
+    /// <summary>
+    /// The server would have closed the connection anyway, so it does not count that the client was first. The client leaves 256 MiB unread. That is far
+    /// more than a system usually buffers, so the server should still be writing when it hears of the client.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LeftAsync_TheClientBreaksOffWhereTheServerWouldClose_DoesNotCount(bool isBrokenFirst)
     {
-        TaskCompletionSource isBroken = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        const int OneMebibyte = 1024 * 1024;
+        TaskCompletionSource goesOn = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await using StorageServer server = new(_ => new ServerAnswer(
             200,
-            [.. Enumerable.Repeat(new byte[1000], 100)],
+            ["x"u8.ToArray(), .. Enumerable.Repeat(new byte[OneMebibyte], 256)],
 #pragma warning disable VSTHRD003 // The test ends it.
-            Before: async () => await isBroken.Task
+            Before: async () => await goesOn.Task
 #pragma warning restore VSTHRD003
         ));
         using Socket client = await AskAsync(server);
-        (await client.ReceiveAsync(new byte[1], Cancel)).ShouldBe(1);
+        (await client.ReceiveAsync(new byte[1], Cancel).AsTask().WaitAsync(s_longEnough, Cancel)).ShouldBe(1);
 
+        if (!isBrokenFirst)
+        {
+            goesOn.SetResult();
+            await ReadAsync(client);
+        }
         BreakOff(client);
-        isBroken.SetResult();
+        goesOn.TrySetResult();
 
-        // Before that, nobody could have said that the client has left.
-        (await server.OverAsync(1, s_longEnough, Cancel)).ShouldStartWith("ended with IOException");
+        // Waits until the server is done with the connection. Each of these errors would count as the client leaving if the server had meant to keep it.
+        (await server.OverAsync(1, s_longEnough, Cancel)).ShouldBeOneOf(
+            "ended with IOException ConnectionReset",
+            "ended with IOException ConnectionAborted",
+            "ended with IOException Shutdown"
+        );
         await Should.ThrowAsync<TimeoutException>(() => server.LeftAsync(s_aMoment, Cancel));
     }
 
