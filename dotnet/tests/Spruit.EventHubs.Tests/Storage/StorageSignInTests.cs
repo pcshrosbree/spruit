@@ -197,6 +197,79 @@ public sealed class StorageSignInTests
         signIn.Token.ShouldBe("token-2");
     }
 
+    /// <summary>
+    /// The new token has already run out when it comes, and the old one is still good. So the old one stays, and the attempt has brought
+    /// nothing (decision 0124).
+    /// </summary>
+    [Fact]
+    public async Task EnsureAsync_NewTokenHasRunOutAndTheOldOneHasNot_TheOldOneStays()
+    {
+        using RequestClock clock = new();
+        ScriptedCredential? credential = null;
+        StorageSignIn signIn = await WithFourMinutesLeftAsync(
+            clock,
+            new OneTry(),
+            (call, _) => Task.FromResult(ScriptedCredential.Numbered(call, clock.GetUtcNow())),
+            made => credential = made
+        );
+
+        (await EnsureAsync(signIn)).IsThere.ShouldBeTrue();
+
+        signIn.Token.ShouldBe("token-1");
+        await ShouldAskAgainOnlyAfterThePauseAsync(signIn, clock, credential.ShouldNotBeNull(), calls: 2);
+        signIn.Token.ShouldBe("token-1");
+    }
+
+    /// <summary>
+    /// Another request has just brought a token with little more than five minutes, and then this one's comes and has run out already. It has
+    /// brought nothing, so the pause begins, also if nobody needs another token at that moment.
+    /// </summary>
+    [Fact]
+    public async Task EnsureAsync_NewTokenHasRunOutAndAFreshOneCameMeanwhile_IsFollowedByAPause()
+    {
+        using RequestClock clock = new();
+        ScriptedCredential? credential = null;
+        StorageSignIn? signIn = null;
+        signIn = await WithFourMinutesLeftAsync(
+            clock,
+            new OneTry(),
+            async (call, _) =>
+            {
+                if (call > 2)
+                {
+                    return ScriptedCredential.Numbered(
+                        call,
+                        clock.GetUtcNow() + StorageSignIn.LeastLeft + TimeSpan.FromSeconds(1)
+                    );
+                }
+                await EnsureAsync(signIn.ShouldNotBeNull());
+                return ScriptedCredential.Numbered(call, clock.GetUtcNow());
+            },
+            made => credential = made
+        );
+
+        await EnsureAsync(signIn);
+
+        (signIn.Token, signIn.IsFresh).ShouldBe(("token-3", true));
+        await ShouldAskAgainOnlyAfterThePauseAsync(signIn, clock, credential.ShouldNotBeNull(), calls: 3);
+    }
+
+    /// <summary>A token that storage has refused is none that is still good. So it keeps no other one away, however long it would last.</summary>
+    [Fact]
+    public async Task EnsureAsync_OldTokenIsRefusedAndTheNewOneHasRunOut_TheNewOneIsTaken()
+    {
+        ScriptedCredential credential = new(
+            (call, _) => Task.FromResult(ScriptedCredential.Numbered(call, call == 1 ? null : DateTimeOffset.MinValue))
+        );
+        StorageSignIn signIn = SignIn(credential);
+        await EnsureAsync(signIn);
+        signIn.Refuse("token-1");
+
+        TokenResult result = await EnsureAsync(signIn);
+
+        (result.IsThere, result.HasRunOut, signIn.Token).ShouldBe((true, true, "token-3"));
+    }
+
     private static async Task ShouldAskAgainOnlyAfterThePauseAsync(
         StorageSignIn signIn,
         RequestClock clock,
@@ -744,9 +817,10 @@ public sealed class StorageSignInTests
     public async Task ListAsync_NoTokenForTheDemand_FailsForThatReason(Trouble trouble)
     {
         ScriptedCredential credential = Troubled(trouble, goodCalls: 1);
+        StorageSignIn signIn = await SignedIn.WithAsync(credential);
 
         (TryAnswer<StorageAnswer<ListingPage>> answer, IReadOnlyList<ServerRequest> requests) = await ListAsync(
-            await SignedIn.WithAsync(credential),
+            signIn,
             new SilenceNotes(),
             ServerAnswer.Of(401, headers: Demand),
             Page
@@ -755,14 +829,18 @@ public sealed class StorageSignInTests
         answer.Outcome.Failure.ShouldBe(RetryFailure.NoToken);
         requests.Count.ShouldBe(1);
         credential.Asked.Count.ShouldBe(2);
+        // The request has not ended with "refused", so the token stays (decision 0124).
+        signIn.IsValid.ShouldBeTrue();
     }
 
     /// <summary>The second request gets no answer. Nothing of the first one stays, neither its status nor its id.</summary>
     [Fact]
     public async Task ListAsync_ConnectionThatBreaksAfterTheDemand_IsBrokenOff()
     {
+        StorageSignIn signIn = await SignedIn.WithAsync(new ScriptedCredential());
+
         (TryAnswer<StorageAnswer<ListingPage>> answer, IReadOnlyList<ServerRequest> requests) = await ListAsync(
-            await SignedIn.WithAsync(new ScriptedCredential()),
+            signIn,
             new SilenceNotes(),
             ServerAnswer.Of(401, headers: Demand),
             null
@@ -770,6 +848,7 @@ public sealed class StorageSignInTests
 
         answer.ShouldBe(new(new TryOutcome(RetryFailure.BrokenOff)));
         requests.Count.ShouldBe(2);
+        signIn.IsValid.ShouldBeTrue();
     }
 
     /// <summary>The token goes with each request. So one that leads anywhere else than to the container's own host does not go out.</summary>
@@ -805,13 +884,16 @@ public sealed class StorageSignInTests
         );
 #pragma warning restore CA2201, MA0012
 
+        StorageSignIn signIn = await SignedIn.WithAsync(credential);
+
         (TryAnswer<StorageAnswer<ListingPage>> answer, _) = await ListAsync(
-            await SignedIn.WithAsync(credential),
+            signIn,
             new SilenceNotes(),
             ServerAnswer.Of(401, headers: Demand)
         );
 
         (answer.Outcome.Failure, answer.Answer.Fault).ShouldBe((null, AnswerFault.NoMemory));
+        signIn.IsValid.ShouldBeTrue();
     }
 
     [Fact]
@@ -885,7 +967,7 @@ public sealed class StorageSignInTests
     }
 
     /// <summary>A whole request, from the token on.</summary>
-    private static async Task<(RequestEnd End, StorageWork<ListingPage> Work, int Requests)> RunAsync(
+    private static async Task<(RequestEnd End, StorageWork<ListingPage> Work, IReadOnlyList<string> Sent)> RunAsync(
         StorageSignIn signIn,
         StorageMemory hub,
         IRetryStrategy strategy,
@@ -909,7 +991,7 @@ public sealed class StorageSignInTests
             Cancel
         );
         await run.RunAsync().WaitAsync(s_longEnough, Cancel);
-        return (run.Take().End, work, server.Requests.Count);
+        return (run.Take().End, work, [.. TokensOf(server.Requests)]);
     }
 
     [Fact]
@@ -918,14 +1000,14 @@ public sealed class StorageSignInTests
         OneTry strategy = new();
         StorageMemory hub = new();
 
-        (RequestEnd end, _, int requests) = await RunAsync(
+        (RequestEnd end, _, IReadOnlyList<string> sent) = await RunAsync(
             SignIn(new ScriptedCredential(), hub: hub, strategy: strategy),
             hub,
             strategy,
             Page
         );
 
-        (end.Reason, end.Tries, requests).ShouldBe((RequestEndReason.Answered, 1, 1));
+        (end.Reason, end.Tries, sent.Count).ShouldBe((RequestEndReason.Answered, 1, 1));
         strategy.Asked.ShouldBe([RequestKind.GetToken, RequestKind.ListFiles]);
     }
 
@@ -935,19 +1017,19 @@ public sealed class StorageSignInTests
         OneTry strategy = new();
         StorageMemory hub = new();
 
-        (RequestEnd end, StorageWork<ListingPage> work, int requests) = await RunAsync(
+        (RequestEnd end, StorageWork<ListingPage> work, IReadOnlyList<string> sent) = await RunAsync(
             SignIn(Troubled(Trouble.ThrowsAtOnce), hub: hub, strategy: strategy),
             hub,
             strategy
         );
 
-        (end.Reason, requests).ShouldBe((RequestEndReason.NoToken, 0));
+        (end.Reason, sent.Count).ShouldBe((RequestEndReason.NoToken, 0));
         (work.Token.IsThere, work.Token.End?.LastFailure).ShouldBe((false, RetryFailure.NoToken));
     }
 
     /// <summary>
-    /// It is asked for once more after the strategy's word, since it has run out by then (decision 0090, point 5). Then it is sent, so that
-    /// storage can say what is wrong. The request does not go round in circles.
+    /// It is asked for once more before the strategy is asked about the request. Then it is sent, so that storage can say what is wrong. The
+    /// request does not go round in circles.
     /// </summary>
     [Fact]
     public async Task RunAsync_CredentialGivesATokenThatHasRunOut_Ends()
@@ -958,14 +1040,16 @@ public sealed class StorageSignInTests
             (call, _) => Task.FromResult(ScriptedCredential.Numbered(call, DateTimeOffset.MinValue))
         );
 
-        (RequestEnd end, _, int requests) = await RunAsync(
+        (RequestEnd end, _, IReadOnlyList<string> sent) = await RunAsync(
             SignIn(credential, hub: hub, strategy: strategy),
             hub,
             strategy,
             ServerAnswer.Of(401)
         );
 
-        (end.Reason, requests, credential.Asked.Count).ShouldBe((RequestEndReason.Answered, 1, 2));
+        (end.Reason, credential.Asked.Count).ShouldBe((RequestEndReason.Answered, 2));
+        sent.ShouldBe(["Bearer token-2"]);
+        strategy.Asked.ShouldBe([RequestKind.GetToken, RequestKind.GetToken, RequestKind.ListFiles]);
     }
 
     /// <summary>Lets something happen before the request itself, as a long wait would.</summary>
@@ -1016,11 +1100,10 @@ public sealed class StorageSignInTests
         );
         StorageSignIn signIn = SignIn(credential, clock, hub, strategy);
 
-        (RequestEnd end, _, int requests) = await RunAsync(signIn, hub, strategy, Page);
+        (RequestEnd end, _, IReadOnlyList<string> sent) = await RunAsync(signIn, hub, strategy, Page);
 
-        (end.Reason, requests, credential.Asked.Count, signIn.Token).ShouldBe(
-            (RequestEndReason.Answered, 1, 3, "token-3")
-        );
+        (end.Reason, credential.Asked.Count).ShouldBe((RequestEndReason.Answered, 3));
+        sent.ShouldBe(["Bearer token-3"]);
     }
 
     /// <summary>
@@ -1038,9 +1121,9 @@ public sealed class StorageSignInTests
         );
         StorageSignIn signIn = SignIn(credential, clock, hub, strategy);
 
-        (RequestEnd end, _, int requests) = await RunAsync(signIn, hub, strategy, Page);
+        (RequestEnd end, _, IReadOnlyList<string> sent) = await RunAsync(signIn, hub, strategy, Page);
 
-        (end.Reason, requests, credential.Asked.Count, signIn.Token).ShouldBe(
+        (end.Reason, sent.Count, credential.Asked.Count, signIn.Token).ShouldBe(
             (RequestEndReason.Answered, 1, 3, "token-3")
         );
     }
@@ -1118,6 +1201,153 @@ public sealed class StorageSignInTests
         thrown?.ShouldBeOfType<InvalidOperationException>();
     }
 
+    /// <summary>
+    /// After "refused" with 401, the next request asks the credential. After a 403 it doesn't, and neither if the second request of the try
+    /// went well (decision 0124).
+    /// </summary>
+    /// <param name="first">What storage answers.</param>
+    /// <param name="second">What it answers to the second request, if it has demanded a sign-in. Null for no demand.</param>
+    /// <param name="isKept">The next request goes out with the same token.</param>
+    /// <param name="calls">How often the credential was asked, the next request included.</param>
+    [Theory]
+    [InlineData(401, null, false, 2)]
+    [InlineData(403, null, true, 1)]
+    [InlineData(401, 401, false, 3)]
+    [InlineData(401, 403, true, 2)]
+    [InlineData(401, 200, true, 2)]
+    public async Task RunAsync_StorageRefusesTheToken_TheNextRequestGetsANewOneOnlyAfterA401(
+        int first,
+        int? second,
+        bool isKept,
+        int calls
+    )
+    {
+        OneTry strategy = new();
+        StorageMemory hub = new();
+        ScriptedCredential credential = new();
+        StorageSignIn signIn = SignIn(credential, hub: hub, strategy: strategy);
+        ServerAnswer[] answers = second is { } status
+            ? [ServerAnswer.Of(first, headers: Demand), status == 200 ? Page : ServerAnswer.Of(status)]
+            : [ServerAnswer.Of(first)];
+
+        (RequestEnd end, _, IReadOnlyList<string> sent) = await RunAsync(signIn, hub, strategy, answers);
+        (end.Reason, sent.Count, signIn.IsValid).ShouldBe((RequestEndReason.Answered, answers.Length, isKept));
+
+        (RequestEnd next, _, IReadOnlyList<string> sentNext) = await RunAsync(signIn, hub, strategy, Page);
+        (next.Reason, credential.Asked.Count).ShouldBe((RequestEndReason.Answered, calls));
+        sentNext.ShouldBe([isKept ? "Bearer token-1" : $"Bearer token-{calls}"]);
+    }
+
+    /// <summary>While storage was still answering, another request has brought a newer token. That one was not refused.</summary>
+    [Fact]
+    public async Task ListAsync_RefusedWhileANewerTokenCame_TheNewerOneStays()
+    {
+        DayClock clock = new();
+        ScriptedCredential credential = new(
+            (call, _) => Task.FromResult(ScriptedCredential.Numbered(call, clock.Now.AddHours(1)))
+        );
+        StorageSignIn signIn = SignIn(credential, clock);
+        await EnsureAsync(signIn);
+        // The step comes before each further piece. There is only one: the second half of the headers.
+        ServerAnswer refused = new(401, Body: [])
+        {
+            SplitsHeaders = true,
+            Before = async () =>
+            {
+                clock.Now += TimeSpan.FromMinutes(56);
+                await EnsureAsync(signIn);
+            },
+        };
+
+        (TryAnswer<StorageAnswer<ListingPage>> answer, IReadOnlyList<ServerRequest> requests) = await ListAsync(
+            signIn,
+            new SilenceNotes(),
+            refused
+        );
+
+        answer.Answer.Fault.ShouldBe(AnswerFault.Refused);
+        TokensOf(requests).ShouldBe(["Bearer token-1"]);
+        (signIn.Token, signIn.IsFresh).ShouldBe(("token-2", true));
+    }
+
+    /// <summary>Two refusals come in the wrong order: the one of the newer token first. The older one doesn't make the newer token good again.</summary>
+    [Fact]
+    public async Task Refuse_AnOlderTokenAfterTheOneThatIsHeld_TheHeldOneStaysRefused()
+    {
+        StorageSignIn signIn = await SignedIn.WithAsync(new ScriptedCredential());
+        signIn.Refuse("token-1");
+        await EnsureAsync(signIn);
+        (signIn.Token, signIn.IsValid).ShouldBe(("token-2", true));
+
+        signIn.Refuse("token-2");
+        signIn.Refuse("token-1");
+
+        signIn.IsValid.ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// The last look at the token is over, and the strategy is just giving leave. The token still goes out, and storage answers it. Otherwise it would fail for want of a
+    /// token although nobody has asked the credential.
+    /// </summary>
+    [Fact]
+    public async Task RunAsync_TokenIsRefusedWhileTheStrategyGivesLeave_StillGoesOut()
+    {
+        StorageMemory hub = new();
+        ScriptedCredential credential = new();
+        StorageSignIn signIn = SignIn(credential, hub: hub);
+
+        (RequestEnd end, _, IReadOnlyList<string> sent) = await RunAsync(
+            signIn,
+            hub,
+            new WithTheLeave(() => signIn.Refuse("token-1")),
+            Page
+        );
+
+        (end.Reason, credential.Asked.Count, signIn.IsValid).ShouldBe((RequestEndReason.Answered, 1, false));
+        sent.ShouldBe(["Bearer token-1"]);
+    }
+
+    /// <summary>Lets something happen just before the request may go.</summary>
+    /// <param name="happens">What happens.</param>
+    private sealed class WithTheLeave(Action happens) : IRetryStrategy
+    {
+        public TimeSpan? WaitBefore(RetryContext next) => next.FailedTries == 0 ? TimeSpan.Zero : null;
+
+        public bool MaySend(RetryContext next)
+        {
+            happens();
+            return true;
+        }
+
+        public void Ended(RetryContext what, TryResult result) { }
+    }
+
+    /// <summary>
+    /// Storage refuses the token for another request while this one waits. So this one looks for a new token before it may go. That holds too
+    /// for a token which had run out when it came, and would else be sent all the same.
+    /// </summary>
+    /// <param name="held">How often the credential was asked before the wait: twice if the first token had run out, as then the second one has.</param>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task RunAsync_TokenIsRefusedDuringTheWait_IsFetchedAnew(int held)
+    {
+        StorageMemory hub = new();
+        ScriptedCredential credential = new(
+            (call, _) =>
+                Task.FromResult(
+                    ScriptedCredential.Numbered(call, held == 2 && call <= 2 ? DateTimeOffset.MinValue : null)
+                )
+        );
+        StorageSignIn signIn = SignIn(credential, hub: hub);
+        BeforeThe strategy = new(RequestKind.ListFiles, () => signIn.Refuse($"token-{held}"));
+
+        (RequestEnd end, _, IReadOnlyList<string> sent) = await RunAsync(signIn, hub, strategy, Page);
+
+        (end.Reason, credential.Asked.Count).ShouldBe((RequestEndReason.Answered, held + 1));
+        sent.ShouldBe([$"Bearer token-{held + 1}"]);
+    }
+
     /// <summary>The fetch of the token has the time that the request has left, and no more.</summary>
     [Fact]
     public async Task RunAsync_RequestWithALimit_GivesTheFetchTheSame()
@@ -1188,6 +1418,28 @@ public sealed class StorageSignInTests
         await work.PrepareAsync(null, Cancel);
         clock.Now += TimeSpan.FromMinutes(2);
         work.HasToken.ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// The second token had run out too when it came, so it may be sent. Then another request brings a good one, which runs out before this
+    /// request goes. That is a token like any other, so a new one is looked for.
+    /// </summary>
+    [Fact]
+    public async Task HasToken_AnotherTokenCameAndHasRunOut_IsFalse()
+    {
+        DayClock clock = new();
+        ScriptedCredential credential = new(
+            (call, _) => Task.FromResult(ScriptedCredential.Numbered(call, clock.Now.AddHours(call <= 2 ? -1 : 1)))
+        );
+        StorageSignIn signIn = SignIn(credential, clock);
+        StorageWork<bool> work = new(signIn, (_, _) => Task.FromResult(default(TryAnswer<StorageAnswer<bool>>)));
+        await work.PrepareAsync(null, Cancel);
+        work.HasToken.ShouldBeTrue();
+
+        await EnsureAsync(signIn);
+        clock.Now += TimeSpan.FromHours(2);
+
+        (signIn.Token, work.HasToken).ShouldBe(("token-3", false));
     }
 
     [Fact]

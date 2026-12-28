@@ -81,6 +81,21 @@ internal sealed class StorageContainer
         {
             return new TryAnswer<StorageAnswer<T>>(new TryOutcome(RetryFailure.NoToken));
         }
+        TryAnswer<StorageAnswer<T>> result = await AskAsync(current, token, ask).ConfigureAwait(false);
+        if (result is { Outcome.Failure: null, Answer: { Fault: AnswerFault.Refused, Head.Status: 401 } })
+        {
+            // Also if this was the answer to a second request, with a token of its own: the first one was refused then too.
+            _signIn.Refuse(token);
+        }
+        return result;
+    }
+
+    private async Task<TryAnswer<StorageAnswer<T>>> AskAsync<T>(
+        StorageTry current,
+        string token,
+        Func<TryCredential, Task<StorageAnswer<T>>> ask
+    )
+    {
         try
         {
             using IDisposable scope = current.Begin();

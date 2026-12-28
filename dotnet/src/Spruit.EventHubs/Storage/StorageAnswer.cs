@@ -153,8 +153,9 @@ internal sealed class StorageWork<T>(
 ) : IRequestWork<StorageAnswer<T>>
 {
     /// <summary>
-    /// A token was looked for, and no try has gone out since. Until then, a token is good as long as it has not run out: a new one was fetched
-    /// just now, or could not be had.
+    /// A token was looked for, and no try has gone out since. Until then, a token is good as long as it has not run out and storage has not
+    /// refused it: a new one was fetched just now, or could not be had. One that has run out is good enough only if the look brought such a one
+    /// twice, and if the token that is held now had run out when it came and has not been refused.
     /// </summary>
     private bool _isPrepared;
 
@@ -162,7 +163,8 @@ internal sealed class StorageWork<T>(
     public TokenResult Token { get; private set; }
 
     /// <inheritdoc/>
-    public bool HasToken => signIn.IsFresh || (_isPrepared && (signIn.IsValid || Token.HasRunOut));
+    public bool HasToken =>
+        signIn.IsFresh || (_isPrepared && (signIn.IsValid || (Token.HasRunOut && signIn.CameRunOut)));
 
     /// <inheritdoc/>
     public async Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop)

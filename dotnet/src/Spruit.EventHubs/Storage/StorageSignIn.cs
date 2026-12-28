@@ -17,7 +17,7 @@ internal readonly record struct TokenResult(
     bool HasRunOut = false
 );
 
-/// <summary>Gets the tokens for storage from the program's credential, and holds the last one that was fetched before a try.</summary>
+/// <summary>Gets the tokens for storage from the program's credential, and holds the one with which tries go out.</summary>
 /// <param name="credential">The program's. It stays the program's.</param>
 /// <param name="hub">Is told when a token has come.</param>
 /// <param name="strategy">Is asked before each fetch, but not about a token in the middle of a try.</param>
@@ -40,16 +40,34 @@ internal sealed class StorageSignIn(
     private readonly Lock _gate = new();
     private AccessToken? _held;
 
+    /// <summary>Storage has refused the token that is held.</summary>
+    private bool _isRefused;
+
+    /// <summary>The token that is held had already run out when it came.</summary>
+    private bool _cameRunOut;
+
     /// <summary>When the present pause began, on the clock's own count. Null if there is none.</summary>
     private long? _pausesFrom;
 
     /// <summary>There is a token with enough time left.</summary>
     public bool IsFresh => Left >= LeastLeft;
 
-    /// <summary>There is a token, and it has not run out.</summary>
+    /// <summary>There is a token. It has not run out, and storage has not refused it.</summary>
     public bool IsValid => Left > TimeSpan.Zero;
 
-    /// <summary>The token. Null if none has come yet.</summary>
+    /// <summary>The token had already run out when it came, and storage has not refused it.</summary>
+    public bool CameRunOut
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _cameRunOut && !_isRefused;
+            }
+        }
+    }
+
+    /// <summary>The last token, also if storage has refused it. Null if none has come yet.</summary>
     public string? Token
     {
         get
@@ -61,14 +79,14 @@ internal sealed class StorageSignIn(
         }
     }
 
-    /// <summary>The time until the token runs out. Null if there is none.</summary>
+    /// <summary>The time until the token runs out. Null if there is none, or storage has refused it.</summary>
     private TimeSpan? Left
     {
         get
         {
             lock (_gate)
             {
-                return _held is { } held ? held.ExpiresOn - clock.GetUtcNow() : null;
+                return _held is { } held && !_isRefused ? held.ExpiresOn - clock.GetUtcNow() : null;
             }
         }
     }
@@ -88,8 +106,8 @@ internal sealed class StorageSignIn(
     }
 
     /// <summary>
-    /// Fetches a token, if there is none with enough time left. As long as the one before it has not run out, that must not stop a read: it
-    /// is tried once, not for long, and not again soon after a failure (decision 0107). Then the old one is used. The task does not fail.
+    /// Fetches a token, if there is none with enough time left. While the old one is valid, the fetch must not stop a read: Spruit asks once,
+    /// not for long, and not again soon after a failure (decision 0107). If no new token comes, the old one is used. The task does not fail.
     /// </summary>
     /// <param name="left">The time that is left for it. Null for no limit.</param>
     /// <param name="stop">Gives the fetch up.</param>
@@ -103,7 +121,7 @@ internal sealed class StorageSignIn(
         TokenResult result = await FetchAsync(left, stop).ConfigureAwait(false);
         if (result is { IsThere: false, End.Reason: RequestEndReason.NotNeeded })
         {
-            // The old one has run out just after the attempt. So the new one is needed, and this fetch is like any other.
+            // The old one has run out or was refused before the attempt was over. So the new one is needed, and this fetch is like any other.
             result = await FetchAsync(Rest(left, began), stop).ConfigureAwait(false);
         }
         if (result is { IsThere: true, End.Reason: RequestEndReason.Answered } && !IsValid)
@@ -154,16 +172,39 @@ internal sealed class StorageSignIn(
         return new TokenResult(goesOn && IsValid, end);
     }
 
-    /// <summary>Keeps a token. One that comes with little time left is used too, but the next attempt comes only after a pause.</summary>
+    /// <summary>
+    /// Keeps a token. One that comes with little time left is used too, but the next attempt comes only after a pause. One that has already
+    /// run out never takes the place of a good one: then the attempt has brought nothing (decision 0124).
+    /// </summary>
     private void Hold(AccessToken token)
     {
         lock (_gate)
         {
-            _held = token;
-            if (!IsFresh)
+            bool hasRunOut = token.ExpiresOn <= clock.GetUtcNow();
+            bool isTaken = !IsValid || !hasRunOut;
+            if (isTaken)
+            {
+                _held = token;
+                _isRefused = false;
+                _cameRunOut = hasRunOut;
+            }
+            if (!isTaken || !IsFresh)
             {
                 BeginPause();
             }
+        }
+    }
+
+    /// <summary>
+    /// Storage has refused this token, so each look finds none from now on (decision 0124). If a newer one has come meanwhile, nothing
+    /// changes. The token is only marked: a try that has leave to go had its look before, and still goes out with it. Without it, that try
+    /// would fail for want of a token although nobody has asked the credential.
+    /// </summary>
+    public void Refuse(string token)
+    {
+        lock (_gate)
+        {
+            _isRefused |= string.Equals(_held?.Token, token, StringComparison.Ordinal);
         }
     }
 

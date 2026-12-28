@@ -234,3 +234,5 @@
   href: ../../../decisions/0122-control-characters-in-a-name-format-and-how-spruit-knows-a-folder.md
 - name: "0123. Limits of a live read"
   href: ../../../decisions/0123-limits-of-a-live-read.md
+- name: "0124. What Spruit does when storage refuses a token, or a token has already run out"
+  href: ../../../decisions/0124-when-storage-refuses-a-token-or-a-token-has-run-out.md
