@@ -1,0 +1,15 @@
+{
+  "about": "Event 4 has the offset, and stands behind event 5 in the file. The read begins behind event 4, so with event 6, which is compared with event 4 alone.",
+  "rules": ["ITEM-19", "CAP-3"],
+  "wrong_reader": [
+    "Ends with an error, since the number of event 4 does not rise",
+    "Gives event 4"
+  ],
+  "read": "files-only",
+  "start": {"after_offset": "400"},
+  "first_checkpoint": {"after_undelivered_event": {"seq": 4, "offset": "400", "enqueued": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

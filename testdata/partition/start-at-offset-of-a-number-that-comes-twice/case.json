@@ -1,0 +1,15 @@
+{
+  "about": "Two events that follow one another in the file have the number 5. The second one has the offset. The read begins with it.",
+  "rules": ["ITEM-19", "CAP-3"],
+  "wrong_reader": [
+    "Ends with an error, since the number is the same as that of the event before",
+    "Begins with the first event that has the number 5"
+  ],
+  "read": "files-only",
+  "start": {"at_offset": "550"},
+  "first_checkpoint": {"at_event": {"seq": 5, "offset": "550", "enqueued": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}

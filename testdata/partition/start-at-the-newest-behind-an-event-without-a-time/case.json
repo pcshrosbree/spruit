@@ -1,0 +1,18 @@
+{
+  "about": "The last event in the files has no enqueued time that can be used. It is still the end of the files, since its block can be read. So the first file, which is no longer there, is not needed. The reader can't name the last event, so there is no checkpoint.",
+  "rules": ["EVENT-4", "ITEM-19"],
+  "wrong_reader": [
+    "Ends with the error of the first file",
+    "Ends with the error of the last event"
+  ],
+  "storage": [
+    {"file": "blobs/1.avro", "state": "gone"}
+  ],
+  "read": "files-only",
+  "start": "newest",
+  "first_checkpoint": null,
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

@@ -348,10 +348,12 @@ def same(one, other):
 
 
 def files_that_fail(case):
-    """The files that cannot be read to their end, by their place in the list: the sound blocks before the fault, and the error."""
+    """The files that cannot be read to their end, by their place in the list and in its order: the sound blocks before the
+    fault, and the error."""
+    failing = {case["files"].index(one["file"]): (0, STORAGE_ERRORS[one["state"]]) for one in case.get("storage", [])}
     if damage := case.get("damage"):
-        return {damage["file"]: (damage.get("block", 0), {**HEADER_DAMAGE, **BLOCK_DAMAGE}[damage["kind"]])}
-    return {case["files"].index(one["file"]): (0, STORAGE_ERRORS[one["state"]]) for one in case.get("storage", [])}
+        failing[damage["file"]] = (damage.get("block", 0), {**HEADER_DAMAGE, **BLOCK_DAMAGE}[damage["kind"]])
+    return dict(sorted(failing.items()))
 
 
 def check_expected(data, case, files):
@@ -499,11 +501,10 @@ def check_case(case, rules, read):
     if "damage" in case:
         check_damage(case["damage"], read, case["files"])
     if "storage" in case:
-        need(
-            read != "file" and not {"damage", "other_header"} & set(case),
-            "storage goes with a partition case, without damage or other_header",
-        )
+        need(read != "file" and "other_header" not in case, "storage goes with a partition case, without other_header")
         check_storage(case["storage"], case["files"])
+        damaged = case.get("damage", {}).get("file")
+        need(damaged not in [one["file"] for one in case["storage"]], "storage and damage are about different files")
     need(case["read"] == read, f"a case in this folder has the read {read}")
     need(read != "file" or len(case["files"]) == 1, "a read of one file has one file")
     if read != "file":

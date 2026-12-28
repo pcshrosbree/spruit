@@ -146,6 +146,7 @@ decisions/0123-limits-of-a-live-read.html
 decisions/0124-when-storage-refuses-a-token-or-a-token-has-run-out.html
 decisions/0126-rare-moments-of-a-token-for-storage.html
 decisions/0127-what-an-answer-to-a-request-for-a-part-of-a-file-means.html
+decisions/0131-a-start-at-an-offset-where-the-number-does-not-rise.html
 decisions/README.html
 guide/delivery.html
 guide/evaluate.html

@@ -24,7 +24,7 @@ use crate::{
 };
 
 /// So that cases cannot get lost. There can be more, and each is read.
-const AT_LEAST: usize = 265;
+const AT_LEAST: usize = 274;
 
 /// What a read of a list gave.
 struct Seen {

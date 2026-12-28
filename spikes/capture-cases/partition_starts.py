@@ -140,7 +140,8 @@ class Read:
         self.blocks, self.files = files, []
         damage = case.get("damage", {})
         for n, blocks in enumerate(files):
-            sound = blocks[: damage.get("block", 0)] if n in errors else blocks
+            sound_blocks = damage.get("block", 0) if n == damage.get("file") else 0
+            sound = blocks[:sound_blocks] if n in errors else blocks
             self.files.append([event for block in sound for event in block])
         self.items, self.top, self.given = [], None, []
         # The checkpoint right before the first event (decision 0066). A start as it was given, until the reader has found the

@@ -18,7 +18,7 @@ A case has the form of [a stream case](../stream/README.md#a-case), and the same
 | `asks_hub` | `false`: the program forbids the question to the hub, so the reader knows of no event but those in the files |
 | `files` | The files that the listing gives, in the order in which a reader takes them. The list can be empty |
 | `damage` | Also has `file`, the path of the one file that is damaged |
-| `storage` | Present when files are in the archive tier, or change or go away after they were listed ([Files that change or go away](#files-that-change-or-go-away)). Such a case has no `damage` and no `other_header` |
+| `storage` | Present when files are in the archive tier, or change or go away after they were listed ([Files that change or go away](#files-that-change-or-go-away)). Such a case has no `other_header`. If it has `damage`, that names a file that is not in this list |
 | `past_unreadable` | `true`: the program has chosen beforehand that a resume goes past a file that cannot be read. Without this key, it has not ([decision 0076](../../docs/decisions/0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)) |
 | `other_header` | Present when one file has a header of its own: its path. This file has the documented schema, the `deflate` codec and another sync marker. All other files have the `observed` schema, the `null` codec and one sync marker. Such a case has no `damage` |
 | `stopped_at` | As in a stream case, but the event at fault need not be the one after the last that came out. It can be before the start, where the reader only looks at it |

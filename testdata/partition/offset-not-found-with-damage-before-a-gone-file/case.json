@@ -1,0 +1,20 @@
+{
+  "about": "The second block of the first file is damaged, and the second file is no longer there. That file had the event with the offset. No other file has it. The error names both files, in the order of the list.",
+  "rules": ["CAP-3", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Names the files in another order",
+    "Ends with the error of the file that is gone"
+  ],
+  "damage": {"file": "blobs/1.avro", "kind": "other-sync-marker", "block": 1},
+  "storage": [
+    {"file": "blobs/2.avro", "state": "gone"}
+  ],
+  "unread": ["blobs/1.avro", "blobs/2.avro"],
+  "read": "files-only",
+  "start": {"at_offset": "300"},
+  "first_checkpoint": {"at_offset": "300"},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

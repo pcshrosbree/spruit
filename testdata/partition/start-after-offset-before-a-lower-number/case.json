@@ -1,0 +1,17 @@
+{
+  "about": "Event 5 has the offset, and event 4 follows it in the file. Event 4 is the first one that is due, and it is compared with event 5. So the read ends with an error, and gives nothing.",
+  "rules": ["ITEM-18", "ITEM-19", "CAP-3"],
+  "wrong_reader": [
+    "Begins with event 4, since it compares the first event with none",
+    "Passes over event 4, and gives event 6"
+  ],
+  "stopped_at": 4,
+  "new_start": null,
+  "read": "files-only",
+  "start": {"after_offset": "500"},
+  "first_checkpoint": {"after_undelivered_event": {"seq": 5, "offset": "500", "enqueued": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro"]
+}
