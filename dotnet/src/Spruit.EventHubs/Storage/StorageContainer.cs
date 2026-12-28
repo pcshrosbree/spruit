@@ -128,7 +128,8 @@ internal sealed class StorageContainer
                 item.Name,
                 item.Properties.ContentLength,
                 BareTag(item.Properties.ETag?.ToString("G")),
-                item.Properties.AccessTier == AccessTier.Archive
+                // Letter by letter, as in Rust. The library's own comparison takes small letters too.
+                string.Equals(item.Properties.AccessTier?.ToString(), "Archive", StringComparison.Ordinal)
             );
         }
         return new ListingPage(blobs, string.IsNullOrEmpty(page.ContinuationToken) ? null : page.ContinuationToken);

@@ -1,8 +1,8 @@
 # Answers of storage
 
-> *What Spruit reads out of the headers of an answer of Azure Storage: how long storage asks to wait before another try, and which error code it names. Each case has the headers and what has to come of them. Nothing here is a real answer. The tests of both libraries, .NET and Rust, run these cases.*
+> *What Spruit reads out of an answer of Azure Storage. From the headers: how long storage asks to wait before another try, which error code it names, and which id it gave the request. From the body: the files that a page of a listing names. Each case has the answer and what has to come of it. Nothing here is a real answer. The tests of both libraries, .NET and Rust, run these cases.*
 
-They show [ITEM-24](../../spec/stream-items.md#requests-to-storage) and [decision 0120](../../docs/decisions/0120-how-spruit-reads-storages-answers.md), points 8 to 11. The expected values were written by hand. [`check_answer_cases.py`](../../spikes/capture-cases/check_answer_cases.py) works them out again from the headers, and `just spikes-cases-check` runs it.
+They show [ITEM-24](../../spec/stream-items.md#requests-to-storage) and [decision 0120](../../docs/decisions/0120-how-spruit-reads-storages-answers.md), points 1 to 5 and 8 to 11, [decision 0121](../../docs/decisions/0121-four-odd-kinds-of-page-in-storages-list-of-files.md), and [decision 0122](../../docs/decisions/0122-control-characters-in-a-name-format-and-how-spruit-knows-a-folder.md), points 7 and 8. The ids show [decision 0072](../../docs/decisions/0072-the-storage-library.md), point 11. The expected values were written by hand. [`check_answer_cases.py`](../../spikes/capture-cases/check_answer_cases.py) works them out again from the headers, and [`check_page_cases.py`](../../spikes/capture-cases/check_page_cases.py) from the pages. `just spikes-cases-check` runs both.
 
 Each file is a list of cases with a `name` and a `description`.
 
@@ -25,8 +25,27 @@ Each file is a list of cases with a `name` and a `description`.
 
 Spruit keeps the HTTP status in every case, also if it leaves the code out. Every code that Spruit knows has a case. A code that is added gets one too.
 
+## `ids.json`
+
+| Key | Meaning |
+| --- | --- |
+| `headers` | The headers, as in `waits.json` |
+| `id` | The id that the error names, or `null` if it names none |
+
+## `pages.json`
+
+| Key | Meaning |
+| --- | --- |
+| `page` | The body of the answer, as text. A test writes it in UTF-8 |
+| `status` | The HTTP status of the answer. Without this key, it is 200 |
+| `files` | The files in their order, each with `name`, `length`, `etag` and `archived`, or `null` if the page is unreadable or the status brings none. A length or an ETag is `null` if the page has none |
+| `next` | The marker of the next page, or `null` if this is the last one, or if `files` is `null` |
+
+The request asks with no marker. `archived` is `true` for the tier `Archive` alone.
+
 ## What the cases do not cover
 
 - **What follows from the wait.** The [retry cases](../retry/README.md) show that, with `requested_wait`.
 - **Spaces before or after a value.** HTTP takes them away before Spruit sees it.
-- **What a page of a listing has to look like,** and an answer with too many headers (decision 0120, points 1 to 7 and 12). Those rules and their cases come with the code that they change.
+- **The six things in a page that each implementation may take or refuse** (ITEM-24).
+- **An answer with too many headers** (decision 0120, point 12). The bound differs between the languages.

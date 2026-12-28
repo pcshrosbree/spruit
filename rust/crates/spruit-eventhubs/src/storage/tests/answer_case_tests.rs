@@ -1,4 +1,4 @@
-//! The cases of waits and error codes in `testdata/answers/`, which both languages share.
+//! The cases of waits, error codes and ids in `testdata/answers/`, which both languages share.
 
 use std::path::Path;
 use std::time::Duration;
@@ -23,6 +23,16 @@ fn status_of(case: &Value) -> u16 {
     u16::try_from(case["status"].as_u64().unwrap()).unwrap()
 }
 
+fn headers_of(case: &Value) -> HeaderMap {
+    let of_case: Vec<_> = case["headers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|header| (header[0].as_str().unwrap(), header[1].as_str().unwrap()))
+        .collect();
+    headers(&of_case)
+}
+
 /// The cases for which something else came than they say.
 fn wrong(cases: &[Value], key: &str, read: impl Fn(&Value) -> Value) -> Vec<String> {
     cases
@@ -36,13 +46,7 @@ fn wrong(cases: &[Value], key: &str, read: impl Fn(&Value) -> Value) -> Vec<Stri
 #[test]
 fn each_wait_is_read_as_its_case_says() {
     let wait = |case: &Value| {
-        let of_case: Vec<_> = case["headers"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|header| (header[0].as_str().unwrap(), header[1].as_str().unwrap()))
-            .collect();
-        let headers = headers(&of_case);
+        let headers = headers_of(case);
         let now = parse_rfc3339(case["now"].as_str().unwrap()).unwrap();
         let now = Duration::from_nanos(u64::try_from(now.unix_timestamp_nanos()).unwrap());
         let failure = AnswerHead::of(status_of(case), &headers).failure(&headers, now);
@@ -71,5 +75,15 @@ fn each_code_is_read_as_its_case_says() {
         json!(head.code.map(|code| format!("{code:?}")))
     };
     let wrong = wrong(&cases_of("codes.json", 24), "code", code);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn each_id_is_kept_as_its_case_says() {
+    let id = |case: &Value| {
+        let head = AnswerHead::of(404, &headers_of(case));
+        json!(head.request_id.map(|id| id.to_string()))
+    };
+    let wrong = wrong(&cases_of("ids.json", 18), "id", id);
     assert!(wrong.is_empty(), "{wrong:#?}");
 }

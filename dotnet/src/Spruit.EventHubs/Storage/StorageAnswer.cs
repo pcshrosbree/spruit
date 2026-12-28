@@ -13,7 +13,7 @@ internal enum AnswerFault
     /// <summary>It says that all went well, but is no listing, or a broken one (decision 0104, point 8).</summary>
     NoListing,
 
-    /// <summary>It has more bytes, entries or parts than a page may have, or longer headers than an answer may have.</summary>
+    /// <summary>It has more bytes, entries or parts than a page may have.</summary>
     TooLarge,
 
     /// <summary>
@@ -69,8 +69,17 @@ internal readonly record struct AnswerHead(int Status, ServiceError? Error, Guid
         new(
             status,
             headers.TryGetValue("x-ms-error-code", out string? code) ? Known(code) : null,
-            headers.TryGetValue("x-ms-request-id", out string? id) && Guid.TryParse(id, out Guid read) ? read : null
+            headers.TryGetValue("x-ms-request-id", out string? id) ? IdOf(id) : null
         );
+
+    /// <summary>
+    /// The id, if it has the form that storage writes: 32 hexadecimal digits and four hyphens. <see cref="Guid.TryParseExact(string, string, out Guid)"/> takes more, such as spaces around it or a sign in it.
+    /// </summary>
+    private static Guid? IdOf(string id) =>
+        Guid.TryParseExact(id, "D", out Guid read)
+        && string.Equals(read.ToString(), id, StringComparison.OrdinalIgnoreCase)
+            ? read
+            : null;
 
     private static ServiceError? Known(string code)
     {

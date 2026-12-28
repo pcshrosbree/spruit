@@ -50,12 +50,59 @@ fn what_storage_writes_is_a_listing() {
 
 #[test]
 fn an_element_that_spruit_does_not_know_is_no_fault() {
-    let new = "<New a=\"b\"><Blob/>text<Name/></New>";
+    let new = "<New a=\"b\"><Etag/>text<Name/><Properties><EnumerationResults/></Properties></New>";
     for before in ["<Prefix>", "<Name>", "<Etag>"] {
         is_a_listing(&listing_with(before, &format!("{new}{before}")));
     }
     // But in the list, there are only entries.
     is_none(&listing_with("<Blobs>", &format!("<Blobs>{new}")));
+}
+
+#[test]
+fn only_characters_of_xml_stand_in_a_listing() {
+    // In a name, in an element that Spruit does not know, and in an attribute.
+    let places: [fn(&str) -> String; 3] = [
+        |text| listing_with("<Name>a", &format!("<Name>{text}")),
+        |text| listing_with("<Prefix>p", &format!("<Prefix>{text}")),
+        |text| listing_with("\"c\"", &format!("\"{text}\"")),
+    ];
+    for place in places {
+        for text in [
+            "\t",
+            "&#9;",
+            "&#x20;",
+            "\u{7f}",
+            "\u{fffd}",
+            "&#x10000;",
+            "\u{10ffff}",
+            "&lt;&#65;",
+        ] {
+            is_a_listing(&place(text));
+        }
+        for text in [
+            "\u{1}",
+            "\u{c}",
+            "\u{1f}",
+            "\u{fffe}",
+            "\u{ffff}",
+            "&#1;",
+            "&#x1F;",
+            "&#xFFFE;",
+            "&#65535;",
+            "&#0;",
+            "&#xD800;",
+            "a&lt;&#1;",
+        ] {
+            is_none(&place(text));
+        }
+    }
+    is_none(&listing_with("<Name>a", "<Name><![CDATA[\u{1}]]>"));
+    is_none(&listing_with("<Blobs>", "<!-- \u{1} --><Blobs>"));
+    // Neither writes a character by its number.
+    is_a_listing(&listing_with("<Name>a", "<Name><![CDATA[&#1;]]>"));
+    is_a_listing(&listing_with("<Blobs>", "<!-- &#1; --><Blobs>"));
+    // Storage writes a name with such a character in another form.
+    is_a_listing(&listing_with("<Name>a", "<Name Encoded=\"true\">a%01"));
 }
 
 #[test]
@@ -102,18 +149,44 @@ fn what_spruit_uses_stands_once() {
 }
 
 #[test]
-fn what_spruit_uses_stands_in_its_place() {
-    // Each of them, where another one belongs.
+fn a_file_and_the_way_to_the_next_page_stand_in_their_place() {
     for (before, misplaced) in [
         ("<Prefix>", "<Blob/>"),
-        ("<Prefix>", "<Etag/>"),
-        ("<Name>", "<Etag/>"),
+        ("<Name>", "<Blob/>"),
         ("<Name>", "<Blobs/>"),
-        ("<Etag>", "<Name/>"),
+        ("<Name>", "<NextMarker/>"),
+        ("<Etag>", "<Blob/>"),
+        ("<Etag>", "<Blobs/>"),
         ("<Etag>", "<NextMarker/>"),
-        ("<Etag>", "<EnumerationResults/>"),
     ] {
         is_none(&listing_with(before, &format!("{misplaced}{before}")));
+    }
+    // Nor in an element that Spruit does not know, however deep.
+    for hidden in ["<Blobs/>", "<Blob/>", "<NextMarker/>"] {
+        for before in ["<Prefix>", "<Name>", "<Etag>"] {
+            for new in [
+                format!("<New>{hidden}</New>"),
+                format!("<New><Deeper>{hidden}</Deeper></New>"),
+            ] {
+                is_none(&listing_with(before, &format!("{new}{before}")));
+            }
+        }
+    }
+}
+
+#[test]
+fn anything_else_in_a_wrong_place_is_no_fault() {
+    for (before, misplaced) in [
+        ("<Prefix>", "<Etag/>"),
+        ("<Prefix>", "<Name>b</Name>"),
+        ("<Prefix>", "<EnumerationResults/>"),
+        ("<Name>", "<Etag>f</Etag>"),
+        ("<Name>", "<Content-Length/>"),
+        ("<Etag>", "<Name/>"),
+        ("<Etag>", "<Properties/>"),
+        ("<Etag>", "<EnumerationResults/>"),
+    ] {
+        is_a_listing(&listing_with(before, &format!("{misplaced}{before}")));
     }
 }
 

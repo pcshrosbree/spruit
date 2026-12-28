@@ -59,8 +59,8 @@ internal sealed class TryPolicy(TimeProvider clock) : HttpPipelinePolicy
         throw new NotSupportedException();
 
     /// <summary>
-    /// Puts a checked body in the place of the one that comes from the network. A body that comes with a failure is not read at all: the
-    /// status and the headers say enough, and its text would only have to be kept out of everything.
+    /// Puts a checked body in the place of the one that comes from the network. A body that comes with any status but 200 is not read at
+    /// all: no other one brings a page, and its text would only have to be kept out of everything.
     /// </summary>
     /// <exception cref="IOException">The answer has broken off, or is refused.</exception>
     /// <exception cref="OperationCanceledException">The request was given up.</exception>
@@ -72,7 +72,7 @@ internal sealed class TryPolicy(TimeProvider clock) : HttpPipelinePolicy
         {
             await using (answer.ConfigureAwait(false))
             {
-                if (current is { Kind: RequestKind.ListFiles, Head.IsSuccess: true })
+                if (current is { Kind: RequestKind.ListFiles, Head.Status: 200 })
                 {
                     body = await ListingBody.ReadAsync(answer, cancellationToken).ConfigureAwait(false);
                     current.Fault = body is null ? AnswerFault.TooLarge : ListingBody.FaultOf(body);

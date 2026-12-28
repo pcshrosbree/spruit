@@ -1,33 +1,24 @@
 //! Whether an answer is a page of a listing, as storage writes one.
 //!
 //! The library takes any XML, and leaves out what it does not find. A page of another kind, such as a proxy's own, would then be a
-//! listing without files, and a read would pass over events without a word. So Spruit looks at the page itself (decision 0111).
+//! listing without files, and a read would pass over events without a word. So Spruit looks at the page itself (decision 0120).
 
 use std::str;
 
 use quick_xml::Reader;
 use quick_xml::events::attributes::Attribute;
-use quick_xml::events::{BytesDecl, BytesStart, Event};
+use quick_xml::events::{BytesDecl, BytesRef, BytesStart, Event};
 
 use super::NoPage;
 
-/// The elements that Spruit uses. Each has one place where it may stand.
-const USED: [&[u8]; 9] = [
-    b"EnumerationResults",
-    b"Blobs",
-    b"NextMarker",
-    b"Blob",
-    b"Name",
-    b"Properties",
-    b"Content-Length",
-    b"Etag",
-    b"AccessTier",
-];
+/// What could be a file, or the way to the next page. In a wrong place, it would be passed over without a word.
+const NEVER_PASSED_OVER: [&[u8]; 3] = [b"Blobs", b"Blob", b"NextMarker"];
 
 /// Whether the page is a listing. It has passed the check of its bounds before, so it is not nested deeply.
 pub(super) fn check(page: &[u8]) -> Result<(), NoPage> {
-    // Storage writes UTF-8. With a Cargo feature that another dependency can turn on, the reader would take other encodings too.
-    if str::from_utf8(page).is_err() {
+    // Storage writes UTF-8. With a Cargo feature that another dependency can turn on, the reader would take other encodings too. It does
+    // not look at the characters. Storage writes a name with others in percent form, and says so with an attribute.
+    if !str::from_utf8(page).is_ok_and(|page| page.chars().all(is_xml_character)) {
         return Err(NoPage::NotAListing);
     }
     let mut reader = Reader::from_reader(page);
@@ -85,9 +76,12 @@ impl Shape {
                 self.closes()
             }
             Event::End(_) => self.closes(),
+            Event::GeneralRef(reference) if !is_xml_reference(reference) => {
+                Err(NoPage::NotAListing)
+            }
             Event::Text(text) if text.iter().all(u8::is_ascii_whitespace) => Ok(()),
             Event::Text(_) | Event::GeneralRef(_) | Event::CData(_) => self.has_text(),
-            Event::Decl(declaration) => says_utf_8(declaration, is_first),
+            Event::Decl(declaration) => check_declaration(declaration, is_first),
             Event::DocType(_) => Err(NoPage::NotAListing),
             Event::Comment(_) | Event::PI(_) | Event::Eof => Ok(()),
         }
@@ -144,13 +138,16 @@ impl Shape {
                 once(tier)?;
                 Open::Value
             }
-            (Some(Open::Unused), _) => Open::Unused,
-            // Storage may add elements that Spruit does not know.
-            (Some(Open::Listing { .. } | Open::Entry { .. } | Open::Properties { .. }), other)
-                if !USED.contains(&other) =>
-            {
-                Open::Unused
-            }
+            // Storage may add elements that Spruit does not know. One that it knows does no harm here either: no file is missed by it.
+            (
+                Some(
+                    Open::Listing { .. }
+                    | Open::Entry { .. }
+                    | Open::Properties { .. }
+                    | Open::Unused,
+                ),
+                other,
+            ) if !NEVER_PASSED_OVER.contains(&other) => Open::Unused,
             _ => return Err(NoPage::NotAListing),
         };
         self.open.push(next);
@@ -185,6 +182,29 @@ impl Shape {
     }
 }
 
+/// A reference by a name, such as `&lt;`, writes no number.
+fn is_xml_reference(reference: &BytesRef<'_>) -> bool {
+    reference
+        .resolve_char_ref()
+        .is_ok_and(|character| character.is_none_or(is_xml_character))
+}
+
+/// The same for all references in the value of an attribute, which the reader does not take apart.
+fn has_xml_references(value: &[u8]) -> bool {
+    str::from_utf8(value).is_ok_and(|value| {
+        value
+            .split('&')
+            .skip(1)
+            .filter_map(|rest| rest.split_once(';'))
+            .all(|(name, _)| is_xml_reference(&BytesRef::new(name)))
+    })
+}
+
+/// Whether XML 1.0 allows the character.
+fn is_xml_character(character: char) -> bool {
+    matches!(character, '\t' | '\n' | '\r' | ' '..='\u{fffd}' | '\u{10000}'..)
+}
+
 /// Marks what has come, if it has not come before.
 fn once(has_come: &mut bool) -> Result<(), NoPage> {
     if *has_come {
@@ -194,21 +214,24 @@ fn once(has_come: &mut bool) -> Result<(), NoPage> {
     Ok(())
 }
 
-/// Whether the attribute can be read, has no prefix and declares no namespace.
+/// Whether the attribute can be read, has no prefix, declares no namespace and holds only what XML allows.
 fn is_plain<E>(attribute: Result<Attribute<'_>, E>) -> bool {
     attribute.is_ok_and(|attribute| {
         let name: &[u8] = attribute.key.as_ref();
-        name != b"xmlns" && !name.contains(&b':')
+        name != b"xmlns" && !name.contains(&b':') && has_xml_references(&attribute.value)
     })
 }
 
-/// A declaration stands at the beginning, and names UTF-8 or no encoding.
-fn says_utf_8(declaration: &BytesDecl<'_>, is_first: bool) -> Result<(), NoPage> {
+/// A declaration stands at the beginning, names XML 1.0 (decision 0122), and names UTF-8 or no encoding.
+fn check_declaration(declaration: &BytesDecl<'_>, is_first: bool) -> Result<(), NoPage> {
     let is_utf_8 = match declaration.encoding() {
         None => true,
         Some(encoding) => encoding.is_ok_and(|encoding| encoding.eq_ignore_ascii_case(b"utf-8")),
     };
-    (is_first && is_utf_8)
+    let is_xml_1_0 = declaration
+        .version()
+        .is_ok_and(|version| version.as_ref() == b"1.0");
+    (is_first && is_xml_1_0 && is_utf_8)
         .then_some(())
         .ok_or(NoPage::NotAListing)
 }

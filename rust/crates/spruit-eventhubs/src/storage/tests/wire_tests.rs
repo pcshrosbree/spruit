@@ -109,7 +109,16 @@ async fn spruits_strategy_alone_sends_a_request_again() {
 async fn an_answer_that_breaks_off_is_tried_again() {
     let whole = answer("200 OK", &one_file());
     let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\n<a/>\n\r\n".to_vec();
+    let page = one_file();
+    let head = format!(
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n",
+        page.len()
+    );
+    let headers_behind = |bytes| format!("\r\n0\r\nx-late: {}\r\n\r\n", "a".repeat(bytes));
+    let too_many_headers_behind =
+        [head.as_bytes(), &page, headers_behind(70 * 1024).as_bytes()].concat();
     for broken in [
+        too_many_headers_behind,
         whole[..whole.len() - 1].to_vec(),
         whole[..20].to_vec(),
         chunked,

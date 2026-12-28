@@ -230,3 +230,5 @@
   href: ../../../decisions/0120-how-spruit-reads-storages-answers.md
 - name: "0121. Four odd kinds of page in storage's list of files"
   href: ../../../decisions/0121-four-odd-kinds-of-page-in-storages-list-of-files.md
+- name: "0122. Control characters in a name format, and how Spruit knows a folder"
+  href: ../../../decisions/0122-control-characters-in-a-name-format-and-how-spruit-knows-a-folder.md

@@ -1,5 +1,5 @@
-"""Check the cases in testdata/answers/ against ITEM-24: which wait an answer of storage asks for, and which error codes
-Spruit knows.
+"""Check the cases in testdata/answers/ against ITEM-24: which wait an answer of storage asks for, which error codes
+Spruit knows, and in which form it keeps the id of a request.
 
 Usage: python3 spikes/capture-cases/check_answer_cases.py
 
@@ -19,6 +19,7 @@ MOST = {1: (2**63 - 1) // 10_000, 1000: (2**63 - 1) // 10_000_000}
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 MOMENT = re.compile(r"(\w{3}), ([0-9]{2}) (\w{3}) ([0-9]{4}) ([0-9]{2}):([0-9]{2}):([0-9]{2}) GMT")
+ID = re.compile("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 # After an answer with one of these, there may be another try.
 AGAIN = {408, 429, 500, 502, 503, 504}
 CODES = {
@@ -91,9 +92,18 @@ def check_code(case):
     return None if case["code"] == right else f"code should be {right}"
 
 
+def check_id(case):
+    """What is wrong with a case of ids.json, or None."""
+    if set(case) != {"name", "description", "headers", "id"}:
+        return "its keys are not the ones that the README names"
+    text = only(case["headers"], "x-ms-request-id")
+    right = text.lower() if text is not None and ID.fullmatch(text) else None
+    return None if case["id"] == right else f"id should be {right}"
+
+
 def main():
     wrong = 0
-    for file, check in (("waits.json", check_wait), ("codes.json", check_code)):
+    for file, check in (("waits.json", check_wait), ("codes.json", check_code), ("ids.json", check_id)):
         cases = json.loads((ANSWERS / file).read_text(encoding="utf-8"))
         if not cases or len({case["name"] for case in cases}) != len(cases):
             wrong += 1

@@ -57,6 +57,13 @@ impl TryFrom<BlobItem> for Entry {
     fn try_from(item: BlobItem) -> Result<Self, NoPage> {
         let name = item.name.ok_or(NoPage::NotAListing)?;
         let properties = item.properties.unwrap_or_default();
+        // No file is longer than what fits into .NET's number, and both libraries refuse the same (decision 0121).
+        if properties
+            .content_length
+            .is_some_and(|length| i64::try_from(length).is_err())
+        {
+            return Err(NoPage::NotAListing);
+        }
         Ok(Self {
             name,
             length: properties.content_length,

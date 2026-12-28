@@ -79,14 +79,16 @@ internal static class StorageFailure
                 current,
                 certificate: current.Certificate
             ),
-            HttpRequestError.ResponseEnded or HttpRequestError.HttpProtocolError or HttpRequestError.InvalidResponse =>
-                Again<T>(RetryFailure.BrokenOff, current),
+            // The last one means that the status line and the headers are too long together. Rust's client cannot tell such an answer from one that is no HTTP (decision 0120).
+            HttpRequestError.ResponseEnded
+            or HttpRequestError.HttpProtocolError
+            or HttpRequestError.InvalidResponse
+            or HttpRequestError.ConfigurationLimitExceeded => Again<T>(RetryFailure.BrokenOff, current),
             // So .NET tells of a connection that is reset.
             HttpRequestError.Unknown when failure.InnerException is IOException => Again<T>(
                 RetryFailure.BrokenOff,
                 current
             ),
-            HttpRequestError.ConfigurationLimitExceeded => Over<T>(AnswerFault.TooLarge, current),
             _ => Over<T>(AnswerFault.Unexpected, current),
         };
     }
@@ -94,7 +96,12 @@ internal static class StorageFailure
     /// <summary>Storage has said that all went well.</summary>
     private static TryAnswer<StorageAnswer<T>> AfterSuccess<T>(StorageTry current)
     {
-        if (current.Failure is IOException)
+        // The second one means that the headers behind the body are too long.
+        if (
+            current.Failure
+            is IOException
+                or HttpRequestException { HttpRequestError: HttpRequestError.ConfigurationLimitExceeded }
+        )
         {
             // Any wait that came with it is left out: storage was not busy, and some of the time may be over.
             return Again<T>(RetryFailure.BrokenOff, current);

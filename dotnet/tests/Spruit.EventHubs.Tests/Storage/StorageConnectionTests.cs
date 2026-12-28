@@ -178,14 +178,17 @@ public sealed class StorageConnectionTests
     }
 
     [Theory]
-    [InlineData(60, true)]
-    [InlineData(70, false)]
-    public async Task Handler_LongHeaders_EndTheRequest(int kilobytes, bool isRead)
+    [InlineData(1, 60, true)]
+    [InlineData(1, 70, false)]
+    [InlineData(30, 2, true)]
+    [InlineData(35, 2, false)]
+    public async Task Handler_TooManyHeaders_CountAsBrokenOff(int headers, int kilobytes, bool isRead)
     {
+        string value = new('a', kilobytes * 1024);
         ServerAnswer answer = ServerAnswer.Of(
             200,
             ListingText.Page(""),
-            $"x-long: {new string('a', kilobytes * 1024)}\r\n"
+            string.Concat(Enumerable.Range(0, headers).Select(i => $"x-long-{i}: {value}\r\n"))
         );
         await using StorageServer server = new(_ => answer);
         using HttpClient connection = ToServer.Client(server.Port);
@@ -195,9 +198,36 @@ public sealed class StorageConnectionTests
             connection
         );
 
-        // Too long is no failure of the connection, which could be tried again for ever.
-        listing.Outcome.Failure.ShouldBeNull();
-        listing.Answer.Fault.ShouldBe(isRead ? null : (AnswerFault?)AnswerFault.TooLarge);
+        listing.Outcome.ShouldBe(new TryOutcome(isRead ? null : RetryFailure.BrokenOff));
+        listing.Answer.Fault.ShouldBeNull();
+        (listing.Answer.Value is not null).ShouldBe(isRead);
+    }
+
+    /// <summary>An answer in pieces can have further headers behind its body. The same limit counts for them.</summary>
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(70, false)]
+    public async Task Handler_TooManyHeadersBehindThePage_CountAsBrokenOff(int kilobytes, bool isRead)
+    {
+        string page = ListingText.Page("");
+        string late = $"x-late: {new string('a', kilobytes * 1024)}\r\n";
+        ServerAnswer answer = new(
+            200,
+            [System.Text.Encoding.UTF8.GetBytes($"{page.Length:x}\r\n{page}\r\n0\r\n{late}\r\n")],
+            "Transfer-Encoding: chunked\r\n",
+            GivesLength: false
+        );
+        await using StorageServer server = new(_ => answer);
+        using HttpClient connection = ToServer.Client(server.Port);
+
+        TryAnswer<StorageAnswer<ListingPage>> listing = await ListAsync(
+            new Uri("https://account.example/files"),
+            connection
+        );
+
+        listing.Outcome.ShouldBe(isRead ? new TryOutcome(null) : new TryOutcome(RetryFailure.BrokenOff, 200));
+        listing.Answer.Fault.ShouldBeNull();
+        (listing.Answer.Value is not null).ShouldBe(isRead);
     }
 
     [Theory]

@@ -4,7 +4,8 @@ namespace Spruit.EventHubs.Storage;
 
 /// <summary>
 /// How the elements of a listing stand to each other. The library takes what it finds first, and passes over the rest without a word. So
-/// nothing that Spruit uses may stand there twice or in another place.
+/// a part that Spruit uses may stand only once in its place, but for the entries, and a list, an entry and a marker have one place where
+/// they can stand.
 /// </summary>
 internal sealed class ListingShape
 {
@@ -28,10 +29,10 @@ internal sealed class ListingShape
     private const Parts Values = Parts.NextMarker | Parts.Name | Parts.ETag | Parts.Length | Parts.Tier;
 
     /// <summary>
-    /// So deep an element can stand, more than any of a listing does. Code that goes from each element into the next one can run out of stack
-    /// if there are too many, and that ends the whole program.
+    /// So many levels of elements a page has at most, more than any listing has (decision 0120). Code that goes from each element into the
+    /// next one can run out of stack if there are too many, and that ends the whole program.
     /// </summary>
-    private const int MostDepth = 16;
+    private const int MostLevels = 16;
 
     /// <summary>What has been seen on the page, and of the present entry.</summary>
     private Parts _page;
@@ -59,12 +60,12 @@ internal sealed class ListingShape
     /// <returns>False if it cannot stand there.</returns>
     public bool Fits(XmlReader reader)
     {
-        if (reader.Depth > MostDepth || reader.Depth > _valueDepth)
+        // The outermost element has the depth zero.
+        if (reader.Depth >= MostLevels || reader.Depth > _valueDepth || HasNamespace(reader))
         {
             return false;
         }
-        // A listing has no namespaces. An element with one is another element, whatever its name.
-        string name = reader.NamespaceURI.Length == 0 ? reader.Name : "";
+        string name = reader.Name;
         if (!IsInItsPlace(name, reader.Depth))
         {
             return false;
@@ -120,6 +121,21 @@ internal sealed class ListingShape
             4 => _section is not Parts.Blobs || _inEntry is not Parts.Properties,
             _ => true,
         };
+
+    /// <summary>
+    /// Whether the element or one of its attributes has a prefix, or it names a namespace. A listing has none of that, and the libraries of
+    /// the two languages would treat it in different ways (decision 0120).
+    /// </summary>
+    private static bool HasNamespace(XmlReader reader)
+    {
+        bool has = reader.Prefix.Length > 0;
+        while (!has && reader.MoveToNextAttribute())
+        {
+            has = reader.Prefix.Length > 0 || string.Equals(reader.Name, "xmlns", StringComparison.Ordinal);
+        }
+        reader.MoveToElement();
+        return has;
+    }
 
     /// <summary>The library would pass over a list, an entry or a marker that stands anywhere else.</summary>
     private bool IsInItsPlace(string name, int depth) =>

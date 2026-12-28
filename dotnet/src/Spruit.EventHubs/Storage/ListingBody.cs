@@ -11,7 +11,11 @@ internal static class ListingBody
     /// <summary>So many entries a page has at most.</summary>
     public const int MostEntries = 1_000;
 
-    /// <summary>So many bytes a whole page has at most. That is eight kilobytes for each entry of a full one.</summary>
+    /// <summary>
+    /// So many bytes a whole page has at most. That is eight kilobytes for each entry of a full one. A sound page can have more, if a thousand
+    /// names of nearly 1,024 characters are all such that XML cannot write them: storage then writes nine bytes for each character. Such a
+    /// page is refused. No Capture file has such a name. Rust has the same bound, and both change together.
+    /// </summary>
     public const int MostBytes = MostEntries * 8 * 1024;
 
     /// <summary>

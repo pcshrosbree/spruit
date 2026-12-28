@@ -92,6 +92,26 @@ async fn a_page_says_where_the_next_one_begins() {
 }
 
 #[tokio::test]
+async fn a_name_keeps_its_spaces() {
+    for name in [" a", "a ", " a b ", "a\u{a0}", "\u{3000}a"] {
+        assert_eq!(entries(&entry(name, "")).await[0].name, name, "{name:?}");
+    }
+}
+
+/// No file is missed by it. This one lacks its ETag, and so it cannot be read later.
+#[tokio::test]
+async fn what_stands_in_a_wrong_place_is_not_used() {
+    let written = "<Blob><Etag>1</Etag><Name>a</Name><AccessTier>Archive</AccessTier><Properties><Name>b</Name></Properties></Blob>";
+    let of_page = entries(written).await;
+    assert_eq!(of_page.len(), 1);
+    assert_eq!(of_page[0].name, "a");
+    assert_eq!(
+        (of_page[0].etag.as_deref(), of_page[0].is_archived),
+        (None, false)
+    );
+}
+
+#[tokio::test]
 async fn an_etag_counts_only_with_its_quotes_in_the_right_places() {
     for (written, read) in [
         ("0x8D", Some("0x8D")),
@@ -133,13 +153,13 @@ async fn only_the_archive_tier_counts_as_archived() {
 #[tokio::test]
 async fn a_name_is_read_as_storage_means_it() {
     let written = "<Blob><Name>a&amp;b&#x41;%20</Name><Properties/></Blob>\
-                   <Blob><Name Encoded=\"true\">a%EF%BF%BE</Name><Properties/></Blob>";
+                   <Blob><Name Encoded=\"true\">a%EF%BF%BE%2541</Name><Properties/></Blob>";
     let names: Vec<_> = entries(written)
         .await
         .into_iter()
         .map(|entry| entry.name)
         .collect();
-    assert_eq!(names, ["a&bA%20", "a\u{fffe}"]);
+    assert_eq!(names, ["a&bA%20", "a\u{fffe}%41"]);
 }
 
 #[tokio::test]
@@ -149,7 +169,14 @@ async fn what_is_no_listing_ends_the_request_at_once() {
         Vec::new(),
         page("<Blob><Properties/></Blob>", ""),
         page(&entry("", ""), ""),
+        page(&entry("<![CDATA[]]>", ""), ""),
+        page(&entry("a", "<Content-Length>1.5</Content-Length>"), ""),
+        page(&entry("a", "<Content-Length>a</Content-Length>"), ""),
         page(&entry("a", "<Content-Length>-1</Content-Length>"), ""),
+        page(
+            &entry("a", "<Content-Length>9223372036854775808</Content-Length>"),
+            "",
+        ),
     ] {
         let server = Server::always(answer("200 OK", &body)).await;
         let strategy = Tries::at_most(5);

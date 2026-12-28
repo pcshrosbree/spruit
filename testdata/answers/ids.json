@@ -1,0 +1,110 @@
+[
+  {
+    "name": "an-id",
+    "description": "Digits and small letters, in five groups with hyphens between them.",
+    "headers": [["x-ms-request-id", "0f8fad5b-d9cb-469f-a165-70867728950e"]],
+    "id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+  },
+  {
+    "name": "large-letters",
+    "description": "The same id in large letters. Spruit writes it anew in small ones.",
+    "headers": [["x-ms-request-id", "0F8FAD5B-D9CB-469F-A165-70867728950E"]],
+    "id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+  },
+  {
+    "name": "the-header-in-large-letters",
+    "description": "The name of a header can have large letters.",
+    "headers": [["X-Ms-Request-Id", "0f8fad5b-d9cb-469f-a165-70867728950e"]],
+    "id": "0f8fad5b-d9cb-469f-a165-70867728950e"
+  },
+  {
+    "name": "all-zeros",
+    "description": "All digits are 0. That is an id too.",
+    "headers": [["x-ms-request-id", "00000000-0000-0000-0000-000000000000"]],
+    "id": "00000000-0000-0000-0000-000000000000"
+  },
+  {
+    "name": "no-header",
+    "description": "There is no such header.",
+    "headers": [],
+    "id": null
+  },
+  {
+    "name": "empty",
+    "description": "The header is empty.",
+    "headers": [["x-ms-request-id", ""]],
+    "id": null
+  },
+  {
+    "name": "no-hyphens",
+    "description": "The same digits without hyphens.",
+    "headers": [["x-ms-request-id", "0f8fad5bd9cb469fa16570867728950e"]],
+    "id": null
+  },
+  {
+    "name": "braces",
+    "description": "The id stands in braces.",
+    "headers": [["x-ms-request-id", "{0f8fad5b-d9cb-469f-a165-70867728950e}"]],
+    "id": null
+  },
+  {
+    "name": "round-brackets",
+    "description": "The id stands in round brackets.",
+    "headers": [["x-ms-request-id", "(0f8fad5b-d9cb-469f-a165-70867728950e)"]],
+    "id": null
+  },
+  {
+    "name": "something-behind",
+    "description": "A text stands behind the id.",
+    "headers": [["x-ms-request-id", "0f8fad5b-d9cb-469f-a165-70867728950e secret"]],
+    "id": null
+  },
+  {
+    "name": "something-before",
+    "description": "A text stands before the id.",
+    "headers": [["x-ms-request-id", "id=0f8fad5b-d9cb-469f-a165-70867728950e"]],
+    "id": null
+  },
+  {
+    "name": "a-plus-sign",
+    "description": "The id has 36 characters and begins with a plus sign.",
+    "headers": [["x-ms-request-id", "+f8fad5b-d9cb-469f-a165-70867728950e"]],
+    "id": null
+  },
+  {
+    "name": "0x",
+    "description": "The id has 36 characters and begins with 0x.",
+    "headers": [["x-ms-request-id", "0x8fad5b-d9cb-469f-a165-70867728950e"]],
+    "id": null
+  },
+  {
+    "name": "a-letter-too-far",
+    "description": "One of the characters is a g, which is no such digit.",
+    "headers": [["x-ms-request-id", "gf8fad5b-d9cb-469f-a165-70867728950e"]],
+    "id": null
+  },
+  {
+    "name": "hyphens-elsewhere",
+    "description": "The id has 36 characters, and one hyphen stands one place too early.",
+    "headers": [["x-ms-request-id", "0f8fad5-bd9cb-469f-a165-70867728950e"]],
+    "id": null
+  },
+  {
+    "name": "one-digit-short",
+    "description": "The last digit is missing.",
+    "headers": [["x-ms-request-id", "0f8fad5b-d9cb-469f-a165-70867728950"]],
+    "id": null
+  },
+  {
+    "name": "twice",
+    "description": "The header comes twice, with two ids.",
+    "headers": [["x-ms-request-id", "0f8fad5b-d9cb-469f-a165-70867728950e"], ["x-ms-request-id", "1f8fad5b-d9cb-469f-a165-70867728950e"]],
+    "id": null
+  },
+  {
+    "name": "twice-the-same",
+    "description": "The header comes twice, with the same id.",
+    "headers": [["x-ms-request-id", "0f8fad5b-d9cb-469f-a165-70867728950e"], ["x-ms-request-id", "0f8fad5b-d9cb-469f-a165-70867728950e"]],
+    "id": null
+  }
+]

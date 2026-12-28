@@ -43,6 +43,7 @@ spikes-cases-check:
     {{ spikes_python }} spikes/capture-cases/check_answer_cases.py
     {{ spikes_python }} spikes/capture-cases/check_hub_answer_cases.py
     {{ spikes_python }} spikes/capture-cases/check_pairs.py
+    {{ spikes_python }} spikes/capture-cases/check_page_cases.py
 
 # Check the Rust Avro decoder prototype, its own Cargo package outside the workspace in rust/:
 # format, lint with any warning failing, then the tests.

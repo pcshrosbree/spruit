@@ -173,11 +173,11 @@ public sealed class StorageFailureTests
     public async Task ListAsync_ConnectionClosedWithoutAnAnswer_IsBrokenOff() =>
         (await ListAsync((ServerAnswer?)null)).ShouldBe(new(new TryOutcome(RetryFailure.BrokenOff)));
 
-    /// <summary>A page that comes with another status of success could not be used. But whether it is whole, HTTP shows first.</summary>
+    /// <summary>With another status of success the page could not be used, so nobody looks whether it is whole.</summary>
     [Theory]
-    [InlineData(200)]
-    [InlineData(203)]
-    public async Task ListAsync_FewerBytesThanAnnounced_AreBrokenOff(int status)
+    [InlineData(200, true)]
+    [InlineData(203, false)]
+    public async Task ListAsync_FewerBytesThanAnnounced_AreBrokenOffIfTheyCount(int status, bool isBrokenOff)
     {
         ServerAnswer answer = new(
             status,
@@ -187,7 +187,10 @@ public sealed class StorageFailureTests
         );
 
         // Storage was not busy, so its wait does not count here.
-        (await ListAsync(answer)).Outcome.ShouldBe(new TryOutcome(RetryFailure.BrokenOff, status));
+        TryAnswer<StorageAnswer<ListingPage>> read = await ListAsync(answer);
+
+        read.Outcome.ShouldBe(isBrokenOff ? new TryOutcome(RetryFailure.BrokenOff, status) : new TryOutcome(null));
+        read.Answer.Fault.ShouldBe(isBrokenOff ? null : AnswerFault.NoListing);
     }
 
     /// <summary>The page is whole, but the end of the body does not come. HTTP shows that.</summary>
@@ -316,7 +319,12 @@ public sealed class StorageFailureTests
 
     [Theory]
     [InlineData(Id, true)]
-    [InlineData("{" + Id + "}", true)]
+    [InlineData("0F8FAD5B-D9CB-469F-A165-70867728950E", true)]
+    [InlineData("0f8fad5bd9cb469fa16570867728950e", false)]
+    [InlineData("{" + Id + "}", false)]
+    [InlineData("(" + Id + ")", false)]
+    [InlineData("+f8fad5b-d9cb-469f-a165-70867728950e", false)]
+    [InlineData("0x8fad5b-d9cb-469f-a165-70867728950e", false)]
     [InlineData(Secret, false)]
     public async Task ListAsync_IdOfTheRequest_IsKeptIfItIsOne(string id, bool isKept) =>
         (
@@ -523,12 +531,21 @@ public sealed class StorageFailureTests
             )
         );
 
-    [Fact]
-    public async Task IsFolderAsync_AnswerThatTheLibraryCannotRead_IsNotTriedAgain() =>
-        (await IsFolderAsync(ServerAnswer.Of(206))).ShouldBe(
+    /// <summary>
+    /// Only a 200 answers the question, whatever the headers of another success say. The library refuses the others by itself. So this holds
+    /// that a new version of it changes nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(201)]
+    [InlineData(202)]
+    [InlineData(203)]
+    [InlineData(204)]
+    [InlineData(206)]
+    public async Task IsFolderAsync_AnotherSuccessThan200_IsNoAnswerAndIsNotTriedAgain(int status) =>
+        (await IsFolderAsync(ServerAnswer.Of(status, headers: "x-ms-resource-type: directory\r\n"))).ShouldBe(
             new(
                 new TryOutcome(null),
-                new StorageAnswer<bool>(false, AnswerFault.Unexpected, new AnswerHead(206, null, null))
+                new StorageAnswer<bool>(false, AnswerFault.Unexpected, new AnswerHead(status, null, null))
             )
         );
 

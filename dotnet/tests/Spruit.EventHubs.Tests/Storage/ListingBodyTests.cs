@@ -58,6 +58,13 @@ public sealed class ListingBodyTests
     [InlineData("<EnumerationResults><a:Blobs xmlns:a='a' /></EnumerationResults>")]
     public void FaultOf_AnythingElse_IsNoListing(string text) => FaultOf(text).ShouldBe(AnswerFault.NoListing);
 
+    /// <summary>The prefix "xml" is the only one that a page can use without naming a namespace. It is refused wherever it stands.</summary>
+    [Theory]
+    [InlineData("<xml:a />")]
+    [InlineData("<a b='' xml:lang='en' />")]
+    public void FaultOf_PrefixWithoutANamespace_IsNoListing(string text) =>
+        FaultOf($"<EnumerationResults><Blobs />{text}</EnumerationResults>").ShouldBe(AnswerFault.NoListing);
+
     /// <summary>The library would take one of the two, or none, and say nothing.</summary>
     [Theory]
     [InlineData("<Blobs /><Blobs />")]
@@ -128,8 +135,8 @@ public sealed class ListingBodyTests
         FaultOf(ListingText.Page("", Many(Entry, entries))).ShouldBe(fault);
 
     [Theory]
-    [InlineData(16, null)]
-    [InlineData(17, AnswerFault.NoListing)]
+    [InlineData(15, null)]
+    [InlineData(16, AnswerFault.NoListing)]
     [InlineData(100_000, AnswerFault.NoListing)]
     internal void FaultOf_DeepElements_AreRefusedBeyondTheBound(int depth, AnswerFault? fault) =>
         FaultOf($"<EnumerationResults><Blobs />{Many("<a>", depth)}{Many("</a>", depth)}</EnumerationResults>")

@@ -8,14 +8,16 @@ using Xunit;
 namespace Spruit.EventHubs.Tests.Storage;
 
 /// <summary>
-/// The cases in <c>testdata/answers/</c>, which both languages share: what Spruit reads out of the headers of an answer. Each goes over a
-/// real connection, since the client below decides what a header that comes twice looks like.
+/// The cases in <c>testdata/answers/</c>, which both languages share: what Spruit reads out of an answer. Each goes over a real connection,
+/// since the client below decides what a header that comes twice looks like.
 /// </summary>
 public sealed class AnswerCaseTests
 {
     /// <summary>So that cases cannot get lost. There can be more, and each is read.</summary>
     private const int WaitsAtLeast = 48;
     private const int CodesAtLeast = 24;
+    private const int IdsAtLeast = 18;
+    private const int PagesAtLeast = 90;
 
     private static readonly Uri s_address = new("https://account.example/files");
 
@@ -24,12 +26,18 @@ public sealed class AnswerCaseTests
 
     private static readonly List<JsonElement> s_waits = CasesIn("waits.json");
     private static readonly List<JsonElement> s_codes = CasesIn("codes.json");
+    private static readonly List<JsonElement> s_ids = CasesIn("ids.json");
+    private static readonly List<JsonElement> s_pages = CasesIn("pages.json");
 
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
     public static TheoryData<string> Waits() => [.. s_waits.Select(one => TextOf(one, "name"))];
 
     public static TheoryData<string> Codes() => [.. s_codes.Select(one => TextOf(one, "name"))];
+
+    public static TheoryData<string> Ids() => [.. s_ids.Select(one => TextOf(one, "name"))];
+
+    public static TheoryData<string> Pages() => [.. s_pages.Select(one => TextOf(one, "name"))];
 
     /// <summary>A clock that stands still.</summary>
     private sealed class StillClock(DateTimeOffset now) : TimeProvider
@@ -50,14 +58,17 @@ public sealed class AnswerCaseTests
     private static JsonElement CaseOf(List<JsonElement> cases, string name) =>
         cases.Single(one => string.Equals(TextOf(one, "name"), name, StringComparison.Ordinal));
 
-    /// <summary>Asks for a page, and gets this answer.</summary>
-    private static async Task<TryAnswer<StorageAnswer<ListingPage>>> AskAsync(
-        int status,
-        string headers,
-        TimeProvider clock
-    )
+    /// <summary>The headers of a case, as they stand in an answer.</summary>
+    private static string HeadersOf(JsonElement one)
     {
-        await using StorageServer server = new(_ => ServerAnswer.Of(status, headers: headers));
+        List<List<string>> pairs = one.GetProperty("headers").Deserialize<List<List<string>>>().ShouldNotBeNull();
+        return string.Concat(pairs.Select(pair => $"{pair[0]}: {pair[1]}\r\n"));
+    }
+
+    /// <summary>Asks for a page, and gets this answer.</summary>
+    private static async Task<TryAnswer<StorageAnswer<ListingPage>>> AskAsync(ServerAnswer answer, TimeProvider clock)
+    {
+        await using StorageServer server = new(_ => answer);
         using HttpClient connection = ToServer.Client(server.Port);
         return await new StorageContainer(s_address, new ReadyCredential(), connection, clock)
             .ListAsync("", null, null, new SilenceCount(), Cancel)
@@ -69,6 +80,8 @@ public sealed class AnswerCaseTests
     {
         s_waits.Count.ShouldBeGreaterThanOrEqualTo(WaitsAtLeast);
         s_codes.Count.ShouldBeGreaterThanOrEqualTo(CodesAtLeast);
+        s_ids.Count.ShouldBeGreaterThanOrEqualTo(IdsAtLeast);
+        s_pages.Count.ShouldBeGreaterThanOrEqualTo(PagesAtLeast);
     }
 
     [Theory]
@@ -76,14 +89,11 @@ public sealed class AnswerCaseTests
     public async Task ListAsync_ACaseOfAWait_ReadsTheWait(string name)
     {
         JsonElement one = CaseOf(s_waits, name);
-        List<List<string>> pairs = one.GetProperty("headers").Deserialize<List<List<string>>>().ShouldNotBeNull();
-        string headers = string.Concat(pairs.Select(pair => $"{pair[0]}: {pair[1]}\r\n"));
+        ServerAnswer asked = ServerAnswer.Of(one.GetProperty("status").GetInt32(), headers: HeadersOf(one));
         DateTimeOffset now = DateTimeOffset.Parse(TextOf(one, "now"), CultureInfo.InvariantCulture);
         long? expected = one.GetProperty("wait").Deserialize<long?>();
 
-        TimeSpan? wait = (await AskAsync(one.GetProperty("status").GetInt32(), headers, new StillClock(now)))
-            .Outcome
-            .RequestedWait;
+        TimeSpan? wait = (await AskAsync(asked, new StillClock(now))).Outcome.RequestedWait;
 
         (wait?.Ticks).ShouldBe(expected * TimeSpan.TicksPerMillisecond);
     }
@@ -97,13 +107,63 @@ public sealed class AnswerCaseTests
         int status = one.GetProperty("status").GetInt32();
 
         TryAnswer<StorageAnswer<ListingPage>> answer = await AskAsync(
-            status,
-            header is null ? "" : $"x-ms-error-code: {header}\r\n",
+            ServerAnswer.Of(status, headers: header is null ? "" : $"x-ms-error-code: {header}\r\n"),
             TimeProvider.System
         );
 
         AnswerHead head = answer.Answer.Head.ShouldNotBeNull();
         (head.Error?.ToString()).ShouldBe(one.GetProperty("code").GetString());
         head.Status.ShouldBe(status);
+    }
+
+    [Theory]
+    [MemberData(nameof(Ids))]
+    public async Task ListAsync_ACaseOfAnId_KeepsItInOneFormAlone(string name)
+    {
+        JsonElement one = CaseOf(s_ids, name);
+
+        TryAnswer<StorageAnswer<ListingPage>> answer = await AskAsync(
+            ServerAnswer.Of(404, headers: HeadersOf(one)),
+            TimeProvider.System
+        );
+
+        AnswerHead head = answer.Answer.Head.ShouldNotBeNull();
+        (head.RequestId?.ToString()).ShouldBe(one.GetProperty("id").GetString());
+        head.Status.ShouldBe(404);
+    }
+
+    [Theory]
+    [MemberData(nameof(Pages))]
+    public async Task ListAsync_ACaseOfAPage_ReadsItOrSaysThatItIsNone(string name)
+    {
+        JsonElement one = CaseOf(s_pages, name);
+        int status = one.TryGetProperty("status", out JsonElement other) ? other.GetInt32() : 200;
+
+        TryAnswer<StorageAnswer<ListingPage>> listing = await AskAsync(
+            ServerAnswer.Of(status, TextOf(one, "page")),
+            TimeProvider.System
+        );
+
+        // An unreadable page is not asked for again either.
+        listing.Outcome.ShouldBe(new TryOutcome(null));
+        StorageAnswer<ListingPage> answer = listing.Answer;
+
+        List<JsonElement>? files = one.GetProperty("files").Deserialize<List<JsonElement>?>();
+        if (files is null)
+        {
+            (answer.Value, answer.Fault).ShouldBe((null, AnswerFault.NoListing));
+            return;
+        }
+        answer.Fault.ShouldBeNull();
+        ListingPage page = answer.Value.ShouldNotBeNull();
+        page.Next.ShouldBe(one.GetProperty("next").GetString());
+        page.Blobs.ShouldBe(
+            files.Select(file => new ListedBlob(
+                TextOf(file, "name"),
+                file.GetProperty("length").Deserialize<long?>(),
+                file.GetProperty("etag").GetString(),
+                file.GetProperty("archived").GetBoolean()
+            ))
+        );
     }
 }
