@@ -25,6 +25,9 @@ AGAIN = {408, 429, 500, 502, 503, 504}
 TAG = re.compile(r'"([!#-~]+)"')
 # The numbers without the zeros before them, so that they can be compared as texts, however long they are.
 RANGE = re.compile(r"(?i:bytes) 0*([0-9]+)-0*([0-9]+)/(?:0*([0-9]+)|\*)")
+# A length in an answer has 19 digits at most, and is no larger than this.
+LENGTH = re.compile("[0-9]{1,19}")
+LARGEST_LENGTH = 2**63 - 1
 PART_KEYS = {"name", "description", "listed", "asked", "status", "headers", "body", "result", "counts"}
 CODES = {
     "BlobNotFound",
@@ -107,6 +110,12 @@ def check_id(case):
     return None if case["id"] == right else f"id should be {right}"
 
 
+def has_invalid_length(headers):
+    """Whether HTTP cannot say where the answer ends. No case has the header Transfer-Encoding, with which the length would say nothing."""
+    values = [value for name, value in headers if name.lower() == "content-length"]
+    return any(not LENGTH.fullmatch(value) or int(value) > LARGEST_LENGTH for value in values)
+
+
 def success(listed, asked, status, headers, came):
     """What an answer with a status of success means, and how many of its bytes count (decision 0111)."""
     # Any other form of an ETag counts as none, a weak one too.
@@ -125,10 +134,10 @@ def refusal(status, code):
     """What an answer without success means for the file."""
     if status in AGAIN:
         return "tried-again"
-    if status == 412:
-        return "file-changed"
     if status != 401 and code == "BlobArchived":
         return "file-in-archive-tier"
+    if status == 412:
+        return "file-changed"
     if status == 404 and code == "BlobNotFound":
         return "file-gone"
     return "refused"
@@ -142,7 +151,9 @@ def check_part(case):
     if not 0 <= first <= last < case["listed"]["length"]:
         return "it asks for a range outside of the file"
     status, headers = case["status"], case["headers"]
-    if 200 <= status < 300:
+    if has_invalid_length(headers):
+        right = "broken-off", 0
+    elif 200 <= status < 300:
         right = success(case["listed"], (first, last), status, headers, len(bytes.fromhex(case["body"])))
     else:
         right = refusal(status, only(headers, "x-ms-error-code")), 0

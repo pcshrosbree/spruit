@@ -59,7 +59,7 @@ Spruit asks for a part of a file that a listing has named, on the condition that
 | `result` | Meaning |
 | --- | --- |
 | `part` | It is the whole part |
-| `broken-off` | Bytes are missing. If there is another try, it asks for those |
+| `broken-off` | Bytes are missing, or the answer counts as one that broke off before its first byte. If there is another try, it asks for the bytes that are missing |
 | `tried-again` | There may be another try |
 | `file-changed`, `file-gone`, `file-in-archive-tier` | The errors of [ITEM-22](../../spec/stream-items.md#what-is-not-an-item) |
 | `not-what-was-asked-for` | The answer says success, and is not what was asked for. Somebody has to act |
@@ -71,4 +71,5 @@ Spruit asks for a part of a file that a listing has named, on the condition that
 - **Spaces before or after a value.** HTTP takes them away before Spruit sees it.
 - **The six things in a page that each implementation may take or refuse** (ITEM-24).
 - **An answer to a request for a part in which all bytes have come and the connection breaks before the end,** and one in which `Content-Range` comes twice.
+- **An answer to a request for a part with the header `Transfer-Encoding`.** Its `Content-Length` says nothing then.
 - **An answer with too many headers** (decision 0120, point 12). The bound differs between the languages.

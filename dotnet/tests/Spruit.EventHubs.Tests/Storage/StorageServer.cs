@@ -62,6 +62,7 @@ internal sealed class StorageServer : IAsyncDisposable
     private readonly SslStreamCertificateContext? _certificate;
     private readonly Task _begins;
     private readonly Task _running;
+    private readonly TaskCompletionSource _isLeft = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _connections;
 
     /// <param name="answer">Gives the answer to a request. Null closes the connection without one.</param>
@@ -90,6 +91,12 @@ internal sealed class StorageServer : IAsyncDisposable
 
     /// <summary>How many connections have been opened so far, also those without a request.</summary>
     public int Connections => Volatile.Read(ref _connections);
+
+    /// <summary>Is over once the client has closed a connection that the server would have kept.</summary>
+    /// <param name="longest">After that, the test fails.</param>
+    /// <param name="cancellationToken">The test's.</param>
+    public async Task LeftAsync(TimeSpan longest, CancellationToken cancellationToken) =>
+        await _isLeft.Task.WaitAsync(longest, cancellationToken);
 
     /// <summary>All requests that have come so far.</summary>
     public IReadOnlyList<ServerRequest> Requests => [.. _requests];
@@ -146,6 +153,10 @@ internal sealed class StorageServer : IAsyncDisposable
                     {
                         await WriteAsync(stream, answer);
                     }
+                }
+                if (goesOn)
+                {
+                    _isLeft.TrySetResult();
                 }
             }
             catch (Exception exception)

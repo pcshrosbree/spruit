@@ -617,13 +617,13 @@
   },
   {
     "name": "status-412-with-that-code",
-    "description": "The status says that the file has changed.",
+    "description": "The status says that the file has changed, and the code that it is archived. In this doubt, somebody has to look, so the code counts.",
     "listed": {"etag": "0x8D", "length": 10},
     "asked": "bytes=0-3",
     "status": 412,
     "headers": [["x-ms-error-code", "BlobArchived"]],
     "body": "",
-    "result": "file-changed",
+    "result": "file-in-archive-tier",
     "counts": 0
   },
   {
@@ -690,6 +690,72 @@
     "headers": [["x-ms-error-code", "ServerBusy"]],
     "body": "",
     "result": "tried-again",
+    "counts": 0
+  },
+  {
+    "name": "a-length-that-is-no-number",
+    "description": "All bytes have come, but Content-Length has letters. HTTP says that such an answer cannot be used, so it counts as one that broke off before its first byte.",
+    "listed": {"etag": "0x8D", "length": 10},
+    "asked": "bytes=0-3",
+    "status": 206,
+    "headers": [["ETag", "\"0x8D\""], ["Content-Range", "bytes 0-3/10"], ["Content-Length", "abc"]],
+    "body": "4f626a01",
+    "result": "broken-off",
+    "counts": 0
+  },
+  {
+    "name": "an-empty-length",
+    "description": "Content-Length is there and says nothing. That is no number either.",
+    "listed": {"etag": "0x8D", "length": 10},
+    "asked": "bytes=0-3",
+    "status": 206,
+    "headers": [["ETag", "\"0x8D\""], ["Content-Range", "bytes 0-3/10"], ["Content-Length", ""]],
+    "body": "4f626a01",
+    "result": "broken-off",
+    "counts": 0
+  },
+  {
+    "name": "a-length-of-20-digits",
+    "description": "The value would be right. But a length with more than 19 digits is invalid, whatever its value.",
+    "listed": {"etag": "0x8D", "length": 10},
+    "asked": "bytes=0-3",
+    "status": 206,
+    "headers": [["ETag", "\"0x8D\""], ["Content-Range", "bytes 0-3/10"], ["Content-Length", "00000000000000000004"]],
+    "body": "4f626a01",
+    "result": "broken-off",
+    "counts": 0
+  },
+  {
+    "name": "a-length-above-the-largest",
+    "description": "It has 19 digits, and is one more than the largest length, 9,223,372,036,854,775,807.",
+    "listed": {"etag": "0x8D", "length": 10},
+    "asked": "bytes=0-3",
+    "status": 206,
+    "headers": [["ETag", "\"0x8D\""], ["Content-Range", "bytes 0-3/10"], ["Content-Length", "9223372036854775808"]],
+    "body": "4f626a01",
+    "result": "broken-off",
+    "counts": 0
+  },
+  {
+    "name": "gone-with-a-length-that-is-no-number",
+    "description": "The answer says that the file has gone. But its length is invalid, and that goes first, so there may be another try.",
+    "listed": {"etag": "0x8D", "length": 10},
+    "asked": "bytes=0-3",
+    "status": 404,
+    "headers": [["x-ms-error-code", "BlobNotFound"], ["Content-Length", "abc"]],
+    "body": "",
+    "result": "broken-off",
+    "counts": 0
+  },
+  {
+    "name": "another-etag-with-a-length-that-is-no-number",
+    "description": "The ETag is another one. But the length is invalid, and that goes first, so the file does not count as changed.",
+    "listed": {"etag": "0x8D", "length": 10},
+    "asked": "bytes=0-3",
+    "status": 206,
+    "headers": [["ETag", "\"0x8E\""], ["Content-Range", "bytes 0-3/10"], ["Content-Length", "abc"]],
+    "body": "4f626a01",
+    "result": "broken-off",
     "counts": 0
   }
 ]

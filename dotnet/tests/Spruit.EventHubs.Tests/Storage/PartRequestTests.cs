@@ -27,6 +27,10 @@ public sealed class PartRequestTests
 
     private static readonly byte[] s_file = [.. Enumerable.Range(0, FileLength).Select(place => (byte)(place + 1))];
 
+    /// <summary>With this, storage demands another token.</summary>
+    private const string Demand =
+        "WWW-Authenticate: Bearer authorization_uri=https://login.example/00000000-0000-0000-0000-00000000002a/oauth2/authorize resource_id=https://storage.azure.com\r\n";
+
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
     /// <summary>Allows so many tries, without a wait, and notes how each one ended.</summary>
@@ -280,6 +284,69 @@ public sealed class PartRequestTests
         came.Heard.ShouldBe([TryResult.Answered]);
     }
 
+    /// <summary>
+    /// Spruit goes by the range and by the bytes (ITEM-24). The library reads more headers than that, and refuses an answer in which one of them makes no sense to it.
+    /// </summary>
+    [Fact]
+    public async Task RunAsync_HeaderThatDecidesNothingIsBroken_ThePartCounts()
+    {
+        Came came = await AskAsync(
+            (_, _) => new ServerAnswer(206, [s_file[5..15]], Head(5, 14) + "Last-Modified: lately\r\n")
+        );
+
+        ShouldBeWhole(came);
+        came.Heard.ShouldBe([TryResult.Answered]);
+        came.Requests.Count.ShouldBe(1);
+    }
+
+    /// <summary>Whoever asks Microsoft about a request needs its id.</summary>
+    [Fact]
+    public async Task RunAsync_WholePart_KeepsTheIdOfTheRequest()
+    {
+        const string Id = "00000000-0000-0000-0000-00000000002a";
+        Came came = await AskAsync(
+            (_, _) => new ServerAnswer(206, [s_file[5..15]], Head(5, 14) + $"x-ms-request-id: {Id}\r\n")
+        );
+
+        came.Result.Request.HasAnswer(out StorageAnswer<int> answer).ShouldBeTrue();
+        answer.Head!.Value.RequestId.ShouldBe(Guid.Parse(Id));
+    }
+
+    /// <summary>
+    /// Whole means that the last byte and the end of the answer have come. Without that, an answer with the right status, ETag and range has broken off, whatever its other headers are.
+    /// </summary>
+    [Fact]
+    public async Task RunAsync_HeaderIsBrokenAndTheAnswerBreaksOff_TheNextTryAsksForTheRest()
+    {
+        Came came = await AskAsync(
+            (request, number) =>
+                number == 1
+                    ? BreaksOffAfter(request, 4) with
+                    {
+                        Headers = BreaksOffAfter(request, 4).Headers + "Last-Modified: lately\r\n",
+                    }
+                    : Good(request)
+        );
+
+        ShouldBeWhole(came);
+        came.Ranges.ShouldBe(["bytes=5-14", "bytes=9-14"]);
+        came.Heard.ShouldBe([TryResult.Failed, TryResult.Answered]);
+    }
+
+    /// <summary>The status and the code decide, as Spruit has read them, and not what the library makes of the answer.</summary>
+    [Theory]
+    [InlineData(404, "BlobNotFound", nameof(AnswerFault.Gone))]
+    [InlineData(412, "ConditionNotMet", nameof(AnswerFault.Changed))]
+    public async Task RunAsync_StorageRefusesWithABrokenHeader_SaysWhatItMeans(int status, string code, string fault)
+    {
+        Came came = await AskAsync(
+            (_, _) => ServerAnswer.Of(status, headers: $"x-ms-error-code: {code}\r\nLast-Modified: lately\r\n")
+        );
+
+        (came.Fault?.ToString(), came.Result.BytesFromTheStart).ShouldBe((fault, 0));
+        came.Heard.ShouldBe([TryResult.Answered]);
+    }
+
     /// <summary>The headers of an answer whose ten bytes are the right ones.</summary>
     [Theory]
     [InlineData(206, "ETag: \"0x8E\"\r\nContent-Range: bytes 5-14/40\r\n", nameof(AnswerFault.Changed))]
@@ -385,10 +452,182 @@ public sealed class PartRequestTests
         came.Heard.ShouldBe([TryResult.Failed, TryResult.Answered]);
     }
 
+    /// <summary>All bytes are there and right, but nobody can say where such an answer ends.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("ten")]
+    [InlineData("00000000000000000010")]
+    [InlineData("9223372036854775808")]
+    public async Task RunAsync_LengthIsNoNumber_AsksForAllOfItAgain(string length)
+    {
+        Came came = await AskAsync(
+            (request, number) =>
+                number == 1
+                    ? new ServerAnswer(
+                        206,
+                        [s_file[5..15]],
+                        Head(5, 14) + $"Content-Length: {length}\r\n",
+                        GivesLength: false
+                    )
+                    : Good(request)
+        );
+
+        ShouldBeWhole(came);
+        came.Ranges.ShouldBe(["bytes=5-14", "bytes=5-14"]);
+        came.Heard.ShouldBe([TryResult.Failed, TryResult.Answered]);
+        came.Result.Request.End.LastFailure.ShouldBe(RetryFailure.BrokenOff);
+    }
+
+    /// <summary>It goes before all else that the answer says. Rust's client mostly does not hand such an answer on, so nobody would know there.</summary>
+    [Theory]
+    [InlineData(206, "ETag: \"0x8E\"\r\nContent-Range: bytes 5-14/40\r\n")]
+    [InlineData(200, "ETag: \"0x8D\"\r\n")]
+    [InlineData(404, "x-ms-error-code: BlobNotFound\r\n")]
+    [InlineData(412, "x-ms-error-code: ConditionNotMet\r\n")]
+    public async Task RunAsync_LengthIsNoNumberAndTheAnswerSaysMore_AsksAgain(int status, string headers)
+    {
+        Came came = await AskAsync(
+            (request, number) =>
+                number == 1
+                    ? new ServerAnswer(status, [s_file[5..15]], headers + "Content-Length: ten\r\n", GivesLength: false)
+                    : Good(request)
+        );
+
+        ShouldBeWhole(came);
+        came.Heard.ShouldBe([TryResult.Failed, TryResult.Answered]);
+    }
+
+    /// <summary>
+    /// Nobody has seen the 401 then. So the library does not ask for another token in the middle of the try, and the one that is there stays.
+    /// </summary>
+    [Fact]
+    public async Task RunAsync_LengthIsNoNumberInADemandToSignIn_KeepsTheToken()
+    {
+        await using StorageServer server = new(_ => new ServerAnswer(
+            401,
+            [],
+            Demand + "Content-Length: ten\r\n",
+            GivesLength: false
+        ));
+        using HttpClient connection = ToServer.Client(server.Port);
+        StorageSignIn signIn = await SignedIn.WithAsync(new ReadyCredential());
+        StorageContainer container = new(s_address, signIn, connection, TimeProvider.System);
+
+        PartResult result = await RunAsync(container, new byte[Count], new Tries(1));
+
+        result.Request.HasAnswer(out _).ShouldBeFalse();
+        result.Request.End.LastFailure.ShouldBe(RetryFailure.BrokenOff);
+        server.Requests.Count.ShouldBe(1);
+        signIn.IsValid.ShouldBeTrue();
+    }
+
+    /// <summary>Storage was busy, but nobody has seen that. So the strategy does not hear of it, nor of the wait.</summary>
+    [Fact]
+    public async Task RunAsync_LengthIsNoNumberInABusyAnswer_TellsOfNoStatusAndNoWait()
+    {
+        await using StorageServer server = new(_ => new ServerAnswer(
+            503,
+            [],
+            "Retry-After: 30\r\nContent-Length: ten\r\n",
+            GivesLength: false
+        ));
+        using HttpClient connection = ToServer.Client(server.Port);
+        StorageContainer container = await SignedIn.ContainerAsync(s_address, connection);
+        NotesQuestions strategy = new();
+
+        await RunAsync(container, new byte[Count], strategy);
+
+        RetryContext last = strategy.Asked.Last();
+        (last.FailedTries, last.LastFailure, last.HttpStatus, last.RequestedWait).ShouldBe(
+            (1, RetryFailure.BrokenOff, null, null)
+        );
+    }
+
+    /// <summary>Allows one try, and notes what it was asked.</summary>
+    private sealed class NotesQuestions : IRetryStrategy
+    {
+        public ConcurrentQueue<RetryContext> Asked { get; } = [];
+
+        public TimeSpan? WaitBefore(RetryContext next)
+        {
+            Asked.Enqueue(next);
+            return next.FailedTries == 0 ? TimeSpan.Zero : null;
+        }
+    }
+
+    /// <summary>What comes on the connection after such an answer could be its rest, or the next one.</summary>
+    [Theory]
+    [InlineData(206)]
+    [InlineData(404)]
+    [InlineData(401)]
+    public async Task RunAsync_LengthIsNoNumberAndTheServerKeepsTheConnection_ClosesIt(int status)
+    {
+        int number = 0;
+        await using StorageServer server = new(request =>
+            Interlocked.Increment(ref number) == 1
+                ? new ServerAnswer(
+                    status,
+                    [s_file[5..15]],
+                    Head(5, 14) + "Content-Length: ten\r\n",
+                    GivesLength: false,
+                    KeepsOpen: true
+                )
+                : Good(request)
+        );
+        using HttpClient connection = ToServer.Client(server.Port);
+        StorageContainer container = await SignedIn.ContainerAsync(s_address, connection);
+
+        PartResult result = await RunAsync(container, new byte[Count], new Tries(2));
+
+        result.BytesFromTheStart.ShouldBe(Count);
+        await server.LeftAsync(s_longEnough, Cancel);
+        server.Requests.Select(request => request.Connection).ShouldBe([1, 2]);
+    }
+
+    /// <summary>The chunks say where the answer ends.</summary>
+    [Fact]
+    public async Task RunAsync_LengthIsNoNumberButTheBodyComesInChunks_ThePartCounts()
+    {
+        Came came = await AskAsync(
+            (request, _) =>
+            {
+                ServerAnswer answer = InAChunk(request, s_file.AsSpan(From, Count), ends: true);
+                return answer with { Headers = answer.Headers + "Content-Length: ten\r\n" };
+            }
+        );
+
+        ShouldBeWhole(came);
+        came.Requests.Count.ShouldBe(1);
+    }
+
+    /// <summary>
+    /// With no more digits than the greatest number can have, zeros in front change nothing. .NET's client writes a length anew once it has read it, without the zeros, so no
+    /// server can show this.
+    /// </summary>
+    [Fact]
+    public async Task RunAsync_LengthHasZerosInFront_ThePartCounts()
+    {
+        using Stands network = new(request => RightWith(request, bytes =>
+            {
+#pragma warning disable CA2000 // Whoever gets the answer disposes of it.
+                ByteArrayContent body = new(bytes);
+#pragma warning restore CA2000
+                body.Headers.TryAddWithoutValidation("Content-Length", "0000000000000000010").ShouldBeTrue();
+                return body;
+            }));
+        using HttpClient connection = new(network);
+        StorageContainer container = await SignedIn.ContainerAsync(s_address, connection);
+
+        PartResult result = await RunAsync(container, new byte[Count], new Tries(1));
+
+        (result.Request.HasAnswer(out _), result.BytesFromTheStart).ShouldBe((true, Count));
+    }
+
     /// <summary>What an answer without success means for the file.</summary>
     [Theory]
     [InlineData(412, "ConditionNotMet", nameof(AnswerFault.Changed))]
-    [InlineData(412, "BlobArchived", nameof(AnswerFault.Changed))]
+    [InlineData(412, "BlobNotFound", nameof(AnswerFault.Changed))]
+    [InlineData(412, "BlobArchived", nameof(AnswerFault.InArchiveTier))]
     [InlineData(409, "BlobArchived", nameof(AnswerFault.InArchiveTier))]
     [InlineData(403, "BlobArchived", nameof(AnswerFault.InArchiveTier))]
     [InlineData(404, "BlobNotFound", nameof(AnswerFault.Gone))]
@@ -432,17 +671,23 @@ public sealed class PartRequestTests
         (page.Answer.Fault, folder.Answer.Fault).ShouldBe((AnswerFault.Refused, AnswerFault.Refused));
     }
 
-    /// <summary>After this status another try can help, whatever the code says.</summary>
-    [Fact]
-    public async Task RunAsync_StorageIsBusyAndNamesTheArchiveTier_IsTriedAgain()
+    /// <summary>After these another try can help, whatever the code says.</summary>
+    [Theory]
+    [InlineData(408, RetryFailure.ServerError)]
+    [InlineData(429, RetryFailure.Busy)]
+    [InlineData(500, RetryFailure.ServerError)]
+    [InlineData(502, RetryFailure.ServerError)]
+    [InlineData(503, RetryFailure.Busy)]
+    [InlineData(504, RetryFailure.ServerError)]
+    internal async Task RunAsync_StorageIsBusyAndNamesTheArchiveTier_IsTriedAgain(int status, RetryFailure failure)
     {
         Came came = await AskAsync(
             (request, number) =>
-                number == 1 ? ServerAnswer.Of(503, headers: "x-ms-error-code: BlobArchived\r\n") : Good(request)
+                number == 1 ? ServerAnswer.Of(status, headers: "x-ms-error-code: BlobArchived\r\n") : Good(request)
         );
 
         ShouldBeWhole(came);
-        came.Result.Request.End.LastFailure.ShouldBe(RetryFailure.Busy);
+        came.Result.Request.End.LastFailure.ShouldBe(failure);
     }
 
     /// <summary>A 401 speaks of the token, also with a code for something else. So the token is dropped, and the next request needs another one.</summary>
@@ -465,8 +710,6 @@ public sealed class PartRequestTests
     [Fact]
     public async Task RunAsync_StorageDemandsASignIn_AsksForTheSameAgainInOneTry()
     {
-        const string Demand =
-            "WWW-Authenticate: Bearer authorization_uri=https://login.example/00000000-0000-0000-0000-00000000002a/oauth2/authorize resource_id=https://storage.azure.com\r\n";
         Came came = await AskAsync(
             (request, number) => number == 1 ? ServerAnswer.Of(401, headers: Demand) : Good(request),
             tries: 1

@@ -24,6 +24,7 @@ internal sealed class TryPolicy(Uri container, TimeProvider clock) : HttpPipelin
     /// <exception cref="IOException">The answer has broken off, or is refused. Then the try says why.</exception>
     /// <exception cref="OperationCanceledException">The request was given up.</exception>
     /// <exception cref="NotSupportedException">The answer cannot be read.</exception>
+    /// <exception cref="RequestFailedException">No whole answer has come, or nobody can say where it ends.</exception>
     public override async ValueTask ProcessAsync(HttpMessage message, ReadOnlyMemory<HttpPipelinePolicy> pipeline)
     {
         StorageTry current = StorageTry.Of(message)
@@ -46,11 +47,30 @@ internal sealed class TryPolicy(Uri container, TimeProvider clock) : HttpPipelin
         {
             await ProcessNextAsync(message, pipeline).ConfigureAwait(false);
             Response response = message.Response;
+            if (current.Part is not null && !PartBody.HasPossibleLength(response.Headers))
+            {
+                // Before anything else is looked at, also before the library sees a demand to sign in. Nobody knows where such an answer ends, and Rust's client mostly
+                // does not even hand it on. This exception is the one that .NET's client has for an answer that is no HTTP.
+                await using ((response.ContentStream ?? Stream.Null).ConfigureAwait(false))
+                {
+                    // With a body, the connection closes too: nobody can say where the next answer would begin. After an answer that cannot have one, such as a 204,
+                    // that is known.
+                    throw new RequestFailedException(
+                        "The length of the answer cannot be right.",
+                        new HttpRequestException(HttpRequestError.InvalidResponse)
+                    );
+                }
+            }
             current.Begins(
                 AnswerHead.Of(response.Status, response.Headers),
                 RequestedWait.Of(response.Headers, clock.GetUtcNow())
             );
             await TakeBodyAsync(response, current, message.CancellationToken).ConfigureAwait(false);
+            if (current is { Part: not null, IsGood: true })
+            {
+                // The whole part is in its place, or the line above would have thrown. An answer without any body gets here too: `TryFinish` says no to that one later.
+                message.Response = new TakenAnswer(response);
+            }
         }
         catch (Exception exception) when (current.Fails(exception))
         {

@@ -45,8 +45,11 @@ internal static class StorageFailure
         }
         return head.Status switch
         {
-            // The request for a part asks for one version of the file alone.
-            412 when current.Part is not null => Over<T>(AnswerFault.Changed, current),
+            // The request for a part asks for one version of the file alone. With the code for the archive tier, somebody has to bring the file back first.
+            412 when current.Part is not null && head.Error is not ServiceError.BlobArchived => Over<T>(
+                AnswerFault.Changed,
+                current
+            ),
             429 or 503 => Again<T>(RetryFailure.Busy, current, current.RequestedWait),
             408 or 500 or 502 or 504 => Again<T>(RetryFailure.ServerError, current, current.RequestedWait),
             404 when current.Part is not null && head.Error is ServiceError.BlobNotFound => Over<T>(

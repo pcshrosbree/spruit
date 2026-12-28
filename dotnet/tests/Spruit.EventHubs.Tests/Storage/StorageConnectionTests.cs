@@ -616,10 +616,14 @@ public sealed class StorageConnectionTests
         server.Requests.Count.ShouldBe(1);
     }
 
-    /// <summary>A step of the program that fails after everything has gone well. It does nothing outside of its test.</summary>
+    /// <summary>A step of the program that looks at a good answer, or fails after it. It does nothing outside of its test.</summary>
     private sealed class FailsAfterwards : HttpPipelinePolicy
     {
-        public static readonly AsyncLocal<bool> IsOn = new();
+        public static readonly AsyncLocal<Func<Exception>?> With = new();
+
+        public static readonly AsyncLocal<Action<HttpMessage>?> LooksAt = new();
+
+        public static readonly AsyncLocal<Action?> HearsOfAFailure = new();
 
         private static readonly Lazy<bool> s_isAdded = new(() =>
         {
@@ -631,10 +635,23 @@ public sealed class StorageConnectionTests
 
         public override async ValueTask ProcessAsync(HttpMessage message, ReadOnlyMemory<HttpPipelinePolicy> pipeline)
         {
-            await ProcessNextAsync(message, pipeline);
-            if (IsOn.Value)
+            bool isDone = false;
+            try
             {
-                throw new IOException("The program's own log is full.");
+                await ProcessNextAsync(message, pipeline);
+                isDone = true;
+            }
+            finally
+            {
+                if (!isDone)
+                {
+                    HearsOfAFailure.Value?.Invoke();
+                }
+            }
+            LooksAt.Value?.Invoke(message);
+            if (With.Value is { } exception)
+            {
+                throw exception();
             }
         }
 
@@ -649,7 +666,7 @@ public sealed class StorageConnectionTests
         await using StorageServer server = new(_ => ServerAnswer.Of(200, ListingText.Page("")));
         using HttpClient connection = ToServer.Client(server.Port);
         FailsAfterwards.IsAdded.ShouldBeTrue();
-        FailsAfterwards.IsOn.Value = true;
+        FailsAfterwards.With.Value = () => new IOException("The program's own log is full.");
 
         TryAnswer<StorageAnswer<ListingPage>> answer = await ListAsync(
             new Uri("https://account.example/files"),
@@ -658,6 +675,145 @@ public sealed class StorageConnectionTests
 
         answer.Outcome.Failure.ShouldBeNull();
         (answer.Answer.Value(), answer.Answer.Fault).ShouldBe((null, AnswerFault.NoListing));
+    }
+
+    /// <summary>Allows one try.</summary>
+    private sealed class OneTry : IRetryStrategy
+    {
+        public TimeSpan? WaitBefore(RetryContext next) => next.FailedTries == 0 ? TimeSpan.Zero : null;
+    }
+
+    /// <summary>Asks for the four bytes of a part, which come at once.</summary>
+    private static async Task<PartResult> WholePartAsync()
+    {
+        // Before the container: it takes the steps that are there when it is made.
+        FailsAfterwards.IsAdded.ShouldBeTrue();
+        await using StorageServer server = new(_ => new ServerAnswer(
+            206,
+            [
+                [1, 2, 3, 4],
+            ],
+            "ETag: \"0x8D\"\r\nContent-Range: bytes 0-3/10\r\nx-ms-request-id: 1\r\nx-ms-version: 1\r\n"
+        ));
+        using HttpClient connection = ToServer.Client(server.Port);
+        StorageContainer container = await SignedIn.ContainerAsync(
+            new Uri("https://account.example/files"),
+            connection
+        );
+        return await PartRequest.RunAsync(
+            container,
+            new FilePart(container.AddressOf("a.avro").ShouldNotBeNull(), "0x8D", FileLength: 10, From: 0, Count: 4),
+            new byte[4],
+            new OneTry(),
+            new StorageMemory(),
+            limit: null,
+            TimeProvider.System,
+            TestContext.Current.CancellationToken
+        );
+    }
+
+    /// <summary>
+    /// The part has come whole by then. What fails behind that is no matter of the answer's headers, so it still ends the request. The library throws the
+    /// last of these over a header that it cannot read.
+    /// </summary>
+    [Theory]
+    [InlineData(typeof(OutOfMemoryException), AnswerFault.NoMemory)]
+    [InlineData(typeof(InvalidOperationException), AnswerFault.Unexpected)]
+    [InlineData(typeof(FormatException), AnswerFault.Unexpected)]
+    internal async Task Request_StepFailsAfterAWholePart_ThePartDoesNotCount(Type exception, AnswerFault fault)
+    {
+        FailsAfterwards.With.Value = () =>
+            Activator.CreateInstance(exception) as Exception ?? new UnreachableException();
+
+        PartResult part = await WholePartAsync();
+
+        part.Request.HasAnswer(out StorageAnswer<int> answer).ShouldBeTrue();
+        answer.Fault.ShouldBe(fault);
+        part.BytesFromTheStart.ShouldBe(3);
+    }
+
+    /// <summary>The library reads an answer in the same way as such a step. The rest of the headers is left out, since any of them could make it fail.</summary>
+    [Fact]
+    public async Task Request_StepLooksAtAWholePart_SeesOnlyWhatSpruitHandsOn()
+    {
+        List<string> seen = [];
+        FailsAfterwards.LooksAt.Value = message =>
+        {
+            Azure.Response answer = message.Response;
+            seen.AddRange(answer.Headers.Select(header => header.Name).Order(StringComparer.Ordinal));
+            seen.Add($"{answer.Status} {answer.ReasonPhrase}");
+            seen.Add(
+                string.Equals(answer.ClientRequestId, message.Request.ClientRequestId, StringComparison.Ordinal)
+                    ? "same id"
+                    : "other id"
+            );
+            answer.ClientRequestId = "mine";
+            seen.Add(answer.ClientRequestId);
+        };
+
+        PartResult part = await WholePartAsync();
+
+        seen.ShouldBe(["Content-Range", "ETag", "x-ms-request-id", "206 Said", "same id", "mine"]);
+        part.BytesFromTheStart.ShouldBe(4);
+    }
+
+    /// <summary>Gives nothing, and knows whether it is closed.</summary>
+    private sealed class NotesItsEnd : MemoryStream
+    {
+        public bool IsClosed { get; private set; }
+
+        protected override void Dispose(bool disposing)
+        {
+            IsClosed = true;
+            base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>Gives every request this answer.</summary>
+    private sealed class Gives(HttpResponseMessage answer) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken
+        ) => Task.FromResult(answer);
+    }
+
+    /// <summary>
+    /// The library closes it too, but only later. The step of the program stands between Spruit's and that, so it sees who was first. If nobody closed it, each such try could
+    /// leave a connection open.
+    /// </summary>
+    [Theory]
+    [InlineData(HttpStatusCode.PartialContent)]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    public async Task Request_LengthOfThePartIsNoNumber_SpruitClosesTheBodyItself(HttpStatusCode status)
+    {
+        FailsAfterwards.IsAdded.ShouldBeTrue();
+        await using NotesItsEnd body = new();
+        using HttpResponseMessage given = new(status) { Content = new StreamContent(body) };
+        given.Content.Headers.TryAddWithoutValidation("Content-Length", "ten").ShouldBeTrue();
+        using Gives network = new(given);
+        using HttpClient connection = new(network);
+        StorageContainer container = await SignedIn.ContainerAsync(
+            new Uri("https://account.example/files"),
+            connection
+        );
+        bool? wasClosed = null;
+        FailsAfterwards.HearsOfAFailure.Value = () => wasClosed = body.IsClosed;
+
+        PartResult part = await PartRequest.RunAsync(
+            container,
+            new FilePart(container.AddressOf("a.avro").ShouldNotBeNull(), "0x8D", FileLength: 10, From: 0, Count: 4),
+            new byte[4],
+            new OneTry(),
+            new StorageMemory(),
+            limit: null,
+            TimeProvider.System,
+            TestContext.Current.CancellationToken
+        );
+
+        part.Request.End.LastFailure.ShouldBe(RetryFailure.BrokenOff);
+        wasClosed.ShouldBe(true);
     }
 
     private static X509Certificate2 OwnCertificate()

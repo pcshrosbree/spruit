@@ -26,11 +26,28 @@ internal sealed class PartBody(FilePart part, PartProgress.Try one, ITryReport r
 {
     private const int PartialContent = 206;
 
+    /// <summary>So many digits the greatest length has that .NET's client can read. With more, it reads none, whatever they are.</summary>
+    private const int MostDigits = 19;
+
     /// <summary>
     /// With this header, the bytes come in a frame with sums. Spruit never asks for it. If such an answer breaks off, the bytes of the frame could be taken for
     /// the file's.
     /// </summary>
     private const string Frame = "x-ms-structured-body";
+
+    /// <summary>
+    /// Whether the header Content-Length can be right. .NET's client takes one that it cannot read as none, and goes on until the connection closes. What the number is
+    /// does not matter here: the range says how many bytes there have to be.
+    /// </summary>
+    public static bool HasPossibleLength(ResponseHeaders headers) =>
+        // With it, the other header does not count.
+        headers.Contains("Transfer-Encoding")
+        || Only(headers, "Content-Length") is not { } length
+        || (
+            length.Length is > 0 and <= MostDigits
+            && !length.AsSpan().ContainsAnyExceptInRange('0', '9')
+            && long.TryParse(length, NumberStyles.None, CultureInfo.InvariantCulture, out _)
+        );
 
     /// <summary>Takes an answer that says that all went well.</summary>
     /// <param name="response">It. Its body is read only if all headers are right.</param>
@@ -50,7 +67,8 @@ internal sealed class PartBody(FilePart part, PartProgress.Try one, ITryReport r
     }
 
     /// <summary>
-    /// Another ETag goes first: then the file has changed, whatever else is wrong (decision 0111, point 3). How many bytes the header Content-Length names does not count.
+    /// Of what is looked at here, another ETag goes first: then the file has changed, whatever else is wrong (decision 0111, point 3). <see cref="HasPossibleLength"/> was asked before. How many bytes
+    /// the header Content-Length names does not count.
     /// </summary>
     private AnswerFault? FaultOf(int status, ResponseHeaders headers)
     {
