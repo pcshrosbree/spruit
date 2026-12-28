@@ -63,6 +63,7 @@ class Request:
         self.failed, self.failure, self.status, self.storage_until = 0, None, None, None
         self.calls, self.sent, self.told, self.renewed = [], [], 0, 0
         self.by_ended = False
+        self.signed_in, self.asks_for_token = 0, False
 
     # ---- Time ----
 
@@ -188,11 +189,16 @@ class Request:
         event, start = self.events.pop(0), self.now
         end, failure, given_up = self.outcome(event, start)
         stop = self.next_stop()
-        if stop is not None and stop <= end and not event.get("before_stop"):
-            self.now = stop
+        is_stopped = stop is not None and stop <= end and not event.get("before_stop")
+        self.now = stop if is_stopped else end
+        if self.asks_for_token:
+            sign_in = event["sign_in"]
+            # One that fails at once ends the try at the moment when it begins.
+            if start + sign_in["at"] < self.now or (sign_in.get("fails") and not is_stopped):
+                self.signed_in += 1
+        if is_stopped:
             self.sent.append({"from": start, "to": stop, "given_up": True})
             raise self.stopped()
-        self.now = end
         self.sent.append({"from": start, "to": end, "given_up": given_up})
         # The name server has given an address, unless the try says otherwise.
         self.found_name = self.found_name or event.get("name_found", "status" in event)
@@ -207,7 +213,7 @@ class Request:
 
     def outcome(self, event, start):
         """When a try would end if nobody stopped it, its failure or None, and whether Spruit gave it up."""
-        silent_from = start
+        silent_from, self.asks_for_token = start, False
         sign_in = event.get("sign_in")
         moments = [(start + at, None) for at in event.get("bytes_at", [])]
         if sign_in:
@@ -216,6 +222,7 @@ class Request:
         for at, back in sorted(moments, key=lambda moment: moment[0]):
             if at >= silent_from + SILENCE:
                 break
+            self.asks_for_token = self.asks_for_token or back is not None
             if back is not None and sign_in.get("fails"):
                 return back, "no_token", False
             silent_from = at if back is None else back
@@ -234,20 +241,29 @@ class Renewal(Request):
         super().__init__({**given, "kind": "get_token"}, pause)
         self.old_until = given["old_token_until"]
         self.new_until, self.began, self.fetch, self.found_run_out = None, 0, 1, 0
+        self.stopped_in_ended = False
 
     def old_is_valid(self):
         return self.now < self.old_until
 
     def ask(self, call):
-        answer = super().ask(call)
-        self.of_this_fetch()
-        return answer
+        try:
+            return super().ask(call)
+        finally:
+            # Also if the strategy throws.
+            self.of_this_fetch()
 
     def tell(self, result):
         thrown = super().tell(result)
         if self.fetch > 1:
             self.calls[-1]["fetch"] = self.fetch
-        self.now += self.given.get("ended_takes", {}).get(str(self.told), 0)
+        if takes := self.given.get("ended_takes", {}).get(str(self.told), 0):
+            began = self.now
+            self.now += takes
+            # Each by itself, since the earlier one could hide the other.
+            self.stopped_in_ended |= any(
+                stop is not None and began <= stop <= self.now for stop in (self.cancel, self.limit)
+            )
         return thrown
 
     def of_this_fetch(self):
@@ -273,6 +289,8 @@ class Renewal(Request):
                 raise Over("old_token") from None
             if self.fetch > 1:
                 raise
+            if stop := self.stopped():
+                raise stop from None
             self.fetch, self.began = 2, self.now
             self.failed, self.failure, self.status, self.storage_until = 0, None, None, None
 
@@ -338,6 +356,8 @@ def form(case):
     given = case["given"]
     if case.get("only", ".NET") != ".NET" or given.get("kind", "read_file") not in KINDS:
         return "only or kind has a value that the README does not name"
+    if "only" not in case and any(answer.get("wait", 0) < 0 for answer in given["strategy"]):
+        return "a wait below zero is for .NET alone"
     for answer in given["strategy"]:
         more = set(answer) - {"takes", "cancelled_inside"} - ({"token_runs_out"} if "wait" in answer else set())
         if more not in ({"wait"}, {"give_up"}, {"may_send"}, {"throws"}):
@@ -350,6 +370,10 @@ def form(case):
         outcome = set(event) & {"status", "token", "fault"}
         if not set(event) <= TRY_KEYS | {"before_stop"} or ("after" in event) == ("hangs" in event):
             return f"a try has the wrong keys: {event}"
+        if "before_stop" in event and "hangs" in event:
+            return f"before_stop is there for a try without an outcome: {event}"
+        if "requested_wait" in event and ("fault" in event or event.get("status") not in STATUS):
+            return f"requested_wait is there without an answer after which there can be another try: {event}"
         if event.get("token", True) is not True:
             return f"token has another value than true: {event}"
         fits = "token" in event and "old_token_until" in given
@@ -371,6 +395,14 @@ def form(case):
             return f"a try for a token has keys that only storage's answers have: {event}"
         if "sign_in" in event and not {"at", "takes"} <= set(event["sign_in"]) <= {"at", "takes", "fails"}:
             return f"sign_in has the wrong keys: {event}"
+        if "after" in event and any(at > event["after"] for at in event.get("bytes_at", [])):
+            return f"a byte comes after the outcome of its try: {event}"
+        if sign_in := event.get("sign_in"):
+            if sign_in.get("fails") and "hangs" not in event:
+                return f"a try has an outcome beside a sign_in that fails: {event}"
+            back = sign_in["at"] + sign_in["takes"]
+            if any(sign_in["at"] < moment < back for moment in [*event.get("bytes_at", []), event.get("after", 0)]):
+                return f"storage answers while the credential is still asked: {event}"
     return None
 
 
@@ -382,8 +414,8 @@ def renewal_form(case):
     until = given["old_token_until"]
     if type(until) is not int or not 0 < until < EARLY:
         return "the old token has run out, or it is too early to fetch a new one"
-    if case.get("only") != ".NET" and any(answer.get("wait", 0) < 0 for answer in given["strategy"]):
-        return "a wait below zero is for .NET alone"
+    if type(given.get("cancel_at", 1)) is not int or given.get("cancel_at", 1) <= 0:
+        return "cancel_at is no whole number above zero"
     if any(event.get("fault", "no_token") != "no_token" for event in given["tries"]):
         return "a credential fails with no_token alone"
     for event in given["tries"][:1] if until > ATTEMPT else []:
@@ -431,12 +463,17 @@ def check(case, kind=Request):
         told = [call["result"] for call in found["calls"] if call["call"] == "ended"]
         if any(told[int(number) - 1] != "answered" for number in given.get("ended_takes", {})):
             return "ended_takes is there for a call about no new token"
-        if "ended_takes" in given and found["end"]["outcome"] in ("time_up", "cancelled"):
-            return "a case with ended_takes ends by its limit or a cancellation"
+        if kind is Renewal and request.stopped_in_ended:
+            return "the limit or a cancellation comes during a call of ended"
         if request.by_ended and "only" not in case:
             return "the exception of ended comes out, which is for .NET alone"
         below_zero = any(answer.get("wait", 0) < 0 for answer in given["strategy"])
-        if "only" in case and not request.by_ended and not below_zero:
+        signs_in = any("sign_in" in event for event in given["tries"])
+        if signs_in and "only" not in case:
+            return "a token is fetched in the middle of a try, which is for .NET alone"
+        if request.signed_in != sum("sign_in" in event for event in given["tries"]):
+            return "a sign_in begins only when its try is over"
+        if "only" in case and not request.by_ended and not below_zero and not signs_in:
             return "nothing in it is for .NET alone"
         expected = with_pauses(case["expected"], pause)
         for part in ("calls", "tries"):

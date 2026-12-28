@@ -242,11 +242,6 @@ impl Sender for Storage {
             }
             match happening {
                 Happening::Byte => hearing.begins_anew(),
-                Happening::SignInBegins => hearing.stands_still(),
-                Happening::SignInEnds => {
-                    stage.hub.token_came();
-                    hearing.begins_anew();
-                }
                 Happening::Fails(failure) => {
                     sent.is_given_up = false;
                     stage.hear_cancellation();

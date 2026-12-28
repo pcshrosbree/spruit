@@ -45,7 +45,7 @@ A try has these keys:
 | `hangs` | `true`, in place of `after`: storage gives no outcome. Spruit gives the try up, or it ends with a `sign_in` that fails |
 | `requested_wait` | How long storage asks to wait before another try |
 | `bytes_at` | When single bytes come that do not make the answer whole. If a try has an outcome and not this key, no byte comes before the outcome |
-| `sign_in` | Storage demands a token `at` this time after the start of the try. The credential `takes` so long from then on, and the request goes out again at once. With `fails`, it gives none, and the try has failed at that moment |
+| `sign_in` | For .NET alone, since Rust never sends a second request within a try ([decision 0124](../../docs/decisions/0124-when-storage-refuses-a-token-or-a-token-has-run-out.md), points 1 and 2). Storage demands a token `at` this time after the start of the try. The credential `takes` so long from then on, and the request goes out again at once. With `fails`, it gives none, and the try has failed at that moment. Nothing comes from storage in between |
 | `name_found` | The name server has given an address, although the try fails |
 | `token_runs_out` | The token runs out during this try. Once the try has failed, Spruit begins to get a new one. That `takes` so long, and the next question comes only then. Only for a failure after which there is to be another try |
 | `before_stop` | The outcome comes at the moment of the limit or the cancellation, or later, and is there before Spruit acts on that. So the test lets Spruit see the outcome first |
@@ -96,18 +96,18 @@ A cancellation or a limit has its effect at its own moment. Spruit cannot interr
 
 ## A new token while an old one is valid
 
-`renewals.json` shows a fetch of a new token for storage that begins with less than five minutes left on the old one ([decision 0107](../../docs/decisions/0107-when-spruit-fetches-a-new-token-for-storage.md)). A second fetch follows only if the new token has already run out, and the old one too ([decision 0124](../../docs/decisions/0124-when-storage-refuses-a-token-or-a-token-has-run-out.md), point 4). One request alone waits for it. The form is that of `cases.json`, but for this:
+`renewals.json` shows a fetch of a new token for storage that begins with less than five minutes left on the old one ([decision 0107](../../docs/decisions/0107-when-spruit-fetches-a-new-token-for-storage.md)). A second fetch follows only if the new token has already run out, and the old one too ([decision 0124](../../docs/decisions/0124-when-storage-refuses-a-token-or-a-token-has-run-out.md), point 4). If the limit or a cancellation has ended the request by then, the strategy is not asked about a second one, and the credential is not called again. One request alone waits for it. The form is that of `cases.json`, but for this:
 
 - **Moments count from when Spruit looks at the token,** which is when a fetch would begin. `after` counts from the start of its attempt, as before. The kind is always `get_token`, and the hub has had a token before. Neither is written down.
 - **`old_token_until`,** in `given`, is the moment when the old token runs out, less than five minutes away. At that moment it is no longer valid.
 - **`limit`** is what the request that waits has left of its limit at the start, or `null` for none.
-- **`given_up`** is also `true` for an attempt that is cut off after 30 seconds. An outcome at exactly 30 seconds has `before_stop`, since otherwise nobody could say which of the two Spruit sees first. A later one can't have it.
+- **`given_up`** is also `true` for an attempt that is cut off after 30 seconds. If the old token is still valid at that moment, an outcome at exactly 30 seconds has `before_stop`, since otherwise nobody could say which of the two Spruit sees first. A later one can't have it then.
 - **`new_token_until`,** beside `token` in a try, is the moment when the new token runs out, by the machine's clock. At that moment it is no longer valid. Without this key, it has more than five minutes left. The key is only there for a token that has run out by the request's first look at it. A test of these cases has to look at the token as the library does.
-- **`ended_takes`,** in `given`, says how long a call of `ended` takes. `{"1": 200}` means 200 milliseconds for the first call. Without it, each takes no time. Only a call about a token that has come has it. The request first looks at a new token after that call.
+- **`ended_takes`,** in `given`, says how long a call of `ended` takes. `{"1": 200}` means 200 milliseconds for the first call. Without it, each takes no time. Only a call about a token that has come has it, and no limit and no cancellation comes from its beginning to its end. The request first looks at a new token after that call.
 - **`fetch`,** in a call, is `2` for a call of the second fetch. That fetch is a request of its own for the strategy: it has another number, and its `elapsed` and failed tries begin anew. `time_left` is still about the request that waits. In `end`, `tries` counts those of both.
 - **The outcome `old_token`** means that there is no new token that can be used, and that the request goes on with the old one. `answered` means that it goes on with the token that has come last. `gave_up` is about the fetch: the request that waits for it ends with `no_token`.
 - **The pause after a "no"** comes only once the old token has run out. While it is valid, there is none.
-- **Of the keys of `given`,** only `limit`, `strategy`, `tries` and `cancel_at` are used beside `old_token_until` and `ended_takes`. An answer of the strategy has none of the further keys.
+- **Of the keys of `given`,** only `limit`, `strategy`, `tries` and `cancel_at` are used beside `old_token_until` and `ended_takes`. `cancel_at` is above zero. An answer of the strategy has none of the further keys.
 
 ## What the cases do not cover
 

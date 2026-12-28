@@ -25,7 +25,7 @@ public sealed class TokenCaseTests
     [Fact]
     public void Names_OfTheSharedCases_AreAllThere()
     {
-        Names().Count.ShouldBeGreaterThanOrEqualTo(32);
+        Names().Count.ShouldBeGreaterThanOrEqualTo(41);
         RetryCase.Read("renewals.json").ShouldAllBe(one => RetryCase.IsAboutAToken(one));
     }
 
@@ -62,6 +62,9 @@ public sealed class TokenCaseTests
         /// <summary>When the last fetch began, and how many tries there had been before it.</summary>
         private TimeSpan _fetchBegan;
         private int _triesBefore;
+
+        /// <summary>When the strategy had heard that the last fetch was answered. Null if it was asked about another one since, or has not heard that.</summary>
+        private TimeSpan? _answeredAt;
 
         public async Task<string> PlayAsync()
         {
@@ -137,10 +140,22 @@ public sealed class TokenCaseTests
                 ? RequestClock.Start + until
                 : DateTimeOffset.MaxValue;
 
+        /// <summary>By the case itself, neither the last token nor the old one was good then. Only so may another fetch begin.</summary>
+        private bool HadAllRunOut(TimeSpan at) => EndOf(Tries[^1]) <= RequestClock.Start + at && !(_oldTokenUntil > at);
+
         private string Show(TokenResult result, StorageSignIn signIn)
         {
             if (result.End is { } last)
             {
+                if (
+                    _answeredAt is { } at
+                    && HadAllRunOut(at)
+                    && last.Reason is (RequestEndReason.TimeIsUp or RequestEndReason.Cancelled)
+                )
+                {
+                    // The token had run out, so another fetch began right then. It was over before the strategy could be asked.
+                    (_fetchBegan, _triesBefore) = (at, Tries.Count);
+                }
                 // It is about the last fetch alone.
                 (last.Elapsed, last.Tries).ShouldBe((Clock.Now - _fetchBegan, Tries.Count - _triesBefore));
             }
@@ -184,6 +199,7 @@ public sealed class TokenCaseTests
             {
                 (_fetchBegan, _triesBefore) = (Clock.Now, Tries.Count);
             }
+            _answeredAt = null;
             TimeSpan? wait = base.WaitBefore(next);
             _granted += wait is null ? 0 : 1;
             return wait;
@@ -208,6 +224,7 @@ public sealed class TokenCaseTests
             try
             {
                 base.Ended(what, result);
+                _answeredAt = result is TryResult.Answered ? Clock.Now : null;
                 if (CancelAt <= Clock.Now)
                 {
                     // It comes at the moment of the outcome, and just after it. The fetch could be over before the player gets to it.

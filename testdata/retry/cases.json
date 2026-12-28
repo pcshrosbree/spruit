@@ -183,12 +183,10 @@
   },
   {
     "name": "failures-without-a-status",
-    "description": "The other failures that end a try before 30 seconds. The answer that breaks off had begun with a 200, and the strategy does not hear of that status. The hub has had a token and has found the name before, so all of them are tried again. The missing token is one that storage demands in the middle of the try.",
+    "description": "The other failures that end a try before 30 seconds. The answer that breaks off had begun with a 200, and the strategy does not hear of that status. The hub has found the name before, so all of them are tried again.",
     "given": {
       "limit": 300000,
       "strategy": [
-        {"wait": 0},
-        {"may_send": true},
         {"wait": 0},
         {"may_send": true},
         {"wait": 0},
@@ -202,7 +200,6 @@
         {"after": 1000, "fault": "no_connection"},
         {"after": 1000, "status": 200, "fault": "broken_off"},
         {"after": 1000, "fault": "host_not_found"},
-        {"sign_in": {"at": 400, "takes": 600, "fails": true}, "hangs": true},
         {"after": 1000, "status": 200}
       ]
     },
@@ -219,19 +216,48 @@
         {"call": "ended", "at": 3000, "result": "failed", "elapsed": 2000, "time_left": 298000, "failed_tries": 2, "last_failure": "broken_off", "http_status": null, "requested_wait": null},
         {"call": "wait_before", "at": 3000, "elapsed": 3000, "time_left": 297000, "failed_tries": 3, "last_failure": "host_not_found", "http_status": null, "requested_wait": null},
         {"call": "may_send", "at": 3000, "elapsed": 3000, "time_left": 297000, "failed_tries": 3, "last_failure": "host_not_found", "http_status": null, "requested_wait": null},
-        {"call": "ended", "at": 4000, "result": "failed", "elapsed": 3000, "time_left": 297000, "failed_tries": 3, "last_failure": "host_not_found", "http_status": null, "requested_wait": null},
-        {"call": "wait_before", "at": 4000, "elapsed": 4000, "time_left": 296000, "failed_tries": 4, "last_failure": "no_token", "http_status": null, "requested_wait": null},
-        {"call": "may_send", "at": 4000, "elapsed": 4000, "time_left": 296000, "failed_tries": 4, "last_failure": "no_token", "http_status": null, "requested_wait": null},
-        {"call": "ended", "at": 5000, "result": "answered", "elapsed": 4000, "time_left": 296000, "failed_tries": 4, "last_failure": "no_token", "http_status": null, "requested_wait": null}
+        {"call": "ended", "at": 4000, "result": "answered", "elapsed": 3000, "time_left": 297000, "failed_tries": 3, "last_failure": "host_not_found", "http_status": null, "requested_wait": null}
       ],
       "tries": [
         {"from": 0, "to": 1000, "given_up": false},
         {"from": 1000, "to": 2000, "given_up": false},
         {"from": 2000, "to": 3000, "given_up": false},
-        {"from": 3000, "to": 4000, "given_up": false},
-        {"from": 4000, "to": 5000, "given_up": false}
+        {"from": 3000, "to": 4000, "given_up": false}
       ],
-      "end": {"at": 5000, "outcome": "answered", "tries": 5, "http_status": 200}
+      "end": {"at": 4000, "outcome": "answered", "tries": 4, "http_status": 200}
+    }
+  },
+  {
+    "name": "no-token-in-the-middle-of-a-try",
+    "description": "Storage demands a token in the middle of the try, and none comes. The hub has had one before, so the request is tried again.",
+    "only": ".NET",
+    "given": {
+      "limit": 300000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"sign_in": {"at": 400, "takes": 600, "fails": true}, "hangs": true},
+        {"after": 1000, "status": 200}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 1000, "result": "failed", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 1000, "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "no_token", "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 1000, "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "no_token", "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 2000, "result": "answered", "elapsed": 1000, "time_left": 299000, "failed_tries": 1, "last_failure": "no_token", "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 1000, "given_up": false},
+        {"from": 1000, "to": 2000, "given_up": false}
+      ],
+      "end": {"at": 2000, "outcome": "answered", "tries": 2, "http_status": 200}
     }
   },
   {
@@ -502,6 +528,7 @@
   {
     "name": "a-byte-after-a-long-sign-in",
     "description": "The sign-in takes 45 seconds. One second after it comes a byte, and 29.5 seconds later the rest. The 30 seconds without a byte begin anew with the end of the sign-in and with each byte, so Spruit does not give the try up.",
+    "only": ".NET",
     "given": {
       "limit": 300000,
       "strategy": [
@@ -713,6 +740,7 @@
   {
     "name": "cancelled-during-a-sign-in",
     "description": "Storage has demanded a token in the middle of the try, and the credential is still busy. Spruit does not wait for it.",
+    "only": ".NET",
     "given": {
       "limit": 300000,
       "cancel_at": 3000,
@@ -1252,6 +1280,7 @@
   {
     "name": "a-sign-in-in-the-middle-of-a-try",
     "description": "Storage demands a token after one second, and the credential takes 45. The 30 seconds do not run meanwhile, and begin anew when the request goes out again. All of it is one try, and the strategy is not asked about the token.",
+    "only": ".NET",
     "given": {
       "limit": 300000,
       "strategy": [
@@ -1277,6 +1306,7 @@
   {
     "name": "silent-after-a-sign-in-in-the-middle-of-a-try",
     "description": "The request goes out again with its token after 46 seconds, and then no byte comes. The 30 seconds count from there.",
+    "only": ".NET",
     "given": {
       "limit": 300000,
       "strategy": [
@@ -1391,6 +1421,7 @@
   {
     "name": "no-token-in-the-middle-of-a-try-and-never-had-one",
     "description": "Storage demands a token, and the credential gives none. The hub has found the name of the account before, but never had a token. Each of the two counts by itself, so there is no other try.",
+    "only": ".NET",
     "given": {
       "limit": 300000,
       "had_token": false,
@@ -1417,6 +1448,7 @@
   {
     "name": "a-first-token-in-the-middle-of-a-try",
     "description": "The hub's first token comes in the middle of the first try, which then fails with a 503. So the hub has had one, and when none comes in the second try, there is a third.",
+    "only": ".NET",
     "given": {
       "limit": 300000,
       "had_token": false,

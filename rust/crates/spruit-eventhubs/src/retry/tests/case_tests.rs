@@ -20,10 +20,10 @@ use crate::retry::steps::{
 use crate::retry::{RequestKind, RetryContext, RetryFailure, StorageMemory, TryResult};
 
 /// So that cases for Rust cannot get lost. There can be more, and each is read.
-const AT_LEAST: usize = 78;
+const AT_LEAST: usize = 73;
 const NUMBER: u64 = 7;
 /// The same for a new token that is fetched while the old one is valid.
-const AT_LEAST_RENEWALS: usize = 28;
+const AT_LEAST_RENEWALS: usize = 37;
 /// So long nothing may come from storage. A new token has as long to come while the old one is valid.
 const SILENCE: u64 = 30_000;
 
@@ -134,6 +134,8 @@ struct Player<'c> {
     /// The token runs out at the end of the present wait, or during the present try.
     runs_out: Option<Value>,
     ended: usize,
+    /// When the last call of `ended` began.
+    ended_at: u64,
     /// The status of the answer.
     status: Option<u64>,
     /// The first panic of the strategy.
@@ -145,8 +147,6 @@ struct Player<'c> {
 /// What happens during a try.
 enum Happening {
     Byte,
-    SignInBegins,
-    SignInEnds,
     Fails(TryFailure),
     Answers,
 }
@@ -180,6 +180,7 @@ impl<'c> Player<'c> {
             new_token_until: None,
             runs_out: None,
             ended: 0,
+            ended_at: 0,
             status: None,
             panic: None,
             calls: Vec::new(),
@@ -209,18 +210,25 @@ impl<'c> Player<'c> {
         {
             if self.old_token_is_good() {
                 end.reason = EndReason::NotNeeded;
-            } else if self.fetch == 1 {
+            } else if self.fetch > 1 {
+                break;
+            } else if self.is_cancelled() {
+                end.reason = EndReason::Cancelled;
+            } else {
                 (self.fetch, self.began, self.new_token_until) = (2, self.now, None);
                 self.steps = RequestSteps::new(NUMBER + 1, self.kind);
                 let tries = end.tries;
                 end = self.play_fetch();
                 end.tries += tries;
-            } else {
-                break;
             }
         }
         assert!(self.answers.is_empty() && self.tries.is_empty());
         end
+    }
+
+    fn is_cancelled(&self) -> bool {
+        let cancelled = self.given["cancel_at"].as_u64();
+        cancelled.is_some_and(|at| at <= self.now)
     }
 
     fn play_fetch(&mut self) -> RequestEnd {
@@ -240,6 +248,7 @@ impl<'c> Player<'c> {
                 RequestStep::Done(_) => break,
             }
         }
+        let over_at = self.now;
         let cancelled = self.given["cancel_at"].as_u64();
         if cancelled > Some(self.now) && cancelled < self.given["taken_at"].as_u64() {
             self.now = cancelled.unwrap();
@@ -248,7 +257,14 @@ impl<'c> Player<'c> {
         let RequestStep::Done(mut end) = self.steps.step() else {
             panic!("a request that is over goes on");
         };
-        end.elapsed += Duration::from_millis(self.began);
+        // The steps take the time of an answer before the strategy hears of it, and the request goes on only after that.
+        let known_at = if end.reason == EndReason::Answered {
+            self.ended_at
+        } else {
+            over_at
+        };
+        assert_eq!(milliseconds(end.elapsed), known_at - self.began);
+        end.elapsed = Duration::from_millis(over_at);
         end
     }
 
@@ -276,8 +292,7 @@ impl<'c> Player<'c> {
     }
 
     fn hear_cancellation(&mut self) {
-        let cancelled = self.given["cancel_at"].as_u64();
-        if cancelled.is_some_and(|at| at <= self.now) {
+        if self.is_cancelled() {
             self.steps.stop(Stop::Cancelled, self.time());
         }
     }
@@ -377,6 +392,7 @@ impl<'c> Player<'c> {
     fn tell_ended(&mut self, result: TryResult) {
         self.write("ended", &snake(&format!("{result:?}")));
         self.ended += 1;
+        self.ended_at = self.now;
         let takes = &self.given["ended_takes"][self.ended.to_string()];
         self.now += takes.as_u64().unwrap_or(0);
         self.hear_cancellation();
@@ -426,11 +442,6 @@ impl<'c> Player<'c> {
             }
             match coming.pop_front().unwrap().1 {
                 Happening::Byte => silent_at = Some(self.now + SILENCE),
-                Happening::SignInBegins => silent_at = None,
-                Happening::SignInEnds => {
-                    self.hub.token_came();
-                    silent_at = Some(self.now + SILENCE);
-                }
                 Happening::Fails(failure) => {
                     self.steps.try_failed(failure, &self.hub, self.time());
                     self.hear_cancellation();
@@ -453,16 +464,6 @@ impl<'c> Player<'c> {
             .iter()
             .map(|at| (at.as_u64().unwrap(), Happening::Byte))
             .collect();
-        if let Some(sign_in) = script.get("sign_in") {
-            let at = sign_in["at"].as_u64().unwrap();
-            all.push((at, Happening::SignInBegins));
-            let ends = if is_true(sign_in, "fails") {
-                Happening::Fails(failed(RetryFailure::NoToken))
-            } else {
-                Happening::SignInEnds
-            };
-            all.push((at + sign_in["takes"].as_u64().unwrap(), ends));
-        }
         if is_true(script, "name_found") || script.get("status").is_some() {
             self.hub.name_was_found();
         }

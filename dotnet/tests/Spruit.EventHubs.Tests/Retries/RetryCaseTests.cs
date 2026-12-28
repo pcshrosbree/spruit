@@ -20,7 +20,7 @@ public sealed class RetryCaseTests
     public static TheoryData<string> Names() => RetryCase.NamesOf(s_cases);
 
     [Fact]
-    public void Names_OfTheSharedCases_AreAllThere() => Names().Count.ShouldBeGreaterThanOrEqualTo(82);
+    public void Names_OfTheSharedCases_AreAllThere() => Names().Count.ShouldBeGreaterThanOrEqualTo(84);
 
     [Theory]
     [MemberData(nameof(Names))]

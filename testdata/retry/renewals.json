@@ -26,6 +26,33 @@
     }
   },
   {
+    "name": "a-new-token-after-a-slow-call-of-ended",
+    "description": "A good token comes, and the call of `ended` about it takes 200 milliseconds. The request first looks at the token at 600 milliseconds, when `ended` has returned, and goes on then.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 240000,
+      "ended_takes": {"1": 200},
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 400, "token": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 400, "result": "answered", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 400, "given_up": false}
+      ],
+      "end": {"at": 600, "tries": 1, "outcome": "answered", "http_status": null}
+    }
+  },
+  {
     "name": "a-token-that-has-run-out",
     "description": "The credential gives a token that has already run out. The strategy hears that the try was answered, and the old token is used.",
     "given": {
@@ -83,6 +110,41 @@
         {"from": 2200, "to": 2600, "given_up": false}
       ],
       "end": {"at": 2600, "tries": 2, "outcome": "answered", "http_status": null}
+    }
+  },
+  {
+    "name": "cancelled-during-one-more-fetch",
+    "description": "The old token has run out, and so has the new one when the request first looks at it. Spruit fetches once more, and the program cancels during that fetch.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 1000,
+      "ended_takes": {"1": 200},
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 2000, "token": true, "new_token_until": 2100},
+        {"hangs": true}
+      ],
+      "cancel_at": 5000
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 2000, "result": "answered", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 2200, "fetch": 2, "elapsed": 0, "time_left": 297800, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 2200, "fetch": 2, "elapsed": 0, "time_left": 297800, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 5000, "fetch": 2, "result": "abandoned", "elapsed": 0, "time_left": 297800, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 2000, "given_up": false},
+        {"from": 2200, "to": 5000, "given_up": true}
+      ],
+      "end": {"at": 5000, "tries": 2, "outcome": "cancelled"}
     }
   },
   {
@@ -170,6 +232,87 @@
         {"from": 0, "to": 2000, "given_up": false}
       ],
       "end": {"at": 2000, "tries": 1, "outcome": "refused"}
+    }
+  },
+  {
+    "name": "wait-before-throws-before-one-more-fetch",
+    "description": "The old token has run out, and so has the new one when it comes. `wait_before` throws when it is asked about the second fetch, and the request ends with that exception.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 1000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true},
+        {"throws": "A"}
+      ],
+      "tries": [
+        {"after": 2000, "token": true, "new_token_until": 1500}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 2000, "result": "answered", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "wait_before", "at": 2000, "fetch": 2, "elapsed": 0, "time_left": 298000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 2000, "given_up": false}
+      ],
+      "end": {"at": 2000, "tries": 1, "outcome": "threw", "exception": "A"}
+    }
+  },
+  {
+    "name": "cancelled-as-a-token-comes-that-has-run-out",
+    "description": "The old token has run out. The program cancels at the moment when a new one comes, and that one has run out too. The request is over, so the strategy is not asked about a second fetch, and the credential is not called again.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 1000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 2000, "token": true, "new_token_until": 1500, "before_stop": true}
+      ],
+      "cancel_at": 2000
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 2000, "result": "answered", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 2000, "given_up": false}
+      ],
+      "end": {"at": 2000, "tries": 1, "outcome": "cancelled"}
+    }
+  },
+  {
+    "name": "the-limit-as-a-token-comes-that-has-run-out",
+    "description": "The same with the limit in place of the cancellation.",
+    "given": {
+      "limit": 40000,
+      "old_token_until": 1000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 40000, "token": true, "new_token_until": 35000, "before_stop": true}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 40000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 40000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 40000, "result": "answered", "elapsed": 0, "time_left": 40000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 40000, "given_up": false}
+      ],
+      "end": {"at": 40000, "tries": 1, "outcome": "time_up"}
     }
   },
   {
@@ -532,6 +675,33 @@
         {"from": 0, "to": 5000, "given_up": true}
       ],
       "end": {"at": 5000, "tries": 1, "outcome": "cancelled"}
+    }
+  },
+  {
+    "name": "cancelled-at-30-seconds",
+    "description": "The program cancels at the very moment at which Spruit would cut the attempt off. The cancellation counts, so the strategy hears that the attempt was abandoned, and not that it failed.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 240000,
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"hangs": true}
+      ],
+      "cancel_at": 30000
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 30000, "result": "abandoned", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 30000, "given_up": true}
+      ],
+      "end": {"at": 30000, "tries": 1, "outcome": "cancelled"}
     }
   },
   {
