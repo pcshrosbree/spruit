@@ -54,6 +54,9 @@ internal readonly record struct RequestTime(TimeSpan Elapsed, TimeSpan? Left, bo
 /// Not for several threads at once. While the strategy is being called, only <see cref="Stop"/> may come, since Spruit cannot
 /// interrupt it: the stop is kept, and counts when the call has returned.
 /// </remarks>
+/// <param name="number">The request's number.</param>
+/// <param name="kind">What it is for.</param>
+/// <param name="hub">What the hub remembers of the service.</param>
 internal sealed class RequestSteps(long number, RequestKind kind, StorageMemory hub)
 {
     /// <summary>So that a strategy that always says no keeps no processor busy.</summary>
@@ -79,6 +82,12 @@ internal sealed class RequestSteps(long number, RequestKind kind, StorageMemory 
     private RequestEndReason? _stop;
     private RequestEnd? _end;
 
+    /// <summary>How many tries went out so far.</summary>
+    public long Tries => _tries;
+
+    /// <summary>Why the last failed try failed. Null if none has.</summary>
+    public RetryFailure? LastFailure => _lastFailure;
+
     /// <summary>What to do now.</summary>
     public RequestStep Step { get; private set; } = RequestStep.Prepare;
 
@@ -94,15 +103,16 @@ internal sealed class RequestSteps(long number, RequestKind kind, StorageMemory 
     /// <summary>How the request ended. Null until then.</summary>
     public RequestEnd? End => Step is RequestStep.Done ? _end : null;
 
+    /// <summary>
+    /// Why the request ends, also while the strategy has yet to hear of its last wait. Null if nothing has ended it so far. What the
+    /// strategy throws then can still take the place of an answer, and of an end that was not needed.
+    /// </summary>
+    public RequestEndReason? Settled => _end?.Reason;
+
     /// <summary>The room and the token that it needs are there.</summary>
     public void Ready(RequestTime now)
     {
         Debug.Assert(Step is RequestStep.Prepare);
-        if (StopAt(now) is null && now.IsOptional && now.Left <= LongestOptionalTry)
-        {
-            Close(RequestEndReason.NotNeeded, now);
-            return;
-        }
         Ask(RequestStep.AskWaitBefore, now);
     }
 
@@ -111,6 +121,22 @@ internal sealed class RequestSteps(long number, RequestKind kind, StorageMemory 
     {
         Debug.Assert(Step is RequestStep.Prepare or RequestStep.Wait);
         Finish(RequestEndReason.NoToken, now);
+    }
+
+    /// <summary>The strategy threw when it was asked about the token. It is the same exception for each request that waited (decision 0093, point 21).</summary>
+    public void TokenThrew(Exception exception, RequestTime now)
+    {
+        Debug.Assert(Step is RequestStep.Prepare or RequestStep.Wait);
+        RequestEnd end = EndOf(RequestEndReason.StrategyThrew, now) with { Exception = exception };
+        if (Step is RequestStep.Wait)
+        {
+            _end = end;
+            Tell(TryResult.Abandoned);
+        }
+        else
+        {
+            Close(end);
+        }
     }
 
     /// <summary>The strategy has answered <see cref="RequestStep.AskWaitBefore"/>.</summary>

@@ -1,5 +1,4 @@
 using Azure.Core;
-using Spruit.EventHubs.Retries;
 
 namespace Spruit.EventHubs.Tokens;
 
@@ -9,8 +8,7 @@ namespace Spruit.EventHubs.Tokens;
 /// </summary>
 /// <param name="credential">The program's. It stays the program's.</param>
 /// <param name="scope">What the tokens are for.</param>
-/// <param name="hub">Is told when a token has come.</param>
-internal sealed class CredentialCalls(TokenCredential credential, string scope, StorageMemory hub)
+internal sealed class CredentialCalls(TokenCredential credential, string scope)
 {
     /// <summary>Asks the program's credential, once.</summary>
     /// <param name="demand">What the service has demanded in the middle of a try. Null before a try.</param>
@@ -45,7 +43,6 @@ internal sealed class CredentialCalls(TokenCredential credential, string scope, 
         {
             throw new InvalidOperationException("The credential has given an empty token.");
         }
-        hub.TokenCame();
         return token;
     }
 }

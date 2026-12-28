@@ -2,6 +2,19 @@ using Azure.Core;
 
 namespace Spruit.EventHubs.Tokens;
 
+/// <summary>What there is of a token at one moment.</summary>
+internal enum TokenState
+{
+    /// <summary>None has come yet, or the service has refused it.</summary>
+    None,
+
+    /// <summary>It has run out by this machine's clock, and nobody has refused it.</summary>
+    RunOut,
+
+    /// <summary>It can be used.</summary>
+    Valid,
+}
+
 /// <summary>The token with which tries go out, for one service, and the pause between two attempts to renew it.</summary>
 /// <param name="clock">Tells the time of day, by which a token ends.</param>
 internal sealed class HeldToken(TimeProvider clock)
@@ -18,11 +31,8 @@ internal sealed class HeldToken(TimeProvider clock)
     /// <summary>The service has refused the token that is held.</summary>
     private bool _isRefused;
 
-    /// <summary>The token that is held had already run out when it came.</summary>
-    private bool _cameRunOut;
-
-    /// <summary>How often the service has refused the token that was held.</summary>
-    private long _refusals;
+    /// <summary>The number of the token that is held. A later one has a higher number.</summary>
+    private long _number;
 
     /// <summary>When the present pause began, on the clock's own count. Null if there is none.</summary>
     private long? _pausesFrom;
@@ -33,15 +43,18 @@ internal sealed class HeldToken(TimeProvider clock)
     /// <summary>There is a token. It has not run out, and the service has not refused it.</summary>
     public bool IsValid => Left > TimeSpan.Zero;
 
-    /// <summary>The token had already run out when it came, and the service has not refused it.</summary>
-    public bool CameRunOut
+    /// <summary>The token and its number, in one look. Another request can bring the next one, or have this one refused, between two.</summary>
+    public (TokenState State, long Number) Look()
     {
-        get
+        lock (_gate)
         {
-            lock (_gate)
+            TokenState state = Left switch
             {
-                return _cameRunOut && !_isRefused;
-            }
+                null => TokenState.None,
+                { } left when left > TimeSpan.Zero => TokenState.Valid,
+                _ => TokenState.RunOut,
+            };
+            return (state, _number);
         }
     }
 
@@ -69,18 +82,6 @@ internal sealed class HeldToken(TimeProvider clock)
         }
     }
 
-    /// <summary>A fetch compares this with what it was at the start: if the service has refused a token meanwhile, the fetch is needed, for good.</summary>
-    public long Refusals
-    {
-        get
-        {
-            lock (_gate)
-            {
-                return _refusals;
-            }
-        }
-    }
-
     /// <summary>No fetch is due: the token has enough time left, or it is good, and the pause after an attempt is not over.</summary>
     public bool IsEnough
     {
@@ -99,7 +100,10 @@ internal sealed class HeldToken(TimeProvider clock)
     /// Keeps a token. One that comes with little time left is used too, but the next attempt comes only after a pause. One that has already
     /// run out never takes the place of a good one: then the attempt has brought nothing (decision 0124).
     /// </summary>
-    public void Hold(AccessToken token)
+    /// <param name="token">The token.</param>
+    /// <param name="number">Its number. A later one has a higher number.</param>
+    /// <param name="cameAt">When the credential gave it, on the clock's own count. A pause counts from there (ITEM-24).</param>
+    public void Hold(AccessToken token, long number, long cameAt)
     {
         lock (_gate)
         {
@@ -109,11 +113,11 @@ internal sealed class HeldToken(TimeProvider clock)
             {
                 _held = token;
                 _isRefused = false;
-                _cameRunOut = hasRunOut;
+                _number = number;
             }
             if (!isTaken || !IsFresh)
             {
-                BeginPause();
+                _pausesFrom = cameAt;
             }
         }
     }
@@ -130,7 +134,21 @@ internal sealed class HeldToken(TimeProvider clock)
             if (!_isRefused && string.Equals(_held?.Token, token, StringComparison.Ordinal))
             {
                 _isRefused = true;
-                _refusals++;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A token that nobody uses, since the strategy threw when it heard of it. If it had little time left, or none, the pause begins all the same: it counts
+    /// from when the credential gave it.
+    /// </summary>
+    public void PassOver(AccessToken token, long cameAt)
+    {
+        lock (_gate)
+        {
+            if (token.ExpiresOn - clock.GetUtcNow() < LeastLeft)
+            {
+                _pausesFrom = cameAt;
             }
         }
     }

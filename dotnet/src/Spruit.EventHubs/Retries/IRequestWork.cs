@@ -24,6 +24,24 @@ internal interface IRequestWork<T>
     /// <returns>False if no token came.</returns>
     public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop);
 
+    /// <summary>
+    /// The same after a granted wait. A token that has not run out is enough then, also with little time left (decision 0107, point 6).
+    /// </summary>
+    /// <inheritdoc cref="PrepareAsync"/>
+    public Task<bool> PrepareAfterWaitAsync(TimeSpan? left, CancellationToken stop);
+
+    /// <summary>
+    /// The preparation ends by itself at the request's limit and at a cancellation. Then nobody else keeps the time for it: two that do could each
+    /// find another one first. It gets the program's own cancellation then. Work that waits for room in memory does not keep the time: that wait counts to
+    /// the request's limit (decision 0093, point 11).
+    /// </summary>
+    public bool KeepsTime { get; }
+
+    /// <summary>
+    /// Why the last preparation brought nothing, if it was not for want of a token: the limit, a cancellation, or what the strategy threw. Null otherwise.
+    /// </summary>
+    public RequestEnd? NotPrepared { get; }
+
     /// <summary>Sends the request once.</summary>
     /// <param name="silence">Is told of each byte of the answer, and of a sign-in in the middle of the try.</param>
     /// <param name="stop">Fires when the try is given up.</param>

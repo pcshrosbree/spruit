@@ -177,8 +177,14 @@ internal sealed class RequestWait : ISilence, IDisposable
         {
             return Timeout.InfiniteTimeSpan;
         }
+        return DueIn(TimeSpan.FromTicks(until.Ticks - now.Ticks));
+    }
+
+    /// <summary>How long a timer has to wait for this time to pass, or for a piece of it: in whole milliseconds, since .NET drops the rest.</summary>
+    public static TimeSpan DueIn(TimeSpan time)
+    {
         const long Whole = TimeSpan.TicksPerMillisecond;
-        long left = Math.Clamp(until.Ticks - now.Ticks, 0, LongestTimer.Ticks);
+        long left = Math.Clamp(time.Ticks, 0, LongestTimer.Ticks);
         return TimeSpan.FromTicks((left + Whole - 1) / Whole * Whole);
     }
 }

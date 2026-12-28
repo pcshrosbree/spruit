@@ -20,6 +20,9 @@ public sealed class RequestRunTests
 
         public int Prepared { get; private set; }
 
+        /// <summary>How many of these were after a wait.</summary>
+        public int PreparedAfterWait { get; private set; }
+
         /// <summary>Runs when the request looks at the token after a wait.</summary>
         public Action? InHasToken { get; init; }
 
@@ -45,6 +48,16 @@ public sealed class RequestRunTests
             return Task.FromResult(true);
         }
 
+        public Task<bool> PrepareAfterWaitAsync(TimeSpan? left, CancellationToken stop)
+        {
+            PreparedAfterWait++;
+            return PrepareAsync(left, stop);
+        }
+
+        public bool KeepsTime => false;
+
+        public RequestEnd? NotPrepared => null;
+
         public Task<TryAnswer<string>> SendAsync(ISilence silence, CancellationToken stop)
         {
             InSend?.Invoke(silence);
@@ -55,39 +68,6 @@ public sealed class RequestRunTests
                     ? new(new TryOutcome(null), "whole")
                     : new(new TryOutcome(Failure, Failure is RetryFailure.Busy ? 503 : null), "what came with it")
             );
-        }
-    }
-
-    /// <summary>Grants no wait at all, and notes the numbers of the requests.</summary>
-    private sealed class NoWait : IRetryStrategy
-    {
-        public HashSet<long> Numbers { get; } = [];
-
-        public Action? InWaitBefore { get; init; }
-
-        public Action? InEnded { get; init; }
-
-        public List<TryResult> Results { get; } = [];
-
-        public int Asked { get; private set; }
-
-        public bool MaySend(RetryContext next)
-        {
-            Asked++;
-            return true;
-        }
-
-        public TimeSpan? WaitBefore(RetryContext next)
-        {
-            Numbers.Add(next.RequestNumber);
-            InWaitBefore?.Invoke();
-            return TimeSpan.Zero;
-        }
-
-        public void Ended(RetryContext what, TryResult result)
-        {
-            Results.Add(result);
-            InEnded?.Invoke();
         }
     }
 
@@ -336,6 +316,12 @@ public sealed class RequestRunTests
         public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop) =>
             isInTry ? Task.FromResult(true) : NeverAsync<bool>(stop);
 
+        public Task<bool> PrepareAfterWaitAsync(TimeSpan? left, CancellationToken stop) => PrepareAsync(left, stop);
+
+        public bool KeepsTime => false;
+
+        public RequestEnd? NotPrepared => null;
+
         public Task<TryAnswer<string>> SendAsync(ISilence silence, CancellationToken stop) =>
             NeverAsync<TryAnswer<string>>(stop);
 
@@ -356,463 +342,177 @@ public sealed class RequestRunTests
         }
     }
 
-    /// <summary>A credential that answers when the test says so.</summary>
-    private sealed class Credential : IRequestWork<string>
+    /// <summary>After a wait, a token with little time left is enough (decision 0107, point 6). So the work has to know which of the two it is.</summary>
+    [Fact]
+    public async Task RunAsync_TokenIsGoneAfterAWait_PreparesAsAfterAWait()
     {
-        private readonly TaskCompletionSource<TryAnswer<string>> _answer = new();
+        using RequestClock clock = new();
+        AtOnce work = new(failures: 0) { IsTokenGood = false };
 
-        public CancellationToken Stop { get; private set; }
+        await Request(work, new NoWait(), clock)
+            .RunAsync()
+            .WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
 
-        public int Asked { get; private set; }
+        (work.Prepared, work.PreparedAfterWait).ShouldBe((2, 1));
+    }
 
-        public bool HasToken => true;
+    /// <summary>Its preparation after a wait fails, as if memory were lacking.</summary>
+    private sealed class FailsAfterAWait(Exception failure) : IRequestWork<string>
+    {
+        public bool HasToken => false;
+
+        public bool KeepsTime => true;
+
+        public RequestEnd? NotPrepared => null;
 
         public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop) => Task.FromResult(true);
 
-        public Task<TryAnswer<string>> SendAsync(ISilence silence, CancellationToken stop)
-        {
-            Stop = stop;
-            Asked++;
-#pragma warning disable VSTHRD003 // The test ends it, on its own thread.
-            return _answer.Task;
-#pragma warning restore VSTHRD003
-        }
+        public Task<bool> PrepareAfterWaitAsync(TimeSpan? left, CancellationToken stop) =>
+            Task.FromException<bool>(failure);
 
-        public void Answer() => _answer.SetResult(new TryAnswer<string>(new TryOutcome(null), "token"));
+        public Task<TryAnswer<string>> SendAsync(ISilence silence, CancellationToken stop) =>
+            throw new InvalidOperationException("nothing goes out without a token");
     }
 
-    /// <summary>A fetch while an old token is there. So the hub has had one.</summary>
-    private static RequestRun<string> Renewal(
-        Credential credential,
-        NoWait strategy,
-        RequestClock clock,
-        TimeSpan oldRunsOut,
-        TimeSpan? limit = null,
-        CancellationToken? program = null,
-        Func<bool>? isOptional = null
-    )
-    {
-        StorageMemory hub = new();
-        hub.TokenCame();
-        return new RequestRun<string>(
-            RequestKind.GetToken,
-            credential,
-            strategy,
-            hub,
-            limit,
-            clock,
-            program ?? TestContext.Current.CancellationToken,
-            optionalFor: oldRunsOut,
-            isOptional: isOptional
-        );
-    }
-
-    /// <summary>The old token is still good. So the new one has 30 seconds, and the credential is told to stop (decision 0107).</summary>
-    [Fact]
-    public async Task RunAsync_OptionalTryThatTakesTooLong_IsCutOff()
+    /// <summary>Whoever waits hears the failure, and the strategy hears that nothing came of the wait. What it throws then hides nothing.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RunAsync_TokenAfterAWaitFailsUnforeseen_TheStrategyHearsTheEnd(bool throws)
     {
         using RequestClock clock = new();
-        Credential credential = new();
+        InvalidOperationException failure = new("made up");
+        NoWait strategy = new()
+        {
+            InEnded = () =>
+            {
+                if (throws)
+                {
+                    throw new InvalidOperationException("another one");
+                }
+            },
+        };
+
+        InvalidOperationException heard = await Should.ThrowAsync<InvalidOperationException>(() =>
+            Request(new FailsAfterAWait(failure), strategy, clock)
+                .RunAsync()
+                .WaitAsync(s_longEnough, TestContext.Current.CancellationToken)
+        );
+
+        heard.ShouldBeSameAs(failure);
+        strategy.Results.ShouldBe([TryResult.Abandoned]);
+    }
+
+    /// <summary>The same if Spruit fails right after the strategy has granted the wait, and right after the look at the token.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RunAsync_NextLookAtTheClockFails_TheStrategyHearsTheEnd(bool isAfterTheGrant)
+    {
+        using RequestClock clock = new();
+        InvalidOperationException failure = new("made up");
+        void Fail() => clock.AfterNextLook = () => throw failure;
+        NoWait strategy = new() { InWaitBefore = isAfterTheGrant ? Fail : null };
+        AtOnce work = new(failures: 0) { InHasToken = isAfterTheGrant ? null : Fail };
+
+        InvalidOperationException heard = await Should.ThrowAsync<InvalidOperationException>(() =>
+            Request(work, strategy, clock).RunAsync().WaitAsync(s_longEnough, TestContext.Current.CancellationToken)
+        );
+
+        heard.ShouldBeSameAs(failure);
+        strategy.Results.ShouldBe([TryResult.Abandoned]);
+        work.Sent.ShouldBe(0);
+    }
+
+    /// <summary>Spruit fails right after the strategy has heard of the end. It does not hear of it again.</summary>
+    [Fact]
+    public async Task RunAsync_FailsAfterEnded_TheStrategyHearsTheEndOnce()
+    {
+        using RequestClock clock = new();
+        InvalidOperationException failure = new("made up");
+        NoWait strategy = new() { InEnded = () => clock.AfterNextLook = () => throw failure };
+
+        InvalidOperationException heard = await Should.ThrowAsync<InvalidOperationException>(() =>
+            Request(new AtOnce(failures: 0), strategy, clock)
+                .RunAsync()
+                .WaitAsync(s_longEnough, TestContext.Current.CancellationToken)
+        );
+
+        heard.ShouldBeSameAs(failure);
+        strategy.Results.ShouldBe([TryResult.Answered]);
+    }
+
+    /// <summary>The same if already the wait fails, since its timer cannot be made.</summary>
+    [Fact]
+    public async Task RunAsync_WaitItselfFails_TheStrategyHearsTheEnd()
+    {
+        using RequestClock clock = new();
+        InvalidOperationException failure = new("made up");
+        clock.OnTimer = () => throw failure;
+        int ended = 0;
+        Wait strategy = new() { InEnded = () => ended++, Time = TimeSpan.FromSeconds(1) };
+
+        InvalidOperationException heard = await Should.ThrowAsync<InvalidOperationException>(() =>
+            Request(new AtOnce(failures: 0), strategy, clock)
+                .RunAsync()
+                .WaitAsync(s_longEnough, TestContext.Current.CancellationToken)
+        );
+
+        (heard, ended).ShouldBe((failure, 1));
+    }
+
+    /// <summary>The same if already the look at the token fails.</summary>
+    [Fact]
+    public async Task RunAsync_LookAtTheTokenFails_TheStrategyHearsTheEnd()
+    {
+        using RequestClock clock = new();
+        InvalidOperationException failure = new("made up");
         NoWait strategy = new();
-        RequestRun<string> request = Renewal(credential, strategy, clock, TimeSpan.FromMinutes(4));
-        Task run = request.RunAsync();
-        clock.Due.ShouldBe(TimeSpan.FromSeconds(30));
 
-        clock.Now = TimeSpan.FromSeconds(30);
-        clock.Fire().ShouldBeTrue();
+        InvalidOperationException heard = await Should.ThrowAsync<InvalidOperationException>(() =>
+            Request(new AtOnce(failures: 0) { InHasToken = () => throw failure }, strategy, clock)
+                .RunAsync()
+                .WaitAsync(s_longEnough, TestContext.Current.CancellationToken)
+        );
 
-        await run.WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
-        request
-            .Take()
-            .End.ShouldBe(
-                new RequestEnd(RequestEndReason.NotNeeded, TimeSpan.FromSeconds(30), 1, RetryFailure.NoToken)
-            );
-        strategy.Results.ShouldBe([TryResult.Failed]);
-        credential.Stop.IsCancellationRequested.ShouldBeTrue();
+        heard.ShouldBeSameAs(failure);
+        strategy.Results.ShouldBe([TryResult.Abandoned]);
+    }
+
+    /// <summary>Work that gets no token, and says why.</summary>
+    private sealed class NoToken(RequestEndReason? why) : IRequestWork<string>
+    {
+        public bool HasToken => false;
+
+        public bool KeepsTime => true;
+
+        public RequestEnd? NotPrepared =>
+            why is { } reason ? new RequestEnd(reason, TimeSpan.Zero, 0, LastFailure: null) : null;
+
+        public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop) => Task.FromResult(false);
+
+        public Task<bool> PrepareAfterWaitAsync(TimeSpan? left, CancellationToken stop) => Task.FromResult(false);
+
+        public Task<TryAnswer<string>> SendAsync(ISilence silence, CancellationToken stop) =>
+            throw new InvalidOperationException("nothing goes out without a token");
     }
 
     /// <summary>
-    /// The old token is lost during the try. So nobody can go on without the new one, and the try has the time of the request's limit. An
-    /// answer that comes after the 30 seconds counts too if their timer is late and has not fired yet.
+    /// The strategy has granted a wait for the token that is longer than the request's own time. So the request ends as when its limit is over, at once,
+    /// and not for want of a token (ITEM-24). By the clock, there is time left.
     /// </summary>
-    /// <param name="cameAt">When the token comes. Null for never.</param>
-    /// <param name="isLate">The timer of the 30 seconds has not fired when the token comes.</param>
-    /// <param name="reason">How the request ends.</param>
     [Theory]
-    [InlineData(35, false, RequestEndReasonOf.Answered)]
-    [InlineData(35, true, RequestEndReasonOf.Answered)]
-    [InlineData(null, false, RequestEndReasonOf.TimeIsUp)]
-    public async Task RunAsync_AnswerIsNeededMeanwhile_IsNotCutOff(int? cameAt, bool isLate, RequestEndReasonOf reason)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RunAsync_WaitForTheTokenIsTooLong_EndsAsByTheLimit(bool isTooLong)
     {
         using RequestClock clock = new();
-        Credential credential = new();
-        bool isGood = true;
-        RequestRun<string> request = Renewal(
-            credential,
-            new NoWait(),
-            clock,
-            TimeSpan.FromMinutes(4),
-            TimeSpan.FromMinutes(1),
-            isOptional: () => isGood
-        );
-        Task run = request.RunAsync();
-        clock.ForgetWaits();
-        isGood = false;
-
-        if (!isLate)
-        {
-            clock.Now = TimeSpan.FromSeconds(30);
-            clock.Fire();
-            (await clock.WaitsAnewAsync(run)).ShouldBeTrue();
-            clock.Due.ShouldBe(TimeSpan.FromMinutes(1));
-        }
-        credential.Stop.IsCancellationRequested.ShouldBeFalse();
-        clock.Now = TimeSpan.FromSeconds(cameAt ?? 60);
-        if (cameAt is null)
-        {
-            clock.Fire();
-        }
-        else
-        {
-            credential.Answer();
-        }
-
-        await run.WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
-        request.Take().End.Reason.ToString().ShouldBe(reason.ToString());
-        credential.Asked.ShouldBe(1);
-        credential.Stop.IsCancellationRequested.ShouldBe(cameAt is null);
-    }
-
-    /// <summary>The limit is over at the same moment as the 30 seconds. So the request has ended, and it doesn't wait once more.</summary>
-    [Fact]
-    public async Task RunAsync_AnswerIsNeededAndTheLimitIsUpWithTheCutOff_EndsAtOnce()
-    {
-        using RequestClock clock = new();
-        Credential credential = new();
-        bool isGood = true;
-        RequestRun<string> request = Renewal(
-            credential,
-            new NoWait { InWaitBefore = () => clock.Now = TimeSpan.FromSeconds(10) },
-            clock,
-            TimeSpan.FromMinutes(4),
-            TimeSpan.FromSeconds(40),
-            isOptional: () => isGood
-        );
-        Task run = request.RunAsync();
-        clock.ForgetWaits();
-        isGood = false;
-
-        clock.Now = TimeSpan.FromSeconds(40);
-        clock.Fire();
-
-        (await clock.WaitsAnewAsync(run)).ShouldBeFalse();
-        request.Take().End.Reason.ShouldBe(RequestEndReason.TimeIsUp);
-    }
-
-    /// <summary>The old token is lost, and then the try fails. That is a failed try like any other, and the next one follows.</summary>
-    [Fact]
-    public async Task RunAsync_TryFailsAfterTheAnswerIsNeeded_IsTriedAgain()
-    {
-        using RequestClock clock = new();
-        bool isGood = true;
-        AtOnce work = new(failures: 1) { Failure = RetryFailure.NoToken, InSend = _ => isGood = false };
-        NoWait strategy = new();
-        StorageMemory hub = new();
-        hub.TokenCame();
-        RequestRun<string> request = new(
-            RequestKind.GetToken,
-            work,
-            strategy,
-            hub,
-            limit: null,
-            clock,
-            TestContext.Current.CancellationToken,
-            optionalFor: TimeSpan.FromMinutes(4),
-            isOptional: () => isGood
-        );
+        NoToken work = new(isTooLong ? RequestEndReason.WaitTooLong : null);
+        RequestRun<string> request = Request(work, new NoWait(), clock, TimeSpan.FromMinutes(5));
 
         await request.RunAsync().WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
 
-        (request.Take().End.Reason, work.Sent).ShouldBe((RequestEndReason.Answered, 2));
-        strategy.Results.ShouldBe([TryResult.Failed, TryResult.Answered]);
-        strategy.Numbers.Count.ShouldBe(1);
-    }
-
-    /// <summary>
-    /// The 30 seconds are over, and the wait goes on. It ends when the token comes, however late if there is no limit, or when the program
-    /// cancels.
-    /// </summary>
-    /// <param name="isCancelled">The program cancels. Else the token comes after ten minutes.</param>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task RunAsync_AnswerIsNeededAndThereIsNoLimit_WaitsForItOrACancellation(bool isCancelled)
-    {
-        using RequestClock clock = new();
-        using CancellationTokenSource program = new();
-        Credential credential = new();
-        bool isGood = true;
-        RequestRun<string> request = Renewal(
-            credential,
-            new NoWait(),
-            clock,
-            TimeSpan.FromMinutes(4),
-            limit: null,
-            program.Token,
-            () => isGood
-        );
-        Task run = request.RunAsync();
-        clock.ForgetWaits();
-        isGood = false;
-        clock.Now = TimeSpan.FromSeconds(30);
-        clock.Fire();
-        (await clock.WaitsAnewAsync(run)).ShouldBeTrue();
-        clock.Due.ShouldBeNull();
-
-        if (isCancelled)
-        {
-            await program.CancelAsync();
-        }
-        else
-        {
-            clock.Now = TimeSpan.FromMinutes(10);
-            credential.Answer();
-        }
-
-        await run.WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
-        (request.Take().End.Reason, credential.Asked).ShouldBe(
-            (isCancelled ? RequestEndReason.Cancelled : RequestEndReason.Answered, 1)
-        );
-        credential.Stop.IsCancellationRequested.ShouldBe(isCancelled);
-    }
-
-    /// <summary>
-    /// By the end of the 30 seconds, the old token will have run out. Somebody may be signing in then, and there is no limit but the
-    /// request's own.
-    /// </summary>
-    [Theory]
-    [InlineData(20, false)]
-    [InlineData(30, false)]
-    [InlineData(31, true)]
-    public async Task RunAsync_AnswerThatIsNeededByThen_IsNotCutOff(int oldRunsOut, bool isCutOff)
-    {
-        using RequestClock clock = new();
-        Credential credential = new();
-        TimeSpan limit = TimeSpan.FromMinutes(10);
-        RequestRun<string> request = Renewal(credential, new NoWait(), clock, TimeSpan.FromSeconds(oldRunsOut), limit);
-
-        Task run = request.RunAsync();
-
-        clock.Due.ShouldBe(isCutOff ? TimeSpan.FromSeconds(30) : limit);
-        clock.Now = TimeSpan.FromSeconds(29);
-        credential.Answer();
-        await run.WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
-        (request.Take().End.Reason, AnswerOf(request)).ShouldBe((RequestEndReason.Answered, "token"));
-        credential.Stop.IsCancellationRequested.ShouldBeFalse();
-    }
-
-    /// <summary>
-    /// The try begins after ten seconds, so it is cut off at 40. The timer is late, and the token comes first. It counts by the moment when
-    /// it came, and beside the limit, the one that was over first.
-    /// </summary>
-    [Theory]
-    [InlineData(null, 40, RequestEndReasonOf.Answered, TryResultOf.Answered)]
-    [InlineData(null, 41, RequestEndReasonOf.NotNeeded, TryResultOf.Failed)]
-    [InlineData(45, 41, RequestEndReasonOf.NotNeeded, TryResultOf.Failed)]
-    [InlineData(41, 42, RequestEndReasonOf.TimeIsUp, TryResultOf.Failed)]
-    [InlineData(40, 41, RequestEndReasonOf.TimeIsUp, TryResultOf.Abandoned)]
-    [InlineData(35, 41, RequestEndReasonOf.TimeIsUp, TryResultOf.Abandoned)]
-    [InlineData(35, 37, RequestEndReasonOf.Answered, TryResultOf.Answered)]
-    public async Task RunAsync_TokenBeforeALateTimer_CountsByWhenItCame(
-        int? limit,
-        int cameAt,
-        RequestEndReasonOf reason,
-        TryResultOf result
-    )
-    {
-        using RequestClock clock = new();
-        Credential credential = new();
-        NoWait strategy = new() { InWaitBefore = () => clock.Now = TimeSpan.FromSeconds(10) };
-        RequestRun<string> request = Renewal(
-            credential,
-            strategy,
-            clock,
-            TimeSpan.FromMinutes(4),
-            limit is { } seconds ? TimeSpan.FromSeconds(seconds) : null
-        );
-        Task run = request.RunAsync();
-
-        clock.Now = TimeSpan.FromSeconds(cameAt);
-        credential.Answer();
-
-        await run.WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
-        request.Take().End.Reason.ToString().ShouldBe(reason.ToString());
-        strategy.Results.Select(one => one.ToString()).ShouldBe([result.ToString()]);
-        AnswerOf(request).ShouldBe(reason is RequestEndReasonOf.Answered ? "token" : null);
-    }
-
-    /// <summary>The token has come, and the request goes on only much later. What counts is when it came.</summary>
-    [Theory]
-    [InlineData(30, true)]
-    [InlineData(31, false)]
-    public async Task RunAsync_RequestThatGoesOnLate_CountsTheTokenByWhenItCame(int cameAt, bool counts)
-    {
-        using RequestClock clock = new();
-        Credential credential = new();
-        RequestRun<string> request = Renewal(credential, new NoWait(), clock, TimeSpan.FromMinutes(4));
-        Task run = request.RunAsync();
-        clock.Now = TimeSpan.FromSeconds(cameAt);
-        clock.AfterNextLook = () => clock.Now = TimeSpan.FromSeconds(99);
-
-        credential.Answer();
-
-        await run.WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
-        RequestEnd end = request.Take().End;
-        end.Reason.ShouldBe(counts ? RequestEndReason.Answered : RequestEndReason.NotNeeded);
-        // So the request did go on late.
-        end.Elapsed.ShouldBe(TimeSpan.FromSeconds(99));
-        credential.Stop.IsCancellationRequested.ShouldBe(!counts);
-    }
-
-    /// <summary>For the data of the tests here, which have to be public.</summary>
-    public enum RequestEndReasonOf
-    {
-        Answered,
-        NotNeeded,
-        TimeIsUp,
-    }
-
-    /// <summary>The same for what the strategy hears.</summary>
-    public enum TryResultOf
-    {
-        Answered,
-        Failed,
-        Abandoned,
-    }
-
-    /// <summary>
-    /// The try was cut off, and the old token has run out before the request goes on. So the new one is needed, and that try counts as the
-    /// first one that has failed.
-    /// </summary>
-    [Fact]
-    public async Task RunAsync_OldTokenRunsOutJustAfterTheCutOff_IsTriedForAgain()
-    {
-        using RequestClock clock = new();
-        using CancellationTokenSource program = new();
-        Credential credential = new();
-        NoWait strategy = new();
-        RequestRun<string> request = Renewal(
-            credential,
-            strategy,
-            clock,
-            TimeSpan.FromMilliseconds(30_500),
-            program: program.Token
-        );
-        Task run = request.RunAsync();
-        (await clock.WaitsAnewAsync(run)).ShouldBeTrue();
-        CancellationToken first = credential.Stop;
-
-        clock.Now = TimeSpan.FromSeconds(31);
-        clock.Fire();
-
-        (await clock.WaitsAnewAsync(run)).ShouldBeTrue();
-        (credential.Asked, first.IsCancellationRequested).ShouldBe((2, true));
-        strategy.Results.ShouldBe([TryResult.Failed]);
-        await program.CancelAsync();
-        await run.WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
-    }
-
-    /// <summary>The 30 seconds are the try's own. What the strategy took before does not count.</summary>
-    [Fact]
-    public async Task RunAsync_StrategyThatTakesItsTime_TakesNothingFromTheTry()
-    {
-        using RequestClock clock = new();
-        using CancellationTokenSource program = new();
-        NoWait strategy = new() { InWaitBefore = () => clock.Now = TimeSpan.FromSeconds(15) };
-        TimeSpan limit = TimeSpan.FromSeconds(60);
-
-        RequestRun<string> request = Renewal(
-            new Credential(),
-            strategy,
-            clock,
-            TimeSpan.FromMinutes(4),
-            limit,
-            program.Token
-        );
-
-        Task run = request.RunAsync();
-
-        clock.Due.ShouldBe(TimeSpan.FromSeconds(45));
-        await program.CancelAsync();
-        await run.WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
-        // It is the program that has ended the try, and not the 30 seconds.
-        request.Take().End.Reason.ShouldBe(RequestEndReason.Cancelled);
-        strategy.Results.ShouldBe([TryResult.Abandoned]);
-    }
-
-    /// <summary>The strategy has taken its time. So the request's own limit comes before the 30 seconds are over, and ends it as always.</summary>
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task RunAsync_OptionalTryThatHasToStop_EndsForThatReason(bool isCancelled)
-    {
-        using RequestClock clock = new();
-        using CancellationTokenSource program = new();
-        NoWait strategy = new() { InWaitBefore = () => clock.Now = TimeSpan.FromSeconds(15) };
-        RequestRun<string> request = Renewal(
-            new Credential(),
-            strategy,
-            clock,
-            TimeSpan.FromMinutes(4),
-            TimeSpan.FromSeconds(40),
-            program.Token
-        );
-        Task run = request.RunAsync();
-        clock.Due.ShouldBe(TimeSpan.FromSeconds(40));
-
-        if (isCancelled)
-        {
-            await program.CancelAsync();
-        }
-        else
-        {
-            clock.Now = TimeSpan.FromSeconds(40);
-            clock.Fire();
-        }
-
-        await run.WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
-        request.Take().End.Reason.ShouldBe(isCancelled ? RequestEndReason.Cancelled : RequestEndReason.TimeIsUp);
-        strategy.Results.ShouldBe([TryResult.Abandoned]);
-    }
-
-    /// <summary>
-    /// The try begins after ten seconds, so its 30 seconds end at 40. What is over first counts, also if the timer is late, and the limit
-    /// if both are over at once.
-    /// </summary>
-    [Theory]
-    [InlineData(40, 40, false)]
-    [InlineData(41, 40, true)]
-    [InlineData(41, 42, true)]
-    public async Task RunAsync_LimitNearTheEndOfAnOptionalTry_WhatIsOverFirstCounts(int limit, int now, bool hasFailed)
-    {
-        using RequestClock clock = new();
-        NoWait strategy = new() { InWaitBefore = () => clock.Now = TimeSpan.FromSeconds(10) };
-        RequestRun<string> request = Renewal(
-            new Credential(),
-            strategy,
-            clock,
-            TimeSpan.FromMinutes(4),
-            TimeSpan.FromSeconds(limit)
-        );
-        Task run = request.RunAsync();
-        clock.Due.ShouldBe(TimeSpan.FromSeconds(40));
-
-        clock.Now = TimeSpan.FromSeconds(now);
-        clock.Fire();
-
-        await run.WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
-        strategy.Results.ShouldBe([hasFailed ? TryResult.Failed : TryResult.Abandoned]);
-        request.Take().End.Reason.ShouldBe(now >= limit ? RequestEndReason.TimeIsUp : RequestEndReason.NotNeeded);
+        request.Take().End.Reason.ShouldBe(isTooLong ? RequestEndReason.TimeIsUp : RequestEndReason.NoToken);
     }
 
     /// <summary>One second into the request, the end of such a wait is beyond all times.</summary>

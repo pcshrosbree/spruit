@@ -39,6 +39,7 @@ TRY_KEYS = {
     "sign_in",
     "name_found",
     "token_runs_out",
+    "new_token_until",
 }
 
 
@@ -227,16 +228,55 @@ class Request:
 
 
 class Renewal(Request):
-    """The fetch of a new token that begins while the old one is valid (0107, points 1 to 7)."""
+    """The fetch of a new token that begins while the old one is valid (0107, points 1 to 7), and one more if need be."""
 
     def __init__(self, given, pause):
         super().__init__({**given, "kind": "get_token"}, pause)
         self.old_until = given["old_token_until"]
+        self.new_until, self.began, self.fetch, self.found_run_out = None, 0, 1, 0
 
     def old_is_valid(self):
         return self.now < self.old_until
 
+    def ask(self, call):
+        answer = super().ask(call)
+        self.of_this_fetch()
+        return answer
+
+    def tell(self, result):
+        thrown = super().tell(result)
+        if self.fetch > 1:
+            self.calls[-1]["fetch"] = self.fetch
+        self.now += self.given.get("ended_takes", {}).get(str(self.told), 0)
+        return thrown
+
+    def of_this_fetch(self):
+        """The time that the strategy hears of counts from the start of the fetch that it is asked about."""
+        self.values["elapsed"] -= self.began
+        self.calls[-1].update(self.values)
+        if self.fetch > 1:
+            self.calls[-1]["fetch"] = self.fetch
+
+    def send(self):
+        self.new_until = self.events[0].get("new_token_until")
+        return super().send()
+
     def one_round(self):
+        try:
+            self.one_attempt()
+        except Over as over:
+            # This is the first look at the new token, and what counts is whether it has run out by now (0124, point 4).
+            if over.end["outcome"] != "answered" or self.new_until is None or self.now < self.new_until:
+                raise
+            self.found_run_out += 1
+            if self.old_is_valid():
+                raise Over("old_token") from None
+            if self.fetch > 1:
+                raise
+            self.fetch, self.began = 2, self.now
+            self.failed, self.failure, self.status, self.storage_until = 0, None, None, None
+
+    def one_attempt(self):
         if not self.old_is_valid():
             super().one_round()
             return
@@ -312,6 +352,10 @@ def form(case):
             return f"a try has the wrong keys: {event}"
         if event.get("token", True) is not True:
             return f"token has another value than true: {event}"
+        fits = "token" in event and "old_token_until" in given
+        new_until = event.get("new_token_until", 0)
+        if type(new_until) is not int or new_until < 0 or "new_token_until" in event and not fits:
+            return f"new_token_until is a whole number from 0 on, beside a token in renewals.json: {event}"
         if "hangs" in event and outcome or "after" in event and outcome not in (whole, {"fault"}, {"status", "fault"}):
             return f"a try has no outcome, or a wrong one: {event}"
         if (
@@ -333,7 +377,7 @@ def form(case):
 def renewal_form(case):
     """What is wrong with the form of a case of renewals.json, beside what holds for all cases; or None."""
     given = case["given"]
-    if not RENEWAL_GIVEN <= set(given) <= RENEWAL_GIVEN | {"cancel_at"}:
+    if not RENEWAL_GIVEN <= set(given) <= RENEWAL_GIVEN | {"cancel_at", "ended_takes"}:
         return "the keys of given are not the ones that the README names"
     until = given["old_token_until"]
     if type(until) is not int or not 0 < until < EARLY:
@@ -347,6 +391,8 @@ def renewal_form(case):
         after = event.get("after", 0)
         if after == ATTEMPT and "before_stop" not in event or after > ATTEMPT and "before_stop" in event:
             return "before_stop does not fit to the 30 seconds"
+    if any(type(takes) is not int or takes <= 0 for takes in given.get("ended_takes", {}).values()):
+        return "ended_takes has a length that is no whole number above zero"
     if any(set(answer) & {"takes", "cancelled_inside", "token_runs_out"} for answer in given["strategy"]):
         return "an answer of the strategy has a key that these cases do not use"
     return form({**case, "given": {**given, "kind": "get_token"}})
@@ -374,11 +420,19 @@ def check(case, kind=Request):
         if (
             request.answers
             or request.events
-            or not set(given.get("ended_throws", {})) <= {str(n) for n in range(1, request.told + 1)}
+            or not {*given.get("ended_throws", {}), *given.get("ended_takes", {})}
+            <= {str(n) for n in range(1, request.told + 1)}
         ):
             return "not all of its events are used"
         if request.renewed != sum("token_runs_out" in event for event in given["tries"]):
             return "a token runs out during a try that no other question follows"
+        if kind is Renewal and request.found_run_out != sum("new_token_until" in event for event in given["tries"]):
+            return "a new token with new_token_until is still valid when the request looks at it"
+        told = [call["result"] for call in found["calls"] if call["call"] == "ended"]
+        if any(told[int(number) - 1] != "answered" for number in given.get("ended_takes", {})):
+            return "ended_takes is there for a call about no new token"
+        if "ended_takes" in given and found["end"]["outcome"] in ("time_up", "cancelled"):
+            return "a case with ended_takes ends by its limit or a cancellation"
         if request.by_ended and "only" not in case:
             return "the exception of ended comes out, which is for .NET alone"
         below_zero = any(answer.get("wait", 0) < 0 for answer in given["strategy"])

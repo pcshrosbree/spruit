@@ -96,19 +96,22 @@ A cancellation or a limit has its effect at its own moment. Spruit cannot interr
 
 ## A new token while an old one is valid
 
-`renewals.json` shows one fetch of a new token for storage that begins with less than five minutes left on the old one ([decision 0107](../../docs/decisions/0107-when-spruit-fetches-a-new-token-for-storage.md)). One request alone waits for it. The form is that of `cases.json`, but for this:
+`renewals.json` shows a fetch of a new token for storage that begins with less than five minutes left on the old one ([decision 0107](../../docs/decisions/0107-when-spruit-fetches-a-new-token-for-storage.md)). A second fetch follows only if the new token has already run out, and the old one too ([decision 0124](../../docs/decisions/0124-when-storage-refuses-a-token-or-a-token-has-run-out.md), point 4). One request alone waits for it. The form is that of `cases.json`, but for this:
 
 - **Moments count from when Spruit looks at the token,** which is when a fetch would begin. `after` counts from the start of its attempt, as before. The kind is always `get_token`, and the hub has had a token before. Neither is written down.
 - **`old_token_until`,** in `given`, is the moment when the old token runs out, less than five minutes away. At that moment it is no longer valid.
 - **`limit`** is what the request that waits has left of its limit at the start, or `null` for none.
 - **`given_up`** is also `true` for an attempt that is cut off after 30 seconds. An outcome at exactly 30 seconds has `before_stop`, since otherwise nobody could say which of the two Spruit sees first. A later one can't have it.
-- **The outcome `old_token`** means that there is no new token, and that the request goes on with the old one. `answered` means that the credential has given a token. `gave_up` is about the fetch: the request that waits for it ends with `no_token`.
+- **`new_token_until`,** beside `token` in a try, is the moment when the new token runs out, by the machine's clock. At that moment it is no longer valid. Without this key, it has more than five minutes left. The key is only there for a token that has run out by the request's first look at it. A test of these cases has to look at the token as the library does.
+- **`ended_takes`,** in `given`, says how long a call of `ended` takes. `{"1": 200}` means 200 milliseconds for the first call. Without it, each takes no time. Only a call about a token that has come has it. The request first looks at a new token after that call.
+- **`fetch`,** in a call, is `2` for a call of the second fetch. That fetch is a request of its own for the strategy: it has another number, and its `elapsed` and failed tries begin anew. `time_left` is still about the request that waits. In `end`, `tries` counts those of both.
+- **The outcome `old_token`** means that there is no new token that can be used, and that the request goes on with the old one. `answered` means that it goes on with the token that has come last. `gave_up` is about the fetch: the request that waits for it ends with `no_token`.
 - **The pause after a "no"** comes only once the old token has run out. While it is valid, there is none.
-- **Of the keys of `given`,** only `limit`, `strategy`, `tries` and `cancel_at` are used beside `old_token_until`. An answer of the strategy has none of the further keys.
+- **Of the keys of `given`,** only `limit`, `strategy`, `tries` and `cancel_at` are used beside `old_token_until` and `ended_takes`. An answer of the strategy has none of the further keys.
 
 ## What the cases do not cover
 
-- **The 30 seconds between two attempts for a new token,** and a token that comes with less than five minutes left.
+- **The 30 seconds between two attempts for a new token,** and a token that comes with less than five minutes left and is still valid when the request looks at it.
 - **When an early fetch begins:** the five minutes themselves, that Spruit looks at the token before each try, and that the five minutes do not count after a wait of the strategy.
 - **What happens to the credential after the 30 seconds:** that Spruit asks it to stop, that a token which comes later is dropped, and that a credential which blocks its thread can't be cut off in Rust.
 - **A token that several requests share.** In `cases.json`, the calls for a new token, which is a request of its own, are not listed either, and neither is why none came.
@@ -118,6 +121,8 @@ A cancellation or a limit has its effect at its own moment. Spruit cannot interr
 - **A request for a file's properties.** Its kind is `read_file`, and nothing else is different.
 - **Which fault it is** when a name server does not answer, a certificate is refused, or bytes come that are not HTTP. A case gives the fault by its name.
 - **The texts of errors, the log and the metrics.**
-- **A limit or a cancellation that comes while `ended` runs.** Here, that call takes no time. If the limit ends only then, and `ended` throws, the exception counts.
+- **A limit or a cancellation that comes while `ended` runs.** Here, that call takes no time, or neither of the two comes during it. If the limit ends only then, and `ended` throws, the exception counts.
+- **A new token that runs out between coming and the first look** while the old one is still valid.
+- **An old token that runs out while `ended` hears of a failed attempt.**
 - **An answer that says success and is no list of files.** For the strategy it is an answer like any other.
 - **What the stream does** when a request that it needs has failed, and which events still come out after a cancellation.

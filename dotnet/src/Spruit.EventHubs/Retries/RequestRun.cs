@@ -11,14 +11,6 @@ namespace Spruit.EventHubs.Retries;
 /// <param name="limit">For all tries, the waits, room and the token. Null for none.</param>
 /// <param name="clock">The clock.</param>
 /// <param name="cancellationToken">The program's.</param>
-/// <param name="optionalFor">
-/// So long the caller can go on without the answer, counted from here. Null if it cannot. For a new token, it is as long as the old one is good.
-/// It is known when the request begins, so that the end of a try does not depend on who looks at the clock first.
-/// </param>
-/// <param name="isOptional">
-/// Whether the caller can still go on without it, if more than the time decides: storage can refuse the old token meanwhile. From then on,
-/// this request is like any other. Once it has said no, it must not say yes again. Null if the time alone decides.
-/// </param>
 internal sealed class RequestRun<T>(
     RequestKind kind,
     IRequestWork<T> work,
@@ -26,9 +18,7 @@ internal sealed class RequestRun<T>(
     StorageMemory hub,
     TimeSpan? limit,
     TimeProvider clock,
-    CancellationToken cancellationToken,
-    TimeSpan? optionalFor = null,
-    Func<bool>? isOptional = null
+    CancellationToken cancellationToken
 )
 {
     /// <summary>The limit runs from here: the request is made when the page or the part is needed.</summary>
@@ -37,6 +27,9 @@ internal sealed class RequestRun<T>(
 
     /// <summary>What the last try has brought that was answered or failed.</summary>
     private T? _brought;
+
+    /// <summary>The strategy has granted a wait, and has not been told yet what came of it.</summary>
+    private bool _owesEnd;
 
     /// <summary>The last try has been answered, so that what it has brought is no failure's.</summary>
     private bool _isAnswer;
@@ -47,21 +40,54 @@ internal sealed class RequestRun<T>(
         {
             TimeSpan elapsed = clock.GetElapsedTime(_began);
             TimeSpan? left = limit is { } all ? TimeSpan.FromTicks(all.Ticks - elapsed.Ticks) : null;
-            return new RequestTime(elapsed, left, elapsed < optionalFor && IsStillOptional);
+            return new RequestTime(elapsed, left);
         }
     }
 
-    private bool IsStillOptional => isOptional?.Invoke() ?? true;
-
-    /// <summary>Goes through all tries until the request is over. It does not fail: <see cref="Take"/> says how it ended.</summary>
+    /// <summary>
+    /// Goes through all tries until the request is over. <see cref="Take"/> says how it ended. It fails only for a reason that no rule foresees, such as for
+    /// want of memory. Then the strategy still hears of the end of a wait that it has granted.
+    /// </summary>
     public async Task RunAsync()
+    {
+        try
+        {
+            await GoThroughAsync().ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            TellWhatIsOwed();
+            throw;
+        }
+    }
+
+    private void TellWhatIsOwed()
+    {
+        if (!_owesEnd)
+        {
+            return;
+        }
+        _owesEnd = false;
+        try
+        {
+            strategy.Ended(_steps.Context, _steps.Step is RequestStep.TellEnded ? _steps.Result : TryResult.Abandoned);
+        }
+#pragma warning disable CA1031 // The program's own code. The first failure counts.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            // Whoever waits hears the first one.
+        }
+    }
+
+    private async Task GoThroughAsync()
     {
         while (_steps.Step is not RequestStep.Done)
         {
             switch (_steps.Step)
             {
                 case RequestStep.Prepare:
-                    if (await PrepareAsync().ConfigureAwait(false))
+                    if (await PrepareAsync(isAfterWait: false).ConfigureAwait(false))
                     {
                         GoOn(_steps.Ready);
                     }
@@ -69,7 +95,7 @@ internal sealed class RequestRun<T>(
                 case RequestStep.Wait:
                     if (
                         await WaitAsync(_steps.Wait).ConfigureAwait(false)
-                        && (work.HasToken || await PrepareAsync().ConfigureAwait(false))
+                        && (work.HasToken || await PrepareAsync(isAfterWait: true).ConfigureAwait(false))
                     )
                     {
                         GoOn(_steps.WaitIsOver);
@@ -121,22 +147,24 @@ internal sealed class RequestRun<T>(
     /// </summary>
     private void Ask()
     {
+        RequestStep step = _steps.Step;
+        TimeSpan? wait = null;
+        bool yes = false;
+        Exception? thrown = null;
         try
         {
-            switch (_steps.Step)
+            switch (step)
             {
                 case RequestStep.AskWaitBefore:
-                    TimeSpan? wait = strategy.WaitBefore(_steps.Context);
-                    _steps.Granted(wait, Now);
+                    wait = strategy.WaitBefore(_steps.Context);
+                    _owesEnd = wait is not null;
                     break;
                 case RequestStep.AskMaySend:
-                    bool yes = strategy.MaySend(_steps.Context);
-                    HearCancellation();
-                    _steps.MayGo(yes, Now);
+                    yes = strategy.MaySend(_steps.Context);
                     break;
                 default:
+                    _owesEnd = false;
                     strategy.Ended(_steps.Context, _steps.Result);
-                    _steps.Told(Now);
                     break;
             }
         }
@@ -144,7 +172,25 @@ internal sealed class RequestRun<T>(
         catch (Exception exception)
 #pragma warning restore CA1031
         {
-            _steps.Threw(exception, Now);
+            thrown = exception;
+        }
+        // Not in there: if this fails, it was not the strategy that threw.
+        if (thrown is not null)
+        {
+            _steps.Threw(thrown, Now);
+        }
+        else if (step is RequestStep.AskWaitBefore)
+        {
+            _steps.Granted(wait, Now);
+        }
+        else if (step is RequestStep.AskMaySend)
+        {
+            HearCancellation();
+            _steps.MayGo(yes, Now);
+        }
+        else
+        {
+            _steps.Told(Now);
         }
     }
 
@@ -158,7 +204,7 @@ internal sealed class RequestRun<T>(
 
     /// <summary>Gets room and a token, before a question for a wait or after one.</summary>
     /// <returns>False if the request does not go on from here.</returns>
-    private async Task<bool> PrepareAsync()
+    private async Task<bool> PrepareAsync(bool isAfterWait)
     {
         bool isCancelled = cancellationToken.IsCancellationRequested;
         if (isCancelled || Now.IsUp)
@@ -166,9 +212,13 @@ internal sealed class RequestRun<T>(
             _steps.Stop(isCancelled, Now);
             return false;
         }
+        if (work.KeepsTime)
+        {
+            return await PrepareAsync(isAfterWait, cancellationToken).ConfigureAwait(false) || HearWhyNot();
+        }
         WorkStop stop = new();
         using RequestWait wait = new(clock, _began, limit, countsSilence: false, cancellationToken);
-        Task<bool> prepared = work.PrepareAsync(Now.Left, stop.Token);
+        Task<bool> prepared = PrepareAsync(isAfterWait, stop.Token);
         TellWhenOver(prepared, wait);
         WaitEnd end = await wait.SettledAsync().ConfigureAwait(false);
         if (end is not WaitEnd.Came)
@@ -189,6 +239,28 @@ internal sealed class RequestRun<T>(
         else
         {
             _steps.HasNoToken(Now);
+        }
+        return false;
+    }
+
+    private Task<bool> PrepareAsync(bool isAfterWait, CancellationToken stop) =>
+        isAfterWait ? work.PrepareAfterWaitAsync(Now.Left, stop) : work.PrepareAsync(Now.Left, stop);
+
+    /// <summary>The preparation has brought nothing, and says why. That was decided once, so nobody looks at the time again.</summary>
+    /// <returns>False: the request does not go on from here.</returns>
+    private bool HearWhyNot()
+    {
+        switch (work.NotPrepared)
+        {
+            case { Reason: RequestEndReason.StrategyThrew, Exception: { } exception }:
+                _steps.TokenThrew(exception, Now);
+                break;
+            case { Reason: var reason }:
+                _steps.Stop(reason is RequestEndReason.Cancelled, Now);
+                break;
+            default:
+                _steps.HasNoToken(Now);
+                break;
         }
         return false;
     }
@@ -226,41 +298,19 @@ internal sealed class RequestRun<T>(
     }
 
     /// <summary>
-    /// When a try that begins now is cut off, counted from the request's beginning. Null if it is not: nobody can go on without the answer
-    /// by then.
-    /// </summary>
-    private TimeSpan? CutOff()
-    {
-        if (optionalFor is null)
-        {
-            return null;
-        }
-        TimeSpan soon = After(RequestSteps.LongestOptionalTry);
-        return optionalFor > soon ? soon : null;
-    }
-
-    /// <summary>
-    /// Sends one try, and gives it up when the time is up, the program cancels or storage is silent. For a token, the credential is
-    /// asked, and its time does not count as silence. A try that is cut off has failed, and an answer that comes later is dropped.
+    /// Sends one try, and gives it up when the time is up, the program cancels or storage is silent. An answer that comes
+    /// later is dropped.
     /// </summary>
     private async Task SendAsync()
     {
         WorkStop stop = new();
-        TimeSpan? cut = CutOff();
-        TimeSpan? until = limit <= cut ? limit : cut ?? limit;
-        using RequestWait wait = new(clock, _began, until, kind is not RequestKind.GetToken, cancellationToken);
+        using RequestWait wait = new(clock, _began, limit, countsSilence: true, cancellationToken);
         Task<TryAnswer<T>> sent = work.SendAsync(wait, stop.Token);
         TellWhenOver(sent, wait);
         WaitEnd end = await wait.SettledAsync().ConfigureAwait(false);
-        if (cut is not null && !IsStillOptional)
-        {
-            // The answer is needed after all, so the try is not cut off. If the limit was over first, or at once with it, that stays.
-            end = end is WaitEnd.TimeIsOver && !(limit <= cut) ? await WaitOnAsync(sent).ConfigureAwait(false) : end;
-            cut = null;
-        }
         // An outcome that is there goes before the limit and a cancellation, also if the wait has heard of those first. It does not go before
         // the silence: the first byte of an answer that comes in time would have ended that.
-        if (end is not WaitEnd.Silence && sent.IsCompleted && !wait.CameAfter(cut))
+        if (end is not WaitEnd.Silence && sent.IsCompleted)
         {
             TryAnswer<T> answer = await sent.ConfigureAwait(false);
             _brought = answer.Answer;
@@ -272,24 +322,11 @@ internal sealed class RequestRun<T>(
         {
             FailsWithNothing(RetryFailure.NoAnswer);
         }
-        else if (end is not WaitEnd.Cancelled && cut is not null && !(limit <= cut))
-        {
-            // What was over first counts, and the limit if both were over at once.
-            FailsWithNothing(RetryFailure.NoToken);
-        }
         else
         {
             _steps.Stop(end is WaitEnd.Cancelled, Now);
         }
         stop.Tell();
-    }
-
-    /// <summary>Waits for a fetch of a token until the request's limit, once it is not cut off any more.</summary>
-    private async Task<WaitEnd> WaitOnAsync(Task sent)
-    {
-        using RequestWait wait = new(clock, _began, limit, countsSilence: false, cancellationToken);
-        TellWhenOver(sent, wait);
-        return await wait.SettledAsync().ConfigureAwait(false);
     }
 
     /// <summary>The try has failed and has left nothing. What an earlier one has left does not belong to this failure.</summary>

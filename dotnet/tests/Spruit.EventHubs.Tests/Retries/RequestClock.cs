@@ -28,7 +28,18 @@ internal sealed class RequestClock : TimeProvider, IDisposable
     /// <summary>By how much somebody has set the time of day anew. No wait is longer or shorter for it.</summary>
     public TimeSpan SetAnewBy { get; set; }
 
-    public override DateTimeOffset GetUtcNow() => Start + Now + SetAnewBy;
+    /// <summary>What happens before a timer is made.</summary>
+    public Action? OnTimer { get; set; }
+
+    /// <summary>What happens at each look at the time of day, before whoever looks goes on.</summary>
+    public Action? OnTimeOfDay { get; set; }
+
+    public override DateTimeOffset GetUtcNow()
+    {
+        DateTimeOffset now = Start + Now + SetAnewBy;
+        OnTimeOfDay?.Invoke();
+        return now;
+    }
 
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
@@ -46,6 +57,7 @@ internal sealed class RequestClock : TimeProvider, IDisposable
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
+        OnTimer?.Invoke();
         _run = () => callback(state);
         RequestTimer timer = new(this);
         _timer = timer;

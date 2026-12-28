@@ -58,6 +58,16 @@ internal sealed class RequestFaultLayer<T>(StorageWork<T> inner, Func<RequestKin
     public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop) => inner.PrepareAsync(left, stop);
 
     /// <inheritdoc/>
+    public Task<bool> PrepareAfterWaitAsync(TimeSpan? left, CancellationToken stop) =>
+        inner.PrepareAfterWaitAsync(left, stop);
+
+    /// <inheritdoc/>
+    public bool KeepsTime => inner.KeepsTime;
+
+    /// <inheritdoc/>
+    public RequestEnd? NotPrepared => inner.NotPrepared;
+
+    /// <inheritdoc/>
     public Task<TryAnswer<StorageAnswer<T>>> SendAsync(ISilence silence, CancellationToken stop)
     {
         RequestFault fault = decides(inner.Kind, inner.Resource, ++_sent);

@@ -177,21 +177,43 @@ internal sealed class StorageWork<T>(
 
     /// <inheritdoc/>
     public bool HasToken =>
-        signIn.IsFresh || (_isPrepared && (signIn.IsValid || (Token.HasRunOut && signIn.CameRunOut)));
+        signIn.IsFresh || (_isPrepared && (signIn.IsValid || (Token.HasRunOut && signIn.Holds(Token.RunOut))));
 
     /// <inheritdoc/>
-    public async Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop)
-    {
-        Token = await signIn.EnsureAsync(left, stop).ConfigureAwait(false);
-        _isPrepared = Token.IsThere;
-        return Token.IsThere;
-    }
+    public bool KeepsTime => true;
+
+    /// <inheritdoc/>
+    public RequestEnd? NotPrepared =>
+        Token.End
+            is {
+                Reason: RequestEndReason.StrategyThrew
+                    or RequestEndReason.Cancelled
+                    or RequestEndReason.TimeIsUp
+                    or RequestEndReason.WaitTooLong
+            } end
+            ? end
+            : null;
+
+    /// <inheritdoc/>
+    public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop) =>
+        EnsureAsync(left, isAfterWait: false, stop);
+
+    /// <inheritdoc/>
+    public Task<bool> PrepareAfterWaitAsync(TimeSpan? left, CancellationToken stop) =>
+        EnsureAsync(left, isAfterWait: true, stop);
 
     /// <inheritdoc/>
     public Task<TryAnswer<StorageAnswer<T>>> SendAsync(ISilence silence, CancellationToken stop)
     {
         _isPrepared = false;
         return send(silence, stop);
+    }
+
+    private async Task<bool> EnsureAsync(TimeSpan? left, bool isAfterWait, CancellationToken stop)
+    {
+        Token = await signIn.EnsureAsync(left, stop, isAfterWait).ConfigureAwait(false);
+        _isPrepared = Token.IsThere;
+        return Token.IsThere;
     }
 
     private static Uri Bare(Uri address) =>

@@ -64,9 +64,7 @@ public sealed class RequestStepsTests
                     _steps.HasNoToken(Time);
                     break;
                 case RequestStep.Prepare:
-                    _goesWithout |= Time is { IsOptional: true, Left: { } left } && left <= TimeSpan.FromSeconds(30);
                     _steps.Ready(Time);
-                    (_goesWithout && !IsOver).ShouldBeFalse("nobody is asked with so little time");
                     break;
                 case RequestStep.AskWaitBefore:
                     AskWaitBefore(move);
@@ -341,19 +339,32 @@ public sealed class RequestStepsTests
         );
     }
 
-    /// <summary>An attempt could use up all the time that the request has left (decision 0107, point 4).</summary>
+    /// <summary>
+    /// The strategy threw when it was asked about the token. If this request had been granted a wait before, the strategy still hears that nothing went out
+    /// for it, and the request ends with the exception.
+    /// </summary>
     [Theory]
-    [InlineData(30_000, true, true)]
-    [InlineData(30_001, true, false)]
-    [InlineData(30_000, false, false)]
-    public void Ready_LittleTimeLeft_AsksNobodyForAnOptionalAnswer(int left, bool isOptional, bool isOver)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TokenThrew_AfterAWaitOrBefore_EndsWithTheException(bool isAfterWait)
     {
-        RequestSteps steps = new(1, RequestKind.GetToken, new StorageMemory());
+        RequestSteps steps = new(1, RequestKind.ReadFile, new StorageMemory());
+        InvalidOperationException exception = new("made up");
+        if (isAfterWait)
+        {
+            steps.Ready(At(0));
+            steps.Granted(TimeSpan.Zero, At(0));
+        }
 
-        steps.Ready(new RequestTime(TimeSpan.Zero, TimeSpan.FromMilliseconds(left), isOptional));
+        steps.TokenThrew(exception, At(1));
 
-        steps.Step.ShouldBe(isOver ? RequestStep.Done : RequestStep.AskWaitBefore);
-        steps.End?.Reason.ShouldBe(RequestEndReason.NotNeeded);
+        if (isAfterWait)
+        {
+            (steps.Step, steps.Result).ShouldBe((RequestStep.TellEnded, TryResult.Abandoned));
+            steps.Told(At(1));
+        }
+        RequestEnd end = steps.End.ShouldNotBeNull();
+        (end.Reason, end.Exception).ShouldBe((RequestEndReason.StrategyThrew, exception));
     }
 
     /// <summary>Then the limit has ended the request, and the old token does not help it either.</summary>

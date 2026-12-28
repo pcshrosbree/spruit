@@ -222,37 +222,29 @@ public sealed class StorageSignInTests
     }
 
     /// <summary>
-    /// Another request has just brought a token with little more than five minutes, and then this one's comes and has run out already. It has
-    /// brought nothing, so the pause begins, also if nobody needs another token at that moment.
+    /// The time of day is set back while the credential is asked. So the old token has more than five minutes left again, and then a token comes that
+    /// has run out. The attempt has brought nothing, so the pause begins, also if nobody needs another token at that moment.
     /// </summary>
     [Fact]
-    public async Task EnsureAsync_NewTokenHasRunOutAndAFreshOneCameMeanwhile_IsFollowedByAPause()
+    public async Task EnsureAsync_NewTokenHasRunOutAndTheOldOneIsFreshAgain_IsFollowedByAPause()
     {
         using RequestClock clock = new();
         ScriptedCredential? credential = null;
-        StorageSignIn? signIn = null;
-        signIn = await WithFourMinutesLeftAsync(
+        StorageSignIn signIn = await WithFourMinutesLeftAsync(
             clock,
             new OneTry(),
-            async (call, _) =>
+            (call, _) =>
             {
-                if (call > 2)
-                {
-                    return ScriptedCredential.Numbered(
-                        call,
-                        clock.GetUtcNow() + StorageSignIn.LeastLeft + TimeSpan.FromSeconds(1)
-                    );
-                }
-                await EnsureAsync(signIn.ShouldNotBeNull());
-                return ScriptedCredential.Numbered(call, clock.GetUtcNow());
+                clock.SetAnewBy = TimeSpan.FromSeconds(-62);
+                return Task.FromResult(ScriptedCredential.Numbered(call, DateTimeOffset.MinValue));
             },
             made => credential = made
         );
 
         await EnsureAsync(signIn);
 
-        (signIn.Token, signIn.IsFresh).ShouldBe(("token-3", true));
-        await ShouldAskAgainOnlyAfterThePauseAsync(signIn, clock, credential.ShouldNotBeNull(), calls: 3);
+        (signIn.Token, signIn.IsFresh).ShouldBe(("token-1", true));
+        await ShouldAskAgainOnlyAfterThePauseAsync(signIn, clock, credential.ShouldNotBeNull(), calls: 2);
     }
 
     /// <summary>A token that storage has refused is none that is still good. So it keeps no other one away, however long it would last.</summary>
@@ -610,36 +602,45 @@ public sealed class StorageSignInTests
     }
 
     /// <summary>
-    /// The old token was refused during the attempt, and then another request has brought a good one. The attempt goes on all the same, as
-    /// it does if the old token runs out meanwhile.
+    /// The old token was refused during the attempt, and then another request comes. It joins the fetch that is under way, and does not bring the
+    /// thirty seconds back. The credential is asked once for both (decision 0093, point 1).
     /// </summary>
     [Fact]
-    public async Task EnsureAsync_AnotherTokenComesAfterTheRefusal_TheAttemptStillGoesOn()
+    public async Task EnsureAsync_AnotherRequestJoinsAfterTheRefusal_TheAttemptStillGoesOn()
     {
         using RequestClock clock = new();
         TaskCompletionSource isAsked = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<AccessToken> comes = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        StorageSignIn signIn = await WithFourMinutesLeftAsync(clock, new OneTry(), (call, given) =>
-        {
-            isAsked.TrySetResult();
-            return call == 2 ? comes.Task.WaitAsync(given) : Task.FromResult(ScriptedCredential.Numbered(call));
-        });
-        Task<TokenResult> fetch = signIn.EnsureAsync(TimeSpan.FromMinutes(5), Cancel);
-        (await clock.WaitsAnewAsync(fetch)).ShouldBeTrue();
+        ScriptedCredential credential = null!;
+        StorageSignIn signIn = await WithFourMinutesLeftAsync(
+            clock,
+            new OneTry(),
+            (call, given) =>
+            {
+                isAsked.TrySetResult();
+                return call == 2 ? comes.Task.WaitAsync(given) : Task.FromResult(ScriptedCredential.Numbered(call));
+            },
+            taken => credential = taken
+        );
+        Task<TokenResult> first = signIn.EnsureAsync(TimeSpan.FromMinutes(5), Cancel);
+        (await clock.WaitsAnewAsync(first)).ShouldBeTrue();
         await isAsked.Task.WaitAsync(s_longEnough, Cancel);
-        Action fire = clock.TimerOfNow();
+        clock.Now += TimeSpan.FromSeconds(10);
         signIn.Refuse("token-1");
-        await EnsureAsync(signIn);
-        (signIn.Token, signIn.IsFresh).ShouldBe(("token-3", true));
-        clock.ForgetWaits();
+        Task<TokenResult> second = signIn.EnsureAsync(TimeSpan.FromMinutes(5), Cancel);
+        // It has seen the refusal, so the fetch waits anew, without the end of the 30 seconds.
+        (await clock.WaitsAnewAsync(first)).ShouldBeTrue();
 
-        clock.Now += TimeSpan.FromSeconds(30);
-        fire();
-        (await clock.WaitsAnewAsync(fetch)).ShouldBeTrue();
+        clock.Now += TimeSpan.FromSeconds(20);
+        clock.Fire().ShouldBeFalse("the attempt goes on");
         comes.SetResult(ScriptedCredential.Numbered(2));
 
-        TokenResult result = await fetch.WaitAsync(s_longEnough, Cancel);
-        (result.IsThere, result.End?.Reason).ShouldBe((true, RequestEndReason.Answered));
+        foreach (Task<TokenResult> fetch in new[] { first, second })
+        {
+            TokenResult result = await fetch.WaitAsync(s_longEnough, Cancel);
+            (result.IsThere, result.End?.Reason).ShouldBe((true, RequestEndReason.Answered));
+        }
+        (signIn.Token, credential.Asked.Count).ShouldBe(("token-2", 2));
     }
 
     /// <summary>The old token runs out after the failed attempt, and before it could be used. Now a new one is needed (point 4).</summary>
@@ -1248,17 +1249,21 @@ public sealed class StorageSignInTests
         (result.IsThere, result.End?.Reason, credential.Asked.Count).ShouldBe((false, RequestEndReason.TimeIsUp, 1));
     }
 
-    /// <summary>What was over first counts: the limit, if the strategy has blocked beyond it before it throws.</summary>
+    /// <summary>
+    /// The exception counts, also if the strategy has blocked beyond the request's limit before it throws (decision 0104, point 2). It is the
+    /// program's own, and not "no token".
+    /// </summary>
     [Theory]
-    [InlineData(0, nameof(RequestEndReason.NoToken))]
-    [InlineData(2, nameof(RequestEndReason.TimeIsUp))]
-    public async Task RunAsync_StrategyThrowsBeforeTheToken_EndsByWhatWasFirst(int minutes, string reason)
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task RunAsync_StrategyThrowsBeforeTheToken_EndsWithThatException(int minutes)
     {
         using RequestClock clock = new();
+        InvalidOperationException failure = new("made up");
         BeforeThe strategy = new(RequestKind.GetToken, () =>
         {
             clock.Now += TimeSpan.FromMinutes(minutes);
-            throw new InvalidOperationException("made up");
+            throw failure;
         });
         StorageMemory hub = new();
         StorageWork<bool> work = new(
@@ -1279,8 +1284,8 @@ public sealed class StorageSignInTests
 
         await run.RunAsync().WaitAsync(s_longEnough, Cancel);
 
-        run.Take().End.Reason.ToString().ShouldBe(reason);
-        work.Token.End?.Reason.ShouldBe(RequestEndReason.StrategyThrew);
+        RequestEnd end = run.Take().End;
+        (end.Reason, end.Exception).ShouldBe((RequestEndReason.StrategyThrew, failure));
     }
 
     /// <summary>
@@ -1958,7 +1963,9 @@ public sealed class LateCredentialTests
         await isAsked.Task.WaitAsync(TimeSpan.FromMinutes(2), TestContext.Current.CancellationToken);
         // Once this has come back, nobody waits any more. Otherwise that wait could still see the exception.
         await stop.CancelAsync();
-        await Should.ThrowAsync<OperationCanceledException>(call);
+        await Should.ThrowAsync<OperationCanceledException>(() =>
+            call.WaitAsync(TimeSpan.FromMinutes(2), TestContext.Current.CancellationToken)
+        );
         answer.SetException(new InvalidOperationException(Late));
         await hasFailed.Task.WaitAsync(TimeSpan.FromMinutes(2), TestContext.Current.CancellationToken);
         FailUnseen(hasFailed.Task);

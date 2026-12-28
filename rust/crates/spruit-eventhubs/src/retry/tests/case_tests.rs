@@ -23,7 +23,7 @@ use crate::retry::{RequestKind, RetryContext, RetryFailure, StorageMemory, TryRe
 const AT_LEAST: usize = 78;
 const NUMBER: u64 = 7;
 /// The same for a new token that is fetched while the old one is valid.
-const AT_LEAST_RENEWALS: usize = 26;
+const AT_LEAST_RENEWALS: usize = 28;
 /// So long nothing may come from storage. A new token has as long to come while the old one is valid.
 const SILENCE: u64 = 30_000;
 
@@ -64,6 +64,12 @@ fn failure_name(failure: Option<RetryFailure>) -> String {
     failure.map_or_else(|| "-".to_owned(), |failure| snake(&format!("{failure:?}")))
 }
 
+/// Which fetch of a token a call is about, if it is not the first.
+fn shown_fetch(fetch: Option<u64>) -> String {
+    let later = fetch.filter(|fetch| *fetch > 1);
+    later.map_or_else(String::new, |fetch| format!(" for fetch {fetch}"))
+}
+
 /// The time that the pauses after a "no" have taken.
 fn paused(value: &Value) -> u64 {
     value["pauses"].as_u64().unwrap_or(0) * milliseconds(PAUSE_AFTER_NO)
@@ -73,8 +79,9 @@ fn expected_call(call: &Value) -> String {
     let later = |key: &str| shown(call[key].as_u64().map(|at| at + paused(call)));
     let less = |key: &str| shown(call[key].as_u64().map(|left| left - paused(call)));
     format!(
-        "{} at {}: {}, elapsed {}, left {}, failed {}, last {} {}, requested {}",
+        "{}{} at {}: {}, elapsed {}, left {}, failed {}, last {} {}, requested {}",
         text_of(call, "call"),
+        shown_fetch(call["fetch"].as_u64()),
         later("at"),
         call["result"].as_str().unwrap_or("-"),
         later("elapsed"),
@@ -118,6 +125,12 @@ struct Player<'c> {
     now: u64,
     answers: VecDeque<Value>,
     tries: VecDeque<Value>,
+    /// A second fetch of a token follows if the first one has come too old. For the strategy it is a request of its own.
+    fetch: u64,
+    /// When the present fetch began.
+    began: u64,
+    /// When the new token runs out, if that is soon.
+    new_token_until: Option<u64>,
     /// The token runs out at the end of the present wait, or during the present try.
     runs_out: Option<Value>,
     ended: usize,
@@ -162,6 +175,9 @@ impl<'c> Player<'c> {
             now: 0,
             answers: list_of(given, "strategy").into(),
             tries: list_of(given, "tries").into(),
+            fetch: 1,
+            began: 0,
+            new_token_until: None,
             runs_out: None,
             ended: 0,
             status: None,
@@ -174,15 +190,40 @@ impl<'c> Player<'c> {
     fn time(&self) -> RequestTime {
         let limit = self.given["limit"].as_u64();
         RequestTime {
-            elapsed: Duration::from_millis(self.now),
+            elapsed: Duration::from_millis(self.now - self.began),
             left: limit.map(|limit| Duration::from_millis(limit.saturating_sub(self.now))),
-            is_optional: self.given["old_token_until"]
-                .as_u64()
-                .is_some_and(|until| self.now < until),
+            is_optional: self.old_token_is_good(),
         }
     }
 
+    fn old_token_is_good(&self) -> bool {
+        let until = self.given["old_token_until"].as_u64();
+        until.is_some_and(|until| self.now < until)
+    }
+
+    /// The part of the one that keeps the tokens: it looks at a new one after the strategy has heard of it (decision 0124, point 4).
     fn play(&mut self) -> RequestEnd {
+        let mut end = self.play_fetch();
+        while end.reason == EndReason::Answered
+            && self.new_token_until.is_some_and(|until| until <= self.now)
+        {
+            if self.old_token_is_good() {
+                end.reason = EndReason::NotNeeded;
+            } else if self.fetch == 1 {
+                (self.fetch, self.began, self.new_token_until) = (2, self.now, None);
+                self.steps = RequestSteps::new(NUMBER + 1, self.kind);
+                let tries = end.tries;
+                end = self.play_fetch();
+                end.tries += tries;
+            } else {
+                break;
+            }
+        }
+        assert!(self.answers.is_empty() && self.tries.is_empty());
+        end
+    }
+
+    fn play_fetch(&mut self) -> RequestEnd {
         loop {
             match self.steps.step() {
                 RequestStep::Prepare => self.prepare(),
@@ -204,10 +245,10 @@ impl<'c> Player<'c> {
             self.now = cancelled.unwrap();
             self.steps.stop(Stop::Cancelled, self.time());
         }
-        assert!(self.answers.is_empty() && self.tries.is_empty());
-        let RequestStep::Done(end) = self.steps.step() else {
+        let RequestStep::Done(mut end) = self.steps.step() else {
             panic!("a request that is over goes on");
         };
+        end.elapsed += Duration::from_millis(self.began);
         end
     }
 
@@ -281,9 +322,11 @@ impl<'c> Player<'c> {
             time_left,
             requested_wait,
         } = *self.steps.context();
-        assert_eq!((request_number, kind), (NUMBER, self.kind));
+        let number = NUMBER + self.fetch - 1;
+        assert_eq!((request_number, kind), (number, self.kind));
         self.calls.push(format!(
-            "{call} at {}: {result}, elapsed {}, left {}, failed {failed_tries}, last {} {}, requested {}",
+            "{call}{} at {}: {result}, elapsed {}, left {}, failed {failed_tries}, last {} {}, requested {}",
+            shown_fetch(Some(self.fetch)),
             self.now,
             milliseconds(elapsed),
             shown(time_left.map(milliseconds)),
@@ -334,6 +377,8 @@ impl<'c> Player<'c> {
     fn tell_ended(&mut self, result: TryResult) {
         self.write("ended", &snake(&format!("{result:?}")));
         self.ended += 1;
+        let takes = &self.given["ended_takes"][self.ended.to_string()];
+        self.now += takes.as_u64().unwrap_or(0);
         self.hear_cancellation();
         let throws = &self.given["ended_throws"][self.ended.to_string()];
         if let Some(name) = throws.as_str() {
@@ -346,6 +391,7 @@ impl<'c> Player<'c> {
     fn send(&mut self) {
         let script = self.tries.pop_front().unwrap();
         self.runs_out = script.get("token_runs_out").cloned();
+        self.new_token_until = script["new_token_until"].as_u64();
         let from = self.now;
         let is_for_token = self.kind == RequestKind::GetToken;
         let mut silent_at = (!is_for_token || self.time().is_optional).then(|| from + SILENCE);

@@ -9,14 +9,18 @@ namespace Spruit.EventHubs.Storage;
 /// <param name="IsThere">There is one that can be used.</param>
 /// <param name="End">How the fetch ended. Null if none was needed.</param>
 /// <param name="Fault">Why the fetch brought none, if the credential was not the reason.</param>
-/// <param name="HasRunOut">The token had run out when it came, also the second time. It is sent all the same.</param>
+/// <param name="RunOut"><inheritdoc cref="TokenFetch" path="/param[@name='RunOut']"/></param>
 [StructLayout(LayoutKind.Auto)]
 internal readonly record struct TokenResult(
     bool IsThere,
     RequestEnd? End = null,
     AnswerFault? Fault = null,
-    bool HasRunOut = false
-);
+    long? RunOut = null
+)
+{
+    /// <summary>The token had run out when the request got it, also after one more fetch. It is sent all the same.</summary>
+    public bool HasRunOut => RunOut is not null;
+}
 
 /// <summary>The sign-in to storage: the tokens for it, and the one with which tries go out.</summary>
 internal sealed class StorageSignIn
@@ -29,6 +33,7 @@ internal sealed class StorageSignIn
     private readonly CredentialCalls _calls;
     private readonly HeldToken _held;
     private readonly TokenSource _source;
+    private readonly StorageMemory _hub;
 
     /// <param name="credential">The program's. It stays the program's.</param>
     /// <param name="hub">Is told when a token has come.</param>
@@ -36,7 +41,8 @@ internal sealed class StorageSignIn
     /// <param name="clock">Tells the time of day, by which a token ends.</param>
     public StorageSignIn(TokenCredential credential, StorageMemory hub, IRetryStrategy strategy, TimeProvider clock)
     {
-        _calls = new CredentialCalls(credential, Scope, hub);
+        _calls = new CredentialCalls(credential, Scope);
+        _hub = hub;
         _held = new HeldToken(clock);
         _source = new TokenSource(_calls, _held, hub, strategy, clock);
     }
@@ -47,30 +53,35 @@ internal sealed class StorageSignIn
     /// <inheritdoc cref="HeldToken.IsValid"/>
     public bool IsValid => _held.IsValid;
 
-    /// <inheritdoc cref="HeldToken.CameRunOut"/>
-    public bool CameRunOut => _held.CameRunOut;
+    /// <summary>This token is still the one that is held, and storage has not refused it.</summary>
+    /// <param name="number">The token's number. Null for none.</param>
+    public bool Holds(long? number) => _held.Look() is (not TokenState.None, long held) && held == number;
 
     /// <inheritdoc cref="HeldToken.Token"/>
     public string? Token => _held.Token;
 
     /// <inheritdoc cref="TokenSource.EnsureAsync"/>
-    public async Task<TokenResult> EnsureAsync(TimeSpan? left, CancellationToken stop)
+    public async Task<TokenResult> EnsureAsync(
+        TimeSpan? left,
+        CancellationToken cancellationToken,
+        bool isAfterWait = false
+    )
     {
-        TokenFetch fetch = await _source.EnsureAsync(left, stop).ConfigureAwait(false);
-        return new TokenResult(
-            fetch.IsThere,
-            fetch.End,
-            fetch.LacksMemory ? AnswerFault.NoMemory : null,
-            fetch.HasRunOut
-        );
+        TokenFetch fetch = await _source.EnsureAsync(left, isAfterWait, cancellationToken).ConfigureAwait(false);
+        return new TokenResult(fetch.IsThere, fetch.End, fetch.LacksMemory ? AnswerFault.NoMemory : null, fetch.RunOut);
     }
 
     /// <inheritdoc cref="HeldToken.Refuse"/>
     public void Refuse(string token) => _held.Refuse(token);
 
+    /// <summary>Asks for a token that storage demands in the middle of a try. It belongs to that try alone.</summary>
     /// <inheritdoc cref="CredentialCalls.AskAsync"/>
-    public Task<AccessToken> AskAsync(TokenRequestContext? demand, CancellationToken stop) =>
-        _calls.AskAsync(demand, stop);
+    public async Task<AccessToken> AskAsync(TokenRequestContext? demand, CancellationToken stop)
+    {
+        AccessToken token = await _calls.AskAsync(demand, stop).ConfigureAwait(false);
+        _hub.TokenCame();
+        return token;
+    }
 }
 
 /// <summary>
