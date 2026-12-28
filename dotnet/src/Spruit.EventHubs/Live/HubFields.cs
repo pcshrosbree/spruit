@@ -14,6 +14,9 @@ internal struct HubFields
     /// <summary>The annotation with the time.</summary>
     public const string EnqueuedTimeKey = "x-opt-enqueued-time";
 
+    private const string SequenceNumberKey = "x-opt-sequence-number";
+    private const string OffsetKey = "x-opt-offset";
+
     private bool _hasNumber;
     private bool _hasTime;
     private bool _hasOffset;
@@ -34,12 +37,20 @@ internal struct HubFields
         : Offset is null ? LiveFault.OffsetUnusable
         : null;
 
+    /// <summary>Whether this is the name of the number or of the offset. A record has these two outside its annotations.</summary>
+    public static bool IsNumberOrOffset(ReadOnlySpan<byte> key) =>
+        Ascii.Equals(key, SequenceNumberKey) || Ascii.Equals(key, OffsetKey);
+
+    /// <summary>Whether this is the name of one of the three.</summary>
+    public static bool IsOneOfThem(ReadOnlySpan<byte> key) =>
+        IsNumberOrOffset(key) || Ascii.Equals(key, EnqueuedTimeKey);
+
     /// <summary>Takes the annotation in, if it is one of the three. False for any other.</summary>
     public bool TryTake(string key, in AmqpValue value)
     {
         switch (key)
         {
-            case "x-opt-sequence-number":
+            case SequenceNumberKey:
                 SequenceNumber = !_hasNumber && value.Kind is AmqpKind.Long ? value.Bits : null;
                 _hasNumber = true;
                 return true;
@@ -48,7 +59,7 @@ internal struct HubFields
                     !_hasTime && value.Kind is AmqpKind.Timestamp ? UtcTime.FromMilliseconds(value.Bits) : null;
                 _hasTime = true;
                 return true;
-            case "x-opt-offset":
+            case OffsetKey:
                 Offset =
                     !_hasOffset && value is { Kind: AmqpKind.String, Bytes.IsEmpty: false }
                         ? Encoding.UTF8.GetString(value.Bytes)

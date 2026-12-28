@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::super::reader::{LiveError, LiveEventReader, LiveFault, LiveReading};
 use super::bytes::hex;
 use crate::canonical_form::{cases, json_of, written, written_time};
+use crate::capture::limits::Limits;
 use crate::event::batch::{EventBatch, ReadState};
 use crate::{CaptureFile, EventHubsEvent};
 
@@ -68,6 +69,21 @@ fn fault_of(damage: &str) -> Option<LiveFault> {
     })
 }
 
+/// The fault, if a message has one of the hub's three again among its other annotations. The value makes no difference: each
+/// has to be there once, and a null is one too many.
+fn fault_of_another(annotations: &Value) -> Option<LiveFault> {
+    let keys = annotations
+        .as_array()?
+        .iter()
+        .map(|pair| &pair[0]["symbol"]);
+    keys.filter_map(Value::as_str).find_map(|key| match key {
+        "x-opt-sequence-number" => Some(LiveFault::SequenceNumberUnusable),
+        "x-opt-enqueued-time" => Some(LiveFault::EnqueuedTimeUnusable),
+        "x-opt-offset" => Some(LiveFault::OffsetUnusable),
+        _ => None,
+    })
+}
+
 /// The event as its case has it, but for the merge time, which comes from the read as a whole.
 fn check_form(event: EventHubsEvent<'_>, expected: &Value, name: &str) {
     let include_offset = !expected["event"]["offset"].is_null();
@@ -112,13 +128,14 @@ fn each_message_of_the_live_cases_gives_what_its_case_says() {
             let name = format!("{}, event {number}", folder.display());
             let written = &all[&number];
             let mut batch = EventBatch::new();
-            let found = LiveEventReader::default().read(
+            let found = LiveEventReader::new(Limits::default().max_map_entries).read(
                 &hex(message["hex"].as_str().unwrap()),
                 &mut ReadState::default(),
                 &mut batch,
             );
             let damage = written["message"]["damage"].as_str();
-            match (found, damage.map(fault_of)) {
+            let another = fault_of_another(&written["message"]["annotations"]);
+            match (found, another.map(Some).or(damage.map(fault_of))) {
                 (Ok(LiveReading::Event), None) => {
                     let event = batch.events().next().unwrap();
                     assert_eq!(event.sequence_number(), number, "{name}");
@@ -146,7 +163,7 @@ fn each_message_of_the_live_cases_gives_what_its_case_says() {
     }
     // So that cases cannot get lost.
     assert!(
-        events >= 40 && gaps >= 11 && errors >= 7,
+        events >= 40 && gaps >= 11 && errors >= 10,
         "{events}, {gaps}, {errors}"
     );
 }
@@ -163,8 +180,11 @@ fn every_recorded_message_gives_the_event_of_its_pair() {
         }
         let mut batch = EventBatch::new();
         let message = fs::read(&path).unwrap();
-        let found =
-            LiveEventReader::default().read(&message, &mut ReadState::default(), &mut batch);
+        let found = LiveEventReader::new(Limits::default().max_map_entries).read(
+            &message,
+            &mut ReadState::default(),
+            &mut batch,
+        );
         assert_eq!(found, Ok(LiveReading::Event), "{}", path.display());
         let mut form = written(batch.events().next().unwrap(), true)["event"].take();
         // The pair leaves out where the event comes from, and what depends on the read as a whole.

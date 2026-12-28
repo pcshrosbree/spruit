@@ -36,6 +36,7 @@ spikes-cases-check:
     {{ spikes_python }} spikes/capture-cases/make_cases.py --check
     {{ spikes_python }} spikes/capture-cases/make_stream_cases.py --check
     {{ spikes_python }} spikes/capture-cases/make_live_cases.py --check
+    {{ spikes_python }} spikes/capture-cases/make_message_limits.py --check
     {{ spikes_python }} spikes/capture-cases/make_sample_files.py --check
     {{ spikes_python }} spikes/capture-cases/check_name_cases.py
     {{ spikes_python }} spikes/capture-cases/check_proxy_cases.py

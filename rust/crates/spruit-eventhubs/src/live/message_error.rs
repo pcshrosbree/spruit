@@ -36,6 +36,10 @@ pub(crate) enum MessageFault {
     /// The sections are repeated or shuffled in a way that the standard forbids.
     #[error("a section is in the wrong place")]
     SectionOutOfOrder,
+    /// There are more application properties or annotations than the reader takes (EVENT-22). The bytes can be wrong as well.
+    /// The position is that of the first key.
+    #[error("more entries than the reader takes")]
+    TooManyEntries,
 }
 
 impl MessageFault {

@@ -41,6 +41,11 @@
       LinkBase="testdata\pairs"
       CopyToOutputDirectory="Always"
     />
+    <None
+      Include="..\..\..\testdata\message-limits\*.json"
+      LinkBase="testdata\message-limits"
+      CopyToOutputDirectory="Always"
+    />
     <None Include="..\..\..\testdata\names\*.json" LinkBase="testdata\names" CopyToOutputDirectory="Always" />
     <None Include="..\..\..\testdata\retry\**\*.json" LinkBase="testdata\retry" CopyToOutputDirectory="Always" />
     <None Include="..\..\..\testdata\answers\*.json" LinkBase="testdata\answers" CopyToOutputDirectory="Always" />

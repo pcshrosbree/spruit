@@ -203,18 +203,121 @@ public sealed class LiveEventReaderTests
             .ShouldBe(Unreadable(MessageError.BytesLeftOver));
     }
 
-    /// <summary>EVENT-15: a repeat drops every value of the key, also if one cannot be used or is null.</summary>
+    /// <summary>
+    /// EVENT-15: a repeat drops every value of the key, also if one cannot be used. A null counts among the properties, and an annotation with one
+    /// is as if it were not there.
+    /// </summary>
     [Fact]
     public void Read_ARepeatedKey_DropsAllItsValuesAndNamesItOnce()
     {
         EventHubsEvent found = ReadEvent(
-            Annotations(Symbol("a"), s_wrongText, Symbol("a"), Hex("41"), Symbol("b"), Null, Symbol("b"), Hex("41")),
+            Annotations(
+                Symbol("a"),
+                s_wrongText,
+                Symbol("a"),
+                Hex("41"),
+                Symbol("b"),
+                Null,
+                Symbol("b"),
+                Hex("41"),
+                Text("c"),
+                Null,
+                Symbol("c"),
+                Null
+            ),
             Properties(Text("p"), Hex("45"), Symbol("p"), Hex("41"), Text("q"), Null, Text("q"), Null, Text(""), Null)
         );
 
         Show(found.Properties).ShouldBe([": null"]);
-        Show(found.Annotations).ShouldBeEmpty();
-        ShowDropped(found).ShouldBe(["Annotation a", "Annotation b", "Property p", "Property q"]);
+        Show(found.Annotations).ShouldBe(["b: long 1"]);
+        ShowDropped(found).ShouldBe(["Annotation a", "Property p", "Property q"]);
+    }
+
+    /// <summary>A null hides neither a partition key nor a field, before or behind it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Read_ANullBesideAPartitionKeyOrAField_IsPassedOver(bool isNullFirst)
+    {
+        byte[][] Both(string key, byte[] value) =>
+            isNullFirst ? [Symbol(key), Null, Symbol(key), value] : [Symbol(key), value, Symbol(key), Null];
+
+        EventHubsEvent found = ReadEvent(
+            Annotations([
+                .. Both("x-opt-partition-key", Text("key")),
+                .. Both("subject", Text("about")),
+                .. Both("x-opt-kafka-key", Text("no bytes")),
+            ])
+        );
+
+        found.PartitionKey.ShouldBe("key");
+        found.Fields.Subject.ShouldBe("about");
+        Show(found.Annotations).ShouldBe(["x-opt-kafka-key: string no bytes"]);
+        ShowDropped(found).ShouldBeEmpty();
+    }
+
+    /// <summary>Each of the hub's three has to be there once. A null is one too many.</summary>
+    [Theory]
+    [InlineData("x-opt-sequence-number", "SequenceNumberUnusable")]
+    [InlineData("x-opt-enqueued-time", "EnqueuedTimeUnusable")]
+    [InlineData("x-opt-offset", "OffsetUnusable")]
+    public void Read_ANullBesideOneOfTheHubsThree_MakesItUnusable(string key, string fault)
+    {
+        byte[][] own = HubsOwn();
+        foreach (
+            byte[] message in new[]
+            {
+                Annotations(Symbol(key), Null),
+                Section(0x72, LongMap([Text(key), Null, .. own])),
+            }
+        )
+        {
+            LiveError error = Read(message).Error.ShouldNotBeNull();
+            error.Fault.ShouldBe(Enum.Parse<LiveFault>(fault));
+        }
+    }
+
+    /// <summary>However many there are, they do not count.</summary>
+    [Fact]
+    public void Read_MoreNullAnnotationsThanTheLimit_GivesTheEvent()
+    {
+        byte[][] nulls =
+        [
+            .. Enumerable.Range(0, 10 * MostEntries).SelectMany(i => (byte[][])[Symbol($"n{i % 7}"), Null]),
+        ];
+        byte[][] full =
+        [
+            .. Enumerable.Range(0, MostEntries - 1).SelectMany(i => (byte[][])[Symbol($"k{i}"), Hex("41")]),
+        ];
+
+        EventHubsEvent found = ReadEvent(Annotations([.. nulls, .. full, .. nulls]));
+
+        found.Annotations.Count.ShouldBe(MostEntries - 1);
+        found.Dropped.ShouldBeEmpty();
+        Read(Annotations([.. nulls, .. full, Symbol("more"), Hex("41")]))
+            .ShouldBe(Unreadable(MessageError.TooManyEntries));
+    }
+
+    /// <summary>
+    /// A message can have very many annotations. The hub's three are looked for among all of them, and what that takes in memory does not grow
+    /// with the number of the others.
+    /// </summary>
+    [Fact]
+    public void Read_VeryManyAnnotationsOverTheLimit_MakesNoTextOfTheirNames()
+    {
+        const int Many = 50_000;
+        byte[] message = Annotations([
+            .. Enumerable.Range(0, Many).SelectMany(i => (byte[][])[Symbol($"n{i}"), Hex("41")]),
+        ]);
+        LiveEventReader reader = new(new EventResolver(), MostEntries);
+        reader.Read(message).ShouldBe(Unreadable(MessageError.TooManyEntries));
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        _ = reader.Read(message);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        // The shortest text has more than 20 bytes.
+        allocated.ShouldBeLessThan(Many);
     }
 
     /// <summary>
@@ -602,20 +705,29 @@ public sealed class LiveEventReaderTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Read_MoreEntriesThanAllowed_EndsTheRead(bool inAnnotations)
+    public void Read_MoreEntriesThanAllowed_CannotBeRead(bool inAnnotations)
     {
         byte[][] Entries(int count) =>
             [.. Enumerable.Range(0, count).SelectMany(i => (byte[][])[Symbol($"k{i}"), Hex("41")])];
         byte[][] With(int count) =>
-            inAnnotations ? [Annotations(Entries(count - 3))] : [Annotations(), Properties(Entries(count))];
+            // Of the hub's three, only the time counts.
+            inAnnotations ? [Annotations(Entries(count - 1))] : [Annotations(), Properties(Entries(count))];
 
         ReadEvent(With(MostEntries)).Dropped.ShouldBeEmpty();
-        Read(With(MostEntries + 1))
-            .ShouldBe(
-                new LiveReading(
-                    new LiveError(LiveFault.TooManyEntries, 7, DateTimeOffset.FromUnixTimeMilliseconds(Time))
-                )
-            );
+        Read(With(MostEntries + 1)).ShouldBe(Unreadable(MessageError.TooManyEntries));
+    }
+
+    /// <summary>The offset does not count. The same letters under a key that is no text are another annotation, and that one does.</summary>
+    [Fact]
+    public void Read_AKeyThatOnlyLooksLikeTheOffsets_Counts()
+    {
+        byte[][] full =
+        [
+            .. Enumerable.Range(0, MostEntries - 1).SelectMany(i => (byte[][])[Symbol($"k{i}"), Hex("41")]),
+        ];
+
+        Read(Annotations([.. full, Binary("x-opt-offset"u8.ToArray()), Hex("41")]))
+            .ShouldBe(Unreadable(MessageError.TooManyEntries));
     }
 }
 

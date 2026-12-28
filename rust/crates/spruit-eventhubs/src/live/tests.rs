@@ -4,6 +4,8 @@ mod bytes;
 mod convert_tests;
 mod cursor_tests;
 mod hub_fields_tests;
+mod limit_cases;
 mod reader_tests;
 mod sections_tests;
+mod sha256;
 mod shared_cases;

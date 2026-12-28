@@ -1,0 +1,12 @@
+{
+  "events": [
+    {"note": "the value stands first", "seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z", "properties": {}, "body": "6576656e742031", "message": {"annotations": [[{"symbol": "region"}, {"string": "west"}], [{"symbol": "region"}, {"null": null}]]}},
+    {"note": "the null stands first", "seq": 2, "offset": "4320", "enqueued": "2026-12-17T09:00:02.014Z", "properties": {}, "body": "6576656e742032", "message": {"annotations": [[{"symbol": "region"}, {"null": null}], [{"symbol": "region"}, {"string": "west"}]]}},
+    {"note": "only nulls, and two of them", "seq": 3, "offset": "4432", "enqueued": "2026-12-17T09:00:03.021Z", "properties": {}, "body": "6576656e742033", "message": {"annotations": [[{"symbol": "region"}, {"null": null}], [{"symbol": "region"}, {"null": null}]]}},
+    {"note": "the partition key", "seq": 4, "offset": "4544", "enqueued": "2026-12-17T09:00:04.028Z", "properties": {}, "body": "6576656e742034", "message": {"annotations": [[{"symbol": "x-opt-partition-key"}, {"null": null}], [{"symbol": "x-opt-partition-key"}, {"string": "key"}]]}},
+    {"note": "the key of an event sent through Kafka's endpoint", "seq": 5, "offset": "4656", "enqueued": "2026-12-17T09:00:05.035Z", "properties": {}, "body": "6576656e742035", "message": {"annotations": [[{"symbol": "x-opt-kafka-key"}, {"binary": "6b6579"}], [{"symbol": "x-opt-kafka-key"}, {"null": null}]]}},
+    {"note": "an annotation named like a field", "seq": 6, "offset": "4768", "enqueued": "2026-12-17T09:00:06.042Z", "properties": {}, "body": "6576656e742036", "message": {"annotations": [[{"symbol": "subject"}, {"null": null}], [{"symbol": "subject"}, {"string": "title"}]]}},
+    {"note": "a property", "seq": 7, "offset": "4880", "enqueued": "2026-12-17T09:00:07.049Z", "properties": {}, "body": "6576656e742037", "message": {"properties": [[{"string": "region"}, {"string": "west"}], [{"string": "region"}, {"null": null}]]}}
+  ],
+  "files": {}
+}

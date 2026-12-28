@@ -52,12 +52,15 @@ pub(crate) fn check_message(input: &[u8]) -> FuzzedMessage {
         \x00\x53\x73\xc0\x03\x01\x53\x07\
         \x00\x53\x75\xa0\x04left\x00\x53\x75\xa0\x04over";
 
+    /// So few that the fuzzer comes to more.
+    const MOST: u64 = 4;
+
     let mut batch = EventBatch::new();
-    let first = LiveEventReader::default().read(input, &mut ReadState::default(), &mut batch);
+    let first = LiveEventReader::new(MOST).read(input, &mut ReadState::default(), &mut batch);
     let event = batch.events().next().map(whole);
     assert_eq!(event.is_some(), first == Ok(LiveReading::Event));
 
-    let mut reader = LiveEventReader::default();
+    let mut reader = LiveEventReader::new(MOST);
     let before = reader.read(BEFORE, &mut ReadState::default(), &mut batch);
     assert_eq!(before, Ok(LiveReading::Event));
     let again = reader.read(input, &mut ReadState::default(), &mut batch);

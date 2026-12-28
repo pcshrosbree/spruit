@@ -1,0 +1,15 @@
+{
+  "about": "The enqueued time is there twice, and one of the two is null. For the number, the time and the offset, a null counts too, so the enqueued time cannot be used, and the read ends.",
+  "rules": ["EVENT-4", "EVENT-12", "EVENT-15", "ITEM-22"],
+  "wrong_reader": [
+    "Passes over the null, as for any other annotation, and gives the event",
+    "Gives a gap item"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "hub": {"holds": [1, 3], "last_given": 3},
+  "steps": [],
+  "lines_at_rest": []
+}

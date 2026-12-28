@@ -74,10 +74,10 @@ internal sealed class LiveEventReader(EventResolver resolver, int maxMapEntries)
     private LiveReading ReadSound(ReadOnlySpan<byte> message)
     {
         MessageSections sections = MessageSections.Split(message);
-        if (IsTooLong(sections.MessageAnnotations) || IsTooLong(sections.ApplicationProperties))
+        // Before anything is made for the entries (EVENT-22).
+        if (sections.ApplicationProperties.Count / 2 > maxMapEntries || HasTooMany(sections.MessageAnnotations))
         {
-            HubFields known = HubFieldsBeforeAFault(message);
-            return new LiveReading(new LiveError(LiveFault.TooManyEntries, known.SequenceNumber, known.EnqueuedTime));
+            return ReadUnreadable(message, MessageError.TooManyEntries);
         }
         HubFields hub = default;
         if (sections.HasMessageAnnotations)
@@ -107,25 +107,53 @@ internal sealed class LiveEventReader(EventResolver resolver, int maxMapEntries)
             : new LiveReading(found);
     }
 
-    private bool IsTooLong(in AmqpValue map) => map.Count / 2 > (uint)maxMapEntries;
+    /// <summary>
+    /// Whether more annotations count than a message may have. The number and the offset do not count, and neither does one whose value is null:
+    /// a Capture file has none of them among its annotations.
+    /// </summary>
+    /// <exception cref="MessageFormatException">The bytes are not values of AMQP 1.0.</exception>
+    private bool HasTooMany(in AmqpValue annotations)
+    {
+        long counted = annotations.Count / 2;
+        if (counted <= maxMapEntries)
+        {
+            return false;
+        }
+        AmqpItems items = new(annotations);
+        while (items.TryRead(out AmqpValue key))
+        {
+            _ = items.TryRead(out AmqpValue value);
+            if (value.Kind is AmqpKind.Null || (IsText(key) && HubFields.IsNumberOrOffset(key.Bytes)))
+            {
+                counted--;
+            }
+        }
+        return counted > maxMapEntries;
+    }
 
     /// <exception cref="MessageFormatException">The bytes are not values of AMQP 1.0.</exception>
     private void ReadAnnotations(in AmqpValue map, ref HubFields hub)
     {
-        int most = (int)(map.Count / 2);
+        // A null is not kept, and no more of the others are there than the limit allows.
+        int most = (int)Math.Min(map.Count / 2, (uint)maxMapEntries);
         if (_annotations.Length < most)
         {
-            // At least twice as long, so that messages that grow little by little don't need a new array each.
-            _annotations = new StoredProperty[Math.Max(most, 2 * _annotations.Length)];
+            // Twice as long if the limit has room for it, so that messages that grow little by little don't need a new array each.
+            _annotations = new StoredProperty[Math.Max(most, Math.Min(2 * _annotations.Length, maxMapEntries))];
         }
         AmqpItems items = new(map);
         while (items.TryRead(out AmqpValue key))
         {
             _ = items.TryRead(out AmqpValue value);
+            // Capture stores nothing for a null, so it is as if it were not there, also for a key that comes twice (EVENT-12). Of the hub's
+            // three, each has to be there once, and a null is one too many.
+            if (value.Kind is AmqpKind.Null && !(IsText(key) && HubFields.IsOneOfThem(key.Bytes)))
+            {
+                continue;
+            }
             if (!IsText(key))
             {
-                // Capture stores nothing for a null, so its key is not missed either (EVENT-12).
-                _stored.HasUnusableAnnotationKey |= value.Kind is not AmqpKind.Null;
+                _stored.HasUnusableAnnotationKey = true;
                 continue;
             }
             string name = SystemKeys.ToText(key.Bytes);
@@ -136,7 +164,7 @@ internal sealed class LiveEventReader(EventResolver resolver, int maxMapEntries)
         }
         if (hub.EnqueuedTime is DateTimeOffset time)
         {
-            // Where a record has it. The three fields of the hub leave room for it.
+            // Where a record has it. It counts toward the limit, so there is room for it.
             _annotations[_annotationCount++] = new StoredProperty(
                 HubFields.EnqueuedTimeKey,
                 BorrowedValue.OfLong(time.ToUnixTimeMilliseconds())
@@ -259,7 +287,8 @@ internal sealed class LiveEventReader(EventResolver resolver, int maxMapEntries)
             AmqpItems annotations = MessageSections.FindAnnotations(message);
             while (annotations.TryRead(out AmqpValue key) && annotations.TryRead(out AmqpValue value))
             {
-                if (IsText(key))
+                // The message can have any number of others, and no text is made of their names.
+                if (IsText(key) && HubFields.IsOneOfThem(key.Bytes))
                 {
                     _ = hub.TryTake(SystemKeys.ToText(key.Bytes), value);
                 }

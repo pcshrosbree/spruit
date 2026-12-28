@@ -6,7 +6,7 @@
 use super::convert::{Place, convert};
 use super::hub_fields::{EventAt, HubFieldFault, HubFields};
 use super::items::Items;
-use super::message_error::MessageError;
+use super::message_error::{MessageError, MessageFault};
 use super::sections::{Body, Sections, data_of, find_annotations};
 use super::value::{Compound, Value};
 use crate::Timestamp;
@@ -51,7 +51,7 @@ pub(crate) enum LiveReading {
     Unreadable(UnreadableEvent),
 }
 
-/// An event whose message is broken. The hub's three fields stand before the fault, so it is known which one it is.
+/// An event whose message cannot be read. The hub's three fields can be used, so it is known which one it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct UnreadableEvent {
     pub(crate) position: EventPosition,
@@ -121,9 +121,11 @@ struct Unnamed {
     property: bool,
 }
 
-/// Reads the messages of one partition, one after the other. What it has is memory to use again.
-#[derive(Debug, Default)]
+/// Reads the messages of one partition, one after the other. Beside the limit, what it has is memory to use again.
+#[derive(Debug)]
 pub(crate) struct LiveEventReader {
+    /// Most application properties, and most annotations, that a message can have.
+    max_map_entries: u64,
     /// A text that a value was turned into.
     made: String,
     /// The body of a message with several data sections.
@@ -131,6 +133,15 @@ pub(crate) struct LiveEventReader {
 }
 
 impl LiveEventReader {
+    /// `max_map_entries` is the limit for one map of a record too (EVENT-22).
+    pub(crate) fn new(max_map_entries: u64) -> Self {
+        Self {
+            max_map_entries,
+            made: String::new(),
+            joined: Vec::new(),
+        }
+    }
+
     /// Reads a whole message into `batch`, in place of what that had. Nothing of the message is borrowed afterwards.
     ///
     /// `read` is the state that the read has for all its events, from files too. It changes only if an event
@@ -176,6 +187,7 @@ impl LiveEventReader {
         // How long a message can be is for the receiver to limit. The event before this one goes first, whatever comes of this one.
         stored.clear(usize::MAX);
         let sections = Sections::split(message)?;
+        self.check_counts(&sections)?;
         let hub = hub_fields(entries_of(sections.annotations))?;
         let at = hub
             .all()
@@ -197,6 +209,23 @@ impl LiveEventReader {
         };
         event.end(body)?;
         Ok((at, unnamed))
+    }
+
+    /// Refuses a message with too many entries, before anything is written down for them.
+    fn check_counts(&self, sections: &Sections<'_>) -> Result<(), MessageError> {
+        if let Some(map) = sections.application_properties
+            && entry_count(map) > self.max_map_entries
+        {
+            return Err(MessageFault::TooManyEntries.at(map.position));
+        }
+        // Most messages have so few that none has to be looked at.
+        if let Some(map) = sections.annotations
+            && entry_count(map) > self.max_map_entries
+            && counted(Items::new(map))? > self.max_map_entries
+        {
+            return Err(MessageFault::TooManyEntries.at(map.position));
+        }
+        Ok(())
     }
 
     /// Writes the fields of the properties section, and says which of them it sets.
@@ -237,9 +266,13 @@ impl LiveEventReader {
     ) -> Result<bool, Stop> {
         let mut unnamed = false;
         while let Some((key, value)) = entries.next_entry()? {
+            // Capture stores nothing for a null. So it is as if it were not there, also beside a value with the same key
+            // (EVENT-12). One of the hub's three has spoiled the field already.
+            if value == Value::Null {
+                continue;
+            }
             let Some(name) = name_of(key) else {
-                // Capture stores nothing for a null, so nothing is missing either (EVENT-12).
-                unnamed |= value != Value::Null;
+                unnamed = true;
                 continue;
             };
             let is_hidden = FIELDS
@@ -305,6 +338,22 @@ fn name_of(key: Value<'_>) -> Option<&str> {
     }
 }
 
+/// How many keys the map has, each with its value.
+fn entry_count(map: Compound<'_>) -> u64 {
+    u64::from(map.count / 2)
+}
+
+/// How many of the annotations count toward the limit. A Capture file has the others nowhere, or outside its annotations.
+fn counted(mut annotations: Items<'_>) -> Result<u64, MessageError> {
+    let mut count = 0_u64;
+    while let Some((key, value)) = annotations.next_entry()? {
+        if value != Value::Null && !name_of(key).is_some_and(HubFields::is_number_or_offset) {
+            count = count.saturating_add(1);
+        }
+    }
+    Ok(count)
+}
+
 fn hub_fields(mut annotations: Items<'_>) -> Result<HubFields<'_>, MessageError> {
     let mut hub = HubFields::default();
     while let Some((key, value)) = annotations.next_entry()? {
@@ -315,7 +364,8 @@ fn hub_fields(mut annotations: Items<'_>) -> Result<HubFields<'_>, MessageError>
     Ok(hub)
 }
 
-/// What takes the place of a message that is broken: a gap item, if the three fields can be had from before the fault.
+/// What takes the place of a message that cannot be read: a gap item, if the three fields can be used. If the bytes are wrong,
+/// those from before the fault count.
 fn unreadable(message: &[u8], why: MessageError) -> Result<LiveReading, LiveError> {
     let mut hub = HubFields::default();
     if let Ok(mut annotations) = find_annotations(message) {

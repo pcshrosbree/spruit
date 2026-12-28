@@ -1,0 +1,1003 @@
+{
+  "limit": 16384,
+  "cases": [
+    {
+      "name": "properties-at-the-limit",
+      "description": "As many application properties as the reader takes.",
+      "wrong_reader": "One that refuses the last entry that fits.",
+      "sections": [
+        {
+          "annotations": [
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number-epoch"
+              },
+              "value": {
+                "raw": "54ff"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number"
+              },
+              "value": {
+                "long": 7
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-offset"
+              },
+              "value": {
+                "string": "100"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-enqueued-time"
+              },
+              "value": {
+                "raw": "83000001a2b9817ae4"
+              }
+            }
+          ]
+        },
+        {
+          "application-properties": [
+            {
+              "repeat": 16384,
+              "key": {
+                "string": "p"
+              },
+              "value": {
+                "long": 1
+              }
+            }
+          ]
+        },
+        {
+          "data": "00"
+        }
+      ],
+      "length": 163975,
+      "sha256": "8e27fa4a1639ecf068bf64d960b90586a18028eca336105a7626a126a97edc04",
+      "counted": {
+        "annotations": 2,
+        "application-properties": 16384
+      },
+      "result": "event"
+    },
+    {
+      "name": "properties-one-over",
+      "description": "One more. A gap item comes in the event's place.",
+      "wrong_reader": "One that has no limit for a live message, or that ends the read.",
+      "sections": [
+        {
+          "annotations": [
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number-epoch"
+              },
+              "value": {
+                "raw": "54ff"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number"
+              },
+              "value": {
+                "long": 7
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-offset"
+              },
+              "value": {
+                "string": "100"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-enqueued-time"
+              },
+              "value": {
+                "raw": "83000001a2b9817ae4"
+              }
+            }
+          ]
+        },
+        {
+          "application-properties": [
+            {
+              "repeat": 16385,
+              "key": {
+                "string": "p"
+              },
+              "value": {
+                "long": 1
+              }
+            }
+          ]
+        },
+        {
+          "data": "00"
+        }
+      ],
+      "length": 163985,
+      "sha256": "80cdc0872fc822c4a6326267b2612cf4bc4979e04ba24b2e9efffe4ebc5ee480",
+      "counted": {
+        "annotations": 2,
+        "application-properties": 16385
+      },
+      "result": "unreadable"
+    },
+    {
+      "name": "annotations-at-the-limit",
+      "description": "The hub's epoch and time count, and with them there are as many as the reader takes. The number and the offset do not count.",
+      "wrong_reader": "One that counts the sequence number or the offset.",
+      "sections": [
+        {
+          "annotations": [
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number-epoch"
+              },
+              "value": {
+                "raw": "54ff"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number"
+              },
+              "value": {
+                "long": 7
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-offset"
+              },
+              "value": {
+                "string": "100"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-enqueued-time"
+              },
+              "value": {
+                "raw": "83000001a2b9817ae4"
+              }
+            },
+            {
+              "repeat": 16382,
+              "key": {
+                "symbol": "p"
+              },
+              "value": {
+                "long": 1
+              }
+            }
+          ]
+        },
+        {
+          "data": "00"
+        }
+      ],
+      "length": 163943,
+      "sha256": "5608c2561ef2f9c59b5b3888c07980c0052578233621a5763f282ae0aae644f8",
+      "counted": {
+        "annotations": 16384,
+        "application-properties": 0
+      },
+      "result": "event"
+    },
+    {
+      "name": "annotations-one-over",
+      "description": "One more. The hub's epoch and time count.",
+      "wrong_reader": "One that leaves out the epoch or the time, since a program does not see them among the annotations.",
+      "sections": [
+        {
+          "annotations": [
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number-epoch"
+              },
+              "value": {
+                "raw": "54ff"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number"
+              },
+              "value": {
+                "long": 7
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-offset"
+              },
+              "value": {
+                "string": "100"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-enqueued-time"
+              },
+              "value": {
+                "raw": "83000001a2b9817ae4"
+              }
+            },
+            {
+              "repeat": 16383,
+              "key": {
+                "symbol": "p"
+              },
+              "value": {
+                "long": 1
+              }
+            }
+          ]
+        },
+        {
+          "data": "00"
+        }
+      ],
+      "length": 163953,
+      "sha256": "3ec4804597b58b59e2ced2e96d68fab2c7ed5c22c956c23f89fe0262eac3b280",
+      "counted": {
+        "annotations": 16385,
+        "application-properties": 0
+      },
+      "result": "unreadable"
+    },
+    {
+      "name": "a-null-annotation-beside-the-limit",
+      "description": "An annotation whose value is null does not count, since Capture stores nothing for it.",
+      "wrong_reader": "One that counts it.",
+      "sections": [
+        {
+          "annotations": [
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number-epoch"
+              },
+              "value": {
+                "raw": "54ff"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number"
+              },
+              "value": {
+                "long": 7
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-offset"
+              },
+              "value": {
+                "string": "100"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-enqueued-time"
+              },
+              "value": {
+                "raw": "83000001a2b9817ae4"
+              }
+            },
+            {
+              "repeat": 16382,
+              "key": {
+                "symbol": "p"
+              },
+              "value": {
+                "long": 1
+              }
+            },
+            {
+              "key": {
+                "symbol": "nothing"
+              },
+              "value": {
+                "null": null
+              }
+            }
+          ]
+        },
+        {
+          "data": "00"
+        }
+      ],
+      "length": 163953,
+      "sha256": "55a0010cb2e4e98cd19d28fe6938be7fbc768c679e760587393ba29ddd6e1e0b",
+      "counted": {
+        "annotations": 16384,
+        "application-properties": 0
+      },
+      "result": "event"
+    },
+    {
+      "name": "more-null-annotations-than-the-limit",
+      "description": "There are more annotations than the reader takes, and nearly all are null. They do not count, so this is an ordinary event.",
+      "wrong_reader": "One that counts them, or that ends the read since it cannot keep them all.",
+      "sections": [
+        {
+          "annotations": [
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number-epoch"
+              },
+              "value": {
+                "raw": "54ff"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number"
+              },
+              "value": {
+                "long": 7
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-offset"
+              },
+              "value": {
+                "string": "100"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-enqueued-time"
+              },
+              "value": {
+                "raw": "83000001a2b9817ae4"
+              }
+            },
+            {
+              "repeat": 16385,
+              "key": {
+                "symbol": "p"
+              },
+              "value": {
+                "null": null
+              }
+            }
+          ]
+        },
+        {
+          "data": "00"
+        }
+      ],
+      "length": 147588,
+      "sha256": "e831b7ceb763cb8da03c949a5533e8e38d11bb7d4640b4f64bc46d5c9457f61b",
+      "counted": {
+        "annotations": 2,
+        "application-properties": 0
+      },
+      "result": "event"
+    },
+    {
+      "name": "a-null-property-over-the-limit",
+      "description": "An application property counts also if its value is null.",
+      "wrong_reader": "One that leaves nulls out of both maps.",
+      "sections": [
+        {
+          "annotations": [
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number-epoch"
+              },
+              "value": {
+                "raw": "54ff"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number"
+              },
+              "value": {
+                "long": 7
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-offset"
+              },
+              "value": {
+                "string": "100"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-enqueued-time"
+              },
+              "value": {
+                "raw": "83000001a2b9817ae4"
+              }
+            }
+          ]
+        },
+        {
+          "application-properties": [
+            {
+              "repeat": 16384,
+              "key": {
+                "string": "p"
+              },
+              "value": {
+                "long": 1
+              }
+            },
+            {
+              "key": {
+                "string": "nothing"
+              },
+              "value": {
+                "null": null
+              }
+            }
+          ]
+        },
+        {
+          "data": "00"
+        }
+      ],
+      "length": 163985,
+      "sha256": "a92e6bec89c8a75e4c7e8dee3362cd36131a7935a51551c6ae273ba861003a7d",
+      "counted": {
+        "annotations": 2,
+        "application-properties": 16385
+      },
+      "result": "unreadable"
+    },
+    {
+      "name": "a-property-without-a-usable-key-over-the-limit",
+      "description": "The key of the last property is a number, so the property is dropped. It counts all the same.",
+      "wrong_reader": "One that counts what it keeps.",
+      "sections": [
+        {
+          "annotations": [
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number-epoch"
+              },
+              "value": {
+                "raw": "54ff"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number"
+              },
+              "value": {
+                "long": 7
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-offset"
+              },
+              "value": {
+                "string": "100"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-enqueued-time"
+              },
+              "value": {
+                "raw": "83000001a2b9817ae4"
+              }
+            }
+          ]
+        },
+        {
+          "application-properties": [
+            {
+              "repeat": 16384,
+              "key": {
+                "string": "p"
+              },
+              "value": {
+                "long": 1
+              }
+            },
+            {
+              "key": {
+                "long": 5
+              },
+              "value": {
+                "long": 1
+              }
+            }
+          ]
+        },
+        {
+          "data": "00"
+        }
+      ],
+      "length": 163979,
+      "sha256": "e2eac998a571f9077cd04f3eabce85debe233fa9665ecbe615a4275b5d189a64",
+      "counted": {
+        "annotations": 2,
+        "application-properties": 16385
+      },
+      "result": "unreadable"
+    },
+    {
+      "name": "a-key-twice-over-the-limit",
+      "description": "One key is there twice, and each entry counts.",
+      "wrong_reader": "One that counts the keys.",
+      "sections": [
+        {
+          "annotations": [
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number-epoch"
+              },
+              "value": {
+                "raw": "54ff"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number"
+              },
+              "value": {
+                "long": 7
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-offset"
+              },
+              "value": {
+                "string": "100"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-enqueued-time"
+              },
+              "value": {
+                "raw": "83000001a2b9817ae4"
+              }
+            }
+          ]
+        },
+        {
+          "application-properties": [
+            {
+              "repeat": 16384,
+              "key": {
+                "string": "p"
+              },
+              "value": {
+                "long": 1
+              }
+            },
+            {
+              "key": {
+                "string": "p00000"
+              },
+              "value": {
+                "long": 1
+              }
+            }
+          ]
+        },
+        {
+          "data": "00"
+        }
+      ],
+      "length": 163985,
+      "sha256": "2170239ada17e26417ca9c9b88542f6a40f78bc6fb13af9197287f944fb6d192",
+      "counted": {
+        "annotations": 2,
+        "application-properties": 16385
+      },
+      "result": "unreadable"
+    },
+    {
+      "name": "many-values-inside-a-list",
+      "description": "The only property is a list with more values than the limit. What is inside a list does not count. The list is dropped, as always.",
+      "wrong_reader": "One that counts every value of the message.",
+      "sections": [
+        {
+          "annotations": [
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number-epoch"
+              },
+              "value": {
+                "raw": "54ff"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number"
+              },
+              "value": {
+                "long": 7
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-offset"
+              },
+              "value": {
+                "string": "100"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-enqueued-time"
+              },
+              "value": {
+                "raw": "83000001a2b9817ae4"
+              }
+            }
+          ]
+        },
+        {
+          "application-properties": [
+            {
+              "key": {
+                "string": "list"
+              },
+              "value": {
+                "list-of-nulls": 16385
+              }
+            }
+          ]
+        },
+        {
+          "data": "00"
+        }
+      ],
+      "length": 16535,
+      "sha256": "67a285a30c2e93ffcbed5d3b20020c26c1158e88eb665adf3a6c5cc2379e622a",
+      "counted": {
+        "annotations": 2,
+        "application-properties": 1
+      },
+      "result": "event"
+    },
+    {
+      "name": "the-number-behind-the-limit",
+      "description": "The sequence number is the very last annotation. The reader looks for it there too.",
+      "wrong_reader": "One that stops looking at the limit, and ends the read since it has no number.",
+      "sections": [
+        {
+          "annotations": [
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number-epoch"
+              },
+              "value": {
+                "raw": "54ff"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-offset"
+              },
+              "value": {
+                "string": "100"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-enqueued-time"
+              },
+              "value": {
+                "raw": "83000001a2b9817ae4"
+              }
+            },
+            {
+              "repeat": 16383,
+              "key": {
+                "symbol": "p"
+              },
+              "value": {
+                "long": 1
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number"
+              },
+              "value": {
+                "long": 7
+              }
+            }
+          ]
+        },
+        {
+          "data": "00"
+        }
+      ],
+      "length": 163953,
+      "sha256": "53526989108c69dfd42ce58d62e68e35c9983025a60535d7b6568f57f594d356",
+      "counted": {
+        "annotations": 16385,
+        "application-properties": 0
+      },
+      "result": "unreadable"
+    },
+    {
+      "name": "the-time-and-the-offset-behind-the-limit",
+      "description": "The same for the other two.",
+      "wrong_reader": "One that stops looking at the limit.",
+      "sections": [
+        {
+          "annotations": [
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number-epoch"
+              },
+              "value": {
+                "raw": "54ff"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number"
+              },
+              "value": {
+                "long": 7
+              }
+            },
+            {
+              "repeat": 16383,
+              "key": {
+                "symbol": "p"
+              },
+              "value": {
+                "long": 1
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-enqueued-time"
+              },
+              "value": {
+                "raw": "83000001a2b9817ae4"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-offset"
+              },
+              "value": {
+                "string": "100"
+              }
+            }
+          ]
+        },
+        {
+          "data": "00"
+        }
+      ],
+      "length": 163953,
+      "sha256": "d7baf14cd49ac3cd4baf9410f1890fe2d1626d492fd9210ecc35a5886a8af86d",
+      "counted": {
+        "annotations": 16385,
+        "application-properties": 0
+      },
+      "result": "unreadable"
+    },
+    {
+      "name": "one-over-without-a-number",
+      "description": "There is no sequence number, so nobody can say which event the gap item would stand for. The read ends with an error.",
+      "wrong_reader": "One that gives a gap item without a number.",
+      "sections": [
+        {
+          "annotations": [
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number-epoch"
+              },
+              "value": {
+                "raw": "54ff"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-offset"
+              },
+              "value": {
+                "string": "100"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-enqueued-time"
+              },
+              "value": {
+                "raw": "83000001a2b9817ae4"
+              }
+            },
+            {
+              "repeat": 16383,
+              "key": {
+                "symbol": "p"
+              },
+              "value": {
+                "long": 1
+              }
+            }
+          ]
+        },
+        {
+          "data": "00"
+        }
+      ],
+      "length": 163928,
+      "sha256": "dc4b9cb3161af0a4f724da3b133a65a4353b680a5113b073b1ace891d89119ef",
+      "counted": {
+        "annotations": 16385,
+        "application-properties": 0
+      },
+      "result": {
+        "error": "sequence-number-unusable"
+      }
+    },
+    {
+      "name": "a-second-number-behind-the-limit",
+      "description": "The number is there twice, the second time as the very last annotation. Then it cannot be used.",
+      "wrong_reader": "One that has what it needs before the limit, and stops looking.",
+      "sections": [
+        {
+          "annotations": [
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number-epoch"
+              },
+              "value": {
+                "raw": "54ff"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number"
+              },
+              "value": {
+                "long": 7
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-offset"
+              },
+              "value": {
+                "string": "100"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-enqueued-time"
+              },
+              "value": {
+                "raw": "83000001a2b9817ae4"
+              }
+            },
+            {
+              "repeat": 16383,
+              "key": {
+                "symbol": "p"
+              },
+              "value": {
+                "long": 1
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number"
+              },
+              "value": {
+                "long": 7
+              }
+            }
+          ]
+        },
+        {
+          "data": "00"
+        }
+      ],
+      "length": 163978,
+      "sha256": "16a0ffc4d8b93ffb4cd5ec50ad901b8e1ae7602193fa869f9a0d704a56e7bcfe",
+      "counted": {
+        "annotations": 16385,
+        "application-properties": 0
+      },
+      "result": {
+        "error": "sequence-number-unusable"
+      }
+    },
+    {
+      "name": "one-over-with-a-fault-behind-it",
+      "description": "There are too many properties, and the footer is wrong inside. Either would bring the same gap item.",
+      "wrong_reader": "One that ends the read, or gives two gap items.",
+      "sections": [
+        {
+          "annotations": [
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number-epoch"
+              },
+              "value": {
+                "raw": "54ff"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-sequence-number"
+              },
+              "value": {
+                "long": 7
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-offset"
+              },
+              "value": {
+                "string": "100"
+              }
+            },
+            {
+              "key": {
+                "symbol": "x-opt-enqueued-time"
+              },
+              "value": {
+                "raw": "83000001a2b9817ae4"
+              }
+            }
+          ]
+        },
+        {
+          "application-properties": [
+            {
+              "repeat": 16385,
+              "key": {
+                "string": "p"
+              },
+              "value": {
+                "long": 1
+              }
+            }
+          ]
+        },
+        {
+          "data": "00"
+        },
+        {
+          "footer": {
+            "raw": "c10603a10161a1c8"
+          }
+        }
+      ],
+      "length": 163996,
+      "sha256": "13edef19e05efbadb63c728c749160059b231d78c2eb77294587fcce0cb9fd44",
+      "counted": {
+        "annotations": 2,
+        "application-properties": 16385
+      },
+      "result": "unreadable"
+    }
+  ]
+}

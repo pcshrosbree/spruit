@@ -45,6 +45,16 @@ public sealed class SharedMessageTests
         ["offset-not-utf8"] = (LiveFault.OffsetUnusable, true, true),
     };
 
+    /// <summary>What it gives if a message has one of the hub's own fields again among its other annotations, whatever the value.</summary>
+    private static readonly Dictionary<string, (LiveFault Fault, bool HasNumber, bool HasTime)> s_again = new(
+        StringComparer.Ordinal
+    )
+    {
+        ["x-opt-sequence-number"] = (LiveFault.SequenceNumberUnusable, false, true),
+        ["x-opt-enqueued-time"] = (LiveFault.EnqueuedTimeUnusable, true, false),
+        ["x-opt-offset"] = (LiveFault.OffsetUnusable, true, true),
+    };
+
     [Fact]
     public void Read_EachMessageOfTheSharedCases_GivesWhatTheCaseSays()
     {
@@ -116,7 +126,13 @@ public sealed class SharedMessageTests
         long number = (long)written["seq"]!; // These three are in each event.
         string offset = (string)written["offset"]!;
         DateTimeOffset time = (DateTimeOffset)written["enqueued"]!;
-        if ((string?)written["message"]?["damage"] is not string damage)
+        string? damage = (string?)written["message"]?["damage"];
+        if (FaultOf(written, damage) is { } left)
+        {
+            LiveError error = new(left.Fault, left.HasNumber ? number : null, left.HasTime ? time : null);
+            found.ShouldBe(new LiveReading(error), name);
+        }
+        else if (damage is null)
         {
             ShouldBeSound(found.Event.ShouldNotBeNull(name), written, name);
             (found.Event.SequenceNumber, found.Event.Offset, found.Event.EnqueuedTime).ShouldBe(
@@ -124,17 +140,32 @@ public sealed class SharedMessageTests
                 name
             );
         }
-        else if (s_faults.TryGetValue(damage, out (LiveFault Fault, bool HasNumber, bool HasTime) left))
-        {
-            LiveError error = new(left.Fault, left.HasNumber ? number : null, left.HasTime ? time : null);
-            found.ShouldBe(new LiveReading(error), name);
-        }
         else
         {
             // A damage that is in neither list fails here.
             UnreadableEvent unreadable = new(new EventPosition(number, time), offset, s_unreadable[damage]);
             found.ShouldBe(new LiveReading(unreadable), name);
         }
+    }
+
+    /// <summary>The fault that ends the read at this event, or null if none does.</summary>
+    private static (LiveFault Fault, bool HasNumber, bool HasTime)? FaultOf(JsonObject written, string? damage)
+    {
+        if (damage is not null)
+        {
+            return s_faults.TryGetValue(damage, out (LiveFault, bool, bool) known) ? known : null;
+        }
+        foreach (JsonNode? pair in written["message"]?["annotations"]?.AsArray() ?? [])
+        {
+            if (
+                (string?)pair?[0]?["symbol"] is string key
+                && s_again.TryGetValue(key, out (LiveFault, bool, bool) again)
+            )
+            {
+                return again;
+            }
+        }
+        return null;
     }
 
     /// <summary>

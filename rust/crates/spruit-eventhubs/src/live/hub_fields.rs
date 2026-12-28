@@ -67,6 +67,11 @@ impl<'m> HubFields<'m> {
         matches!(name, SEQUENCE_NUMBER | ENQUEUED_TIME | OFFSET)
     }
 
+    /// Whether it is the number or the offset. A record has these two outside its annotations, so they do not count among them.
+    pub(super) fn is_number_or_offset(name: &str) -> bool {
+        matches!(name, SEQUENCE_NUMBER | OFFSET)
+    }
+
     /// Takes in an annotation. One that is none of the three changes nothing.
     pub(super) fn take(&mut self, name: &str, value: Value<'m>) {
         match name {

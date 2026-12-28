@@ -194,8 +194,6 @@ def one_map(items, place, dropped):
         if name in twice:
             continue
         content, why = converted(value)
-        if place == "annotation" and content == {"null": None}:
-            continue
         if name is WRONG or why:
             dropped.add((place, None if name is WRONG else name))
         else:
@@ -213,8 +211,6 @@ def partition_key(items, dropped):
     if PARTITION_KEY not in names:
         return None
     content, why = converted(items[names.index(PARTITION_KEY)][1])
-    if content == {"null": None} and names.count(PARTITION_KEY) == 1:
-        return None
     if names.count(PARTITION_KEY) > 1 or why or "string" not in content:
         dropped.add(("field", "partition-key"))
         return None
@@ -236,7 +232,6 @@ def fields_of(values, annotations, dropped):
     own = dict(zip(FIELD_ORDER, values, strict=False))
     own = {name: value for name, value in own.items() if value[0] != "null"}
     named = {name_of(key): value for key, value in annotations if name_of(key) in FIELDS}
-    need(all(value[0] != "null" for value in named.values()), "the cases have no rule for a null annotation named so")
     for name, value in {**named, **own}.items():
         if name in ("message-id", "correlation-id") and name in own:
             value = id_of(value)
@@ -293,6 +288,8 @@ def read(data):
     if fault:
         return "unreadable", hub
     dropped = set()
+    # EVENT-12: only the three above are looked for among the nulls too.
+    annotations = [(key, value) for key, value in annotations if value[0] != "null"]
     rest = [(key, value) for key, value in annotations if name_of(key) not in HUB_NAMES]
     twice = dropped_twice(rest) & set(FIELDS)
     need(not twice, "the cases have no rule for an annotation named so that is there twice")

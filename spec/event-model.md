@@ -6,7 +6,7 @@
 > however they were sent: over AMQP, through Kafka's endpoint or over HTTPS.*
 
 > **Status:** specified in part, with open points ([#16](https://github.com/pcshrosbree/spruit/issues/16)). Its golden data for events
-> from a Capture file is in [`testdata/stream/`](../testdata/stream/README.md); [`testdata/live/`](../testdata/live/README.md) has made-up live messages with the events that they give, some with wrong values in them. The tests of both libraries read them. [`testdata/pairs/`](../testdata/pairs/README.md) has 14 recorded events, each as a live message and as Capture's file. Cases for all conversions are still to come
+> from a Capture file is in [`testdata/stream/`](../testdata/stream/README.md); [`testdata/live/`](../testdata/live/README.md) has made-up live messages with the events that they give, some with wrong values in them. [`testdata/message-limits/`](../testdata/message-limits/README.md) has messages with very many properties (EVENT-22). The tests of both libraries read them all. [`testdata/pairs/`](../testdata/pairs/README.md) has 14 recorded events, each as a live message and as Capture's file. Cases for all conversions are still to come
 > ([#19](https://github.com/pcshrosbree/spruit/issues/19)). Both libraries make events by these rules, from a Capture file and from the bytes of a live message. The second part is internal, and no program can call it yet. Neither library receives messages yet.
 >
 > **Evidence:** the rules for events sent over AMQP rest on the runs of [decision 0019](../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md). For the other two there is [one run](../spikes/results/kafka-run.md), in December 2026 on one Standard namespace: ten events sent through
@@ -200,10 +200,10 @@ hands over a record.
 ## Annotations
 
 - **EVENT-12 [settled]. From the message annotations, or a record's `SystemProperties`, in this order:**
-  1. **[decided]** Names that occur more than once are handled first, by EVENT-15, on the entries as they are in the message or the record.
-  2. The hub's own fields are taken out for EVENT-2: `x-opt-sequence-number`, `x-opt-offset`, `x-opt-enqueued-time` and `x-opt-partition-key`. `x-opt-sequence-number-epoch`, which only live has, is left out. A record has fields of its own for the first two, so in `SystemProperties` these two names are left out unchecked. No other annotation is
+  1. **[decided]** An annotation whose value is null is passed over at once, without the indicator, because Capture stores nothing for it. For every later rule it is as if it were not there ([decision 0123](../docs/decisions/0123-limits-of-a-live-read.md)). There is one exception: the sequence number, the offset and the enqueued time of a message are looked for among all entries, and one that comes twice cannot be used (EVENT-15).
+  2. **[decided]** Names that occur more than once are handled next, by EVENT-15, on the entries that are left.
+  3. The hub's own fields are taken out for EVENT-2: `x-opt-sequence-number`, `x-opt-offset`, `x-opt-enqueued-time` and `x-opt-partition-key`. `x-opt-sequence-number-epoch`, which only live has, is left out. A record has fields of its own for the first two, so in `SystemProperties` these two names are left out unchecked. No other annotation is
      treated as the hub's.
-  3. An annotation whose value is null is left out, without the indicator, because Capture stores nothing for it.
   4. An annotation named like a field of the properties section goes to EVENT-10. If the section's own value wins, the live reader warns and counts a clash.
   5. Every other annotation follows EVENT-9. That includes `x-opt-kafka-key`, in which the hub gives the key of an event sent through Kafka's endpoint: AMQP binary live and `bytes` in a record, with the same bytes in the seven events measured.
 
@@ -221,13 +221,13 @@ hands over a record.
   - **[decided]** Each dropped value is counted as [decision 0019](../docs/decisions/0019-event-fidelity-across-capture-and-the-hub.md), point 7, says. A value dropped under EVENT-15 has the kind `repeated-key`, from both origins, and a stored partition key of the wrong type has `field-type-mismatch`. A value dropped under EVENT-21 has `invalid-value`, or `invalid-key` if its key cannot be used, also if both are wrong.
   - A value that was replaced (EVENT-9) and delivered does not set the indicator. The reader warns and counts it, where it can tell. Warnings and counts are not part of the event, and can differ between the origins.
 - **EVENT-15 [decided]. A key that a map holds twice is dropped.** Where the reader sees that the application properties or the annotations of an event, in a message or in a record, hold a key more than once, it drops **every** value of that key,
-  with the indicator, which names the key once for its place. The event keeps its place and its other values. The reader looks for repeats before it converts a value or leaves one out as null.
+  with the indicator, which names the key once for its place. The event keeps its place and its other values. The reader looks for repeats before it converts a value. An application property whose value is null is an entry like any other. An annotation whose value is null is passed over before that (EVENT-12), so a null and a value with the same key give the value.
   - **A dropped annotation counts as absent for every later rule.** If `x-opt-kafka-key` is repeated, for example, step 1 of EVENT-17 does not apply.
   - **Some annotation names have a rule of their own, which replaces the general one:**
 
     | Repeated name | What happens |
     | --- | --- |
-    | `x-opt-enqueued-time` | It counts as missing, so the read ends with an error (EVENT-4) |
+    | `x-opt-enqueued-time` | It counts as missing, also if one of the values is null, so the read ends with an error (EVENT-4) |
     | `x-opt-sequence-number`, `x-opt-offset` | In a message, the same (EVENT-5). In a record, left out as always |
     | `x-opt-sequence-number-epoch` | Left out, as always |
     | `x-opt-partition-key` | If step 1 of EVENT-17 applies, left out, without the indicator. If not, dropped as the field `partition-key` |
@@ -239,7 +239,7 @@ hands over a record.
     event measured, the hub gave only the header's last value, live over AMQP and in Capture. The reader cannot see that there was another, so the event has that value, without the indicator. A Kafka consumer, in the same run, got both.
   - **[open]** Whether the hub accepts a repeated key in an event sent over AMQP, and what it delivers and Capture stores. If live has both entries and Capture only one, the file reader cannot see the repeat, and the two origins can give different events.
 
-- **EVENT-20 [decided]. A message that cannot be read** ([decision 0113](../docs/decisions/0113-a-live-message-that-is-wrong-inside.md)). A message cannot be read if nobody can tell where one of its parts ends, or what it is:
+- **EVENT-20 [decided]. A message that cannot be read** ([decision 0113](../docs/decisions/0113-a-live-message-that-is-wrong-inside.md)). A message cannot be read if it has too many entries (EVENT-22), or if nobody can tell where one of its parts ends, or what it is:
   - a value runs past the end of the message, or has a type that AMQP does not have;
   - a section comes twice that may come only once, or in the wrong order, or its value has the wrong type;
   - a map has a key and no value;
@@ -255,6 +255,11 @@ hands over a record.
   - **The indicator** then has an entry with the place and without a key. There is one for each place, however many keys it stands for. The count of EVENT-14 has each entry that is lost, once.
   - **The other rules go first.** An offset that is wrong cannot be used (EVENT-5). A wrong partition key is dropped as the field `partition-key`, unless step 1 of EVENT-17 applies. An annotation whose value is null is left out without the indicator, also if its key cannot be used (EVENT-12). A key that comes twice is dropped with all its values, also if only one of them is wrong (EVENT-15).
   - **From a record,** the same is decided for the texts in `Properties` and `SystemProperties`, and comes with the change of both decoders. Until then, [CAP-24](capture-file.md#values) holds, and such a text is a fault of the file.
+- **EVENT-22 [decided]. A message with too many entries** ([decision 0123](../docs/decisions/0123-limits-of-a-live-read.md)). The reader takes at most as many application properties of a message, and at most as many annotations, as it takes entries in one map of a record: the limit `map-entries` of [CAP-31](capture-file.md#limits). There is one setting for both sources.
+  - **What counts:** every entry of the application properties, and every annotation but `x-opt-sequence-number`, `x-opt-offset`, and one whose value is null. An entry counts also if the reader drops it, or if its key comes twice. What is inside a list or a map does not count.
+  - **A message with more cannot be read,** and the rest is as EVENT-20 says: a gap item in the event's place, or an error if the sequence number, the enqueued time or the offset cannot be used. The reader looks for these three in all annotations, also beyond the limit. It keeps no more entries than the limit allows.
+  - **If the message is also wrong inside,** the stream is the same, whichever the reader meets first. The log says which one it met, and for the limit its name and its value.
+  - **From a record,** nothing of this holds. A record over the limit ends the read (CAP-31).
 
 ## When two events are the same
 

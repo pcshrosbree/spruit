@@ -3,6 +3,7 @@
 use super::super::message_error::MessageFault;
 use super::super::reader::{LiveError, LiveEventReader, LiveFault, LiveReading, UnreadableEvent};
 use super::bytes::{NULL, TRUE, binary, hex, list, long_compound, section, string, symbol};
+use crate::capture::limits::Limits;
 use crate::event::batch::{EventBatch, ReadState};
 use crate::event::position::EventPosition;
 use crate::{DroppedPlace, EventHubsEvent, EventProperties, PropertyValue, Timestamp};
@@ -56,8 +57,11 @@ fn properties(entries: &[&[u8]]) -> Vec<u8> {
 /// Reads the message in a read of its own.
 fn read(sections: &[Vec<u8>]) -> (Result<LiveReading, LiveError>, EventBatch) {
     let mut batch = EventBatch::new();
-    let found =
-        LiveEventReader::default().read(&sections.concat(), &mut ReadState::default(), &mut batch);
+    let found = LiveEventReader::new(Limits::default().max_map_entries).read(
+        &sections.concat(),
+        &mut ReadState::default(),
+        &mut batch,
+    );
     (found, batch)
 }
 
@@ -500,7 +504,7 @@ fn a_number_that_does_not_rise_ends_the_read() {
     for number in [7, 6] {
         let mut read = ReadState::default();
         let mut batch = EventBatch::new();
-        let mut reader = LiveEventReader::default();
+        let mut reader = LiveEventReader::new(Limits::default().max_map_entries);
         let first = reader.read(&annotations(&[]), &mut read, &mut batch);
         assert_eq!(first, Ok(LiveReading::Event));
         let second = reader.read(&annotations_of(number, &[]), &mut read, &mut batch);
@@ -532,7 +536,7 @@ fn nothing_of_a_message_shows_in_the_next_one() {
     for length in 0..=full.len() {
         let mut read = ReadState::default();
         let mut batch = EventBatch::new();
-        let mut reader = LiveEventReader::default();
+        let mut reader = LiveEventReader::new(Limits::default().max_map_entries);
         // One that is sound comes before it, so that there is something to leave behind.
         let sound = reader.read(&sound, &mut read, &mut batch);
         assert_eq!(sound, Ok(LiveReading::Event));

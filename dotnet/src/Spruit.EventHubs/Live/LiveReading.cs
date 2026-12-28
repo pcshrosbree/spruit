@@ -17,9 +17,6 @@ internal enum LiveFault
 
     /// <summary>The sequence number is not greater than that of the event before it.</summary>
     SequenceNumberNotRising,
-
-    /// <summary>The message has more properties or annotations than the reader takes.</summary>
-    TooManyEntries,
 }
 
 /// <summary>A message that ends the read. It has nothing of the message's contents but what says which event it is.</summary>

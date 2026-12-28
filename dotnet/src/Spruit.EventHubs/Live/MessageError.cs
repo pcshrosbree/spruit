@@ -1,6 +1,6 @@
 namespace Spruit.EventHubs.Live;
 
-/// <summary>Why the bytes of a message are refused.</summary>
+/// <summary>Why a message cannot be read.</summary>
 internal enum MessageError
 {
     /// <summary>A value, or the message, ends too early, or a value says that it is longer than the bytes left.</summary>
@@ -26,4 +26,9 @@ internal enum MessageError
 
     /// <summary>A section comes a second time, or after one that it has to come before.</summary>
     SectionOutOfOrder,
+
+    /// <summary>
+    /// It has more application properties or annotations than the reader takes (EVENT-22). It can be wrong inside as well.
+    /// </summary>
+    TooManyEntries,
 }
