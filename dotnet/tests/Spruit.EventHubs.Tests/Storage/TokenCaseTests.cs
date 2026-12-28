@@ -25,7 +25,7 @@ public sealed class TokenCaseTests
     [Fact]
     public void Names_OfTheSharedCases_AreAllThere()
     {
-        Names().Count.ShouldBeGreaterThanOrEqualTo(41);
+        Names().Count.ShouldBeGreaterThanOrEqualTo(42);
         RetryCase.Read("renewals.json").ShouldAllBe(one => RetryCase.IsAboutAToken(one));
     }
 

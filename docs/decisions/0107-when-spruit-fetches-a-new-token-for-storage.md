@@ -2,7 +2,7 @@
 
 > *If the token that Spruit holds for storage has less than five minutes left, Spruit tries once to get a new one before the next try, for at most 30 seconds. If that brings none, it goes on with the old one, as long as that is valid. And Spruit sends no trace id of the program to storage.*
 
-- **Status:** Superseded in part by [0124](0124-when-storage-refuses-a-token-or-a-token-has-run-out.md)
+- **Status:** Superseded in part by [0124](0124-when-storage-refuses-a-token-or-a-token-has-run-out.md) and [0126](0126-rare-moments-of-a-token-for-storage.md)
 - **Date:** 2026-12-27
 - **Deciders:** Peter Shrosbree
 - **Adds to:** [0090](0090-corrections-to-how-spruit-waits-and-tries-again.md) (points 5 and 6), [0091](0091-what-spruit-does-for-traces.md) (points 10 and 12) and [0093](0093-more-exact-rules-for-waiting-and-trying-again.md) (points 1 and 2)

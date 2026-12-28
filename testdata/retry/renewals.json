@@ -79,6 +79,33 @@
     }
   },
   {
+    "name": "a-token-that-runs-out-before-it-is-stored",
+    "description": "The new token is still valid when the credential gives it. The strategy takes its time to hear of it, and the token has run out when Spruit stores it. The old one is still valid and stays.",
+    "given": {
+      "limit": 300000,
+      "old_token_until": 240000,
+      "ended_takes": {"1": 200},
+      "strategy": [
+        {"wait": 0},
+        {"may_send": true}
+      ],
+      "tries": [
+        {"after": 400, "token": true, "new_token_until": 500}
+      ]
+    },
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "may_send", "at": 0, "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null},
+        {"call": "ended", "at": 400, "result": "answered", "elapsed": 0, "time_left": 300000, "failed_tries": 0, "last_failure": null, "http_status": null, "requested_wait": null}
+      ],
+      "tries": [
+        {"from": 0, "to": 400, "given_up": false}
+      ],
+      "end": {"at": 600, "tries": 1, "outcome": "old_token"}
+    }
+  },
+  {
     "name": "one-more-fetch-and-no-third",
     "description": "The old token has run out, and so has the new one when the request first looks at it. Spruit fetches once more. That token has run out when it comes, and the request goes on with it.",
     "given": {

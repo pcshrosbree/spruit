@@ -102,7 +102,7 @@ A cancellation or a limit has its effect at its own moment. Spruit cannot interr
 - **`old_token_until`,** in `given`, is the moment when the old token runs out, less than five minutes away. At that moment it is no longer valid.
 - **`limit`** is what the request that waits has left of its limit at the start, or `null` for none.
 - **`given_up`** is also `true` for an attempt that is cut off after 30 seconds. If the old token is still valid at that moment, an outcome at exactly 30 seconds has `before_stop`, since otherwise nobody could say which of the two Spruit sees first. A later one can't have it then.
-- **`new_token_until`,** beside `token` in a try, is the moment when the new token runs out, by the machine's clock. At that moment it is no longer valid. Without this key, it has more than five minutes left. The key is only there for a token that has run out by the request's first look at it. A test of these cases has to look at the token as the library does.
+- **`new_token_until`,** beside `token` in a try, is the moment when the new token runs out, by the machine's clock. At that moment it is no longer valid. Without this key, it has more than five minutes left. The key is only there for a token that has run out by the request's first look at it. A test of these cases has to look at the token as the library does. While the old token is valid, that look is the moment when Spruit decides whether to store the new one ([decision 0126](../../docs/decisions/0126-rare-moments-of-a-token-for-storage.md), point 2).
 - **`ended_takes`,** in `given`, says how long a call of `ended` takes. `{"1": 200}` means 200 milliseconds for the first call. Without it, each takes no time. Only a call about a token that has come has it, and no limit and no cancellation comes from its beginning to its end. The request first looks at a new token after that call.
 - **`fetch`,** in a call, is `2` for a call of the second fetch. That fetch is a request of its own for the strategy: it has another number, and its `elapsed` and failed tries begin anew. `time_left` is still about the request that waits. In `end`, `tries` counts those of both.
 - **The outcome `old_token`** means that there is no new token that can be used, and that the request goes on with the old one. `answered` means that it goes on with the token that has come last. `gave_up` is about the fetch: the request that waits for it ends with `no_token`.
@@ -122,7 +122,7 @@ A cancellation or a limit has its effect at its own moment. Spruit cannot interr
 - **Which fault it is** when a name server does not answer, a certificate is refused, or bytes come that are not HTTP. A case gives the fault by its name.
 - **The texts of errors, the log and the metrics.**
 - **A limit or a cancellation that comes while `ended` runs.** Here, that call takes no time, or neither of the two comes during it. If the limit ends only then, and `ended` throws, the exception counts.
-- **A new token that runs out between coming and the first look** while the old one is still valid.
 - **An old token that runs out while `ended` hears of a failed attempt.**
+- **What counts if Spruit looks at the time late** and more than one thing has happened by then ([decision 0126](../../docs/decisions/0126-rare-moments-of-a-token-for-storage.md), point 7).
 - **An answer that says success and is no list of files.** For the strategy it is an answer like any other.
 - **What the stream does** when a request that it needs has failed, and which events still come out after a cancellation.

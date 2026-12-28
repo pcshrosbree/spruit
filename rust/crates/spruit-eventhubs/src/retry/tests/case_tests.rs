@@ -23,7 +23,7 @@ use crate::retry::{RequestKind, RetryContext, RetryFailure, StorageMemory, TryRe
 const AT_LEAST: usize = 73;
 const NUMBER: u64 = 7;
 /// The same for a new token that is fetched while the old one is valid.
-const AT_LEAST_RENEWALS: usize = 37;
+const AT_LEAST_RENEWALS: usize = 38;
 /// So long nothing may come from storage. A new token has as long to come while the old one is valid.
 const SILENCE: u64 = 30_000;
 
