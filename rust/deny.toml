@@ -63,7 +63,9 @@ multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
 highlight = "all"
-deny = []
+# Spruit checks a page of storage's list with quick-xml, and Microsoft's storage library reads it with
+# the same. If that library moves to an incompatible version, raise ours in rust/Cargo.toml too.
+deny = [{ crate = "quick-xml", deny-multiple-versions = true }]
 skip = []
 skip-tree = []
 

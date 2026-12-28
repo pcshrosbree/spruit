@@ -17,6 +17,12 @@ updates:
       interval: weekly
     cooldown:
       default-days: 3
+    # quick-xml stays at the version that Microsoft's storage library uses, so that a program gets one of
+    # them. If that library moves to an incompatible one, raise ours by hand: `just rust-deny` fails as
+    # long as there are two. Whatever Dependabot does, scheduled.yml checks for RustSec advisories daily.
+    ignore:
+      - dependency-name: quick-xml
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
     commit-message:
       prefix: chore
       include: scope
