@@ -76,6 +76,12 @@ internal sealed class FakeHub : IAsyncDisposable
     /// <summary>What the client said in its greeting.</summary>
     public Open? Greeting { get; private set; }
 
+    /// <summary>Serves the links for tokens. Null if it only notes what comes.</summary>
+    public FakeTokenDesk? Desk { get; init; }
+
+    /// <summary>Fires when the test is over.</summary>
+    public CancellationToken IsOver => _stop.Token;
+
     /// <summary>Whether it answers a close.</summary>
     public bool AnswersClose { get; set; } = true;
 
@@ -85,7 +91,7 @@ internal sealed class FakeHub : IAsyncDisposable
     /// <summary>Ends when the client has closed the connection over TCP.</summary>
     public Task Closed => _closed.Task;
 
-    public static async Task<FakeHub> StartAsync(FakeGreeting? greeting = null)
+    public static async Task<FakeHub> StartAsync(FakeGreeting? greeting = null, FakeTokenDesk? desk = null)
     {
         using TcpListener listener = new(IPAddress.Loopback, 0);
         listener.Start();
@@ -97,7 +103,10 @@ internal sealed class FakeHub : IAsyncDisposable
             greeting ?? new FakeGreeting(),
             new NetworkStream(client, ownsSocket: true),
             new NetworkStream(served, ownsSocket: true)
-        );
+        )
+        {
+            Desk = desk,
+        };
 #pragma warning restore CA2000, IDISP001, IDISP004
         hub._running = hub.RunAsync();
         return hub;
@@ -121,13 +130,18 @@ internal sealed class FakeHub : IAsyncDisposable
 
     public Task SendAsync(byte[] bytes) => _served.WriteAsync(bytes, _stop.Token).AsTask();
 
+    /// <summary>Sends a frame on a channel, with a part of a message behind it.</summary>
+    public Task SendAsync(ushort channel, Performative command, byte[]? payload = null) =>
+        SendAsync(Encode(FrameType.Amqp, command, channel, payload));
+
     private Task SendAsync(FrameType type, Performative command) => SendAsync(Encode(type, command));
 
-    /// <summary>A frame on the first channel.</summary>
-    public static byte[] Encode(FrameType type, Performative command)
+    /// <summary>A frame, on the first channel if none is given.</summary>
+    public static byte[] Encode(FrameType type, Performative command, ushort channel = 0, byte[]? payload = null)
     {
-        using ByteBuffer frame = Frame.EncodeCommand(type, 0, command, 0);
-        return frame.Buffer.AsSpan(frame.Offset, frame.Length).ToArray();
+        payload ??= [];
+        using ByteBuffer frame = Frame.EncodeCommand(type, channel, command, payload.Length);
+        return [.. frame.Buffer.AsSpan(frame.Offset, frame.Length), .. payload];
     }
 
     private async Task RunAsync()
@@ -138,6 +152,10 @@ internal sealed class FakeHub : IAsyncDisposable
             _reached.TrySetResult();
             while (await ReadFrameAsync() is { } frame)
             {
+                if (Desk is not null && await Desk.ServesAsync(this, frame))
+                {
+                    continue;
+                }
                 await _frames.Writer.WriteAsync(frame.Command, _stop.Token);
                 if (frame.Command is Close && AnswersClose)
                 {

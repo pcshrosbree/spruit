@@ -91,10 +91,10 @@ errors, asynchronous programs and tests.
 - signs in to Azure Storage, and gets one page of the list of files;
 - makes an event from the bytes of a live message;
 - reads the hub's answer on how far a partition goes;
-- opens an encrypted connection to a hub, with AMQP on it.
+- opens an encrypted connection to a hub, with AMQP on it, and hands the hub a token there.
 
-These parts don't work together yet. Nothing fetches the files, signs in to a hub, asks it or receives events from it. So no program can
-read from a hub.
+These parts don't work together yet. Nothing fetches the files, gets a token for a hub, asks it how far a partition goes, or receives events from it. So no
+program can read from a hub.
 
 The [roadmap](https://github.com/pcshrosbree/spruit/blob/main/ROADMAP.md#where-to-start) shows how far each part is. What the reader will promise,
 and what it can't, is in [What Spruit promises about delivery](https://pcshrosbree.github.io/spruit/guide/delivery.html).

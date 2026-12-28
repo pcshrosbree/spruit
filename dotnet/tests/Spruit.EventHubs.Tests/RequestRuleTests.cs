@@ -27,6 +27,7 @@ public sealed partial class RequestRuleTests
         "Capture/CaptureBlocks.cs",
         "Capture/CaptureHeaderNeeds.cs",
         "Capture/CaptureLook.cs",
+        "Live/HubConditions.cs",
         "Live/HubEnding.cs",
         "Live/HubFields.cs",
         "Live/HubPlace.cs",

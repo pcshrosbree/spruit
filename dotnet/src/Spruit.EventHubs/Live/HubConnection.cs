@@ -88,6 +88,11 @@ internal sealed class HubConnection : IAsyncDisposable
     public Task<HubConnectionEnd> Ended => _ended.Task;
 #pragma warning restore VSTHRD003
 
+    /// <summary>Why it is over, or null while it is not. This is there before the library hears of the end.</summary>
+#pragma warning disable VSTHRD002, Ex0101 // It is there already, so nobody waits, and the task never fails.
+    public HubConnectionEnd? HowItEnded => _ended.Task.IsCompleted ? _ended.Task.GetAwaiter().GetResult() : null;
+#pragma warning restore VSTHRD002, Ex0101
+
     /// <summary>
     /// Greets the hub on a stream. The task does not fail, but for a lack of memory: each failure is an ending, and the stream is closed then.
     /// </summary>
@@ -194,6 +199,13 @@ internal sealed class HubConnection : IAsyncDisposable
         await IsFirstAsync(connection.OpenAsync(CancellationToken.None)).ConfigureAwait(false);
     }
 
+    /// <summary>A session that nobody has opened yet. It ends with the connection.</summary>
+    /// <exception cref="InvalidOperationException">The connection is not open.</exception>
+    public AmqpSession NewSession() =>
+        (_connection ?? throw new InvalidOperationException("The connection is not open.")).CreateSession(
+            new AmqpSessionSettings()
+        );
+
     /// <summary>Waits until a step of the greeting is done, or the connection is over.</summary>
     /// <returns>Whether the step was done first. If it has failed, this fails too.</returns>
     private async Task<bool> IsFirstAsync(Task step)
@@ -210,7 +222,7 @@ internal sealed class HubConnection : IAsyncDisposable
     }
 
     /// <summary>If it fails when nobody waits any more, the program must not hear of a failure that nobody has looked at.</summary>
-    private static void Observe(Task task) =>
+    internal static void Observe(Task task) =>
         task.ConfigureAwait(false).GetAwaiter().UnsafeOnCompleted(() => _ = task.Exception);
 
     /// <summary>The first call says why the connection is over. Each later one changes nothing.</summary>
@@ -240,8 +252,8 @@ internal sealed class HubConnection : IAsyncDisposable
             _ => HubEndingKind.BadAnswer,
         };
 
-    /// <summary>What it means that the hub ends a whole connection with this.</summary>
-    private static HubEndingKind KindOf(HubCondition condition) =>
+    /// <summary>What it means that the hub ends a whole connection with this, or a link that is not a receiver's.</summary>
+    internal static HubEndingKind KindOf(HubCondition condition) =>
         condition switch
         {
             HubCondition.None => HubEndingKind.ClosedWithoutError,
