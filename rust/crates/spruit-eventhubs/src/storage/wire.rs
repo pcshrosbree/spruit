@@ -12,7 +12,7 @@ use azure_core::error::ErrorKind;
 use azure_core::http::headers::Headers;
 use azure_core::http::policies::{Policy, PolicyResult};
 use azure_core::http::{AsyncRawResponse, Context, Method, Request, StatusCode, Url};
-use reqwest::header::{AUTHORIZATION, CONTENT_LENGTH, HeaderMap, TRANSFER_ENCODING};
+use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_LENGTH, HeaderMap, TRANSFER_ENCODING};
 use reqwest::{Client, ClientBuilder, Response, redirect};
 
 use super::Unusable;
@@ -113,7 +113,7 @@ impl Wire {
         })
     }
 
-    async fn answer(&self, context: &Context<'_>, request: &Request) -> PolicyResult {
+    async fn answer(&self, context: &Context<'_>, request: &mut Request) -> PolicyResult {
         let (watch, token) = context
             .value::<Watch>()
             .zip(context.value::<Token>())
@@ -148,13 +148,14 @@ impl Wire {
         Ok(())
     }
 
-    /// Sends the request once and reads its page.
+    /// Sends the request once and reads its page. It asks for the page as XML, whatever the library asks for: Spruit reads no other form.
     async fn page(
         &self,
-        request: &Request,
+        request: &mut Request,
         watch: &Watch,
         token: &Token,
     ) -> Result<Vec<u8>, Fault> {
+        request.insert_header(ACCEPT.as_str(), "application/xml");
         let body = self.body(request, watch, token).await;
         // It is known what came of the try. What is done with that is no silence of storage, however long it takes.
         watch.hearing.stands_still();

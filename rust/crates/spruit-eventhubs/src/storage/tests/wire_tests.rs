@@ -5,6 +5,10 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
+use azure_core::credentials::AccessToken;
+use azure_core::http::policies::Policy;
+use azure_core::http::{Context, Method, Request};
+use azure_core::time::OffsetDateTime;
 use miniz_oxide::deflate::compress_to_vec_zlib;
 use tokio::task::yield_now;
 use tokio::time::advance;
@@ -12,18 +16,22 @@ use tokio::time::advance;
 use super::asking::{
     StillClock, Tries, ask, last_failure, page_with_one_file, request, sender, why_not,
 };
+use super::entry_tests::properties;
 use super::server::{
     Gate, RefusingPort, SECRET, Server, Step, answer, answer_with, container_at, entry, one_file,
     page,
 };
 use super::shown::{hears_now, shown};
 use super::token_keeper_tests::keeper_with_the_secret;
-use crate::retry::{RetryFailure, TryResult};
+use crate::retry::silence::Silence;
+use crate::retry::{RequestKind, RetryFailure, TryResult};
 use crate::storage::Unusable;
 use crate::storage::container::Container;
 use crate::storage::list_page::WhichPage;
+use crate::storage::lookup::Lookup;
 use crate::storage::page_bounds::{MOST_BYTES, MOST_ENTRIES};
-use crate::storage::wire::{Fault, NoClient, why};
+use crate::storage::token::Token;
+use crate::storage::wire::{Fault, NoClient, Watch, Wire, since_1970, why};
 
 #[tokio::test]
 async fn a_kept_connection_that_closes_without_an_answer_brings_one_request() {
@@ -239,6 +247,47 @@ async fn a_page_may_have_all_its_bytes() {
     let server = Server::always(answer("200 OK", &page)).await;
     let outcome = ask(server.container()).await;
     assert_eq!(outcome.unwrap(), Ok(page_with_one_file()));
+}
+
+/// Spruit reads a page as XML, whatever the library asks for. The question about an entry gets no body, so it keeps what the library says.
+#[tokio::test]
+async fn a_listing_asks_for_xml_and_a_question_keeps_its_header() {
+    for (method, asked, expected) in [
+        (Method::Get, Some("application/another"), "application/xml"),
+        (Method::Get, None, "application/xml"),
+        (
+            Method::Head,
+            Some("application/another"),
+            "application/another",
+        ),
+    ] {
+        let said = if method == Method::Head {
+            properties("200 OK", "")
+        } else {
+            answer("200 OK", &one_file())
+        };
+        let server = Server::always(said).await;
+        let lookup = Lookup::of_the_system(Arc::default());
+        let wire = Wire::new(&server.container(), lookup, since_1970).unwrap();
+        let token = AccessToken::new("made up", OffsetDateTime::now_utc());
+        let watch = Watch::telling(Silence::of(RequestKind::ListFiles).hearing());
+        let context = Context::new()
+            .with_value(watch)
+            .with_value(Token::of(&token).unwrap());
+        let mut request = Request::new(server.container(), method);
+        if let Some(asked) = asked {
+            request.insert_header("accept", asked);
+        }
+        wire.send(&context, &mut request, &[]).await.unwrap();
+        let requests = server.requests();
+        let accepted: Vec<_> = requests[0]
+            .lines()
+            .filter_map(|line| line.split_once(": "))
+            .filter(|(name, _)| name.eq_ignore_ascii_case("accept"))
+            .map(|(_, value)| value)
+            .collect();
+        assert_eq!(accepted, [expected], "{method:?} {asked:?}");
+    }
 }
 
 #[test]
