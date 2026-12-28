@@ -5,6 +5,7 @@ mod answer_tests;
 mod asking;
 mod entry_tests;
 mod fault_tests;
+mod library_log_tests;
 mod list_page_tests;
 mod lookup_tests;
 mod page_bounds_tests;

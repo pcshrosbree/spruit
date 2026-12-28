@@ -240,7 +240,7 @@ Design:
 What this does not cover:
 
 - **The storage library's own logs and traces in Rust.** Spruit can't switch them off alone, so your program decides what to keep of them. The library logs the addresses of requests and some headers, and normally hides the token.
-  Its Cargo feature `debug` removes that protection, for Spruit's requests too. The log level `debug` does not (decision 0099, point 6).
+  Its Cargo feature `debug` removes that protection, and the log level `debug` does not (decision 0099, point 6). In its requests to storage, Spruit gives the library no token that it could read or print.
 - **The AMQP libraries' own logs and traces.** What Spruit does about them is [open](#open-questions).
 
 **What you do:** decide who may read your logs, metrics and traces. Check what your own code logs of an event. In Rust, make sure that nothing in your program turns on the storage library's Cargo feature `debug`.

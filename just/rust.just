@@ -57,6 +57,16 @@ rust-without-storage:
     cargo nextest run --package spruit-eventhubs --no-default-features --locked
     cargo test --package spruit-eventhubs --no-default-features --locked --doc
 
+# The feature `debug` of Microsoft's library for storage takes away what hides a token in its log (decision 0099, point 6). Spruit gives that
+# library none that it could print, and this shows it. The first line fails if the feature is not on. CI runs this on Linux.
+[doc("Check that the storage library's log has no token, with that library's feature `debug`")]
+[group('rust')]
+[unix]
+[working-directory('rust')]
+rust-storage-log:
+    cargo tree --package spruit-eventhubs --all-features --features azure_core/debug --locked --edges features --invert typespec_client_core --depth 1 | grep 'typespec_client_core feature "debug"'
+    cargo nextest run --package spruit-eventhubs --all-features --features azure_core/debug --locked library_log_tests
+
 # Optimised code can behave differently from a debug build, and it is what a program ships with. The
 # profile, in rust/Cargo.toml, also has overflow checks. It runs every test, even after a failure,
 # but no doctest. The variable is for the test that checks that this is no debug build. CI runs this
@@ -113,8 +123,8 @@ rust-samples-check:
 rust-samples-deny *args:
     cargo deny --locked --config ../../deny.toml check {{ args }}
 
-# The Rust checks of CI, but for coverage and the optimised tests: format, lint, forbidden calls, tests, docs and dependencies. Of
+# The Rust checks of CI, but for coverage, the optimised tests and the storage library's log: format, lint, forbidden calls, tests, docs and dependencies. Of
 # the comparisons in samples/, it checks the formatting only.
-[doc('Run the Rust checks of CI, but for coverage and the optimised tests')]
+[doc("Run the Rust checks of CI, but for coverage, the optimised tests and the storage library's log")]
 [group('rust')]
 rust-check: rust-fmt-check rust-clippy rust-forbidden-uses rust-test rust-without-storage rust-doc rust-deny

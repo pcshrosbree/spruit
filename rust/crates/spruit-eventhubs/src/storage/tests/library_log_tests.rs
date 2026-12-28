@@ -1,0 +1,229 @@
+//! What the storage library writes to the program's log (decision 0099, point 6). `just rust-storage-log` runs this with that library's Cargo
+//! feature `debug`, which takes away what hides a token there.
+//!
+//! Nothing of the log is kept: only whether two made-up words of this test stood in it.
+
+use std::error::Error;
+use std::fmt::Debug;
+use std::net::Ipv4Addr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use azure_core::http::Url;
+use tracing::field::{self, Field, Visit};
+use tracing::span::{Attributes, Id, Record};
+use tracing::{Event, Metadata, Subscriber, subscriber};
+
+use super::asking::{Tries, question, request};
+use super::entry_tests::properties;
+use super::server::{Server, answer, one_file};
+use super::token_keeper_tests::{Scripted, Way, keeper};
+use crate::storage::Unusable;
+use crate::storage::answer_error::AnswerError;
+use crate::storage::container::{Container, KindSender, PageSender};
+use crate::storage::entry_address::EntryAddress;
+use crate::storage::list_page::WhichPage;
+use crate::storage::lookup::Lookup;
+use crate::storage::wire::since_1970;
+
+/// In no answer of the server, so that it can only come from the request.
+const TOKEN: &str = "made-up-token-4712";
+/// The library writes the address of a request. So this shows that its entries were caught.
+const HOST: &str = "made-up-account.invalid";
+/// Where the library's entries come from, as decision 0099 names them.
+const LIBRARY: [&str; 2] = ["azure_core", "typespec_client_core"];
+
+/// Looks through each field of each entry and span, whoever wrote it.
+#[derive(Clone, Default)]
+struct Collector(Arc<Found>);
+
+#[derive(Default)]
+struct Found {
+    token: AtomicBool,
+    /// In an entry or a span of the library's own.
+    host: AtomicBool,
+}
+
+impl Collector {
+    fn has_token(&self) -> bool {
+        self.0.token.load(Ordering::SeqCst)
+    }
+
+    fn has_host(&self) -> bool {
+        self.0.host.load(Ordering::SeqCst)
+    }
+
+    fn fields_of(&self, writer: &Metadata<'_>) -> Fields<'_> {
+        let is_from = |library: &&str| {
+            let rest = writer.target().strip_prefix(*library);
+            rest.is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
+        };
+        Fields {
+            found: &self.0,
+            is_its_own: LIBRARY.iter().any(is_from),
+        }
+    }
+}
+
+struct Fields<'found> {
+    found: &'found Found,
+    is_its_own: bool,
+}
+
+impl Fields<'_> {
+    fn looks_at(&self, text: &str) {
+        if text.contains(TOKEN) {
+            self.found.token.store(true, Ordering::SeqCst);
+        }
+        if self.is_its_own && text.contains(HOST) {
+            self.found.host.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+impl Visit for Fields<'_> {
+    fn record_debug(&mut self, _: &Field, value: &dyn Debug) {
+        self.looks_at(&format!("{value:?}"));
+    }
+
+    /// With all that lies below the error.
+    fn record_error(&mut self, _: &Field, error: &(dyn Error + 'static)) {
+        let mut next = Some(error);
+        while let Some(error) = next {
+            self.looks_at(&format!("{error} {error:?}"));
+            next = error.source();
+        }
+    }
+}
+
+impl Subscriber for Collector {
+    fn enabled(&self, _: &Metadata<'_>) -> bool {
+        true
+    }
+
+    fn new_span(&self, span: &Attributes<'_>) -> Id {
+        span.record(&mut self.fields_of(span.metadata()));
+        Id::from_u64(1)
+    }
+
+    /// It doesn't say whose span this is.
+    fn record(&self, _: &Id, values: &Record<'_>) {
+        values.record(&mut Fields {
+            found: &self.0,
+            is_its_own: false,
+        });
+    }
+
+    fn record_follows_from(&self, _: &Id, _: &Id) {}
+
+    fn event(&self, event: &Event<'_>) {
+        event.record(&mut self.fields_of(event.metadata()));
+    }
+
+    fn enter(&self, _: &Id) {}
+
+    fn exit(&self, _: &Id) {}
+}
+
+/// A container under the made-up name, which leads to the server of the test.
+fn container_at(server: &Server) -> Container {
+    let address: Url = format!("http://{HOST}:{}/files", server.port())
+        .parse()
+        .unwrap();
+    let lookup = Lookup::asking(Arc::default(), |_| {
+        Ok(vec![(Ipv4Addr::LOCALHOST, 0).into()])
+    });
+    let (keeper, _) = keeper(&Scripted::doing(&[Way::Gives(TOKEN, 3_600)]));
+    Container::with(address, keeper, lookup, since_1970).unwrap()
+}
+
+/// Both kinds of request, each with an answer and with a refusal.
+#[tokio::test]
+async fn what_the_library_logs_never_has_the_token() {
+    for (round, status, is_a_question) in [
+        ("a page", "200 OK", false),
+        ("a page that is refused", "403 Forbidden", false),
+        ("a question", "200 OK", true),
+        ("a question that is refused", "403 Forbidden", true),
+    ] {
+        let said = if is_a_question {
+            properties(status, "")
+        } else {
+            answer(status, &one_file())
+        };
+        let server = Server::always(said).await;
+        let container = container_at(&server);
+        let strategy = Tries::at_most(1);
+        let why = |error: AnswerError| (error.why, error.head.map(|head| head.status));
+        let caught = Collector::default();
+        // The request's own task runs in this thread too.
+        let catching = subscriber::set_default(caught.clone());
+        let outcome = if is_a_question {
+            let sender = KindSender::asking(container, EntryAddress::of("a/0.avro").unwrap());
+            let outcome = question(sender, &strategy).outcome().await.unwrap();
+            outcome.map(drop).map_err(why)
+        } else {
+            let sender = PageSender::asking(container, WhichPage::default());
+            let outcome = request(sender, &strategy).outcome().await.unwrap();
+            outcome.map(drop).map_err(why)
+        };
+        drop(catching);
+
+        let expected = if status == "200 OK" {
+            Ok(())
+        } else {
+            Err((Unusable::Refused, Some(403)))
+        };
+        assert_eq!(outcome, expected, "{round}");
+        let requests = server.requests();
+        assert_eq!(requests.len(), 1, "{round}");
+        assert!(requests[0].contains(TOKEN), "{round}: it had no token");
+        assert!(caught.has_host(), "{round}: no entry was caught");
+        assert!(!caught.has_token(), "{round}: the token is in the log");
+    }
+}
+
+fn caught_from(writes: impl FnOnce()) -> Collector {
+    let caught = Collector::default();
+    subscriber::with_default(caught.clone(), writes);
+    caught
+}
+
+/// In an entry, in a span, in what a span gets later, and below an error.
+#[test]
+fn a_token_in_the_log_is_found() {
+    #[derive(Debug, thiserror::Error)]
+    #[error("a failure")]
+    struct Outer(#[source] Inner);
+
+    #[derive(Debug, thiserror::Error)]
+    #[error("{}", TOKEN)]
+    struct Inner;
+
+    assert!(caught_from(|| tracing::debug!("Bearer {TOKEN}")).has_token());
+    assert!(caught_from(|| drop(tracing::info_span!("it", with = TOKEN))).has_token());
+    let later = caught_from(|| {
+        let span = tracing::info_span!("it", with = field::Empty);
+        span.record("with", TOKEN);
+    });
+    assert!(later.has_token());
+    let below = caught_from(|| {
+        let error = Outer(Inner);
+        tracing::debug!(error = &error as &(dyn Error + 'static));
+    });
+    assert!(below.has_token());
+    assert!(!caught_from(|| tracing::debug!("nothing")).has_token());
+}
+
+/// The HTTP client below the library writes to the log too, and it can name the host.
+#[test]
+fn only_entries_of_the_library_count_as_caught() {
+    let of_the_library = caught_from(|| tracing::debug!(target: "azure_core::http", "{HOST}"));
+    assert!(of_the_library.has_host());
+    for other in [
+        caught_from(|| tracing::debug!(target: "hyper_util::client", "{HOST}")),
+        caught_from(|| tracing::debug!(target: "azure_core_of_others", "{HOST}")),
+    ] {
+        assert!(!other.has_host());
+    }
+}

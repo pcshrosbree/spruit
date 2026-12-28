@@ -358,12 +358,13 @@ The toolchain is pinned in `rust-toolchain.toml` at the repository root, and `ru
 
 ## Before you finish
 
-Run the recipes, not bare Cargo commands; each chooses the flags the bare command would get wrong. `just rust-check` runs all the recipes below but `rust-test-release` in one command; you can also run them one by one.
+Run the recipes, not bare Cargo commands; each chooses the flags the bare command would get wrong. `just rust-check` runs all the recipes below but `rust-test-release` and `rust-storage-log` in one command; you can also run them one by one.
 
 - [ ] **Format and lint:** `just rust-fmt-check` and `just rust-clippy`.
 - [ ] **Forbidden calls:** `just rust-forbidden-uses` after any change to a `clippy.toml` or to `rust/forbidden-uses/`.
 - [ ] **Tests:** `just rust-test`. It runs nextest and then the doctests.
 - [ ] **Without storage:** `just rust-without-storage`. It lints and tests `spruit-eventhubs` without its feature `storage`, which the other recipes turn on.
+- [ ] **A change to how a request to storage gets its token:** also `just rust-storage-log`, on Linux or macOS. It checks that the log of Microsoft's library has no token, also with that library's feature `debug`. `rust-check` leaves it out, and CI runs it on Linux.
 - [ ] **Arithmetic or a hot path touched:** also `just rust-test-release`, which `rust-check` leaves out. It runs the unit and integration tests, optimised and with overflow checks, as CI does on Linux.
 - [ ] **Docs:** `just rust-doc`, with rustdoc warnings denied.
 - [ ] **Dependencies:** `just rust-deny` after any dependency change.
