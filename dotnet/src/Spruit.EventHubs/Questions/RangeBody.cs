@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Unicode;
 using System.Xml;
 using Spruit.EventHubs.Events;
@@ -41,9 +42,7 @@ internal static class RangeBody
             using XmlReader reader = XmlReader.Create(bytes, settings);
             while (reader.Read())
             {
-                bool isOther =
-                    reader.NodeType is XmlNodeType.XmlDeclaration && !IsUtf8(reader.GetAttribute("encoding"));
-                if (isOther || !fields.TryTake(reader))
+                if (!IsAllowed(reader) || !fields.TryTake(reader))
                 {
                     return null;
                 }
@@ -54,6 +53,21 @@ internal static class RangeBody
             return null;
         }
         return IsFor(question, fields) ? AnswerOf(fields) : null;
+    }
+
+    /// <summary>
+    /// Whether the node is one that an answer can have (ITEM-26). .NET's reader takes other versions of XML too, also some that are none, and an
+    /// element with the prefix that XML keeps for namespaces.
+    /// </summary>
+    private static bool IsAllowed(XmlReader reader)
+    {
+        if (reader.NodeType is XmlNodeType.XmlDeclaration)
+        {
+            return string.Equals(reader.GetAttribute("version"), "1.0", StringComparison.Ordinal)
+                && IsUtf8(reader.GetAttribute("encoding"));
+        }
+        return reader.NodeType is not XmlNodeType.Element
+            || !string.Equals(reader.Prefix, "xmlns", StringComparison.Ordinal);
     }
 
     /// <summary>The hub writes UTF-8, and a body need not say so.</summary>
@@ -80,18 +94,20 @@ internal static class RangeBody
             && parts[0].IndexOf(':', StringComparison.Ordinal) == parts[0].Length - 1
             && parts[1].Length == 0
             && parts[2].Length > 0
+            && parts[3].Length > 0
             && IsName(parts[3], question.Hub)
             && string.Equals(parts[4], "consumergroups", StringComparison.Ordinal)
+            && parts[5].Length > 0
             && IsName(parts[5], question.ConsumerGroup)
             && string.Equals(parts[6], "partitions", StringComparison.Ordinal)
-            && string.Equals(Uri.UnescapeDataString(parts[7]), question.Partition, StringComparison.Ordinal);
+            && parts[7].Length > 0
+            && string.Equals(Decoded(parts[7]), question.Partition, StringComparison.Ordinal);
     }
 
     /// <summary>Whether a part of the address is this name. A to Z count as a to z, and every other character as it is.</summary>
     private static bool IsName(string part, string name)
     {
-        string own = Uri.UnescapeDataString(part);
-        if (own.Length != name.Length)
+        if (Decoded(part) is not string own || own.Length != name.Length)
         {
             return false;
         }
@@ -103,6 +119,39 @@ internal static class RangeBody
             }
         }
         return true;
+    }
+
+    /// <summary>
+    /// The name with its percent-encoding undone once, or null if that isn't UTF-8. <see cref="Uri.UnescapeDataString(string)"/> would leave such
+    /// bytes as they are written, and then <c>%FF</c> would pass for a name with these three characters.
+    /// </summary>
+    private static string? Decoded(string part)
+    {
+        byte[] written = Encoding.UTF8.GetBytes(part);
+        int length = 0;
+        for (int i = 0; i < written.Length; i++)
+        {
+            byte own = written[i];
+            // A percent sign that no two digits follow stands for itself.
+            if (
+                own == '%'
+                && i + 2 < written.Length
+                && byte.TryParse(
+                    written.AsSpan(i + 1, 2),
+                    NumberStyles.AllowHexSpecifier,
+                    CultureInfo.InvariantCulture,
+                    out byte encoded
+                )
+            )
+            {
+                own = encoded;
+                i += 2;
+            }
+            // What is written is never ahead of what is read.
+            written[length++] = own;
+        }
+        Span<byte> bytes = written.AsSpan(0, length);
+        return Utf8.IsValid(bytes) ? Encoding.UTF8.GetString(bytes) : null;
     }
 
     private static char SmallOf(char letter) => char.IsAsciiLetterUpper(letter) ? (char)(letter - 'A' + 'a') : letter;

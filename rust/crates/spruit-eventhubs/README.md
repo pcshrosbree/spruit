@@ -89,9 +89,14 @@ damaged files, errors, asynchronous programs and tests.
 - **An identifier and a counter in each event,** for a program that has to know whether an event is missing or came twice. We plan that
   Spruit writes both when it sends, and checks them when it reads. None of this is built yet.
 
-**Built, not yet exposed:** some parts of the reader are in this crate already, with tests, and no program can call them yet. One part reads a partition's files
-one after the other from memory. Another gets one page of the list of files from Azure Storage. A third makes an event from the bytes of a live
-message. They aren't connected to each other. Nothing fetches the files themselves or connects to a hub yet.
+**Built, not yet exposed:** some parts of the reader are in this crate already, with tests, and no program can call them yet. There is code that
+
+- reads a partition's files one after the other from memory;
+- gets one page of the list of files from Azure Storage;
+- makes an event from the bytes of a live message;
+- reads the hub's answer on how far a partition goes.
+
+These parts don't work together yet. Nothing fetches the files themselves or connects to a hub.
 
 The [roadmap](https://github.com/pcshrosbree/spruit/blob/main/ROADMAP.md#where-to-start) shows how far each part is. What the reader will promise, and
 what it can't, is in [What Spruit promises about delivery](https://pcshrosbree.github.io/spruit/guide/delivery.html).

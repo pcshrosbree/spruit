@@ -175,8 +175,8 @@ program can call it yet. It gets a list of files, each either whole in memory or
 gone or archived, and the read ends with that list. It asks no storage for files.
 
 **Beside it are parts that are not joined to it yet:** in both libraries, asking storage for one page of the list of files,
-the rules for trying a request again, those for file names, and making an event from the
-bytes of a live message. .NET can also read the hub's answer to the question how far a partition goes. Nothing sends that question yet.
+the rules for trying a request again, those for file names, making an event from the
+bytes of a live message, and reading the hub's answer to the question how far a partition goes. Nothing sends that question yet.
 .NET can also sign in to storage before a request, and open an encrypted connection to a hub, whose certificate it checks. Nothing uses
 that connection yet: signing in to the hub, and receiving events from it over AMQP, are still missing.
 

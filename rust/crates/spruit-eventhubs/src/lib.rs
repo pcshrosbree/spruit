@@ -86,6 +86,12 @@ mod names;
     expect(dead_code, reason = "no public read goes over several files yet")
 )]
 mod partition;
+#[cfg(feature = "storage")]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "nothing asks the hub a question yet")
+)]
+mod question;
 mod read_error;
 #[cfg_attr(
     not(test),

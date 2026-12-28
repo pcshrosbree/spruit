@@ -36,6 +36,82 @@ public sealed class RangeBodyTests
         Read(RangeText.Never).ShouldBe(new RangeAnswer(null));
 
     [Theory]
+    [InlineData("1.0", true)]
+    [InlineData("1.0?", false)]
+    [InlineData("1.00", false)]
+    [InlineData("1.1", false)]
+    [InlineData("1.0 ", false)]
+    [InlineData("1.0.0", false)]
+    [InlineData("1.", false)]
+    [InlineData("1.\u0660", false)]
+    public void Read_Version_HasToBe10(string version, bool is10) =>
+        (Read($"<?xml version=\"{version}\"?>{RangeText.Answer}") is not null).ShouldBe(is10);
+
+    /// <summary>Only an element's name is meant. An attribute with this prefix says what another prefix stands for.</summary>
+    [Theory]
+    [InlineData("<xmlns:x/>", false)]
+    [InlineData("<x><xmlns:x></xmlns:x></x>", false)]
+    [InlineData("<x xmlns:a=\"urn:a\"/>", true)]
+    [InlineData("<xmlns/>", true)]
+    public void Read_ElementWithThePrefixOfNamespaces_GivesNothing(string more, bool isAllowed) =>
+        (ReadWith("</entry>", more + "</entry>") is not null).ShouldBe(isAllowed);
+
+    /// <summary>Bytes that aren't UTF-8 are no name, also not one that is written like them. Another percent sign stands for itself.</summary>
+    [Theory]
+    [InlineData("%FF", "%FF", false)]
+    [InlineData("%FF", "\uFFFD", false)]
+    [InlineData("%25FF", "%FF", true)]
+    [InlineData("%2525", "%25", true)]
+    [InlineData("%c3%A9%", "\u00e9%", true)]
+    [InlineData("%c3", "\u00c3", false)]
+    [InlineData("%4", "%4", true)]
+    [InlineData("%4g%41", "%4GA", true)]
+    public void Read_HubInPercentEncoding_IsDecodedOnce(string written, string hub, bool isIt) =>
+        (
+            RangeBody.Read(
+                Encoding.UTF8.GetBytes(
+                    With(
+                        RangeText.Answer,
+                        "net/orders/consumergroups/$Default/partitions/0?timeout=60&amp;api-version=2015-01</id>",
+                        $"net/{written}/consumergroups/$Default/partitions/0</id>"
+                    )
+                ),
+                RangeText.Question with
+                {
+                    Hub = hub,
+                }
+            )
+            is not null
+        ).ShouldBe(isIt);
+
+    /// <summary>No part of the address may be empty, also if the question has an empty name there.</summary>
+    [Theory]
+    [InlineData("/consumergroups/g/partitions/0", "", "g", "0")]
+    [InlineData("h/consumergroups//partitions/0", "h", "", "0")]
+    [InlineData("h/consumergroups/g/partitions/", "h", "g", "")]
+    public void Read_EmptyPart_GivesNothing(string path, string hub, string group, string partition)
+    {
+        RangeQuestion question = new("n", hub, group, partition);
+        string body = RangeText
+            .Answer.Replace(
+                System.Security.SecurityElement.Escape(RangeText.Id),
+                $"sb://n/{path}",
+                StringComparison.Ordinal
+            )
+            .Replace("<title type=\"text\">0</title>", "", StringComparison.Ordinal);
+        RangeBody.Read(Encoding.UTF8.GetBytes(body), question).ShouldBeNull();
+        // The same with a name in each place.
+        RangeBody
+            .Read(
+                Encoding.UTF8.GetBytes(
+                    body.Replace($"sb://n/{path}", "sb://n/h/consumergroups/g/partitions/%30", StringComparison.Ordinal)
+                ),
+                new("n", "h", "g", "0")
+            )
+            .ShouldNotBeNull();
+    }
+
+    [Theory]
     [InlineData("0", "0")]
     [InlineData("9223372036854775807", "9223372036854775807")]
     [InlineData("5", "6")]

@@ -831,5 +831,26 @@
     "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
     "body": "<feed xmlns=\"http://www.w3.org/2005/Atom\"><entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry></feed>",
     "result": null
+  },
+  {
+    "name": "another-version-of-xml",
+    "description": "The declaration names the version `1.01`. XML's newest edition allows such a version, and Spruit does not.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<?xml version=\"1.01\" encoding=\"utf-8\"?><entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "a-version-that-is-none",
+    "description": "The declaration names the version `1.0?`. That is no version, so the XML is not well-formed.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<?xml version=\"1.0?\" encoding=\"utf-8\"?><entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
+  },
+  {
+    "name": "an-element-with-the-prefix-xmlns",
+    "description": "An element that does not count has the prefix `xmlns`. XML keeps that one for itself, and no element can have it.",
+    "asked": {"hub": "telemetry", "group": "$Default", "partition": "3"},
+    "body": "<entry xmlns=\"http://www.w3.org/2005/Atom\"><id>sb://example.servicebus.windows.net/telemetry/consumergroups/$Default/partitions/3?timeout=60&amp;api-version=2015-01</id><title type=\"text\">3</title><xmlns:x/><published>2026-12-16T08:00:00Z</published><updated>2026-12-16T08:00:00Z</updated><content type=\"application/xml\"><PartitionDescription xmlns=\"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><SizeInBytes>33554432</SizeInBytes><BeginSequenceNumber>120</BeginSequenceNumber><EndSequenceNumber>4711</EndSequenceNumber><IncomingBytesPerSecond>0</IncomingBytesPerSecond><OutgoingBytesPerSecond>0</OutgoingBytesPerSecond><LastEnqueuedOffset>2062040</LastEnqueuedOffset><LastEnqueuedTimeUtc>2026-12-17T09:00:42.294Z</LastEnqueuedTimeUtc></PartitionDescription></content></entry>",
+    "result": null
   }
 ]

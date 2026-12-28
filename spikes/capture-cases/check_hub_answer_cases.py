@@ -53,7 +53,8 @@ def texts(body):
     def no_types(*_):
         raise NotValid("a document type")
 
-    def declared(_version, encoding, _alone):
+    def declared(version, encoding, _alone):
+        need(version == "1.0", "another version of XML")
         need(encoding is None or encoding.lower() == "utf-8", "another encoding")
 
     def start(name, _):
