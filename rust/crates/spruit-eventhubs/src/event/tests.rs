@@ -206,6 +206,37 @@ fn an_event_at_fault_leaves_the_state_as_it_was() {
     );
 }
 
+/// Whoever begins anew says where the merge time stands. Nothing of the events before is left, and only the events at these places come out.
+#[test]
+fn a_state_that_begins_anew_has_only_the_merge_time_that_it_is_given() {
+    let mut read = ReadState::default();
+    let mut batch = EventBatch::new();
+    batch.stored_mut().clear(NO_LIMIT);
+    let time = [("x-opt-enqueued-time", PropertyValue::Long(50))];
+    for number in [5, 6, 7] {
+        add(batch.stored_mut(), number, false, &time, &[]);
+    }
+    batch.resolve(&mut read).unwrap();
+
+    for merge_time in [Some(100), Some(20), None] {
+        read.begin_anew(merge_time);
+        assert_eq!((read.last(), read.last_sequence_number()), (None, None));
+        batch.resolve_range(1..2, &mut read).unwrap();
+        let events = batch.events();
+        let came: Vec<_> = events
+            .map(|event| {
+                (
+                    event.sequence_number(),
+                    event.merge_time().unix_milliseconds(),
+                )
+            })
+            .collect();
+        let expected = merge_time.map_or(50, |time| time.max(50));
+        assert_eq!(came, [(6, expected)]);
+        assert_eq!(read.last_sequence_number(), Some(6));
+    }
+}
+
 /// A fault does not make the state forget the last event that came out.
 #[test]
 fn a_number_from_before_a_fault_is_still_refused_after_it() {

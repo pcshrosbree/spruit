@@ -6,13 +6,13 @@
 
 mod files_error;
 mod listed_file;
+mod memory_read;
 mod resume;
 mod search;
+mod steps;
 
 use std::iter::FusedIterator;
 
-use crate::ReadError;
-use crate::capture::error_name::ErrorName;
 use crate::capture::limits::Limits;
 use crate::capture_file::{BlockEvents, FileEvents};
 use crate::event::batch::{EventBatch, ReadState};
@@ -156,20 +156,7 @@ impl<'f> FilesRead<'f> {
         // The file at fault is the one that was opened last.
         let file = self.next.checked_sub(1).and_then(|at| self.files.get(at));
         let name = file.map_or("", |file| file.name);
-        match error {
-            FilesError::Read(ReadError::Capture(error)) => FilesError::Read(ReadError::Capture(
-                error.in_file(name).after(last).with_new_start(new_start),
-            )),
-            FilesError::Unavailable(mut file) => {
-                file.file = ErrorName::of(name);
-                file.last_sequence_number = last;
-                file.new_start = new_start;
-                FilesError::Unavailable(file)
-            }
-            FilesError::Read(ReadError::OutOfMemory | ReadError::Io(_))
-            | FilesError::OffsetNotFound { .. }
-            | FilesError::PositionMismatch(_) => error,
-        }
+        error.described(name, last, new_start)
     }
 
     /// The number of the first event behind the failed file, if a new read can start there. The search passes over files

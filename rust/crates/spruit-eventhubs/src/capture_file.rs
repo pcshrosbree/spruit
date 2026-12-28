@@ -4,7 +4,7 @@ mod blocks;
 mod file_events;
 
 pub use blocks::{CaptureBlock, CaptureBlocks};
-pub(crate) use file_events::{BlockEvents, FileEvents};
+pub(crate) use file_events::{BlockEvents, FileEvents, unusable};
 
 use std::fmt;
 

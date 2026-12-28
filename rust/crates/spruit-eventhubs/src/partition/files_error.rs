@@ -2,6 +2,7 @@
 
 use super::listed_file::Unavailable;
 use super::resume::Reference;
+use super::steps::FailureKind;
 use crate::capture::batch::push_row;
 use crate::capture::error_name::ErrorName;
 use crate::event::position::EventPosition;
@@ -108,6 +109,47 @@ impl FilesError {
             last_sequence_number: None,
             new_start: None,
         })
+    }
+
+    /// What the program needs to go on (ITEM-22): the file's name, the number of the last event that it has had, and where a new read can start.
+    pub(super) fn described(self, name: &str, last: Option<i64>, new_start: Option<i64>) -> Self {
+        match self {
+            Self::Read(ReadError::Capture(error)) => Self::Read(ReadError::Capture(
+                error.in_file(name).after(last).with_new_start(new_start),
+            )),
+            Self::Unavailable(mut file) => {
+                file.file = ErrorName::of(name);
+                file.last_sequence_number = last;
+                file.new_start = new_start;
+                Self::Unavailable(file)
+            }
+            Self::Read(ReadError::OutOfMemory | ReadError::Io(_))
+            | Self::OffsetNotFound { .. }
+            | Self::PositionMismatch(_) => self,
+        }
+    }
+
+    /// What the machine that goes over the files is told of a file's fault.
+    pub(super) fn kind(&self) -> FailureKind {
+        match self {
+            Self::Unavailable(file) => match file.why {
+                Unavailable::Changed | Unavailable::Gone => FailureKind::ChangedOrGone,
+                Unavailable::InArchiveTier => FailureKind::InArchiveTier,
+            },
+            Self::Read(ReadError::Capture(error)) => {
+                if error.kind() == CaptureErrorKind::LimitExceeded {
+                    FailureKind::SomebodyHasToAct
+                } else if self.group() == Group::Refused {
+                    FailureKind::Refused
+                } else {
+                    FailureKind::Damaged
+                }
+            }
+            // The last two are no fault of a file.
+            Self::Read(ReadError::OutOfMemory | ReadError::Io(_))
+            | Self::OffsetNotFound { .. }
+            | Self::PositionMismatch(_) => FailureKind::CannotGoOn,
+        }
     }
 
     /// Whether the file cannot be used, so that a new read has to start behind it. Otherwise somebody has to act, and the

@@ -123,16 +123,26 @@ impl<'f, D: Disk> FileEvents<'f, D> {
 
     /// The error for an event of the block that was read last. `last` is the number of the last event that came out.
     pub(crate) fn unusable(&self, error: &EventError, last: Option<i64>) -> ReadError {
-        let kind = match error.fault {
-            EventFault::SequenceNumberNotRising => CaptureErrorKind::SequenceNumberNotRising,
-            EventFault::EnqueuedTimeUnusable => CaptureErrorKind::EnqueuedTimeUnusable,
-            EventFault::OffsetUnusable => CaptureErrorKind::OffsetUnusable,
-        };
-        let (block, place) = (self.reader.block_offset(), error.place);
-        let words = format!("record {place} of the block at byte {block}: {error}");
-        let error = CaptureFormatError::of_event(kind, block, place, error.sequence_number, words);
-        ReadError::Capture(error.after(last))
+        unusable(error, self.block_offset(), last)
     }
+
+    /// Where the block began that was read last.
+    pub(crate) fn block_offset(&self) -> usize {
+        self.reader.block_offset()
+    }
+}
+
+/// The error for an event of the block that begins at the byte `block`. `last` is the number of the last event that came out.
+pub(crate) fn unusable(error: &EventError, block: usize, last: Option<i64>) -> ReadError {
+    let kind = match error.fault {
+        EventFault::SequenceNumberNotRising => CaptureErrorKind::SequenceNumberNotRising,
+        EventFault::EnqueuedTimeUnusable => CaptureErrorKind::EnqueuedTimeUnusable,
+        EventFault::OffsetUnusable => CaptureErrorKind::OffsetUnusable,
+    };
+    let place = error.place;
+    let words = format!("record {place} of the block at byte {block}: {error}");
+    let error = CaptureFormatError::of_event(kind, block, place, error.sequence_number, words);
+    ReadError::Capture(error.after(last))
 }
 
 /// What a block gave, or `None` if it has no event. If there was no memory for all of its events, none of them comes out

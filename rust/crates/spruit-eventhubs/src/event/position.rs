@@ -2,6 +2,7 @@
 
 use super::batch::ENQUEUED_TIME;
 use super::error::EventFault;
+use super::judge::Head;
 use super::time;
 use crate::Timestamp;
 use crate::capture::PropertyValue;
@@ -18,14 +19,8 @@ pub(crate) struct EventPosition {
 impl EventPosition {
     /// Where a stored event is that a read names as its reference. Such an event needs an offset too (ITEM-19).
     pub(crate) fn of(stored: StoredEvent<'_>) -> Result<Self, EventFault> {
-        let enqueued_time = enqueued_time(stored).ok_or(EventFault::EnqueuedTimeUnusable)?;
-        if stored.offset().is_empty() {
-            return Err(EventFault::OffsetUnusable);
-        }
-        Ok(Self {
-            sequence_number: stored.sequence_number(),
-            enqueued_time,
-        })
+        let judged = Head::of(stored).judge_fields();
+        judged.map_err(|unfit| unfit.fault)
     }
 }
 

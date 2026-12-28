@@ -1,7 +1,10 @@
 //! A block's events: the stored values, and what each of them is to the program.
 
-use super::error::{EventError, EventFault, ResolveError};
+use std::ops;
+
+use super::error::{EventError, ResolveError};
 use super::field::Field;
+use super::judge::{Head, Unfit, judge_number};
 use super::position::EventPosition;
 use super::rows::{DroppedKey, DroppedRow, EventRow, Meaning, PartitionKey, Range, SystemRow};
 use super::{DroppedPlace, EventHubsEvent, text, time};
@@ -61,6 +64,13 @@ impl ReadState {
     /// Lets go of an event that the read has only started after.
     pub(crate) fn forget_what_was_not_given(&mut self) {
         self.last = self.last.filter(|_| self.given);
+    }
+
+    /// Starts with this merge time and after no event.
+    pub(crate) fn begin_anew(&mut self, merge_time: Option<i64>) {
+        self.merge_time = merge_time;
+        self.last = None;
+        self.given = false;
     }
 
     /// The merge time that an event with this enqueued time gets.
@@ -138,9 +148,19 @@ impl EventBatch {
         first: usize,
         read: &mut ReadState,
     ) -> Result<(), ResolveError> {
+        self.resolve_range(first..usize::MAX, read)
+    }
+
+    /// The same for the events at these places alone.
+    pub(crate) fn resolve_range(
+        &mut self,
+        places: ops::Range<usize>,
+        read: &mut ReadState,
+    ) -> Result<(), ResolveError> {
         self.rows.clear();
-        self.first = first;
-        for (place, stored) in self.stored.events().enumerate().skip(first) {
+        self.first = places.start;
+        let stored = self.stored.events().enumerate();
+        for (place, stored) in stored.take(places.end).skip(places.start) {
             self.rows.add(place, stored, read)?;
         }
         Ok(())
@@ -232,33 +252,25 @@ impl Rows {
         read: &mut ReadState,
     ) -> Result<(), ResolveError> {
         let sequence_number = stored.sequence_number();
-        let at_fault = |fault, enqueued_time| EventError {
-            fault,
+        let at_fault = |unfit: Unfit| EventError {
+            fault: unfit.fault,
             place,
             sequence_number,
-            enqueued_time,
+            enqueued_time: unfit.enqueued_time,
         };
-        if read
-            .last
-            .is_some_and(|last| sequence_number <= last.sequence_number)
-        {
-            return Err(at_fault(EventFault::SequenceNumberNotRising, None).into());
-        }
+        let last = read.last.map(|last| last.sequence_number);
+        judge_number(sequence_number, last).map_err(at_fault)?;
         let (system, properties, dropped) =
             (self.system.len(), self.properties.len(), self.dropped.len());
         let found = self.system_properties(stored, &mut read.order)?;
-        let enqueued_time = found
-            .enqueued_time
-            .filter(|time| time::in_range(*time))
-            .ok_or(at_fault(EventFault::EnqueuedTimeUnusable, None))?;
-        let position = EventPosition {
+        let time = found.enqueued_time.filter(|time| time::in_range(*time));
+        let head = Head {
             sequence_number,
-            enqueued_time: Timestamp::new(enqueued_time),
+            enqueued_time: time.map(Timestamp::new),
+            offset: stored.offset(),
         };
-        if stored.offset().is_empty() {
-            let time = Some(position.enqueued_time);
-            return Err(at_fault(EventFault::OffsetUnusable, time).into());
-        }
+        let position = head.judge_fields().map_err(at_fault)?;
+        let enqueued_time = position.enqueued_time.unix_milliseconds();
         let partition_key = self.partition_key(stored, &found)?;
         self.own_properties(stored, &mut read.order)?;
         let merge_time = read.merge_time_of(enqueued_time);

@@ -1,7 +1,9 @@
 //! The partition cases in `testdata/partition/`, which both languages share, and what a case cannot show.
 
 mod made_files;
+mod memory_read_tests;
 mod small_list_tests;
+mod steps_tests;
 
 use std::fs;
 use std::path::Path;
@@ -88,8 +90,14 @@ fn read(files: &[ListedFile<'_>], limits: Limits, include_offset: bool) -> Seen 
 }
 
 fn read_from(start: Start, files: &[ListedFile<'_>], limits: Limits, include_offset: bool) -> Seen {
+    seen_of(FilesRead::new(files, start, limits), include_offset)
+}
+
+fn seen_of(
+    mut items: impl Iterator<Item = Result<Item, FilesError>>,
+    include_offset: bool,
+) -> Seen {
     let (mut lines, mut batches, mut seen) = (Vec::new(), Vec::new(), Vec::new());
-    let mut items = FilesRead::new(files, start, limits);
     let end = items.try_for_each(|item| {
         match item? {
             Item::Gap(gap) => lines.push(written_gap(&gap)),
