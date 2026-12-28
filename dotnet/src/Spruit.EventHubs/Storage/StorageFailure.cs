@@ -10,30 +10,8 @@ namespace Spruit.EventHubs.Storage;
 /// </summary>
 internal static class StorageFailure
 {
-    /// <summary>Whether this exception, or one inside it, says that there was not enough memory.</summary>
-    public static bool IsLackOfMemory(Exception exception)
-    {
-        for (Exception? one = exception; one is not null; one = one.InnerException)
-        {
-            if (one is OutOfMemoryException)
-            {
-                return true;
-            }
-            if (one is AggregateException several)
-            {
-                // The first of them is also the inner one. So the way ends here.
-                foreach (Exception each in several.InnerExceptions)
-                {
-                    if (IsLackOfMemory(each))
-                    {
-                        return true;
-                    }
-                }
-                return false;
-            }
-        }
-        return false;
-    }
+    /// <inheritdoc cref="LackOfMemory.IsIn"/>
+    public static bool IsLackOfMemory(Exception exception) => LackOfMemory.IsIn(exception);
 
     /// <summary>What a try is for which there was not enough memory.</summary>
     /// <param name="current">The try.</param>

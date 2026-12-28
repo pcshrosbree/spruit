@@ -57,6 +57,7 @@ public sealed partial class RequestRuleTests
         "Reading/Unavailable.cs",
         "Retries/Backoff.cs",
         "Retries/IRetryStrategy.cs",
+        "Retries/LackOfMemory.cs",
         "Retries/RequestEnd.cs",
         "Retries/RequestResult.cs",
         "Retries/RequestSteps.cs",
@@ -183,6 +184,22 @@ public sealed partial class RequestRuleTests
     [Fact]
     public void HttpClient_OfDotNet_IsInTwoFiles() =>
         FilesWith(IsHttp).ShouldBe(["Storage/StorageConnection.cs", Sending]);
+
+    /// <summary>A call, also the one that blocks a thread. A credential that Spruit writes itself has these methods too, but does not call them.</summary>
+    [GeneratedRegex(@"\.GetToken(?:Async)?\(", RegexOptions.None, matchTimeoutMilliseconds: 10_000)]
+    private static partial Regex CallOfACredential { get; }
+
+    /// <summary>The place for tokens (decision 0118, point 1): one call in one file.</summary>
+    [Fact]
+    public void Credential_OfTheProgram_IsCalledInOnePlace() =>
+        Directory
+            .EnumerateFiles(s_sources, "*.cs", SearchOption.AllDirectories)
+            .SelectMany(file =>
+                File.ReadLines(file)
+                    .Where(line => CallOfACredential.IsMatch(TextOrComment.Replace(line, " ")))
+                    .Select(_ => Path.GetRelativePath(s_sources, file).Replace('\\', '/'))
+            )
+            .ShouldBe(["Tokens/CredentialCalls.cs"]);
 
     public static TheoryData<string> Names() => [.. s_names];
 
