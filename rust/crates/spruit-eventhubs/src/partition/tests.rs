@@ -1,5 +1,8 @@
 //! The partition cases in `testdata/partition/`, which both languages share, and what a case cannot show.
 
+mod made_files;
+mod small_list_tests;
+
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
@@ -43,15 +46,20 @@ fn bound(position: EventPosition) -> Value {
     json!({ "seq": position.sequence_number, "enqueued": written_time(position.enqueued_time) })
 }
 
-fn written_gap(gap: &Gap) -> Value {
-    let (reason, requested) = match gap.reason {
+/// The name of the check that failed, and the number that a start asked for.
+fn reason_of(gap: &Gap) -> (&'static str, Option<i64>) {
+    match gap.reason {
         GapReason::StartUnavailable { requested } => ("start-unavailable", Some(requested)),
         GapReason::FilesContinuityUnproven => ("files-continuity-unproven", None),
         GapReason::FileUnreadable => ("file-unreadable", None),
         GapReason::FilesPositionMissing => ("files-position-missing", None),
         GapReason::PositionUnproven => ("position-unproven", None),
         GapReason::PositionMismatch => ("position-mismatch", None),
-    };
+    }
+}
+
+fn written_gap(gap: &Gap) -> Value {
+    let (reason, requested) = reason_of(gap);
     json!({ "gap": {
         "last_known": gap.last_known.map(bound),
         "next_found": gap.next_found.map(bound),
@@ -269,13 +277,17 @@ fn moment(text: &str) -> SystemTime {
     let (second, fraction) = text.trim_end_matches('Z').split_once('.').unwrap();
     let whole = time::parse(&format!("{second}.0000000Z")).unwrap();
     let nanoseconds = format!("{fraction:0<9}").parse().unwrap();
-    let distance = Duration::from_millis(whole.unsigned_abs());
-    let second = if whole < 0 {
+    at_millisecond(whole) + Duration::from_nanos(nanoseconds)
+}
+
+/// Counted from the beginning of 1970, before which it is negative.
+fn at_millisecond(millisecond: i64) -> SystemTime {
+    let distance = Duration::from_millis(millisecond.unsigned_abs());
+    if millisecond < 0 {
         SystemTime::UNIX_EPOCH - distance
     } else {
         SystemTime::UNIX_EPOCH + distance
-    };
-    second + Duration::from_nanos(nanoseconds)
+    }
 }
 
 /// The numbers of the events that a file of a case has.

@@ -49,6 +49,11 @@
     <None Include="..\..\..\testdata\names\*.json" LinkBase="testdata\names" CopyToOutputDirectory="Always" />
     <None Include="..\..\..\testdata\retry\**\*.json" LinkBase="testdata\retry" CopyToOutputDirectory="Always" />
     <None Include="..\..\..\testdata\answers\*.json" LinkBase="testdata\answers" CopyToOutputDirectory="Always" />
+    <None
+      Include="..\..\..\testdata\partition-lists\*.jsonl"
+      LinkBase="testdata\partition-lists"
+      CopyToOutputDirectory="Always"
+    />
   </ItemGroup>
 
   <!-- RequestRuleTests looks for names in the library's sources. -->

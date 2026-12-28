@@ -1,0 +1,255 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Shouldly;
+using Spruit.EventHubs.Events;
+using Spruit.EventHubs.Reading;
+using Xunit;
+
+namespace Spruit.EventHubs.Tests.Reading;
+
+/// <summary>
+/// The lists in <c>testdata/partition-lists/</c>: a few small files, a start, and all that a read of them has to give. The answers come from a function that was
+/// written from the specification alone. The Rust implementation reads the same lists.
+/// </summary>
+public sealed class SmallListTests
+{
+    /// <summary>All that there are, so that none can get lost. Whoever adds some raises it.</summary>
+    private const int AtLeast = 6_865;
+
+    /// <summary>So many lists that differ are shown. A fault in a rule can be in hundreds of them.</summary>
+    private const int Shown = 5;
+
+    private static readonly string s_lists = Path.Combine(
+        AppContext.BaseDirectory,
+        "testdata",
+        "partition-lists",
+        "lists.jsonl"
+    );
+
+    [Fact]
+    public void Read_EachSmallList_GivesItsWholeStream()
+    {
+        int read = 0;
+        List<string> differ = [];
+        foreach (string line in File.ReadLines(s_lists))
+        {
+            read++;
+            JsonObject list = JsonNode.Parse(line).ShouldNotBeNull().AsObject();
+            JsonObject given = Read(list);
+            if (
+                !JsonNode.DeepEquals(given["items"], Of(list, "items"))
+                || !JsonNode.DeepEquals(given["end"], Of(list, "end"))
+            )
+            {
+                differ.Add($"line {read}: {line}\n  gives {given.ToJsonString()}");
+            }
+        }
+        differ.Count.ShouldBe(0, string.Join('\n', differ.Take(Shown)));
+        read.ShouldBeGreaterThanOrEqualTo(AtLeast);
+    }
+
+    /// <summary>What stands under a key. It can be null, but the key has to be there, or a list would mean something else without a word.</summary>
+    private static JsonNode? At(JsonNode one, string key) =>
+        one.AsObject().TryGetPropertyValue(key, out JsonNode? value) ? value : throw new InvalidDataException(key);
+
+    private static JsonNode Of(JsonNode one, string key) => At(one, key) ?? throw new InvalidDataException(key);
+
+    private static ListedFile FileOf(JsonNode file, int index)
+    {
+        SmallEvent[][] blocks =
+        [
+            .. Of(file, "blocks")
+                .AsArray()
+                .Select(block =>
+                    (SmallEvent[])
+                        [
+                            .. block
+                                .ShouldNotBeNull()
+                                .AsArray()
+                                .Select(one => one.ShouldNotBeNull())
+                                .Select(one => new SmallEvent(Of(one, 0), (long?)one[1], (string?)one[2])),
+                        ]
+                ),
+        ];
+        SmallFault? fault = At(file, "fault") is JsonNode name
+            ? Enum.GetValues<SmallFault>()
+                .Single(one => string.Equals(NameOf(one), (string?)name, StringComparison.Ordinal))
+            : null;
+        return new SmallFile(blocks, fault).At(index);
+    }
+
+    private static long Of(JsonNode one, int place) => one[place].ShouldNotBeNull().GetValue<long>();
+
+    private static DateTimeOffset TimeOf(JsonNode milliseconds) =>
+        DateTimeOffset.FromUnixTimeMilliseconds(milliseconds.GetValue<long>());
+
+    /// <summary>The kinds of start. One of them is a key of each start, and what goes with it stands beside it.</summary>
+    private static readonly string[] s_kinds =
+    [
+        "earliest",
+        "newest",
+        "at_number",
+        "at_time",
+        "at_offset",
+        "after_offset",
+        "at_event",
+        "after_event",
+    ];
+
+    private static Start StartOf(JsonObject start)
+    {
+        string kind = s_kinds.Single(start.ContainsKey);
+        return kind switch
+        {
+            "earliest" => new Start.Earliest(),
+            "newest" => new Start.Newest(),
+            "at_number" => new Start.AtNumber(Of(start, kind).GetValue<long>()),
+            "at_time" => new Start.AtTime(TimeOf(Of(start, kind))),
+            "at_offset" => new Start.AtOffset(Of(start, kind).GetValue<string>(), (long?)At(start, "number")),
+            "after_offset" => new Start.AfterOffset(Of(start, kind).GetValue<string>(), (long?)At(start, "number")),
+            "at_event" => ResumeAt(start, kind) with { IsDue = true },
+            // There is no merge time if the program has not had the event.
+            "after_event" => ResumeAt(start, kind) with
+            {
+                MergeTime = At(start, "merge_time") is JsonNode merged ? TimeOf(merged) : null,
+            },
+            _ => throw new InvalidDataException(kind),
+        };
+    }
+
+    private static Start.Resume ResumeAt(JsonObject start, string kind)
+    {
+        JsonNode one = Of(start, kind);
+        EventPosition position = new(Of(one, 0), TimeOf(one[1].ShouldNotBeNull()));
+        bool pastUnreadable = Of(start, "past_unreadable").GetValue<bool>();
+        string offset = one[2].ShouldNotBeNull().GetValue<string>();
+        return new Start.Resume(new Reference(position, offset), IsDue: false, MergeTime: null, pastUnreadable);
+    }
+
+    /// <summary>The whole stream, in the form of the lists.</summary>
+    private static JsonObject Read(JsonObject list)
+    {
+        ListedFile[] files =
+        [
+            .. Of(list, "files").AsArray().Select((file, index) => FileOf(file.ShouldNotBeNull(), index)),
+        ];
+        Start start = StartOf(Of(list, "start").AsObject());
+        FilesReader reader = new(files, start, SmallFile.Limits);
+        JsonArray items = [];
+        JsonObject end;
+        try
+        {
+            FilesItem item;
+            while ((item = reader.Read()) is FilesItem.Events or FilesItem.Gap)
+            {
+                if (item is FilesItem.Gap)
+                {
+                    items.Add(Written(reader.Gap));
+                    continue;
+                }
+                reader.Events.ShouldNotBeEmpty();
+                foreach (EventHubsEvent one in reader.Events)
+                {
+                    items.Add(
+                        new JsonObject
+                        {
+                            ["event"] = new JsonArray(
+                                one.SequenceNumber,
+                                Written(one.EnqueuedTime),
+                                Written(one.MergeTime)
+                            ),
+                        }
+                    );
+                }
+            }
+            end = item switch
+            {
+                FilesItem.Failed => Written(reader.Failure.ShouldNotBeNull(), files),
+                FilesItem.End => new JsonObject { ["error"] = null },
+                _ => throw new InvalidDataException($"{item}"),
+            };
+        }
+        catch (CaptureFormatException error)
+        {
+            end = new JsonObject
+            {
+                ["error"] = NameOf(error.Error),
+                ["file"] = PlaceOf(error.FileName, files),
+                ["event"] = error.SequenceNumber,
+                ["new_start"] = error.NewStart,
+                ["last_given"] = error.LastSequenceNumber,
+            };
+        }
+        reader.Read().ShouldBe(FilesItem.End, "nothing comes after the end");
+        if (reader.Failure?.Mismatch is Mismatch mismatch)
+        {
+            // The lists have only the other event, since this one is that of the start.
+            mismatch.Expected.ShouldBe(start.ShouldBeOfType<Start.Resume>().Event);
+        }
+        return new JsonObject { ["items"] = items, ["end"] = end };
+    }
+
+    /// <summary>The name that the specification gives it, which is the name in the code in small letters, with hyphens.</summary>
+    private static string NameOf<T>(T value)
+        where T : struct, Enum => JsonNamingPolicy.KebabCaseLower.ConvertName($"{value}");
+
+    private static JsonValue Written(DateTimeOffset time)
+    {
+        long milliseconds = time.ToUnixTimeMilliseconds();
+        DateTimeOffset.FromUnixTimeMilliseconds(milliseconds).ShouldBe(time, "a list has whole milliseconds");
+        return JsonValue.Create(milliseconds);
+    }
+
+    private static JsonArray? Written(EventPosition? position) =>
+        position is EventPosition known ? [known.SequenceNumber, Written(known.EnqueuedTime)] : null;
+
+    private static JsonObject Written(Gap gap) =>
+        new()
+        {
+            ["gap"] = NameOf(gap.Reason),
+            ["last_known"] = Written(gap.LastKnown),
+            ["next_found"] = Written(gap.NextFound),
+            ["requested"] = gap.Requested,
+        };
+
+    /// <summary>The place in the list of the file with this name. There has to be one.</summary>
+    private static int PlaceOf(string? name, ListedFile[] files) =>
+        files.Index().Single(file => string.Equals(file.Item.Name, name, StringComparison.Ordinal)).Index;
+
+    private static JsonObject Written(FilesFailure failure, ListedFile[] files)
+    {
+        JsonObject written = new() { ["last_given"] = failure.LastSequenceNumber };
+        if (failure.Why is null)
+        {
+            // No file is at fault. So the error names none, and no number to start again behind one. The form of the lists has no place for either.
+            (failure.FileName, failure.NewStart).ShouldBe((null, null));
+        }
+        if (failure.Mismatch is Mismatch mismatch)
+        {
+            written["error"] = "position-mismatch";
+            (EventPosition position, string offset) = (mismatch.Found.Position, mismatch.Found.Offset);
+            written["other_event"] = new JsonArray(position.SequenceNumber, Written(position.EnqueuedTime), offset);
+        }
+        else if (failure.Why is Unavailable why)
+        {
+            written["error"] = $"file-{NameOf(why)}";
+            written["file"] = PlaceOf(failure.FileName, files);
+            written["event"] = null;
+            written["new_start"] = failure.NewStart;
+        }
+        else
+        {
+            written["error"] = "offset-not-found";
+            JsonArray unread = [];
+            foreach (string? name in failure.UnreadFiles)
+            {
+                unread.Add(PlaceOf(name, files));
+            }
+            written["unread"] = unread;
+            written["other_number"] = failure.OtherNumber;
+            // Here, no list has more of them than the error names.
+            failure.UnreadCount.ShouldBe(unread.Count);
+        }
+        return written;
+    }
+}
