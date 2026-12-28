@@ -574,7 +574,7 @@ public sealed class PartRequestTests
                 )
                 : Good(request)
         );
-        using HttpClient connection = ToServer.Client(server.Port);
+        using HttpClient connection = ToServer.ClientThatHolds(server.Port);
         StorageContainer container = await SignedIn.ContainerAsync(s_address, connection);
 
         PartResult result = await RunAsync(container, new byte[Count], new Tries(2));

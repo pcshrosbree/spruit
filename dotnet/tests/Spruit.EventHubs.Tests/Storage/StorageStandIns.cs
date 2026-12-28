@@ -22,6 +22,30 @@ internal sealed class ToServer(int port, HttpMessageHandler handler, string host
             new ToServer(port, StorageConnection.CreateHandler(hub ?? new StorageMemory()), host)
         );
 
+    /// <summary>
+    /// The same, and it keeps hold of the stream of each connection. .NET closes a connection that nobody has any more when it next collects garbage. For
+    /// a test that looks who closes one, that would be a matter of chance.
+    /// </summary>
+    public static HttpClient ClientThatHolds(int port)
+    {
+        List<Stream> held = [];
+#pragma warning disable IDISP001 // The client disposes of it.
+        SocketsHttpHandler handler = StorageConnection.CreateHandler(new StorageMemory());
+#pragma warning restore IDISP001
+        Func<SocketsHttpPlaintextStreamFilterContext, CancellationToken, ValueTask<Stream>> makes =
+            handler.PlaintextStreamFilter.ShouldNotBeNull();
+        handler.PlaintextStreamFilter = async (connection, cancellationToken) =>
+        {
+            Stream stream = await makes(connection, cancellationToken);
+            lock (held)
+            {
+                held.Add(stream);
+            }
+            return stream;
+        };
+        return StorageConnection.CreateClient(new ToServer(port, handler));
+    }
+
     /// <summary>The same with .NET's own settings, but for the proxy: this machine may have one.</summary>
     public static HttpClient UsualClient(int port) =>
         new(new ToServer(port, new SocketsHttpHandler { UseProxy = false }));

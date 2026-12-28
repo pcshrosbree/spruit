@@ -49,6 +49,16 @@ internal sealed record ServerAnswer(
         new(status, [Encoding.UTF8.GetBytes(body)], headers);
 }
 
+/// <summary>How a client has left a connection.</summary>
+internal enum ClientEnd
+{
+    /// <summary>It has closed it, and nothing was on its way any more.</summary>
+    InOrder,
+
+    /// <summary>It has closed it before it had read all that was sent. The system then breaks the connection off.</summary>
+    Reset,
+}
+
 /// <summary>
 /// A server on this machine that takes the place of storage. It writes what the test says, byte for byte, also what no sound server would.
 /// It closes a connection after an answer that does not say otherwise, and without one if the test has none.
@@ -62,7 +72,10 @@ internal sealed class StorageServer : IAsyncDisposable
     private readonly SslStreamCertificateContext? _certificate;
     private readonly Task _begins;
     private readonly Task _running;
-    private readonly TaskCompletionSource _isLeft = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<ClientEnd> _isLeft = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>How each connection stands, by its number. It is for the message of a test that fails.</summary>
+    private readonly ConcurrentDictionary<int, string> _states = new();
     private int _connections;
 
     /// <param name="answer">Gives the answer to a request. Null closes the connection without one.</param>
@@ -95,8 +108,23 @@ internal sealed class StorageServer : IAsyncDisposable
     /// <summary>Is over once the client has closed a connection that the server would have kept.</summary>
     /// <param name="longest">After that, the test fails.</param>
     /// <param name="cancellationToken">The test's.</param>
-    public async Task LeftAsync(TimeSpan longest, CancellationToken cancellationToken) =>
-        await _isLeft.Task.WaitAsync(longest, cancellationToken);
+    /// <returns>How it left. Which of the two it is depends on the system and on what was still on its way.</returns>
+    /// <exception cref="TimeoutException">None has. The message says how each connection stands.</exception>
+    public async Task<ClientEnd> LeftAsync(TimeSpan longest, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _isLeft.Task.WaitAsync(longest, cancellationToken);
+        }
+        catch (TimeoutException exception)
+        {
+            IEnumerable<string> states = _states.OrderBy(one => one.Key).Select(one => $"{one.Key} {one.Value}");
+            throw new TimeoutException(
+                $"No client has left a connection that the server would have kept. The connections: {string.Join(", ", states)}.",
+                exception
+            );
+        }
+    }
 
     /// <summary>All requests that have come so far.</summary>
     public IReadOnlyList<ServerRequest> Requests => [.. _requests];
@@ -140,10 +168,11 @@ internal sealed class StorageServer : IAsyncDisposable
         using (client)
 #pragma warning restore IDISP007
         {
+            bool goesOn = true;
+            _states[number] = "is open";
             try
             {
                 await using Stream stream = await StreamOfAsync(client);
-                bool goesOn = true;
                 while (goesOn && await ReadAsync(stream, number) is { } request)
                 {
                     _requests.Enqueue(request);
@@ -154,10 +183,16 @@ internal sealed class StorageServer : IAsyncDisposable
                         await WriteAsync(stream, answer);
                     }
                 }
+                _states[number] = goesOn ? "was closed by the client" : "was closed by the server";
                 if (goesOn)
                 {
-                    _isLeft.TrySetResult();
+                    _isLeft.TrySetResult(ClientEnd.InOrder);
                 }
+            }
+            catch (IOException exception) when (goesOn && !_stop.IsCancellationRequested && IsBrokenOff(exception))
+            {
+                _states[number] = "was broken off by the client";
+                _isLeft.TrySetResult(ClientEnd.Reset);
             }
             catch (Exception exception)
                 when (exception
@@ -167,9 +202,22 @@ internal sealed class StorageServer : IAsyncDisposable
                 )
             {
                 // The client has gone away, or the test is over.
+                SocketError? why = (exception.InnerException as SocketException)?.SocketErrorCode;
+                _states[number] = $"ended with {exception.GetType().Name} {why}";
             }
         }
     }
+
+    /// <summary>
+    /// Whether the other side has broken the connection off. A read hears of a reset. A write behind that hears of an aborted connection on Windows, and
+    /// elsewhere of one that takes no more. The server itself never breaks one off, so none of the three can come from it.
+    /// </summary>
+    private static bool IsBrokenOff(IOException exception) =>
+        exception.InnerException
+            is SocketException
+            {
+                SocketErrorCode: SocketError.ConnectionReset or SocketError.ConnectionAborted or SocketError.Shutdown
+            };
 
     private async Task<Stream> StreamOfAsync(TcpClient client)
     {
