@@ -1083,9 +1083,7 @@ public sealed class StorageSignInTests
         await using StorageServer server = new(_ => answers[Interlocked.Increment(ref next)]);
         using HttpClient connection = ToServer.Client(server.Port, hub);
         StorageContainer container = new(s_address, signIn, connection, TimeProvider.System);
-        StorageWork<ListingPage> work = new(signIn, async (silence, stop) =>
-            await container.ListAsync("", null, null, silence, stop)
-        );
+        StorageWork<ListingPage> work = container.PageWork("", null, null);
         RequestRun<StorageAnswer<ListingPage>> run = new(
             RequestKind.ListFiles,
             work,
@@ -1263,8 +1261,11 @@ public sealed class StorageSignInTests
             throw new InvalidOperationException("made up");
         });
         StorageMemory hub = new();
-        StorageWork<bool> work = new(SignIn(new ScriptedCredential(), clock, hub, strategy), (_, _) =>
-            throw new InvalidOperationException("Nothing may go out.")
+        StorageWork<bool> work = new(
+            RequestKind.ReadFile,
+            new Uri("https://account.example/files/a"),
+            SignIn(new ScriptedCredential(), clock, hub, strategy),
+            (_, _) => throw new InvalidOperationException("Nothing may go out.")
         );
         RequestRun<StorageAnswer<bool>> run = new(
             RequestKind.ReadFile,
@@ -1474,7 +1475,7 @@ public sealed class StorageSignInTests
         StorageContainer container = new(s_address, signIn, connection, TimeProvider.System);
         RequestRun<StorageAnswer<ListingPage>> request = new(
             RequestKind.ListFiles,
-            new StorageWork<ListingPage>(signIn, async (silence, stop) =>
+            new StorageWork<ListingPage>(RequestKind.ListFiles, s_address, signIn, async (silence, stop) =>
             {
                 try
                 {
@@ -1578,10 +1579,14 @@ public sealed class StorageSignInTests
     {
         LimitNotes strategy = new();
         StorageMemory hub = new();
-        StorageWork<bool> work = new(SignIn(new ScriptedCredential(), hub: hub, strategy: strategy), (_, _) =>
-            Task.FromResult(
-                new TryAnswer<StorageAnswer<bool>>(new TryOutcome(null), new StorageAnswer<bool>(value: true))
-            )
+        StorageWork<bool> work = new(
+            RequestKind.ReadFile,
+            new Uri("https://account.example/files/a"),
+            SignIn(new ScriptedCredential(), hub: hub, strategy: strategy),
+            (_, _) =>
+                Task.FromResult(
+                    new TryAnswer<StorageAnswer<bool>>(new TryOutcome(null), new StorageAnswer<bool>(value: true))
+                )
         );
         RequestRun<StorageAnswer<bool>> run = new(
             RequestKind.ReadFile,
@@ -1623,8 +1628,11 @@ public sealed class StorageSignInTests
                     ? Task.FromResult(ScriptedCredential.Numbered(call, clock.Now.AddHours(1)))
                     : Task.FromException<AccessToken>(new InvalidOperationException())
         );
-        StorageWork<bool> work = new(SignIn(credential, clock), (_, _) =>
-            Task.FromResult(default(TryAnswer<StorageAnswer<bool>>))
+        StorageWork<bool> work = new(
+            RequestKind.ReadFile,
+            new Uri("https://account.example/files/a"),
+            SignIn(credential, clock),
+            (_, _) => Task.FromResult(default(TryAnswer<StorageAnswer<bool>>))
         );
         work.HasToken.ShouldBeFalse();
         await work.PrepareAsync(null, Cancel);
@@ -1656,7 +1664,9 @@ public sealed class StorageSignInTests
             (call, _) => Task.FromResult(ScriptedCredential.Numbered(call, clock.Now.AddHours(call <= 2 ? -1 : 1)))
         );
         StorageSignIn signIn = SignIn(credential, clock);
-        StorageWork<bool> work = new(signIn, (_, _) => Task.FromResult(default(TryAnswer<StorageAnswer<bool>>)));
+        StorageWork<bool> work = new(RequestKind.ReadFile, new Uri("https://account.example/files/a"), signIn, (_, _) =>
+            Task.FromResult(default(TryAnswer<StorageAnswer<bool>>))
+        );
         await work.PrepareAsync(null, Cancel);
         work.HasToken.ShouldBeTrue();
 

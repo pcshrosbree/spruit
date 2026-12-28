@@ -144,10 +144,14 @@ internal readonly record struct StorageAnswer<T>
     }
 }
 
-/// <summary>One kind of request to storage.</summary>
+/// <summary>One request to storage. <see cref="StorageContainer"/> makes them, so whoever stands around this one meets every try of it.</summary>
+/// <param name="kind">What it is for.</param>
+/// <param name="resource">The address of the container or the entry that it asks about.</param>
 /// <param name="signIn">Gets the token before a try.</param>
 /// <param name="send">Sends the request once.</param>
 internal sealed class StorageWork<T>(
+    RequestKind kind,
+    Uri resource,
     StorageSignIn signIn,
     Func<ISilence, CancellationToken, Task<TryAnswer<StorageAnswer<T>>>> send
 ) : IRequestWork<StorageAnswer<T>>
@@ -158,6 +162,15 @@ internal sealed class StorageWork<T>(
     /// the token that is held now had already run out when it came and has not been refused.
     /// </summary>
     private bool _isPrepared;
+
+    /// <summary>What it is for.</summary>
+    public RequestKind Kind => kind;
+
+    /// <summary>
+    /// The address of the container or the entry that it asks about. If that fails, it fails for everybody who asks for it. It has nothing
+    /// behind the path and no user name, since a secret could stand there.
+    /// </summary>
+    public Uri Resource { get; } = Bare(resource);
 
     /// <summary>What came of the last look for a token. If the request has ended without one, this says why.</summary>
     public TokenResult Token { get; private set; }
@@ -180,4 +193,11 @@ internal sealed class StorageWork<T>(
         _isPrepared = false;
         return send(silence, stop);
     }
+
+    private static Uri Bare(Uri address) =>
+        address is { Query.Length: 0, Fragment.Length: 0, UserInfo.Length: 0 }
+            ? address
+#pragma warning disable Ex0100 // Parts of an address that is one already. So they make one again.
+            : new Uri(address.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped));
+#pragma warning restore Ex0100
 }

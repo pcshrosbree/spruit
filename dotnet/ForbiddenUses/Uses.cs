@@ -128,6 +128,22 @@ internal static class Uses
         _ = typeof(BrotliDecoder);
         // proves: RS0030 T:System.IO.Compression.ZipArchive
         _ = new ZipArchive(Stream.Null);
+        // proves: RS0030 T:Azure.Storage.Blobs.BlobClient
+        _ = typeof(Azure.Storage.Blobs.BlobClient);
+        // proves: RS0030 T:Azure.Storage.Blobs.BlobContainerClient
+        _ = typeof(Azure.Storage.Blobs.BlobContainerClient);
+        // proves: RS0030 T:Azure.Storage.Blobs.BlobServiceClient
+        _ = typeof(Azure.Storage.Blobs.BlobServiceClient);
+        // proves: RS0030 T:Azure.Storage.Blobs.Specialized.AppendBlobClient
+        _ = typeof(Azure.Storage.Blobs.Specialized.AppendBlobClient);
+        // proves: RS0030 T:Azure.Storage.Blobs.Specialized.BlobBaseClient
+        _ = typeof(Azure.Storage.Blobs.Specialized.BlobBaseClient);
+        // proves: RS0030 T:Azure.Storage.Blobs.Specialized.BlobLeaseClient
+        _ = typeof(Azure.Storage.Blobs.Specialized.BlobLeaseClient);
+        // proves: RS0030 T:Azure.Storage.Blobs.Specialized.BlockBlobClient
+        _ = typeof(Azure.Storage.Blobs.Specialized.BlockBlobClient);
+        // proves: RS0030 T:Azure.Storage.Blobs.Specialized.PageBlobClient
+        _ = typeof(Azure.Storage.Blobs.Specialized.PageBlobClient);
         // proves: nothing
     }
 

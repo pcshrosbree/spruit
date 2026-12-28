@@ -15,6 +15,10 @@
     <RightList>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '../src/BannedSymbols.txt'))</RightList>
   </PropertyGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Azure.Storage.Blobs" />
+  </ItemGroup>
+
   <!-- Directory.Build.props must give this project the right list. The list is then replaced by a copy in which each entry's
        message is its own name, so that a report shows which entry made it. -->
   <ItemGroup>

@@ -630,9 +630,7 @@ public sealed class StorageFailureTests
         StorageContainer container = new(s_address, signIn, connection, TimeProvider.System);
         RequestRun<StorageAnswer<ListingPage>> run = new(
             RequestKind.ListFiles,
-            new StorageWork<ListingPage>(signIn, async (silence, stop) =>
-                await container.ListAsync("", null, null, silence, stop)
-            ),
+            container.PageWork("", null, null),
             strategy,
             new StorageMemory(),
             limit: null,

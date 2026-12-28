@@ -19,19 +19,26 @@ public enum RequestFault
     /// <summary>It sends the request, and says that the answer broke off. If the try has brought nothing by itself, that stays.</summary>
     CutOff,
 
-    /// <summary>It sends the request and keeps the outcome to itself until the try is given up. The silence still hears of the bytes.</summary>
+    /// <summary>
+    /// It sends the request and keeps a good answer to itself until the try is given up. The silence still hears of the bytes. If the try has
+    /// failed by itself, that comes out at once.
+    /// </summary>
     LoseReply,
 }
 
 /// <summary>
-/// Stands around one kind of request and makes faults. It uses nothing but the interface, which shows that the interface lets faults in
-/// without a change. It never makes up an answer: it lets a real one through or keeps it back.
+/// Stands around a request and makes faults. The product needs no change for it. It never makes up an answer: it lets a real one through or keeps it back.
 /// </summary>
-/// <param name="inner">What really sends.</param>
-/// <param name="tries">What happens to the first try, the second and so on. All later ones go through.</param>
-internal sealed class RequestFaultLayer<T>(IRequestWork<StorageAnswer<T>> inner, params RequestFault[] tries)
+/// <param name="inner">What really sends. It says what the request is for, and the address that it asks about.</param>
+/// <param name="decides">Gets these two and the number of the try, from one on, and says what happens to it. It gets no contents.</param>
+internal sealed class RequestFaultLayer<T>(StorageWork<T> inner, Func<RequestKind, Uri, int, RequestFault> decides)
     : IRequestWork<StorageAnswer<T>>
 {
+    /// <param name="inner">What really sends.</param>
+    /// <param name="tries">What happens to the first try, the second and so on. All later ones go through.</param>
+    public RequestFaultLayer(StorageWork<T> inner, params RequestFault[] tries)
+        : this(inner, (_, _, number) => number <= tries.Length ? tries[number - 1] : RequestFault.None) { }
+
     private readonly TaskCompletionSource _isThrough = NewSource();
     private readonly TaskCompletionSource _holds = NewSource();
     private int _sent;
@@ -53,7 +60,7 @@ internal sealed class RequestFaultLayer<T>(IRequestWork<StorageAnswer<T>> inner,
     /// <inheritdoc/>
     public Task<TryAnswer<StorageAnswer<T>>> SendAsync(ISilence silence, CancellationToken stop)
     {
-        RequestFault fault = _sent < tries.Length ? tries[_sent++] : RequestFault.None;
+        RequestFault fault = decides(inner.Kind, inner.Resource, ++_sent);
         return fault is RequestFault.None ? inner.SendAsync(silence, stop) : SendAsync(fault, silence, stop);
     }
 
@@ -65,21 +72,24 @@ internal sealed class RequestFaultLayer<T>(IRequestWork<StorageAnswer<T>> inner,
     {
         if (fault is RequestFault.Refuse || (fault is RequestFault.Delay && !await IsLetThroughAsync(_isThrough, stop)))
         {
-            return Failed(RetryFailure.NoConnection, null);
+            return new(new TryOutcome(RetryFailure.NoConnection));
         }
         TryAnswer<StorageAnswer<T>> answer = await inner.SendAsync(silence, stop);
+        if (fault is RequestFault.Delay || !answer.Answer.HasValue(out _))
+        {
+            // A try that has failed brings nothing. That goes before the planned fault, and comes at once.
+            return answer;
+        }
         if (fault is RequestFault.LoseReply)
         {
             // Nothing but the end of the try ends this wait.
             await IsLetThroughAsync(NewSource(), stop);
         }
-        return fault is RequestFault.Delay || answer.Outcome.Failure is not null || !answer.Answer.HasValue(out _)
-            ? answer
-            : Failed(RetryFailure.BrokenOff, answer.Answer.Head);
+        return Failed();
     }
 
-    private static TryAnswer<StorageAnswer<T>> Failed(RetryFailure failure, AnswerHead? head) =>
-        new(new TryOutcome(failure, head?.Status), new StorageAnswer<T>(fault: null, head));
+    /// <summary>The answer was thrown away. So nothing of it is shown, not even its status.</summary>
+    private static TryAnswer<StorageAnswer<T>> Failed() => new(new TryOutcome(RetryFailure.BrokenOff));
 
     /// <returns>False if the try was given up first.</returns>
     private async Task<bool> IsLetThroughAsync(TaskCompletionSource through, CancellationToken stop)

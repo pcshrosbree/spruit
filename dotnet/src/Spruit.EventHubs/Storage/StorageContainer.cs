@@ -7,7 +7,11 @@ using Spruit.EventHubs.Retries;
 
 namespace Spruit.EventHubs.Storage;
 
-/// <summary>A container in storage. Each call here sends one request, or two if storage demands a sign-in.</summary>
+/// <summary>
+/// A container in storage, and the one place that sends requests to it (decision 0118, point 1). Whoever needs something from it
+/// takes the work that is made here, so that a layer can stand around it. The two methods behind that send one request each, or two if storage
+/// demands a sign-in.
+/// </summary>
 internal sealed class StorageContainer
 {
     private readonly Uri _address;
@@ -25,6 +29,20 @@ internal sealed class StorageContainer
         _options = OptionsFor(address, connection, clock);
     }
 
+    /// <summary>The request for one page, with all its tries.</summary>
+    /// <param name="prefix">All names begin so.</param>
+    /// <param name="from">The first name that can come, or one before it. Null to begin with the first of all.</param>
+    /// <param name="marker">Where the page begins, as the page before it says. Null for the first page.</param>
+    public StorageWork<ListingPage> PageWork(string prefix, string? from, string? marker) =>
+        new(RequestKind.ListFiles, _address, _signIn, (silence, stop) =>
+            ListAsync(prefix, from, marker, silence, stop)
+        );
+
+    /// <summary>The question whether an entry is a folder, with all its tries.</summary>
+    /// <param name="entry">From <see cref="AddressOf"/>.</param>
+    public StorageWork<bool> FolderWork(EntryAddress entry) =>
+        new(RequestKind.ReadFile, entry.Address, _signIn, (silence, stop) => IsFolderAsync(entry, silence, stop));
+
     /// <summary>Asks for one page, once. The task does not fail: each failure is a value.</summary>
     /// <param name="prefix">All names begin so.</param>
     /// <param name="from">The first name that can come, or one before it. Null to begin with the first of all.</param>
@@ -39,7 +57,9 @@ internal sealed class StorageContainer
         CancellationToken stop
     ) =>
         AskAsync(new StorageTry(RequestKind.ListFiles, silence), credential =>
+#pragma warning disable RS0030 // This is the one place that sends requests to storage.
             PageAsync(new BlobContainerClient(_address, credential, _options), prefix, from, marker, stop)
+#pragma warning restore RS0030
         );
 
     /// <summary>The address of an entry, for every request about it.</summary>
@@ -60,9 +80,11 @@ internal sealed class StorageContainer
         CancellationToken stop
     ) => AskAsync(new StorageTry(RequestKind.ReadFile, silence), async credential =>
         {
+#pragma warning disable RS0030 // This is the one place that sends requests to storage.
             Response<BlobProperties> properties = await new BlobClient(entry.Address, credential, _options)
                 .GetPropertiesAsync(cancellationToken: stop)
                 .ConfigureAwait(false);
+#pragma warning restore RS0030
             using Response answer = properties.GetRawResponse();
             // Only an account with folders has the header.
             return new StorageAnswer<bool>(
@@ -120,7 +142,9 @@ internal sealed class StorageContainer
     }
 
     private static async Task<StorageAnswer<ListingPage>> PageAsync(
+#pragma warning disable RS0030 // This is the one place that sends requests to storage.
         BlobContainerClient client,
+#pragma warning restore RS0030
         string prefix,
         string? from,
         string? marker,
@@ -128,10 +152,12 @@ internal sealed class StorageContainer
     )
     {
         GetBlobsOptions options = new() { Prefix = prefix, StartFrom = from };
+#pragma warning disable RS0030 // This is the one place that sends requests to storage.
         IAsyncEnumerator<Page<BlobItem>> pages = client
             .GetBlobsAsync(options, stop)
             .AsPages(marker, ListingBody.MostEntries)
             .GetAsyncEnumerator(stop);
+#pragma warning restore RS0030
         await using (pages.ConfigureAwait(false))
         {
             // Only the first of them: a further page would be a request of its own, with tries of its own.

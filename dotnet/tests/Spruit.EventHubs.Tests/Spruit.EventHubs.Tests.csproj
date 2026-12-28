@@ -50,4 +50,14 @@
     <None Include="..\..\..\testdata\retry\**\*.json" LinkBase="testdata\retry" CopyToOutputDirectory="Always" />
     <None Include="..\..\..\testdata\answers\*.json" LinkBase="testdata\answers" CopyToOutputDirectory="Always" />
   </ItemGroup>
+
+  <!-- RequestRuleTests looks for names in the library's sources. -->
+  <ItemGroup>
+    <None
+      Include="..\..\src\Spruit.EventHubs\**\*.cs"
+      Exclude="..\..\src\Spruit.EventHubs\bin\**;..\..\src\Spruit.EventHubs\obj\**"
+      LinkBase="sources"
+      CopyToOutputDirectory="Always"
+    />
+  </ItemGroup>
 </Project>

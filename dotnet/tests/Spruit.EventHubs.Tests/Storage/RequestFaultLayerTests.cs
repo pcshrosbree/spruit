@@ -52,10 +52,7 @@ public sealed class RequestFaultLayerTests
         using RequestClock clock = new();
         StorageSignIn signIn = await SignedIn.WithAsync(new ReadyCredential());
         StorageContainer container = new(s_address, signIn, connection, TimeProvider.System);
-        StorageWork<ListingPage> work = new(signIn, async (silence, stop) =>
-            await container.ListAsync("", null, null, silence, stop)
-        );
-        RequestFaultLayer<ListingPage> layer = new(work, faults);
+        RequestFaultLayer<ListingPage> layer = new(container.PageWork("", null, null), faults);
         Tries strategy = new(tries);
         RequestRun<StorageAnswer<ListingPage>> run = new(
             RequestKind.ListFiles,
@@ -110,7 +107,7 @@ public sealed class RequestFaultLayerTests
         answer.Value().ShouldNotBeNull().Blobs.ShouldHaveSingleItem().Name.ShouldBe($"page-{requests}");
     }
 
-    /// <summary>A real page has come each time, and none of it gets out.</summary>
+    /// <summary>A real page has come each time, and nothing of it gets out, not even its status.</summary>
     [Fact]
     public async Task RunAsync_EachTryIsCutOff_HasNoAnswer()
     {
@@ -118,7 +115,7 @@ public sealed class RequestFaultLayerTests
 
         (came.Result.End.Reason, came.Requests).ShouldBe((RequestEndReason.GivenUp, 2));
         came.Result.HasAnswer(out _).ShouldBeFalse();
-        (came.Result.LastFailed.Value(), came.Result.LastFailed.Head?.Status).ShouldBe((null, 200));
+        (came.Result.LastFailed.Value(), came.Result.LastFailed.Head).ShouldBe((null, null));
     }
 
     /// <summary>A fault of the layer never hides what storage has really said.</summary>
@@ -130,7 +127,7 @@ public sealed class RequestFaultLayerTests
             new StorageAnswer<bool>(AnswerFault.Refused, new AnswerHead(403, null, null))
         );
         StorageSignIn signIn = await SignedIn.WithAsync(new ReadyCredential());
-        StorageWork<bool> work = new(signIn, (_, _) => Task.FromResult(refused));
+        StorageWork<bool> work = MadeUp(signIn, (_, _) => Task.FromResult(refused));
 
         (await new RequestFaultLayer<bool>(work, RequestFault.CutOff).SendAsync(new SilenceCount(), Cancel)).ShouldBe(
             refused
@@ -142,7 +139,7 @@ public sealed class RequestFaultLayerTests
     {
         int sent = 0;
         StorageSignIn signIn = await SignedIn.WithAsync(new ReadyCredential());
-        StorageWork<bool> work = new(signIn, (_, _) =>
+        StorageWork<bool> work = MadeUp(signIn, (_, _) =>
         {
             sent++;
             return Task.FromResult(default(TryAnswer<StorageAnswer<bool>>));
@@ -160,7 +157,7 @@ public sealed class RequestFaultLayerTests
     public async Task Holds_DelayThatIsOverAlready_WaitsForATryThatIsHeld()
     {
         StorageSignIn signIn = await SignedIn.WithAsync(new ReadyCredential());
-        StorageWork<bool> work = new(signIn, (_, _) => Task.FromResult(default(TryAnswer<StorageAnswer<bool>>)));
+        StorageWork<bool> work = MadeUp(signIn, (_, _) => Task.FromResult(Good));
         RequestFaultLayer<bool> layer = new(work, RequestFault.Delay, RequestFault.LoseReply);
         using CancellationTokenSource givesUp = new();
         layer.LetThrough();
@@ -179,10 +176,10 @@ public sealed class RequestFaultLayerTests
     public async Task SendAsync_ReplyIsLost_TheSilenceHearsOfItsBytes()
     {
         StorageSignIn signIn = await SignedIn.WithAsync(new ReadyCredential());
-        StorageWork<bool> work = new(signIn, (silence, _) =>
+        StorageWork<bool> work = MadeUp(signIn, (silence, _) =>
         {
             silence.BeginAnew();
-            return Task.FromResult(default(TryAnswer<StorageAnswer<bool>>));
+            return Task.FromResult(Good);
         });
         SilenceCount silence = new();
         using CancellationTokenSource givesUp = new();
@@ -205,13 +202,156 @@ public sealed class RequestFaultLayerTests
         (came.Result.End.Reason, came.Result.End.Tries, came.Requests).ShouldBe((RequestEndReason.Answered, 1, 1));
     }
 
+    /// <summary>Each request says what it is for and which address it asks about. A layer needs both to know whether a fault hits it.</summary>
+    [Fact]
+    public async Task Work_OfEachKind_KnowsItsKindAndItsResource()
+    {
+        using HttpClient connection = new();
+        StorageContainer container = await SignedIn.ContainerAsync(s_address, connection);
+
+        StorageWork<ListingPage> page = container.PageWork("a/", null, null);
+        StorageWork<bool> folder = container.FolderWork(container.AddressOf("a/b c").ShouldNotBeNull());
+
+        (page.Kind, page.Resource.AbsoluteUri).ShouldBe((RequestKind.ListFiles, "https://account.example/files"));
+        (folder.Kind, folder.Resource.AbsoluteUri).ShouldBe(
+            (RequestKind.ReadFile, "https://account.example/files/a/b%20c")
+        );
+    }
+
+    /// <summary>
+    /// The settings of a hub refuse such an address. If one came here all the same, whatever is secret in it must not get to a layer, a log or
+    /// an error through this.
+    /// </summary>
+    [Theory]
+    [InlineData("https://account.example/files?made=up")]
+    [InlineData("https://account.example/files#made-up")]
+    [InlineData("https://made:up@" + "account.example/files")]
+    [InlineData("https://account.example/files")]
+    public async Task Resource_OfAnAddressWithMoreThanAPath_HasNothingElse(string address)
+    {
+        StorageSignIn signIn = await SignedIn.WithAsync(new ReadyCredential());
+
+        StorageWork<bool> work = new(RequestKind.ReadFile, new Uri(address), signIn, (_, _) =>
+            Task.FromResult(default(TryAnswer<StorageAnswer<bool>>))
+        );
+
+        work.Resource.OriginalString.ShouldBe("https://account.example/files");
+    }
+
+    /// <summary>
+    /// One rule stands for a whole incident, such as an account that is down. It hits every request to that account and none to another one. A
+    /// rule for one kind of request, or for one entry, hits only that.
+    /// </summary>
+    /// <param name="what">What fails.</param>
+    /// <param name="page">The page of the first account comes all the same.</param>
+    /// <param name="folder">Its answer about an entry does.</param>
+    [Theory]
+    [InlineData("the account", false, false)]
+    [InlineData("the lists", false, true)]
+    [InlineData("the entry", true, false)]
+    [InlineData("nothing", true, true)]
+    public async Task SendAsync_RuleForAResource_HitsEveryRequestToItAndNoOther(string what, bool page, bool folder)
+    {
+        await using StorageServer server = new(_ => ServerAnswer.Of(200, ListingText.Page("")));
+        using HttpClient connection = ToServer.Client(server.Port);
+        StorageContainer first = await SignedIn.ContainerAsync(s_address, connection);
+        StorageContainer second = await SignedIn.ContainerAsync(new Uri("https://other.example/files"), connection);
+        RequestFault Decides(RequestKind kind, Uri resource, int number) =>
+            what switch
+            {
+                "the account" => resource.Host is "account.example",
+                "the lists" => resource.Host is "account.example" && kind is RequestKind.ListFiles,
+                "the entry" => resource.AbsolutePath is "/files/a" && resource.Host is "account.example",
+                _ => false,
+            }
+                ? RequestFault.Refuse
+                : RequestFault.None;
+        async Task<bool> ComesAsync<T>(StorageWork<T> work)
+        {
+            TryAnswer<StorageAnswer<T>> answer = await new RequestFaultLayer<T>(work, Decides).SendAsync(
+                new SilenceCount(),
+                Cancel
+            );
+            // An answer without what was asked for would be a failure of the test's own.
+            bool comes = answer.Answer.HasValue(out _);
+            answer.Outcome.Failure.ShouldBe(comes ? null : RetryFailure.NoConnection);
+            return comes;
+        }
+
+        (await ComesAsync(first.PageWork("", null, null))).ShouldBe(page);
+        (await ComesAsync(first.FolderWork(first.AddressOf("a").ShouldNotBeNull()))).ShouldBe(folder);
+        (await ComesAsync(second.PageWork("", null, null))).ShouldBeTrue();
+        (await ComesAsync(second.FolderWork(second.AddressOf("a").ShouldNotBeNull()))).ShouldBeTrue();
+
+        // Whatever was refused has not been sent.
+        server.Requests.Count.ShouldBe(2 + (page ? 1 : 0) + (folder ? 1 : 0));
+    }
+
+    /// <summary>The answer has come and is thrown away. Whoever waits for it learns nothing of it: a program could take its status for the truth.</summary>
+    [Theory]
+    [InlineData(RequestFault.CutOff)]
+    [InlineData(RequestFault.LoseReply)]
+    public async Task SendAsync_AnswerIsThrownAway_ShowsNothingOfIt(RequestFault fault)
+    {
+        StorageWork<bool> work = MadeUp(await SignedIn.WithAsync(new ReadyCredential()), (_, _) =>
+            Task.FromResult(Good)
+        );
+        using CancellationTokenSource givesUp = new();
+        RequestFaultLayer<bool> layer = new(work, fault);
+        Task<TryAnswer<StorageAnswer<bool>>> sent = layer.SendAsync(new SilenceCount(), givesUp.Token);
+        await givesUp.CancelAsync();
+
+        (await sent.WaitAsync(s_longEnough, Cancel)).ShouldBe(new(new TryOutcome(RetryFailure.BrokenOff)));
+    }
+
+    /// <summary>
+    /// Storage has really refused the request, or was busy. The planned loss of the reply doesn't hide that, and the try isn't held: nobody gives
+    /// it up here (decision 0118, point 3).
+    /// </summary>
+    /// <param name="status">What storage has said.</param>
+    /// <param name="isTriedAgain">It is a failure after which there can be another try.</param>
+    [Theory]
+    [InlineData(403, false)]
+    [InlineData(503, true)]
+    public async Task SendAsync_RealFailureWhoseReplyWouldBeLost_ComesAtOnce(int status, bool isTriedAgain)
+    {
+        TryAnswer<StorageAnswer<bool>> real = isTriedAgain
+            ? new(
+                new TryOutcome(RetryFailure.Busy, status),
+                new StorageAnswer<bool>(null, new AnswerHead(status, null, null))
+            )
+            : new(
+                new TryOutcome(null),
+                new StorageAnswer<bool>(AnswerFault.Refused, new AnswerHead(status, null, null))
+            );
+        StorageWork<bool> work = MadeUp(await SignedIn.WithAsync(new ReadyCredential()), (_, _) =>
+            Task.FromResult(real)
+        );
+
+        TryAnswer<StorageAnswer<bool>> answer = await new RequestFaultLayer<bool>(work, RequestFault.LoseReply)
+            .SendAsync(new SilenceCount(), Cancel)
+            .WaitAsync(s_longEnough, Cancel);
+
+        answer.ShouldBe(real);
+    }
+
+    /// <summary>What a try is that has gone well.</summary>
+    private static TryAnswer<StorageAnswer<bool>> Good =>
+        new(new TryOutcome(null), new StorageAnswer<bool>(value: true, new AnswerHead(200, null, null)));
+
+    /// <summary>A question about an entry whose answer the test makes up.</summary>
+    private static StorageWork<bool> MadeUp(
+        StorageSignIn signIn,
+        Func<ISilence, CancellationToken, Task<TryAnswer<StorageAnswer<bool>>>> send
+    ) => new(RequestKind.ReadFile, new Uri("https://account.example/files/a"), signIn, send);
+
     /// <summary>A layer that makes no fault costs a request nothing, and one that does costs a request and no event.</summary>
     [Fact]
     public async Task RunAsync_LayerThatIsOff_AllocatesNothingMore()
     {
         const int Rounds = 100;
         StorageSignIn signIn = await SignedIn.WithAsync(new ReadyCredential());
-        StorageWork<bool> work = new(signIn, (_, _) =>
+        StorageWork<bool> work = MadeUp(signIn, (_, _) =>
             Task.FromResult(
                 new TryAnswer<StorageAnswer<bool>>(new TryOutcome(null), new StorageAnswer<bool>(value: true))
             )

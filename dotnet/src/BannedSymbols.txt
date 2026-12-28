@@ -50,6 +50,16 @@ M:System.Threading.Tasks.TaskCompletionSource.#ctor(System.Object);Pass TaskCrea
 M:System.Threading.Tasks.TaskCompletionSource`1.#ctor;Pass TaskCreationOptions.RunContinuationsAsynchronously.
 M:System.Threading.Tasks.TaskCompletionSource`1.#ctor(System.Object);Pass TaskCreationOptions.RunContinuationsAsynchronously.
 
+// All requests to storage go through one place (decision 0118, point 1). Only StorageContainer.cs has suppressions.
+T:Azure.Storage.Blobs.BlobClient;Requests to storage go through StorageContainer.
+T:Azure.Storage.Blobs.BlobContainerClient;Requests to storage go through StorageContainer.
+T:Azure.Storage.Blobs.BlobServiceClient;Requests to storage go through StorageContainer.
+T:Azure.Storage.Blobs.Specialized.AppendBlobClient;Requests to storage go through StorageContainer.
+T:Azure.Storage.Blobs.Specialized.BlobBaseClient;Requests to storage go through StorageContainer.
+T:Azure.Storage.Blobs.Specialized.BlobLeaseClient;Requests to storage go through StorageContainer.
+T:Azure.Storage.Blobs.Specialized.BlockBlobClient;Requests to storage go through StorageContainer.
+T:Azure.Storage.Blobs.Specialized.PageBlobClient;Requests to storage go through StorageContainer.
+
 // These can go round the runtime's safety checks.
 T:System.Runtime.CompilerServices.Unsafe;Needs a maintainer's approval. The suppression here says so.
 T:System.Runtime.InteropServices.MemoryMarshal;Needs a maintainer's approval. The suppression here says so.
