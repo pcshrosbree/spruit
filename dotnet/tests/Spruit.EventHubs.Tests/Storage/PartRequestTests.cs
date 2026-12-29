@@ -8,6 +8,7 @@ using CsCheck;
 using Shouldly;
 using Spruit.EventHubs.Retries;
 using Spruit.EventHubs.Storage;
+using Spruit.EventHubs.Tests.Live;
 using Spruit.EventHubs.Tests.Retries;
 using Xunit;
 
@@ -862,15 +863,16 @@ public sealed class PartRequestTests
                 return new StreamContent(bodies[^1]);
             }));
         using HttpClient connection = StorageConnection.CreateClient(network);
-        // In a method of its own, so that nothing here holds the memory. That method can still stand below this one on the stack, so this goes on with a new one.
+        // In a method of its own, so that nothing here holds the memory.
         WeakReference into = await FailedAsync(await SignedIn.ContainerAsync(s_address, connection));
-        await Task.Yield();
 
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        GC.Collect();
-
-        into.IsAlive.ShouldBeFalse();
+        // The thread on which the request has ended can still be at that: .NET lets go of an async method's values only after it has told whoever waits. So one look isn't
+        // enough. If something held the memory for good, this would end with its limit.
+        await SignInStage.UntilAsync(() =>
+        {
+            GC.Collect();
+            return !into.IsAlive;
+        });
         await bodies.ShouldHaveSingleItem().GoOnAsync();
     }
 
