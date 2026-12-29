@@ -80,6 +80,7 @@ public sealed class HubFailureSweepTests
 {
     private const string MadeUp = "made up";
     private const string PauseTooMany = "the renewal needs a pause too many";
+    private const string SceneTooLong = "the scene has not ended";
 
     /// <summary>A mistake, and a lack of memory.</summary>
     private static readonly bool[] s_kinds = [false, true];
@@ -194,6 +195,34 @@ public sealed class HubFailureSweepTests
         scene.CredentialFailedAt.ShouldBe(new double[] { 6900, 6930, 6960 }.Take(times));
     }
 
+    /// <summary>
+    /// The control for the limit on a scene as a whole. The credential blocks its thread, and nothing goes on. No single wait of the scene would say so if it were the
+    /// scene's own thread.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SomethingBlocksAThread_SceneEndsByItsLimit(bool isTheScenesOwn)
+    {
+        using Blocked credential = new();
+        SetClock clock = new();
+        Scene scene = new(default, miscountsAt: 0, closes: false)
+        {
+            LimitClock = clock,
+            Blocks = isRenewal => isRenewal != isTheScenesOwn ? credential : null,
+        };
+
+        Task<Scene> playing = scene.PlayAsync();
+        await credential.Reached;
+        clock.Advance(Scene.Limit);
+        Exception? failure = await Record.ExceptionAsync(() => playing);
+
+        credential.LetGo();
+        failure.ShouldNotBeNull().Message.ShouldContain(SceneTooLong);
+        // Nothing else has held it up.
+        await SignInStage.SoonAsync(scene.Playing);
+    }
+
     private static async Task EachAsync(IEnumerable<Scene> scenes)
     {
         ConcurrentBag<Scene> played = [];
@@ -221,7 +250,7 @@ public sealed class HubFailureSweepTests
     {
         private readonly Plan _plan;
         private readonly bool _closes;
-        private readonly bool _isMiscounted;
+        private readonly int _miscountsAt;
         private readonly SignInStage _stage;
         private readonly FailingClock _clock;
         private readonly MiscountedSeat _miscounted;
@@ -239,13 +268,17 @@ public sealed class HubFailureSweepTests
 
         public Scene(Plan plan, int miscountsAt, bool closes)
         {
-            (_plan, _closes, _isMiscounted) = (plan, closes, miscountsAt > 0);
+            (_plan, _closes, _miscountsAt) = (plan, closes, miscountsAt);
             SetClock time = new();
             _clock = new FailingClock(time);
             _stage = new SignInStage(time, ofTheSignIn: _clock) { GivesAtOnce = 3600 };
             _clock.Fails = plan.At;
             _miscounted = new MiscountedSeat { FailsAt = miscountsAt };
             _stage.SignIn.Rules.AddSeat(_miscounted);
+            _stage.OnAsked = () =>
+            {
+                Blocks?.Invoke(_stage.Asked > 1)?.Wait();
+            };
         }
 
         /// <summary>So often the credential fails at the last renewal. Each time, a pause follows.</summary>
@@ -253,6 +286,21 @@ public sealed class HubFailureSweepTests
 
         /// <summary>When it did, by the scene's clock.</summary>
         public ConcurrentQueue<double> CredentialFailedAt { get; } = new();
+
+        /// <summary>
+        /// For all of it. It is longer than that of one wait, which can say more. It holds as long as the pool has a thread left. If it has none, <see cref="HungRun"/>
+        /// ends the run.
+        /// </summary>
+        public static readonly TimeSpan Limit = OwnThread.Limit + TimeSpan.FromMinutes(1);
+
+        /// <summary>What the limit goes by.</summary>
+        public TimeProvider LimitClock { get; init; } = TimeProvider.System;
+
+        /// <summary>What blocks the thread on which the credential is called, if anything. It gets whether the renewal is what calls.</summary>
+        public Func<bool, Blocked?>? Blocks { get; init; }
+
+        /// <summary>The scene itself. After its limit it can still go on.</summary>
+        public Task Playing { get; private set; } = Task.CompletedTask;
 
         public int Uses { get; private set; }
 
@@ -263,17 +311,28 @@ public sealed class HubFailureSweepTests
         /// <summary>All has failed that was to fail.</summary>
         public bool HasFailedAsPlanned =>
             _clock.Failures == (_plan.First > 0 ? 1 : 0) + (_plan.Second > 0 ? 1 : 0)
-            && _miscounted.HasFailed == _isMiscounted;
+            && _miscounted.HasFailed == _miscountsAt > 0;
 
-        public override string ToString() => $"{_plan}, miscounts at {_miscounted.FailsAt}, closes: {_closes}";
+        public override string ToString() => $"{_plan}, miscounts at {_miscountsAt}, closes: {_closes}";
 
         public async Task<Scene> PlayAsync()
         {
             try
             {
-                await PlayAllAsync();
+                // On another thread, so that this one can see the limit also if the scene blocks its own.
+                Playing = Task.Run(PlayAllAsync, SignInStage.Cancel);
+                try
+                {
+                    await Playing.WaitAsync(Limit, LimitClock, SignInStage.Cancel);
+                }
+                catch (TimeoutException limit) when (!Playing.IsCompleted)
+                {
+                    HubConnection.Observe(Playing);
+                    // It can still go on. So this looks at nothing else of it.
+                    throw new InvalidOperationException($"In the run with {this}, {_at}: {SceneTooLong}", limit);
+                }
             }
-            catch (Exception exception)
+            catch (Exception exception) when (Playing.IsCompleted)
             {
                 throw new InvalidOperationException($"In the run with {this}, {Now()}: {exception.Message}", exception);
             }

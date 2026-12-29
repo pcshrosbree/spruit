@@ -282,15 +282,10 @@ public sealed class HubTokenLinkTests : IAsyncDisposable
         HubTokenLink link = await OpenedAsync();
         using CancellationTokenSource stop = new();
         Task<HubEnding?> given = HandOverAsync(link, stop.Token, new AccessToken("given up", s_token.ExpiresOn));
-        TaskCompletionSource isHeldUp = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        using ManualResetEventSlim goesOn = new();
-        await using CancellationTokenRegistration other = stop.Token.Register(() =>
-        {
-            isHeldUp.SetResult();
-            goesOn.Wait(s_longEnough);
-        });
-        Task cancelling = Task.Run(stop.Cancel, Cancel);
-        await isHeldUp.Task.WaitAsync(s_longEnough, Cancel);
+        using Blocked heldUp = new();
+        await using CancellationTokenRegistration other = stop.Token.Register(heldUp.Wait);
+        Task cancelling = OwnThread.RunAsync(stop.Cancel);
+        await heldUp.Reached;
 
         opens.SetResult();
 
@@ -301,8 +296,8 @@ public sealed class HubTokenLinkTests : IAsyncDisposable
         }
         finally
         {
-            goesOn.Set();
-            await cancelling;
+            heldUp.LetGo();
+            await cancelling.WaitAsync(s_longEnough, Cancel);
         }
         (await given).ShouldBe(Refusal(HubEndingKind.GivenUp));
         (await SoonAsync(_desk.NextAsync(Cancel))).Token.ShouldBe("other");

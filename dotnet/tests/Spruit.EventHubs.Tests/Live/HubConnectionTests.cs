@@ -259,26 +259,21 @@ public sealed class HubConnectionTests : IAsyncDisposable
         using CancellationTokenSource stop = new();
         Task<HubConnectionOpening> opening = OpenAsync(hub, stop.Token);
         await SoonAsync(hub.Reached);
-        TaskCompletionSource isHeldUp = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        using ManualResetEventSlim goesOn = new();
-        await using CancellationTokenRegistration other = stop.Token.Register(() =>
-        {
-            isHeldUp.SetResult();
-            goesOn.Wait(s_longEnough);
-        });
-        Task cancelling = Task.Run(stop.Cancel, Cancel);
-        await SoonAsync(isHeldUp.Task);
-
-        await hub.SendAsync(new Open { ContainerId = "fake" });
+        using Blocked heldUp = new();
+        await using CancellationTokenRegistration other = stop.Token.Register(heldUp.Wait);
+        Task cancelling = OwnThread.RunAsync(stop.Cancel);
+        await heldUp.Reached;
 
         try
         {
+            await SoonAsync(hub.SendAsync(new Open { ContainerId = "fake" }));
+
             (await opening).Ending.ShouldBe(Refusal(HubEndingKind.GivenUp));
         }
         finally
         {
-            goesOn.Set();
-            await cancelling;
+            heldUp.LetGo();
+            await SoonAsync(cancelling);
         }
     }
 

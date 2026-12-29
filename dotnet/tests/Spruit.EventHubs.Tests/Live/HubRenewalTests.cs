@@ -298,14 +298,14 @@ public sealed class HubRenewalTests
     {
         Reading[] all = await _stage.ReadingAsync(connections: 1);
         await _stage.SleepsUntilAsync(60);
-        using ManualResetEventSlim goesOn = new();
+        using Blocked goesOn = new();
         using CancellationTokenSource stop = new();
         InvalidOperationException failure = new("made up");
         int asked = 0;
         _stage.Wait = _ =>
         {
             Interlocked.Increment(ref asked);
-            goesOn.Wait(SignInStage.Cancel);
+            goesOn.Wait();
             throw failure;
         };
         _stage.At(3590);
@@ -315,10 +315,10 @@ public sealed class HubRenewalTests
         Task<TokenFetch> fetching = _stage.SignIn.EnsureAsync(new HubTokenUse(), TimeSpan.FromSeconds(5), stop.Token);
 
         _stage.At(3610);
-        await stop.CancelAsync();
+        await SignInStage.SoonAsync(stop.CancelAsync());
 
         fetching.IsCompleted.ShouldBeFalse();
-        goesOn.Set();
+        goesOn.LetGo();
         TokenFetch fetch = await SignInStage.SoonAsync(fetching);
         fetch.End.ShouldNotBeNull().Exception.ShouldBeSameAs(failure);
         all[0].Receiving.HasToEnd.IsCompleted.ShouldBeFalse();
@@ -603,13 +603,13 @@ public sealed class HubRenewalTests
         await _stage.SleepsUntilAsync(60);
         _stage.At(3590);
         AskedForToken asked = await _stage.AskedAsync();
-        using ManualResetEventSlim goesOn = new();
+        using Blocked goesOn = new();
         int ends = 0;
         _stage.OnEnded = () =>
         {
             if (Interlocked.Increment(ref ends) == 1)
             {
-                goesOn.Wait(SignInStage.Cancel);
+                goesOn.Wait();
                 throw new OutOfMemoryException();
             }
         };
@@ -619,7 +619,7 @@ public sealed class HubRenewalTests
         await _stage.WithAFetchedOneAsync("two", 7200);
         all[0].Receiving.HasToEnd.IsCompleted.ShouldBeFalse();
 
-        goesOn.Set();
+        goesOn.LetGo();
 
         await SignInStage.SoonAsync(all[0].Receiving.HasToEnd);
     }

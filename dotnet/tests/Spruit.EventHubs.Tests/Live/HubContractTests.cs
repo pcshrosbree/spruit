@@ -160,17 +160,16 @@ public abstract class HubContractTests
             using CancellationTokenSource stop = new();
             using Barrier together = new(2);
             Task<HubDelivery> wait = receiver.ReceiveAsync(stop.Token).AsTask();
-            Task arrival = Task.Run(
-                () =>
-                {
-                    together.SignalAndWait(End);
-                    Hub.Partition().Arrive(Events(n, n));
-                },
-                End
-            );
-            together.SignalAndWait(End);
-            await stop.CancelAsync();
-            await arrival;
+            Task arrival = OwnThread.RunAsync(() =>
+            {
+                together.SignalAndWait(OwnThread.Limit, End).ShouldBeTrue("the test has not come");
+                Hub.Partition().Arrive(Events(n, n));
+            });
+            together
+                .SignalAndWait(OwnThread.Limit, End)
+                .ShouldBeTrue("the thread on which the event arrives has not come");
+            await SoonAsync(stop.CancelAsync());
+            await SoonAsync(arrival);
             HubDelivery first = await SoonAsync(wait);
             int[] numbers = first.Messages is { } messages
                 ? [.. messages.Select(NumberOf)]

@@ -1,4 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- Tests block threads of .NET's pool: the property tests, for one, wait there for their samples. The pool gives as many threads as it is asked for only up to
+       this number, which is else that of the processors. Beyond it, it adds them slowly. On a small machine, tests then wait for a thread, and can fail or hang.
+       On three processors, the project got through with five threads. 64 leaves room. -->
+  <PropertyGroup>
+    <ThreadPoolMinThreads>64</ThreadPoolMinThreads>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="Shouldly" />
     <PackageReference Include="CsCheck" />

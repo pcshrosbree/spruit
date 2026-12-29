@@ -201,6 +201,7 @@ public sealed class HubSignInOrdersTests
         line.TakesAtOnce = true;
         await stage.OpenAsync(seat, await stage.WithTheHeldOneAsync());
         int looking = 0;
+        bool allLook = false;
         Task<bool[]>? counted = null;
         stage.Clock.FailsAt = stage.Clock.Made + 1;
         stage.Clock.OnFails = () =>
@@ -209,18 +210,18 @@ public sealed class HubSignInOrdersTests
                 Enumerable
                     .Range(0, 3)
                     .Select(_ =>
-                        Task.Run(
-                            () => CountsAtTheNextLook(stage.SignIn, () => Interlocked.Increment(ref looking)),
-                            SignInStage.Cancel
+                        OwnThread.RunAsync(() =>
+                            CountsAtTheNextLook(stage.SignIn, () => Interlocked.Increment(ref looking))
                         )
                     )
             );
-            SpinWait.SpinUntil(() => Volatile.Read(ref looking) == 3);
+            allLook = SpinWait.SpinUntil(() => Volatile.Read(ref looking) == 3, OwnThread.Limit);
         };
 
         using HubReceiving first = seat.Receives();
 
         await threads.DoneAsync(1);
+        allLook.ShouldBeTrue("the three threads have not all begun to look");
         (await SignInStage.SoonAsync(counted.ShouldNotBeNull())).ShouldBe([false, false, false]);
         using HubReceiving second = seat.Receives();
         (stage.SignIn.Rules.IsStopped, threads.Count).ShouldBe((false, 2));
@@ -289,8 +290,8 @@ public sealed class HubSignInOrdersTests
         for (int round = 0; round < 2000; round++)
         {
             using ManualResetEventSlim looks = new();
-            Task<bool> watching = Task.Run(() => IsRenewingOnceSomebodyReceives(looks), SignInStage.Cancel);
-            looks.Wait(SignInStage.Cancel);
+            Task<bool> watching = OwnThread.RunAsync(() => IsRenewingOnceSomebodyReceives(looks));
+            looks.Wait(OwnThread.Limit, SignInStage.Cancel).ShouldBeTrue("the thread that looks has not begun");
 
             using (seat.Receives())
             {
@@ -302,7 +303,8 @@ public sealed class HubSignInOrdersTests
 
     private bool IsRenewingOnceSomebodyReceives(ManualResetEventSlim looks)
     {
-        while (true)
+        long began = TimeProvider.System.GetTimestamp();
+        while (TimeProvider.System.GetElapsedTime(began) < OwnThread.Limit)
         {
             TakesAtOnce(_stage.SignIn.Gate);
             try
@@ -318,6 +320,7 @@ public sealed class HubSignInOrdersTests
             }
             looks.Set();
         }
+        throw new TimeoutException("nobody has received");
     }
 
     /// <summary>Takes the lock at the moment at which it is free. Whoever only waits for it is woken later than that.</summary>
@@ -330,9 +333,14 @@ public sealed class HubSignInOrdersTests
             return;
         }
         tries?.Invoke();
-        while (!gate.TryEnter())
+        long began = TimeProvider.System.GetTimestamp();
+        for (uint tried = 1; !gate.TryEnter(); tried++)
         {
-            // The lock can be free for less than a microsecond. So this does nothing else, not even a pause.
+            // The lock can be free for less than a microsecond. So this does nothing else, not even a pause, and looks at the time only once in a million tries.
+            if (tried % 1_000_000 == 0 && TimeProvider.System.GetElapsedTime(began) > OwnThread.Limit)
+            {
+                throw new TimeoutException("the lock was never free");
+            }
         }
     }
 
@@ -1015,21 +1023,19 @@ public sealed class HubSignInOrdersTests
         await _stage.SleepsUntilAsync(60);
         _stage.At(3300);
         AskedForToken renewals = await _stage.AskedAsync();
-        using ManualResetEventSlim isCalled = new();
-        using ManualResetEventSlim returns = new();
+        using Blocked ended = new();
         _stage.OnEnded = () =>
         {
             _stage.OnEnded = null;
-            isCalled.Set();
-            returns.Wait(SignInStage.Cancel);
+            ended.Wait();
         };
         renewals.Fail();
-        await SignInStage.UntilAsync(() => isCalled.IsSet);
+        await ended.Reached;
         _stage.At(3600);
         Task<TokenFetch> second = _stage.SignIn.EnsureAsync(new HubTokenUse(), null, SignInStage.Cancel);
         AskedForToken asked = await _stage.AskedAsync();
         HubRenewal before = _stage.SignIn.Rules.Renewal.ShouldNotBeNull();
-        returns.Set();
+        ended.LetGo();
         await SignInStage.UntilAsync(() =>
         {
             lock (_stage.SignIn.Gate)
@@ -1101,16 +1107,14 @@ public sealed class HubSignInOrdersTests
         await stage.SleepsUntilAsync(60);
         stage.At(3300);
         AskedForToken renewals = await stage.AskedAsync();
-        using ManualResetEventSlim isCalled = new();
-        using ManualResetEventSlim returns = new();
+        using Blocked ended = new();
         stage.OnEnded = () =>
         {
             stage.OnEnded = null;
-            isCalled.Set();
-            returns.Wait(SignInStage.Cancel);
+            ended.Wait();
         };
         renewals.Fail();
-        await SignInStage.UntilAsync(() => isCalled.IsSet);
+        await ended.Reached;
         stage.At(3600);
         await stage.SleepsUntilAsync(3660);
         // The opening looks at the time of day once, for the held token. The very next use of the clock is the one in the joining step, if there is such a step.
@@ -1135,7 +1139,7 @@ public sealed class HubSignInOrdersTests
         (await SignInStage.SoonAsync(fetching)).IsThere.ShouldBeTrue();
         clock.Failures.ShouldBe(0);
         clock.Fails = null;
-        returns.Set();
+        ended.LetGo();
     }
 
     private static void FailsNext(FailingClock clock)
