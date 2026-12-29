@@ -24,6 +24,9 @@ internal static class Allocations
     /// </summary>
     private const long Room = 128L * 1024 * 1024;
 
+    /// <summary>So many starts are made at most until one counts.</summary>
+    public const int Starts = 10;
+
     /// <summary>
     /// The bytes that a group of <paramref name="rounds"/> calls allocates on this thread, as <see cref="Middle"/> takes it
     /// from all groups. The runtime does not collect meanwhile.
@@ -49,10 +52,7 @@ internal static class Allocations
     /// </exception>
     public static T WithoutCollections<T>(Func<T> measure)
     {
-        if (!GC.TryStartNoGCRegion(Room))
-        {
-            throw new InvalidOperationException($"The runtime has no room for {Room} bytes without a collection.");
-        }
+        Begin(static () => GC.TryStartNoGCRegion(Room), static () => GC.CollectionCount(0), EndAfterAnError);
         T measured;
         bool isMeasured = false;
         try
@@ -74,6 +74,37 @@ internal static class Allocations
         return measured;
     }
 
+    /// <summary>Begins the time without collections, before anything is measured.</summary>
+    /// <remarks>
+    /// The start makes one collection itself. If more than one ran meanwhile, another thread was the reason, such as one of the test platform. Such a start doesn't
+    /// count, and is made anew. A collection behind it isn't passed over: then there is no measurement.
+    /// </remarks>
+    /// <param name="start">Asks the runtime to begin. False if it has no room.</param>
+    /// <param name="collections">How many collections there have been so far.</param>
+    /// <param name="end">Ends a time that doesn't count. It can have ended already.</param>
+    /// <exception cref="InvalidOperationException">The runtime has no room, or no start counts.</exception>
+    public static void Begin(Func<bool> start, Func<int> collections, Action end)
+    {
+        int ran = 0;
+        for (int i = 0; i < Starts; i++)
+        {
+            int before = collections();
+            if (!start())
+            {
+                throw new InvalidOperationException($"The runtime has no room for {Room} bytes without a collection.");
+            }
+            ran = collections() - before;
+            if (ran == 1)
+            {
+                return;
+            }
+            end();
+        }
+        throw new InvalidOperationException(
+            $"In none of {Starts} starts did exactly one collection run. In the last, it was {ran}."
+        );
+    }
+
     private static void EndAfterAnError()
     {
         try
@@ -82,7 +113,7 @@ internal static class Allocations
         }
         catch (InvalidOperationException)
         {
-            // The runtime has collected. The error of the code that is measured says more, and must come out.
+            // The time has ended already. The start is made anew then, or the error of the code that is measured says more and must come out.
         }
     }
 
