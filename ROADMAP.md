@@ -177,6 +177,7 @@ This is what exists in each language today:
 | Read one Capture file | a program can use it | a program can use it |
 | Read a partition's Capture files one after the other, from memory | built, not yet exposed | built, not yet exposed |
 | Ask storage for one page of the list of files | built, not yet exposed | built, not yet exposed |
+| Ask storage for the whole list, page after page | built, not yet exposed | no code yet |
 | Ask storage for one part of a file | built, not yet exposed | no code yet |
 | Read one Capture file from storage, part by part | built, not yet exposed | no code yet |
 | Sign in to storage before a request | built, not yet exposed | built, not yet exposed |
@@ -202,7 +203,7 @@ gone or archived, and the read ends with that list. It asks no storage for files
 **Beside it are parts that are not joined to it yet:** in both libraries, signing in to storage, asking it for one page of the list of files,
 the rules for trying a request again, those for file names, those for telling a folder from a file, making an event from the
 bytes of a live message, and reading the hub's answer to the question how far a partition goes. Nothing sends that question yet.
-.NET can also read one Capture file from storage, part by part, and open an encrypted connection to a hub. It checks the
+.NET can also get the whole list of a partition's files, page after page, read one Capture file from storage, part by part, and open an encrypted connection to a hub. It checks the
 hub's certificate, speaks AMQP on that connection, and can hand the hub a token there. Getting that token from the program's
 credential, and receiving events, are still missing.
 

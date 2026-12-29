@@ -82,7 +82,7 @@ Spruit asks for a page of a listing. The page is always the same whole one, with
 
 | Key | Meaning |
 | --- | --- |
-| `status`, `headers` | The answer's HTTP status, and its headers as in `waits.json` |
+| `status`, `headers` | The answer's HTTP status, and its headers as in `waits.json`. A test's server may add `Connection: close` to them |
 | `page` | The body of the answer, as text. A test writes it in UTF-8. Then the connection closes |
 | `result` | `page` if the answer brings the page, or `broken-off` if it counts as one that broke off before its first byte. Then there may be another try |
 

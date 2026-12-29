@@ -18,7 +18,7 @@ public sealed class AnswerCaseTests
     private const int WaitsAtLeast = 48;
     private const int CodesAtLeast = 26;
     private const int IdsAtLeast = 18;
-    private const int PagesAtLeast = 101;
+    private const int PagesAtLeast = 102;
     private const int PartsAtLeast = 77;
     private const int FoldersAtLeast = 24;
     private const int LengthsAtLeast = 20;
@@ -229,6 +229,19 @@ public sealed class AnswerCaseTests
         sound.Outcome.ShouldBe(new TryOutcome(RetryFailure.Busy, 503, TimeSpan.FromSeconds(30)));
         invalid.Outcome.ShouldBe(new TryOutcome(RetryFailure.BrokenOff));
         invalid.Answer.Head.ShouldBeNull();
+    }
+
+    /// <summary>This status never has a body, and the length counts all the same.</summary>
+    [Fact]
+    public async Task ListAsync_AnAnswerWithoutABodyWithAnInvalidLength_BrokeOff()
+    {
+        TryAnswer<StorageAnswer<ListingPage>> said = await AskAsync(
+            new ServerAnswer(204, [], "Content-Length: ten\r\n", GivesLength: false),
+            TimeProvider.System
+        );
+
+        said.Outcome.ShouldBe(new TryOutcome(RetryFailure.BrokenOff));
+        said.Answer.Head.ShouldBeNull();
     }
 
     /// <summary>Allows one try.</summary>

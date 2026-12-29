@@ -425,4 +425,24 @@ public sealed class PartitionNamesTests
 
         fault.ShouldBe((NameFormatFault)expected);
     }
+
+    /// <summary>All of the format up to its first date or time. A partition that stands behind that can't help to find its files.</summary>
+    [Theory]
+    [InlineData(NameFormat.Default, "contoso/orders/0/")]
+    [InlineData("{EventHub}/{Year}-{Month}-{Day}/{PartitionId}/{Namespace}/{Hour}{Minute}{Second}", "orders/")]
+    [InlineData("{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}/{Namespace}/{EventHub}/{PartitionId}", "")]
+    [InlineData(
+        "archive/{Month}/{Year}/{Day}/{Hour}/{Minute}/{Second}/{Namespace}/{EventHub}/{PartitionId}",
+        "archive/"
+    )]
+    [InlineData(
+        "a/{PartitionId}-{EventHub}b{Namespace}c{Year}{Month}{Day}{Hour}{Minute}{Second}",
+        "a/0-ordersbcontosoc"
+    )]
+    public void Beginning_AFormat_IsAllBeforeItsFirstTime(string format, string beginning) =>
+        new PartitionNames(FormatOf(format), "0").Beginning().ShouldBe(beginning);
+
+    [Fact]
+    public void Beginning_AnotherPartition_HasItsNumber() =>
+        new PartitionNames(FormatOf(NameFormat.Default), "12").Beginning().ShouldBe("contoso/orders/12/");
 }

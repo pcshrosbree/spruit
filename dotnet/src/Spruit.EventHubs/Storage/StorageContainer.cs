@@ -215,10 +215,7 @@ internal sealed class StorageContainer
         {
             // Only the first of them: a further page would be a request of its own, with tries of its own.
             await pages.MoveNextAsync().ConfigureAwait(false);
-            // A page that leads to itself would never come to an end.
-            return
-                PageOf(pages.Current) is { } page
-                && (page.Next is null || !string.Equals(page.Next, marker, StringComparison.Ordinal))
+            return PageOf(pages.Current) is { } page
                 ? new StorageAnswer<ListingPage>(page)
                 : new StorageAnswer<ListingPage>(AnswerFault.NoListing, head: null);
         }

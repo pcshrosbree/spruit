@@ -308,12 +308,17 @@ public sealed class PartitionListingTests
         (looks, error.CancellationToken).ShouldBe((100, stop.Token));
     }
 
-    /// <summary>One file needs no comparison.</summary>
-    [Fact]
-    public void PutInOrder_CancelledBefore_EndsAlsoWithOneFile()
+    /// <summary>One file needs no comparison, and an empty list has no entry either.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PutInOrder_CancelledBefore_EndsAlsoWithOneFileOrNone(bool hasFile)
     {
         PartitionListing listing = Listing();
-        listing.Add(Entry("21/14.avro", 508)).ShouldBe(NameKind.File);
+        if (hasFile)
+        {
+            listing.Add(Entry("21/14.avro", 508)).ShouldBe(NameKind.File);
+        }
 
         Should.Throw<OperationCanceledException>(() =>
             listing.PutInOrder(new CancellationToken(canceled: true).ThrowIfCancellationRequested)
@@ -333,12 +338,15 @@ public sealed class PartitionListingTests
     }
 
     /// <summary>With millions of files, that part takes its time too.</summary>
-    [Fact]
-    public void PutInOrder_CancelledAfterTheSort_IsHeardUpToTheLastEntry()
+    /// <param name="fromTheEnd">Which look throws: the last one, when all is done, or the one before it, for the last entry.</param>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void PutInOrder_CancelledAfterTheSort_IsHeardUpToTheEnd(int fromTheEnd)
     {
         int looks = 0;
         Listed().PutInOrder(() => looks++);
-        int left = looks;
+        int left = looks - fromTheEnd + 1;
 
         Should.Throw<OperationCanceledException>(() =>
             Listed()
@@ -351,8 +359,8 @@ public sealed class PartitionListingTests
                 })
         );
 
-        // One for each of the two comparisons that three entries in order need, and one for each entry.
-        looks.ShouldBeGreaterThanOrEqualTo(5);
+        // One for each of the two comparisons that three entries in order need, one for each entry, and one at the end.
+        looks.ShouldBeGreaterThanOrEqualTo(6);
 
         static PartitionListing Listed()
         {

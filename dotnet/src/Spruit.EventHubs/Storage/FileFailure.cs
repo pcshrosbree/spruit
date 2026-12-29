@@ -40,6 +40,36 @@ internal sealed record FileFailure(
     long? LastSequenceNumber
 )
 {
+    /// <summary>
+    /// What goes before every failure of storage, for every kind of request, in this order: an exception of the program's strategy, a lack of memory, and the
+    /// program's cancellation.
+    /// </summary>
+    /// <param name="request">How it ended.</param>
+    /// <param name="token">What came of the last look for a token.</param>
+    /// <param name="stop">The program's.</param>
+    /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
+    /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
+    public static void ThrowIfNoFailureOfStorage<T>(
+        RequestResult<StorageAnswer<T>> request,
+        TokenResult token,
+        CancellationToken stop
+    )
+    {
+        if (request.End is { Reason: RequestEndReason.StrategyThrew, Exception: { } thrown })
+        {
+            // It is the program's own.
+            ExceptionDispatchInfo.Throw(thrown);
+        }
+        _ = request.HasAnswer(out StorageAnswer<T> answer);
+        if (answer.Fault is AnswerFault.NoMemory || token.Fault is AnswerFault.NoMemory)
+        {
+#pragma warning disable CA2201, MA0012 // As in every other read (decisions 0043 and 0074). The runtime's own has ended the try, which hands on values alone.
+            throw new OutOfMemoryException();
+#pragma warning restore CA2201, MA0012
+        }
+        stop.ThrowIfCancellationRequested();
+    }
+
     /// <summary>Says why a request for a part has failed for good.</summary>
     /// <param name="failed">What it has brought.</param>
     /// <param name="last">The number of the last event that the read has given.</param>
@@ -48,20 +78,9 @@ internal sealed record FileFailure(
     /// <exception cref="OutOfMemoryException">There was not enough memory. That is no failure of storage.</exception>
     public static FileFailure Of(PartResult failed, long? last, CancellationToken stop)
     {
+        ThrowIfNoFailureOfStorage(failed.Request, failed.Token, stop);
         RequestEnd end = failed.Request.End;
-        if (end is { Reason: RequestEndReason.StrategyThrew, Exception: { } thrown })
-        {
-            // It is the program's own.
-            ExceptionDispatchInfo.Throw(thrown);
-        }
         bool isAnswered = failed.Request.HasAnswer(out StorageAnswer<int> answer);
-        if (answer.Fault is AnswerFault.NoMemory || failed.Token.Fault is AnswerFault.NoMemory)
-        {
-#pragma warning disable CA2201, MA0012 // As in every other read (decisions 0043 and 0074). The runtime's own has ended the try, which hands on values alone.
-            throw new OutOfMemoryException();
-#pragma warning restore CA2201, MA0012
-        }
-        stop.ThrowIfCancellationRequested();
         FileFailureKind kind =
             !isAnswered ? FileFailureKind.RequestFailed
             : answer.Fault is AnswerFault.Changed ? FileFailureKind.Changed

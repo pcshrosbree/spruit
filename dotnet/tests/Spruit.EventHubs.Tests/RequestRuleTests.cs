@@ -70,6 +70,7 @@ public sealed partial class RequestRuleTests
         "Storage/FileStart.cs",
         "Storage/ListedBlob.cs",
         "Storage/ListingShape.cs",
+        "Storage/ListingSteps.cs",
         "Storage/PartitionListing.cs",
         "Storage/RequestedWait.cs",
         "Storage/StorageFailure.cs",

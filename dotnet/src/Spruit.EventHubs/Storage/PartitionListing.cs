@@ -149,7 +149,7 @@ internal sealed class PartitionListing(PartitionNames names, ListBounds bounds)
     /// files that have long numbers, it can take most of a minute.
     /// </summary>
     /// <param name="look">
-    /// Is called before each comparison, and once more for each entry. If the program has cancelled, it throws an <see cref="OperationCanceledException"/>
+    /// Is called before each comparison, once more for each entry, and once at the end. If the program has cancelled, it throws an <see cref="OperationCanceledException"/>
     /// and nothing else. That comes out as it is, and the list is of no use then.
     /// </param>
     /// <exception cref="OutOfMemoryException">There is not enough memory for the list.</exception>
@@ -192,6 +192,8 @@ internal sealed class PartitionListing(PartitionNames names, ListBounds bounds)
         }
         _files.RemoveRange(count, _files.Count - count);
         _files.TrimExcess();
+        // To give back the room takes its time too, and without a file nothing has looked so far.
+        look();
     }
 
     /// <summary>By the date and time, and within a second by the number, where a file without one is the first. Zero for the same name.</summary>

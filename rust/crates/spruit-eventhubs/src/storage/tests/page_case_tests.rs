@@ -10,7 +10,7 @@ use crate::canonical_form::json_of;
 use crate::storage::Unusable;
 
 /// So that cases for Rust cannot get lost. There can be more, and each is read.
-const AT_LEAST: usize = 101;
+const AT_LEAST: usize = 102;
 
 /// A page as the cases write it.
 fn written(page: Answer) -> Value {

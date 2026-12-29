@@ -48,6 +48,24 @@ internal sealed class PartitionNames
         _any = new NameMachine(format, hub: null, partition: null, BehindSecond.Nothing, endsWithNumber: true);
     }
 
+    /// <summary>
+    /// How the names of all files of the partition begin: the format up to its first date or time. The name of a file of another partition can begin so too,
+    /// and so can every name that almost fits.
+    /// </summary>
+    public string Beginning()
+    {
+        StringBuilder beginning = new();
+        foreach (NamePart part in _format.Parts)
+        {
+            if (TextOf(part) is not { } text)
+            {
+                break;
+            }
+            _ = beginning.Append(text);
+        }
+        return beginning.ToString();
+    }
+
     /// <summary>Says what this name is, and where the file comes in the order if it is one of the partition's.</summary>
     public NameKind Judge(string name, out FileName? file)
     {

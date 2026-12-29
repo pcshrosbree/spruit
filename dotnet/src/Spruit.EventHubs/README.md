@@ -88,7 +88,7 @@ errors, asynchronous programs and tests.
 **Built, not yet exposed:** some parts of the reader are in this package already, with tests, and no program can call them yet. There is code that
 
 - reads a partition's files one after the other from memory;
-- signs in to Azure Storage, gets one page of the list of files, and reads one Capture file part by part;
+- signs in to Azure Storage, gets the whole list of a partition's files, and reads one Capture file part by part;
 - makes an event from the bytes of a live message;
 - reads the hub's answer on how far a partition goes;
 - opens an encrypted connection to a hub, with AMQP on it, and hands the hub a token there.

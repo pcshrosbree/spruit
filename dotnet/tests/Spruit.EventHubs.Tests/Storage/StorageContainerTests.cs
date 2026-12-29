@@ -64,6 +64,7 @@ public sealed class StorageContainerTests
         request.Query("startFrom").ShouldBe("ns/hub/0/2026/12/24");
         request.Query("maxresults").ShouldBe("1000");
         request.Query("marker").ShouldBeNull();
+        request.Headers["Accept"].ShouldBe("application/xml");
         request.Headers["Authorization"].ShouldBe($"Bearer {ReadyCredential.Token}");
     }
 

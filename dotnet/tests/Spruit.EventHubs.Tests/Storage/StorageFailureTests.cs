@@ -153,20 +153,17 @@ public sealed class StorageFailureTests
         answer.Answer.Fault.ShouldBe(AnswerFault.NoListing);
     }
 
-    [Theory]
-    [InlineData("again", true)]
-    [InlineData("before", false)]
-    public async Task ListAsync_PageThatLeadsToItself_IsNoListing(string marker, bool isRefused)
+    /// <summary>The page is right by itself. That it leads round in a circle is a matter of the whole listing.</summary>
+    [Fact]
+    public async Task ListAsync_PageThatLeadsToItself_SaysWhereItLeads()
     {
         TryAnswer<StorageAnswer<ListingPage>> answer = await ListAsync(
             ServerAnswer.Of(200, ListingText.Page("again")),
-            marker
+            "again"
         );
 
         answer.Outcome.ShouldBe(new TryOutcome(null));
-        (answer.Answer.Fault, answer.Answer.Value()?.Next).ShouldBe(
-            isRefused ? (AnswerFault.NoListing, null) : (null, "again")
-        );
+        (answer.Answer.Fault, answer.Answer.Value()?.Next).ShouldBe((null, "again"));
     }
 
     [Fact]
