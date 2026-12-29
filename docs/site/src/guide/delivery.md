@@ -52,7 +52,7 @@ The calls for this aren't built yet. The design shows [a handler and a loop](../
 | --- | --- |
 | Where Spruit goes on after a switch or a restart | Yes, if its checks can't establish that nothing is missing: with a gap item or an error |
 | Between two Capture files | Yes, if the read has an event on each side and the number rises by more than one. It can be a false alarm, since a hub can skip numbers |
-| Before the place where a first read starts | No. But if you ask for a sequence number that is older than all that is left, there is a gap item |
+| Before the place where a first read starts | No. But if you ask for a sequence number that is older than all that is left, there is a gap item, or the read ends with an error |
 | Behind the last file, in a read of files only that waits for more | Only if it may ask the hub, and the hub names a later event |
 | Behind the last file, in a read that ends when it has caught up | No. It ends normally, also if Capture has stopped |
 | Inside a file, or between two live events | A jump in the numbers alone gives no gap item |

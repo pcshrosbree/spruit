@@ -134,7 +134,7 @@ sequence numbers overlapped. That is what we saw, and no promise of Azure's.
   After a start, a read normally comes to the blobs that it has passed anyway. A binary search can find the wrong blob, because the first numbers don't rise throughout if the files hold two histories of the partition, as when a hub was deleted and made again under the same name. For each blob the
   search examines, read only as far as its first record, with ranged GETs. That is usually in the
   first Avro block, but a block with no records does not show that the blob has none.
-  A start at a sequence number doesn't look at an earlier history if a blob of the later one begins with that number or a lower one, and doesn't say that there is another. A resume looks at the enqueued times too if it doesn't find its event by the numbers
+  A start at a sequence number doesn't look at an earlier history if a blob of the later one begins with that number or a lower one, unless a failed request keeps the reader from learning the first number in that blob ([decision 0134](../decisions/0134-asking-again-before-spruit-says-that-an-event-is-missing.md)). The reader gives no warning of the earlier history. A resume looks at the enqueued times too if it doesn't find its event by the numbers
   ([decision 0097](../decisions/0097-capture-files-can-hold-two-histories.md), [ITEM-19](../../spec/stream-items.md#starts-and-resumes)).
 - **By offset.** Offsets are compared for equality only, and the index holds none. The reader asks the hub first, unless it reads files only, then
   reads the blobs in order until it finds the event ([decision 0055](../decisions/0055-where-a-read-can-start.md)).
