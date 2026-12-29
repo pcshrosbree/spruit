@@ -178,7 +178,7 @@ one icon. A project names its icon in one line of its project file, in a `Proper
 | Package | Base name | Sign | Why |
 | --- | --- | --- | --- |
 | `Spruit.Core` | `spruit-icon-core-128-dark` | a disc | the one centre that the other packages build on |
-| `Spruit.EventHubs` | `spruit-icon-eventhubs-128-dark` | two offset bars | archive and live events, joined into one stream |
+| `Spruit.EventHubs` | `spruit-icon-eventhubs-128-dark` | two offset bars | events from files and live events, joined into one stream |
 | `Spruit.EventHubs.Testing` (planned) | `spruit-icon-eventhubs-testing-128-dark` | three staggered bars | the offset bars of `Spruit.EventHubs`, with a third bar for an extra event in a simulated stream |
 | `Spruit.Coordination.Blobs` (planned) | `spruit-icon-coordination-blobs-128-dark` | a hollow square | one owner for a partition group, and its checkpoints |
 | `Spruit.FSharp` (planned) | `spruit-icon-fsharp-128-dark` | two squares on a diagonal | one value in, the next value out: a function |
