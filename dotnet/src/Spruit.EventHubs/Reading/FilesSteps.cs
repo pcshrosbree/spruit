@@ -82,7 +82,7 @@ internal readonly record struct FilesFault<TError>(int File, FailureKind Kind, T
 
 /// <summary>
 /// The rules by which a read goes from file to file (ITEM-18, ITEM-22). It says what it needs, and is told what has come. It waits for nothing,
-/// asks nobody and has no clock. It starts at the earliest event, at a time, or at or after an offset (ITEM-19).
+/// asks nobody and has no clock. It starts at the earliest or the newest event, at a number, at a time, or at or after an offset (ITEM-19).
 /// </summary>
 /// <remarks>
 /// While something waits to be given, it asks for nothing. So no error overtakes an event, and whoever drives it can leave off whenever it
@@ -95,9 +95,17 @@ internal sealed class FilesSteps<TError>
     /// <summary>How many files the list has.</summary>
     private readonly int _files;
 
-    /// <summary>The search for a start that is under way. At most one of the two is there.</summary>
+    /// <summary>The search for a start that is under way. At most one of the four is there.</summary>
+    private NumberSearch? _number;
+    private NewestSearch<TError>? _newest;
     private TimeSearch? _time;
     private OffsetSearch? _offset;
+
+    /// <summary>The search for a number still goes from the last file back, for the one at which it has to begin.</summary>
+    private bool _goesBack;
+
+    /// <summary>The search for the newest event is over, and so is the read, but for what it still has to give and the search for a new start.</summary>
+    private bool _isOver;
 
     /// <summary>The read starts behind the event that is found, and not at it.</summary>
     private readonly bool _isAfter;
@@ -122,6 +130,15 @@ internal sealed class FilesSteps<TError>
         {
             case Start.Earliest:
                 break;
+            case Start.Newest:
+                _newest = new NewestSearch<TError>();
+                File = files - 1;
+                break;
+            case Start.AtNumber(long number):
+                _number = new NumberSearch(number);
+                _goesBack = true;
+                File = files - 1;
+                break;
             case Start.AtTime(DateTimeOffset time):
                 _time = new TimeSearch(time);
                 break;
@@ -137,6 +154,7 @@ internal sealed class FilesSteps<TError>
         }
         if (files == 0)
         {
+            File = 0;
             EndList();
         }
     }
@@ -145,7 +163,7 @@ internal sealed class FilesSteps<TError>
     public FilesStep Step { get; private set; } = FilesStep.OpenFile;
 
     /// <summary>The event at which the read starts is still being looked for.</summary>
-    public bool IsSearching => _time is not null || _offset is not null;
+    public bool IsSearching => _number is not null || _newest is not null || _time is not null || _offset is not null;
 
     /// <summary>The place in the list of the file that is open or is to be opened.</summary>
     public int File { get; private set; }
@@ -176,6 +194,7 @@ internal sealed class FilesSteps<TError>
         if (IsAsked(Step is FilesStep.OpenFile))
         {
             _isFirst = true;
+            _number?.BeginFile();
             _time?.BeginFile();
             Step = FilesStep.NextBlock;
         }
@@ -198,11 +217,27 @@ internal sealed class FilesSteps<TError>
             EndWith(first.FaultBehind(last: null) is null ? first.Number : null);
             return;
         }
+        if (_newest is not null)
+        {
+            // The file is read to its end all the same: what fails behind this block counts.
+            _newest.MeetEvent();
+            return;
+        }
+        if (_goesBack)
+        {
+            if (File > 0 && _number?.RulesOutEarlierFiles(events[0]) is false)
+            {
+                GoBack();
+                return;
+            }
+            // From here on, the search goes forward, and this block is its first.
+            _goesBack = false;
+        }
         if (!IsSearching)
         {
             Judge(events, block, first: 0);
         }
-        else if ((_time?.Look(events) ?? _offset?.Look(events)) is SearchStop stop)
+        else if ((_number?.Look(events) ?? _time?.Look(events) ?? _offset?.Look(events)) is SearchStop stop)
         {
             StartAt(stop, events, block);
         }
@@ -213,6 +248,7 @@ internal sealed class FilesSteps<TError>
     private void StartAt<TEvents>(SearchStop stop, TEvents events, long block)
         where TEvents : struct, IBlockEvents
     {
+        long? missing = _number is { IsBeforeAll: true } search ? search.Number : null;
         EndSearch();
         EventFields found = events[stop.Place];
         if (stop.Fault is EventFault fault)
@@ -228,10 +264,18 @@ internal sealed class FilesSteps<TError>
             _last = found.Position;
         }
         Judge(events, block, _isAfter ? stop.Place + 1 : stop.Place);
+        if (missing is long number)
+        {
+            // Nothing is known of the numbers between the start and this event.
+            _gap = new Gap(GapReason.StartUnavailable, LastKnown: null, found.Position, number);
+        }
     }
 
     private void EndSearch()
     {
+        _number = null;
+        _newest = null;
+        _goesBack = false;
         _time = null;
         _offset = null;
     }
@@ -246,10 +290,21 @@ internal sealed class FilesSteps<TError>
         LeaveFile();
     }
 
-    /// <summary>Goes to the next file, or ends if there is none.</summary>
+    /// <summary>Goes to the next file, or ends if there is none. A search from the last file back goes to the one before.</summary>
     private void LeaveFile()
     {
-        if (File + 1 < _files)
+        if (File > 0 && (_goesBack || _newest is { HasEvent: false }))
+        {
+            GoBack();
+            return;
+        }
+        // A search for a number that still goes back has got to the first file, so it goes forward from here.
+        _goesBack = false;
+        if (_newest is not null)
+        {
+            EndAtNewest(_newest);
+        }
+        else if (File + 1 < _files)
         {
             OpenNext();
         }
@@ -261,6 +316,39 @@ internal sealed class FilesSteps<TError>
         {
             EndWith(newStart: null);
         }
+    }
+
+    /// <summary>Goes to the file before. If there is none, the first one has failed. Then the search goes forward, and asks for it again.</summary>
+    private void GoBack()
+    {
+        if (File > 0)
+        {
+            File--;
+        }
+        else
+        {
+            _goesBack = false;
+        }
+        Step = FilesStep.OpenFile;
+    }
+
+    /// <summary>The last event is known, or that there is none, and what is wrong behind it.</summary>
+    private void EndAtNewest(NewestSearch<TError> search)
+    {
+        EndSearch();
+        _isOver = true;
+        if (search.IsPastUnreadable)
+        {
+            // The end of the files is unknown, and so is every event before the next one.
+            _gap = new Gap(GapReason.FileUnreadable, LastKnown: null, NextFound: null);
+        }
+        else if (search.Fault is { } fault)
+        {
+            Failure = fault;
+            // A new start is looked for behind this file.
+            File = fault.File;
+        }
+        Step = WhatWaits();
     }
 
     /// <summary>There is no further file. If an offset is still being looked for, no event that could be read has it. A time can be later than all events.</summary>
@@ -284,6 +372,20 @@ internal sealed class FilesSteps<TError>
         {
             // The first error stands.
             EndWith(newStart: null);
+            return;
+        }
+        if (kind is not FailureKind.NoMemory && (_goesBack || _newest is not null))
+        {
+            // If the search for a number needs the file, it is asked for again on the way forward.
+            if (_newest is null)
+            {
+                GoBack();
+            }
+            else
+            {
+                _newest.MeetFault(new FilesFault<TError>(File, kind, error, Event: null));
+                LeaveFile();
+            }
             return;
         }
         if (_offset is not null && kind is not (FailureKind.RequestFailed or FailureKind.NoMemory))
@@ -390,7 +492,7 @@ internal sealed class FilesSteps<TError>
         }
         if (Failure is not { } failure)
         {
-            return FilesStep.NextBlock;
+            return _isOver ? FilesStep.End : FilesStep.NextBlock;
         }
         if (failure.BeginsAgain || !IsFollowedBySearch(failure.Kind) || File + 1 == _files)
         {

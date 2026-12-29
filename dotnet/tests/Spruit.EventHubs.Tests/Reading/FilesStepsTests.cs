@@ -35,6 +35,7 @@ public sealed class FilesStepsTests
         int block = 0;
         while (true)
         {
+            seen.Count.ShouldBeLessThan(1000, "the steps go round in a circle");
             FileSketch? file = steps.File < files.Length ? files[steps.File] : null;
             switch (steps.Step)
             {
@@ -67,9 +68,7 @@ public sealed class FilesStepsTests
                     }
                     break;
                 case FilesStep.GiveGap:
-                    steps.Gap.Reason.ShouldBe(GapReason.FilesContinuityUnproven);
-                    steps.Gap.Requested.ShouldBeNull();
-                    seen.Add($"gap {steps.Gap.LastKnown?.SequenceNumber}..{steps.Gap.NextFound?.SequenceNumber}");
+                    seen.Add(Written(steps.Gap));
                     steps.GoOn();
                     break;
                 case FilesStep.GiveEvents:
@@ -92,6 +91,13 @@ public sealed class FilesStepsTests
                     return string.Join(", ", seen);
             }
         }
+    }
+
+    private static string Written(Gap gap)
+    {
+        string name = gap.Reason is GapReason.FilesContinuityUnproven ? "gap" : $"{gap.Reason}";
+        string start = gap.Requested is long number ? $" for {number}" : "";
+        return $"{name} {gap.LastKnown?.SequenceNumber}..{gap.NextFound?.SequenceNumber}{start}";
     }
 
     private static string Written(FilesFault<string> fault)
@@ -248,6 +254,184 @@ public sealed class FilesStepsTests
     [Fact]
     public void Play_ALowerNumberBehindAFile_IsStillNamed() =>
         Play("5!Damaged/3").ShouldEndWith("failed in 0: Damaged of file 0, new start at 3");
+
+    /// <summary>
+    /// The last file that begins with the number or a lower one rules out every file before it. From there the search goes forward. What it has passed over is
+    /// never compared with what comes, so there is no gap item for that.
+    /// </summary>
+    [Theory]
+    [InlineData("", "end")]
+    [InlineData("1 2 | 5 6", "open 0, next, next, give 5 6, next, end")]
+    [InlineData("1/5/9", "open 2, next, open 1, next, give 5, next, open 2, next, gap 5..9, give 9, next, end")]
+    // The event can be in a later file than the one at which the search begins.
+    [InlineData("1/4/9", "open 2, next, open 1, next, next, open 2, next, give 9, next, end")]
+    // A file without events says nothing, and neither does a block without any.
+    [InlineData(
+        "1//| 9",
+        "open 2, next, next, open 1, next, open 0, next, next, open 1, next, open 2, next, next, give 9, next, end"
+    )]
+    // The files only end before it.
+    [InlineData("1/2 4", "open 1, next, next, end")]
+    // An earlier file is of no interest, whatever is wrong with it.
+    [InlineData("!Damaged/4 5", "open 1, next, give 5, next, end")]
+    // Before the event, times and offsets don't count.
+    [InlineData("1-t 2-o 5", "open 0, next, give 5, next, end")]
+    public void Play_AtANumber_BeginsWithTheFirstEventFromThereOn(string list, string expected) =>
+        Play(list, new Start.AtNumber(5)).ShouldBe(expected);
+
+    /// <summary>Events that the start asks for can be missing before the first one. The program hears that first, also if the event itself is at fault.</summary>
+    [Theory]
+    [InlineData(
+        "7/8",
+        "open 1, next, open 0, next, StartUnavailable ..7 for 5, give 7, next, open 1, next, give 8, next, end"
+    )]
+    [InlineData("6", "open 0, next, StartUnavailable ..6 for 5, give 6, next, end")]
+    // The upper bound needs a time.
+    [InlineData("7-t", "open 0, next, StartUnavailable .. for 5, failed in 0: EnqueuedTimeUnusable at 0:0 with 7")]
+    [InlineData("7-o", "open 0, next, StartUnavailable ..7 for 5, failed in 0: OffsetUnusable at 0:0 with 7")]
+    // A file that is there with no event says nothing about what was before.
+    [InlineData("/7", "open 1, next, open 0, next, open 1, next, StartUnavailable ..7 for 5, give 7, next, end")]
+    public void Play_AtANumberBeforeAllFiles_SaysThatTheStartIsUnavailable(string list, string expected) =>
+        Play(list, new Start.AtNumber(5)).ShouldBe(expected);
+
+    /// <summary>A file that the search needs is asked for again on the way forward, and what it gives then counts. There is no gap item before such an error.</summary>
+    [Theory]
+    [InlineData(
+        "1/!Damaged/9",
+        "open 2, next, open 1, open 0, next, next, open 1, open 2, next, failed in 1: Damaged of file 1, new start at 9"
+    )]
+    [InlineData("!InArchiveTier/9", "open 1, next, open 0, open 0, failed in 0: InArchiveTier of file 0")]
+    [InlineData("5/!RequestFailed", "open 1, open 0, next, give 5, next, open 1, failed in 1: RequestFailed of file 1")]
+    [InlineData(
+        "4/!RequestFailed/7",
+        "open 2, next, open 1, open 0, next, next, open 1, failed in 1: RequestFailed of file 1"
+    )]
+    [InlineData("3 3 5", "open 0, next, failed in 0: SequenceNumberNotRising at 0:1 with 3")]
+    // Without memory, nothing goes on.
+    [InlineData("5/!NoMemory", "open 1, failed in 1: NoMemory of file 1")]
+    [InlineData("5/|!NoMemory", "open 1, next, next, next, failed in 1: NoMemory of file 1")]
+    public void Play_AtANumber_AFaultBeforeIt_EndsTheReadIfTheFileIsNeeded(string list, string expected) =>
+        Play(list, new Start.AtNumber(5)).ShouldBe(expected);
+
+    /// <summary>The first look can fail, and the second one not. So a file rules out that events are missing also if only the way forward gets it.</summary>
+    [Fact]
+    public void Block_AFileFailsOnTheWayBackAndNotForward_CountsForTheStart()
+    {
+        FilesSteps<string> steps = new(files: 1, new Start.AtNumber(5));
+        steps.Fails(FailureKind.RequestFailed, "");
+        (steps.Step, steps.File).ShouldBe((FilesStep.OpenFile, 0));
+        steps.Opened();
+
+        steps.Block(new Events(FileSketch.Of("4 7").Blocks[0]), block: 0);
+
+        (steps.Step, steps.First, steps.Count).ShouldBe((FilesStep.GiveEvents, 1, 1));
+    }
+
+    /// <summary>
+    /// Numbers have to rise inside a file, and not from one to the next, as long as nothing has been given. Only a file that fails on the way back can
+    /// bring a lower one there: each that can be read then begins the search, or begins behind the number.
+    /// </summary>
+    [Fact]
+    public void Block_ALowerNumberInALaterFileBeforeTheStart_IsNoFault()
+    {
+        FilesSteps<string> steps = new(files: 2, new Start.AtNumber(5));
+        steps.Fails(FailureKind.RequestFailed, "");
+        steps.Opened();
+        steps.Block(new Events(FileSketch.Of("4").Blocks[0]), block: 0);
+        steps.EndOfFile();
+        (steps.Step, steps.File).ShouldBe((FilesStep.OpenFile, 1));
+        steps.Opened();
+
+        steps.Block(new Events(FileSketch.Of("3 7").Blocks[0]), block: 0);
+
+        (steps.Step, steps.First, steps.Count, steps.Failure).ShouldBe((FilesStep.GiveEvents, 1, 1, null));
+    }
+
+    /// <summary>Each file is read to its end, from the last one back, up to the first with an event. No event is due, so none is judged.</summary>
+    [Theory]
+    [InlineData("", "end")]
+    [InlineData("1/2 | 3", "open 1, next, next, next, end")]
+    [InlineData("1//", "open 2, next, open 1, next, open 0, next, next, end")]
+    [InlineData("/", "open 1, next, open 0, next, end")]
+    [InlineData("2-t 1-o", "open 0, next, next, end")]
+    // No file before the one with the last event is needed.
+    [InlineData("!ChangedOrGone/1", "open 1, next, next, end")]
+    public void Play_AtTheNewestEvent_EndsWithoutAnItem(string list, string expected) =>
+        Play(list, new Start.Newest()).ShouldBe(expected);
+
+    /// <summary>
+    /// If several files cannot be read, the group decides, and then the place in the list. Behind one that has changed or gone, or has another schema or
+    /// codec, a new start is looked for.
+    /// </summary>
+    [Theory]
+    [InlineData("1/!Damaged", "open 1, open 0, next, next, FileUnreadable .., end")]
+    [InlineData("1/2!Damaged", "open 1, next, next, FileUnreadable .., end")]
+    [InlineData("!Damaged/!InArchiveTier", "open 1, open 0, FileUnreadable .., end")]
+    [InlineData("!Damaged/!CannotBeUsed", "open 1, open 0, failed in 1: CannotBeUsed of file 1")]
+    [InlineData("!SomebodyHasToAct/!Damaged", "open 1, open 0, failed in 0: SomebodyHasToAct of file 0")]
+    [InlineData("!RequestFailed/!Damaged", "open 1, open 0, failed in 0: RequestFailed of file 0")]
+    [InlineData("!SomebodyHasToAct/!ChangedOrGone", "open 1, open 0, failed in 1: ChangedOrGone of file 1")]
+    [InlineData("!ChangedOrGone/!SomebodyHasToAct", "open 1, open 0, open 1, failed in 0: ChangedOrGone of file 0")]
+    // The first in the list decides, so the new start is looked for right behind that one.
+    [InlineData("!ChangedOrGone/!ChangedOrGone", "open 1, open 0, open 1, failed in 0: ChangedOrGone of file 0")]
+    [InlineData("!SomebodyHasToAct/!RequestFailed", "open 1, open 0, failed in 0: SomebodyHasToAct of file 0")]
+    [InlineData("!RequestFailed/!SomebodyHasToAct", "open 1, open 0, failed in 0: RequestFailed of file 0")]
+    [InlineData("1/2!RequestFailed", "open 1, next, next, failed in 1: RequestFailed of file 1")]
+    [InlineData(
+        "5!CannotBeUsed/",
+        "open 1, next, open 0, next, next, open 1, next, failed in 0: CannotBeUsed of file 0"
+    )]
+    // Without memory, nothing goes on, whatever was met before.
+    [InlineData("1/!NoMemory", "open 1, failed in 1: NoMemory of file 1")]
+    [InlineData("1!NoMemory/!ChangedOrGone", "open 1, open 0, next, next, failed in 0: NoMemory of file 0")]
+    public void Play_AtTheNewestEvent_AFileBehindItFails(string list, string expected) =>
+        Play(list, new Start.Newest()).ShouldBe(expected);
+
+    /// <summary>
+    /// However files fail, no start asks for one of them without end: twice at most if the search goes back first, and otherwise once.
+    /// </summary>
+    [Theory]
+    [InlineData("earliest", 1)]
+    [InlineData("time", 1)]
+    [InlineData("offset", 1)]
+    [InlineData("number", 2)]
+    [InlineData("newest", 2)]
+    public void Play_AnyThreeFiles_AsksForEachNoMoreOftenThanThis(string from, int most)
+    {
+        Start start = from switch
+        {
+            "time" => AtTime(5000),
+            "offset" => AtOffset("at 5"),
+            "number" => new Start.AtNumber(5),
+            "newest" => new Start.Newest(),
+            _ => new Start.Earliest(),
+        };
+        string[] failures = [.. Enum.GetNames<FailureKind>().Select(kind => $"!{kind}")];
+        string[] files = ["", "4", "5", "9", .. failures, .. failures.Select(failure => $"4{failure}")];
+        int seen = 0;
+
+        foreach (string first in files)
+        {
+            foreach (string second in files)
+            {
+                foreach (string third in files)
+                {
+                    string[] asked =
+                    [
+                        .. Play($"{first}/{second}/{third}", start)
+                            .Split(", ")
+                            .Where(step => step.StartsWith("open ", StringComparison.Ordinal)),
+                    ];
+                    int often = asked.CountBy(step => step).Max(file => file.Value);
+                    often.ShouldBeLessThanOrEqualTo(most, $"{first}/{second}/{third}");
+                    seen = Math.Max(seen, often);
+                }
+            }
+        }
+
+        // So the bound is no higher than it has to be.
+        seen.ShouldBe(most);
+    }
 
     private static Start.AtTime AtTime(long milliseconds) =>
         new Start.AtTime(FileSketch.Moment.AddMilliseconds(milliseconds));
@@ -425,6 +609,50 @@ public sealed class FilesStepsTests
         }
     }
 
+    /// <summary>On the way back it is so too. The search for a number is over at its event, and that for the newest one at the end of its file.</summary>
+    [Fact]
+    public void IsSearching_FromTheLastFileBack_IsSoUntilTheEnd()
+    {
+        Events later = new(FileSketch.Of("9").Blocks[0]);
+        FilesSteps<string> number = new(files: 2, new Start.AtNumber(5));
+        number.IsSearching.ShouldBeTrue();
+        number.Opened();
+        number.Block(later, block: 0);
+        (number.Step, number.IsSearching).ShouldBe((FilesStep.OpenFile, true));
+        number.Opened();
+        number.Block(later, block: 0);
+        (number.Step, number.IsSearching).ShouldBe((FilesStep.GiveGap, false));
+
+        FilesSteps<string> newest = new(files: 1, new Start.Newest());
+        newest.IsSearching.ShouldBeTrue();
+        newest.Opened();
+        newest.Block(later, block: 0);
+        (newest.Step, newest.IsSearching).ShouldBe((FilesStep.NextBlock, true));
+        newest.EndOfFile();
+        (newest.Step, newest.IsSearching).ShouldBe((FilesStep.End, false));
+
+        // From one file to the one before, it goes on. Behind the fault that decides, a new start is looked for, and that is another search.
+        FilesSteps<string> failing = new(files: 2, new Start.Newest());
+        failing.Opened();
+        failing.EndOfFile();
+        (failing.Step, failing.File, failing.IsSearching).ShouldBe((FilesStep.OpenFile, 0, true));
+        failing.Fails(FailureKind.Damaged, "");
+        (failing.Step, failing.IsSearching).ShouldBe((FilesStep.GiveGap, false));
+
+        FilesSteps<string> gone = new(files: 2, new Start.Newest());
+        gone.Opened();
+        gone.EndOfFile();
+        gone.Fails(FailureKind.ChangedOrGone, "");
+        (gone.Step, gone.File, gone.IsSearching).ShouldBe((FilesStep.OpenFile, 1, false));
+
+        foreach (Start start in new Start[] { new Start.AtNumber(5), new Start.Newest() })
+        {
+            FilesSteps<string> lacks = new(files: 2, start);
+            lacks.Fails(FailureKind.NoMemory, "");
+            (lacks.Step, lacks.File, lacks.IsSearching).ShouldBe((FilesStep.Failed, 1, false));
+        }
+    }
+
     /// <summary>The event after which a read starts is not given, so its time doesn't count for the merge time of those that are (MERGE-2).</summary>
     [Fact]
     public void GreatestBefore_AfterAnOffset_IsNotThatOfItsEvent()
@@ -440,7 +668,17 @@ public sealed class FilesStepsTests
     [Fact]
     public void FilesSteps_AStartThatTheyDoNotKnow_IsAnError() =>
         Should
-            .Throw<ArgumentException>(() => new FilesSteps<string>(files: 1, new Start.Newest()))
+            .Throw<ArgumentException>(() =>
+                new FilesSteps<string>(
+                    files: 1,
+                    new Start.Resume(
+                        new Reference(new EventPosition(5, FileSketch.Moment), "a"),
+                        IsDue: false,
+                        MergeTime: null,
+                        PastUnreadable: false
+                    )
+                )
+            )
             .ParamName.ShouldBe("start");
 
     /// <summary>The greatest time so far goes on from block to block and from file to file.</summary>
@@ -580,12 +818,23 @@ public sealed class FilesStepsTests
 
     /// <summary>A search can go through all events that a partition has.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Block_WhileItSearches_AllocatesNothing(bool isForATime)
+    [InlineData("time")]
+    [InlineData("offset")]
+    [InlineData("number")]
+    [InlineData("newest")]
+    public void Block_WhileItSearches_AllocatesNothing(string searched)
     {
         EventFields[] events = FileSketch.Of("1 2 3 4 5 6 7 8").Blocks[0];
-        FilesSteps<string> steps = new(files: 1, isForATime ? AtTime(1_000_000) : AtOffset("at 9"));
+        FilesSteps<string> steps = new(
+            files: 1,
+            searched switch
+            {
+                "time" => AtTime(1_000_000),
+                "offset" => AtOffset("at 9"),
+                "number" => new Start.AtNumber(long.MaxValue),
+                _ => new Start.Newest(),
+            }
+        );
         steps.Opened();
         long first = 1;
 

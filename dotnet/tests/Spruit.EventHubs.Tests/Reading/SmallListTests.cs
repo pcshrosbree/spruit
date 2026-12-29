@@ -33,6 +33,8 @@ public sealed class SmallListTests
     /// <summary>The reader that goes by <see cref="FilesSteps{TError}"/> knows these starts so far.</summary>
     [Theory]
     [InlineData("earliest", 283)]
+    [InlineData("newest", 141)]
+    [InlineData("at_number", 587)]
     [InlineData("at_time", 459)]
     [InlineData("at_offset", 389)]
     [InlineData("after_offset", 520)]

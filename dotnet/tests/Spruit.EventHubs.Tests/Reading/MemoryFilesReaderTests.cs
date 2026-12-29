@@ -75,10 +75,16 @@ public sealed class MemoryFilesReaderTests
         return Play(reader.Read, () => reader.Gap, () => reader.Failure, reader.Events);
     }
 
-    /// <summary>The earliest event, and each time and offset that the first blocks of the files have.</summary>
+    /// <summary>The earliest and the newest event, and each number, time and offset that the first blocks of the files have.</summary>
     private static List<Start> StartsIn(ListedFile[] files)
     {
-        List<Start> starts = [new Start.Earliest(), new Start.AtOffset("no event has this one")];
+        List<Start> starts =
+        [
+            new Start.Earliest(),
+            new Start.Newest(),
+            new Start.AtNumber(long.MinValue),
+            new Start.AtOffset("no event has this one"),
+        ];
         foreach (ListedFile file in files)
         {
             List<EventHubsEvent> events = [];
@@ -94,6 +100,8 @@ public sealed class MemoryFilesReaderTests
             foreach (EventHubsEvent found in events)
             {
                 string offset = found.Offset.ShouldNotBeNull();
+                starts.Add(new Start.AtNumber(found.SequenceNumber));
+                starts.Add(new Start.AtNumber(Math.Min(found.SequenceNumber, long.MaxValue - 1) + 1));
                 starts.Add(new Start.AtTime(found.EnqueuedTime));
                 starts.Add(new Start.AtOffset(offset));
                 starts.Add(new Start.AfterOffset(offset, found.SequenceNumber));
@@ -167,6 +175,8 @@ public sealed class MemoryFilesReaderTests
     /// <summary>Two events in three have the offset of their number, so an offset is often there, comes again or has another number.</summary>
     private static readonly Gen<Start> s_start = Gen.OneOf(
         Gen.Const<Start>(new Start.Earliest()),
+        Gen.Const<Start>(new Start.Newest()),
+        Gen.Int[0, 10].Select(number => (Start)new Start.AtNumber(number)),
         Gen.Int[0, 14].Select(seconds => (Start)new Start.AtTime(FileSketch.Moment.AddSeconds(seconds))),
         Gen.Select(Gen.Int[1, 9], Gen.Int[1, 9], Gen.Bool, Gen.Bool, (offset, number, hasNumber, isAfter) =>
             StartAt(FileSketch.OffsetOf($"{offset}"), hasNumber ? number : null, isAfter)
