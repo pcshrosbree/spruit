@@ -107,6 +107,32 @@ internal sealed class FilesSteps<TError>
     /// <summary>The search for the newest event is over, and so is the read, but for what it still has to give and the search for a new start.</summary>
     private bool _isOver;
 
+    /// <summary>
+    /// A fault on the way forward to a number, while a later file can still rule out the file that has it: one whose request failed on the way back
+    /// (decision 0130, point 8).
+    /// </summary>
+    private FilesFault<TError>? _undecided;
+
+    /// <summary>
+    /// The file with the first event behind the start, while a later file can still show that nothing is missing before it (decision 0134, points 2 to 4).
+    /// </summary>
+    private int? _foundIn;
+
+    /// <summary>Where that event stands in the partition. Null if its number or time can't be used.</summary>
+    private EventPosition? _foundAt;
+
+    /// <summary>
+    /// It is known where the read starts, and that something is missing before it. But the block with that event isn't at hand any more, so its file is read once
+    /// more up to there.
+    /// </summary>
+    private bool _isKnown;
+
+    /// <summary>That file is opened as soon as the gap item has come out.</summary>
+    private bool _isToBeOpenedAnew;
+
+    /// <summary>The first request of the search that has failed for good. It counts if the time for the rest of the search ends.</summary>
+    private FilesFault<TError>? _firstFailed;
+
     /// <summary>The read starts behind the event that is found, and not at it.</summary>
     private readonly bool _isAfter;
 
@@ -162,8 +188,13 @@ internal sealed class FilesSteps<TError>
     /// <summary>What to do now. It changes only when something is told.</summary>
     public FilesStep Step { get; private set; } = FilesStep.OpenFile;
 
-    /// <summary>The event at which the read starts is still being looked for.</summary>
-    public bool IsSearching => _number is not null || _newest is not null || _time is not null || _offset is not null;
+    /// <summary>
+    /// The event at which the read starts is still being looked for. Once it is known, each request has a time of its own again, also if the file with that
+    /// event has to be opened anew (decision 0130, points 8 and 9).
+    /// </summary>
+    public bool IsSearching => HasSearch && !_isKnown;
+
+    private bool HasSearch => _number is not null || _newest is not null || _time is not null || _offset is not null;
 
     /// <summary>The place in the list of the file that is open or is to be opened.</summary>
     public int File { get; private set; }
@@ -233,30 +264,49 @@ internal sealed class FilesSteps<TError>
             // From here on, the search goes forward, and this block is its first.
             _goesBack = false;
         }
-        if (!IsSearching)
+        if (IsAskingAgain)
+        {
+            if (_number?.RulesOutEarlierFiles(events[0]) is not true)
+            {
+                Settle(fault: null);
+                return;
+            }
+            // No file before this one is needed. The search goes on from here.
+            _undecided = null;
+            _foundIn = null;
+        }
+        if (!HasSearch)
         {
             Judge(events, block, first: 0);
+            Step = WhatWaits();
         }
         else if ((_number?.Look(events) ?? _time?.Look(events) ?? _offset?.Look(events)) is SearchStop stop)
         {
             StartAt(stop, events, block);
         }
-        Step = WhatWaits();
     }
 
-    /// <summary>The search is over at this event.</summary>
+    /// <summary>The search ends at this event, unless a later file has to be asked for again first.</summary>
     private void StartAt<TEvents>(SearchStop stop, TEvents events, long block)
         where TEvents : struct, IBlockEvents
     {
-        long? missing = _number is { IsBeforeAll: true } search ? search.Number : null;
-        EndSearch();
         EventFields found = events[stop.Place];
         if (stop.Fault is EventFault fault)
         {
             EventAtFault atFault = new(block, stop.Place, found.Number, fault);
-            Failure = new FilesFault<TError>(File, FailureKind.CannotBeUsed, Error: null, atFault);
+            Settle(new FilesFault<TError>(File, FailureKind.CannotBeUsed, Error: null, atFault));
             return;
         }
+        // If the file has been opened anew for this event, the gap item has come out already.
+        long? missing = !_isKnown && _number is { IsBeforeAll: true } search ? search.Number : null;
+        if (missing is not null && _number?.NextUnanswered(File) is int later)
+        {
+            _foundIn = File;
+            _foundAt = found.Position;
+            AskAgain(later);
+            return;
+        }
+        EndSearch();
         // What the search has passed over is compared with nothing.
         _isFirst = false;
         if (_isAfter)
@@ -266,10 +316,59 @@ internal sealed class FilesSteps<TError>
         Judge(events, block, _isAfter ? stop.Place + 1 : stop.Place);
         if (missing is long number)
         {
-            // Nothing is known of the numbers between the start and this event.
-            _gap = new Gap(GapReason.StartUnavailable, LastKnown: null, found.Position, number);
+            _gap = MissingStart(number, found.Position);
         }
+        Step = WhatWaits();
     }
+
+    /// <summary>A file is asked for again, since it can rule out what has been met before it. Until then, neither a fault nor a gap item comes out.</summary>
+    private bool IsAskingAgain => _undecided is not null || _foundIn is not null;
+
+    private void AskAgain(int file)
+    {
+        File = file;
+        Step = FilesStep.OpenFile;
+    }
+
+    /// <summary>
+    /// A fault that ends the read, or a file that was asked for again and rules nothing out. As long as a request for a later file has failed only on the way
+    /// back, that one is asked for first. If none of them rules out what was met before, the first fault stands, or the start is missing.
+    /// </summary>
+    private void Settle(FilesFault<TError>? fault)
+    {
+        // Whether the start is missing stays unknown only if a request has failed again. Any other fault comes out once the read gets to its file.
+        if (_foundIn is null || fault is { Kind: FailureKind.RequestFailed })
+        {
+            _undecided ??= fault;
+        }
+        if (_number?.NextUnanswered(File) is int later)
+        {
+            AskAgain(later);
+            return;
+        }
+        if (_undecided is not { } first)
+        {
+            // It is certain now that the start is missing. That comes out before anything else can fail (ITEM-22). The block with the event behind it isn't kept, so
+            // that is looked for once more in its file.
+            _gap = _number is { } search ? MissingStart(search.Number, _foundAt) : null;
+            File = _foundIn ?? File;
+            _foundIn = null;
+            _isKnown = true;
+            _isToBeOpenedAnew = true;
+            _firstFailed = null;
+            Step = WhatWaits();
+            return;
+        }
+        EndSearch();
+        Failure = first;
+        // A new start is looked for behind this file.
+        File = first.File;
+        Step = WhatWaits();
+    }
+
+    /// <summary>Nothing is known of the numbers between the start and the event that was found.</summary>
+    private static Gap MissingStart(long number, EventPosition? found) =>
+        new(GapReason.StartUnavailable, LastKnown: null, found, number);
 
     private void EndSearch()
     {
@@ -278,6 +377,9 @@ internal sealed class FilesSteps<TError>
         _goesBack = false;
         _time = null;
         _offset = null;
+        _undecided = null;
+        _foundIn = null;
+        _firstFailed = null;
     }
 
     /// <summary>The file has no more blocks.</summary>
@@ -285,6 +387,12 @@ internal sealed class FilesSteps<TError>
     {
         if (!IsAsked(Step is FilesStep.NextBlock))
         {
+            return;
+        }
+        if (IsAskingAgain)
+        {
+            // Without an event, this file rules nothing out.
+            Settle(fault: null);
             return;
         }
         LeaveFile();
@@ -362,6 +470,7 @@ internal sealed class FilesSteps<TError>
     /// <summary>The file cannot be opened, or its next block cannot be read.</summary>
     /// <param name="kind">Why.</param>
     /// <param name="error">What is known of it.</param>
+    /// <exception cref="OutOfMemoryException">There is not enough memory to remember that a request for this file has failed. The read has to end then.</exception>
     public void Fails(FailureKind kind, TError? error)
     {
         if (!IsAsked(Step is FilesStep.OpenFile or FilesStep.NextBlock))
@@ -374,30 +483,61 @@ internal sealed class FilesSteps<TError>
             EndWith(newStart: null);
             return;
         }
-        if (kind is not FailureKind.NoMemory && (_goesBack || _newest is not null))
+        FilesFault<TError> fault = new(File, kind, error, Event: null);
+        if (kind is FailureKind.RequestFailed)
         {
-            // If the search for a number needs the file, it is asked for again on the way forward.
-            if (_newest is null)
-            {
-                GoBack();
-            }
-            else
-            {
-                _newest.MeetFault(new FilesFault<TError>(File, kind, error, Event: null));
-                LeaveFile();
-            }
+            // If this ends the search, or none is under way, it is forgotten below.
+            _firstFailed ??= fault;
+        }
+        if (kind is FailureKind.NoMemory)
+        {
+            // Without memory, no search goes on.
+            EndSearch();
+        }
+        if (_newest is not null)
+        {
+            _newest.MeetFault(fault);
+            LeaveFile();
             return;
         }
-        if (_offset is not null && kind is not (FailureKind.RequestFailed or FailureKind.NoMemory))
+        if (_goesBack)
+        {
+            // If the search needs the file, it is asked for again on the way forward.
+            if (kind is FailureKind.RequestFailed)
+            {
+                _number?.MeetFailedRequest(File);
+            }
+            GoBack();
+            return;
+        }
+        if (_offset is not null && kind is not FailureKind.RequestFailed)
         {
             // The event can be in a later file (decision 0093, point 14).
             _offset.PassOver(File);
             LeaveFile();
             return;
         }
-        EndSearch();
-        Failure = new FilesFault<TError>(File, kind, error, Event: null);
-        Step = WhatWaits();
+        if (kind is FailureKind.RequestFailed && !_isKnown && _number?.GetsAnother(File) is true)
+        {
+            // Its beginning had come before, or the rest of it is missing.
+            AskAgain(File);
+            return;
+        }
+        Settle(fault);
+    }
+
+    /// <summary>
+    /// A request has failed while the start was looked for, and the time that the rest of the search has from then on is over. Told in place of an answer. The
+    /// program gets the error of that first request, whatever has been met since (decision 0130, point 10).
+    /// </summary>
+    public void SearchTimeIsOver()
+    {
+        if (IsAsked(Step is FilesStep.OpenFile or FilesStep.NextBlock && _firstFailed is not null))
+        {
+            Failure = _firstFailed;
+            EndSearch();
+            Step = FilesStep.Failed;
+        }
     }
 
     /// <summary>What was to be given has been given, and the program asks for more.</summary>
@@ -489,6 +629,11 @@ internal sealed class FilesSteps<TError>
         if (Count > 0)
         {
             return FilesStep.GiveEvents;
+        }
+        if (_isToBeOpenedAnew)
+        {
+            _isToBeOpenedAnew = false;
+            return FilesStep.OpenFile;
         }
         if (Failure is not { } failure)
         {

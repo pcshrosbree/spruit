@@ -12,6 +12,12 @@ internal sealed class NumberSearch(long number)
     /// <summary>The number of the event before, in the same file. Null at its first one.</summary>
     private long? _last;
 
+    /// <summary>The places of the files whose request failed on the way back, from the last one down. Nobody knows yet with which number they begin.</summary>
+    private readonly List<int> _unanswered = [];
+
+    /// <summary>The file that was asked for once more last. The way forward never comes back to one before it.</summary>
+    private int? _askedAgain;
+
     public long Number => number;
 
     /// <summary>
@@ -22,11 +28,43 @@ internal sealed class NumberSearch(long number)
     /// <summary>Whether a file that begins with this event rules out every file before it.</summary>
     public bool RulesOutEarlierFiles(EventFields first) => first.Number <= number;
 
+    /// <summary>On the way back, the request for this file has failed.</summary>
+    /// <exception cref="OutOfMemoryException">There is not enough memory to remember it.</exception>
+    public void MeetFailedRequest(int file) => _unanswered.Add(file);
+
+    /// <summary>
+    /// The next of those files behind this one, or null. Those up to this one are forgotten: on the way forward, none of them is asked for this way again.
+    /// </summary>
+    public int? NextUnanswered(int file)
+    {
+        while (_unanswered.Count > 0 && _unanswered[^1] <= file)
+        {
+            _unanswered.RemoveAt(_unanswered.Count - 1);
+        }
+        return _unanswered.Count > 0 ? _unanswered[^1] : null;
+    }
+
+    /// <summary>
+    /// On the way forward, a request for this file has failed. Whether it is asked for once more: each file gets one more request there, and one whose request
+    /// had failed on the way back has it already (decision 0134, point 2).
+    /// </summary>
+    public bool GetsAnother(int file)
+    {
+        while (_unanswered.Count > 0 && _unanswered[^1] < file)
+        {
+            _unanswered.RemoveAt(_unanswered.Count - 1);
+        }
+        bool hasHadIt = file == _askedAgain || (_unanswered.Count > 0 && _unanswered[^1] == file);
+        _askedAgain = file;
+        return !hasHadIt;
+    }
+
     /// <summary>The numbers have to rise inside a file, and not from one to the next.</summary>
     public void BeginFile() => _last = null;
 
     /// <summary>
-    /// Looks through a block. Before the event that is looked for, only the numbers have to be good.
+    /// Looks through a block. Before the event that is looked for, only the numbers have to be good. If that event can't be used, it is a fault of the search, since
+    /// a later file can still rule out this one. But if events can be missing before it, that comes first.
     /// </summary>
     /// <returns>Null if the search goes on behind this block.</returns>
     public SearchStop? Look<TEvents>(TEvents events)
@@ -46,7 +84,7 @@ internal sealed class NumberSearch(long number)
             }
             if (found.Number >= number)
             {
-                return new SearchStop(place, Fault: null);
+                return new SearchStop(place, IsBeforeAll ? null : found.FaultBehind(last: null));
             }
             _last = found.Number;
         }
