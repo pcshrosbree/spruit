@@ -10,7 +10,7 @@ namespace Spruit.EventHubs.Tests.Reading;
 /// </summary>
 /// <remarks>
 /// <c>4@4500</c> gives the event another time, in milliseconds after that moment. <c>4-t</c> has no time that can be used, and <c>4-o</c> no
-/// offset. Behind the last block, <c>!</c> and a <see cref="FailureKind"/> say what is wrong with the file.
+/// offset. <c>4#5</c> has the offset of event 5. Behind the last block, <c>!</c> and a <see cref="FailureKind"/> say what is wrong with the file.
 /// </remarks>
 /// <param name="Blocks">The events of each block.</param>
 /// <param name="Failure">What is wrong behind the last block, or null.</param>
@@ -38,8 +38,13 @@ internal sealed record FileSketch(EventFields[][] Blocks, FailureKind? Failure)
         return new FileSketch(blocks, failure);
     }
 
-    private static EventFields EventOf(string text)
+    /// <summary>The offset that the event with this number has, if nothing else is said.</summary>
+    public static string OffsetOf(string number) => $"offset of {number}";
+
+    private static EventFields EventOf(string given)
     {
+        string[] offset = given.Split('#');
+        string text = offset[0];
         string[] parts = text.Split('-', 2);
         string[] place = (text[0] == '-' ? text : parts[0]).Split('@');
         string lacks = text[0] == '-' || parts.Length == 1 ? "" : parts[1];
@@ -50,7 +55,7 @@ internal sealed record FileSketch(EventFields[][] Blocks, FailureKind? Failure)
         return new EventFields(
             number,
             lacks is "t" ? null : Moment.AddMilliseconds(milliseconds),
-            lacks is "o" ? "" : $"offset of {number}"
+            lacks is "o" ? "" : OffsetOf(offset.Length > 1 ? offset[1] : place[0])
         );
     }
 

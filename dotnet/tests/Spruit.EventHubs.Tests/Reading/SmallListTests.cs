@@ -15,7 +15,6 @@ public sealed class SmallListTests
 {
     /// <summary>All that there are, so that none can get lost. Whoever adds some raises it.</summary>
     private const int AtLeast = 6_865;
-    private const int EarliestAtLeast = 200;
 
     /// <summary>So many lists that differ are shown. A fault in a rule can be in hundreds of them.</summary>
     private const int Shown = 5;
@@ -31,10 +30,14 @@ public sealed class SmallListTests
     public void Read_EachSmallList_GivesItsWholeStream() =>
         ReadAll(_ => true, ReadFiles).ShouldBeGreaterThanOrEqualTo(AtLeast);
 
-    /// <summary>The reader that goes by <see cref="FilesSteps{TError}"/> knows one start so far.</summary>
-    [Fact]
-    public void Read_EachSmallListFromTheEarliestEvent_GivesTheSameByTheSteps() =>
-        ReadAll(start => start.ContainsKey("earliest"), ReadBySteps).ShouldBeGreaterThanOrEqualTo(EarliestAtLeast);
+    /// <summary>The reader that goes by <see cref="FilesSteps{TError}"/> knows these starts so far.</summary>
+    [Theory]
+    [InlineData("earliest", 283)]
+    [InlineData("at_time", 459)]
+    [InlineData("at_offset", 389)]
+    [InlineData("after_offset", 520)]
+    public void Read_EachSmallListFromSuchAStart_GivesTheSameByTheSteps(string kind, int atLeast) =>
+        ReadAll(start => start.ContainsKey(kind), ReadBySteps).ShouldBeGreaterThanOrEqualTo(atLeast);
 
     /// <summary>Reads the lists with such a start, and compares all that comes out.</summary>
     /// <returns>How many they were.</returns>
@@ -83,7 +86,7 @@ public sealed class SmallListTests
 
     private static JsonObject ReadBySteps(ListedFile[] files, JsonObject start)
     {
-        MemoryFilesReader reader = new(files, SmallFile.Limits);
+        MemoryFilesReader reader = new(files, StartOf(start), SmallFile.Limits);
         return Play(files, reader.Read, () => reader.Gap, () => reader.Failure, reader.Events);
     }
 

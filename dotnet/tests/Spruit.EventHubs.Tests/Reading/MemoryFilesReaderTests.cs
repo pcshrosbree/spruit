@@ -22,7 +22,8 @@ public sealed class MemoryFilesReaderTests
     private static ListedFile[] FilesOf(params string[] sketches) =>
         [.. sketches.Select((sketch, index) => FileSketch.Of(sketch).InAList(index))];
 
-    private static MemoryFilesReader ReaderOf(params string[] sketches) => new(FilesOf(sketches), SmallFile.Limits);
+    private static MemoryFilesReader ReaderOf(params string[] sketches) =>
+        new(FilesOf(sketches), new Start.Earliest(), SmallFile.Limits);
 
     /// <summary>All that a read gives, as lines, with every word of its error.</summary>
     private static List<string> Play(
@@ -62,16 +63,43 @@ public sealed class MemoryFilesReaderTests
         return lines;
     }
 
-    private static List<string> Play(ListedFile[] files, CaptureLimits limits)
+    private static List<string> Play(ListedFile[] files, Start start, CaptureLimits limits)
     {
-        MemoryFilesReader reader = new(files, limits);
+        MemoryFilesReader reader = new(files, start, limits);
         return Play(reader.Read, () => reader.Gap, () => reader.Failure, reader.Events);
     }
 
-    private static List<string> PlayAsBefore(ListedFile[] files, CaptureLimits limits)
+    private static List<string> PlayAsBefore(ListedFile[] files, Start start, CaptureLimits limits)
     {
-        FilesReader reader = new(files, new Start.Earliest(), limits);
+        FilesReader reader = new(files, start, limits);
         return Play(reader.Read, () => reader.Gap, () => reader.Failure, reader.Events);
+    }
+
+    /// <summary>The earliest event, and each time and offset that the first blocks of the files have.</summary>
+    private static List<Start> StartsIn(ListedFile[] files)
+    {
+        List<Start> starts = [new Start.Earliest(), new Start.AtOffset("no event has this one")];
+        foreach (ListedFile file in files)
+        {
+            List<EventHubsEvent> events = [];
+            try
+            {
+                FilesReader one = new([file], new Start.Earliest(), CaptureLimits.Default);
+                events = one.Read() is FilesItem.Events ? one.Events : [];
+            }
+            catch (CaptureFormatException)
+            {
+                // It has no event to start at. The other files have.
+            }
+            foreach (EventHubsEvent found in events)
+            {
+                string offset = found.Offset.ShouldNotBeNull();
+                starts.Add(new Start.AtTime(found.EnqueuedTime));
+                starts.Add(new Start.AtOffset(offset));
+                starts.Add(new Start.AfterOffset(offset, found.SequenceNumber));
+            }
+        }
+        return starts;
     }
 
     /// <summary>The files of every shared case, whatever start the case has for them.</summary>
@@ -97,7 +125,11 @@ public sealed class MemoryFilesReaderTests
                     ),
             ];
 
-            Play(files, CaptureLimits.Default).ShouldBe(PlayAsBefore(files, CaptureLimits.Default), folder);
+            foreach (Start start in StartsIn(files))
+            {
+                Play(files, start, CaptureLimits.Default)
+                    .ShouldBe(PlayAsBefore(files, start, CaptureLimits.Default), $"{start} in {folder}");
+            }
             read++;
         }
         read.ShouldBeGreaterThan(200);
@@ -107,7 +139,12 @@ public sealed class MemoryFilesReaderTests
     private static readonly Gen<string> s_event = Gen.Select(
         Gen.Int[1, 9],
         Gen.Int[0, 3],
-        Gen.Frequency((8, Gen.Const("")), (1, Gen.Const("-t")), (1, Gen.Const("-o"))),
+        Gen.Frequency(
+            (8, Gen.Const("")),
+            (1, Gen.Const("-t")),
+            (1, Gen.Const("-o")),
+            (3, Gen.Int[1, 9].Select(of => $"#{of}"))
+        ),
         (number, time, lacks) => $"{number}{(time == 0 ? "" : $"@{time * 4000}")}{lacks}"
     );
 
@@ -127,15 +164,28 @@ public sealed class MemoryFilesReaderTests
             + failure
     );
 
+    /// <summary>Two events in three have the offset of their number, so an offset is often there, comes again or has another number.</summary>
+    private static readonly Gen<Start> s_start = Gen.OneOf(
+        Gen.Const<Start>(new Start.Earliest()),
+        Gen.Int[0, 14].Select(seconds => (Start)new Start.AtTime(FileSketch.Moment.AddSeconds(seconds))),
+        Gen.Select(Gen.Int[1, 9], Gen.Int[1, 9], Gen.Bool, Gen.Bool, (offset, number, hasNumber, isAfter) =>
+            StartAt(FileSketch.OffsetOf($"{offset}"), hasNumber ? number : null, isAfter)
+        )
+    );
+
+    private static Start StartAt(string offset, long? number, bool isAfter) =>
+        isAfter ? new Start.AfterOffset(offset, number) : new Start.AtOffset(offset, number);
+
     [Fact]
     public void Read_AnyFiles_GivesWhatTheOtherReaderGives() =>
-        s_file
-            .Array[0, 5]
-            .Sample(sketches =>
-            {
-                ListedFile[] files = FilesOf(sketches);
-                Play(files, SmallFile.Limits).ShouldBe(PlayAsBefore(files, SmallFile.Limits));
-            });
+        Gen.Select(s_file.Array[0, 5], s_start)
+            .Sample(
+                (sketches, start) =>
+                {
+                    ListedFile[] files = FilesOf(sketches);
+                    Play(files, start, SmallFile.Limits).ShouldBe(PlayAsBefore(files, start, SmallFile.Limits));
+                }
+            );
 
     /// <summary>
     /// The error names the last event that the program has been given. A number that is not behind that one is no place to start again. Before any
@@ -184,6 +234,20 @@ public sealed class MemoryFilesReaderTests
         gone.Failure.ShouldNotBeNull().NewStart.ShouldBe(9);
     }
 
+    /// <summary>The error has the names of the first hundred, in their order, and counts all (decision 0112).</summary>
+    [Fact]
+    public void Read_AnOffsetIsNowhereAndManyFilesAreUnread_NamesTheFirstAndCountsAll()
+    {
+        ListedFile[] files = FilesOf(["4", .. Enumerable.Repeat("!Damaged", 101)]);
+        MemoryFilesReader reader = new(files, new Start.AtOffset(FileSketch.OffsetOf("5")), SmallFile.Limits);
+
+        reader.Read().ShouldBe(FilesItem.Failed);
+
+        FilesFailure failure = reader.Failure.ShouldNotBeNull();
+        failure.UnreadCount.ShouldBe(101);
+        failure.UnreadFiles.ShouldBe(files.Skip(1).Take(100).Select(file => file.Name));
+    }
+
     private static ReadOnlyMemory<byte> BytesOf(string sketch) => FileSketch.Of(sketch).InAList(0).Bytes;
 
     private static ListedFile[] Listed(params ReadOnlyMemory<byte>[] files) =>
@@ -218,7 +282,11 @@ public sealed class MemoryFilesReaderTests
                 RunOutOfMemory();
             }
         });
-        MemoryFilesReader reader = new(Listed(BytesOf("1"), lack.Memory, BytesOf("9")), CaptureLimits.Default);
+        MemoryFilesReader reader = new(
+            Listed(BytesOf("1"), lack.Memory, BytesOf("9")),
+            new Start.Earliest(),
+            CaptureLimits.Default
+        );
         Exception? thrown = Record.Exception(() =>
         {
             FilesItem item;
@@ -255,7 +323,11 @@ public sealed class MemoryFilesReaderTests
                 RunOutOfMemory();
             }
         });
-        MemoryFilesReader reader = new(Listed(BytesOf("1!Damaged"), lack.Memory, BytesOf("9")), CaptureLimits.Default);
+        MemoryFilesReader reader = new(
+            Listed(BytesOf("1!Damaged"), lack.Memory, BytesOf("9")),
+            new Start.Earliest(),
+            CaptureLimits.Default
+        );
         reader.Read().ShouldBe(FilesItem.Events);
 
         CaptureFormatException error = Should.Throw<CaptureFormatException>(() => reader.Read());
@@ -269,7 +341,11 @@ public sealed class MemoryFilesReaderTests
     {
         InvalidOperationException mistake = new("made up");
         using CaptureFileTests.WatchedMemory<byte> behind = new(BytesOf("8").ToArray(), () => throw mistake);
-        MemoryFilesReader reader = new(Listed(BytesOf("1!Damaged"), behind.Memory), CaptureLimits.Default);
+        MemoryFilesReader reader = new(
+            Listed(BytesOf("1!Damaged"), behind.Memory),
+            new Start.Earliest(),
+            CaptureLimits.Default
+        );
         reader.Read().ShouldBe(FilesItem.Events);
 
         Should.Throw<InvalidOperationException>(() => reader.Read()).ShouldBeSameAs(mistake);
@@ -295,7 +371,11 @@ public sealed class MemoryFilesReaderTests
         using CaptureFileTests.WatchedMemory<byte> behind = new(BytesOf("9").ToArray(), () =>
             room ??= reader.ShouldNotBeNull().Events.EnsureCapacity(0)
         );
-        reader = new MemoryFilesReader(Listed(BytesOf("1!Damaged"), behind.Memory), CaptureLimits.Default);
+        reader = new MemoryFilesReader(
+            Listed(BytesOf("1!Damaged"), behind.Memory),
+            new Start.Earliest(),
+            CaptureLimits.Default
+        );
         reader.Read().ShouldBe(FilesItem.Events);
         reader.Events.EnsureCapacity(0).ShouldBeGreaterThan(0);
 
@@ -310,7 +390,11 @@ public sealed class MemoryFilesReaderTests
     {
         int asked = 0;
         using CaptureFileTests.WatchedMemory<byte> behind = new(BytesOf("9").ToArray(), () => asked++);
-        MemoryFilesReader reader = new(Listed(BytesOf("1 2-o"), behind.Memory), CaptureLimits.Default);
+        MemoryFilesReader reader = new(
+            Listed(BytesOf("1 2-o"), behind.Memory),
+            new Start.Earliest(),
+            CaptureLimits.Default
+        );
 
         reader.Read().ShouldBe(FilesItem.Events);
         asked.ShouldBe(0);
@@ -350,7 +434,7 @@ public sealed class MemoryFilesReaderTests
     private static (MemoryFilesReader Reader, WeakReference Bytes) ReadToTheEnd(string sketch, bool isDamaged)
     {
         byte[] bytes = BytesOf(sketch).ToArray();
-        MemoryFilesReader reader = new(Listed(bytes), CaptureLimits.Default);
+        MemoryFilesReader reader = new(Listed(bytes), new Start.Earliest(), CaptureLimits.Default);
         reader.Read().ShouldBe(FilesItem.Events);
         if (isDamaged)
         {
@@ -383,7 +467,7 @@ public sealed class MemoryFilesReaderTests
         const int Rounds = 10;
         byte[] file = CaptureFileTests.FileOfBlocks([.. Enumerable.Repeat(1, Rounds * Allocations.Groups)]);
         CaptureFileReader blocks = new(file, CaptureLimits.Default, new ReadState());
-        MemoryFilesReader reader = new(Listed(file), CaptureLimits.Default);
+        MemoryFilesReader reader = new(Listed(file), new Start.Earliest(), CaptureLimits.Default);
         bool more = true;
 
         long byBlock = Allocations.InRounds(Rounds, () => more &= blocks.ReadBlock());

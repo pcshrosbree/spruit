@@ -125,23 +125,30 @@ internal sealed class EventResolver
     }
 
     /// <summary>
-    /// Makes the first events of a block, which somebody else has judged: their numbers rise, and their times and offsets can be used. They come
+    /// Makes events of a block, one behind the other, which somebody else has judged: their numbers rise, and their times and offsets can be used. They come
     /// in place of what was in <paramref name="events"/>. The last event and the merge time that this resolver keeps for itself play no part.
     /// </summary>
     /// <param name="block">The block's events as stored.</param>
     /// <param name="events">Takes the events.</param>
     /// <param name="count">How many to make.</param>
     /// <param name="greatest">The greatest enqueued time before them (MERGE-2). Null if they are the first.</param>
+    /// <param name="first">The place of the first of them in the block.</param>
     /// <exception cref="InvalidOperationException">
     /// An event has no usable enqueued time. The list contains only the events made before it. This method does not check sequence numbers or offsets
     /// again.
     /// </exception>
-    public void MakeEvents(List<StoredEvent> block, List<EventHubsEvent> events, int count, DateTimeOffset? greatest)
+    public void MakeEvents(
+        List<StoredEvent> block,
+        List<EventHubsEvent> events,
+        int count,
+        DateTimeOffset? greatest,
+        int first = 0
+    )
     {
         events.Clear();
         try
         {
-            for (int place = 0; place < count; place++)
+            for (int place = first; place < first + count; place++)
             {
                 _dropped.Clear();
                 SystemValues system = ResolveSystemProperties(block[place]);
@@ -202,7 +209,10 @@ internal sealed class EventResolver
         EventFields fields = new(stored.SequenceNumber, system.EnqueuedTime, stored.Offset);
         if (fields.FaultBehind(last) is EventFault fault)
         {
-            _timeWithoutOffset = enqueuedTime;
+            if (fault is EventFault.OffsetUnusable)
+            {
+                _timeWithoutOffset = enqueuedTime;
+            }
             return fault;
         }
         DateTimeOffset mergeTime = Later(_mergeTime, enqueuedTime);

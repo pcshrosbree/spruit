@@ -36,4 +36,8 @@ internal interface IBlockEvents
     /// <summary>The fields of one of them.</summary>
     /// <param name="place">Its place in the block, from 0.</param>
     public EventFields this[int place] { get; }
+
+    /// <summary>The offset of one of them alone, for a search that looks at nothing else.</summary>
+    /// <param name="place">Its place in the block, from 0.</param>
+    public string OffsetAt(int place);
 }

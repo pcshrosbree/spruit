@@ -10,13 +10,14 @@ namespace Spruit.EventHubs.Reading;
 /// yet: <see cref="FilesReader"/> does.
 /// </summary>
 /// <param name="files">The files, in the order of their windows.</param>
+/// <param name="start">Where the read starts.</param>
 /// <param name="limits">The limits for each file.</param>
-internal sealed class MemoryFilesReader(IReadOnlyList<ListedFile> files, CaptureLimits limits)
+internal sealed class MemoryFilesReader(IReadOnlyList<ListedFile> files, Start start, CaptureLimits limits)
 {
     /// <summary>Let go of at the end, with all bytes that nobody else holds.</summary>
     private IReadOnlyList<ListedFile> _files = files;
     private readonly ReadState _state = new();
-    private readonly FilesSteps<Exception> _steps = new(files.Count);
+    private readonly FilesSteps<Exception> _steps = new(files.Count, start);
     private CaptureFileReader? _file;
 
     /// <summary>The number of the last event that the program has been given.</summary>
@@ -82,7 +83,13 @@ internal sealed class MemoryFilesReader(IReadOnlyList<ListedFile> files, Capture
                     Gap = _steps.Gap;
                     return FilesItem.Gap;
                 case FilesStep.GiveEvents:
-                    _state.Resolver.MakeEvents(_state.Stored.Events, Events, _steps.Count, _steps.GreatestBefore);
+                    _state.Resolver.MakeEvents(
+                        _state.Stored.Events,
+                        Events,
+                        _steps.Count,
+                        _steps.GreatestBefore,
+                        _steps.First
+                    );
                     _lastGiven = Events[^1].SequenceNumber;
                     return FilesItem.Events;
                 case FilesStep.End:
@@ -157,10 +164,12 @@ internal sealed class MemoryFilesReader(IReadOnlyList<ListedFile> files, Capture
     /// <exception cref="CaptureFormatException">A file that is there cannot be read.</exception>
     private FilesItem Fail()
     {
-        if (_steps.Failure is not { } failure)
+        if (_steps.NotFound is OffsetSearch search)
         {
-            return FilesItem.End;
+            Failure = NotFoundIn(search);
+            return FilesItem.Failed;
         }
+        FilesFault<Exception> failure = _steps.Failure.GetValueOrDefault();
         ListedFile file = _files[failure.File];
         // The same event must not come twice. If the numbers begin again, a lower one is another event.
         long? newStart =
@@ -188,6 +197,17 @@ internal sealed class MemoryFilesReader(IReadOnlyList<ListedFile> files, Capture
         return FilesItem.Failed;
     }
 
+    /// <summary>The offset is in none of the files that could be read.</summary>
+    private FilesFailure NotFoundIn(OffsetSearch search)
+    {
+        List<string> names = new(search.Unread.Length);
+        foreach (int place in search.Unread)
+        {
+            names.Add(_files[place].Name);
+        }
+        return FilesFailure.OffsetNotFound(names, search.UnreadCount, search.OtherNumber);
+    }
+
     /// <summary>The events of a block as the decoder has stored them.</summary>
     [StructLayout(LayoutKind.Auto)]
     private readonly struct StoredBlock(List<StoredEvent> events) : IBlockEvents
@@ -196,5 +216,7 @@ internal sealed class MemoryFilesReader(IReadOnlyList<ListedFile> files, Capture
 
         public EventFields this[int place] =>
             new(events[place].SequenceNumber, EventResolver.EnqueuedTimeOf(events[place]), events[place].Offset);
+
+        public string OffsetAt(int place) => events[place].Offset;
     }
 }

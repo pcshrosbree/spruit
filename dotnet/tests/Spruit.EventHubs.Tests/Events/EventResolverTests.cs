@@ -127,6 +127,21 @@ public sealed class EventResolverTests
         made[1].Dropped.ShouldBeEmpty();
     }
 
+    /// <summary>A read can begin in the middle of a block.</summary>
+    [Fact]
+    public void MakeEvents_FromAPlaceOn_MakesThoseAlone()
+    {
+        List<StoredEvent> block =
+        [
+            .. Enumerable.Range(1, 4).Select(number => Stored(number, [Long("x-opt-enqueued-time", Time)], [])),
+        ];
+        List<EventHubsEvent> made = [];
+
+        new EventResolver().MakeEvents(block, made, count: 2, greatest: null, first: 1);
+
+        made.Select(one => one.SequenceNumber).ShouldBe([2, 3]);
+    }
+
     /// <summary>No event may come out with a time that nobody gave it.</summary>
     [Fact]
     public void MakeEvents_AnEventWithoutATime_IsNotMade()
