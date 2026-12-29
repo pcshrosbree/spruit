@@ -20,7 +20,7 @@ continuous stream for each partition. This package starts with the files.
 
 - **Get events, not Avro records.** Each has a sequence number and a time in UTC. If they are there, you also get its body, its partition key,
   the fields of its message, such as an id, and its properties and annotations with the types that Capture kept. `Dropped` names the
-  keys whose values were lost, if Spruit can tell.
+  keys whose values were lost, if Spruit can tell. For one property, `FindProperty` says whether it is there, absent, or was dropped.
 - **Loop over them in C# or F#.** In C#, use `foreach`, or `await foreach` if your thread has to stay free while it waits for the disk. In F#,
   use `for found in CaptureFile.ReadEventsFromFile path do`.
 - **Keep what is good in a damaged file.** The events that Spruit can read before the fault come first. Then a `CaptureFormatException`

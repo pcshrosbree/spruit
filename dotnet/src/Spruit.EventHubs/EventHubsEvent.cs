@@ -65,5 +65,49 @@ public sealed class EventHubsEvent
     /// The keys whose values the event has lost, each pair of place and key once, in no promised order. A key that cannot be used itself is
     /// null there. It is empty for almost every event.
     /// </summary>
-    public IReadOnlyList<DroppedKey> Dropped { get; internal init; } = [];
+    public IReadOnlyList<DroppedKey> Dropped { get; internal init; } = NothingDropped;
+
+    /// <summary>The one list that the reader gives every event from which nothing was dropped. <see cref="FindProperty"/> tells it by its reference.</summary>
+    internal static IReadOnlyList<DroppedKey> NothingDropped { get; } = [];
+
+    /// <summary>Looks for an application property, and tells one that the event does not have from one whose value Spruit dropped.</summary>
+    /// <remarks>
+    /// <para>
+    /// Use <see cref="EventProperties.TryGetValue"/> if a dropped value may count as none. Annotations and fields that were dropped do not
+    /// count here.
+    /// </para>
+    /// <para>
+    /// If a property's name could not be used, <see cref="Dropped"/> has an entry without a key, and that fits no name. A 64-bit number
+    /// without a sign, from 2^63 on, comes out of a Capture file as a negative one, and counts as present.
+    /// </para>
+    /// </remarks>
+    /// <param name="name">The property's name. It is compared exactly.</param>
+    /// <param name="value">
+    /// The value, which can be a null that the sender gave. If the property is absent or was dropped, this is a null value too.
+    /// </param>
+    /// <returns>Whether the property is there, is absent, or was dropped.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+    public PropertyPresence FindProperty(string name, out PropertyValue value)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        if (Properties.TryGetValue(name, out value))
+        {
+            return PropertyPresence.Present;
+        }
+        // Almost every event ends here, without a call through the interface.
+        if (ReferenceEquals(Dropped, NothingDropped))
+        {
+            return PropertyPresence.Absent;
+        }
+        // Cold: of the reader's events, only one that lost something comes here. By index, since a foreach over the interface allocates.
+        for (int i = 0; i < Dropped.Count; i++)
+        {
+            DroppedKey dropped = Dropped[i];
+            if (dropped.Place is DroppedPlace.Property && string.Equals(dropped.Key, name, StringComparison.Ordinal))
+            {
+                return PropertyPresence.Dropped;
+            }
+        }
+        return PropertyPresence.Absent;
+    }
 }

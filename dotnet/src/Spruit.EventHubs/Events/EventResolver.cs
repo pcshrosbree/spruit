@@ -251,7 +251,7 @@ internal sealed class EventResolver
             Properties = new EventProperties(properties),
             Annotations = new EventProperties(system.Annotations),
             Fields = system.Fields ?? MessageFields.None,
-            Dropped = _dropped.Count == 0 ? [] : Array.AsReadOnly(_dropped.ToArray()),
+            Dropped = _dropped.Count == 0 ? EventHubsEvent.NothingDropped : Array.AsReadOnly(_dropped.ToArray()),
         };
     }
 
