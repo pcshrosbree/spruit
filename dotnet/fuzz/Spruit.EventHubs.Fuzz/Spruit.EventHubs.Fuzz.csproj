@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Fuzz targets for the decoders of Capture files, of live messages and of a hub's answers. Never packed, and run on Linux only
-       (docs/contributing/dotnet.md, "Fuzzing"). -->
+  <!-- Fuzz targets for the decoders of Capture files, of live messages, of a hub's answers and of the fields of numbered events.
+       Never packed, and run on Linux only (docs/contributing/dotnet.md, "Fuzzing"). -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
@@ -14,11 +14,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Spruit.Envelopes\Spruit.Envelopes.csproj" />
     <ProjectReference Include="..\..\src\Spruit.EventHubs\Spruit.EventHubs.csproj" />
   </ItemGroup>
 
-  <!-- The tests' own source that brings a file in pieces, those that write AMQP and answers, and the two sound files whose headers are fixed. -->
+  <!-- The tests' own source that brings a file in pieces, those that write AMQP, answers and the properties of a numbered event,
+       and the two sound files whose headers are fixed. -->
   <ItemGroup>
+    <Compile Include="..\..\tests\Spruit.Envelopes.Tests\Properties.cs" LinkBase="Tests" />
     <Compile Include="..\..\tests\Spruit.EventHubs.Tests\Capture\Pieces.cs" LinkBase="Tests" />
     <Compile Include="..\..\tests\Spruit.EventHubs.Tests\Live\AmqpBytes.cs" LinkBase="Tests" />
     <Compile Include="..\..\tests\Spruit.EventHubs.Tests\Questions\RangeText.cs" LinkBase="Tests" />

@@ -39,6 +39,9 @@ switch (Environment.GetEnvironmentVariable(Variable))
         BlocksTarget? blocks = null;
         Fuzz(input => (blocks ??= new BlocksTarget()).Run(input));
         return 0;
+    case "envelope":
+        Fuzz(EnvelopeTarget.Run);
+        return 0;
     case "header":
         Fuzz(HeaderTarget.Run);
         return 0;
@@ -47,7 +50,7 @@ switch (Environment.GetEnvironmentVariable(Variable))
         return 0;
     default:
         await Console
-            .Error.WriteLineAsync($"{Variable} has to be answer, blocks, header or message.")
+            .Error.WriteLineAsync($"{Variable} has to be answer, blocks, envelope, header or message.")
             .ConfigureAwait(false);
         return 1;
 }

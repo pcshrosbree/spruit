@@ -905,9 +905,9 @@ if (envelope.TryGetNumbered(out NumberedEvent numbered))
 
 In Rust it isn't built yet. There, `Envelope` is an enum, and a program uses `match`.
 
-**These names are chosen, for both languages.** Like all others, they can change until the first release.
+**These names are chosen, for both languages.** In .NET all of them exist. In Rust, only those in the last row do. Like all others, they can change until the first release.
 
-| What it names | .NET | Rust, still to be built |
+| What it names | .NET | Rust |
 | --- | --- | --- |
 | The read, and its result | `Envelope.Read`, `Envelope` | `spruit_envelopes::read`, `Envelope` |
 | An event with a number whose check value fits | `TryGetNumbered`, `NumberedEvent` | `Envelope::Numbered` |

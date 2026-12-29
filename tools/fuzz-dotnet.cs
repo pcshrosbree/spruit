@@ -1,7 +1,8 @@
-// Fuzzes the .NET decoders of Capture files, of live messages and of a hub's answers, on Linux. The just recipe dotnet-fuzz runs it; from the repository root:
+// Fuzzes the .NET decoders of Capture files, of live messages, of a hub's answers and of the fields of numbered events, on Linux.
+// The just recipe dotnet-fuzz runs it; from the repository root:
 //
 //   dotnet run --file tools/fuzz-dotnet.cs -- build                 the targets, the fuzzer and the first inputs
-//   dotnet run --file tools/fuzz-dotnet.cs -- run TARGET SECONDS    one target: answer, blocks, header or message
+//   dotnet run --file tools/fuzz-dotnet.cs -- run TARGET SECONDS    one target: answer, blocks, envelope, header or message
 //
 // `build` needs clang, and SharpFuzz's command from `dotnet tool restore`, which the recipe runs first. Both commands work in the same folder, so run one at a
 // time in a checkout.
@@ -10,8 +11,8 @@
 // from run to run, and an input that broke the target is a file in crashes/. Such an input can show a fault that is not
 // mended yet, so SECURITY.md says where to report it.
 //
-// The fuzzer is libFuzzer, which comes with clang. SharpFuzz changes a copy of our assembly, so that libFuzzer sees which code
-// an input reaches. libfuzzer-dotnet, a small C++ program (MIT), connects the two. It is built from its source at one commit,
+// The fuzzer is libFuzzer, which comes with clang. SharpFuzz changes copies of Spruit.EventHubs and
+// Spruit.Envelopes, so that libFuzzer sees which of their code an input reaches. libfuzzer-dotnet, a small C++ program (MIT), connects the two. It is built from its source at one commit,
 // which `build` downloads and checks; `run` needs no network.
 //
 // It exits 0 on success, 1 on a failure and 2 on a usage error; a step that stops at a failing tool, or at an input that
@@ -29,7 +30,7 @@ return Fuzz.Run(args);
 internal static class Fuzz
 {
     private const string Usage =
-        "usage: dotnet run --file tools/fuzz-dotnet.cs -- <build | run <answer | blocks | header | message> SECONDS>";
+        "usage: dotnet run --file tools/fuzz-dotnet.cs -- <build | run <answer | blocks | envelope | header | message> SECONDS>";
 
     private const string Project = "dotnet/fuzz/Spruit.EventHubs.Fuzz";
     private const string Output = Project + "/bin/fuzz";
@@ -56,7 +57,7 @@ internal static class Fuzz
             return args switch
             {
                 ["build"] => Build(),
-                ["run", "answer" or "blocks" or "header" or "message", string seconds]
+                ["run", "answer" or "blocks" or "envelope" or "header" or "message", string seconds]
                     when int.TryParse(seconds, NumberStyles.None, CultureInfo.InvariantCulture, out int count)
                         && count > 0 => RunTarget(args[1], count),
                 _ => UsageError(),
@@ -99,7 +100,8 @@ internal static class Fuzz
             () => Tool("clang", ["-O2", "-fsanitize=fuzzer", Fuzzer + ".cc", "-o", Fuzzer]),
             () => Tool("dotnet", ["publish", Project, "-c", "Release", "-f", "net11.0", "-o", Unfinished]),
             () => Tool("dotnet", ["exec", Unfinished + "/" + ProgramName, "seeds", "testdata", Output + "/seeds"]),
-            () => Tool("dotnet", ["tool", "run", "sharpfuzz", Unfinished + "/Spruit.EventHubs.dll"])
+            () => Tool("dotnet", ["tool", "run", "sharpfuzz", Unfinished + "/Spruit.EventHubs.dll"]),
+            () => Tool("dotnet", ["tool", "run", "sharpfuzz", Unfinished + "/Spruit.Envelopes.dll"])
         );
         if (code == 0)
         {

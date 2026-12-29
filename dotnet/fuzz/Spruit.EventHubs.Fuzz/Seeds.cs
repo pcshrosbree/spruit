@@ -3,7 +3,8 @@ using Spruit.EventHubs.Capture;
 namespace Spruit.EventHubs.Fuzz;
 
 /// <summary>
-/// Makes the inputs that the fuzzer starts from, and its dictionaries: out of the shared Capture files, and by hand for live messages and a hub's answers.
+/// Makes the inputs that the fuzzer starts from, and its dictionaries: out of the shared Capture files, and by hand for live messages and a
+/// hub's answers. For numbered events, the inputs are the shared cases, and the dictionary is made by hand.
 /// </summary>
 internal static class Seeds
 {
@@ -39,6 +40,7 @@ internal static class Seeds
         WriteDictionary(blocks, target.SyncMarkers);
         WriteTarget(folder, "message", MessageTarget.Seeds, MessageTarget.Words);
         WriteTarget(folder, "answer", AnswerTarget.Seeds, AnswerTarget.Words);
+        WriteTarget(folder, "envelope", EnvelopeTarget.SeedsOf(testData), EnvelopeTarget.Words);
     }
 
     private static void WriteTarget(string folder, string name, byte[][] seeds, byte[][] words)
