@@ -52,7 +52,8 @@ not do.
 - A Rust adapter that produces Arrow record batches for a columnar Rust stream-processing
   engine built on Arrow. See [Architecture](architecture.md).
 - Sending events with an identifier and a counter in each, and using both when reading, to find
-  missing and repeated events. See [stage 6 of the roadmap](../../ROADMAP.md#6-an-identifier-and-a-counter-in-each-event).
+  missing and repeated events ([decision 0125](../decisions/0125-spruit-can-send-events-and-number-them.md)). The first release requires a .NET writer. When a Rust writer will ship is open.
+  See [stage 6 of the roadmap](../../ROADMAP.md#6-an-identifier-and-a-counter-in-each-event).
 
 ## Out of scope for now
 

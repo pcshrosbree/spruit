@@ -144,6 +144,7 @@ decisions/0121-four-odd-kinds-of-page-in-storages-list-of-files.html
 decisions/0122-control-characters-in-a-name-format-and-how-spruit-knows-a-folder.html
 decisions/0123-limits-of-a-live-read.html
 decisions/0124-when-storage-refuses-a-token-or-a-token-has-run-out.html
+decisions/0125-spruit-can-send-events-and-number-them.html
 decisions/0126-rare-moments-of-a-token-for-storage.html
 decisions/0127-what-an-answer-to-a-request-for-a-part-of-a-file-means.html
 decisions/0130-more-exact-rules-for-reading-files-from-storage.html

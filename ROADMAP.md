@@ -136,22 +136,26 @@ Azure gives each event a sequence number, a time and an offset. These alone can'
 whether an event is missing or came twice. If the sender gives each event an identifier and numbers
 its events without holes, a reader can find both.
 
-The stage has three parts, each in .NET and in Rust:
+The stage has three parts. [Decision 0125](docs/decisions/0125-spruit-can-send-events-and-number-them.md)
+settles the format, and what a sender has to do:
 
-- **Envelopes** writes and reads the identifier and the counter. A program can use it without the
-  rest of Spruit.
-- **A check when reading** reports missing and repeated events.
-- **A writer** sends events with these fields, through Microsoft's own client.
+- **Envelopes** writes and reads the identifier and the counter, in .NET and in Rust. A program can
+  use it without the rest of Spruit.
+- **A check when reading** reports missing events, and leaves out the repeats that it recognises and
+  counts them, in .NET and in Rust.
+- **A writer** sends events with these fields. The first release waits for the one in .NET alone,
+  which sends through Microsoft's own client. What a writer in Rust sends with is still open. That is
+  decided when Spruit's live reader in Rust can connect and sign in.
 
 **What the check can't do:** it works only for events that were sent with these fields. It reports a
 missing event and can't bring it back. If the newest event is missing, that shows only when a later
 one arrives.
 
-None of this is built yet. A decision record comes first. It settles the format, and what a sender
-has to do.
+None of this is built yet. The specification of the format comes next, with shared test data.
 
-**Done when** the .NET and the Rust code pass the same tests with the same data, and a run in Azure
-has shown that the fields come through Capture unchanged.
+**Done when** Envelopes and the check pass the same tests with the same data in .NET and in Rust, the
+writer in .NET passes its own, and a run in Azure has shown that the fields come through Capture
+unchanged.
 
 ## Later
 

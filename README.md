@@ -64,7 +64,8 @@ Standard. The receiver's speed varied widely in tuning, so neither figure is a p
   and reports a possible gap if it goes on without having established it.
 - Starting anywhere: earliest, latest, a sequence number or a time.
 - Sending events with an identifier and a counter in each, and using both when reading, to find
-  missing and repeated events. This is planned for the first release.
+  missing and repeated events. This is planned for the first release. The first
+  release requires a .NET writer. When a Rust writer will ship is open.
 - Partition groups: partitions from several hubs, namespaces and subscriptions merged into one
   deterministic, watermarked stream (unless a group is set to carry on through a stall; see
   [Stall policy](docs/design/groups-and-merge.md#stall-policy)).

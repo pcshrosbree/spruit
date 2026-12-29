@@ -92,7 +92,7 @@ Both languages follow [one specification](../../spec/README.md) and already shar
 ## What Spruit does not do
 
 - **It has no release yet.** The note at the top says what exists so far, and each part above names its stage of the roadmap if it has one.
-- **It can't send events yet.** Sending is planned for the first release, as [stage 6 of the roadmap](../../ROADMAP.md#6-an-identifier-and-a-counter-in-each-event). A program can send with Microsoft's library and read with Spruit.
+- **It can't send events yet.** Sending from .NET is planned for the first release, as [stage 6 of the roadmap](../../ROADMAP.md#6-an-identifier-and-a-counter-in-each-event). A program can send with Microsoft's library and read with Spruit.
 - **It adds little if the events in the hub are enough** and a program needs nothing else from the list of [what only Spruit plans](#what-only-one-of-them-offers). If you tell Spruit that a hub has no Capture, it will [read only from the hub](../decisions/0063-a-hub-without-capture.md), as far back as the hub keeps events. Gap reporting, partition merging, the testing packages, recordings and the adapters still apply then.
 - **It is for .NET and Rust only,** and in .NET at first for .NET 10 and .NET 11. The [second list below](#what-only-one-of-them-offers) names the languages and platforms that Microsoft's clients have and Spruit won't.
 - **Speed is no reason to use it.** The design [does not depend on being faster](../decisions/0034-spike-b-does-not-decide-whether-to-build.md). [Performance](performance.md) has what was measured.
@@ -123,7 +123,7 @@ Both languages follow [one specification](../../spec/README.md) and already shar
 
 | What | Will Spruit have it? | Source |
 | --- | --- | --- |
-| Send events | Stage 6, through Microsoft's own client | [Client library for .NET](https://learn.microsoft.com/dotnet/api/overview/azure/messaging.eventhubs-readme) |
+| Send events | Stage 6. In .NET, through Microsoft's own client; in Rust, [still open](../decisions/0125-spruit-can-send-events-and-number-them.md) | [Client library for .NET](https://learn.microsoft.com/dotnet/api/overview/azure/messaging.eventhubs-readme) |
 | Java, Python, JavaScript, Go and C | Not planned | [Client SDKs](https://learn.microsoft.com/azure/event-hubs/sdks) |
 | .NET Framework, through .NET Standard | No: [.NET 10 and .NET 11](../decisions/0005-dotnet-sdk-and-targets.md) at first | [Client SDKs](https://learn.microsoft.com/azure/event-hubs/sdks) |
 | Share a hub's partitions among the instances of a program | Stage 4, by [groups of partitions](coordination.md) | [Partition load balancing](https://learn.microsoft.com/azure/event-hubs/event-processor-balance-partition-load) |

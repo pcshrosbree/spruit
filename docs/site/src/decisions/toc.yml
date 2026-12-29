@@ -240,6 +240,8 @@
   href: ../../../decisions/0123-limits-of-a-live-read.md
 - name: "0124. What Spruit does when storage refuses a token, or a token has already run out"
   href: ../../../decisions/0124-when-storage-refuses-a-token-or-a-token-has-run-out.md
+- name: "0125. Spruit can send events, and number them so that a reader notices what is missing"
+  href: ../../../decisions/0125-spruit-can-send-events-and-number-them.md
 - name: "0126. Rare moments of a token for storage, and of a strategy that hears of it"
   href: ../../../decisions/0126-rare-moments-of-a-token-for-storage.md
 - name: "0127. What an answer to a request for a part of a file means"

@@ -87,7 +87,8 @@ damaged files, errors, asynchronous programs and tests.
   the read with an error. Some losses can't be noticed.
 - **A start where you want it:** the oldest event, only new events, a time, a sequence number, an offset or a checkpoint.
 - **An identifier and a counter in each event,** for a program that has to know whether an event is missing or came twice. We plan that
-  Spruit writes both when it sends, and checks them when it reads. None of this is built yet.
+  Spruit writes both when it sends, and checks them when it reads. The first release requires a .NET writer. When a Rust writer will
+  ship is open. None of this is built yet.
 
 **Built, not yet exposed:** some parts of the reader are in this crate already, with tests, and no program can call them yet. There is code that
 
