@@ -79,8 +79,11 @@ So a partition in the middle of a busy file takes about 4 to 6 MiB for its store
   record was read into ([decision 0012](../decisions/0012-hand-written-avro-decoder.md)). The
   .NET default normally copies it into the event's own memory; pooled batches can keep the slice
   ([decision 0036](../decisions/0036-who-owns-an-events-memory.md)).
-- **Listing.** List blobs by date prefix and cache the listings. Never list a whole container. The list of a partition's files has a bound of 10 million files, kept as numbers. By calculation, not measured, that is about 400 MB with ordinary names, and up to about 200 MB more if very long numbers stand at their end
-  ([decision 0111](../decisions/0111-when-storage-gives-wrong-answers-or-lists-without-an-end.md)).
+- **Listing.** List blobs by date prefix and cache the listings. Never list a whole container. The list of a partition's files has a bound of 10 million files
+  ([decision 0111](../decisions/0111-when-storage-gives-wrong-answers-or-lists-without-an-end.md)). In .NET, a list of
+  10 million files with ordinary names took 500 MB, and 755 MB at its highest moment. The largest list that we
+  tried within the bounds took 1,092 MB, and 1,551 MB at its highest moment. We measured that on one computer, and
+  not for Rust ([decision 0130](../decisions/0130-more-exact-rules-for-reading-files-from-storage.md)).
 - **Index search.** To read a blob's first record, a ranged GET of roughly the first 64 KB of
   the blob should be enough. This size is an estimate to confirm against real files. See
   [Seeking](reader.md#seeking).

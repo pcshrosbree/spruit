@@ -2,7 +2,7 @@
 
 > *A program gives Spruit the format of the names of Capture's files. A format with a control character, such as a line break at its end, is refused at once. And an entry in storage's list that could be a folder is asked about before Spruit reads it. It is a folder only if storage says so in the one way that Spruit knows. Anything else is a file to Spruit, so that no file is left out without a word.*
 
-- **Status:** Superseded in part by [0127](0127-what-an-answer-to-a-request-for-a-part-of-a-file-means.md)
+- **Status:** Superseded in part by [0127](0127-what-an-answer-to-a-request-for-a-part-of-a-file-means.md) and [0130](0130-more-exact-rules-for-reading-files-from-storage.md)
 - **Date:** 2026-12-27
 - **Deciders:** Peter Shrosbree
 - **Adds to:** [0059](0059-a-hubs-settings-are-plain-data.md) (point 4), [0081](0081-several-capture-files-of-one-second.md) (point 6), [0111](0111-when-storage-gives-wrong-answers-or-lists-without-an-end.md) (point 7) and [0120](0120-how-spruit-reads-storages-answers.md) (points 1 and 8)

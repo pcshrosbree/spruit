@@ -2,7 +2,7 @@
 
 > *If the reader needs a Capture file and cannot read it, the read ends with an error. The error says whether another try can help, whether somebody has to act, or whether the file itself is bad. It names the last event that was delivered and, where the reader can find it, a number at which a new read can start behind the file. A read that goes past a bad file by itself can come later, as an option.*
 
-- **Status:** Superseded in part by [0075](0075-a-start-at-the-newest-event-when-the-last-file-cannot-be-read.md), [0076](0076-a-resume-when-the-checkpoints-file-cannot-be-read.md), [0081](0081-several-capture-files-of-one-second.md), [0093](0093-more-exact-rules-for-waiting-and-trying-again.md), [0097](0097-capture-files-can-hold-two-histories.md), [0127](0127-what-an-answer-to-a-request-for-a-part-of-a-file-means.md) and [0131](0131-a-start-at-an-offset-where-the-number-does-not-rise.md)
+- **Status:** Superseded in part by [0075](0075-a-start-at-the-newest-event-when-the-last-file-cannot-be-read.md), [0076](0076-a-resume-when-the-checkpoints-file-cannot-be-read.md), [0081](0081-several-capture-files-of-one-second.md), [0093](0093-more-exact-rules-for-waiting-and-trying-again.md), [0097](0097-capture-files-can-hold-two-histories.md), [0127](0127-what-an-answer-to-a-request-for-a-part-of-a-file-means.md), [0130](0130-more-exact-rules-for-reading-files-from-storage.md) and [0131](0131-a-start-at-an-offset-where-the-number-does-not-rise.md)
 - **Date:** 2026-12-24
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#27](https://github.com/pcshrosbree/spruit/issues/27), its questions on errors in a file

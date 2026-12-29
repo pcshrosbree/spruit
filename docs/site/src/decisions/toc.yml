@@ -244,6 +244,8 @@
   href: ../../../decisions/0126-rare-moments-of-a-token-for-storage.md
 - name: "0127. What an answer to a request for a part of a file means"
   href: ../../../decisions/0127-what-an-answer-to-a-request-for-a-part-of-a-file-means.md
+- name: "0130. More exact rules for reading a partition's files from storage"
+  href: ../../../decisions/0130-more-exact-rules-for-reading-files-from-storage.md
 - name: "0131. A start at an offset where the number does not rise"
   href: ../../../decisions/0131-a-start-at-an-offset-where-the-number-does-not-rise.md
 - name: "0132. When a fault stops the fetch of a token"
