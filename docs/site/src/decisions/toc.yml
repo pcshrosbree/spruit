@@ -260,6 +260,8 @@
   href: ../../../decisions/0134-asking-again-before-spruit-says-that-an-event-is-missing.md
 - name: "0135. How far Spruit goes to notice a list of files that goes back"
   href: ../../../decisions/0135-how-far-spruit-goes-to-notice-a-list-of-files-that-goes-back.md
+- name: "0136. Only the same event is left out as a repeat"
+  href: ../../../decisions/0136-only-the-same-event-is-left-out-as-a-repeat.md
 - name: "0137. When memory runs out, or Spruit makes a mistake, beside something else"
   href: ../../../decisions/0137-when-memory-runs-out-or-spruit-makes-a-mistake.md
 - name: "0138. When a shared connection to a hub closes"
