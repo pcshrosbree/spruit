@@ -158,8 +158,10 @@ decisions/0136-only-the-same-event-is-left-out-as-a-repeat.html
 decisions/0137-when-memory-runs-out-or-spruit-makes-a-mistake.html
 decisions/0138-when-a-shared-connection-to-a-hub-closes.html
 decisions/0139-the-next-event-has-to-be-the-first-in-its-file.html
+decisions/0140-envelopes-counts-the-events-that-it-writes.html
 decisions/0141-a-gap-item-at-a-start-comes-before-a-lack-of-memory.html
 decisions/0142-a-token-that-was-found-good-once.html
+decisions/0143-two-rules-for-a-writer-the-second-60-and-spaces-in-a-content-type.html
 decisions/README.html
 guide/delivery.html
 guide/evaluate.html

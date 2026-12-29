@@ -144,7 +144,8 @@ The stage has three parts. [Decision 0125](docs/decisions/0125-spruit-can-send-e
 settles the format, and what a sender has to do:
 
 - **Envelopes** writes and reads the identifier and the counter, in .NET and in Rust. A program can
-  use it without the rest of Spruit.
+  use it without the rest of Spruit. If a program sends by itself, Envelopes counts its events
+  ([decision 0140](docs/decisions/0140-envelopes-counts-the-events-that-it-writes.md)).
 - **A check when reading** reports missing events, and leaves out the repeats that it recognises and
   counts them, in .NET and in Rust.
 - **A writer** sends events with these fields. The first release waits for the one in .NET alone,

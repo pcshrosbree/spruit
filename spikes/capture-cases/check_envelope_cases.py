@@ -182,12 +182,10 @@ RELATIVE = f"(?:{ROOTED}|(?:[{PLAIN}@]|{HEX})+(?:/{CHAR}*)*|)"
 QUERY = f"(?:{CHAR}|[/?])*"
 URI_REFERENCE = re.compile(rf"(?:{SCHEME}|{RELATIVE})(?:\?{QUERY})?(?:#{QUERY})?")
 ABSOLUTE_URI = re.compile(rf"{SCHEME}(?:\?{QUERY})?")
-# RFC 2045, section 5.1.
+# RFC 2045, section 5.1. Outside a quoted value, spaces stand only beside a semicolon (ENV-8).
 TOKEN = r"[!#$%&'*+.0-9A-Z^_`a-z{|}~-]+"
 QUOTED = r'"(?:[^"\\\r\x80-\U0010ffff]|\\[\x00-\x7f])*"'
-SPACE = r"[ \t]*"
-PARAMETER = f"{SPACE};{SPACE}{TOKEN}{SPACE}={SPACE}(?:{TOKEN}|{QUOTED})"
-MEDIA_TYPE = re.compile(f"{TOKEN}{SPACE}/{SPACE}{TOKEN}(?:{PARAMETER})*")
+MEDIA_TYPE = re.compile(f"{TOKEN}/{TOKEN}(?: *; *{TOKEN}=(?:{TOKEN}|{QUOTED}))*")
 # RFC 3339, section 5.6.
 TIME = re.compile(
     r"([0-9]{4})-([0-9]{2})-([0-9]{2})[Tt]([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.[0-9]+)?"
@@ -201,15 +199,8 @@ def is_time(text):
     year, month, day, hour, minute, second, *offset = (int(part or 0) for part in found.groups())
     leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
     days = (0, 31, 29 if leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
-    in_day = hour <= 23 and minute <= 59 and second <= 60 and offset[0] <= 23 and offset[1] <= 59
-    if not (1 <= month <= 12 and 1 <= day <= days[month] and in_day):
-        return False
-    if second < 60:
-        return True
-    # A leap second comes only at the end of a month in UTC. So the next minute there has to begin its first day.
-    ahead = offset[0] * 60 + offset[1]
-    next_minute = hour * 60 + minute + 1 + (ahead if "-" in text[19:] else -ahead)
-    return (next_minute == 0 and day == 1) or (next_minute == 24 * 60 and day == days[month])
+    in_day = hour <= 23 and minute <= 59 and second <= 59 and offset[0] <= 23 and offset[1] <= 59
+    return 1 <= month <= 12 and 1 <= day <= days[month] and in_day
 
 
 def is_forbidden(char):

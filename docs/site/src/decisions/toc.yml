@@ -268,7 +268,11 @@
   href: ../../../decisions/0138-when-a-shared-connection-to-a-hub-closes.md
 - name: "0139. The next event has to be the first in its file if the checkpoint's file can't be read"
   href: ../../../decisions/0139-the-next-event-has-to-be-the-first-in-its-file.md
+- name: "0140. Envelopes counts the events that it writes"
+  href: ../../../decisions/0140-envelopes-counts-the-events-that-it-writes.md
 - name: "0141. A gap item at a start comes before a lack of memory"
   href: ../../../decisions/0141-a-gap-item-at-a-start-comes-before-a-lack-of-memory.md
 - name: "0142. A token that was found good once didn't come run out"
   href: ../../../decisions/0142-a-token-that-was-found-good-once.md
+- name: "0143. Two rules for a writer: the second 60, and spaces in a content type"
+  href: ../../../decisions/0143-two-rules-for-a-writer-the-second-60-and-spaces-in-a-content-type.md
