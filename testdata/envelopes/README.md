@@ -1,0 +1,29 @@
+# Shared cases for envelopes
+
+> *Two files of invented cases for [the format of an event that carries its number](../../spec/envelopes.md). In `read.json`, each case is an event with what a reader makes of it. In `write.json`, each is what a program gives, with the properties that the writer makes or the reason why it refuses.*
+
+## `read.json`
+
+| Member | Meaning |
+| --- | --- |
+| `name`, `rules`, `about` | A unique name, the rules that the case rests on, and what it shows |
+| `contentType` | The message's content type. Left out if there is none |
+| `properties` | The application properties in their order. Each has a `name` and one value: `text`, `bytes` in hexadecimal, `long`, `boolean`, `timestamp` in milliseconds since 1970, `null` with `true`, or `dropped` with `true`: the event says that it had a property with this name and couldn't keep its value |
+| `result` | `ours`, `another-cloud-event`, `ordinary` or `failed` (ENV-3) |
+| `reason` | Only with `failed`: the first reason that applies |
+| `closing` | Only where a case is about it: whether the event closes its run |
+
+## `write.json`
+
+| Member | Meaning |
+| --- | --- |
+| `given` | What the program gives: fields, `contentType`, other attributes in `attributes`, and properties of its own in `properties` |
+| `run`, `sequence`, `confirmed` | The place in the run at which the writer stands |
+| `properties` | What the writer makes, as in `read.json`. Their order doesn't matter |
+| `refused` | In place of `properties`: the field and the reason (ENV-8) |
+
+**Not in these files:** half of a surrogate pair, which JSON can't carry to every library. The .NET tests will have that case themselves. A name that comes twice in one event reaches a case as `dropped`, by [EVENT-15](../../spec/event-model.md#what-cannot-be-kept). That a reader stops at a length that is too great can't be seen from a result, so each library tests its cost itself. What ENV-7 says of the body and of the closing event comes with the writer's cases.
+
+Two more are left out, since the page and the RFCs that it names can be read in two ways there: a second 60 at the end of a month that had no leap second, and spaces around a media type or its slash.
+
+A check value was calculated for each event by its rule, also where another field is wrong, but not where a case is about a wrong check value. If several reasons apply to one event, the first counts, and the case shows that order.

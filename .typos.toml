@@ -21,6 +21,8 @@ paeth = "paeth"
 extend-ignore-re = [
     # Base64: the body of an event in the golden data. No word is that long.
     '"body": "[A-Za-z0-9+/]{40,}={0,2}"',
+    # The check value of an event, in the shared cases of the format: eight hexadecimal digits.
+    '"text": "1-[0-9a-f]{8}"',
 ]
 
 [files]

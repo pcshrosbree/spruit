@@ -18,6 +18,8 @@ parts:
 - **Merge rules.** A partition group is a set of partitions whose streams are merged into one.
   These rules give the order of the events in the merged stream, which is deterministic unless the
   group carries on through a stall, and say when the merged stream may release an event.
+- **Envelopes.** The format of an event that carries an identifier and a number, so that a
+  reader can find missing and repeated events.
 
 ## Pages
 
@@ -27,6 +29,7 @@ parts:
 | [The event model](event-model.md) | The fields of an event, where each comes from in either source, and how values are converted | [#16](https://github.com/pcshrosbree/spruit/issues/16) |
 | [Stream items](stream-items.md) | The four kinds of item, their fields and order, and the canonical form golden data uses | [#17](https://github.com/pcshrosbree/spruit/issues/17) |
 | [The merge rules](merge.md) | The merge key, source ids, the release rule, the merged stream's items and the stall policy | [#61](https://github.com/pcshrosbree/spruit/issues/61) |
+| [Envelopes](envelopes.md) | The format of an event that carries its number: the fields, the check value, what a reader makes of an event, and what a writer refuses | None ([decision 0125](../docs/decisions/0125-spruit-can-send-events-and-number-them.md)) |
 
 ## Models
 

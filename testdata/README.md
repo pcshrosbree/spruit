@@ -2,7 +2,7 @@
 
 Golden inputs and expected outputs for the .NET and Rust test suites. Both run the cases in `capture/`, `stream/`,
 `partition/`, `partition-lists/`, `answers/`, `hub-answers/` and `message-limits/`, and those in `names/` but for the warnings. Both read the files and the messages in `pairs/`, and the single messages in `live/`. In `retry/`, each runs the cases that are for it. No library runs the live
-streams, or the cases in `merge/`, yet. Given the same
+streams, or the cases in `merge/` and `envelopes/`, yet. Given the same
 inputs, both implementations must produce the same stream items in the same order, wherever
 the specification fixes that order. Where it leaves a freedom, as the merge cases do for some
 mode changes and gap items, the case's format says what may differ.
@@ -30,6 +30,7 @@ Planned contents:
 | [`proxy/`](proxy/) | Whether Spruit goes through a proxy, and through which one: a setting, variables of the environment and a host, each case with the choice that has to come ([their form](proxy/README.md)). No files | Written by hand from decisions 0101 and 0109. [`check_proxy_cases.py`](../spikes/capture-cases/check_proxy_cases.py) checks them against the rules |
 | [`answers/`](answers/) | Headers of an answer of storage, each case with the wait that it asks for, or the error code or the id that it names, pages of a listing with the files that they name, answers to a request for a part of a file with what they mean, and what follows for a file that is listed without a length or with the length 0 ([their form](answers/README.md)). No real answers | Written by hand from ITEM-24. [`check_answer_cases.py`](../spikes/capture-cases/check_answer_cases.py) and [`check_page_cases.py`](../spikes/capture-cases/check_page_cases.py) check them against the rule |
 | [`hub-answers/`](hub-answers/) | Bodies of the hub's answer over HTTPS to the question how far a partition goes, each case with what the reader makes of it ([their form](hub-answers/README.md)). No real answers | Written by hand from ITEM-26. [`check_hub_answer_cases.py`](../spikes/capture-cases/check_hub_answer_cases.py) checks them against the rule |
+| [`envelopes/`](envelopes/) | Events that may carry a number, each with what a reader makes of it, and events that a program gives, each with the properties that a writer makes or the reason why it refuses ([their form](envelopes/README.md)). No files | Invented. The expected results are written by hand from [the format](../spec/envelopes.md), but for the check values, which a script calculated. [`check_envelope_cases.py`](../spikes/capture-cases/check_envelope_cases.py) works them out again |
 | [`merge/`](merge/) | Golden merge cases: each source's item stream as input, and the merged stream expected from them ([the merge rules](../spec/merge.md#golden-merge-cases)) | Written by hand from the rules each case's `case.json` names. No Azure was used, and the events are invented |
 | [`samples/`](samples/) | The Capture files that the samples of the documentation site read, and what each sample prints ([what is in them](samples/README.md)). No shared cases: no decoder test reads them | Invented events; [`make_sample_files.py`](../spikes/capture-cases/make_sample_files.py) makes the Capture files. The outputs are written by hand |
 

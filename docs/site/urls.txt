@@ -168,6 +168,7 @@ samples/tell-errors-apart.html
 samples/test-your-handler.html
 specification/capture-file.html
 specification/README.html
+specification/envelopes.html
 specification/event-model.html
 specification/merge.html
 specification/models/merge.html

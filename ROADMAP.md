@@ -151,7 +151,8 @@ settles the format, and what a sender has to do:
 missing event and can't bring it back. If the newest event is missing, that shows only when a later
 one arrives.
 
-None of this is built yet. The specification of the format comes next, with shared test data.
+None of this is built yet. [The format](spec/envelopes.md) is specified, with
+[shared test data](testdata/envelopes/README.md). Envelopes comes next.
 
 **Done when** Envelopes and the check pass the same tests with the same data in .NET and in Rust, the
 writer in .NET passes its own, and a run in Azure has shown that the fields come through Capture
