@@ -71,6 +71,17 @@
     />
   </Target>
 
+  <!-- Refuse runtime async: the clean-up of Spruit's async methods is written for the compiler's own async methods
+       ("Exceptions" in docs/contributing/dotnet.md). It looks for the text anywhere in the property, since the compiler
+       also takes it on a line of its own or behind a tab. A compiler option in a response file passes, and so does a
+       target that sets the property just before the compiler runs. -->
+  <Target Name="SpruitRefuseRuntimeAsync" BeforeTargets="CoreCompile">
+    <Error
+      Condition="$(Features.Contains('runtime-async=on'))"
+      Text="$(MSBuildProjectName) has runtime-async=on in its Features property. Remove it: Spruit's .NET code doesn't use runtime async. See &quot;Exceptions&quot; in docs/contributing/dotnet.md."
+    />
+  </Target>
+
   <!-- Language and quality settings for every project. LangVersion is left unset, so each
        target framework compiles with its SDK default language version (decision 0005). -->
   <PropertyGroup>

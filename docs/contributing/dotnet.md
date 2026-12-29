@@ -286,6 +286,7 @@ Use `var` only when the right-hand side makes the type plain: a `new` expression
 - **No exceptions for normal flow.** When failure is an expected outcome, such as a gap or an expired position, return it: the `Try` pattern or a result type.
 - **Catch the specific exception** you can handle; use `when` filters rather than catch-and-rethrow. A catch of a specific exception that ends in `throw;` is fine.
 - **A catch-all (`catch` or `catch (Exception)`) is allowed only at a containment boundary**, even one that ends in `throw;`: clean-up goes in `finally`, and logging in a `when` filter. It carries a comment naming the boundary: the dispatch of a user callback or observer the library does not control, the top of a thread or loop the library owns, or a best-effort dispose or diagnostic path whose failure must not mask the real result. The build fails on a catch of a general exception type that does not throw again (`CA1031`), so there the suppression names the boundary.
+- **Clean-up in an async method that owns something.** If memory runs out while the method sets up a wait, the method can skip a surrounding `finally` that contains no `await` (a plain `finally`), an ordinary `using`, or the clean-up of a `foreach`. The work that it waits for may still be running. If the method catches the exception, it can skip these in the `catch` and after it too, and a `lock` there can stay held. So end the work's access to what you lent it, such as a buffer or an open connection, in this case too: with `await using`, in a `catch (OutOfMemoryException)` that throws again, or in a method that isn't async and still gets control on this failure. If you can't safely take it back, leave it with the work until it ends. If this clean-up needs a `lock`, take and release it within one synchronous call. Returning a buffer to its pool doesn't end that access: do it only when the work has ended. If the `catch` stands beside a plain `finally`, both can run, so make that clean-up safe to run twice. Signal that the work has ended only when you know that it has: a failure to set up the wait doesn't show it. This is how the compiler builds async methods by default. With runtime async, don't count on the method's own handlers in such a moment. Spruit's build rejects runtime async in the `Features` property.
 - Exception messages are full sentences ending in a full stop.
 
 ### Async
@@ -313,9 +314,11 @@ Use `var` only when the right-hand side makes the type plain: a `new` expression
 
   If the timeout has already cancelled the linked token when `WaitAsync` starts, the example gives up even if the semaphore is free. This always happens with a timeout of 0. `WaitAsync(0)` never waits, so it may stay, with a suppression that says so.
 
+  If memory runs out while this method sets up the wait, it can skip disposing of both token sources, and the wait can still take the semaphore later. Then nobody gives it back.
+
 ### Disposal
 
-- `using` declarations for anything `IDisposable` whose lifetime is the scope.
+- `using` declarations for anything `IDisposable` whose lifetime is the scope. In an async method, see also the rule on clean-up under [Exceptions](#exceptions).
 - **The owner disposes.** A type that owns a disposable field is itself disposable. A type handed a disposable it does not own does not dispose it.
 - A sealed type implements a plain `Dispose()`; `Dispose` is idempotent and does not throw.
 
