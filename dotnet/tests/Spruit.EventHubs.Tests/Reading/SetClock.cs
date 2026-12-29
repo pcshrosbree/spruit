@@ -23,6 +23,15 @@ internal sealed class SetClock : TimeProvider
     /// <summary>Whether a timer waits for this moment.</summary>
     public bool WaitsFor(TimeSpan moment) => TimersFor(moment) > 0;
 
+    /// <summary>Whether a timer runs at this moment or before it.</summary>
+    public bool WaitsAtMostUntil(TimeSpan moment)
+    {
+        lock (_gate)
+        {
+            return _timers.Exists(timer => timer.Due <= moment);
+        }
+    }
+
     /// <summary>How many timers wait for this moment.</summary>
     public int TimersFor(TimeSpan moment)
     {
