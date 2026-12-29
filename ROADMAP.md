@@ -105,6 +105,11 @@ and differential fidelity tests, in which the same range read from blobs and fro
 
 **The first release waits for this stage and for [stage 6](#6-an-identifier-and-a-counter-in-each-event).**
 
+**Before the first release that can read from storage or from a hub,** Spruit's telemetry shows two kinds of failure: a
+mistake in Spruit around a sign-in token, if it stops the token's renewal or the program gets no error for it, and a
+failure of the program's retry strategy that the program doesn't hear of
+([decision 0132](docs/decisions/0132-when-a-fault-stops-the-fetch-of-a-token.md)).
+
 **At the first release,** the pages [Why Spruit](docs/design/why-spruit.md) and
 [The same tasks with both libraries](docs/design/side-by-side.md) are brought up to date: what is in
 place, what changed, and what is still planned. The README then also shows one job done with the

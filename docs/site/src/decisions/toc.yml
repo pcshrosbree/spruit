@@ -246,3 +246,5 @@
   href: ../../../decisions/0127-what-an-answer-to-a-request-for-a-part-of-a-file-means.md
 - name: "0131. A start at an offset where the number does not rise"
   href: ../../../decisions/0131-a-start-at-an-offset-where-the-number-does-not-rise.md
+- name: "0132. When a fault stops the fetch of a token"
+  href: ../../../decisions/0132-when-a-fault-stops-the-fetch-of-a-token.md

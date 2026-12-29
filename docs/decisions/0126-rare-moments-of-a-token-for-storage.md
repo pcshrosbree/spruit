@@ -2,7 +2,7 @@
 
 > *Several requests can share one fetch of a token for storage, and the program's retry strategy hears of it. This record says what happens if a token runs out just as it comes, if storage refuses the old one meanwhile, if two time limits end at once, or if the strategy fails or takes too long. Most of it is in the specification already. In a few of these moments, .NET and Rust differ on purpose.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0132](0132-when-a-fault-stops-the-fetch-of-a-token.md)
 - **Date:** 2026-12-28
 - **Deciders:** Peter Shrosbree
 - **Adds to:** [0093](0093-more-exact-rules-for-waiting-and-trying-again.md) (points 8, 9, 21 and 22), [0104](0104-rare-moments-of-a-storage-request.md) (what it leaves open about `Ended` and a shared token), [0107](0107-when-spruit-fetches-a-new-token-for-storage.md) (points 4, 5 and 7) and [0124](0124-when-storage-refuses-a-token-or-a-token-has-run-out.md) (points 4 and 5)
