@@ -150,6 +150,7 @@ decisions/0127-what-an-answer-to-a-request-for-a-part-of-a-file-means.html
 decisions/0130-more-exact-rules-for-reading-files-from-storage.html
 decisions/0131-a-start-at-an-offset-where-the-number-does-not-rise.html
 decisions/0132-when-a-fault-stops-the-fetch-of-a-token.html
+decisions/0133-more-rare-moments-of-a-token.html
 decisions/0135-how-far-spruit-goes-to-notice-a-list-of-files-that-goes-back.html
 decisions/README.html
 guide/delivery.html

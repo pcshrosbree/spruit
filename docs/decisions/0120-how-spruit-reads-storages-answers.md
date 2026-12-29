@@ -2,7 +2,7 @@
 
 > *Four rules make both libraries read the same thing out of an answer of Azure Storage. They say what a page of a list of files has to look like, which error codes Spruit knows, how it reads a wait that storage asks for, and what happens if an answer has far too many headers. If a page could hide a file, the read ends with an error. It is never taken for a shorter list.*
 
-- **Status:** Superseded in part by [0121](0121-four-odd-kinds-of-page-in-storages-list-of-files.md) and [0122](0122-control-characters-in-a-name-format-and-how-spruit-knows-a-folder.md)
+- **Status:** Superseded in part by [0121](0121-four-odd-kinds-of-page-in-storages-list-of-files.md), [0122](0122-control-characters-in-a-name-format-and-how-spruit-knows-a-folder.md) and [0133](0133-more-rare-moments-of-a-token.md)
 - **Date:** 2026-12-27
 - **Deciders:** Peter Shrosbree
 - **Adds to:** [0072](0072-the-storage-library.md) (points 3 and 11), [0085](0085-how-long-spruit-waits-for-storage.md) (point 10), [0093](0093-more-exact-rules-for-waiting-and-trying-again.md) (what is tried again) and [0104](0104-rare-moments-of-a-storage-request.md) (point 8)
