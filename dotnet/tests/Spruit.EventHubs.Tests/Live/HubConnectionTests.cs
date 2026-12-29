@@ -348,6 +348,43 @@ public sealed class HubConnectionTests : IAsyncDisposable
         closes.ShouldBe(1);
     }
 
+    /// <summary>The caller gives up, and then memory runs out as the connection reads. The first end counts (decision 0137, point 1).</summary>
+    [Fact]
+    public async Task Open_GivenUpAndThenALackOfMemory_IsGivenUp()
+    {
+        using CancellationTokenSource stop = new();
+        await using ScriptedHub hub = new(AfterScript.Silence)
+        {
+            AtItsEnd = () =>
+            {
+                stop.Cancel();
+#pragma warning disable CA2201, MA0012 // It stands in for the runtime's.
+                throw new OutOfMemoryException("made up");
+#pragma warning restore CA2201, MA0012
+            },
+        };
+
+        (await OpenAsync(hub, stop.Token)).Ending.ShouldBe(Refusal(HubEndingKind.GivenUp));
+
+        hub.IsClosed.ShouldBeTrue();
+    }
+
+    /// <summary>There is not even the memory for the connection's own timer. The caller hears that, and the stream is closed.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Open_NoMemoryForTheConnection_ClosesAndSaysSo(bool isInsideAnother)
+    {
+        await using ScriptedHub hub = new(AfterScript.Silence);
+        LackingClock clock = new(_clock) { Lacks = true, IsInsideAnother = isInsideAnother };
+
+        await Should.ThrowAsync<OutOfMemoryException>(() =>
+            SoonAsync(HubConnection.OpenAsync(hub, HostName, Number, clock, Cancel))
+        );
+
+        hub.IsClosed.ShouldBeTrue();
+    }
+
     /// <summary>The library reads without a pause, and never comes to look at a token.</summary>
     [Fact]
     public async Task Open_FramesWithoutEnd_EndsWhenTheCallerGivesUpAndCloses()
@@ -603,6 +640,78 @@ public sealed class HubConnectionTests : IAsyncDisposable
         _clock.OnDispose = null;
     }
 
+    /// <summary>
+    /// The connection breaks while the hub's answer is awaited, and the library is not told of that. It closes at once all the same: the clock stands still here.
+    /// </summary>
+    [Fact]
+    public async Task Dispose_ConnectionBreaksUnnoticedByTheLibrary_ClosesAtOnce()
+    {
+        await using FakeHub hub = await FakeHub.StartAsync();
+        hub.AnswersClose = false;
+        BreakingClient client = new(hub.Client);
+        HubConnectionOpening opening = await SoonAsync(
+            HubConnection.OpenAsync(client, HostName, Number, _clock, Cancel)
+        );
+        Task closing = opening.Connection.ShouldNotBeNull().DisposeAsync().AsTask();
+        (await SoonAsync(hub.NextAsync(Cancel))).ShouldBeOfType<Close>();
+        closing.IsCompleted.ShouldBeFalse();
+
+        client.BreakTheRead();
+
+        await SoonAsync(closing);
+        await SoonAsync(hub.Closed);
+    }
+
+    /// <summary>
+    /// The library itself has failed for lack of memory, and the hub says nothing any more. The end says that memory was lacking, and keeps nothing of an exception
+    /// around that.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Ended_LibraryLacksMemoryAndTheHubIsSilent_SaysThatMemoryWasLacking(bool isInsideAnother)
+    {
+        const string Secret = "a word that must go no further";
+        await using FakeHub hub = await FakeHub.StartAsync();
+        hub.AnswersClose = false;
+        HubConnection connection = await OpenedAsync(hub);
+#pragma warning disable CA2201, MA0012 // It stands in for the runtime's.
+        OutOfMemoryException lack = new("made up");
+#pragma warning restore CA2201, MA0012
+
+        connection.NewSession().Connection.SafeClose(isInsideAnother ? new IOException(Secret, lack) : lack);
+        Task closing = connection.DisposeAsync().AsTask();
+        _clock.Advance(HubConnection.CloseLimit);
+        await SoonAsync(closing);
+
+        HubConnectionEnd end = await SoonAsync(connection.Ended);
+        end.Kind.ShouldBe(HubEndingKind.ConnectionLacksMemory);
+        OutOfMemoryException kept = end.Lack.ShouldNotBeNull();
+        ReferenceEquals(kept, lack).ShouldBe(!isInsideAnother);
+        kept.ToString().Contains(Secret, StringComparison.Ordinal).ShouldBeFalse();
+    }
+
+    /// <summary>Memory is lacking as the wait for the hub's answer is set up. The stream closes all the same, its timer goes once, and the caller hears of it.</summary>
+    [Fact]
+    public async Task Dispose_WaitLacksMemory_ClosesOnceAndSaysSo()
+    {
+        await using FakeHub hub = await FakeHub.StartAsync();
+        hub.AnswersClose = false;
+        LackingClock clock = new(_clock);
+        HubConnectionOpening opening = await SoonAsync(
+            HubConnection.OpenAsync(hub.Client, HostName, Number, clock, Cancel)
+        );
+        HubConnection connection = opening.Connection.ShouldNotBeNull();
+        int closes = 0;
+        _clock.OnDispose = () => closes++;
+        clock.Lacks = true;
+
+        await Should.ThrowAsync<OutOfMemoryException>(() => SoonAsync(connection.DisposeAsync().AsTask()));
+
+        await SoonAsync(hub.Closed);
+        closes.ShouldBe(1);
+    }
+
     /// <summary>The library's own end of the connection comes next, and calls whoever listens for it. If that fails, the stream closes all the same.</summary>
     [Fact]
     public async Task Dispose_LibraryCannotEndIt_ClosesAllTheSame()
@@ -628,6 +737,28 @@ public sealed class HubConnectionTests : IAsyncDisposable
     }
 }
 
+/// <summary>A clock that has no memory for another timer from some point on.</summary>
+internal sealed class LackingClock(TimeProvider clock) : TimeProvider
+{
+    public bool Lacks { get; set; }
+
+    /// <summary>Whether another exception holds the lack of memory.</summary>
+    public bool IsInsideAnother { get; init; }
+
+    public override long TimestampFrequency => clock.TimestampFrequency;
+
+    public override long GetTimestamp() => clock.GetTimestamp();
+
+    public override DateTimeOffset GetUtcNow() => clock.GetUtcNow();
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+#pragma warning disable CA2201, MA0012 // It stands in for the runtime's.
+        !Lacks ? clock.CreateTimer(callback, state, dueTime, period)
+        : IsInsideAnother ? throw new InvalidOperationException("made up", new OutOfMemoryException())
+        : throw new OutOfMemoryException("made up");
+#pragma warning restore CA2201, MA0012
+}
+
 /// <summary>Closes a hub that throws when it is closed.</summary>
 internal sealed class QuietEnd(ScriptedHub hub) : IAsyncDisposable
 {
@@ -648,6 +779,9 @@ internal sealed class ToldClient(Stream inner) : DelegatingStream(inner)
 
     public bool CannotWrite { get; set; }
 
+    /// <summary>What a write fails with then.</summary>
+    public Exception Failure { get; init; } = new IOException("broken");
+
     /// <summary>Ends when a write has failed because of that.</summary>
     public Task HasFailedToWrite => _hasFailed.Task;
 
@@ -658,7 +792,7 @@ internal sealed class ToldClient(Stream inner) : DelegatingStream(inner)
             return base.WriteAsync(buffer, cancellationToken);
         }
         _hasFailed.TrySetResult();
-        return ValueTask.FromException(new IOException("broken"));
+        return ValueTask.FromException(Failure);
     }
 }
 

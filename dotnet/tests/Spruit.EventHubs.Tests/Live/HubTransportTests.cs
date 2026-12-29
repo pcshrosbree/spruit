@@ -21,6 +21,7 @@ public sealed class HubTransportTests : IDisposable
     private readonly TransportAsyncCallbackArgs _args = new();
     private readonly SemaphoreSlim _called = new(0);
     private int _silent;
+    private int _broken;
 
     /// <summary>The thread that is in a call for a read, or 0.</summary>
     private int _reads;
@@ -29,7 +30,7 @@ public sealed class HubTransportTests : IDisposable
     public HubTransportTests()
     {
         _silence = new HubSilence(_clock, () => _silent++);
-        _transport = new HubTransport(_stream, _silence);
+        _transport = new HubTransport(_stream, _silence, (_, _) => _broken++);
         _args.CompletedCallback = _ =>
         {
             _isCalledInTheCall |= _reads == Environment.CurrentManagedThreadId;
@@ -42,6 +43,7 @@ public sealed class HubTransportTests : IDisposable
 
     public void Dispose()
     {
+        _broken.ShouldBe(0);
         _silence.Dispose();
         _stream.Dispose();
         _called.Dispose();
@@ -112,7 +114,7 @@ public sealed class HubTransportTests : IDisposable
         _stream.Reading.SetResult(2);
         _args.SetBuffer(new byte[4], 1, 3);
 
-        new HubTransport(_stream, silence).ReadAsync(_args).ShouldBeFalse();
+        new HubTransport(_stream, silence, (_, _) => _broken++).ReadAsync(_args).ShouldBeFalse();
 
         (_args.BytesTransfered, _silent).ShouldBe((0, 1));
         _args.Exception.ShouldBeOfType<IOException>();

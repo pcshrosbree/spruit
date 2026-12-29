@@ -7,6 +7,7 @@ using System.Security;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using Spruit.EventHubs.Connecting;
+using Spruit.EventHubs.Retries;
 using Spruit.EventHubs.Storage;
 
 namespace Spruit.EventHubs.Live;
@@ -87,6 +88,21 @@ internal static class HubStream
             step = HubStep.Tls;
             return new HubStreamOpening(await EncryptAsync(plain, options, stop).ConfigureAwait(false));
         }
+        catch (Exception failure) when (LackOfMemory.IsIn(failure))
+        {
+            // Memory can be lacking just as this method begins to wait. Then the step that it was to wait for can go on, and nobody gets what comes of it.
+            if (plain is not null)
+            {
+                HubTransport.Close(plain);
+            }
+            else if (connecting is not null)
+            {
+                CloseOnceThere(connecting);
+            }
+#pragma warning disable CA2201, MA0012 // Another exception around the runtime's own one can hold any text, so it goes no further.
+            throw failure as OutOfMemoryException ?? new OutOfMemoryException();
+#pragma warning restore CA2201, MA0012
+        }
         catch (Exception failure)
             when (failure
                     is SocketException
@@ -108,19 +124,6 @@ internal static class HubStream
                 new HubEnding(kind, step, Certificate: kind is HubEndingKind.GivenUp ? null : refusal)
             );
         }
-        catch (OutOfMemoryException)
-        {
-            // Memory can be lacking just as this method begins to wait. Then the step that it was to wait for goes on, and nobody gets what comes of it.
-            if (plain is not null)
-            {
-                HubTransport.Close(plain);
-            }
-            else if (connecting is not null)
-            {
-                CloseOnceThere(connecting);
-            }
-            throw;
-        }
     }
 
     /// <summary>Closes a stream that nobody waits for any more, once it is there.</summary>
@@ -134,7 +137,7 @@ internal static class HubStream
         if (!ended.IsCompletedSuccessfully)
         {
             // The program must not hear of a failure that nobody has looked at.
-            _ = ended.Exception;
+            HubConnection.LookAt(ended);
         }
         else
         {
@@ -154,8 +157,7 @@ internal static class HubStream
     private static Task<IPAddress[]> FindAsync(string host, CancellationToken stop)
     {
         Task<IPAddress[]> finding = Dns.GetHostAddressesAsync(host, stop);
-        // If it fails when nobody waits any more, the program must not hear of a failure that nobody has looked at.
-        finding.ConfigureAwait(false).GetAwaiter().UnsafeOnCompleted(() => _ = finding.Exception);
+        HubConnection.Observe(finding);
         return finding.WaitAsync(stop);
     }
 

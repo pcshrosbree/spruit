@@ -48,12 +48,14 @@ public sealed class HubTokenLinkTests : IAsyncDisposable
 
     private static Task<T> SoonAsync<T>(Task<T> task) => task.WaitAsync(s_longEnough, Cancel);
 
-    private async Task<HubTokenLink> OpenedAsync(bool canBeClosed = true)
+    private async Task<HubTokenLink> OpenedAsync(bool canBeClosed = true, Func<Stream, Stream>? on = null)
     {
         _hub = await FakeHub.StartAsync(desk: _desk);
         HubConnectionOpening opening = await SoonAsync(
             HubConnection.OpenAsync(
-                canBeClosed ? _hub.Client : new DeafClient(_hub.Client),
+                on is not null ? on(_hub.Client)
+                    : canBeClosed ? _hub.Client
+                    : new DeafClient(_hub.Client),
                 HostName,
                 Number,
                 _clock,
@@ -530,6 +532,39 @@ public sealed class HubTokenLinkTests : IAsyncDisposable
         await SoonAsync(_connection!.Ended);
 
         (await (asking ?? HandOverAsync(link))).ShouldBe(Refusal(HubEndingKind.Busy, HubCondition.ServerBusy));
+    }
+
+    /// <summary>
+    /// Memory runs out as the connection writes. That ends the connection, and the hand-over with it. The next hand-over hears the same.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task HandOver_WriteLacksMemory_EndsWithTheConnection(bool areTheLinksOpen, bool isInsideAnother)
+    {
+#pragma warning disable CA2201, MA0012 // It stands in for the runtime's.
+        OutOfMemoryException lack = new("made up");
+#pragma warning restore CA2201, MA0012
+        ToldClient? client = null;
+        // The outer one's text can say anything, so it goes no further.
+        Exception failure = isInsideAnother ? new IOException(Secret, lack) : lack;
+        HubTokenLink link = await OpenedAsync(on: inner => client = new ToldClient(inner) { Failure = failure });
+        if (areTheLinksOpen)
+        {
+            (await HandOverAsync(link)).ShouldBeNull();
+        }
+        client.ShouldNotBeNull().CannotWrite = true;
+
+        (await HandOverAsync(link)).ShouldBe(Refusal(HubEndingKind.ConnectionLacksMemory));
+        (await HandOverAsync(link)).ShouldBe(Refusal(HubEndingKind.ConnectionLacksMemory));
+
+        HubConnectionEnd end = _connection!.HowItEnded.ShouldNotBeNull(); // It was opened above.
+        end.Kind.ShouldBe(HubEndingKind.ConnectionLacksMemory);
+        OutOfMemoryException kept = end.Lack.ShouldNotBeNull();
+        ReferenceEquals(kept, lack).ShouldBe(!isInsideAnother);
+        kept.ToString().Contains(Secret, StringComparison.Ordinal).ShouldBeFalse();
     }
 
     /// <summary>

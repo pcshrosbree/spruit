@@ -1,10 +1,12 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Net.Sockets;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using Microsoft.Azure.Amqp;
 using Microsoft.Azure.Amqp.Framing;
 using Microsoft.Azure.Amqp.Sasl;
 using Microsoft.Azure.Amqp.Transport;
+using Spruit.EventHubs.Retries;
 using CloseCommand = Microsoft.Azure.Amqp.Framing.Close;
 using OpenCommand = Microsoft.Azure.Amqp.Framing.Open;
 
@@ -35,8 +37,13 @@ internal readonly record struct HubConnectionOpening
 /// <summary>Why a connection is over. How far whoever uses it had got, only they know.</summary>
 /// <param name="Kind">Why.</param>
 /// <param name="Condition">What the hub said, if the hub ended it and said something.</param>
+/// <param name="Lack">For <see cref="HubEndingKind.ConnectionLacksMemory"/>, what whoever opens the connection gets. Otherwise null.</param>
 [StructLayout(LayoutKind.Auto)]
-internal readonly record struct HubConnectionEnd(HubEndingKind Kind, HubCondition Condition = HubCondition.None);
+internal readonly record struct HubConnectionEnd(
+    HubEndingKind Kind,
+    HubCondition Condition = HubCondition.None,
+    OutOfMemoryException? Lack = null
+);
 
 /// <summary>
 /// An AMQP connection to a namespace, on a stream from <see cref="HubStream"/>. It knows nothing of tokens, of who shares it, or of another try.
@@ -67,6 +74,9 @@ internal sealed class HubConnection : IAsyncDisposable
     private readonly TaskCompletionSource<HubConnectionEnd> _ended = new(
         TaskCreationOptions.RunContinuationsAsynchronously
     );
+#pragma warning disable CA2201 // It stands for one that is only inside another exception. When it is needed, there may be no memory for it.
+    private readonly OutOfMemoryException _lack = new();
+#pragma warning restore CA2201
     private Greeted? _connection;
 
     private HubConnection(Stream stream, long number, TimeProvider clock)
@@ -106,6 +116,7 @@ internal sealed class HubConnection : IAsyncDisposable
     /// How often the hub is asked to send something: <see cref="SignOfLife"/>, but for the test that shows that the library does not end a
     /// connection by it.
     /// </param>
+    /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
     public static async Task<HubConnectionOpening> OpenAsync(
         Stream stream,
         string hostName,
@@ -140,17 +151,23 @@ internal sealed class HubConnection : IAsyncDisposable
             isOpen = !opening.Ended.IsCompleted;
         }
 #pragma warning disable CA1031 // The library reads the hub's bytes here, and does not say which exceptions it throws at those that are wrong.
-        catch (Exception failure) when (failure is not OutOfMemoryException)
-#pragma warning restore CA1031
+        catch (Exception failure) when (!LackOfMemory.IsIn(failure))
         {
             opening?.End(KindOf(failure));
         }
-        catch (OutOfMemoryException)
+        catch (Exception lack)
+#pragma warning restore CA1031
         {
             // If memory is lacking just as this method begins to wait, the finally below may not run, and the greeting may go on. It must not leave a connection behind.
             isClosed = true;
-            CloseNow(opening, stream);
-            throw;
+            CloseNow(opening, stream, lack);
+            if (opening is null)
+            {
+#pragma warning disable CA2201, MA0012 // Another exception around the runtime's own one can hold any text, so it goes no further.
+                throw lack as OutOfMemoryException ?? new OutOfMemoryException();
+#pragma warning restore CA2201, MA0012
+            }
+            // Below, it comes out, unless something else had ended the connection before.
         }
         finally
         {
@@ -166,15 +183,30 @@ internal sealed class HubConnection : IAsyncDisposable
         HubConnectionEnd end = opening is null
             ? new HubConnectionEnd(HubEndingKind.Other) // The clock gave no timer.
             : await opening.Ended.ConfigureAwait(false);
+        if (end.Lack is not null)
+        {
+            ExceptionDispatchInfo.Throw(end.Lack);
+        }
         return new HubConnectionOpening(new HubEnding(end.Kind, HubStep.SignIn, end.Condition, number));
     }
 
     /// <summary>Closes what there is of a connection that nobody gets.</summary>
-    private static void CloseNow(HubConnection? opening, Stream stream)
+    private static void CloseNow(HubConnection? opening, Stream stream, Exception? lack = null)
     {
-        // This closes the stream too, also if it fails.
-        opening?.Abort();
-        HubTransport.Close(stream);
+        try
+        {
+            if (lack is not null)
+            {
+                // Whoever calls this has asked the exception already. Another look could find something else.
+                opening?.End(HubEndingKind.ConnectionLacksMemory, lack: opening.OwnOf(lack));
+            }
+        }
+        finally
+        {
+            // This closes the stream too, also if it fails.
+            opening?.Abort();
+            HubTransport.Close(stream);
+        }
     }
 
     /// <summary>Logs in without a token, and opens the connection. It comes back too if the connection has ended meanwhile.</summary>
@@ -192,7 +224,7 @@ internal sealed class HubConnection : IAsyncDisposable
             },
         };
 #pragma warning disable CA2000 // It closes the stream and nothing else, and the stream is closed here.
-        HubTransport plain = new(_stream, _silence);
+        HubTransport plain = new(_stream, _silence, HasBroken);
 #pragma warning restore CA2000
         AmqpTransportInitiator initiator = new(settings, new HubTransportSettings(plain));
         Task<TransportBase> loggingIn = initiator.ConnectAsync(CancellationToken.None);
@@ -237,21 +269,74 @@ internal sealed class HubConnection : IAsyncDisposable
         return isFirst;
     }
 
-    /// <summary>If it fails when nobody waits any more, the program must not hear of a failure that nobody has looked at.</summary>
+    /// <summary>
+    /// If it fails when nobody waits any more, the program must not hear of a failure that nobody has looked at. To ask for that takes memory. If that is lacking, the
+    /// caller hears so, and the task goes on.
+    /// </summary>
     internal static void Observe(Task task) =>
-        task.ConfigureAwait(false).GetAwaiter().UnsafeOnCompleted(() => _ = task.Exception);
+        task.ConfigureAwait(false).GetAwaiter().UnsafeOnCompleted(() => LookAt(task));
+
+    /// <summary>
+    /// Looks at the failure of a task that has ended, if it has one. This runs where nobody would catch an exception, and that would end the program. So it makes no
+    /// object, as <see cref="Task.Exception"/> does.
+    /// </summary>
+    /// <param name="ended">The task, as one without a result: .NET refuses this for the other kind.</param>
+    internal static void LookAt(Task ended) =>
+#pragma warning disable VSTHRD002, Ex0100 // It has ended, so nobody waits, and with this option it throws nothing.
+        ended.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing).GetAwaiter().GetResult();
+#pragma warning restore VSTHRD002, Ex0100
 
     /// <summary>The first call says why the connection is over. Each later one changes nothing.</summary>
     /// <param name="kind">Why.</param>
     /// <param name="said">What the hub itself has said, and nothing that the library has found.</param>
-    private void End(HubEndingKind kind, HubCondition said = HubCondition.None) =>
-        _ended.TrySetResult(new HubConnectionEnd(kind, said));
+    /// <param name="lack">The lack of memory that is the reason, or null.</param>
+    private void End(HubEndingKind kind, HubCondition said = HubCondition.None, OutOfMemoryException? lack = null) =>
+        _ended.TrySetResult(new HubConnectionEnd(kind, said, lack));
+
+    /// <summary>The library has ended with this.</summary>
+    /// <param name="failure">It, or null.</param>
+    /// <param name="otherwise">What it means if memory was not lacking. Null if the exception says it.</param>
+    private void EndBy(Exception? failure, HubEndingKind? otherwise = null)
+    {
+        OutOfMemoryException? lack = LackIn(failure);
+        End(lack is null ? otherwise ?? KindOf(failure) : HubEndingKind.ConnectionLacksMemory, lack: lack);
+    }
+
+    /// <summary>
+    /// The lack of memory in this, or null if there is none. Another exception around it can hold any text, and several reads can hear of the end. So the
+    /// connection's own one goes to them then.
+    /// </summary>
+    private OutOfMemoryException? LackIn(Exception? failure) =>
+        failure is not null && LackOfMemory.IsIn(failure) ? OwnOf(failure) : null;
+
+    private OutOfMemoryException OwnOf(Exception? failure) => failure as OutOfMemoryException ?? _lack;
+
+    /// <summary>Nobody can say whether a read or a write is over. So the connection ends, and closes.</summary>
+    /// <param name="failure">What has failed, or null.</param>
+    /// <param name="lacksMemory">It is a lack of memory. Whoever found it has looked, and nobody looks again.</param>
+    private void HasBroken(Exception? failure, bool lacksMemory)
+    {
+        if (lacksMemory)
+        {
+            EndAndClose(HubEndingKind.ConnectionLacksMemory, OwnOf(failure));
+        }
+        else
+        {
+            EndAndClose(HubEndingKind.ConnectionFailed);
+        }
+    }
 
     /// <summary>Ends it from this side. What waits for bytes then ends too.</summary>
-    private void EndAndClose(HubEndingKind kind)
+    private void EndAndClose(HubEndingKind kind, OutOfMemoryException? lack = null)
     {
-        End(kind);
-        HubTransport.Close(_stream);
+        try
+        {
+            End(kind, lack: lack);
+        }
+        finally
+        {
+            HubTransport.Close(_stream);
+        }
     }
 
     /// <summary>What it means if the library ends with this, and the hub has said nothing.</summary>
@@ -293,7 +378,8 @@ internal sealed class HubConnection : IAsyncDisposable
             {
                 Task closing = connection.CloseAsync(CancellationToken.None);
                 Observe(closing);
-                await closing.WaitAsync(CloseLimit, _clock).ConfigureAwait(false);
+                // If the connection breaks meanwhile, the library may never hear of it.
+                await Task.WhenAny(closing, _ended.Task).WaitAsync(CloseLimit, _clock).ConfigureAwait(false);
             }
         }
 #pragma warning disable CA1031 // The hub does not answer, or the connection is broken. It is closed in any case, and nobody asks why.
@@ -402,7 +488,7 @@ internal sealed class HubConnection : IAsyncDisposable
         /// <summary>The library gives up. What it gives as the reason can change while it does.</summary>
         protected override void AbortInternal()
         {
-            _owner.End(KindOf(TerminalException));
+            _owner.EndBy(TerminalException);
             base.AbortInternal();
         }
 
@@ -410,10 +496,7 @@ internal sealed class HubConnection : IAsyncDisposable
         /// <returns>False, so that the exception goes on as if nobody had seen it.</returns>
         private bool HasBroken(Exception failure)
         {
-            if (failure is not OutOfMemoryException)
-            {
-                _owner.End(HubEndingKind.BadAnswer);
-            }
+            _owner.EndBy(failure, HubEndingKind.BadAnswer);
             return false;
         }
 

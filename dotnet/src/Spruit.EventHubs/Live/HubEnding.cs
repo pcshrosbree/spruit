@@ -40,6 +40,12 @@ internal enum HubEndingKind
     /// <summary>The connection could not be made, or it broke. The step says which.</summary>
     ConnectionFailed,
 
+    /// <summary>
+    /// Memory ran out as the connection was read from or written to, so it had to end. An opening of the connection fails with
+    /// the lack of memory. For everything else it is a connection that broke.
+    /// </summary>
+    ConnectionLacksMemory,
+
     /// <summary>The hub closed the link or the connection and gave no error.</summary>
     ClosedWithoutError,
 

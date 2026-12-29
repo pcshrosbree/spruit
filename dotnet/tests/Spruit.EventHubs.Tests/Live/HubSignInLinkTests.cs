@@ -40,11 +40,17 @@ public sealed class HubSignInLinkTests : IAsyncDisposable
         }
     }
 
-    private async Task<HubSeat> ConnectedAsync()
+    private async Task<HubSeat> ConnectedAsync(Func<Stream, Stream>? on = null)
     {
         _hub = await FakeHub.StartAsync(desk: _desk);
         HubConnectionOpening opening = await SignInStage.SoonAsync(
-            HubConnection.OpenAsync(_hub.Client, HostName, Number, _stage.Clock, SignInStage.Cancel)
+            HubConnection.OpenAsync(
+                on?.Invoke(_hub.Client) ?? _hub.Client,
+                HostName,
+                Number,
+                _stage.Clock,
+                SignInStage.Cancel
+            )
         );
         _connection = opening.Connection.ShouldNotBeNull();
         _link = new HubTokenLink(_connection, HostName);
@@ -80,6 +86,65 @@ public sealed class HubSignInLinkTests : IAsyncDisposable
             .ShouldBeFalse();
         use.Token.ShouldNotBeNull().Token.Token.Contains(Secret, StringComparison.Ordinal).ShouldBeTrue();
     }
+
+    /// <summary>Memory runs out as the connection writes. The opening that waits for its token there hears that the connection has ended for that.</summary>
+    [Fact]
+    public async Task SignInAsync_WriteLacksMemory_SaysWhyTheConnectionEnded()
+    {
+        ToldClient? client = null;
+        HubSeat seat = await ConnectedAsync(inner => client = new ToldClient(inner) { Failure = Lack() });
+        HubTokenUse use = await _stage.WithAFetchedOneAsync(Secret, 360);
+        client.ShouldNotBeNull().CannotWrite = true;
+
+        (await _stage.OpenAsync(seat, use)).ShouldBe(
+            new HubTokenResult(new HubEnding(HubEndingKind.ConnectionLacksMemory, HubStep.SignIn, Connection: Number))
+        );
+    }
+
+    /// <summary>
+    /// The connection runs out of memory while the renewal hands a token over on it: as that goes out, or while the hub's answer is awaited. The library hears
+    /// nothing. The hand-over ends at once all the same, and not only when its time is up, since the clock stands still here. The read on another connection goes on.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Renewal_ConnectionLacksMemory_EndsTheHandOverAtOnceAndNoOtherRead(bool isTheWrite)
+    {
+        ToldClient? told = null;
+        BreakingClient? client = null;
+        HubSeat seat = await ConnectedAsync(inner =>
+            client = new BreakingClient(told = new ToldClient(inner) { Failure = Lack() })
+        );
+        HubTokenUse use = await _stage.WithAFetchedOneAsync(Secret, 360);
+        (await _stage.OpenAsync(seat, use)).IsTaken.ShouldBeTrue();
+        await CameAsync();
+        using HubReceiving receiving = seat.Receives();
+        (HubSeat elsewhere, StageLine line) = _stage.Connection();
+        using HubReceiving other = await _stage.ReceivingAsync(elsewhere, line);
+        await _stage.SleepsUntilAsync(60);
+        _desk.Status = null;
+        told.ShouldNotBeNull().CannotWrite = isTheWrite;
+        _stage.At(60);
+        (await _stage.AskedAsync()).Give("two", 3600);
+        (await line.NextAsync()).Take();
+        if (!isTheWrite)
+        {
+            await CameAsync();
+            client.ShouldNotBeNull().BreakTheRead();
+        }
+
+        // Each comes on a thread of its own: that the hand-over is over, and that the connection is.
+        await _stage.IsOverAsync(seat);
+        await SignInStage.UntilAsync(() => seat.IsOver);
+        await _stage.IsOverAsync(elsewhere);
+        _connection!.HowItEnded.ShouldNotBeNull().Kind.ShouldBe(HubEndingKind.ConnectionLacksMemory); // It was opened above.
+        other.HasToEnd.IsCompleted.ShouldBeFalse();
+        (_stage.SignIn.Rules.Receivers, _stage.SignIn.Rules.Held?.Token.Token).ShouldBe((1, "two"));
+    }
+
+#pragma warning disable CA2201, MA0012 // It stands in for the runtime's.
+    private static OutOfMemoryException Lack() => new("made up");
+#pragma warning restore CA2201, MA0012
 
     /// <summary>
     /// Hubs of one namespace can share a connection. One of them is closed, and the connection lives on. Nothing of that hub stays in memory, its token and the
@@ -273,5 +338,22 @@ public sealed class HubSignInLinkTests : IAsyncDisposable
         (await _stage.OpenAsync(seat, await _stage.WithTheHeldOneAsync())).Ending.ShouldBe(ended);
         seat.Receives().Dispose();
         _stage.SignIn.Rules.Receivers.ShouldBe(0);
+    }
+}
+
+/// <summary>The client's end of a connection. The read that waits on it can end with a lack of memory.</summary>
+internal sealed class BreakingClient(Stream inner) : DelegatingStream(inner)
+{
+    private readonly TaskCompletionSource<int> _breaks = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>The read that waits, or the next one, fails. The library is not told of that.</summary>
+#pragma warning disable CA2201, MA0012 // It stands in for the runtime's.
+    public void BreakTheRead() => _breaks.TrySetException(new OutOfMemoryException("made up"));
+#pragma warning restore CA2201, MA0012
+
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        Task<int> read = base.ReadAsync(buffer, cancellationToken).AsTask();
+        return await await Task.WhenAny(read, _breaks.Task);
     }
 }

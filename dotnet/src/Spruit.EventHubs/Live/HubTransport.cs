@@ -1,4 +1,3 @@
-using System.Buffers;
 using Microsoft.Azure.Amqp;
 using Microsoft.Azure.Amqp.Transport;
 
@@ -10,7 +9,12 @@ namespace Spruit.EventHubs.Live;
 /// </summary>
 /// <param name="stream">The connection. It is closed with this.</param>
 /// <param name="silence">Hears of each byte that comes.</param>
-internal sealed class HubTransport(Stream stream, HubSilence silence) : TransportBase("hub")
+/// <param name="hasBroken">
+/// Ends the connection, and closes its stream. It is called if nobody can say whether a read or a write is over. It gets what has failed, or null, and whether
+/// that is a lack of memory.
+/// </param>
+internal sealed class HubTransport(Stream stream, HubSilence silence, Action<Exception?, bool> hasBroken)
+    : TransportBase("hub")
 {
     /// <summary>
     /// After so many reads in a row that did not have to wait, the next one is told as if it had. The library reads on the thread that it
@@ -18,7 +22,8 @@ internal sealed class HubTransport(Stream stream, HubSilence silence) : Transpor
     /// </summary>
     public const int MostAtOnce = 64;
 
-    private int _atOnce;
+    private readonly HubReads _reads = new(stream, silence, hasBroken);
+    private readonly HubWrites _writes = new(stream, hasBroken);
 
     /// <summary>The library writes it into its own trace. Spruit gives it no address.</summary>
     public override string LocalEndPoint => "";
@@ -30,111 +35,12 @@ internal sealed class HubTransport(Stream stream, HubSilence silence) : Transpor
     public override void SetMonitor(ITransportMonitor usageMeter) { }
 
     /// <summary>Writes what the library has given.</summary>
-    /// <returns>False if it is done already. Then the library looks at <paramref name="args"/>, and nobody calls it.</returns>
-    public override bool WriteAsync(TransportAsyncCallbackArgs args)
-    {
-        Task work = WriteAllAsync(args);
-        return work.IsCompleted ? IsDone(args) : IsToldLater(work, args);
-    }
+    /// <returns>As for <see cref="HubPassage.Begin"/>.</returns>
+    public override bool WriteAsync(TransportAsyncCallbackArgs args) => _writes.Begin(args);
 
     /// <summary>Reads what is there, up to what the library has room for.</summary>
-    /// <returns>As for <see cref="WriteAsync"/>.</returns>
-    public override bool ReadAsync(TransportAsyncCallbackArgs args)
-    {
-        Task work = ReadSomeAsync(args);
-        if (work.IsCompleted && _atOnce < MostAtOnce)
-        {
-            _atOnce++;
-            return IsDone(args);
-        }
-        _atOnce = 0;
-        return IsToldLater(work, args);
-    }
-
-    private static bool IsDone(TransportAsyncCallbackArgs args)
-    {
-        args.CompletedSynchronously = true;
-        return false;
-    }
-
-    private static bool IsToldLater(Task work, TransportAsyncCallbackArgs args)
-    {
-        args.CompletedSynchronously = false;
-        // The work does not fail: what went wrong is in the arguments. If it is done already, this still calls from another thread.
-        work.ConfigureAwait(false).GetAwaiter().UnsafeOnCompleted(() => args.CompletedCallback(args));
-        return true;
-    }
-
-    private async Task ReadSomeAsync(TransportAsyncCallbackArgs args)
-    {
-        try
-        {
-            int read = await stream.ReadAsync(args.Buffer.AsMemory(args.Offset, args.Count)).ConfigureAwait(false);
-            if (read > 0 && !silence.Heard())
-            {
-                // Otherwise they could still give the connection another end than its silence.
-                throw new IOException("The connection was silent for too long.");
-            }
-            args.BytesTransfered = read;
-        }
-#pragma warning disable CA1031 // The library waits for this, and hears of a failure in no other way.
-        catch (Exception exception)
-#pragma warning restore CA1031
-        {
-            // The library uses the arguments again, so the number of the last time can still be there.
-            args.BytesTransfered = 0;
-            args.Exception = exception;
-        }
-    }
-
-    private async Task WriteAllAsync(TransportAsyncCallbackArgs args)
-    {
-        try
-        {
-            if (args.ByteBufferList is { } pieces)
-            {
-                await WriteTogetherAsync(pieces, args.Count).ConfigureAwait(false);
-            }
-            else
-            {
-                await stream.WriteAsync(args.Buffer.AsMemory(args.Offset, args.Count)).ConfigureAwait(false);
-            }
-            args.BytesTransfered = args.Count;
-        }
-#pragma warning disable CA1031 // The library waits for this, and hears of a failure in no other way.
-        catch (Exception exception)
-#pragma warning restore CA1031
-        {
-            // The library uses the arguments again, so the number of the last time can still be there.
-            args.BytesTransfered = 0;
-            args.Exception = exception;
-        }
-    }
-
-    /// <summary>Writes several pieces at once, so that the encryption does not make a small record of each.</summary>
-    /// <exception cref="IOException">The connection is broken.</exception>
-    /// <exception cref="ObjectDisposedException">It was closed.</exception>
-    /// <exception cref="OperationCanceledException">Never: nobody can give it up.</exception>
-    /// <exception cref="NotSupportedException">Never: the stream can be written to.</exception>
-    private async Task WriteTogetherAsync(IList<ByteBuffer> pieces, int count)
-    {
-        byte[] together = ArrayPool<byte>.Shared.Rent(count);
-        try
-        {
-            int at = 0;
-            foreach (ByteBuffer piece in pieces)
-            {
-                piece.Buffer.AsSpan(piece.Offset, piece.Length).CopyTo(together.AsSpan(at));
-                at += piece.Length;
-            }
-            await stream.WriteAsync(together.AsMemory(0, count)).ConfigureAwait(false);
-        }
-        finally
-        {
-            // A token can be among them, and the next user of the array must not find it.
-            ArrayPool<byte>.Shared.Return(together, clearArray: true);
-        }
-    }
+    /// <returns>As for <see cref="HubPassage.Begin"/>.</returns>
+    public override bool ReadAsync(TransportAsyncCallbackArgs args) => _reads.Begin(args);
 
     /// <inheritdoc/>
     protected override bool CloseInternal()
