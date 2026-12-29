@@ -1,6 +1,6 @@
 # Files of the samples
 
-> *The samples on the documentation site read these three Capture files. The events are invented. The tests compare what each program prints with a file in `expected/`, and the site shows the same file.*
+> *The samples on the documentation site read three of these Capture files, and the example in the README of `Spruit.Envelopes` the fourth. The events are invented. The tests compare what each program prints with what its page shows: for the site a file in `expected/`, and for the package its README.*
 
 The files come from [`make_sample_files.py`](../../spikes/capture-cases/make_sample_files.py). To change them, change the script and run it. `just spikes-cases-check` fails if a file is not what the script makes.
 
@@ -9,6 +9,7 @@ The files come from [`make_sample_files.py`](../../spikes/capture-cases/make_sam
 | `readings.avro` | Six events of a greenhouse, in two blocks |
 | `readings-cut.avro` | The same, cut off in the second block |
 | `readings-many-notes.avro` | The same events, with 68 entries of its own in the header. With the schema and the codec these are 70 |
+| `numbered.avro` | Six events, 201 to 206, five of which [carry a number](../../spec/envelopes.md): 1 as texts, 2 as bytes under the prefix `ce_`, and 3 with a null key. 204 is an ordinary one. In 205, the source was changed after the check value was made. 206 has one key twice |
 
 | Event | Block | Body | Else |
 | --- | --- | --- | --- |

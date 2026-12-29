@@ -9,6 +9,7 @@ import json
 import pathlib
 import sys
 
+from check_envelope_cases import check_value
 from make_cases import events_block, header
 
 OUT = pathlib.Path(__file__).resolve().parents[2] / "testdata" / "samples"
@@ -25,7 +26,7 @@ def reading(seq, sensor, celsius=None, body=None, properties=(), fields=()):
     return {
         "seq": seq,
         "offset": str(seq * 100),
-        "enqueued_time_utc": f"12/17/2026 10:21:{14 + seconds} PM",
+        "enqueued_time_utc": f"12/17/2026 10:{21 + (14 + seconds) // 60}:{(14 + seconds) % 60:02} PM",
         "system_properties": [*system, *fields],
         "properties": list(properties),
         "body": body,
@@ -58,6 +59,41 @@ SECOND_BLOCK = [
 ]
 
 
+RUN = "0f8c1b6e5d2a47939e10c4b7a6f3d852"
+
+
+def numbered(seq, number, celsius, prefix="cloudEvents:", form="string", changed=(), more=()):
+    """An event that carries a number (spec/envelopes.md). `changed` are fields that have another value on arrival than when they were sent."""
+    fields = {
+        "specversion": "1.0",
+        "type": "com.example.reading",
+        "source": "/greenhouse/north",
+        "id": f"{RUN}-{number:020}",
+        "sequence": f"{number:020}",
+        "spruitrun": RUN,
+        "spruitconfirmed": f"{number - 1:020}",
+    }
+    fields["spruitcheck"] = check_value({name: value.encode() for name, value in fields.items()}).decode()
+    fields.update(changed)
+    properties = [
+        (prefix + name, form, value if form == "string" else value.encode()) for name, value in fields.items()
+    ]
+    return reading(seq, "north", celsius, properties=[*properties, *more], fields=JSON_BODY)
+
+
+NUMBERED = [
+    numbered(201, 1, 21.5),
+    # As from a sender that uses Kafka's endpoint: another prefix, and each value in bytes.
+    numbered(202, 2, 21.75, prefix="ce_", form="bytes"),
+    # A null counts as a field that is not there.
+    numbered(203, 3, 22.0, more=[("cloudEvents:partitionkey", "null", None)]),
+    reading(204, "north", 22.25, properties=[("kind", "string", "heartbeat")], fields=JSON_BODY),
+    numbered(205, 4, 22.5, changed={"source": "/greenhouse/south"}),
+    # The same key twice: a reader has to drop both values, and says so.
+    numbered(206, 5, 22.75, more=[("ce_partitionkey", "string", "a"), ("ce_partitionkey", "string", "b")]),
+]
+
+
 def files():
     first = header() + events_block(*FIRST_BLOCK)
     whole = first + events_block(*SECOND_BLOCK)
@@ -66,7 +102,13 @@ def files():
     many = header(extra=notes) + events_block(*FIRST_BLOCK) + events_block(*SECOND_BLOCK)
     # As after a download that stopped too early: the second block has its first 100 bytes and no more.
     cut = whole[: len(first) + 100]
-    return {"readings.avro": whole, "readings-cut.avro": cut, "readings-many-notes.avro": many}
+    numbers = header() + events_block(*NUMBERED)
+    return {
+        "readings.avro": whole,
+        "readings-cut.avro": cut,
+        "readings-many-notes.avro": many,
+        "numbered.avro": numbers,
+    }
 
 
 def main():

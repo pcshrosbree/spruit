@@ -1,7 +1,7 @@
 # API reference
 
 > **Status:** the only public types are those for reading one Capture file, in
-> `Spruit.EventHubs` and `spruit-eventhubs`. The reference fills in as the API is written. The
+> `Spruit.EventHubs` and `spruit-eventhubs`, and those for reading an event's number, in `Spruit.Envelopes`. The reference fills in as the API is written. The
 > tables below say what each package and crate has today, and what is planned. The
 > [roadmap](../../../../ROADMAP.md#where-to-start) also lists what is built and not yet exposed.
 
@@ -16,6 +16,7 @@ have public types.
 | Package | Public today | Planned |
 | --- | --- | --- |
 | `Spruit.Core` | Nothing | The broker-independent core: the event type, stream items, partition groups, the merge of each group's streams into one stream, and the coordinator and checkpoint-store interfaces |
+| `Spruit.Envelopes` | The read of the identifier and the number that a sender gave an event, with a check of the fields that the check value covers | Writing them |
 | `Spruit.EventHubs` | The read of one Capture file, from a local disk or from its bytes; from a disk also asynchronously | The Azure Event Hubs connector: a reader that presents each partition as one stream of events from Capture blobs and AMQP |
 
 ## Rust

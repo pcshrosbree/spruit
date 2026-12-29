@@ -2,7 +2,8 @@
 
 Golden inputs and expected outputs for the .NET and Rust test suites. Both run the cases in `capture/`, `stream/`,
 `partition/`, `answers/`, `hub-answers/` and `message-limits/`, those in `names/` but for the warnings, and `lists.jsonl` in `partition-lists/`. Both read the files and the messages in `pairs/`, and the single messages in `live/`. In `retry/`, each runs the cases that are for it. No library runs the live
-streams, the cases in `merge/` and `envelopes/`, or `failed-requests.jsonl` in `partition-lists/`, yet. Given the same
+streams, the cases in `merge/`, those for writing in `envelopes/`, or `failed-requests.jsonl` in `partition-lists/`, yet. Only .NET runs those for reading in
+`envelopes/`. Given the same
 inputs, both implementations must produce the same stream items in the same order, wherever
 the specification fixes that order. Where it leaves a freedom, as the merge cases do for some
 mode changes and gap items, the case's format says what may differ.

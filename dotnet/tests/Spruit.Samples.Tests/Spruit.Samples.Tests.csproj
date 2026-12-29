@@ -8,6 +8,7 @@
     <ProjectReference Include="../../samples/Spruit.Samples/Spruit.Samples.csproj" />
     <ProjectReference Include="../../samples/Spruit.Samples.FSharp/Spruit.Samples.FSharp.fsproj" />
     <ProjectReference Include="../../samples/Spruit.Samples.Readme/Spruit.Samples.Readme.csproj" />
+    <ProjectReference Include="../../samples/Spruit.Samples.Envelopes/Spruit.Samples.Envelopes.csproj" />
     <ProjectReference Include="../../samples/Spruit.Samples.ApacheAvro/Spruit.Samples.ApacheAvro.csproj" />
     <ProjectReference Include="../../samples/Spruit.Samples.FSharp.ApacheAvro/Spruit.Samples.FSharp.ApacheAvro.fsproj" />
   </ItemGroup>
@@ -18,15 +19,25 @@
       LinkBase="testdata/samples"
       CopyToOutputDirectory="PreserveNewest"
     />
-    <!-- The README of the package, and the program that it shows. -->
+    <!-- The README of each package, and the program that it shows. -->
     <None
       Include="../../src/Spruit.EventHubs/README.md"
-      Link="readme/README.md"
+      Link="readme/Spruit.EventHubs/README.md"
       CopyToOutputDirectory="PreserveNewest"
     />
     <None
       Include="../../samples/Spruit.Samples.Readme/Program.cs"
-      Link="readme/Program.cs"
+      Link="readme/Spruit.EventHubs/Program.cs"
+      CopyToOutputDirectory="PreserveNewest"
+    />
+    <None
+      Include="../../src/Spruit.Envelopes/README.md"
+      Link="readme/Spruit.Envelopes/README.md"
+      CopyToOutputDirectory="PreserveNewest"
+    />
+    <None
+      Include="../../samples/Spruit.Samples.Envelopes/Program.cs"
+      Link="readme/Spruit.Envelopes/Program.cs"
       CopyToOutputDirectory="PreserveNewest"
     />
     <!-- Files that Capture does not write: no Avro file, another codec, and another schema. -->

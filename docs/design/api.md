@@ -2,7 +2,7 @@
 
 > *How a program would use Spruit, in .NET and in Rust side by side. There are two layers. In the first, the program loops over a partition or a group itself, as batches of events or as every kind of item. In the second, it describes the job in a plan, and Spruit runs it and stops it in order. **No name on this page is final, except where a decision record settles it.***
 
-> **Status:** a sketch for discussion, and no specification. Only [the calls that give the events of one Capture file](#read-a-file-that-is-in-memory) exist so far, with their event and their errors: the plain ones, from a local disk or from its bytes, and in .NET an asynchronous one for a local disk. The [decision records](../decisions/README.md) and the
+> **Status:** a sketch for discussion, and no specification. Two parts exist so far. The first is [the calls that give the events of one Capture file](#read-a-file-that-is-in-memory), with their event and their errors: the plain ones, from a local disk or from its bytes, and in .NET an asynchronous one for a local disk. The second, in .NET alone, is [the read of an event's own number](#read-an-events-number). The [decision records](../decisions/README.md) and the
 > [specification](../../spec/README.md) win over it. The names follow the rules of [decision 0023](../decisions/0023-naming-rules-for-the-public-interface.md).
 > The names for opening a hub and reading it are those of [decision 0092](../decisions/0092-names-for-opening-a-hub-and-reading-it.md), and those for retries of [decision 0094](../decisions/0094-names-for-retries-and-the-waits-that-spruit-brings-along.md). They can still change until the first release. Where the page says ***record to come***, the shape is agreed and its decision record is still missing. [A list](#what-waits-for-a-record) is near the end.
 
@@ -890,6 +890,37 @@ Nothing can stop a plain call.
 **Spruit has no plain call that fetches from a hub or from storage itself.** It would have to block a thread while it waits. A program that can afford that has the means already: `ToBlockingEnumerable()` in .NET, or a tokio runtime's
 `block_on` in Rust. Neither belongs inside asynchronous code, where blocking can hang or panic.
 
+## Read an event's number
+
+A sender can give each event an identifier and a number of its own, in [this format](../../spec/envelopes.md). The package for that depends on nothing and works with the events of any library: the program hands it a function that looks up a property by its name. In .NET, reading exists, as `Spruit.Envelopes`. [Its README](../../dotnet/src/Spruit.Envelopes/README.md) has a whole program with that function, here called `Find`:
+
+```csharp
+Envelope envelope = Envelope.Read(found, found.Fields.ContentType, Find);
+
+if (envelope.TryGetNumbered(out NumberedEvent numbered))
+{
+    Console.WriteLine($"number {numbered.Number} of run {numbered.Run}");
+}
+```
+
+In Rust it isn't built yet. There, `Envelope` is an enum, and a program uses `match`.
+
+**These names are chosen, for both languages.** Like all others, they can change until the first release.
+
+| What it names | .NET | Rust, still to be built |
+| --- | --- | --- |
+| The read, and its result | `Envelope.Read`, `Envelope` | `spruit_envelopes::read`, `Envelope` |
+| An event with a number whose check value fits | `TryGetNumbered`, `NumberedEvent` | `Envelope::Numbered` |
+| A CloudEvent without such a number | `TryGetOtherCloudEvent` | `Envelope::OtherCloudEvent` |
+| An event whose envelope can't be trusted, and why | `TryGetFailure`, `EnvelopeFailure` | `Envelope::Failed`, `EnvelopeFailure` |
+| Every other event | None of the three calls returns true | `Envelope::Ordinary` |
+| Type, source and id together | `CloudEventFields` | `CloudEventFields` |
+| The number in its run, and the run's name | `Number`, `RunName` | `number`, `RunName` |
+| What the program's function gives, and the function's type | `EnvelopeProperty`, `PropertyFinder` | `Property`, and a closure |
+| The lookup on Spruit's own event, and its answer | `FindProperty`, `PropertyPresence` | `find_property`, `FoundProperty` |
+
+The names for sending such events come here with the code that sends them.
+
 ## Several workers
 
 **Inside, the reader joins its stages with bounded channels** ([decision 0039](../decisions/0039-a-capture-file-in-memory-and-no-channels-in-the-api.md)): those that fetch, decode and deliver. In .NET that is `System.Threading.Channels`, part of the runtime, and in Rust `tokio::sync::mpsc`. In both,
@@ -1010,7 +1041,7 @@ The shape of these parts is agreed. Until the record is accepted, today's record
 
 ## What is still open
 
-- **All names that no record settles:** those for groups, plans and runs, for the wait limit, for the bridge from a retry policy to the live hub, for the further arguments of `AzureRetry.From`, for the other settings, and for what each item holds, such as the two sides of a gap. [Decision 0092](../decisions/0092-names-for-opening-a-hub-and-reading-it.md) settles those for opening a hub and reading it, [decision 0094](../decisions/0094-names-for-retries-and-the-waits-that-spruit-brings-along.md) those for retries, [decision 0101](../decisions/0101-how-spruit-connects.md) those for how Spruit connects, and [decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md) those of the error for a refused Capture file. Those of the plain read exist. All of them can change until the first release.
+- **All names that no record settles,** beside those for [an event's number](#read-an-events-number): those for groups, plans and runs, for the wait limit, for the bridge from a retry policy to the live hub, for the further arguments of `AzureRetry.From`, for the other settings, and for what each item holds, such as the two sides of a gap. [Decision 0092](../decisions/0092-names-for-opening-a-hub-and-reading-it.md) settles those for opening a hub and reading it, [decision 0094](../decisions/0094-names-for-retries-and-the-waits-that-spruit-brings-along.md) those for retries, [decision 0101](../decisions/0101-how-spruit-connects.md) those for how Spruit connects, and [decision 0043](../decisions/0043-the-public-error-for-a-refused-capture-file.md) those of the error for a refused Capture file. Those of the plain read exist. All of them can change until the first release.
 - **What the event's type is in a group with several brokers.** Its events share only a position, a time and a body ([EVENT-18](../../spec/event-model.md#the-cores-event)). It waits for the connector interface.
 - **How a partition's reads in Rust take both kinds of start,** and when a program has to call `storage_credential`.
 - **What a Rust reader promises about its types:** whether it is `Send` and needs no `pin!`, as this page assumes, and the same for batches and checkpoints. `tokio::spawn` requires a `Send + 'static` future. To settle when the Rust reader's public types are written.

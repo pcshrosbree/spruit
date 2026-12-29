@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Read the identifier and the number that a sender gave an event, and check them for damage. In the form of CloudEvents. Writing them is planned.</Description>
+    <PackageTags>azure;event-hubs;eventhubs;cloudevents;streaming</PackageTags>
+  </PropertyGroup>
+</Project>

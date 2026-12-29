@@ -1,0 +1,125 @@
+![Spruit: multiple sources, one continuous stream. Event Hubs Capture and a live feed join into one stream.](https://raw.githubusercontent.com/pcshrosbree/spruit/main/assets/social/spruit-linkedin-cover-1128x191.png)
+
+[![CI](https://github.com/pcshrosbree/spruit/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pcshrosbree/spruit/actions/workflows/ci.yml)
+[![Documentation](https://img.shields.io/badge/docs-site-17625A)](https://pcshrosbree.github.io/spruit/)
+[![.NET 10 and 11](https://img.shields.io/badge/.NET-10%20%7C%2011-885037?logo=dotnet)](https://github.com/pcshrosbree/spruit/blob/main/docs/decisions/0005-dotnet-sdk-and-targets.md)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-17625A)](#licence)
+
+# Spruit.Envelopes
+
+**Know which event you have in your hand: its identifier, its number, and a check value that shows damage to them.**
+
+> **Early development, and not on NuGet yet.** This package reads the fields. Spruit doesn't write them yet, and the check that finds
+> missing and repeated events is still to come. Both are planned.
+
+Azure gives each event a sequence number, a time and an offset. These alone can't always show whether an event is missing or came twice. If the
+sender numbers its events without holes, a reader can see which numbers are missing between those that it had, and which came twice. *Envelopes* are the fields for that: an identifier, a number and a check value,
+as properties of the event. They have the form of [CloudEvents](https://cloudevents.io/), so other programs can read them too.
+
+## What you can do with it today
+
+- **Read the number of an event,** the run to which it belongs, and its type, source and id. Spruit works the check value out again. If it
+  doesn't fit the number, the run, the source, the id and the key, Spruit says so and gives no number. Some damage can't show: for example, an event
+  that has lost all of Spruit's own fields looks like one that never had a number. The check value doesn't cover the type or the body.
+- **Tell four kinds of event apart:** one with a number, another CloudEvent, one whose fields can't be trusted, with the reason, and an ordinary one.
+- **Use it with any library.** The package depends on nothing. You give it a small function that looks up a property by its name.
+- **Read events from strangers.** Reading never fails because of what an event holds. It looks up 34 names at most, and allocates nothing
+  for an event, beside what your function does.
+
+## Try it
+
+Until the first release, build the package from its source. You need the .NET 11 SDK. In an empty folder:
+
+```sh
+git clone --depth 1 https://github.com/pcshrosbree/spruit
+dotnet new console --output envelopes
+dotnet add envelopes reference spruit/dotnet/src/Spruit.Envelopes spruit/dotnet/src/Spruit.EventHubs
+```
+
+Put this into `envelopes/Program.cs`. It goes through a Capture file with Spruit's own reader:
+
+```csharp
+using Spruit.Envelopes;
+using Spruit.EventHubs;
+
+foreach (EventHubsEvent found in CaptureFile.ReadEventsFromFile(args[0]))
+{
+    Envelope envelope = Envelope.Read(found, found.Fields.ContentType, Find);
+
+    if (envelope.TryGetNumbered(out NumberedEvent numbered))
+    {
+        Console.WriteLine($"number {numbered.Number} of run {numbered.Run}");
+    }
+    else if (envelope.TryGetFailure(out EnvelopeFailure failure))
+    {
+        Console.WriteLine($"can't tell: {failure}");
+    }
+    else
+    {
+        Console.WriteLine("no number");
+    }
+}
+
+static EnvelopeProperty Find(EventHubsEvent found, string name) =>
+    found.FindProperty(name, out PropertyValue value) switch
+    {
+        PropertyPresence.Absent => EnvelopeProperty.Absent,
+        PropertyPresence.Dropped => EnvelopeProperty.NotText,
+        _ when value.TryGetString(out string? text) => EnvelopeProperty.FromText(text),
+        _ when value.TryGetBytes(out ReadOnlyMemory<byte> bytes) => EnvelopeProperty.FromBytes(bytes),
+        _ when value.Kind is PropertyKind.Null => EnvelopeProperty.Absent,
+        _ => EnvelopeProperty.NotText,
+    };
+```
+
+Then run it with a small file of invented events, which came with the source:
+
+```sh
+dotnet run --project envelopes -- spruit/testdata/samples/numbered.avro
+```
+
+It prints:
+
+```text
+number 1 of run 0f8c1b6e5d2a47939e10c4b7a6f3d852
+number 2 of run 0f8c1b6e5d2a47939e10c4b7a6f3d852
+number 3 of run 0f8c1b6e5d2a47939e10c4b7a6f3d852
+no number
+can't tell: WrongCheckValue
+can't tell: NotText
+```
+
+The fourth event is an ordinary one. In the fifth, somebody has changed the source on the way. The sixth has the property for the key twice, so Spruit's reader dropped both values.
+
+## Good to know
+
+- **The check value is there for damage. It proves nothing about who sent the event.** Anybody can make a right one.
+- **The sender chose the source, the id, the type and the key.** They can hold line breaks, or anything else. Escape them before you print them.
+- **Another CloudEvent isn't checked in full.** Spruit looks whether it has version 1.0 and the other required fields, each once and as text. It
+  doesn't look whether, for example, the source is a right URI.
+- **A sender can invent as many runs as it likes.** If your program keeps something for each run, set a limit.
+- **A number belongs to its run.** A new run counts from 1 again. It is not the hub's sequence number.
+- **Text is made when you ask for it, if the event has a field as bytes,** as from a Kafka sender. Each call then makes a new one. If the event has a
+  text, you get that same text.
+- **Don't change bytes that you have handed over** as long as you use the envelope or what you got from it. They aren't copied.
+
+[The format](https://github.com/pcshrosbree/spruit/blob/main/spec/envelopes.md) has every rule, with
+[test data](https://github.com/pcshrosbree/spruit/blob/main/testdata/envelopes/README.md) for other libraries.
+
+## What is coming
+
+- **Writing:** an object that numbers your events and learns whether each batch was stored.
+- **The check:** which events are missing, and which came twice. It leaves the repeats out.
+
+The [roadmap](https://github.com/pcshrosbree/spruit/blob/main/ROADMAP.md#6-an-identifier-and-a-counter-in-each-event) has the order of the parts.
+
+## Help and feedback
+
+- [Documentation](https://pcshrosbree.github.io/spruit/) and [API reference](https://pcshrosbree.github.io/spruit/api/)
+- [Questions and faults](https://github.com/pcshrosbree/spruit/issues), and [how to contribute](https://github.com/pcshrosbree/spruit/blob/main/CONTRIBUTING.md)
+- [Report a vulnerability in private](https://github.com/pcshrosbree/spruit/blob/main/SECURITY.md)
+- [Changes](https://github.com/pcshrosbree/spruit/blob/main/dotnet/CHANGELOG.md)
+
+## Licence
+
+Spruit's .NET packages are licensed under the [MIT licence](https://github.com/pcshrosbree/spruit/blob/main/dotnet/LICENSE).
