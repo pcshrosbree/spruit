@@ -48,6 +48,11 @@ impl Token {
         self.is_refused.load(Ordering::Relaxed)
     }
 
+    /// Whether the two are copies of one. Another one with the same text is not.
+    pub(super) fn is(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.is_refused, &other.is_refused)
+    }
+
     /// By the clock of the machine. Storage has a clock of its own, and what it says counts (decision 0124).
     pub(super) fn has_run_out(&self, since_1970: Duration) -> bool {
         self.runs_out <= since_1970

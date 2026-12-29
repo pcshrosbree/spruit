@@ -109,9 +109,24 @@ A cancellation or a limit has its effect at its own moment. Spruit cannot interr
 - **The pause after a "no"** comes only once the old token has run out. While it is valid, there is none.
 - **Of the keys of `given`,** only `limit`, `strategy`, `tries` and `cancel_at` are used beside `old_token_until` and `ended_takes`. `cancel_at` is above zero. An answer of the strategy has none of the further keys.
 
+## When Spruit looks for a token before a try
+
+`looks.json` shows one request to storage that needs a token, and the fetches for it, from the first question to the answer. Spruit holds no token at the start. It has the token before it asks the strategy about the request ([decision 0090](../../docs/decisions/0090-corrections-to-how-spruit-waits-and-tries-again.md), point 5). After the wait, Spruit doesn't look again if the token that it holds is good, or if it is still the one with which the first look ended and had run out then already. Otherwise Spruit looks again. A token that storage has refused is no longer held. Each look has a second fetch of its own for a token that has run out when it comes ([decision 0124](../../docs/decisions/0124-when-storage-refuses-a-token-or-a-token-has-run-out.md), point 4). These cases have a form of their own:
+
+| Key in `given` | Meaning |
+| --- | --- |
+| `tokens` | One entry for each call of the credential: the moment at which its token runs out, in milliseconds from the start. At that moment it is no longer valid. `null`: it stays good. The credential is called just as often as there are entries |
+| `wait` | How long the strategy lets the request itself wait. A fetch never waits |
+| `breaker` | The strategy is a circuit breaker that lets one request through at a time. It picks that one in `wait_before` or in `may_send`, as the key says: the first one that it is asked about there. Until it has heard `ended` for it, it says no to every other in `may_send`. Without the key, it says yes to all |
+| `gives_up_on` | The number of the fetch on which the strategy gives up, in `wait_before`. The credential isn't called for it. Without the key, the strategy gives up on none |
+
+Nothing but `wait` takes time. The limit is five seconds, and storage answers at once.
+
+**`calls`** has all calls to the strategy in one order, those about the request and those about the fetches together. `about` says which it is, and `fetch` is the number of the fetch, counted from 1. For the strategy, each fetch and the request have a number of their own. `says` is what the strategy answers in `may_send`. `ended` has a `result`, as in `cases.json`. **`sent`** is the number of the token with which the request goes out, or `null` if nothing goes out. **`end`** is `answered` or `no_token`.
+
 ## What the cases do not cover
 
-- **The 30 seconds between two attempts for a new token,** and a token that comes with less than five minutes left and is still valid when the request looks at it.
+- **The 30 seconds between two attempts for a new token,** and the early renewal of a token that came with less than five minutes left.
 - **When an early fetch begins:** the five minutes themselves, that Spruit looks at the token before each try, and that the five minutes do not count after a wait of the strategy.
 - **What happens to the credential after the 30 seconds:** that Spruit asks it to stop, that a token which comes later is dropped, and that a credential which blocks its thread can't be cut off in Rust.
 - **A token that several requests share.** In `cases.json`, the calls for a new token, which is a request of its own, are not listed either, and neither is why none came.
@@ -123,6 +138,9 @@ A cancellation or a limit has its effect at its own moment. Spruit cannot interr
 - **The texts of errors, the log and the metrics.**
 - **A limit or a cancellation that comes while `ended` runs.** Here, that call takes no time, or neither of the two comes during it. If the limit ends only then, and `ended` throws, the exception counts.
 - **An old token that runs out while `ended` hears of a failed attempt.**
+- **A token that changes during the wait because of another request:** storage refuses it, or a newer one comes, which can have run out too.
+- **A call of the credential that brings no token,** in `looks.json`. There, only the strategy ends a fetch.
+- **A "no" of the strategy while Spruit holds a token that had run out when it came.** Whether Spruit then looks for another one is open.
 - **What counts if Spruit looks at the time late** and more than one thing has happened by then ([decision 0126](../../docs/decisions/0126-rare-moments-of-a-token-for-storage.md), point 7).
 - **An answer that says success and is no list of files.** For the strategy it is an answer like any other.
 - **What the stream does** when a request that it needs has failed, and which events still come out after a cancellation.

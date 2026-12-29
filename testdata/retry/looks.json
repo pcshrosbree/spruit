@@ -1,0 +1,180 @@
+[
+  {
+    "name": "good-through-the-wait",
+    "description": "The token is good when it comes, and still good after the wait. Spruit fetches no other, and the request goes out with it.",
+    "given": {"tokens": [null], "wait": 1000},
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "about": "fetch", "fetch": 1},
+        {"call": "may_send", "about": "fetch", "fetch": 1, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 1, "result": "answered"},
+        {"call": "wait_before", "about": "request"},
+        {"call": "may_send", "about": "request", "says": true},
+        {"call": "ended", "about": "request", "result": "answered"}
+      ],
+      "sent": 1,
+      "end": "answered"
+    }
+  },
+  {
+    "name": "run-out-twice",
+    "description": "The token has run out when it comes, and the next one too. Both fetches come before the strategy is asked about the request. After the wait, Spruit fetches no other, and the request goes out with the second token.",
+    "given": {"tokens": [0, 0], "wait": 1000},
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "about": "fetch", "fetch": 1},
+        {"call": "may_send", "about": "fetch", "fetch": 1, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 1, "result": "answered"},
+        {"call": "wait_before", "about": "fetch", "fetch": 2},
+        {"call": "may_send", "about": "fetch", "fetch": 2, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 2, "result": "answered"},
+        {"call": "wait_before", "about": "request"},
+        {"call": "may_send", "about": "request", "says": true},
+        {"call": "ended", "about": "request", "result": "answered"}
+      ],
+      "sent": 2,
+      "end": "answered"
+    }
+  },
+  {
+    "name": "run-out-then-one-that-ends-in-the-wait",
+    "description": "The token has run out when it comes. The next one is good, and runs out during the wait. After it, Spruit looks again: the next token has run out when it comes, and so has the one after that, with which the request goes out.",
+    "given": {"tokens": [0, 500, 900, 900], "wait": 1000},
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "about": "fetch", "fetch": 1},
+        {"call": "may_send", "about": "fetch", "fetch": 1, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 1, "result": "answered"},
+        {"call": "wait_before", "about": "fetch", "fetch": 2},
+        {"call": "may_send", "about": "fetch", "fetch": 2, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 2, "result": "answered"},
+        {"call": "wait_before", "about": "request"},
+        {"call": "wait_before", "about": "fetch", "fetch": 3},
+        {"call": "may_send", "about": "fetch", "fetch": 3, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 3, "result": "answered"},
+        {"call": "wait_before", "about": "fetch", "fetch": 4},
+        {"call": "may_send", "about": "fetch", "fetch": 4, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 4, "result": "answered"},
+        {"call": "may_send", "about": "request", "says": true},
+        {"call": "ended", "about": "request", "result": "answered"}
+      ],
+      "sent": 4,
+      "end": "answered"
+    }
+  },
+  {
+    "name": "ends-in-the-wait-then-run-out-twice",
+    "description": "The token is good, and runs out during the wait. After it, the next one has run out when it comes, and Spruit fetches once more. The request goes out with that one, although it has run out too.",
+    "given": {"tokens": [500, 900, 900], "wait": 1000},
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "about": "fetch", "fetch": 1},
+        {"call": "may_send", "about": "fetch", "fetch": 1, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 1, "result": "answered"},
+        {"call": "wait_before", "about": "request"},
+        {"call": "wait_before", "about": "fetch", "fetch": 2},
+        {"call": "may_send", "about": "fetch", "fetch": 2, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 2, "result": "answered"},
+        {"call": "wait_before", "about": "fetch", "fetch": 3},
+        {"call": "may_send", "about": "fetch", "fetch": 3, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 3, "result": "answered"},
+        {"call": "may_send", "about": "request", "says": true},
+        {"call": "ended", "about": "request", "result": "answered"}
+      ],
+      "sent": 3,
+      "end": "answered"
+    }
+  },
+  {
+    "name": "ends-in-the-wait-then-good",
+    "description": "The token is good, and runs out during the wait. After it, one fetch brings a good token, and there is no other.",
+    "given": {"tokens": [500, null], "wait": 1000},
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "about": "fetch", "fetch": 1},
+        {"call": "may_send", "about": "fetch", "fetch": 1, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 1, "result": "answered"},
+        {"call": "wait_before", "about": "request"},
+        {"call": "wait_before", "about": "fetch", "fetch": 2},
+        {"call": "may_send", "about": "fetch", "fetch": 2, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 2, "result": "answered"},
+        {"call": "may_send", "about": "request", "says": true},
+        {"call": "ended", "about": "request", "result": "answered"}
+      ],
+      "sent": 2,
+      "end": "answered"
+    }
+  },
+  {
+    "name": "run-out-then-good-with-a-breaker-in-wait-before",
+    "description": "The token has run out when it comes, and the next one is good. The strategy lets one request through at a time, and picks it in `wait_before`. If Spruit asked it about the request before the second fetch, that fetch would be held back until the limit.",
+    "given": {"tokens": [0, null], "wait": 0, "breaker": "wait_before"},
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "about": "fetch", "fetch": 1},
+        {"call": "may_send", "about": "fetch", "fetch": 1, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 1, "result": "answered"},
+        {"call": "wait_before", "about": "fetch", "fetch": 2},
+        {"call": "may_send", "about": "fetch", "fetch": 2, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 2, "result": "answered"},
+        {"call": "wait_before", "about": "request"},
+        {"call": "may_send", "about": "request", "says": true},
+        {"call": "ended", "about": "request", "result": "answered"}
+      ],
+      "sent": 2,
+      "end": "answered"
+    }
+  },
+  {
+    "name": "run-out-then-good-with-a-breaker-in-may-send",
+    "description": "The same, but the strategy picks its one request in `may_send`.",
+    "given": {"tokens": [0, null], "wait": 0, "breaker": "may_send"},
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "about": "fetch", "fetch": 1},
+        {"call": "may_send", "about": "fetch", "fetch": 1, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 1, "result": "answered"},
+        {"call": "wait_before", "about": "fetch", "fetch": 2},
+        {"call": "may_send", "about": "fetch", "fetch": 2, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 2, "result": "answered"},
+        {"call": "wait_before", "about": "request"},
+        {"call": "may_send", "about": "request", "says": true},
+        {"call": "ended", "about": "request", "result": "answered"}
+      ],
+      "sent": 2,
+      "end": "answered"
+    }
+  },
+  {
+    "name": "run-out-then-the-strategy-gives-up",
+    "description": "The token has run out when it comes, and the strategy gives up on the second fetch. The request ends without a token. Nothing goes out, and the strategy is never asked about the request.",
+    "given": {"tokens": [0], "wait": 0, "gives_up_on": 2},
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "about": "fetch", "fetch": 1},
+        {"call": "may_send", "about": "fetch", "fetch": 1, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 1, "result": "answered"},
+        {"call": "wait_before", "about": "fetch", "fetch": 2}
+      ],
+      "sent": null,
+      "end": "no_token"
+    }
+  },
+  {
+    "name": "ends-in-the-wait-then-the-strategy-gives-up",
+    "description": "The token is good, and runs out during the wait. After it, the strategy gives up on the next fetch. The request ends without a token, and nothing goes out. The strategy hears that the wait which it had granted was abandoned.",
+    "given": {"tokens": [500], "wait": 1000, "gives_up_on": 2},
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "about": "fetch", "fetch": 1},
+        {"call": "may_send", "about": "fetch", "fetch": 1, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 1, "result": "answered"},
+        {"call": "wait_before", "about": "request"},
+        {"call": "wait_before", "about": "fetch", "fetch": 2},
+        {"call": "ended", "about": "request", "result": "abandoned"}
+      ],
+      "sent": null,
+      "end": "no_token"
+    }
+  }
+]

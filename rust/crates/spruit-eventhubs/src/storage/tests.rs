@@ -17,5 +17,6 @@ mod silence_tests;
 mod thread_tests;
 mod token_fault_tests;
 mod token_keeper_tests;
+mod token_look_tests;
 mod token_tests;
 mod wire_tests;

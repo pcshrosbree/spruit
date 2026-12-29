@@ -43,6 +43,27 @@ TRY_KEYS = {
 }
 
 
+# What is a whole number or null in the calls, the tries and the end that a case expects.
+NUMBERS = {
+    "at",
+    "from",
+    "to",
+    "elapsed",
+    "time_left",
+    "failed_tries",
+    "http_status",
+    "requested_wait",
+    "tries",
+    "pauses",
+    "fetch",
+}
+
+
+def same(want, have):
+    """Whether they are the same in JSON. For Python alone, true is 1, and 1.0 is 1 too."""
+    return json.dumps(want, sort_keys=True) == json.dumps(have, sort_keys=True)
+
+
 class Over(Exception):
     """The request is over: the outcome and what goes with it."""
 
@@ -443,6 +464,10 @@ def check(case, kind=Request):
         return "the keys of given are not the ones that the README names"
     if fault := form(case) if kind is Request else renewal_form(case):
         return fault
+    want = case["expected"]
+    for entry in [*want["calls"], *want["tries"], want["end"]]:
+        if any(type(entry[key]) is not int and entry[key] is not None for key in NUMBERS & set(entry)):
+            return f"a value in expected is no whole number: {entry}"
     for pause in PAUSES:
         request = kind(given, pause)
         try:
@@ -478,20 +503,133 @@ def check(case, kind=Request):
         expected = with_pauses(case["expected"], pause)
         for part in ("calls", "tries"):
             for number, (want, have) in enumerate(zip(expected[part], found[part], strict=False), 1):
-                if want != have:
+                if not same(want, have):
                     return f"with a pause of {pause} ms, {part} {number} should be {have}"
             if len(expected[part]) != len(found[part]):
                 return f"with a pause of {pause} ms, there should be {len(found[part])} {part}"
-        if expected["end"] != found["end"]:
+        if not same(expected["end"], found["end"]):
             return f"with a pause of {pause} ms, end should be {found['end']}"
     return None
 
 
+class Looks:
+    """One request and the fetches of its token (looks.json), played by the rules, with the strategy of the case."""
+
+    LIMIT = 5_000
+    PAUSE = 100
+
+    def __init__(self, given):
+        self.tokens, self.wait, self.breaker = list(given["tokens"]), given["wait"], given.get("breaker")
+        self.gives_up_on = given.get("gives_up_on")
+        self.now, self.fetches, self.picked, self.calls = 0, 0, None, []
+
+    def says(self, call, about, result=None):
+        """A call to the strategy. `about` is the number of a fetch, or 0 for the request."""
+        entry = {"call": call, "about": "fetch", "fetch": about} if about else {"call": call, "about": "request"}
+        if call == self.breaker and self.picked is None:
+            self.picked = about
+        if call == "may_send":
+            entry["says"] = self.breaker is None or self.picked == about
+        elif call == "ended" and self.picked == about:
+            self.picked = None
+        if result:
+            entry["result"] = result
+        self.calls.append(entry)
+        return entry.get("says")
+
+    def goes_out(self, about):
+        while not self.says("may_send", about):
+            self.says("ended", about, "abandoned")
+            self.now += self.PAUSE
+            if self.now >= self.LIMIT:
+                raise Over("time_up")
+            self.says("wait_before", about)
+
+    def is_good(self, token):
+        return token is None or token > self.now
+
+    def look(self):
+        """Fetch a token, and once more if it has run out when it comes."""
+        for _ in range(2):
+            self.fetches += 1
+            number = self.fetches
+            self.says("wait_before", number)
+            if number == self.gives_up_on:
+                raise Over("no_token")
+            self.goes_out(number)
+            token = self.tokens.pop(0)
+            self.says("ended", number, "answered")
+            if self.is_good(token):
+                break
+        return token
+
+    def run(self):
+        try:
+            return self.answered()
+        except Over as over:
+            if over.end["outcome"] != "no_token":
+                raise
+        if self.is_granted:
+            self.says("ended", 0, "abandoned")
+        return {"calls": self.calls, "sent": None, "end": "no_token"}
+
+    def answered(self):
+        self.is_granted = False
+        token = self.look()
+        was_good = self.is_good(token)
+        self.says("wait_before", 0)
+        if self.now + self.wait >= self.LIMIT:
+            raise Over("time_up")
+        self.is_granted = True
+        self.now += self.wait
+        if was_good and not self.is_good(token):
+            self.look()
+        self.goes_out(0)
+        self.says("ended", 0, "answered")
+        return {"calls": self.calls, "sent": self.fetches, "end": "answered"}
+
+
+def check_looks(case, _kind):
+    """What is wrong with a case of looks.json, or None."""
+    given = case["given"]
+    if set(case) != {"name", "description", "given", "expected"} or not {"tokens", "wait"} <= set(given) <= {
+        "tokens",
+        "wait",
+        "breaker",
+        "gives_up_on",
+    }:
+        return "its keys are not the ones that the README names"
+    whole = [given["wait"], *(token for token in given["tokens"] if token is not None)]
+    if any(type(number) is not int or number < 0 for number in whole) or given.get("breaker", "may_send") not in (
+        "wait_before",
+        "may_send",
+    ):
+        return "a value in given is not one that the README names"
+    if "gives_up_on" in given and (type(given["gives_up_on"]) is not int or "breaker" in given):
+        return "gives_up_on is no whole number, or it is there beside a breaker"
+    played = Looks(given)
+    try:
+        found = played.run()
+    except IndexError:
+        return "it has too few tokens"
+    except Over as over:
+        return f"the request ends with {over}"
+    if played.tokens:
+        return "it has more tokens than are fetched"
+    if "gives_up_on" in given and found["end"] != "no_token":
+        return "the fetch on which the strategy gives up never comes"
+    for part in ("calls", "sent", "end"):
+        if part not in case["expected"] or not same(case["expected"][part], found[part]):
+            return f"{part} should be {found[part]}"
+    return None if set(case["expected"]) == set(found) else "expected has another key"
+
+
 def main():
     wrong = 0
-    for file, kind, what in (
-        ("cases.json", Request, "one request to storage"),
-        ("renewals.json", Renewal, "a new token while an old one is valid"),
+    for file, kind, what, checks in (
+        ("cases.json", Request, "one request to storage", check),
+        ("renewals.json", Renewal, "a new token while an old one is valid", check),
+        ("looks.json", Looks, "a look for a token before a try", check_looks),
     ):
         cases = json.loads((FOLDER / file).read_text(encoding="utf-8"))
         names = [case["name"] for case in cases]
@@ -500,7 +638,7 @@ def main():
             here += 1
             print(f"{file}: no case, or two with the same name")
         for case in cases:
-            if fault := check(case, kind):
+            if fault := checks(case, kind):
                 here += 1
                 print(f"{case['name']}: {fault}")
         print(f"{len(cases)} cases of {what}, {here} wrong")

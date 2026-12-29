@@ -45,7 +45,7 @@ async fn page(container: &Container) -> (Result<Answer, RequestError>, Vec<TryRe
 }
 
 /// The tokens that the server got, one for each request.
-fn tokens(server: &Server) -> Vec<String> {
+pub(super) fn tokens(server: &Server) -> Vec<String> {
     let requests = server.requests();
     let of = |head: &String| {
         let all: Vec<_> = head
@@ -263,8 +263,8 @@ async fn a_request_whose_token_comes_too_late_ends_at_once_as_at_its_limit() {
     };
     assert_eq!((end.reason, end.tries), (EndReason::TimeIsUp, 0));
     assert_eq!(begun.elapsed(), Duration::ZERO);
-    // Its wait of zero was granted before the token had to be fetched once more.
-    assert_eq!(strategy.heard(), [TryResult::Abandoned]);
+    // The strategy has not been asked about this request: its token was not there yet.
+    assert_eq!(strategy.heard(), []);
     assert!(server.requests().is_empty());
 }
 

@@ -14,6 +14,7 @@ use azure_storage_blob::models::{
 };
 use azure_storage_blob::{BlobContainerClient, BlobContainerClientOptions};
 use futures_core::Stream;
+use tokio::task::yield_now;
 
 use super::Unusable;
 use super::answer_error::AnswerError;
@@ -123,37 +124,49 @@ impl Container {
 #[derive(Default)]
 struct Attempt {
     token: Option<Token>,
-    /// It had run out already when it came.
+    /// It had run out already when it came, and so had the one before it. The try goes out with it, unless storage refuses it before that or
+    /// another one takes its place.
     has_come_too_old: bool,
     /// Of the last try.
     watch: Option<Watch>,
 }
 
 impl Attempt {
-    /// Before the strategy is asked how long to wait: a token that is still good stays.
-    async fn prepare(&mut self, container: &Container, limit: TimeLimit) -> Result<(), NotReady> {
-        let token = container.keeper.token(limit).await?;
-        // Not whether it is good: another request can hear at any moment that storage has refused it.
-        self.has_come_too_old = container.keeper.has_run_out(&token);
-        self.token = Some(token);
-        Ok(())
-    }
-
-    /// The same after the wait, before the strategy is asked whether the try may go. After that, the try goes out with what it has.
+    /// Looks for the token of the try: before the strategy is asked how long to wait, and once more after the wait, before it is asked whether
+    /// the try may go. After that, the try goes out with what it has.
     ///
-    /// A token that has already run out when it comes is fetched once more, and the next one is taken as it is (decision 0124, point 4).
-    /// If the one before the wait had come like that, this is the second one.
-    async fn renew(&mut self, container: &Container, limit: TimeLimit) -> Result<(), NotReady> {
-        let is_second = self.has_come_too_old;
-        self.prepare(container, limit).await?;
-        if self.has_come_too_old && !is_second {
-            self.prepare(container, limit).await?;
+    /// A token that has already run out when it comes is fetched once more, and the next one is taken as it is (decision 0124, point 4). That
+    /// happens at once: a circuit breaker can hold the fetch back until a request is over that it has let through, so the strategy hears of
+    /// the request only when its token is there (decision 0090, point 5).
+    async fn looks_for_a_token(
+        &mut self,
+        container: &Container,
+        limit: TimeLimit,
+    ) -> Result<(), NotReady> {
+        let keeper = &container.keeper;
+        if self.has_come_too_old && self.token.as_ref().is_some_and(|token| keeper.holds(token)) {
+            return Ok(());
+        }
+        for is_second in [false, true] {
+            if is_second {
+                // Whoever polls this sees now that the request is over, if it is. Then nobody hears of a second fetch (decision 0126, point 3).
+                yield_now().await;
+            }
+            let token = keeper.token(limit).await?;
+            // Not whether it is good: another request can hear at any moment that storage has refused it.
+            self.has_come_too_old = keeper.has_run_out(&token);
+            self.token = Some(token);
+            if !self.has_come_too_old {
+                break;
+            }
         }
         Ok(())
     }
 
     /// What goes with the try, down to our own HTTP client. The library sees no token.
     fn begins(&mut self, hearing: Hearing) -> (Context<'static>, Watch) {
+        // The next try looks for another one.
+        self.has_come_too_old = false;
         let watch = Watch::telling(hearing);
         // Kept before the first wait: nothing after that runs if the try is given up.
         self.watch = Some(watch.clone());
@@ -210,11 +223,11 @@ impl Sender for PageSender {
     type Answer = Result<ListPage, AnswerError>;
 
     async fn prepare(&mut self, limit: TimeLimit) -> Result<(), NotReady> {
-        self.attempt.prepare(&self.container, limit).await
+        self.attempt.looks_for_a_token(&self.container, limit).await
     }
 
     async fn renew(&mut self, limit: TimeLimit) -> Result<(), NotReady> {
-        self.attempt.renew(&self.container, limit).await
+        self.attempt.looks_for_a_token(&self.container, limit).await
     }
 
     async fn send(&mut self, hearing: Hearing) -> Result<Self::Answer, TryFailure> {
@@ -262,11 +275,11 @@ impl Sender for KindSender {
     type Answer = Result<EntryKind, AnswerError>;
 
     async fn prepare(&mut self, limit: TimeLimit) -> Result<(), NotReady> {
-        self.attempt.prepare(&self.container, limit).await
+        self.attempt.looks_for_a_token(&self.container, limit).await
     }
 
     async fn renew(&mut self, limit: TimeLimit) -> Result<(), NotReady> {
-        self.attempt.renew(&self.container, limit).await
+        self.attempt.looks_for_a_token(&self.container, limit).await
     }
 
     async fn send(&mut self, hearing: Hearing) -> Result<Self::Answer, TryFailure> {

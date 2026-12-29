@@ -115,6 +115,12 @@ impl TokenKeeper {
         token.has_run_out((self.since_1970)())
     }
 
+    /// Whether this is still the one that all would get, but for its time.
+    pub(super) fn holds(&self, token: &Token) -> bool {
+        let state = self.state();
+        !token.is_refused() && state.held.as_ref().is_some_and(|held| held.is(token))
+    }
+
     /// The token that is held, or a new one if it has run out or storage has refused it. What comes is taken, also if it looks as if it had run out too.
     pub(super) async fn token(&self, limit: TimeLimit) -> Result<Token, NotReady> {
         loop {
@@ -146,7 +152,8 @@ impl TokenKeeper {
         if let Some(held) = state.held.as_ref().filter(|held| held.is_good(now)) {
             return Ok(Ok(held.clone()));
         }
-        state.held = None;
+        // The old one stays until the next one is there. A try that is to go out with it would otherwise wait for this fetch, and a
+        // circuit breaker can hold that back until the try is over.
         // One that has brought its outcome already is over, also if somebody still holds it.
         let under_way = state
             .fetch
@@ -190,11 +197,17 @@ impl TokenKeeper {
             // One that comes when nobody waits any more is not used, so it does not count either. The hub remembers it before anybody sees the
             // token: if the next fetch fails, another try is allowed.
             self.hub.token_came();
+            let mut state = self.state();
             // Both at once: from now on, nobody joins this fetch any more.
-            *self.state() = State {
-                held: Some(token.clone()),
-                fetch: Weak::new(),
-            };
+            state.fetch = Weak::new();
+            // The machine's clock can have been set back meanwhile, and then the old one is good again (decision 0126, point 2).
+            let now = (self.since_1970)();
+            if token.has_run_out(now)
+                && let Some(good) = state.held.as_ref().filter(|held| held.is_good(now))
+            {
+                return Ok(good.clone());
+            }
+            state.held = Some(token.clone());
             Ok(token)
         });
         first.await.clone()
