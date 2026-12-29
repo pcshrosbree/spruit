@@ -62,14 +62,10 @@ internal static class PartRequest
             clock,
             cancellationToken
         );
-        try
+        // The request has closed each try that it has decided about. If it has failed before that, one can still be open.
+        await using (progress.ConfigureAwait(false))
         {
             await run.RunAsync().ConfigureAwait(false);
-        }
-        finally
-        {
-            // The request has closed each try that it has decided about. If it has failed before that, one is still open.
-            progress.End();
         }
         RequestResult<StorageAnswer<int>> result = run.Take();
         if (!result.HasAnswer(out _))

@@ -93,7 +93,8 @@ internal sealed class PartBody(FilePart part, PartProgress.Try one, ITryReport r
             }
             finally
             {
-                // Each read that has begun has to end here, in whichever way. Otherwise its memory would never be free again.
+                // Each read whose end is heard has to end here too, in whichever way. Otherwise its memory would never be free again. As long as the read goes on,
+                // it isn't, so nothing else may say here that the read has ended.
                 if (count is { } came)
                 {
                     read = one.EndRead(came);

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Runtime.CompilerServices;
 using System.Text;
 using CsCheck;
 using Shouldly;
@@ -837,6 +838,64 @@ public sealed class PartRequestTests
         current.Ends();
 
         current.Part.ShouldBeNull();
+    }
+
+    /// <summary>A request that has failed while its only read hangs.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static async Task<WeakReference> FailedAsync(StorageContainer container)
+    {
+        byte[] into = new byte[Count];
+        await Should.ThrowAsync<TimeZoneNotFoundException>(() =>
+            RunAsync(container, into, new Tries(1), around: static work => new Fails(work))
+        );
+        return new WeakReference(into);
+    }
+
+    /// <summary>The read can go on for ever, and has its try with it. The request has taken the caller's memory back from that all the same.</summary>
+    [Fact]
+    public async Task RunAsync_FailsWhileAReadHangs_LetsGoOfTheCallersMemory()
+    {
+        List<Hangs> bodies = [];
+        using Stands network = new(request => RightWith(request, bytes =>
+            {
+                bodies.Add(new Hangs(bytes, gives: 3));
+                return new StreamContent(bodies[^1]);
+            }));
+        using HttpClient connection = StorageConnection.CreateClient(network);
+        // In a method of its own, so that nothing here holds the memory. That method can still stand below this one on the stack, so this goes on with a new one.
+        WeakReference into = await FailedAsync(await SignedIn.ContainerAsync(s_address, connection));
+        await Task.Yield();
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        into.IsAlive.ShouldBeFalse();
+        await bodies.ShouldHaveSingleItem().GoOnAsync();
+    }
+
+    /// <summary>The same for the part, after a whole request, whether the try has brought its bytes or failed.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RunAsync_TryIsOver_LetsGoOfThePart(bool isGood)
+    {
+        StorageTry? current = null;
+        bool hadPart = false;
+        using Stands network = new(request =>
+        {
+            current = StorageTry.OnItsWay;
+            hadPart = current?.Part is not null;
+            return isGood ? RightWith(request, static bytes => new ByteArrayContent(bytes)) : throw new IOException();
+        });
+        using HttpClient connection = StorageConnection.CreateClient(network);
+        StorageContainer container = await SignedIn.ContainerAsync(s_address, connection);
+
+        PartResult result = await RunAsync(container, new byte[Count], new Tries(1));
+
+        result.BytesFromTheStart.ShouldBe(isGood ? Count : 0);
+        hadPart.ShouldBeTrue();
+        current.ShouldNotBeNull().Part.ShouldBeNull();
     }
 
     /// <summary>A part that is longer than two pieces, over two tries.</summary>

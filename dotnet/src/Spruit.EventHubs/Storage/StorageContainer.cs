@@ -171,18 +171,30 @@ internal sealed class StorageContainer
         Func<TryCredential, Task<StorageAnswer<T>>> ask
     )
     {
+        TryAnswer<StorageAnswer<T>> result;
         try
         {
             using IDisposable scope = current.Begin();
             StorageAnswer<T> answer = await ask(new TryCredential(current, token, _signIn)).ConfigureAwait(false);
             // A step of the program can return a good answer although the try has recorded a failure.
-            return current.IsGood
+            result = current.IsGood
                 ? new TryAnswer<StorageAnswer<T>>(new TryOutcome(null), answer with { Head = current.Head })
                 : StorageFailure.Of<T>(current);
         }
 #pragma warning disable CA1031 // Behind this, only Spruit's own values are left, whatever the library throws.
         catch (Exception exception)
 #pragma warning restore CA1031
+        {
+            return Fails<T>(current, exception);
+        }
+        current.Ends();
+        return result;
+    }
+
+    /// <summary>Ends a try that has failed. It isn't async, so that its finally runs also if the request couldn't even begin to wait.</summary>
+    private static TryAnswer<StorageAnswer<T>> Fails<T>(StorageTry current, Exception exception)
+    {
+        try
         {
             return StorageFailure.IsLackOfMemory(exception)
                 ? StorageFailure.WithoutMemory<T>(current)

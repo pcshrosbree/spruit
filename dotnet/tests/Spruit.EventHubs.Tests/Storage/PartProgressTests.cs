@@ -433,6 +433,22 @@ public sealed class PartProgressTests
         progress.BytesFromTheStart.ShouldBe(10);
     }
 
+    /// <summary>The caller has its memory back. A try that begins only then, for whatever reason, can't write there.</summary>
+    [Fact]
+    public void End_ATryBeginsAfterwards_WritesNothing()
+    {
+        byte[] part = new byte[10];
+        PartProgress progress = new(part);
+        progress.End();
+        PartProgress.Try late = Begun(progress);
+        late.TryBeginRead(out Memory<byte> into).ShouldBeTrue();
+        into.Span.Fill(7);
+
+        Should.Throw<ArgumentException>(() => late.EndRead(3));
+
+        part.ShouldAllBe(one => one == 0);
+    }
+
     /// <summary>A part whose request is over, while a read of it has not ended.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (PartProgress.Try StillReads, WeakReference Part) Ended()

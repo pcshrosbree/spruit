@@ -29,7 +29,7 @@ internal enum PartRead
 /// All is decided under one lock: whether a try is open, whether a read may begin, whether a piece is free, and which bytes count. It waits for nothing,
 /// and knows neither storage nor a clock.
 /// </remarks>
-internal sealed class PartProgress
+internal sealed class PartProgress : IAsyncDisposable
 {
     /// <summary>A piece is no longer than this. A part can be much longer.</summary>
     public const int LongestPiece = 64 * 1024;
@@ -169,7 +169,8 @@ internal sealed class PartProgress
     }
 
     /// <summary>
-    /// The request is over: no try is open, none follows, and nobody has the caller's memory any more. If the request has decided about its last try, that stays.
+    /// The request is over: no try is open, and nobody has the caller's memory any more. If the request has decided about its last try, that stays.
+    /// A try that began later would find no memory to write to.
     /// </summary>
     public void End()
     {
@@ -184,6 +185,16 @@ internal sealed class PartProgress
                 TellIfFree();
             }
         }
+    }
+
+    /// <summary>
+    /// The same, in the form in which a request gives the memory back: that holds also if the request can't even begin to wait. Otherwise a try that is still
+    /// under way could write there after the caller has it back.
+    /// </summary>
+    public ValueTask DisposeAsync()
+    {
+        End();
+        return ValueTask.CompletedTask;
     }
 
     private Piece? Free() => Array.Find(_pieces, static piece => !piece.IsHeld && !piece.IsRead);

@@ -816,6 +816,74 @@ public sealed class StorageConnectionTests
         wasClosed.ShouldBe(true);
     }
 
+    /// <summary>An answer that a step of the program has made up.</summary>
+    private sealed class SaysWell : Azure.Response
+    {
+        public override int Status => 206;
+
+        public override string ReasonPhrase => "Made up";
+
+        public override Stream? ContentStream
+        {
+            get => Stream.Null;
+            set { }
+        }
+
+        public override string ClientRequestId { get; set; } = "";
+
+        // It has nothing to dispose of.
+#pragma warning disable IDISP010 // The base class has nothing to dispose of either.
+        public override void Dispose() { }
+#pragma warning restore IDISP010
+
+        protected override bool ContainsHeader(string name) => false;
+
+        protected override IEnumerable<HttpHeader> EnumerateHeaders() => [];
+
+        protected override bool TryGetHeader(string name, [NotNullWhen(true)] out string? value)
+        {
+            value = null;
+            return false;
+        }
+
+        protected override bool TryGetHeaderValues(string name, [NotNullWhen(true)] out IEnumerable<string>? values)
+        {
+            values = null;
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// A step of the program puts a good answer in the place of storage's. What storage has said still counts, and what it means for a part of a file.
+    /// </summary>
+    [Fact]
+    public async Task Request_StepHidesThatTheFileHasChanged_IsStillKnown()
+    {
+        FailsAfterwards.IsAdded.ShouldBeTrue();
+        using HttpResponseMessage given = new(HttpStatusCode.PreconditionFailed);
+        using Gives network = new(given);
+        using HttpClient connection = new(network);
+        StorageContainer container = await SignedIn.ContainerAsync(
+            new Uri("https://account.example/files"),
+            connection
+        );
+        FailsAfterwards.LooksAt.Value = message => message.Response = new SaysWell();
+
+        PartResult part = await PartRequest.RunAsync(
+            container,
+            new FilePart(container.AddressOf("a.avro").ShouldNotBeNull(), "0x8D", FileLength: 10, From: 0, Count: 4),
+            new byte[4],
+            new OneTry(),
+            new StorageMemory(),
+            limit: null,
+            TimeProvider.System,
+            TestContext.Current.CancellationToken
+        );
+
+        part.Request.HasAnswer(out StorageAnswer<int> answer).ShouldBeTrue();
+        answer.Fault.ShouldBe(AnswerFault.Changed);
+    }
+
     private static X509Certificate2 OwnCertificate()
     {
         using RSA key = RSA.Create(2048);
