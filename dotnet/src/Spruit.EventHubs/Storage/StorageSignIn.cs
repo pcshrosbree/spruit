@@ -57,8 +57,8 @@ internal sealed class StorageSignIn
     /// <param name="number">The token's number. Null for none.</param>
     public bool Holds(long? number) => _held.Look() is (not TokenState.None, long held) && held == number;
 
-    /// <inheritdoc cref="HeldToken.Token"/>
-    public string? Token => _held.Token;
+    /// <inheritdoc cref="HeldToken.ForTry"/>
+    public TokenOfTry? ForTry => _held.ForTry;
 
     /// <inheritdoc cref="TokenSource.EnsureAsync"/>
     public async Task<TokenResult> EnsureAsync(
@@ -72,7 +72,7 @@ internal sealed class StorageSignIn
     }
 
     /// <inheritdoc cref="HeldToken.Refuse"/>
-    public void Refuse(string token) => _held.Refuse(token);
+    public void Refuse(long number) => _held.Refuse(number);
 
     /// <summary>Asks for a token that storage demands in the middle of a try. It belongs to that try alone.</summary>
     /// <inheritdoc cref="CredentialCalls.AskAsync"/>

@@ -41,6 +41,16 @@ internal sealed class ScriptedCredential(Func<int, CancellationToken, Task<Acces
     }
 }
 
+/// <summary>What a test asks of a sign-in, and the product does not.</summary>
+internal static class SignInLooks
+{
+    extension(StorageSignIn signIn)
+    {
+        /// <summary>The text of the last token, also if storage has refused it. Null if none has come yet.</summary>
+        public string? Token => signIn.ForTry?.Text;
+    }
+}
+
 /// <summary>Where the token for storage comes from, how long it is used, and what happens if storage demands another one.</summary>
 public sealed class StorageSignInTests
 {
@@ -258,7 +268,7 @@ public sealed class StorageSignInTests
         );
         StorageSignIn signIn = SignIn(credential);
         await EnsureAsync(signIn);
-        signIn.Refuse("token-1");
+        signIn.Refuse(1);
 
         TokenResult result = await EnsureAsync(signIn);
 
@@ -557,7 +567,7 @@ public sealed class StorageSignInTests
         (await clock.WaitsAnewAsync(fetch)).ShouldBeTrue();
         await isAsked.Task.WaitAsync(s_longEnough, Cancel);
         clock.Now += TimeSpan.FromSeconds(10);
-        signIn.Refuse("token-1");
+        signIn.Refuse(1);
         clock.Now += TimeSpan.FromSeconds(20);
         clock.Fire();
         (await clock.WaitsAnewAsync(fetch)).ShouldBeTrue();
@@ -628,7 +638,7 @@ public sealed class StorageSignInTests
         (await clock.WaitsAnewAsync(first)).ShouldBeTrue();
         await isAsked.Task.WaitAsync(s_longEnough, Cancel);
         clock.Now += TimeSpan.FromSeconds(10);
-        signIn.Refuse("token-1");
+        signIn.Refuse(1);
         Task<TokenResult> second = signIn.EnsureAsync(TimeSpan.FromMinutes(5), Cancel);
         // It has seen the refusal, so the fetch waits anew, without the end of the 30 seconds.
         (await clock.WaitsAnewAsync(first)).ShouldBeTrue();
@@ -1465,17 +1475,126 @@ public sealed class StorageSignInTests
         (signIn.Token, signIn.IsFresh).ShouldBe(("token-2", true));
     }
 
+    /// <summary>
+    /// The credential gives the very same token again, for example from a store of its own. For Spruit that is another one: only a refusal of a try that went out with
+    /// this one drops it, and not a late one of a try that went out before it came.
+    /// </summary>
+    /// <param name="isLate">It comes while storage answers. Else it was there before the try.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ListAsync_CredentialGivesTheSameTokenAgain_OnlyItsOwnRefusalDropsIt(bool isLate)
+    {
+        DayClock clock = new();
+        ScriptedCredential credential = new(
+            (_, _) => Task.FromResult(new AccessToken("the-same", clock.Now.AddHours(1)))
+        );
+        StorageSignIn signIn = SignIn(credential, clock);
+        await EnsureAsync(signIn);
+        if (!isLate)
+        {
+            await RenewAsync();
+        }
+        ServerAnswer refused = new(401, Body: [])
+        {
+            SplitsHeaders = true,
+            Before = () => isLate ? RenewAsync() : Task.CompletedTask,
+        };
+
+        (TryAnswer<StorageAnswer<ListingPage>> answer, IReadOnlyList<ServerRequest> requests) = await ListAsync(
+            signIn,
+            new SilenceNotes(),
+            refused
+        );
+
+        answer.Answer.Fault.ShouldBe(AnswerFault.Refused);
+        TokensOf(requests).ShouldBe(["Bearer the-same"]);
+        (signIn.IsValid, credential.Asked.Count).ShouldBe((isLate, 2));
+
+        async Task RenewAsync()
+        {
+            clock.Now += TimeSpan.FromMinutes(56);
+            await EnsureAsync(signIn);
+        }
+    }
+
+    /// <summary>
+    /// Storage demands another token inside the try, and refuses that one too. Meanwhile a newer one has come for everybody. The refusal is about the one with which the
+    /// try began, so the newer one stays.
+    /// </summary>
+    [Fact]
+    public async Task ListAsync_SecondRequestIsRefusedWhileANewerTokenCame_TheNewerOneStays()
+    {
+        DayClock clock = new();
+        ScriptedCredential credential = new(
+            (call, _) => Task.FromResult(ScriptedCredential.Numbered(call, clock.Now.AddHours(1)))
+        );
+        StorageSignIn signIn = SignIn(credential, clock);
+        await EnsureAsync(signIn);
+        ServerAnswer refused = new(401, Body: [])
+        {
+            SplitsHeaders = true,
+            Before = async () =>
+            {
+                clock.Now += TimeSpan.FromMinutes(56);
+                await EnsureAsync(signIn);
+            },
+        };
+
+        (TryAnswer<StorageAnswer<ListingPage>> answer, IReadOnlyList<ServerRequest> requests) = await ListAsync(
+            signIn,
+            new SilenceNotes(),
+            ServerAnswer.Of(401, headers: Demand),
+            refused
+        );
+
+        answer.Answer.Fault.ShouldBe(AnswerFault.Refused);
+        TokensOf(requests).ShouldBe(["Bearer token-1", "Bearer token-2"]);
+        (signIn.Token, signIn.IsFresh).ShouldBe(("token-3", true));
+    }
+
+    /// <summary>
+    /// While storage answers, a renewal brings a token that has already run out, so the old one stays. It is still the one with which the try went out, and the refusal
+    /// drops it.
+    /// </summary>
+    [Fact]
+    public async Task ListAsync_RefusedAfterARenewalThatChangedNothing_TheTokenIsDropped()
+    {
+        DayClock clock = new();
+        ScriptedCredential credential = new(
+            (call, _) => Task.FromResult(ScriptedCredential.Numbered(call, clock.Now.AddHours(call == 1 ? 1 : -1)))
+        );
+        StorageSignIn signIn = SignIn(credential, clock);
+        await EnsureAsync(signIn);
+        bool wasGood = false;
+        ServerAnswer refused = new(401, Body: [])
+        {
+            SplitsHeaders = true,
+            Before = async () =>
+            {
+                clock.Now += TimeSpan.FromMinutes(56);
+                await EnsureAsync(signIn);
+                wasGood = signIn is { Token: "token-1", IsValid: true };
+            },
+        };
+
+        _ = await ListAsync(signIn, new SilenceNotes(), refused);
+
+        (wasGood, credential.Asked.Count).ShouldBe((true, 2));
+        signIn.IsValid.ShouldBeFalse();
+    }
+
     /// <summary>Two refusals come in the wrong order: the one of the newer token first. The older one doesn't make the newer token good again.</summary>
     [Fact]
     public async Task Refuse_AnOlderTokenAfterTheOneThatIsHeld_TheHeldOneStaysRefused()
     {
         StorageSignIn signIn = await SignedIn.WithAsync(new ScriptedCredential());
-        signIn.Refuse("token-1");
+        signIn.Refuse(1);
         await EnsureAsync(signIn);
         (signIn.Token, signIn.IsValid).ShouldBe(("token-2", true));
 
-        signIn.Refuse("token-2");
-        signIn.Refuse("token-1");
+        signIn.Refuse(2);
+        signIn.Refuse(1);
 
         signIn.IsValid.ShouldBeFalse();
     }
@@ -1494,7 +1613,7 @@ public sealed class StorageSignInTests
         (RequestEnd end, _, IReadOnlyList<string> sent) = await RunAsync(
             signIn,
             hub,
-            new WithTheLeave(() => signIn.Refuse("token-1")),
+            new WithTheLeave(() => signIn.Refuse(1)),
             Page
         );
 
@@ -1535,7 +1654,7 @@ public sealed class StorageSignInTests
                 )
         );
         StorageSignIn signIn = SignIn(credential, hub: hub);
-        BeforeThe strategy = new(RequestKind.ListFiles, () => signIn.Refuse($"token-{held}"));
+        BeforeThe strategy = new(RequestKind.ListFiles, () => signIn.Refuse(held));
 
         (RequestEnd end, _, IReadOnlyList<string> sent) = await RunAsync(signIn, hub, strategy, Page);
 

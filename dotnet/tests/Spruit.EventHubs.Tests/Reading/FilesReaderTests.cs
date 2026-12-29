@@ -846,7 +846,7 @@ public sealed class FilesReaderTests
         )
             .Failure.ShouldNotBeNull();
 
-    /// <summary>An archive can have thousands of files that cannot be read. The error names the first 100, and counts all.</summary>
+    /// <summary>A partition can have thousands of files that cannot be read. The error names the first 100, and counts all.</summary>
     [Theory]
     [InlineData(100)]
     [InlineData(101)]

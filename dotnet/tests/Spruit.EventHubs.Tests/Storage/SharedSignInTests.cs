@@ -209,7 +209,7 @@ public sealed class SharedSignInTests : IDisposable
         {
             if (signIn.Token is "token-2")
             {
-                signIn.Refuse("token-2");
+                signIn.Refuse(2);
             }
         };
 
@@ -228,7 +228,7 @@ public sealed class SharedSignInTests : IDisposable
         {
             if (signIn.Token is "token-1")
             {
-                signIn.Refuse("token-1");
+                signIn.Refuse(1);
             }
         };
 

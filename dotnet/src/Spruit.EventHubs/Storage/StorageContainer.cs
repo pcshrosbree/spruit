@@ -152,15 +152,15 @@ internal sealed class StorageContainer
         Func<TryCredential, Task<StorageAnswer<T>>> ask
     )
     {
-        if (_signIn.Token is not { } token)
+        if (_signIn.ForTry is not { } token)
         {
             return new TryAnswer<StorageAnswer<T>>(new TryOutcome(RetryFailure.NoToken));
         }
-        TryAnswer<StorageAnswer<T>> result = await AskAsync(current, token, ask).ConfigureAwait(false);
+        TryAnswer<StorageAnswer<T>> result = await AskAsync(current, token.Text, ask).ConfigureAwait(false);
         if (result is { Outcome.Failure: null, Answer: { Fault: AnswerFault.Refused, Head.Status: 401 } })
         {
             // Also if this was the answer to a second request, with a token of its own: the first one was refused then too.
-            _signIn.Refuse(token);
+            _signIn.Refuse(token.Number);
         }
         return result;
     }

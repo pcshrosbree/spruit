@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Azure.Core;
 
 namespace Spruit.EventHubs.Tokens;
@@ -13,6 +14,17 @@ internal enum TokenState
 
     /// <summary>It can be used.</summary>
     Valid,
+}
+
+/// <summary>A token as a try takes it with it. It is no record, since a record shows what it holds to whoever prints it.</summary>
+/// <param name="text">The token.</param>
+/// <param name="number">Its number, by which it is known if the service refuses it.</param>
+[StructLayout(LayoutKind.Auto)]
+internal readonly struct TokenOfTry(string text, long number)
+{
+    public string Text => text;
+
+    public long Number => number;
 }
 
 /// <summary>The token with which tries go out, for one service, and the pause between two attempts to renew it.</summary>
@@ -58,14 +70,17 @@ internal sealed class HeldToken(TimeProvider clock)
         }
     }
 
-    /// <summary>The last token, also if the service has refused it. Null if none has come yet.</summary>
-    public string? Token
+    /// <summary>
+    /// The last token and its number, in one look, also if the service has refused it. Null if none has come yet. A try keeps both until its end, whatever is held by
+    /// then.
+    /// </summary>
+    public TokenOfTry? ForTry
     {
         get
         {
             lock (_gate)
             {
-                return _held?.Token;
+                return _held is { } held ? new TokenOfTry(held.Token, _number) : null;
             }
         }
     }
@@ -127,14 +142,15 @@ internal sealed class HeldToken(TimeProvider clock)
     /// changes. The token is only marked: a try that has leave to go had its look before, and still goes out with it. Without it, that try
     /// would fail for want of a token although nobody has asked the credential.
     /// </summary>
-    public void Refuse(string token)
+    /// <param name="number">
+    /// The number of the token with which the try went out. The text would not do: a credential can give the same one again, and a refusal that comes late says nothing
+    /// about that.
+    /// </param>
+    public void Refuse(long number)
     {
         lock (_gate)
         {
-            if (!_isRefused && string.Equals(_held?.Token, token, StringComparison.Ordinal))
-            {
-                _isRefused = true;
-            }
+            _isRefused |= number == _number;
         }
     }
 
