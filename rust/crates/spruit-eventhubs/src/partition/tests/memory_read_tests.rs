@@ -7,7 +7,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::made_files::{FileMaker, MOST_RECORDS};
-use super::{Files, seen_of, start_of};
+use super::{EventPosition, Files, Reference, Resume, Side, Timestamp, seen_of, start_of};
 use crate::ReadError;
 use crate::canonical_form::{cases, json_of, written};
 use crate::capture::limits::Limits;
@@ -16,7 +16,7 @@ use crate::partition::listed_file::Unavailable;
 use crate::partition::memory_read::MemoryRead;
 use crate::partition::search::Start;
 use crate::partition::steps::FailureKind;
-use crate::partition::{FilesRead, Item};
+use crate::partition::{FilesRead, GapReason, Item};
 
 /// All that a program can see of a read, down to the words of its error.
 fn shown(items: impl Iterator<Item = Result<Item, FilesError>>) -> Vec<String> {
@@ -168,7 +168,7 @@ fn without_memory_for_events_the_gap_before_them_still_comes() {
     let mut read = MemoryRead::from_the_earliest(&listed, Limits::default());
     assert!(matches!(read.next(), Some(Ok(Item::Events(_)))));
 
-    read.has_no_memory = true;
+    read.given.no_memory_for = Some(4);
     assert!(matches!(read.next(), Some(Ok(Item::Gap(_)))));
     assert!(matches!(
         read.next(),
@@ -177,6 +177,85 @@ fn without_memory_for_events_the_gap_before_them_still_comes() {
     assert!(!read.holds_something());
     assert!(read.next().is_none());
     assert!(read.next().is_none());
+}
+
+/// The reason of the gap item that comes next, and the number and the time of the events around it.
+fn next_gap(read: &mut FilesRead<'_>) -> (GapReason, [Option<(i64, i64)>; 2]) {
+    let item = read.next();
+    let Some(Ok(Item::Gap(gap))) = item else {
+        panic!("no gap item: {item:?}");
+    };
+    let of = |event: EventPosition| {
+        let time = event.enqueued_time.unix_milliseconds();
+        (event.sequence_number, time)
+    };
+    (gap.reason, [gap.last_known.map(of), gap.next_found.map(of)])
+}
+
+fn ends_without_memory(mut read: FilesRead<'_>) {
+    assert!(matches!(
+        read.next(),
+        Some(Err(FilesError::Read(ReadError::OutOfMemory)))
+    ));
+    assert!(read.next().is_none());
+}
+
+const BETWEEN_1_AND_4: (GapReason, [Option<(i64, i64)>; 2]) = (
+    GapReason::FilesContinuityUnproven,
+    [Some((1, 10)), Some((4, 20))],
+);
+
+/// The same for the other read (decision 0130, point 16). Between 1 and 2 there is no gap, so the lack of memory comes alone. What was made of the
+/// block before it does not come out.
+#[test]
+fn without_memory_for_events_a_gap_between_two_files_still_comes_in_the_other_read() {
+    let maker = FileMaker::new();
+    for (blocks, no_memory_for, has_gap) in [
+        (json!([[[4, 20, "b"]]]), 4, true),
+        (json!([[], [[4, 20, "b"]]]), 4, true),
+        (json!([[[4, 20, "b"], [5, 30, "c"]]]), 5, true),
+        (json!([[[2, 20, "b"]]]), 2, false),
+    ] {
+        let first = json!({ "blocks": [[[1, 10, "a"]]], "fault": null });
+        let second = json!({ "blocks": blocks, "fault": null });
+        let files = Files::with_states([&first, &second].map(|file| maker.make(file)));
+        let listed = files.listed();
+        let mut read = FilesRead::new(&listed, Start::Earliest, Limits::default());
+        read.read.no_memory_for = Some(no_memory_for);
+        assert!(matches!(read.next(), Some(Ok(Item::Events(_)))));
+        if has_gap {
+            assert_eq!(next_gap(&mut read), BETWEEN_1_AND_4, "{blocks}");
+        }
+        ends_without_memory(read);
+    }
+}
+
+/// The checkpoint names another offset than the files do, so its event is only a probable match, and that gap item waits for the next event. None comes.
+#[test]
+fn without_memory_for_events_both_gap_items_of_a_resume_still_come() {
+    let maker = FileMaker::new();
+    let first = json!({ "blocks": [[[1, 10, "a"]]], "fault": null });
+    let second = json!({ "blocks": [[[4, 20, "b"]]], "fault": null });
+    let files = Files::with_states([&first, &second].map(|file| maker.make(file)));
+    let listed = files.listed();
+    let start = Start::Resume(Resume {
+        event: Reference {
+            position: EventPosition {
+                sequence_number: 1,
+                enqueued_time: Timestamp::new(10),
+            },
+            offset: "another".to_owned(),
+        },
+        side: Side::After { merge_time: None },
+        past_unreadable: false,
+    });
+    let mut read = FilesRead::new(&listed, start, Limits::default());
+    read.read.no_memory_for = Some(4);
+
+    let unproven = (GapReason::PositionUnproven, [Some((1, 10)), None]);
+    assert_eq!(next_gap(&mut read), unproven);
+    assert_eq!(next_gap(&mut read), BETWEEN_1_AND_4);
+    ends_without_memory(read);
 }
 
 /// The search for a new start has read a block of the second file by then.

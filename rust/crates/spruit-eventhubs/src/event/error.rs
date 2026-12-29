@@ -1,6 +1,5 @@
 //! Why an event stops the read.
 
-use super::position::EventPosition;
 use crate::Timestamp;
 use crate::capture::batch::BatchError;
 
@@ -28,17 +27,6 @@ pub(crate) struct EventError {
     pub(crate) sequence_number: i64,
     /// Its time, if the check came that far and found it usable.
     pub(crate) enqueued_time: Option<Timestamp>,
-}
-
-impl EventError {
-    /// Where the event is, if its time can be used.
-    pub(crate) fn position(&self) -> Option<EventPosition> {
-        let enqueued_time = self.enqueued_time?;
-        Some(EventPosition {
-            sequence_number: self.sequence_number,
-            enqueued_time,
-        })
-    }
 }
 
 /// Why the events of a block could not all be made.

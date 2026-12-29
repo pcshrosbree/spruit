@@ -10,8 +10,6 @@ use super::listed_file::ListedFile;
 use super::search::events_of;
 use super::steps::{Cause, Failure, FilesStep, FilesSteps, Given, NewStart, Span};
 use crate::ReadError;
-#[cfg(test)]
-use crate::capture::batch::BatchError;
 use crate::capture::limits::Limits;
 use crate::capture_file::{FileEvents, unusable};
 use crate::event::batch::{EventBatch, ReadState};
@@ -29,12 +27,9 @@ pub(crate) struct MemoryRead<'f> {
     /// Where the last block began that was read before the read had failed. An event at fault is in that one.
     block_offset: usize,
     /// What was given last. The machine says where the merge time of a block begins, and whether its events are good.
-    given: ReadState,
+    pub(super) given: ReadState,
     /// There was no memory for events that were due. The machine does not hear of it, since it asks for nothing then.
     has_failed_to_fill: bool,
-    /// `without_memory_for_events_the_gap_before_them_still_comes` sets it: a test cannot use up the memory.
-    #[cfg(test)]
-    pub(super) has_no_memory: bool,
 }
 
 impl<'f> MemoryRead<'f> {
@@ -49,8 +44,6 @@ impl<'f> MemoryRead<'f> {
             block_offset: 0,
             given: ReadState::default(),
             has_failed_to_fill: false,
-            #[cfg(test)]
-            has_no_memory: false,
         }
     }
 
@@ -107,14 +100,7 @@ impl<'f> MemoryRead<'f> {
     fn events(&mut self, span: Span) -> Result<Item, FilesError> {
         let mut events = std::mem::replace(&mut self.block, EventBatch::new());
         self.given.begin_anew(span.merge_time_before);
-        let resolved = events.resolve_range(span.first..span.end, &mut self.given);
-        #[cfg(test)]
-        let resolved = if self.has_no_memory {
-            Err(ResolveError::Memory(BatchError::Allocation(1)))
-        } else {
-            resolved
-        };
-        let Err(error) = resolved else {
+        let Err(error) = events.resolve_range(span.first..span.end, &mut self.given) else {
             return Ok(Item::Events(events));
         };
         self.has_failed_to_fill = true;

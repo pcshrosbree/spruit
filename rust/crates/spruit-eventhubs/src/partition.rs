@@ -13,9 +13,11 @@ mod steps;
 
 use std::iter::FusedIterator;
 
+use crate::capture::batch::Event as StoredEvent;
 use crate::capture::limits::Limits;
 use crate::capture_file::{BlockEvents, FileEvents};
 use crate::event::batch::{EventBatch, ReadState};
+use crate::event::judge::Head;
 use crate::event::position::EventPosition;
 use files_error::FilesError;
 use listed_file::ListedFile;
@@ -128,18 +130,31 @@ impl<'f> FilesRead<'f> {
                 });
                 continue;
             };
-            let last = self.read.last();
-            let Some(block) = file.events.read_block(&mut self.read)? else {
+            // Each block has memory of its own, since the program can keep it.
+            let mut stored = EventBatch::new();
+            if !file.events.read_stored(&mut stored)? {
                 self.open = None;
                 continue;
-            };
-            let mut gap_before = None;
-            if !file.begun {
-                file.begun = true;
-                gap_before = gap(last, &block);
-                self.begins_again = new_beginning(last, &block);
             }
-            return Ok(Ready::block(gap_before, block, &file.events, &self.read));
+            let mut gap_before = None;
+            if !file.begun
+                && let Some(first) = stored.stored().events().next()
+            {
+                file.begun = true;
+                let last = self.read.last();
+                gap_before = gap(last, Head::of(first));
+                self.begins_again = new_beginning(last, first);
+            }
+            return match FileEvents::resolve(stored, 0, &mut self.read) {
+                Ok(Some(block)) => Ok(Ready::block(gap_before, block, &file.events, &self.read)),
+                // The block has no events.
+                Ok(None) => continue,
+                // The stored events show the gap already, so it comes out before the lack of memory (decision 0130, point 16).
+                Err(error) => Ok(Ready {
+                    gap: gap_before,
+                    ..Ready::error(error.into())
+                }),
+            };
         }
     }
 
@@ -175,25 +190,24 @@ impl<'f> FilesRead<'f> {
     }
 }
 
-/// The gap between the last event of an earlier file and a later file's first block with events, if a number lies between
-/// them. If the later number is not greater, there is an error instead.
-fn gap(last: Option<EventPosition>, block: &BlockEvents) -> Option<Gap> {
+/// The gap between the last event of an earlier file and the first one of a later file, if a number lies between them. If the
+/// later number is not greater, there is an error instead.
+fn gap(last: Option<EventPosition>, first: Head<'_>) -> Option<Gap> {
     let last_known = last?;
-    let (first, next_found) = block.first()?;
     // There is no number after the greatest, and so none that could be missing.
     let next = last_known.sequence_number.checked_add(1)?;
-    (first > next).then_some(Gap {
+    (first.sequence_number > next).then_some(Gap {
         reason: GapReason::FilesContinuityUnproven,
         last_known: Some(last_known),
-        next_found,
+        next_found: first.position(),
     })
 }
 
 /// The number of the later file's first event, if the numbers seem to begin again there (ITEM-22): it is not greater than that of the
 /// event before it, but the event is later, by any time.
-fn new_beginning(last: Option<EventPosition>, block: &BlockEvents) -> Option<i64> {
+fn new_beginning(last: Option<EventPosition>, first: StoredEvent<'_>) -> Option<i64> {
     let last = last?;
-    let first = EventPosition::of(block.events.stored().events().next()?).ok()?;
+    let first = EventPosition::of(first).ok()?;
     let begins_again =
         first.sequence_number <= last.sequence_number && first.enqueued_time > last.enqueued_time;
     begins_again.then_some(first.sequence_number)

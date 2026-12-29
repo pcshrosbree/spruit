@@ -8,7 +8,6 @@ use crate::capture::reader::BlockReader;
 use crate::capture::window::Window;
 use crate::event::batch::{EventBatch, ReadState};
 use crate::event::error::{EventError, EventFault, ResolveError};
-use crate::event::position::EventPosition;
 use crate::local_capture_file::{Disk, DiskSource};
 use crate::{CaptureErrorKind, CaptureFormatError, ReadError};
 
@@ -41,21 +40,6 @@ impl<D: Disk> Source<'_, D> {
 pub(crate) struct BlockEvents {
     pub(crate) events: EventBatch,
     pub(crate) fault: Option<EventError>,
-}
-
-impl BlockEvents {
-    /// The number and time of the block's first event, whether it can be used or not. The time is `None` if it cannot be used.
-    pub(crate) fn first(&self) -> Option<(i64, Option<EventPosition>)> {
-        if let Some(event) = self.events.events().next() {
-            let position = EventPosition {
-                sequence_number: event.sequence_number(),
-                enqueued_time: event.enqueued_time(),
-            };
-            return Some((position.sequence_number, Some(position)));
-        }
-        self.fault
-            .map(|fault| (fault.sequence_number, fault.position()))
-    }
 }
 
 impl<'f> FileEvents<'f> {
@@ -114,8 +98,7 @@ impl<'f, D: Disk> FileEvents<'f, D> {
         }
     }
 
-    /// Decodes the next block and leaves its events as they are stored, for a search. It can have none. `false` is the end of
-    /// the file.
+    /// Decodes the next block and leaves its events as they are stored. It can have none. `false` is the end of the file.
     pub(crate) fn read_stored(&mut self, events: &mut EventBatch) -> Result<bool, ReadError> {
         let file = self.file.next_block(self.reader.blocks())?;
         Ok(self.reader.read_block(file, events.stored_mut())?)

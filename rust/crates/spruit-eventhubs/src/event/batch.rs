@@ -34,6 +34,9 @@ pub(crate) struct ReadState {
     /// The entries of one map, in the order of their keys. Used again for each map. It is here and not in the batch, so that
     /// a program that keeps a batch does not keep it too.
     order: Vec<usize>,
+    /// A test sets it, since it cannot use up the memory: there is none for the event with this number.
+    #[cfg(test)]
+    pub(crate) no_memory_for: Option<i64>,
 }
 
 impl ReadState {
@@ -161,6 +164,10 @@ impl EventBatch {
         self.first = places.start;
         let stored = self.stored.events().enumerate();
         for (place, stored) in stored.take(places.end).skip(places.start) {
+            #[cfg(test)]
+            if read.no_memory_for == Some(stored.sequence_number()) {
+                return Err(BatchError::Allocation(1).into());
+            }
             self.rows.add(place, stored, read)?;
         }
         Ok(())
