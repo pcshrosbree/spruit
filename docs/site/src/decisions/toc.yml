@@ -246,6 +246,8 @@
   href: ../../../decisions/0126-rare-moments-of-a-token-for-storage.md
 - name: "0127. What an answer to a request for a part of a file means"
   href: ../../../decisions/0127-what-an-answer-to-a-request-for-a-part-of-a-file-means.md
+- name: "0129. Exceptions for rare moments of a shared token"
+  href: ../../../decisions/0129-exceptions-for-rare-moments-of-a-shared-token.md
 - name: "0130. More exact rules for reading a partition's files from storage"
   href: ../../../decisions/0130-more-exact-rules-for-reading-files-from-storage.md
 - name: "0131. A start at an offset where the number does not rise"
