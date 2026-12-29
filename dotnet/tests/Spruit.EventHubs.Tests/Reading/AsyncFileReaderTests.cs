@@ -715,6 +715,7 @@ public sealed class AsyncFileReaderTests
     public async Task Settled_WhatFollows_RunsOnAnotherThread()
     {
         using StepWait wait = new(new StepLimit(s_limit, _clock), TokensOf(OfTest));
+        wait.Begin();
         Task<Thread> after = wait.Settled.ContinueWith(
             _ => Thread.CurrentThread,
             OfTest,
@@ -735,6 +736,7 @@ public sealed class AsyncFileReaderTests
     {
         using CancellationTokenSource cancel = new();
         using StepWait wait = new(new StepLimit(s_limit, _clock), TokensOf(cancel.Token));
+        wait.Begin();
 
         wait.Answer(new DiskResult(StepEnd.Answered, 5));
         _clock.Advance(s_limit);
@@ -747,6 +749,7 @@ public sealed class AsyncFileReaderTests
     public void Settled_ALimitBelowAMillisecond_IsNotOverAtOnce()
     {
         using StepWait wait = new(new StepLimit(TimeSpan.FromTicks(1), _clock), TokensOf(OfTest));
+        wait.Begin();
 
         _clock.Advance(TimeSpan.FromTicks(1));
         wait.Settled.IsCompleted.ShouldBeFalse();
@@ -762,6 +765,7 @@ public sealed class AsyncFileReaderTests
         using Held held = new(new Told([]));
         DiskThread<HeldDisk> thread = new(new HeldDisk(held), _pending);
         using StepWait wait = new(new StepLimit(s_limit, _clock), TokensOf(OfTest));
+        wait.Begin();
         thread.Ask(DiskStep.Close, wait);
         await wait.Settled.WaitAsync(s_longEnough, OfTest);
 
@@ -811,6 +815,215 @@ public sealed class AsyncFileReaderTests
         held.Steps[^1].Step.ShouldBe(DiskStep.Close);
     }
 
+    /// <summary>
+    /// A method can end without its step, if memory is lacking just as it begins to wait: the step and the method that asked for it go on behind it. Here nobody waits
+    /// for the opening from the beginning, which is the same for the reader. The closing has its limit all the same.
+    /// </summary>
+    [Theory]
+    [InlineData((int)DiskStep.Open, false)]
+    [InlineData((int)DiskStep.Open, true)]
+    [InlineData((int)DiskStep.GetLength, false)]
+    [InlineData((int)DiskStep.GetLength, true)]
+    [InlineData((int)DiskStep.Read, false)]
+    [InlineData((int)DiskStep.Read, true)]
+    public async Task Close_WhileAStepIsUnderWay_WaitsForBothUpToTheLimit(int step, bool takesTooLong)
+    {
+        using Held held = new(new Told(TwoBlocks()), (DiskStep)step);
+        AsyncFileReader<HeldDisk> reader = ReaderOf(held, _clock, TokensOf(OfTest));
+        Task opening = reader.OpenAsync();
+        await held.Reached.Task.WaitAsync(s_longEnough, OfTest);
+
+        Task closing = reader.CloseAsync();
+
+        closing.IsCompleted.ShouldBeFalse();
+        _pending.Count.ShouldBe(0, "the loop has not ended");
+        if (takesTooLong)
+        {
+            _clock.Advance(s_limit);
+            await closing.WaitAsync(s_longEnough, OfTest);
+            _pending.Count.ShouldBe(1);
+        }
+        held.LetGo();
+        await closing.WaitAsync(s_longEnough, OfTest);
+        await LeavesNothingAsync(held);
+        await Record.ExceptionAsync(() => opening.WaitAsync(s_longEnough, OfTest));
+        opening.IsCompleted.ShouldBeTrue("it doesn't wait for ever either");
+        held.Steps.Select(one => one.Step)
+            .TakeLast(2)
+            .ShouldBe([(DiskStep)step, DiskStep.Close], "no other step begins after the end");
+        _clock.Waiting.ShouldBe(0);
+    }
+
+    /// <summary>
+    /// The time for a step is up, and the method that asked for it may not have gone on yet as the loop comes to its end. The loop waits for no closing then, as ever.
+    /// </summary>
+    [Fact]
+    public async Task Close_RightAfterTheTimeForAStepIsUp_WaitsForNothing()
+    {
+        using Held held = new(new Told(TwoBlocks()), DiskStep.Read);
+        AsyncFileReader<HeldDisk> reader = ReaderOf(held, _clock, TokensOf(OfTest));
+        Task opening = reader.OpenAsync();
+        await held.Reached.Task.WaitAsync(s_longEnough, OfTest);
+        _clock.Advance(s_limit);
+
+        Task closing = reader.CloseAsync();
+
+        closing.IsCompletedSuccessfully.ShouldBeTrue();
+        _pending.Count.ShouldBe(1);
+        (await Record.ExceptionAsync(() => opening.WaitAsync(s_longEnough, OfTest))).ShouldBeOfType<TimeoutException>();
+        await LeavesNothingAsync(held);
+    }
+
+    /// <summary>
+    /// Memory is lacking for the wait for the closing. The clean-up stands there twice, since the second one may be passed over, and here both run: the loop counts once.
+    /// </summary>
+    [Fact]
+    public async Task Close_NoMemoryToWaitForIt_CountsOnceUntilTheFileIsClosed()
+    {
+        using Held held = new(new Told(TwoBlocks())) { ClosingHangs = true };
+        AsyncFileReader<HeldDisk> reader = ReaderOf(held, _clock, TokensOf(OfTest));
+        await InTimeAsync(reader.OpenAsync);
+        _clock.FailsAt = _clock.Made + 1;
+#pragma warning disable CA2201, MA0012 // It stands in for the runtime's.
+        _clock.OnFails = () => throw new OutOfMemoryException();
+#pragma warning restore CA2201, MA0012
+
+        (await Record.ExceptionAsync(reader.CloseAsync)).ShouldBeOfType<OutOfMemoryException>();
+
+        await held.ClosingReached.Task.WaitAsync(s_longEnough, OfTest);
+        _pending.Count.ShouldBe(1);
+        held.LetClose();
+        await LeavesNothingAsync(held);
+    }
+
+    /// <summary>
+    /// The method goes on behind the end of the loop, asks for its next step and is refused. .NET would tell the program of a failure that nobody has looked at, so it
+    /// ends as a cancelled one does.
+    /// </summary>
+    [Fact]
+    public async Task Open_AfterTheLoopHasEnded_IsNoFailure()
+    {
+        using Held held = new(new Told(TwoBlocks()), DiskStep.Open);
+        AsyncFileReader<HeldDisk> reader = ReaderOf(held, _clock, TokensOf(OfTest));
+        Task opening = reader.OpenAsync();
+        await held.Reached.Task.WaitAsync(s_longEnough, OfTest);
+        Task closing = reader.CloseAsync();
+
+        held.LetGo();
+
+        await closing.WaitAsync(s_longEnough, OfTest);
+        await Record.ExceptionAsync(() => opening.WaitAsync(s_longEnough, OfTest));
+        opening.IsCanceled.ShouldBeTrue();
+    }
+
+    /// <summary>The thread is still in the step before, so it has not begun the one that the closing takes the place of.</summary>
+    [Fact]
+    public async Task Ask_ForTheClosingBeforeAStepHasBegun_BothAreAnswered()
+    {
+        using Held held = new(new Told([]), DiskStep.Open);
+        DiskThread<HeldDisk> thread = new(new HeldDisk(held), _pending);
+        using StepWait opening = new(new StepLimit(s_limit, _clock), TokensOf(OfTest));
+        opening.Begin();
+        using StepWait passedOver = new(new StepLimit(s_limit, _clock), TokensOf(OfTest));
+        passedOver.Begin();
+        using StepWait closing = new(new StepLimit(s_limit, _clock), TokensOf(OfTest));
+        closing.Begin();
+        thread.Ask(DiskStep.Open, opening);
+        await held.Reached.Task.WaitAsync(s_longEnough, OfTest);
+        thread.Ask(DiskStep.GetLength, passedOver);
+
+        thread.Ask(DiskStep.Close, closing);
+
+        passedOver.Settled.IsCompleted.ShouldBeTrue();
+        (await passedOver.Settled).End.ShouldBe(StepEnd.Refused);
+        held.LetGo();
+        (await opening.Settled.WaitAsync(s_longEnough, OfTest)).End.ShouldBe(StepEnd.Answered);
+        (await closing.Settled.WaitAsync(s_longEnough, OfTest)).End.ShouldBe(StepEnd.Answered);
+        held.Steps.Select(one => one.Step).ShouldBe([DiskStep.Open, DiskStep.Close]);
+        held.Open.ShouldBe(0);
+    }
+
+    /// <summary>The method that asks can be one that nobody waits for any more. It must not take the closing's place.</summary>
+    [Fact]
+    public async Task Ask_ForAStepAfterTheClosing_IsRefusedAndTheClosingIsAnswered()
+    {
+        using Held held = new(new Told([]), DiskStep.Close);
+        DiskThread<HeldDisk> thread = new(new HeldDisk(held), _pending);
+        using StepWait opening = new(new StepLimit(s_limit, _clock), TokensOf(OfTest));
+        opening.Begin();
+        using StepWait closing = new(new StepLimit(s_limit, _clock), TokensOf(OfTest));
+        closing.Begin();
+        using StepWait late = new(new StepLimit(s_limit, _clock), TokensOf(OfTest));
+        late.Begin();
+        thread.Ask(DiskStep.Open, opening);
+        await opening.Settled.WaitAsync(s_longEnough, OfTest);
+        thread.Ask(DiskStep.Close, closing);
+
+        thread.Ask(DiskStep.GetLength, late).ShouldBeFalse();
+
+        await held.Reached.Task.WaitAsync(s_longEnough, OfTest);
+        held.LetGo();
+        (await closing.Settled.WaitAsync(s_longEnough, OfTest)).End.ShouldBe(StepEnd.Answered);
+        held.Steps.Select(one => one.Step).ShouldBe([DiskStep.Open, DiskStep.Close]);
+    }
+
+    /// <summary>The same if the loop has left, and the thread is still in the step before.</summary>
+    [Fact]
+    public async Task Ask_AfterTheLoopHasLeft_IsRefusedAtOnce()
+    {
+        using Held held = new(new Told([]), DiskStep.Open);
+        DiskThread<HeldDisk> thread = new(new HeldDisk(held), _pending);
+        using StepWait opening = new(new StepLimit(s_limit, _clock), TokensOf(OfTest));
+        opening.Begin();
+        using StepWait late = new(new StepLimit(s_limit, _clock), TokensOf(OfTest));
+        late.Begin();
+        thread.Ask(DiskStep.Open, opening);
+        await held.Reached.Task.WaitAsync(s_longEnough, OfTest);
+        thread.Leave();
+
+        thread.Ask(DiskStep.GetLength, late).ShouldBeFalse();
+
+        await LeavesNothingAsync(held);
+    }
+
+    /// <summary>Memory can be lacking for the timer. Nothing may hold the wait after that, and the program's token least of all, since it can live long.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Read_NoMemoryForTheTimerOfAWait_TheTokenHoldsNothing(bool isOfLoop)
+    {
+        using CancellationTokenSource lives = new();
+        using Held held = new(new Told(TwoBlocks()));
+
+        WeakReference clock = await ClockOfAFailedOpeningAsync(
+            held,
+            isOfLoop ? new LoopTokens(CancellationToken.None, lives.Token) : TokensOf(lives.Token)
+        );
+
+        await UntilAsync(() =>
+        {
+            GC.Collect();
+            return !clock.IsAlive;
+        });
+        lives.IsCancellationRequested.ShouldBeFalse();
+    }
+
+    /// <summary>In a method of its own, and off the thread of the test, so that nothing on its stack holds the clock. The wait does, so the clock goes with it.</summary>
+    private async Task<WeakReference> ClockOfAFailedOpeningAsync(Held held, LoopTokens tokens)
+    {
+        await Task.Yield();
+        SetClock clock = new() { FailsAt = 1 };
+        AsyncFileReader<HeldDisk> reader = ReaderOf(held, clock, tokens);
+        (await Record.ExceptionAsync(reader.OpenAsync))
+            .ShouldBeOfType<InvalidOperationException>()
+            .Message.ShouldBe(SetClock.NoTimer);
+        await reader.CloseAsync();
+        return new WeakReference(clock);
+    }
+
+    private AsyncFileReader<HeldDisk> ReaderOf(Held held, SetClock clock, LoopTokens tokens) =>
+        new(new HeldDisk(held), Name, CaptureLimits.Default, new StepLimit(s_limit, clock), _pending, tokens);
+
     /// <summary>Each loop over the same call has its own place in the file, and its own token.</summary>
     [Fact]
     public async Task Read_TwoLoopsOverOneCall_DoNotDisturbEachOther()
@@ -849,8 +1062,10 @@ public sealed class AsyncFileReaderTests
         using Held held = new(new Told([]), DiskStep.Open);
         DiskThread<HeldDisk> thread = new(new HeldDisk(held), _pending);
         using StepWait first = new(new StepLimit(s_limit, _clock), TokensOf(OfTest));
+        first.Begin();
         using CancellationTokenSource cancel = new();
         using StepWait second = new(new StepLimit(s_limit, _clock), TokensOf(cancel.Token));
+        second.Begin();
         thread.Ask(DiskStep.Open, first);
         await held.Reached.Task.WaitAsync(s_longEnough, OfTest);
         thread.Ask(DiskStep.GetLength, second);
@@ -858,6 +1073,7 @@ public sealed class AsyncFileReaderTests
         if (leaves)
         {
             thread.Leave();
+            second.Settled.IsCompleted.ShouldBeTrue("the step before can hang for any time");
         }
         else
         {
@@ -868,6 +1084,11 @@ public sealed class AsyncFileReaderTests
         await UntilAsync(() => held.Closed == 1);
         await LeavesNothingAsync(held);
         held.Steps.Select(one => one.Step).ShouldBe([DiskStep.Open, DiskStep.Close]);
+        thread.Ask(DiskStep.Close, first).ShouldBeFalse("the thread has ended, and nobody would answer");
+        // Whoever still waits for it hears of that.
+        (await second.Settled.WaitAsync(s_longEnough, OfTest)).End.ShouldBe(
+            leaves ? StepEnd.Refused : StepEnd.Cancelled
+        );
     }
 
     /// <summary>

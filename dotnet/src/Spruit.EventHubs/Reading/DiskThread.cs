@@ -26,6 +26,10 @@ internal enum DiskStep
 /// The loop asks for one step, waits for it and then asks for the next. It ends with <see cref="DiskStep.Close"/> or with
 /// <see cref="Leave"/>. After that, the thread closes the file as soon as the step that it is in has come back, and ends. A file
 /// is never closed while a read of it runs.
+/// <para>
+/// A method of the loop can end without its step, if memory is lacking just as it begins to wait. The step goes on then, and so can the method that asked for it, beside
+/// the end of the loop. So the closing can be asked for while a step is under way: it comes right after that. And once it is asked for, no other step begins.
+/// </para>
 /// </remarks>
 internal sealed class DiskThread<TDisk>(TDisk disk, PendingReads pending)
     where TDisk : struct, IDisk
@@ -35,12 +39,11 @@ internal sealed class DiskThread<TDisk>(TDisk disk, PendingReads pending)
     /// </summary>
     private readonly object _gate = new();
 
-    private DiskStep _step;
-    private Memory<byte> _into;
-    private long _place;
+    /// <summary>The step that the thread has not begun yet. Null if there is none. The thread takes all of it at once, so what is asked for later cannot change it.</summary>
+    private Question? _asked;
 
-    /// <summary>For the step that the thread has not begun yet. Null if there is none.</summary>
-    private StepWait? _asked;
+    /// <summary>No further step is taken: the closing was asked for, the loop has left, or the thread ends by itself.</summary>
+    private bool _isEnding;
 
     /// <summary>The loop has ended without waiting for the file to be closed.</summary>
     private bool _isLeft;
@@ -52,18 +55,19 @@ internal sealed class DiskThread<TDisk>(TDisk disk, PendingReads pending)
     public bool IsStarted { get; private set; }
 
     /// <summary>
-    /// Asks for a step. The one before has to have come back. The answer holds what the step threw, too, so that no task fails
-    /// unobserved if the loop has left.
+    /// Asks for a step. The one before has to have come back, but for the closing. The answer holds what the step threw, too, so the wait itself never fails. It is
+    /// <see cref="StepEnd.Refused"/> if the thread took the step and will never do it.
     /// </summary>
     /// <param name="step">What to do.</param>
     /// <param name="wait">Gets the answer.</param>
     /// <param name="into">Where a read puts its bytes. Nobody may touch it before the answer has come.</param>
     /// <param name="place">Where in the file a read begins.</param>
+    /// <returns>False if no step is taken any more. Then the wait gets no answer.</returns>
     // The thread is started once. That there is no memory for it is one of the cases in which there is no memory to begin.
     // ExceptionAdjustment: P:System.Threading.Thread.IsBackground set -T:System.Threading.ThreadStateException
     // ExceptionAdjustment: M:System.Threading.Thread.Start -T:System.Threading.ThreadStateException
     // ExceptionAdjustment: M:System.Threading.Thread.Start -T:System.OutOfMemoryException
-    public void Ask(DiskStep step, StepWait wait, Memory<byte> into = default, long place = 0)
+    public bool Ask(DiskStep step, StepWait wait, Memory<byte> into = default, long place = 0)
     {
         if (!IsStarted)
         {
@@ -74,35 +78,48 @@ internal sealed class DiskThread<TDisk>(TDisk disk, PendingReads pending)
         }
         lock (_gate)
         {
-            (_step, _into, _place, _asked) = (step, into, place, wait);
+            if (_isEnding)
+            {
+                return false;
+            }
+            PassOver();
+            _asked = new Question(step, wait, into, place);
+            _isEnding = step == DiskStep.Close;
             Monitor.Pulse(_gate);
+            return true;
         }
     }
 
     /// <summary>
-    /// The loop ends and waits for nothing more. It counts among the <see cref="PendingReads"/> until the file is closed. To be called
-    /// once at most.
+    /// The loop ends and waits for nothing more. It counts among the <see cref="PendingReads"/> until the file is closed, and once, also if this is called again.
     /// </summary>
     public void Leave()
     {
         lock (_gate)
         {
-            if (IsStarted && !_isThrough)
+            if (IsStarted && !_isThrough && !_isLeft)
             {
-                _isLeft = true;
+                _isLeft = _isEnding = true;
                 pending.Add();
                 Monitor.Pulse(_gate);
+                PassOver();
             }
         }
     }
 
+    /// <summary>
+    /// The step that the thread has not begun yet is not done any more. Whoever waits for it hears that at once, since the step before can take any time. Only under the
+    /// lock: so the thread cannot begin it in between. Nobody goes on in here, since the wait has that done elsewhere.
+    /// </summary>
+    private void PassOver() => _asked?.Wait.Answer(new DiskResult(StepEnd.Refused));
+
     private void Work()
     {
         SafeFileHandle? file = null;
-        StepWait? asked = Next();
-        while (asked is not null && _step != DiskStep.Close)
+        Question? asked = Next();
+        while (asked is { Step: not DiskStep.Close } question)
         {
-            asked.Answer(Do(ref file));
+            question.Wait.Answer(Do(question, ref file));
             asked = Next();
         }
         if (file is not null)
@@ -118,11 +135,11 @@ internal sealed class DiskThread<TDisk>(TDisk disk, PendingReads pending)
             }
         }
         // Null if nobody waits.
-        asked?.Answer(new DiskResult(StepEnd.Answered));
+        asked?.Wait.Answer(new DiskResult(StepEnd.Answered));
     }
 
     /// <summary>Waits for the loop. Null if it has left, or if its wait has ended before the step has begun: then none follows.</summary>
-    private StepWait? Next()
+    private Question? Next()
     {
         lock (_gate)
         {
@@ -130,9 +147,14 @@ internal sealed class DiskThread<TDisk>(TDisk disk, PendingReads pending)
             {
                 Monitor.Wait(_gate);
             }
-            StepWait? asked = _isLeft || _asked is { Settled.IsCompleted: true } ? null : _asked;
+            Question? asked = _asked;
             _asked = null;
-            return asked;
+            if (asked is { Wait.Settled.IsCompleted: false })
+            {
+                return asked;
+            }
+            _isEnding = true;
+            return null;
         }
     }
 
@@ -151,17 +173,20 @@ internal sealed class DiskThread<TDisk>(TDisk disk, PendingReads pending)
         }
     }
 
-    private DiskResult Do(ref SafeFileHandle? file)
+    private DiskResult Do(in Question asked, ref SafeFileHandle? file)
     {
         try
         {
-            if (_step == DiskStep.Open)
+            if (asked.Step == DiskStep.Open)
             {
                 file = disk.Open();
                 return new DiskResult(StepEnd.Answered);
             }
             SafeFileHandle opened = file ?? throw new InvalidOperationException("The file is not open.");
-            long number = _step == DiskStep.GetLength ? disk.GetLength(opened) : disk.Read(opened, _into.Span, _place);
+            long number =
+                asked.Step == DiskStep.GetLength
+                    ? disk.GetLength(opened)
+                    : disk.Read(opened, asked.Into.Span, asked.Place);
             return new DiskResult(StepEnd.Answered, number);
         }
 #pragma warning disable CA1031 // The top of a thread that Spruit owns: the loop throws it again.
@@ -171,4 +196,11 @@ internal sealed class DiskThread<TDisk>(TDisk disk, PendingReads pending)
             return new DiskResult(StepEnd.Answered, Fault: fault);
         }
     }
+
+    /// <summary>A step with all that belongs to it.</summary>
+    /// <param name="Step">What to do.</param>
+    /// <param name="Wait">Gets the answer.</param>
+    /// <param name="Into">Where a read puts its bytes.</param>
+    /// <param name="Place">Where in the file a read begins.</param>
+    private readonly record struct Question(DiskStep Step, StepWait Wait, Memory<byte> Into, long Place);
 }

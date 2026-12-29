@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using Spruit.EventHubs.Capture;
 
@@ -26,8 +27,11 @@ internal sealed class AsyncFileReader<TDisk>(
     private FileWindow _window = new(0, limits);
     private CaptureFileReader? _reader;
 
-    /// <summary>A step has been left behind, so none can follow it.</summary>
-    private bool _isGivenUp;
+    /// <summary>
+    /// The wait for the step that was asked for last. It says by itself whether the time for the step was up, so that is known also if the method that asked for it has not gone
+    /// on yet.
+    /// </summary>
+    private StepWait? _last;
 
     /// <summary>The events of the block that was read last, up to one that cannot be used.</summary>
     public List<EventHubsEvent> Events => Reader.Events;
@@ -111,8 +115,8 @@ internal sealed class AsyncFileReader<TDisk>(
     }
 
     /// <summary>
-    /// Has the file closed, however the loop has ended, and waits for it up to the limit. If the program has cancelled, or a step was
-    /// left behind, it waits for nothing. Only a lack of memory for this wait
+    /// Has the file closed, however the loop has ended, and waits for it up to the limit. If the program has cancelled, or the time for the
+    /// step before was up, it waits for nothing. Only a lack of memory for this wait
     /// can throw here, and the file is closed then too: how the loop ends has been settled before.
     /// </summary>
     public async Task CloseAsync()
@@ -121,10 +125,16 @@ internal sealed class AsyncFileReader<TDisk>(
         try
         {
             isClosed =
-                !_isGivenUp
+                _last is not { WasTooLong: true }
                 && !tokens.AreCancelled
                 && _thread.IsStarted
                 && (await AskAsync(DiskStep.Close).ConfigureAwait(false)).End == StepEnd.Answered;
+        }
+        catch (OutOfMemoryException)
+        {
+            // If memory is lacking just as this method begins to wait, the finally below may not run. The loop has ended all the same, and counts until the file is closed.
+            _thread.Leave();
+            throw;
         }
         finally
         {
@@ -183,15 +193,19 @@ internal sealed class AsyncFileReader<TDisk>(
     /// <exception cref="IOException">The disk failed.</exception>
     /// <exception cref="UnauthorizedAccessException">The disk failed, for want of a right.</exception>
     /// <exception cref="TimeoutException">It took too long.</exception>
-    /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
+    /// <exception cref="OperationCanceledException">The program has cancelled, or the loop has ended already and nobody hears of this.</exception>
     private async Task<long> StepAsync(DiskStep step)
     {
         // Before anything is made for the wait, since that can fail.
         tokens.ThrowIfCancelled();
         DiskResult result = await AskAsync(step).ConfigureAwait(false);
+        if (result.End == StepEnd.Refused)
+        {
+            // The loop has ended, so nobody waits for this. As a failure, .NET would tell the program of it.
+            throw new OperationCanceledException();
+        }
         if (result.End != StepEnd.Answered)
         {
-            _isGivenUp = true;
             // Also if the time was up first: what a program hears is that it has cancelled.
             tokens.ThrowIfCancelled();
             throw new TimeoutException(TookTooLong(step));
@@ -206,14 +220,18 @@ internal sealed class AsyncFileReader<TDisk>(
     /// <summary>Has the thread do a step, and waits for it, for the end of the limit or for a cancellation. The first one counts.</summary>
     private async Task<DiskResult> AskAsync(DiskStep step)
     {
-        using StepWait wait = new(limit, tokens);
-        _thread.Ask(
+        StepWait wait = new(limit, tokens);
+        // If memory is lacking just as this method begins to wait, a plain `using` may not let go of it, and the program's tokens would hold it as long as they live.
+        await using ConfiguredAsyncDisposable letsGo = wait.ConfigureAwait(false);
+        _last = wait;
+        wait.Begin();
+        bool isTaken = _thread.Ask(
             step,
             wait,
             step == DiskStep.Read ? _window.Room : default,
             step == DiskStep.Read ? _window.Place : 0
         );
-        return await wait.Settled.ConfigureAwait(false);
+        return isTaken ? await wait.Settled.ConfigureAwait(false) : new DiskResult(StepEnd.Refused);
     }
 
     private string TookTooLong(DiskStep step)
