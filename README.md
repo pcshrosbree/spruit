@@ -62,7 +62,7 @@ Standard. The receiver's speed varied widely in tuning, so neither figure is a p
 - A per-partition hybrid reader that moves between the files and the live hub as often as
   it needs to. At each seam (a switch between the two) it checks continuity,
   and reports a possible gap if it goes on without having established it.
-- Starting anywhere: earliest, latest, a sequence number or a time.
+- Starting anywhere: the oldest event, only new events, a time, a sequence number, an offset or a checkpoint.
 - Sending events with an identifier and a counter in each, and using both when reading, to find
   missing and repeated events. This is planned for the first release. The first
   release requires a .NET writer. When a Rust writer will ship is open.
