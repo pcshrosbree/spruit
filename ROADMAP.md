@@ -78,7 +78,10 @@ The first parts, in this order:
 3. **Reading a partition from its Capture files alone.** Both libraries have an internal reader for
    it ([Where to start](#where-to-start)).
 
-The live reader and the switches between the two sources wait for their own rules.
+The live reader and the switches between the two sources, in both directions, have rules in
+[Stream items](spec/stream-items.md). Some points of these are still open. The [golden data](testdata/live/README.md)
+covers live reads and successful switches from files to live. It doesn't cover everything yet: switches back to
+the files, failed checks and a connection that breaks, for example, still need cases.
 
 Rules and golden data for behaviour that neither language has yet may land before the code. When
 a rule or a golden case changes, every implementation that already has the behaviour gets the
@@ -117,7 +120,8 @@ Azure SDK and with Spruit, side by side. The documentation site's home page may 
 
 ## 4. Groups, merging and coordination
 
-Add the merge rules to the specification, with their golden data. Then build partition groups,
+[The merge rules](spec/merge.md) are specified, with some points still open, and have
+[golden data](spec/merge.md#golden-merge-cases). None of this stage is built yet. What is left to build: partition groups,
 the merge and its watermarks ([Groups and merge](docs/design/groups-and-merge.md)), and
 ownership and checkpoints across instances ([Coordination](docs/design/coordination.md)).
 
@@ -190,6 +194,7 @@ This is what exists in each language today:
 | Tell by the names which files belong to a partition | built, not yet exposed | built, not yet exposed |
 | Leave real folders out of the list of files | built, not yet exposed | built, not yet exposed |
 | Make an event from the bytes of a live message | built, not yet exposed | built, not yet exposed |
+| Read the hub's answer on how far a partition goes | built, not yet exposed | built, not yet exposed |
 | Open an encrypted connection to a hub | built, not yet exposed | no code yet |
 | Open an AMQP connection on it, and notice when it breaks or falls silent | built, not yet exposed | no code yet |
 | Hand the hub a token on it, and hear whether the hub takes it | built, not yet exposed | no code yet |
@@ -218,7 +223,7 @@ renews it in time. Receiving events is still missing.
 What the partition cases leave out is listed on their page. The AMQP messages in `testdata/live/` are made up. The first
 59 recorded ones are in [`testdata/pairs/`](testdata/pairs/README.md), and more are to come ([#19](https://github.com/pcshrosbree/spruit/issues/19)).
 
-The spikes go on beside it. What they have still to find out decides the rules for the live
+The spikes go on beside it. What they have still to find out decides open points of the rules for the live
 reader, and for finding a time in the Capture files.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) says how to set up and how changes are made.

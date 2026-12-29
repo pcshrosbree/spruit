@@ -2,7 +2,7 @@
 
 > *Three settings say how Spruit reaches a hub, and most programs need none of them. `UseWebSockets` moves AMQP to port 443. `Proxy` says whether Spruit goes through an HTTP proxy, also for storage. `ConnectTo` names another host to connect to, such as a gateway. Whichever is set, Spruit checks the certificate against the namespace's own name, and for storage against the container's host. Nothing turns that off.*
 
-- **Status:** Superseded in part by [0109](0109-how-spruit-reads-the-address-of-a-proxy.md)
+- **Status:** Superseded in part by [0109](0109-how-spruit-reads-the-address-of-a-proxy.md) and [0138](0138-when-a-shared-connection-to-a-hub-closes.md)
 - **Date:** 2026-12-26
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part:** [0059](0059-a-hubs-settings-are-plain-data.md), point 8, and with it the one connection per namespace of [0010](0010-amqp-transport.md) and [0018](0018-dotnet-amqp-transport-microsoft-azure-amqp.md), for hubs that connect in different ways

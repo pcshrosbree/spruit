@@ -246,6 +246,8 @@
   href: ../../../decisions/0126-rare-moments-of-a-token-for-storage.md
 - name: "0127. What an answer to a request for a part of a file means"
   href: ../../../decisions/0127-what-an-answer-to-a-request-for-a-part-of-a-file-means.md
+- name: "0129. Exceptions for rare moments of a shared token"
+  href: ../../../decisions/0129-exceptions-for-rare-moments-of-a-shared-token.md
 - name: "0130. More exact rules for reading a partition's files from storage"
   href: ../../../decisions/0130-more-exact-rules-for-reading-files-from-storage.md
 - name: "0131. A start at an offset where the number does not rise"
@@ -258,3 +260,13 @@
   href: ../../../decisions/0134-asking-again-before-spruit-says-that-an-event-is-missing.md
 - name: "0135. How far Spruit goes to notice a list of files that goes back"
   href: ../../../decisions/0135-how-far-spruit-goes-to-notice-a-list-of-files-that-goes-back.md
+- name: "0136. Only the same event is left out as a repeat"
+  href: ../../../decisions/0136-only-the-same-event-is-left-out-as-a-repeat.md
+- name: "0137. When memory runs out, or Spruit makes a mistake, beside something else"
+  href: ../../../decisions/0137-when-memory-runs-out-or-spruit-makes-a-mistake.md
+- name: "0138. When a shared connection to a hub closes"
+  href: ../../../decisions/0138-when-a-shared-connection-to-a-hub-closes.md
+- name: "0141. A gap item at a start comes before a lack of memory"
+  href: ../../../decisions/0141-a-gap-item-at-a-start-comes-before-a-lack-of-memory.md
+- name: "0142. A token that was found good once didn't come run out"
+  href: ../../../decisions/0142-a-token-that-was-found-good-once.md

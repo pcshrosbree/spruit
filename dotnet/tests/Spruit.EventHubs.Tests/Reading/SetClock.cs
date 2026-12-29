@@ -7,6 +7,7 @@ internal sealed class SetClock : TimeProvider
     private readonly List<SetTimer> _timers = [];
     private TimeSpan _now;
     private int _looks;
+    private volatile string? _lookFailsIn;
 
     /// <summary>How many timers wait for their time now.</summary>
     public int Waiting
@@ -69,20 +70,35 @@ internal sealed class SetClock : TimeProvider
     /// <summary>So far ahead somebody has set the time of day. No timer hears of that.</summary>
     public TimeSpan DayIsAhead { get; set; }
 
-    /// <summary>The look at the time of day with this number fails. The first one has the number 1.</summary>
-    public int LookFailsAt { get; set; }
+    /// <summary>
+    /// The next look at the time of day in the method with this name fails, also if that has called another one to look. All other looks go on as ever. If the method
+    /// can be called twice, the test has to know which call comes first. Null once it has happened, so a test can check that.
+    /// </summary>
+    public string? LookFailsIn
+    {
+        get => _lookFailsIn;
+        set => _lookFailsIn = value;
+    }
 
     /// <summary>So often somebody has asked for the time of day.</summary>
     public int Looks => Volatile.Read(ref _looks);
 
     public override DateTimeOffset GetUtcNow()
     {
-        if (Interlocked.Increment(ref _looks) == LookFailsAt)
+        Interlocked.Increment(ref _looks);
+        if (
+            _lookFailsIn is { } method
+            && IsIn(method)
+            && ReferenceEquals(Interlocked.CompareExchange(ref _lookFailsIn, null, method), method)
+        )
         {
             throw new InvalidOperationException(NoTimer);
         }
         return DateTimeOffset.UnixEpoch + _now + DayIsAhead;
     }
+
+    /// <summary>Whether this thread is in a method with this name just now.</summary>
+    public static bool IsIn(string method) => Environment.StackTrace.Contains($".{method}(", StringComparison.Ordinal);
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {

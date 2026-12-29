@@ -99,7 +99,7 @@ public sealed class HubSignInOrdersTests
         await _stage.SleepsUntilAsync(60);
         _stage.At(3300);
         await _stage.SleepsUntilAsync(3360);
-        _stage.Clock.LookFailsAt = _stage.Clock.Looks + 1;
+        _stage.Clock.LookFailsIn = "Need";
         goesOn.SetResult();
         await _threads.DoneAsync(2);
         (_stage.SignIn.Rules.IsStopped, _stage.SignIn.Rules.Renewal, _stage.Asked).ShouldBe((true, null, 1));
@@ -117,6 +117,7 @@ public sealed class HubSignInOrdersTests
         asked.Give("two", 7200);
         (await all[0].Line.NextAsync()).Take();
         all[0].Receiving.HasToEnd.IsCompleted.ShouldBeFalse();
+        _stage.Clock.LookFailsIn.ShouldBeNull();
     }
 
     /// <summary>
@@ -148,7 +149,7 @@ public sealed class HubSignInOrdersTests
         {
             if (number == refused)
             {
-                _stage.Clock.LookFailsAt = _stage.Clock.Looks + 1;
+                _stage.Clock.LookFailsIn = nameof(HubSignIn.HandOverEnded);
                 _stage.SignIn.HandOverEnded(
                     late.Current.ShouldNotBeNull(),
                     new HubEnding(HubEndingKind.Other, HubStep.SignIn),
@@ -177,6 +178,7 @@ public sealed class HubSignInOrdersTests
         asked.At.ShouldBe(next);
         asked.Give("three", 9000);
         silent.TryTake();
+        _stage.Clock.LookFailsIn.ShouldBeNull();
     }
 
     /// <summary>
@@ -260,7 +262,7 @@ public sealed class HubSignInOrdersTests
         HubReceiving next;
         lock (_stage.SignIn.Gate)
         {
-            _stage.Clock.LookFailsAt = _stage.Clock.Looks + 1;
+            _stage.Clock.LookFailsIn = nameof(HubSignIn.HandOverEnded);
             _stage.SignIn.HandOverEnded(
                 all[0].Seat.Current.ShouldNotBeNull(),
                 new HubEnding(HubEndingKind.Other, HubStep.SignIn),
@@ -274,6 +276,7 @@ public sealed class HubSignInOrdersTests
 
         _stage.SignIn.IsRenewing.ShouldBeTrue();
         next.Dispose();
+        _stage.Clock.LookFailsIn.ShouldBeNull();
     }
 
     /// <summary>
@@ -390,7 +393,7 @@ public sealed class HubSignInOrdersTests
         _stage.At(3600);
         Task<TokenFetch> fetching = _stage.SignIn.EnsureAsync(new HubTokenUse(), null, SignInStage.Cancel);
         AskedForToken asked = await _stage.AskedAsync();
-        _stage.Clock.LookFailsAt = _stage.Clock.Looks + 1;
+        _stage.Clock.LookFailsIn = "Came";
 
         asked.Give("two", 7200);
 
@@ -400,6 +403,7 @@ public sealed class HubSignInOrdersTests
         _stage.At(3620);
         (await _stage.AskedAsync()).At.ShouldBe(3620);
         all[0].Receiving.HasToEnd.IsCompleted.ShouldBeFalse();
+        _stage.Clock.LookFailsIn.ShouldBeNull();
     }
 
     /// <summary>
@@ -420,9 +424,13 @@ public sealed class HubSignInOrdersTests
         await all[1].Line.NextAsync();
         await stage.FetchIsOverAsync();
         await stage.SleepsUntilAsync(3330);
-        int next = clock.Uses + 1;
+        // The end of the fetch and the loop use this clock too, so this goes by who asks.
+        int uses = 0;
 #pragma warning disable CA2201 // It stands for the runtime's own.
-        clock.Fails = use => use == next ? new OutOfMemoryException(MadeUp) : null;
+        clock.Fails = _ =>
+            SetClock.IsIn(nameof(HubSignIn.HandOverEnded)) && Interlocked.Increment(ref uses) == 1
+                ? new OutOfMemoryException(MadeUp)
+                : null;
 #pragma warning restore CA2201
 
         sent.Take();
@@ -491,7 +499,7 @@ public sealed class HubSignInOrdersTests
         {
             HubRenewal renewal = _stage.SignIn.Rules.Renewal.ShouldNotBeNull();
             renewal.Stop.Token.IsCancellationRequested.ShouldBeFalse();
-            _stage.Clock.LookFailsAt = _stage.Clock.Looks + 1;
+            _stage.Clock.LookFailsIn = nameof(HubSignIn.HandOverEnded);
             _stage.SignIn.HandOverEnded(
                 late.Current.ShouldNotBeNull(),
                 new HubEnding(HubEndingKind.Other, HubStep.SignIn),
@@ -502,6 +510,7 @@ public sealed class HubSignInOrdersTests
         }
 
         await SignInStage.UntilAsync(() => asked.Stop.IsCancellationRequested);
+        _stage.Clock.LookFailsIn.ShouldBeNull();
     }
 
     /// <summary>The same when a connection ends, for the call on it.</summary>
@@ -591,7 +600,7 @@ public sealed class HubSignInOrdersTests
             HubHandOver underWay = late.Current.ShouldNotBeNull();
             await stage.SleepsUntilAsync(4230);
             IsTold(stage, underWay).ShouldBeFalse();
-            stage.Clock.LookFailsAt = stage.Clock.Looks + 1;
+            stage.Clock.LookFailsIn = "Need";
 
             goesOn.SetResult();
 
@@ -599,6 +608,7 @@ public sealed class HubSignInOrdersTests
             IsTold(stage, underWay).ShouldBeTrue();
             stage.SignIn.Rules.IsStopped.ShouldBeTrue();
             await SignInStage.UntilAsync(() => sent.Stop.IsCancellationRequested);
+            stage.Clock.LookFailsIn.ShouldBeNull();
         }
     }
 
@@ -754,12 +764,13 @@ public sealed class HubSignInOrdersTests
         (HubSeat seat, StageLine line) = _stage.Connection();
         Task<HubTokenResult> opening = _stage.OpenAsync(seat, await _stage.WithTheHeldOneAsync());
         WentOut sent = await line.NextAsync();
-        // The first look is for the note of the answer.
-        _stage.Clock.LookFailsAt = _stage.Clock.Looks + 2;
+        int looks = _stage.Clock.Looks;
 
         sent.Take();
 
         (await opening).IsTaken.ShouldBeTrue();
+        // That is the one for the note of the answer. Nobody else is there who could look.
+        _stage.Clock.Looks.ShouldBe(looks + 1);
     }
 
     /// <summary>A receiver that does not count any more is disposed of, and a connection ends that is over already. Neither asks the clock, so neither can fail by it.</summary>

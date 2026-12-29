@@ -35,6 +35,7 @@ internal sealed class MemoryFilesReader(IReadOnlyList<ListedFile> files, Start s
 
     /// <summary>Goes on to the next item. After an exception or <see cref="FilesItem.Failed"/>, the read is at its end.</summary>
     /// <exception cref="CaptureFormatException">A file cannot be read, or not to its end. The good events before the fault have come out.</exception>
+    /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
     public FilesItem Read()
     {
         if (_ended)
@@ -62,6 +63,7 @@ internal sealed class MemoryFilesReader(IReadOnlyList<ListedFile> files, Start s
     }
 
     /// <exception cref="CaptureFormatException">A file cannot be read, or not to its end.</exception>
+    /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
     private FilesItem ReadOn()
     {
         if (_steps.Step is FilesStep.GiveGap or FilesStep.GiveEvents)
@@ -100,6 +102,7 @@ internal sealed class MemoryFilesReader(IReadOnlyList<ListedFile> files, Start s
         }
     }
 
+    /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
     private void Open(ListedFile file)
     {
         _file = null;
@@ -128,6 +131,7 @@ internal sealed class MemoryFilesReader(IReadOnlyList<ListedFile> files, Start s
         _steps.Opened();
     }
 
+    /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
     private void ReadBlock()
     {
         bool isThere;

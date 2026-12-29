@@ -1,5 +1,6 @@
 using Azure.Core;
 using Spruit.EventHubs.Live;
+using Spruit.EventHubs.Tests.Reading;
 
 namespace Spruit.EventHubs.Tests.Live;
 
@@ -14,6 +15,9 @@ internal sealed class MiscountedSeat : HubSeatState
     /// <summary>The count with this number fails. The first one has the number 1.</summary>
     public int FailsAt { get; set; }
 
+    /// <summary>Only what is counted in the method with this name has a number. Null for all.</summary>
+    public string? CountsIn { get; init; }
+
     /// <summary>That has happened.</summary>
     public bool HasFailed { get; private set; }
 
@@ -21,7 +25,7 @@ internal sealed class MiscountedSeat : HubSeatState
     {
         get
         {
-            if (++Counts != FailsAt)
+            if ((CountsIn is { } method && !SetClock.IsIn(method)) || ++Counts != FailsAt)
             {
                 return base.Receivers;
             }
