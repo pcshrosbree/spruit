@@ -32,6 +32,12 @@ internal static class TcpConnection
             stream = new NetworkStream(socket, ownsSocket: true);
             return stream;
         }
+        catch (OutOfMemoryException)
+        {
+            // If memory is lacking just as this method begins to wait, the finally below may not run, and the connecting may go on. Closing twice does no harm.
+            socket.Dispose();
+            throw;
+        }
         finally
         {
             if (stream is null)
