@@ -23,7 +23,12 @@ pub(super) enum Step {
     /// Waits until the client has closed the connection, and opens the gate then.
     UntilClosed(Arc<Gate>),
     /// Without it, the connection is kept, and the next request can come on it.
+    ///
+    /// After a whole answer, the client can send its next request before it has heard of the end, and nobody writes that one down. If a test
+    /// counts requests, the answer has to say `Connection: close`.
     Close,
+    /// Closes once the next request comes, without reading it.
+    CloseOnTheNext,
 }
 
 /// A place where the server waits for the test. Who waits for it to be reached or opened gives up after a minute.
@@ -161,6 +166,11 @@ async fn serve(
                     return;
                 }
                 Step::Close => return,
+                Step::CloseOnTheNext => {
+                    // The client may have gone.
+                    drop(connection.peek(&mut [0]).await);
+                    return;
+                }
             }
         }
     }

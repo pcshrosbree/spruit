@@ -114,7 +114,7 @@ async fn after_a_401_there_is_no_second_request_and_the_token_is_dropped() {
 /// Nobody has seen such a 401.
 #[tokio::test]
 async fn after_a_401_with_an_invalid_length_the_token_stays() {
-    let refusal = "HTTP/1.1 401 Unauthorized\r\nContent-Length: 00000000000000000000\r\n\r\n";
+    let refusal = "HTTP/1.1 401 Unauthorized\r\nContent-Length: 00000000000000000000\r\nConnection: close\r\n\r\n";
     let server =
         Server::with(move |_| vec![Step::Send(refusal.as_bytes().to_vec()), Step::Close]).await;
     let credential = Scripted::doing(&[Way::Gives("one", 60), Way::Gives("two", 60)]);
@@ -124,6 +124,40 @@ async fn after_a_401_with_an_invalid_length_the_token_stays() {
     assert_eq!(last_failure(&outcome), Some(RetryFailure::BrokenOff));
     assert_eq!(tokens(&server), ["Bearer one"; 2]);
     assert_eq!(credential.calls(), 1);
+}
+
+/// A server can close a connection at any moment. A try that is on its way there has failed like any other, and says nothing of the token.
+///
+/// The client may also open a new connection for its second try. That is right too, and then this goes round once more.
+#[tokio::test]
+async fn a_try_on_a_connection_that_the_server_closes_has_failed_and_the_token_stays() {
+    for _ in 0..100 {
+        let server = Server::with(|number| match number {
+            0 => vec![Step::Send(answer("503 Busy", b"")), Step::CloseOnTheNext],
+            _ => vec![Step::Send(answer("200 OK", &one_file()))],
+        })
+        .await;
+        let credential = Scripted::doing(&[Way::Gives("one", 60), Way::Gives("two", 60)]);
+        let container = container(&server, &credential);
+        let strategy = Tries::at_most(3);
+        let sender = PageSender::asking(container, WhichPage::default());
+        let outcome = request(sender, &strategy).outcome().await;
+        assert_eq!(outcome.unwrap(), Ok(page_with_one_file()));
+        // The server has not read the try that broke off. The one before it and the one after it have the same token.
+        assert_eq!(server.connections(), [0, 1]);
+        assert_eq!(tokens(&server), ["Bearer one"; 2]);
+        assert_eq!(credential.calls(), 1);
+        let busy = Some(RetryFailure::Busy);
+        let failures = strategy.failures_before();
+        if failures == [None, busy] {
+            continue;
+        }
+        assert_eq!(failures, [None, busy, Some(RetryFailure::BrokenOff)]);
+        let failed = TryResult::Failed;
+        assert_eq!(strategy.heard(), [failed, failed, TryResult::Answered]);
+        return;
+    }
+    panic!("the client never kept the connection");
 }
 
 /// It is about rights, which a new token seldom changes.
