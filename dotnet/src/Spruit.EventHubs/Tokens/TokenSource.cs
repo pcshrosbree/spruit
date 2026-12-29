@@ -154,7 +154,7 @@ internal sealed class TokenSource
         public TimeSpan? OptionalFor => held.Left;
 
         /// <inheritdoc/>
-        public void Came(TokenAnswer answer, bool isUsed)
+        public void Came(TokenAnswer answer, bool isUsed, FetchedFor whom)
         {
             if (answer.Token is not { } token)
             {
@@ -174,6 +174,9 @@ internal sealed class TokenSource
 
         /// <inheritdoc/>
         public void FailedToRenew() => held.BeginPause();
+
+        /// <inheritdoc/>
+        public void Over(Exception? exception, FetchedFor whom) { }
 
         /// <inheritdoc/>
         public async Task<TryAnswer<TokenAnswer>> SendAsync(CancellationToken stop)

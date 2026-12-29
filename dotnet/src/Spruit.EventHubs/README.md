@@ -91,9 +91,10 @@ errors, asynchronous programs and tests.
 - signs in to Azure Storage, gets the whole list of a partition's files, and reads one Capture file part by part;
 - makes an event from the bytes of a live message;
 - reads the hub's answer on how far a partition goes;
-- opens an encrypted connection to a hub, with AMQP on it, and hands the hub a token there.
+- opens an encrypted connection to a hub, with AMQP on it;
+- gets a token for the hub from your credential, hands it to the hub on that connection, and renews it in time.
 
-These parts don't work together yet. The code that reads a partition's files one after the other doesn't get them from storage. Nothing gets a token for a hub, asks it how far a
+These parts don't work together yet. The code that reads a partition's files one after the other doesn't get them from storage. Nothing asks a hub how far a
 partition goes, or receives events from it. So no program can read from storage or from a hub.
 
 The [roadmap](https://github.com/pcshrosbree/spruit/blob/main/ROADMAP.md#where-to-start) shows how far each part is. What the reader will promise,

@@ -1979,7 +1979,6 @@ public sealed class StorageSignInTests
 public sealed class LateCredentialTests
 {
     private const string Late = "too late";
-    private const string Control = "nobody looks at this one";
 
     /// <param name="isTheCall">The call itself fails late. Otherwise the credential throws when it is told to stop.</param>
     [Theory]
@@ -1987,35 +1986,7 @@ public sealed class LateCredentialTests
     [InlineData(false)]
     public async Task AskAsync_CredentialFailsAfterNobodyWaits_NobodyIsTold(bool isTheCall)
     {
-        ConcurrentQueue<string> told = new();
-        void Note(object? sender, UnobservedTaskExceptionEventArgs what)
-        {
-            foreach (Exception exception in what.Exception.Flatten().InnerExceptions)
-            {
-                told.Enqueue(exception.Message);
-            }
-        }
-        bool Has(string message) => told.Contains(message, StringComparer.Ordinal);
-        TaskScheduler.UnobservedTaskException += Note;
-        try
-        {
-            await (isTheCall ? FailLateAsync() : FailWhenToldAsync());
-            // Both end a moment later, on other threads. So the look goes on for a while after the control was seen.
-            int looksLeft = 20;
-            for (int i = 0; i < 10_000 && looksLeft > 0; i++)
-            {
-                GC.Collect();
-                GC.WaitForPendingFinalizers();
-                await Task.Yield();
-                looksLeft -= Has(Control) ? 1 : 0;
-            }
-        }
-        finally
-        {
-            TaskScheduler.UnobservedTaskException -= Note;
-        }
-        Has(Control).ShouldBeTrue("otherwise this test sees nothing");
-        Has(Late).ShouldBeFalse();
+        (await UnseenFailures.IsToldAsync(Late, isTheCall ? FailLateAsync : FailWhenToldAsync)).ShouldBeFalse();
     }
 
     /// <summary>In a method of its own, so that nothing holds its tasks afterwards.</summary>
@@ -2052,7 +2023,7 @@ public sealed class LateCredentialTests
         );
         answer.SetException(new InvalidOperationException(Late));
         await hasFailed.Task.WaitAsync(TimeSpan.FromMinutes(2), TestContext.Current.CancellationToken);
-        FailUnseen(hasFailed.Task);
+        UnseenFailures.FailAfter(hasFailed.Task);
     }
 
     /// <summary>The request gives up. The credential hears of that, and throws at whoever tells it.</summary>
@@ -2089,25 +2060,6 @@ public sealed class LateCredentialTests
 
         result.End?.Reason.ShouldBe(RequestEndReason.TimeIsUp);
         await isTold.Task.WaitAsync(TimeSpan.FromMinutes(2), TestContext.Current.CancellationToken);
-        FailUnseen(isTold.Task);
+        UnseenFailures.FailAfter(isTold.Task);
     }
-
-    /// <summary>The control: it fails at the same moment and in the same way, and nobody looks at it.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void FailUnseen(Task answer) =>
-#pragma warning disable MA0134 // Nobody looks at it: that is what it is for.
-        _ = Task.Run(
-            async () =>
-            {
-                await answer.ContinueWith(
-                    static _ => { },
-                    CancellationToken.None,
-                    TaskContinuationOptions.ExecuteSynchronously,
-                    TaskScheduler.Default
-                );
-                throw new InvalidOperationException(Control);
-            },
-            CancellationToken.None
-        );
-#pragma warning restore MA0134
 }

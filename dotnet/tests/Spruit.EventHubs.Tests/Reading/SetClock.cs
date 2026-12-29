@@ -6,6 +6,7 @@ internal sealed class SetClock : TimeProvider
     private readonly Lock _gate = new();
     private readonly List<SetTimer> _timers = [];
     private TimeSpan _now;
+    private int _looks;
 
     /// <summary>How many timers wait for their time now.</summary>
     public int Waiting
@@ -16,6 +17,18 @@ internal sealed class SetClock : TimeProvider
             {
                 return _timers.Count;
             }
+        }
+    }
+
+    /// <summary>Whether a timer waits for this moment.</summary>
+    public bool WaitsFor(TimeSpan moment) => TimersFor(moment) > 0;
+
+    /// <summary>How many timers wait for this moment.</summary>
+    public int TimersFor(TimeSpan moment)
+    {
+        lock (_gate)
+        {
+            return _timers.Count(timer => timer.Due == moment);
         }
     }
 
@@ -31,18 +44,49 @@ internal sealed class SetClock : TimeProvider
     /// <summary>The timer with this number cannot be made. The first one has the number 1.</summary>
     public int FailsAt { get; set; }
 
+    /// <summary>Runs just before that, on the same thread.</summary>
+    public Action? OnFails { get; set; }
+
+    /// <summary>Runs when somebody disposes of a timer.</summary>
+    public Action? OnDispose { get; set; }
+
+    /// <summary>No timer can be set anew.</summary>
+    public bool FailsToSet { get; set; }
+
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
     public override long GetTimestamp() => _now.Ticks;
 
-    public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch + _now;
+    /// <summary>So far ahead somebody has set the time of day. No timer hears of that.</summary>
+    public TimeSpan DayIsAhead { get; set; }
+
+    /// <summary>The look at the time of day with this number fails. The first one has the number 1.</summary>
+    public int LookFailsAt { get; set; }
+
+    /// <summary>So often somebody has asked for the time of day.</summary>
+    public int Looks => Volatile.Read(ref _looks);
+
+    public override DateTimeOffset GetUtcNow()
+    {
+        if (Interlocked.Increment(ref _looks) == LookFailsAt)
+        {
+            throw new InvalidOperationException(NoTimer);
+        }
+        return DateTimeOffset.UnixEpoch + _now + DayIsAhead;
+    }
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
-        Made++;
-        Limits.Add(dueTime);
-        if (Made == FailsAt)
+        bool fails;
+        lock (_gate)
         {
+            Made++;
+            Limits.Add(dueTime);
+            fails = Made == FailsAt;
+        }
+        if (fails)
+        {
+            OnFails?.Invoke();
             throw new InvalidOperationException(NoTimer);
         }
         SetTimer timer = new(this, () => callback(state));
@@ -51,15 +95,35 @@ internal sealed class SetClock : TimeProvider
     }
 
     /// <summary>Moves on, and runs what is due by then.</summary>
-    public void Advance(TimeSpan by)
+    public void Advance(TimeSpan by) => Run(Move(by));
+
+    /// <summary>
+    /// The same, for code that looks at the clock and sets a timer in one step under this lock. The clock does not move within such a step, or the timer would be
+    /// late by as much. What is due runs without the lock.
+    /// </summary>
+    public void Advance(TimeSpan by, Lock between)
     {
         SetTimer[] due;
+        lock (between)
+        {
+            due = Move(by);
+        }
+        Run(due);
+    }
+
+    private SetTimer[] Move(TimeSpan by)
+    {
         lock (_gate)
         {
             _now += by;
-            due = [.. _timers.Where(timer => timer.Due <= _now)];
+            SetTimer[] due = [.. _timers.Where(timer => timer.Due <= _now)];
             _timers.RemoveAll(due.Contains);
+            return due;
         }
+    }
+
+    private static void Run(SetTimer[] due)
+    {
         foreach (SetTimer timer in due)
         {
             timer.Run();
@@ -77,6 +141,10 @@ internal sealed class SetClock : TimeProvider
         {
             lock (clock._gate)
             {
+                if (clock.FailsToSet && dueTime != Timeout.InfiniteTimeSpan)
+                {
+                    throw new InvalidOperationException(NoTimer);
+                }
                 clock._timers.Remove(this);
                 if (dueTime != Timeout.InfiniteTimeSpan)
                 {
@@ -87,7 +155,11 @@ internal sealed class SetClock : TimeProvider
             return true;
         }
 
-        public void Dispose() => Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        public void Dispose()
+        {
+            Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            clock.OnDispose?.Invoke();
+        }
 
         public ValueTask DisposeAsync()
         {

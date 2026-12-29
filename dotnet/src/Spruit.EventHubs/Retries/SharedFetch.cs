@@ -19,11 +19,28 @@ internal interface ISharedWork<T>
     /// <summary>It has come, and somebody waited for it. From here on, a request that looks finds it.</summary>
     /// <param name="answer">It.</param>
     /// <param name="isUsed">False if the strategy threw when it heard of it. Then nobody uses it.</param>
-    public void Came(T answer, bool isUsed);
+    /// <param name="whom">Who has asked for this fetch.</param>
+    public void Came(T answer, bool isUsed, FetchedFor whom);
 
     /// <summary>An attempt went out that nobody needed for good, and has brought nothing.</summary>
     public void FailedToRenew();
+
+    /// <summary>
+    /// The fetch is over, whatever has come of it and whoever still waited, and the strategy has heard all. Once for each fetch, and after the two
+    /// above. It must not fail, and needs no memory: a lack of that can be the reason.
+    /// </summary>
+    /// <param name="exception">What the strategy threw, or why the fetch failed by itself. Null for every end that the rules foresee.</param>
+    /// <param name="whom">Who has asked for this fetch. One that is over can still be telling the strategy while the next one runs.</param>
+    public void Over(Exception? exception, FetchedFor whom);
 }
+
+/// <summary>Who has asked for a fetch, up to now.</summary>
+/// <param name="Background">
+/// What the background wanted when it joined, if it has begun this or has found it under way. If it came more than once, the last one. Null if it had no part.
+/// </param>
+/// <param name="IsNeeded">Somebody else has too, and needed it for good unless there was an old one.</param>
+[StructLayout(LayoutKind.Auto)]
+internal readonly record struct FetchedFor(object? Background, bool IsNeeded);
 
 /// <summary>How a request's part in a fetch ended, and what the fetch has brought.</summary>
 /// <param name="End">How it ended.</param>
@@ -41,6 +58,9 @@ internal enum FetchNeed
 
     /// <summary>It would like a new one, and can go on with the old one.</summary>
     Optional,
+
+    /// <summary>It is no request of its own. It begins a fetch in time, for those who may need it later, and goes as soon as one of them does.</summary>
+    InBackground,
 
     /// <summary>It cannot go on without it.</summary>
     ForGood,
@@ -65,18 +85,20 @@ internal sealed class SharedFetch<T>(
 {
     private readonly Lock _gate = new();
 
-    /// <summary>The fetch that can be joined. It can be over by now.</summary>
+    /// <summary>The fetch that can be joined. Null if none is, or the last one is over: then nothing keeps what it has brought.</summary>
     private Running? _running;
 
     /// <summary>Joins the fetch that is under way, or begins one.</summary>
     /// <param name="need">Whether it still needs it. It is asked under the lock, so that nobody fetches what has come just now.</param>
     /// <param name="left">The time that the request has. It is asked under the lock too. Null for no limit.</param>
     /// <param name="cancellationToken">The program's.</param>
+    /// <param name="background">What the background wants, so that the work can tell one from the next. Null means that this is no matter to the work.</param>
     /// <returns>Null if the request goes on with what is there: it needs no fetch, or has too little time for one that it can do without.</returns>
     public async Task<SharedEnd<T>?> JoinAsync(
         Func<FetchNeed> need,
         Func<TimeSpan?> left,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        object? background = null
     )
     {
         Place? place = null;
@@ -101,7 +123,7 @@ internal sealed class SharedFetch<T>(
                         place = null;
                         break;
                     }
-                    place = new Place(time);
+                    place = new Place(time, now is FetchNeed.InBackground ? background ?? this : null);
                     // What takes it out again is made before it is in. If memory is lacking later, it can still leave.
                     if (running is null)
                     {
@@ -172,7 +194,7 @@ internal sealed class SharedFetch<T>(
     /// A request's place in a fetch. All that is needed to tell it is made before it joins, so that Spruit asks for no memory where it is told. That can be
     /// on a timer's thread, where an exception would end the whole program.
     /// </summary>
-    private sealed class Place(TimeSpan? left) : FetchMember(left)
+    private sealed class Place(TimeSpan? left, object? background) : FetchMember(left, background)
     {
         /// <summary>The request goes on elsewhere, and not on the thread that ends its part: that can be one of the program's.</summary>
         private readonly TaskCompletionSource<SharedEnd<T>?> _ended = new(
@@ -260,6 +282,9 @@ internal sealed class SharedFetch<T>(
         /// <summary>The end has been acted on: what came is held, or a pause has begun.</summary>
         private bool _isSettled;
 
+        /// <summary>The work knows that the fetch is over.</summary>
+        private bool _isOver;
+
         /// <summary>The thread of the first request, on which the loop begins.</summary>
         private readonly int _firstThread = Environment.CurrentManagedThreadId;
 
@@ -285,12 +310,13 @@ internal sealed class SharedFetch<T>(
                 TimeSpan now = Elapsed;
                 TimeSpan? optionalFor = _all.Work.OptionalFor;
                 _isOptional = _isOptional && optionalFor > TimeSpan.Zero;
+                bool isInBackground = _members.IsInBackground;
                 // If the timer is late, that moment has passed. What counts is whether the old token was good then.
-                if (_members.CutOffAt is { } cut && !(optionalFor?.Ticks > cut.Ticks - now.Ticks))
+                if (!isInBackground && _members.CutOffAt is { } cut && !(optionalFor?.Ticks > cut.Ticks - now.Ticks))
                 {
                     _members.IsNotCutOff();
                 }
-                return new RequestTime(now, Left: null, _isOptional);
+                return new RequestTime(now, Left: null, isInBackground || _isOptional);
             }
         }
 
@@ -298,10 +324,20 @@ internal sealed class SharedFetch<T>(
         public void Look() => Do(_settle);
 
         /// <summary>Lets a request join. Only under the lock.</summary>
+        /// <returns>False if this fetch is over. If it has failed only now, in this step, that is thrown: the request was to be in it.</returns>
         public bool TryJoin(Place place)
         {
+            if (_failure is not null || _members.IsClosed)
+            {
+                // It takes nobody any more. If the clock failed in here, that would be no matter of this request's.
+                return false;
+            }
             bool hasJoined = false;
             Do(now => hasJoined = _members.TryJoin(place, now));
+            if (!hasJoined && _failure is { } failure)
+            {
+                ExceptionDispatchInfo.Throw(failure);
+            }
             return hasJoined;
         }
 
@@ -405,6 +441,8 @@ internal sealed class SharedFetch<T>(
             {
                 _failure = exception;
                 _members.Abort();
+                // The work comes first: it needs no memory, and to wake the loop can.
+                TellTheWork(exception);
                 _sleeps?.TrySetResult();
             }
         }
@@ -434,6 +472,30 @@ internal sealed class SharedFetch<T>(
         /// <summary>Acts on the end, once, in the same step in which it is decided.</summary>
         private void Settle()
         {
+            SettleWork();
+            if (_members.Step is RequestStep.Done)
+            {
+                TellTheWork(_members.Thrown);
+            }
+        }
+
+        private FetchedFor Whom => new(_members.Background, !_members.IsInBackground);
+
+        private void TellTheWork(Exception? exception)
+        {
+            if (!_isOver)
+            {
+                _isOver = true;
+                if (ReferenceEquals(_all._running, this))
+                {
+                    _all._running = null;
+                }
+                _all.Work.Over(exception, Whom);
+            }
+        }
+
+        private void SettleWork()
+        {
             if (_isSettled || !_members.IsClosed)
             {
                 return;
@@ -445,7 +507,7 @@ internal sealed class SharedFetch<T>(
             }
             else if (_members.Step is RequestStep.Done && _hasAnswer && _answer is { } answer)
             {
-                _all.Work.Came(answer, _members.HasAnswer);
+                _all.Work.Came(answer, _members.HasAnswer, Whom);
                 _isSettled = true;
             }
         }

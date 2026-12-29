@@ -749,8 +749,96 @@ public sealed class FetchMembersTests
         fetch.HasFailedToRenew.ShouldBeTrue();
     }
 
+    /// <summary>The background has begun it, and somebody needs it now: the background goes in that step, and its thirty seconds with it.</summary>
+    [Fact]
+    public void TryJoin_BegunInBackground_EndsTheBackgroundAndTheCutOff()
+    {
+        FetchMember background = new(null, background: new object());
+        FetchMembers fetch = new(1, RequestKind.GetToken, _hub, background);
+        Send(fetch, isOptional: true);
+        (fetch.IsInBackground, fetch.CutOffAt).ShouldBe((true, Seconds(30)));
+
+        FetchMember member = Joined(fetch, 60, At(10, isOptional: true));
+
+        (fetch.IsInBackground, fetch.CutOffAt, Reason(background), Reason(member)).ShouldBe(
+            (false, null, RequestEndReason.NotNeeded, null)
+        );
+        fetch.TakeGone().ShouldBe(background);
+        fetch.Leave(member, isCancelled: true, At(20));
+        fetch.Result.ShouldBe(TryResult.Abandoned);
+    }
+
+    /// <summary>A request without any time does not need it, so the background stays.</summary>
+    [Fact]
+    public void TryJoin_WithoutAnyTime_LeavesTheBackground()
+    {
+        FetchMember background = new(null, background: new object());
+        FetchMembers fetch = new(1, RequestKind.GetToken, _hub, background);
+        Send(fetch, isOptional: true);
+
+        Joined(fetch, 0, At(10, isOptional: true)).End.ShouldNotBeNull();
+
+        (fetch.IsInBackground, fetch.CutOffAt, Reason(background)).ShouldBe((true, Seconds(30), null));
+    }
+
+    /// <summary>Others need it for good already. The background would only keep it alive after them.</summary>
+    [Fact]
+    public void TryJoin_InBackgroundOfANeededOne_GoesAtOnce()
+    {
+        (FetchMembers fetch, FetchMember first) = Began(60);
+        Send(fetch);
+        FetchMember background = new(null, background: new object());
+        fetch.Background.ShouldBeNull();
+
+        fetch.TryJoin(background, At(1)).ShouldBeTrue();
+
+        (Reason(background), Reason(first), fetch.IsInBackground).ShouldBe((RequestEndReason.NotNeeded, null, false));
+        // What comes of the fetch is the background's too. If that were forgotten, a renewal would never hear that it is over, and none would follow.
+        fetch.Background.ShouldBe(background.Background);
+    }
+
+    /// <summary>The background comes twice, for one renewal and then for the next. The fetch is said to be over for the last one, or that would never hear it.</summary>
+    [Fact]
+    public void TryJoin_InBackgroundOnceMore_NamesTheLastOne()
+    {
+        (FetchMembers fetch, _) = Began(60);
+        Send(fetch);
+        FetchMember one = new(null, background: new object());
+        FetchMember next = new(null, background: new object());
+
+        fetch.TryJoin(one, At(1)).ShouldBeTrue();
+        fetch.TryJoin(next, At(2)).ShouldBeTrue();
+
+        fetch.Background.ShouldBeSameAs(next.Background);
+        fetch.Background.ShouldNotBeSameAs(one.Background);
+    }
+
+    /// <summary>While the strategy is asked, nobody goes. But the background's time without a limit is no longer told, once somebody has joined.</summary>
+    [Fact]
+    public void TryJoin_BackgroundDuringACall_GoesAfterIt()
+    {
+        FetchMember background = new(null, background: new object());
+        FetchMembers fetch = new(1, RequestKind.GetToken, _hub, background);
+        fetch.Ready(At(0, isOptional: true));
+        fetch.Context.TimeLeft.ShouldBeNull();
+
+        Joined(fetch, 60, At(1, isOptional: true));
+        Reason(background).ShouldBeNull();
+        fetch.Granted(TimeSpan.Zero, At(2));
+        fetch.WaitIsOver(At(2));
+
+        (Reason(background), fetch.Context.TimeLeft).ShouldBe((RequestEndReason.NotNeeded, Seconds(59)));
+    }
+
     /// <summary>One thing that happens: what, for whom, how much later than the last, and with how much time.</summary>
-    private readonly record struct Happening(int What, int Who, int Later, int? Time, bool IsOptional);
+    private readonly record struct Happening(
+        int What,
+        int Who,
+        int Later,
+        int? Time,
+        bool IsOptional,
+        bool IsInBackground = false
+    );
 
     private static readonly Gen<Happening> s_happening = Gen.Select(
         Gen.Int[0, 11],
@@ -758,7 +846,9 @@ public sealed class FetchMembersTests
         Gen.Int[0, 12],
         Gen.Int[0, 60].Nullable(),
         Gen.Bool,
-        (what, who, later, time, isOptional) => new Happening(what, who, later, time, isOptional)
+        Gen.Bool,
+        (what, who, later, time, isOptional, isInBackground) =>
+            new Happening(what, who, later, time, isOptional, isInBackground)
     );
 
     /// <summary>
@@ -776,7 +866,7 @@ public sealed class FetchMembersTests
                     {
                         hub.TokenCame();
                     }
-                    Watched watched = new(hub, happenings[0].Time);
+                    Watched watched = new(hub, happenings[0].Time, happenings[0].IsInBackground);
                     foreach (Happening happening in happenings)
                     {
                         watched.Do(happening);
@@ -798,9 +888,13 @@ public sealed class FetchMembersTests
         private int _told;
         private bool _wasClosed;
 
-        public Watched(StorageMemory hub, int? time)
+        /// <summary>A request that is not in the background has really joined.</summary>
+        private bool _isNeeded;
+
+        public Watched(StorageMemory hub, int? time, bool isInBackground)
         {
-            _all.Add(new FetchMember(time is { } seconds ? Seconds(seconds) : null));
+            _all.Add(new FetchMember(time is { } seconds ? Seconds(seconds) : null, isInBackground ? this : null));
+            _isNeeded = !isInBackground;
             _fetch = new FetchMembers(1, RequestKind.GetToken, hub, _all[0]);
         }
 
@@ -819,7 +913,7 @@ public sealed class FetchMembersTests
             switch (happening.What)
             {
                 case 0 or 1 or 2:
-                    Join(happening.Time);
+                    Join(happening.Time, happening.IsInBackground);
                     break;
                 case 3 or 4:
                     FetchMember member = _all[happening.Who % _all.Count];
@@ -851,13 +945,14 @@ public sealed class FetchMembersTests
             _told.ShouldBe(_granted);
         }
 
-        private void Join(int? time)
+        private void Join(int? time, bool isInBackground)
         {
-            FetchMember member = new(time is { } seconds ? Seconds(seconds) : null);
+            FetchMember member = new(time is { } seconds ? Seconds(seconds) : null, isInBackground ? this : null);
             if (_fetch.TryJoin(member, Now))
             {
                 _wasClosed.ShouldBeFalse();
                 _all.Add(member);
+                _isNeeded |= !isInBackground && member.End is null;
             }
             else
             {
@@ -924,9 +1019,14 @@ public sealed class FetchMembersTests
                     (end.Waited >= member.Limit).ShouldBeTrue();
                 }
             }
+            _fetch.IsInBackground.ShouldBe(!_isNeeded);
             if (_fetch.Step is RequestStep.Send or RequestStep.Wait or RequestStep.Pause)
             {
                 _all.Exists(static member => member.End is null).ShouldBeTrue();
+                // The background keeps nothing alive that others have needed.
+                (
+                    _isNeeded && _all.Exists(static member => member.End is null && member.IsInBackground)
+                ).ShouldBeFalse();
             }
             if (_fetch.Step is RequestStep.Done)
             {

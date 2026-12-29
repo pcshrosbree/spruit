@@ -15,8 +15,17 @@ internal readonly record struct MemberEnd(RequestEndReason Reason, TimeSpan Wait
 
 /// <summary>A request that waits for a shared fetch.</summary>
 /// <param name="left">The time that it has. Null for no limit.</param>
-internal class FetchMember(TimeSpan? left)
+/// <param name="background">
+/// What the background wants, as it knows it itself. Then this only begins a fetch that nobody needs for good, and goes when somebody does. Null for everybody else.
+/// </param>
+internal class FetchMember(TimeSpan? left, object? background = null)
 {
+    /// <summary>It only begins a fetch that nobody needs for good, and goes when somebody does.</summary>
+    public bool IsInBackground => background is not null;
+
+    /// <summary>What the background wants, as it knows it itself. Null for everybody else.</summary>
+    public object? Background => background;
+
     /// <summary>The time that it has from when it joins. Null for no limit.</summary>
     public TimeSpan? Limit => left;
 
@@ -87,6 +96,17 @@ internal sealed class FetchMembers(long number, RequestKind kind, StorageMemory 
     /// <summary>When the try is cut off, unless it is needed for good by then. Null if it is not.</summary>
     public TimeSpan? CutOffAt { get; private set; }
 
+    /// <summary>Only the background has asked for it so far. Once another request has joined, it is needed for good, and this never comes back.</summary>
+    public bool IsInBackground { get; private set; } = first.IsInBackground;
+
+    /// <summary>
+    /// What the background wants, if it has begun this, or has found it under way: the last one, if it came more than once. This stays, also once others need it.
+    /// </summary>
+    public object? Background { get; private set; } = first.Background;
+
+    /// <summary>What the strategy threw, if that has ended the fetch.</summary>
+    public Exception? Thrown => _steps.End?.Exception;
+
     /// <summary>Nobody joins any more. The strategy can still have to hear how the last wait ended.</summary>
     public bool IsClosed { get; private set; }
 
@@ -145,7 +165,13 @@ internal sealed class FetchMembers(long number, RequestKind kind, StorageMemory 
             return false;
         }
         member.JoinedAt = now.Elapsed;
-        if (member.Limit <= TimeSpan.Zero)
+        Background = member.Background ?? Background;
+        if (member.IsInBackground && !IsInBackground)
+        {
+            // Others need it for good already, and it comes without the background.
+            Remove(member, RequestEndReason.NotNeeded, now);
+        }
+        else if (member.Limit <= TimeSpan.Zero)
         {
             Remove(member, RequestEndReason.TimeIsUp, now);
         }
@@ -156,8 +182,34 @@ internal sealed class FetchMembers(long number, RequestKind kind, StorageMemory 
         else
         {
             _members.Add(member);
+            if (!member.IsInBackground)
+            {
+                EndBackground(now);
+            }
         }
         return true;
+    }
+
+    /// <summary>Somebody needs the fetch for good, so it is no longer cut off, and the background goes: it must not keep the fetch alive for nobody.</summary>
+    private void EndBackground(RequestTime now)
+    {
+        if (!IsInBackground)
+        {
+            return;
+        }
+        IsInBackground = false;
+        CutOffAt = null;
+        foreach (FetchMember member in _members)
+        {
+            if (member.IsInBackground)
+            {
+                member.Mark ??= RequestEndReason.NotNeeded;
+            }
+        }
+        if (!IsCalling)
+        {
+            SendMarkedAway(now);
+        }
     }
 
     /// <summary>A request goes: it was cancelled, or its limit is over. It changes nothing if it has ended already.</summary>

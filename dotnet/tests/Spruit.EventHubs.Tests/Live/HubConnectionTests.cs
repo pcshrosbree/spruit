@@ -300,6 +300,40 @@ public sealed class HubConnectionTests : IAsyncDisposable
         hub.Hub.IsClosed.ShouldBeTrue();
     }
 
+    /// <summary>
+    /// The timer for the silence closes the stream on its own thread, and so can a timer that cancels for the caller. If memory is lacking then,
+    /// an exception there would end the whole program.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Open_NoMemoryToCloseOnATimer_SaysWhyItEnded(bool isGivenUp)
+    {
+#pragma warning disable IDISP004, CA2201 // It closes the hub, and the exception stands in for the runtime's.
+        await using QuietEnd hub = new(
+            new ScriptedHub(AfterScript.Silence, ScriptedHub.Login)
+            {
+                ClosingFails = new OutOfMemoryException("made up"),
+            }
+        );
+#pragma warning restore IDISP004, CA2201
+        using CancellationTokenSource stop = new();
+        Task<HubConnectionOpening> opening = OpenAsync(hub.Hub, stop.Token);
+        await SoonAsync(hub.Hub.IsAtItsEnd);
+
+        if (isGivenUp)
+        {
+            Should.NotThrow(stop.Cancel);
+        }
+        else
+        {
+            Should.NotThrow(() => _clock.Advance(HubSilence.Limit));
+        }
+
+        (await opening).Ending.ShouldBe(Refusal(isGivenUp ? HubEndingKind.GivenUp : HubEndingKind.ConnectionFailed));
+        hub.Hub.IsClosed.ShouldBeTrue();
+    }
+
     /// <summary>The library reads without a pause, and never comes to look at a token.</summary>
     [Fact]
     public async Task Open_FramesWithoutEnd_EndsWhenTheCallerGivesUpAndCloses()
@@ -544,7 +578,8 @@ internal sealed class QuietEnd(ScriptedHub hub) : IAsyncDisposable
 
     public ValueTask DisposeAsync()
     {
-        HubTransport.Close(hub);
+        // Not by the product's own way to close, which is what the test is about.
+        _ = Record.Exception(hub.Dispose);
         return ValueTask.CompletedTask;
     }
 }

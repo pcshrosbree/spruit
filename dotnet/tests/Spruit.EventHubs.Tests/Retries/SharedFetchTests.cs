@@ -188,6 +188,98 @@ public sealed class SharedFetchTests : IDisposable
         }
     }
 
+    private Task<SharedEnd<string>?> BackgroundAsync() =>
+        _fetch.JoinAsync(() => FetchNeed.InBackground, () => null, Cancel);
+
+    /// <summary>Nobody has an old token, so another request would need the fetch for good. The background's is cut off all the same.</summary>
+    [Fact]
+    public async Task JoinAsync_InBackgroundAlone_IsCutOffAfterThirtySeconds()
+    {
+        Task<SharedEnd<string>?> background = BackgroundAsync();
+        _clock.Due.ShouldBe(Seconds(30));
+        _clock.Now = Seconds(30);
+
+        _clock.Fire();
+
+        (await ReasonOfAsync(background)).ShouldBe(RequestEndReason.NotNeeded);
+        await _strategy.HasHeardAsync("Ended Failed");
+        await EndsAsync(1);
+        _work.Failures.ShouldBe(1);
+        _work.Ends.ShouldBe([null]);
+    }
+
+    /// <summary>
+    /// A request takes the fetch over and then leaves. The background has gone before, so nobody is left, and the work still hears that the fetch is over.
+    /// </summary>
+    [Fact]
+    public async Task JoinAsync_TakenOverFromTheBackgroundAndCancelled_EndsAndTheWorkHearsIt()
+    {
+        using CancellationTokenSource stop = new();
+        Task<SharedEnd<string>?> background = BackgroundAsync();
+        Task<SharedEnd<string>?> taker = JoinAsync(60, stop.Token);
+        (await ReasonOfAsync(background)).ShouldBe(RequestEndReason.NotNeeded);
+        _clock.Now = Seconds(31);
+        taker.IsCompleted.ShouldBeFalse();
+
+        await stop.CancelAsync();
+
+        (await ReasonOfAsync(taker)).ShouldBe(RequestEndReason.Cancelled);
+        await _strategy.HasHeardAsync("Ended Abandoned");
+        await EndsAsync(1);
+        (_work.Calls.Count, _work.Failures).ShouldBe((1, 0));
+        _work.Ends.ShouldBe([null]);
+    }
+
+    /// <summary>The strategy holds the background back, so no attempt goes out and none can fail. The work hears of the end all the same.</summary>
+    [Fact]
+    public async Task JoinAsync_StrategyHoldsTheBackgroundBack_TheWorkHearsTheEnd()
+    {
+        _strategy.Wait = Seconds(5);
+
+        (await ReasonOfAsync(BackgroundAsync())).ShouldBe(RequestEndReason.NotNeeded);
+
+        await EndsAsync(1);
+        (_work.Calls.Count, _work.Failures).ShouldBe((0, 0));
+        _work.Ends.ShouldBe([null]);
+    }
+
+    /// <summary>The work hears what the strategy threw, or why the fetch failed by itself, and hears it once.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task JoinAsync_FetchEndsByAnException_TheWorkHearsWhich(bool isTheStrategys)
+    {
+        InvalidOperationException failure = new("made up");
+        if (isTheStrategys)
+        {
+            _strategy.OnEnded = () => throw failure;
+        }
+        else
+        {
+            _work.FailsAtOnce = failure;
+        }
+        Task<SharedEnd<string>?> joined = JoinAsync(60);
+        if (isTheStrategys)
+        {
+            _work.Calls[0].Answer("token");
+            (await ReasonOfAsync(joined)).ShouldBe(RequestEndReason.StrategyThrew);
+        }
+        else
+        {
+            await Should.ThrowAsync<InvalidOperationException>(() => EndOfAsync(joined));
+        }
+
+        await EndsAsync(1);
+        _work.Ends.ShouldBe([failure]);
+    }
+
+    /// <summary>The loop can still be on its way there, on another thread.</summary>
+    private async Task EndsAsync(int count)
+    {
+        SpinWait.SpinUntil(() => _work.Ends.Count >= count, s_longEnough).ShouldBeTrue();
+        await Task.Yield();
+    }
+
     /// <summary>Another request has brought it between this one's look and its joining.</summary>
     [Fact]
     public async Task JoinAsync_NeedsNothingByThen_FetchesNothing()
@@ -474,6 +566,36 @@ public sealed class SharedFetchTests : IDisposable
     }
 
     /// <summary>
+    /// Something fails before the second request is in. It can be a lack of memory, and that ends a request that needs the token. So it hears that too, and
+    /// does not begin a fetch of its own as if the first one were just over.
+    /// </summary>
+    [Fact]
+    public async Task JoinAsync_JoiningItselfFails_AllHearIt()
+    {
+        InvalidOperationException failure = new("made up");
+        Action? fails = () => throw failure;
+        Task<SharedEnd<string>?> first = JoinAsync(60);
+        Task<SharedEnd<string>?> second = _fetch.JoinAsync(
+            () => FetchNeed.ForGood,
+            () =>
+            {
+                // Only once: a fetch of its own could begin.
+                (_clock.AfterNextLook, fails) = (fails, null);
+                return null;
+            },
+            Cancel
+        );
+
+        (await Should.ThrowAsync<InvalidOperationException>(() => EndOfAsync(second))).ShouldBeSameAs(failure);
+        (await Should.ThrowAsync<InvalidOperationException>(() => EndOfAsync(first))).ShouldBeSameAs(failure);
+        _work.Calls.Count.ShouldBe(1);
+
+        Task<SharedEnd<string>?> next = JoinAsync(60);
+        _work.Calls[1].Answer("token");
+        (await ReasonOfAsync(next)).ShouldBe(RequestEndReason.Answered);
+    }
+
+    /// <summary>
     /// Another request finds that the attempt's thirty seconds are over, and to begin the pause fails. The one that waited hears that, although neither its
     /// own thread nor the timer had anything to do with it, and the strategy hears how the try ended.
     /// </summary>
@@ -687,6 +809,43 @@ public sealed class SharedFetchTests : IDisposable
         (_work.Failures, _work.Came.Count, _strategy.Heard[^1]).ShouldBe((1, 0, "Ended Failed"));
     }
 
+    /// <summary>
+    /// The thirty seconds and the only request's limit end at the same moment, and nobody has acted on that when the next request comes. It has time, but it was
+    /// not there then. So the attempt was given up and has not failed, and the new request begins one of its own at once.
+    /// </summary>
+    [Fact]
+    public async Task JoinAsync_AfterTheThirtySecondsAndTheLastLimit_BeginsItsOwn()
+    {
+        _work.IsOptional = true;
+        _strategy.OnMaySend = () => _clock.Now = Seconds(10);
+        Task<SharedEnd<string>?> first = JoinAsync(40);
+        _strategy.OnMaySend = null;
+        _clock.Now = Seconds(41);
+
+        Task<SharedEnd<string>?> second = JoinAsync(240);
+
+        (await ReasonOfAsync(first)).ShouldBe(RequestEndReason.TimeIsUp);
+        await _work.Calls[0].IsStoppedAsync();
+        await _strategy.HasHeardAsync("Ended Abandoned");
+        (_work.Failures, _work.Calls.Count).ShouldBe((0, 2));
+        _work.Calls[1].Answer("token");
+        (await ReasonOfAsync(second)).ShouldBe(RequestEndReason.Answered);
+    }
+
+    /// <summary>The credential blocks its thread beyond the only request's limit. So the try is over before anybody waits for it, and no timer is made.</summary>
+    [Fact]
+    public async Task JoinAsync_LimitEndsWhileTheTryGoesOut_EndsAtOnce()
+    {
+        _work.OnSend = () => _clock.Now = Seconds(41);
+
+        Task<SharedEnd<string>?> joined = JoinAsync(40);
+
+        (await ReasonOfAsync(joined)).ShouldBe(RequestEndReason.TimeIsUp);
+        await _work.Calls[0].IsStoppedAsync();
+        await _strategy.HasHeardAsync("Ended Abandoned");
+        _clock.Set.ShouldBeEmpty();
+    }
+
     /// <summary>It was needed for good for a moment. That does not go back.</summary>
     [Fact]
     public async Task JoinAsync_NeededForGoodInBetween_IsNotCutOff()
@@ -809,7 +968,7 @@ public sealed class SharedFetchTests : IDisposable
             return call.Ended;
         }
 
-        void ISharedWork<string>.Came(string answer, bool isUsed)
+        void ISharedWork<string>.Came(string answer, bool isUsed, FetchedFor whom)
         {
             OnCame?.Invoke();
             Came.Add((answer, isUsed));
@@ -822,6 +981,11 @@ public sealed class SharedFetchTests : IDisposable
             OnFailedToRenew?.Invoke();
             Failures++;
         }
+
+        /// <summary>What each fetch ended with, in order.</summary>
+        public List<Exception?> Ends { get; } = [];
+
+        public void Over(Exception? exception, FetchedFor whom) => Ends.Add(exception);
     }
 
     /// <summary>Says yes to everything, unless a test wants something else, and notes what it hears.</summary>

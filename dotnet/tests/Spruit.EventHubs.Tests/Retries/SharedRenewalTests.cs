@@ -52,9 +52,11 @@ public sealed class SharedRenewalTests
         /// <summary>The first try fails at once, and the next one brings a token.</summary>
         public void Fail() => _failsFirst = true;
 
-        public void Came(string answer, bool isUsed) { }
+        public void Came(string answer, bool isUsed, FetchedFor whom) { }
 
         public void FailedToRenew() { }
+
+        public void Over(Exception? exception, FetchedFor whom) { }
     }
 
     /// <summary>The one request that needs the fetch.</summary>

@@ -148,8 +148,12 @@ internal sealed class HubTransport(Stream stream, HubSilence silence) : Transpor
 
     /// <summary>
     /// Closes the stream of a connection that is over. If that fails, there is nothing that anybody could do, and it must not hide why the
-    /// connection ended. Only a lack of memory comes out, as everywhere.
+    /// connection ended.
     /// </summary>
+    /// <remarks>
+    /// A lack of memory does not come out either: a timer calls this after two silent minutes, and an exception on its thread would end the whole
+    /// program. Whoever goes on afterwards needs memory too, and hears of the lack then.
+    /// </remarks>
     public static void Close(Stream stream)
     {
         try
@@ -159,7 +163,7 @@ internal sealed class HubTransport(Stream stream, HubSilence silence) : Transpor
 #pragma warning restore IDISP007
         }
 #pragma warning disable CA1031 // The end of a connection. See above.
-        catch (Exception failure) when (failure is not OutOfMemoryException)
+        catch (Exception)
 #pragma warning restore CA1031
         {
             // It is not used any more in any case.
