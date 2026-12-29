@@ -3,7 +3,7 @@
 > *If a hub is deleted and made again under the same name, a partition's numbers can begin again, and Capture's files can then hold two histories side by side. A read of files only that goes on from a checkpoint could miss that and say nothing. From now on it also looks at the time when it does not find the checkpoint's event, and ends with an error if the files seem to hold another history.
 > It can still miss some new beginnings. And a clock that went back by more than ten seconds can cause the error although nothing is wrong.*
 
-- **Status:** Superseded in part by [0098](0098-when-only-the-offset-differs.md)
+- **Status:** Superseded in part by [0098](0098-when-only-the-offset-differs.md) and [0134](0134-asking-again-before-spruit-says-that-an-event-is-missing.md)
 - **Date:** 2026-12-26
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part,** for a resume that reads files only: [0053](0053-which-source-a-read-uses.md) (point 13, that such a read waits while the files have not reached the checkpoint's event, and goes on after a gap item if they have passed it); [0062](0062-another-event-under-the-same-number.md) (that the read ends whenever a file holds another event under the checkpoint's number, and that `position-mismatch` is only for two events with one number); [0070](0070-a-file-that-cannot-be-read-ends-the-read.md) (point 10, that a later file with the checkpoint's number or a lower one is enough to rule out the earlier files); and [0076](0076-a-resume-when-the-checkpoints-file-cannot-be-read.md) (points 1 to 5, 8 and 10: what the next event is, and what follows if the files show another history). For every read of files only, also 0070 (point 9, on the number for a new start)

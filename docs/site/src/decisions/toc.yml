@@ -254,5 +254,7 @@
   href: ../../../decisions/0132-when-a-fault-stops-the-fetch-of-a-token.md
 - name: "0133. More rare moments of a token"
   href: ../../../decisions/0133-more-rare-moments-of-a-token.md
+- name: "0134. Asking again before Spruit says that an event is missing"
+  href: ../../../decisions/0134-asking-again-before-spruit-says-that-an-event-is-missing.md
 - name: "0135. How far Spruit goes to notice a list of files that goes back"
   href: ../../../decisions/0135-how-far-spruit-goes-to-notice-a-list-of-files-that-goes-back.md
