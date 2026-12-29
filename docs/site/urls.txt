@@ -155,6 +155,7 @@ decisions/0133-more-rare-moments-of-a-token.html
 decisions/0134-asking-again-before-spruit-says-that-an-event-is-missing.html
 decisions/0135-how-far-spruit-goes-to-notice-a-list-of-files-that-goes-back.html
 decisions/0138-when-a-shared-connection-to-a-hub-closes.html
+decisions/0142-a-token-that-was-found-good-once.html
 decisions/README.html
 guide/delivery.html
 guide/evaluate.html

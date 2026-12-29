@@ -262,3 +262,5 @@
   href: ../../../decisions/0135-how-far-spruit-goes-to-notice-a-list-of-files-that-goes-back.md
 - name: "0138. When a shared connection to a hub closes"
   href: ../../../decisions/0138-when-a-shared-connection-to-a-hub-closes.md
+- name: "0142. A token that was found good once didn't come run out"
+  href: ../../../decisions/0142-a-token-that-was-found-good-once.md
