@@ -890,12 +890,12 @@ public sealed class HubRenewalTests
             WentOut sent = await all[0].Line.NextAsync();
             await _stage.FetchIsOverAsync();
             await _stage.SleepsUntilAsync(3330);
-            _stage.Clock.LookFailsAt = _stage.Clock.Looks + 1;
+            _stage.Clock.LookFailsIn = nameof(HubSignIn.HandOverEnded);
             sent.Take();
         }
         else
         {
-            _stage.Clock.LookFailsAt = _stage.Clock.Looks + 1;
+            _stage.Clock.LookFailsIn = string.Equals(where, "token", StringComparison.Ordinal) ? "Came" : "NoteOver";
             if (string.Equals(where, "token", StringComparison.Ordinal))
             {
                 asked.Give("two", 7200);
@@ -921,6 +921,7 @@ public sealed class HubRenewalTests
         await GivesAsync("three", at: next, until: 9000);
         await HearsAsync(all[0], "three", at: next, kind: null);
         _stage.SignIn.Rules.Receivers.ShouldBe(2);
+        _stage.Clock.LookFailsIn.ShouldBeNull();
     }
 
     /// <summary>
@@ -942,7 +943,7 @@ public sealed class HubRenewalTests
         // The loop waits for this lock, so it sees both at once.
         lock (_stage.SignIn.Gate)
         {
-            _stage.Clock.LookFailsAt = _stage.Clock.Looks + 1;
+            _stage.Clock.LookFailsIn = nameof(HubSignIn.HandOverEnded);
             _stage.SignIn.HandOverEnded(
                 seat.Current.ShouldNotBeNull(),
                 new HubEnding(HubEndingKind.Other, HubStep.SignIn),
@@ -957,6 +958,7 @@ public sealed class HubRenewalTests
         await HearsAsync(all[0], "three", at: 3300, kind: null);
         _stage.SignIn.Rules.Receivers.ShouldBe(2);
         sent.Stop.IsCancellationRequested.ShouldBeFalse();
+        _stage.Clock.LookFailsIn.ShouldBeNull();
     }
 
     /// <summary>
@@ -970,7 +972,7 @@ public sealed class HubRenewalTests
     {
         Reading[] all = await _stage.ReadingAsync(connections: 1);
         await _stage.SleepsUntilAsync(60);
-        TheNextStepBreaks();
+        MiscountedSeat step = TheNextStepBreaks(isTheLoops ? "BeginWhatIsDue" : "Need");
         if (isTheLoops)
         {
             _stage.SignIn.Wake();
@@ -983,6 +985,7 @@ public sealed class HubRenewalTests
             );
         }
 
+        step.HasFailed.ShouldBeTrue();
         (await _stage.WithTheHeldOneAsync()).Token?.Token.Token.ShouldBe("one");
 
         _stage.SignIn.Rules.IsStopped.ShouldBe(isTheLoops);
@@ -1037,7 +1040,7 @@ public sealed class HubRenewalTests
         await _stage.SleepsUntilAsync(3360);
         _stage.OnEnded = () =>
         {
-            _stage.Clock.LookFailsAt = _stage.Clock.Looks + 1;
+            _stage.Clock.LookFailsIn = "EndReads";
             throw new OutOfMemoryException();
         };
 
@@ -1051,6 +1054,7 @@ public sealed class HubRenewalTests
         AskedForToken again = await _stage.AskedAsync();
         again.Give("two", 7200);
         await HearsAsync(all[0], "two", at: 3300, kind: null);
+        _stage.Clock.LookFailsIn.ShouldBeNull();
     }
 
     /// <summary>
@@ -1101,7 +1105,7 @@ public sealed class HubRenewalTests
         Task<HubTokenResult> opening = _stage.OpenAsync(other, await _stage.WithTheHeldOneAsync());
         WentOut sent = await line.NextAsync();
         sent.Token.ShouldBe("one");
-        _stage.Clock.LookFailsAt = _stage.Clock.Looks + 1;
+        _stage.Clock.LookFailsIn = nameof(HubSignIn.HandOverEnded);
 
         sent.Take();
 
@@ -1110,6 +1114,7 @@ public sealed class HubRenewalTests
         await GivesAsync("three", at: 3300, until: 7300);
         await HearsAsync(all[0], "three", at: 3300, kind: null);
         (_stage.SignIn.Rules.Held?.Token.Token, _stage.SignIn.IsRenewing, _stage.Asked).ShouldBe(("three", true, 3));
+        _stage.Clock.LookFailsIn.ShouldBeNull();
     }
 
     /// <summary>
@@ -1160,12 +1165,14 @@ public sealed class HubRenewalTests
         (HubSeat other, StageLine line) = _stage.Connection();
         Task<HubTokenResult> opening = _stage.OpenAsync(other, await _stage.WithTheHeldOneAsync());
         WentOut sent = await line.NextAsync();
-        _stage.Clock.LookFailsAt = _stage.Clock.Looks + 1;
+        _stage.Clock.LookFailsIn = nameof(HubSignIn.HandOverEnded);
 
         sent.Refuse();
 
         AskedForToken asked = await _stage.AskedAsync();
         AskedForToken another = await _stage.AskedAsync();
+        // It was the first hand-over that met it: the next one can't have begun yet.
+        _stage.Clock.LookFailsIn.ShouldBeNull();
         _stage.SignIn.HasTakenHeld(new HubTokenUse()).ShouldBeFalse();
         _stage.SignIn.Rules.Held.ShouldBeNull();
         asked.Give("two", 7200);
@@ -1192,7 +1199,7 @@ public sealed class HubRenewalTests
         await HearsAsync(all[0], "two", at: 3300, kind: null);
         WentOut refused = await all[1].Line.NextAsync();
         await _stage.SleepsUntilAsync(3330);
-        _stage.Clock.LookFailsAt = _stage.Clock.Looks + 1;
+        _stage.Clock.LookFailsIn = nameof(HubSignIn.HandOverEnded);
 
         refused.Refuse();
 
@@ -1200,6 +1207,7 @@ public sealed class HubRenewalTests
         await _stage.IsOverAsync(all[1].Seat);
         (await _stage.WithTheHeldOneAsync()).Token?.Token.Token.ShouldBe("two");
         (all[0].Seat.Taken?.Token.Token, all[1].Seat.Taken?.Token.Token).ShouldBe(("two", "one"));
+        _stage.Clock.LookFailsIn.ShouldBeNull();
     }
 
     /// <summary>
@@ -1215,12 +1223,13 @@ public sealed class HubRenewalTests
         (await line.NextAsync()).Refuse();
         (await _stage.AskedAsync()).Give("two", 7200);
         WentOut own = await line.NextAsync();
-        _stage.Clock.LookFailsAt = _stage.Clock.Looks + 1;
+        _stage.Clock.LookFailsIn = nameof(HubSignIn.HandOverEnded);
 
         own.Take();
 
         (await opening).IsTaken.ShouldBeTrue();
         (await _stage.WithTheHeldOneAsync()).Token.ShouldNotBeNull().Token.Token.ShouldBe("two");
+        _stage.Clock.LookFailsIn.ShouldBeNull();
     }
 
     /// <summary>The same on a connection that is over by then. So the token cannot be found again there: it has to be held in the very step in which the yes comes.</summary>
@@ -1234,13 +1243,14 @@ public sealed class HubRenewalTests
         (await _stage.AskedAsync()).Give("two", 7200);
         WentOut own = await line.NextAsync();
         seat.End(HubEndingKind.Other);
-        _stage.Clock.LookFailsAt = _stage.Clock.Looks + 1;
+        _stage.Clock.LookFailsIn = nameof(HubSignIn.HandOverEnded);
 
         own.Take();
 
         await opening;
         _stage.SignIn.Rules.Seats.ShouldBeEmpty();
         (await _stage.WithTheHeldOneAsync()).Token.ShouldNotBeNull().Token.Token.ShouldBe("two");
+        _stage.Clock.LookFailsIn.ShouldBeNull();
     }
 
     /// <summary>
@@ -1253,17 +1263,20 @@ public sealed class HubRenewalTests
     [InlineData("connection")]
     public async Task Rules_SomebodyLeavesFirstAfterABrokenStep_CountsOnce(string who)
     {
-        Reading[] all = await _stage.ReadingAsync(connections: 2);
+        // The loop's thread has not begun yet. Otherwise the loop could come before whoever leaves, and then this would show nothing.
+        TaskCompletionSource goesOn = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        WatchedThreads threads = new() { Holds = _ => goesOn.Task };
+        SignInStage stage = new(onAThread: threads.Run);
+        Reading[] all = await stage.ReadingAsync(connections: 2);
         using HubReceiving more = all[0].Seat.Receives();
-        await _stage.SleepsUntilAsync(60);
-        (HubSeat other, StageLine line) = _stage.Connection();
+        (HubSeat other, StageLine line) = stage.Connection();
         using CancellationTokenSource first = new();
         using CancellationTokenSource second = new();
-        Task<HubTokenResult> leaves = _stage.OpenAsync(other, await _stage.WithTheHeldOneAsync(), first.Token);
-        Task<HubTokenResult> stays = _stage.OpenAsync(other, await _stage.WithTheHeldOneAsync(), second.Token);
+        Task<HubTokenResult> leaves = stage.OpenAsync(other, await stage.WithTheHeldOneAsync(), first.Token);
+        Task<HubTokenResult> stays = stage.OpenAsync(other, await stage.WithTheHeldOneAsync(), second.Token);
         WentOut sent = await line.NextAsync();
         await SignInStage.UntilAsync(() => other.Current is { Openings: 2 });
-        BreakAStep();
+        BreakAStep(stage);
 
         switch (who)
         {
@@ -1279,19 +1292,24 @@ public sealed class HubRenewalTests
                 break;
         }
 
-        lock (_stage.SignIn.Gate)
+        lock (stage.SignIn.Gate)
         {
             int left =
                 string.Equals(who, "receiver", StringComparison.Ordinal) ? 2
                 : string.Equals(who, "opening", StringComparison.Ordinal) ? 3
                 : 1;
-            _stage.SignIn.Rules.Receivers.ShouldBe(left);
+            stage.SignIn.Rules.Receivers.ShouldBe(left);
+            other
+                .Current.ShouldNotBeNull()
+                .Openings.ShouldBe(string.Equals(who, "opening", StringComparison.Ordinal) ? 1 : 2);
         }
         sent.Stop.IsCancellationRequested.ShouldBeFalse();
         sent.Take();
         (await stays).IsTaken.ShouldBeTrue();
-        _stage.SignIn.IsRenewing.ShouldBeTrue();
+        stage.SignIn.IsRenewing.ShouldBeTrue();
         second.Token.IsCancellationRequested.ShouldBeFalse();
+        goesOn.SetResult();
+        await stage.SleepsUntilAsync(60);
     }
 
     /// <summary>
@@ -1305,7 +1323,7 @@ public sealed class HubRenewalTests
     {
         Reading[] all = await _stage.ReadingAsync(connections: 2);
         await _stage.SleepsUntilAsync(60);
-        _stage.Clock.LookFailsAt = _stage.Clock.Looks + 1;
+        _stage.Clock.LookFailsIn = isTheConnection ? nameof(HubSignIn.Leave) : nameof(HubSignIn.Closes);
 
         Should.Throw<InvalidOperationException>(() =>
         {
@@ -1319,6 +1337,10 @@ public sealed class HubRenewalTests
             }
         });
 
+        lock (_stage.SignIn.Gate)
+        {
+            _stage.SignIn.Rules.Receivers.ShouldBe(1);
+        }
         // If it goes once more, that is nobody's loss.
         all[0].Receiving.Dispose();
         lock (_stage.SignIn.Gate)
@@ -1329,6 +1351,7 @@ public sealed class HubRenewalTests
         await GivesAsync("two", at: 3300, until: 7200);
         await HearsAsync(all[1], "two", at: 3300, kind: null);
         all[0].Line.Count.ShouldBe(1);
+        _stage.Clock.LookFailsIn.ShouldBeNull();
     }
 
     /// <summary>
@@ -1341,11 +1364,13 @@ public sealed class HubRenewalTests
         (HubSeat seat, StageLine line) = _stage.Connection();
         Task<HubTokenResult> opening = _stage.OpenAsync(seat, await _stage.WithTheHeldOneAsync());
         WentOut sent = await line.NextAsync();
-        TheNextStepBreaks();
+        MiscountedSeat step = TheNextStepBreaks(nameof(HubSignIn.HandOverEnded));
 
         sent.Refuse();
 
-        (await _stage.AskedAsync()).Give("two", 7200);
+        AskedForToken asked = await _stage.AskedAsync();
+        step.HasFailed.ShouldBeTrue();
+        asked.Give("two", 7200);
         WentOut next = await line.NextAsync();
         next.Token.ShouldBe("two");
         next.Take();
@@ -1366,10 +1391,11 @@ public sealed class HubRenewalTests
         _stage.SignIn.Wake();
         await _stage.RenewsNoMoreAsync();
         _stage.Clock.FailsToSet = false;
-        TheNextStepBreaks();
+        MiscountedSeat step = TheNextStepBreaks(nameof(HubSignIn.Opens));
 
         Should.Throw<InvalidOperationException>(() => all[0].Seat.Receives().Dispose());
 
+        step.HasFailed.ShouldBeTrue();
         lock (_stage.SignIn.Gate)
         {
             (_stage.SignIn.Rules.IsStopped, _stage.SignIn.Rules.Receivers).ShouldBe((true, 1));
@@ -1397,7 +1423,7 @@ public sealed class HubRenewalTests
         await _stage.SleepsUntilAsync(3650);
         _stage.At(3600);
         Task<TokenFetch> fetching = _stage.SignIn.EnsureAsync(new HubTokenUse(), null, SignInStage.Cancel);
-        _stage.Clock.LookFailsAt = _stage.Clock.Looks + 1;
+        _stage.Clock.LookFailsIn = "Came";
 
         asked.Give("two", 7200);
 
@@ -1410,6 +1436,7 @@ public sealed class HubRenewalTests
         _stage.At(3630);
         await GivesAsync("three", at: 3630, until: 7300);
         await HearsAsync(all[0], "three", at: 3630, kind: null);
+        _stage.Clock.LookFailsIn.ShouldBeNull();
     }
 
     /// <summary>
@@ -1435,13 +1462,14 @@ public sealed class HubRenewalTests
         WentOut sent = await line.NextAsync();
         sent.Token.ShouldBe("two");
         await _stage.SleepsUntilAsync(4230);
-        _stage.Clock.LookFailsAt = _stage.Clock.Looks + 1;
+        _stage.Clock.LookFailsIn = "Came";
 
         asked.Give("three", 7800);
 
         await SignInStage.UntilAsync(() => sent.Stop.IsCancellationRequested);
         await _stage.IsOverAsync(late);
         (all[0].Receiving.HasToEnd.IsCompleted, receiving.HasToEnd.IsCompleted).ShouldBe((false, false));
+        _stage.Clock.LookFailsIn.ShouldBeNull();
     }
 
     /// <summary>
@@ -1456,12 +1484,13 @@ public sealed class HubRenewalTests
         Task<HubTokenResult> opening = _stage.OpenAsync(seat, await _stage.WithTheHeldOneAsync());
         (await line.NextAsync()).Refuse();
         AskedForToken asked = await _stage.AskedAsync();
-        _stage.Clock.LookFailsAt = _stage.Clock.Looks + 1;
+        _stage.Clock.LookFailsIn = nameof(HubSignIn.FetchForOneTryAsync);
 
         asked.Give("two", 7200);
 
         (await Should.ThrowAsync<InvalidOperationException>(opening)).Message.ShouldBe(SetClock.NoTimer);
         _stage.TryTime.ShouldBe(["still", "on"]);
+        _stage.Clock.LookFailsIn.ShouldBeNull();
     }
 
     /// <summary>
@@ -1478,9 +1507,10 @@ public sealed class HubRenewalTests
         _stage.At(3300);
         AskedForToken asked = await _stage.AskedAsync();
         await _stage.SleepsUntilAsync(3360);
+        MiscountedSeat? step = null;
         _stage.OnEnded = () =>
         {
-            BreakAStep();
+            step = BreakAStep(_stage);
             throw lacksMemory ? new OutOfMemoryException() : new InvalidOperationException("made up");
         };
 
@@ -1489,9 +1519,11 @@ public sealed class HubRenewalTests
         if (lacksMemory)
         {
             await SignInStage.SoonAsync(all[0].Receiving.HasToEnd);
+            step.ShouldNotBeNull().HasFailed.ShouldBeTrue();
             return;
         }
         await _stage.FetchIsOverAsync();
+        step.ShouldNotBeNull().HasFailed.ShouldBeTrue();
         _stage.OnEnded = null;
         await _stage.SleepsUntilAsync(3330);
         _stage.At(3330);
@@ -1499,24 +1531,29 @@ public sealed class HubRenewalTests
         await HearsAsync(all[0], "two", at: 3330, kind: null);
     }
 
-    /// <summary>A step breaks off in its middle, and nobody has come since. The loop sleeps meanwhile.</summary>
-    private void BreakAStep()
+    /// <summary>A step breaks off in its middle, and nobody has come since.</summary>
+    private static MiscountedSeat BreakAStep(SignInStage stage)
     {
-        lock (_stage.SignIn.Gate)
+        MiscountedSeat breaks = new() { FailsAt = 1 };
+        lock (stage.SignIn.Gate)
         {
-            HubTokenRules rules = _stage.SignIn.Rules;
-            TheNextStepBreaks();
-            Should.Throw<InvalidOperationException>(() => rules.Settle(_stage.SignIn.Now));
+            HubTokenRules rules = stage.SignIn.Rules;
+            rules.AddSeat(breaks);
+            Should.Throw<InvalidOperationException>(() => rules.Settle(stage.SignIn.Now));
         }
+        return breaks;
     }
 
-    /// <summary>The next step that counts receivers breaks off there, by a mistake that nobody foresaw.</summary>
-    private void TheNextStepBreaks()
+    /// <summary>The next step that counts receivers in the method with this name breaks off there, by a mistake that nobody foresaw.</summary>
+    /// <returns>It says whether that has happened.</returns>
+    private MiscountedSeat TheNextStepBreaks(string method)
     {
+        MiscountedSeat breaks = new() { FailsAt = 1, CountsIn = method };
         lock (_stage.SignIn.Gate)
         {
-            _stage.SignIn.Rules.AddSeat(new MiscountedSeat { FailsAt = 1 });
+            _stage.SignIn.Rules.AddSeat(breaks);
         }
+        return breaks;
     }
 
     /// <summary>
@@ -1531,13 +1568,14 @@ public sealed class HubRenewalTests
         using CancellationTokenSource stop = new();
         Task<HubTokenResult> opening = _stage.OpenAsync(seat, await _stage.WithTheHeldOneAsync(), stop.Token);
         WentOut sent = await line.NextAsync();
-        _stage.Clock.LookFailsAt = _stage.Clock.Looks + 1;
+        _stage.Clock.LookFailsIn = nameof(HubSignIn.LeaveOpening);
 
         await stop.CancelAsync();
 
         await Should.ThrowAsync<InvalidOperationException>(opening);
         await SignInStage.UntilAsync(() => sent.Stop.IsCancellationRequested);
         await _stage.IsOverAsync(seat);
+        _stage.Clock.LookFailsIn.ShouldBeNull();
     }
 
     /// <summary>
@@ -1590,7 +1628,7 @@ public sealed class HubRenewalTests
         (HubSeat other, StageLine line) = _stage.Connection();
         Task<HubTokenResult> opening = _stage.OpenAsync(other, await _stage.WithTheHeldOneAsync());
         WentOut sent = await line.NextAsync();
-        _stage.Clock.LookFailsAt = _stage.Clock.Looks + 1;
+        _stage.Clock.LookFailsIn = nameof(HubSignIn.HandOverEnded);
 
         sent.Take();
 
@@ -1600,6 +1638,7 @@ public sealed class HubRenewalTests
         _stage.At(3300);
         (await _stage.AskedAsync()).At.ShouldBe(3300);
         _stage.SignIn.IsRenewing.ShouldBeTrue();
+        _stage.Clock.LookFailsIn.ShouldBeNull();
     }
 
     /// <summary>The last receiver goes. The fetch is given up, and nothing more is due. A new one begins it all again.</summary>
