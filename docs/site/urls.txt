@@ -154,6 +154,7 @@ decisions/0132-when-a-fault-stops-the-fetch-of-a-token.html
 decisions/0133-more-rare-moments-of-a-token.html
 decisions/0134-asking-again-before-spruit-says-that-an-event-is-missing.html
 decisions/0135-how-far-spruit-goes-to-notice-a-list-of-files-that-goes-back.html
+decisions/0137-when-memory-runs-out-or-spruit-makes-a-mistake.html
 decisions/0138-when-a-shared-connection-to-a-hub-closes.html
 decisions/0142-a-token-that-was-found-good-once.html
 decisions/README.html

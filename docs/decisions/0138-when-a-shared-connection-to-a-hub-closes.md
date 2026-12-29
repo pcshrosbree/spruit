@@ -2,7 +2,7 @@
 
 > *Several live reads can share one connection to Event Hubs. A read keeps the connection for as long as it needs the hub, also while it waits between two tries. When the last read lets go, Spruit begins to close it at once. Reads find a connection to share through one table for the whole process.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0137](0137-when-memory-runs-out-or-spruit-makes-a-mistake.md)
 - **Date:** 2026-12-29
 - **Deciders:** Peter Shrosbree
 - **Adds to:**
