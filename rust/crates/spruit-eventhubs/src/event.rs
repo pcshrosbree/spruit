@@ -8,6 +8,7 @@ pub(crate) mod batch;
 mod dropped_key;
 pub(crate) mod error;
 mod field;
+mod found_property;
 pub(crate) mod judge;
 mod message_fields;
 pub(crate) mod position;
@@ -17,6 +18,7 @@ mod text;
 pub(crate) mod time;
 
 pub use dropped_key::{DroppedKey, DroppedPlace};
+pub use found_property::FoundProperty;
 pub use message_fields::MessageFields;
 pub use properties::EventProperties;
 
@@ -121,6 +123,29 @@ impl<'b> EventHubsEvent<'b> {
             place: row.place,
             key: row.key(stored),
         })
+    }
+
+    /// Looks for an application property, and tells one that the event does not have from one whose value Spruit dropped.
+    /// The name is compared exactly.
+    ///
+    /// Use [`EventProperties::get`] if a dropped value may count as none. Annotations and fields that were dropped do not
+    /// count here.
+    ///
+    /// If a property's name could not be used, [`dropped`](Self::dropped) has an entry without a key, and that fits no name.
+    /// A 64-bit number without a sign, from 2^63 on, comes out of a Capture file as a negative one, and counts as present.
+    #[must_use]
+    pub fn find_property(&self, name: &str) -> FoundProperty<'b> {
+        if let Some(value) = self.properties().get(name) {
+            return FoundProperty::Present(value);
+        }
+        let is_dropped = self
+            .dropped()
+            .any(|lost| lost.place == DroppedPlace::Property && lost.key == Some(name));
+        if is_dropped {
+            FoundProperty::Dropped
+        } else {
+            FoundProperty::Absent
+        }
     }
 }
 

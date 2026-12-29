@@ -108,7 +108,9 @@ mod timestamp;
 
 pub use capture::{CaptureErrorKind, CaptureFormatError, CaptureLimitName, PropertyValue};
 pub use capture_file::{CaptureBlock, CaptureBlocks, CaptureFile};
-pub use event::{DroppedKey, DroppedPlace, EventHubsEvent, EventProperties, MessageFields};
+pub use event::{
+    DroppedKey, DroppedPlace, EventHubsEvent, EventProperties, FoundProperty, MessageFields,
+};
 pub use local_capture_file::LocalCaptureFile;
 pub use read_error::ReadError;
 pub use timestamp::Timestamp;
