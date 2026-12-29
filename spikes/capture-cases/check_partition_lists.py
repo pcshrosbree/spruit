@@ -89,18 +89,30 @@ BROKEN = [
         "        if fault:\n            return None\n    return None",
         "    return None",
     ),
-    ("new start: none for the archive tier", '("file-in-archive-tier", "limit-exceeded")', '("limit-exceeded",)'),
-    ("new start: none after a limit", '("file-in-archive-tier", "limit-exceeded")', '("file-in-archive-tier",)'),
-    ("newest: gone before refused", "in (GONE, REFUSED):", "in (GONE | REFUSED,):"),
-    ("newest: only behind the last event", "for f in range(last, len(files)) if", "for f in range(0, len(files)) if"),
+    (
+        "new start: none for the archive tier",
+        '(FAILED, "file-in-archive-tier", "limit-exceeded")',
+        '(FAILED, "limit-exceeded")',
+    ),
+    (
+        "new start: none after a limit",
+        '(FAILED, "file-in-archive-tier", "limit-exceeded")',
+        '(FAILED, "file-in-archive-tier")',
+    ),
+    ("newest: gone before refused", "in (GONE, REFUSED | {FAILED}):", "in (GONE | REFUSED | {FAILED},):"),
+    (
+        "newest: only behind the last event",
+        "        if files[f].events:\n            break\n    for group",
+        "    for group",
+    ),
     ("newest: the first fault of a group", "for f, fault in behind:", "for f, fault in behind[::-1]:"),
     ("newest: the gap item", "    if behind:\n", "    if False:\n"),
-    ("number: a later file rules out", "begins[-1] if begins else 0", "0"),
-    ("number: start-unavailable", "if not begins:", "if False:"),
+    ("number: a later file rules out", "f = begins or 0", "f = 0"),
+    ("number: start-unavailable", 'gap(items, "start-unavailable", None, event, number)', "pass"),
     (
         "number: it falls before the start",
-        "                raise End(FALLS, file=f, event=event)\n            if event.number >= number",
-        "                pass\n            if event.number >= number",
+        "                    fault = FALLS\n                    break\n",
+        "                    pass\n",
     ),
     (
         "time: numbers and times are judged",
@@ -135,22 +147,22 @@ BROKEN = [
     ),
     (
         "resume: step 1 stops at a fall",
-        "event.number <= before.number:\n                break\n            if event.number >= c.number:\n                if",
-        "False:\n                break\n            if event.number >= c.number:\n                if",
+        "if (before is not None and event.number <= before.number) or event.number > c.number:",
+        "if event.number > c.number:",
     ),
-    ("resume: step 2 looks at the time", "times[f] is None or times[f] <= c.time", "True"),
-    ("resume: step 2, a time that cannot be used", "times[f] is None or times", "times[f] is not None and times"),
+    ("resume: step 2 looks at the time", "(event.time is None or event.time <= c.time)", "True"),
+    ("resume: step 2, a time that cannot be used", "(event.time is None or", "(event.time is not None and"),
     ("resume: a fall ends the search", "falls_in = f\n", "pass\n"),
-    ("resume: files behind a fall", "if f > falls_in and files[f].fault in GONE:", "if False:"),
+    ("resume: files behind a fall", "            if fault in GONE:\n", "            if False:\n"),
     (
         "resume: files behind a fall, up to a greater number",
-        "            if any(event.number >= c.number for",
-        "            if False and any(event.number >= c.number for",
+        "            if any(event.number >= number for event in events):\n                break\n            continue\n",
+        "            continue\n",
     ),
     (
         "resume: files behind a fall, the same file counts",
-        "            if any(event.number >= c.number for",
-        "            if f > falls_in and any(event.number >= c.number for",
+        "            if any(event.number >= number for event in events):\n                break\n        elif fault:",
+        "            pass\n        elif fault:",
     ),
     ("resume: a probable match", "same_number.offset is not None:", "same_number.offset == c.offset:"),
     (
@@ -158,7 +170,7 @@ BROKEN = [
         "same_number.offset is not None:",
         "same_number.offset is not None and not any(fault[1] != FALLS and fault[1] in GONE | REFUSED for fault in faults):",
     ),
-    ("resume: gone before refused", "in (GONE, REFUSED | {FALLS}):", "in (GONE | REFUSED | {FALLS},):"),
+    ("resume: gone before refused", "in (GONE, REFUSED | {FALLS, FAILED}):", "in (GONE | REFUSED | {FALLS, FAILED},):"),
     ("resume: a fault before a mismatch", "if error in group:", "if error in group and not same_number:"),
     ("resume: the first fault of a group", "for f, error, event in faults:", "for f, error, event in faults[::-1]:"),
     (
@@ -170,8 +182,16 @@ BROKEN = [
     ("resume: another history", "event.time > c.time + ANOTHER_HISTORY", "False"),
     (
         "resume: another history goes by the checkpoint's time",
-        "event.time > c.time + ANOTHER_HISTORY",
-        "event.time > (merge_time or c.time) + ANOTHER_HISTORY",
+        (
+            "event.time > c.time + ANOTHER_HISTORY",
+            '    merge_time = start[2] if kind == "after_event" else None\n'.lstrip(),
+            'FAILED = "request-failed"\n',
+        ),
+        (
+            "event.time > (MERGE_TIME[0] or c.time) + ANOTHER_HISTORY",
+            'merge_time = MERGE_TIME[0] = start[2] if kind == "after_event" else None\n',
+            'FAILED = "request-failed"\nMERGE_TIME = [None]\n',
+        ),
     ),
     ("resume: the first event of another history", "for event in lower:", "for event in lower[::-1]:"),
     (
@@ -209,15 +229,18 @@ BROKEN = [
 ]
 
 
-def broken():
-    """partition_reader's read with each of these rules broken."""
+def broken(rules=BROKEN):
+    """partition_reader with each of these rules broken. A rule is one place in its text, or several that change together."""
     source = pathlib.Path(partition_reader.__file__).read_text(encoding="utf-8")
-    for name, rule, instead in BROKEN:
-        if source.count(rule) != 1:
-            sys.exit(f"{name}: its text is not once in partition_reader.py")
+    for name, rule, instead in rules:
+        text = source
+        for was, now in [(rule, instead)] if isinstance(rule, str) else zip(rule, instead, strict=True):
+            if text.count(was) != 1:
+                sys.exit(f"{name}: its text is not once in partition_reader.py")
+            text = text.replace(was, now)
         module = types.ModuleType("broken_partition_reader")
-        exec(compile(source.replace(rule, instead), name, "exec"), module.__dict__)
-        yield name, module.read
+        exec(compile(text, name, "exec"), module.__dict__)
+        yield name, module
 
 
 def answer(read, files, start, past_unreadable):
@@ -308,9 +331,10 @@ def is_start(start):
         return is_time(value)
     if kind in ("at_offset", "after_offset"):
         return is_offset(value) and (start["number"] is None or is_number(start["number"]))
-    return (
-        is_event(value, whole=True) and type(start["past_unreadable"]) is bool and time_or_none(start.get("merge_time"))
-    )
+    merge_time = start.get("merge_time")
+    whole = is_event(value, whole=True) and type(start["past_unreadable"]) is bool and time_or_none(merge_time)
+    # The merge time is the greatest time so far, so it is never below the event's own.
+    return whole and (merge_time is None or merge_time >= value[1])
 
 
 def is_open(files, start, past_unreadable):
@@ -342,14 +366,22 @@ def form_fault(line, raw):
             return "a block is no list, or too long"
         if not all(is_event(event) for block in file["blocks"] for event in block):
             return "an event has a value that no event here can have"
-    return "its stream rests on an open question" if is_open(*question(line)) else None
+    return None
+
+
+def read_lines(path):
+    """The lines of a file of lists, and what is wrong with it as a whole."""
+    text = path.read_bytes().decode()
+    # Only a line feed ends a line of JSON Lines, and the last line has one too.
+    raw = text.removesuffix("\n").split("\n")
+    faults = [] if text.endswith("\n") else ["the last line does not end"]
+    if text in ("", "\n") or len(set(raw)) != len(raw):
+        faults.append("no list, or a list twice")
+    return raw, faults
 
 
 def agrees(read, line):
-    try:
-        given = answer(read, *question(line))
-    except Exception:  # a broken rule can end in any way
-        return False
+    given = answer(read, *question(line))
     # As text, since Python takes true for 1.
     return json.dumps(given) == json.dumps({"items": line["items"], "end": line["end"]})
 
@@ -452,21 +484,21 @@ def wrong_in_case(read, case, files, lines):
     return wrong
 
 
-def notices(read, case):
+def notices(differs):
+    """Whether a broken rule gives another stream. One that only makes the function crash is not noticed by that."""
     try:
-        return bool(wrong_in_case(read, *case))
+        return bool(differs())
     except Exception:  # a broken rule can end in any way
-        return True
+        return False
 
 
 def main():
     arguments = [argument for argument in sys.argv[1:] if argument != "--break"]
     path = pathlib.Path(arguments[0]) if arguments else LISTS
-    # Only a line feed ends a line of JSON Lines, and the last line has one too.
-    raw = path.read_bytes().decode().removesuffix("\n").split("\n")
+    raw, faults = read_lines(path)
     lines = [json.loads(line) for line in raw]
     cases = {folder.name: load(folder) for folder in sorted(CASES.iterdir()) if folder.is_dir()}
-    faults = [
+    faults += [
         f"{name}: the function differs in {', '.join(wrong)}"
         for name, case in cases.items()
         if (wrong := wrong_in_case(partition_reader.read, *case))
@@ -474,18 +506,20 @@ def main():
     for number, line in enumerate(lines, 1):
         if fault := form_fault(line, raw[number - 1]):
             faults.append(f"line {number}: {fault}")
+        elif is_open(*question(line)):
+            faults.append(f"line {number}: its stream rests on an open question")
         elif not agrees(partition_reader.read, line):
             faults.append(f"line {number}: the function gives another stream")
-    if not cases or not lines or len(set(raw)) != len(raw):
-        faults.append("no case, no list, or a list twice")
+    if not cases:
+        faults.append("no case")
     print(*faults[:20], sep="\n", end="\n" if faults else "")
     print(f"{path.name}: {len(lines)} lists and {len(cases)} shared cases, {len(faults)} faults")
     if "--break" in sys.argv and not faults:
         print("Noticed by: cases, lists")
-        for name, read in broken():
+        for name, module in broken():
             by_cases, by_lists = (
-                sum(notices(read, case) for case in cases.values()),
-                sum(not agrees(read, line) for line in lines),
+                sum(notices(lambda c=case, r=module.read: wrong_in_case(r, *c)) for case in cases.values()),
+                sum(notices(lambda o=line, r=module.read: not agrees(r, o)) for line in lines),
             )
             print(f"{by_cases:>5} {by_lists:>6}  {name}")
             if not by_lists:

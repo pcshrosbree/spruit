@@ -1,10 +1,10 @@
 # Small lists of a partition's files
 
-> *Small lists of the Capture files of one partition, each with a start and the stream that a read of files only has to give. A function in Python works the streams out from the rules, and the tests of both libraries run every list. The lists are many and small: they look for combinations that nobody thought of.*
+> *Small lists of the Capture files of one partition, each with a start and the stream that a read of files only has to give. A function in Python works the streams out from the rules, and the tests of both libraries run every list in `lists.jsonl`. In each list of `failed-requests.jsonl`, the requests for at least one file are to fail, and no library runs those yet. The lists are many and small: they look for combinations that nobody thought of.*
 
 The cases in [`testdata/partition/`](../partition/README.md) are few, and somebody wrote each expected stream by hand from the specification. Here it is the other way round: a script chooses the lists, and [`partition_reader.py`](../../spikes/capture-cases/partition_reader.py) works out the streams. That function was written from the specification alone. One rule was mended after the first comparison with a library, because the function had misread the page. It gives what every case in `partition/` says, but for `first_checkpoint`, which it does not work out.
 
-**If a library and a list disagree,** the specification decides, and not the list. The mistake can be in the library, in the function, or in a sentence that can be read in two ways. Never change a line by hand: mend the function or the specification, and run [`make_partition_lists.py`](../../spikes/capture-cases/make_partition_lists.py) again.
+**If a library and a list disagree,** the specification decides, and not the list. The mistake can be in the library, in the function, or in a sentence that can be read in two ways. Never change a line by hand: mend the function or the specification, and run the script that chose the lists again: [`make_partition_lists.py`](../../spikes/capture-cases/make_partition_lists.py), or [`make_failed_lists.py`](../../spikes/capture-cases/make_failed_lists.py) for those in which a request fails.
 
 ## A line
 
@@ -55,6 +55,21 @@ The cases in [`testdata/partition/`](../partition/README.md) are few, and somebo
 | `other_number` | For `offset-not-found`: the number of the first event with that offset and another number, or `null` |
 | `other_event` | For `position-mismatch`: the other event, or the one that shows another history |
 
+## Lists in which a file fails when it is asked for
+
+`failed-requests.jsonl` has the same form, with two more keys. No library runs these lists yet.
+
+| Key | Where | Meaning |
+| --- | --- | --- |
+| `fails` | Last in a file | What the requests for the file do. `[0]`: every one fails. `[0,null]`: the first fails, and the others work. `[0,0,null]` and `[0,0,0,null]`: the first two or three fail, and the others work. A file without the key answers at once |
+| `time_over` | Behind `start` | The file, counted from 0, at which the time that the search shares is over |
+
+- **A failure here is one that another try could have helped,** and the tries within that request are over. It comes before any block of the file, and before its `fault`.
+- **Each file has one row of answers for the whole read.** It moves on by one with each request that the reader needs an answer to: in the search, in the read behind it, and in the search for a new start. Once a request has worked, the file is there, and the row stays where it is. *A request sent ahead* uses up no answer and starts no shared time if it fails before the reader needs the file. If the reader comes to need the file while that request is under way, it is a request like any other: it uses up an answer, and if it fails, the failure counts.
+- **A file can have `fails` though nobody needs it.** Then nothing fails, and the stream is that of a list without the key. Such a list shows a reader that asks for too much, but only if that changes its stream.
+- **`time_over` counts from the first failure on.** Once the search has met one, the time is over when it next asks for this file, just before that request: the request gives nothing any more, and the read ends without an event and with the error of the first failure. A visit before the first failure uses nothing up. If nothing has failed yet, or if the search never comes to the file, the key does nothing. Behind the search it does nothing either.
+- **The error is `request-failed`,** with the `file`, and with `event` and `new_start` as `null`.
+
 ## Running the lists
 
 Read each list with an end, `caught-up`, and forbid the question to the hub. If a test needs real Capture files, both languages make the same ones:
@@ -75,6 +90,8 @@ Read each list with an end, `caught-up`, and forbid the question to the hub. If 
 
 Some are written by hand, for places where a reader can go wrong. The others are drawn from a fixed seed, 200,000 of them. Of those, the script keeps the shortest one for each way through the rules, and up to twelve, the shortest, that notice each rule that [`check_partition_lists.py`](../../spikes/capture-cases/check_partition_lists.py) breaks with `--break`.
 
+Those in `failed-requests.jsonl` are chosen in the same way, from 60,000 drawn ones. There the way through the rules counts only what the rules say about a failed request, and [`check_failed_lists.py`](../../spikes/capture-cases/check_failed_lists.py) breaks those rules.
+
 `just spikes-cases-check` checks that the function gives what each list says, and what each case in `partition/` says but for `first_checkpoint`. It does not choose the lists again.
 
 ## What the lists do not show
@@ -83,7 +100,11 @@ Some are written by hand, for places where a reader can go wrong. The others are
 - **That the text is clear.** If a sentence can be read in two ways, all three can have taken the same one by chance. No list shows that.
 - **A start at a time behind a file that cannot be read,** or behind an earlier file with an event that such a search cannot use. [ITEM-19](../../spec/stream-items.md#starts-and-resumes) leaves open which files such a start can do without ([#10](https://github.com/pcshrosbree/spruit/issues/10)). So those lists are left out.
 - **Every kind of damage.** `bad-sync-marker` stands for all of them, and one refused codec for a refused schema. The cases in [`capture/`](../capture/README.md) show the others. The lists do not say at which byte of a file a fault stands.
-- **Requests to storage.** No request fails here, waits, or is tried again, and storage refuses no right. A file has gone or changed before the first request, or it has not.
+- **Every way in which a request can fail.** In `lists.jsonl` none fails. In `failed-requests.jsonl`, a request for a file can fail before the file has answered. No list has a file that answers once and fails later, a failure behind some of a file's blocks, or a failed request for a listing or a folder. Nor do they show the tries within one request, a wait, a right that storage refuses, or how often a reader asks. A file has gone or changed before the first request, or it has not.
+- **The shared time that is over at a file which the search already had.** The rules leave open whether a reader asks for such a file again. So those lists are left out.
+- **How long the shared time is, or that a later failure does not start it anew.** `time_over` only says where it is over, and always at the first request for that file after the first failure. That the time is over at a later one, no list shows.
+- **The offset of an event that came out.** The lists have offsets in the files and in the start, but an item has only the number and the times.
+- **Which of several failed requests of one file gives the error.** By the rules it is the last one, but these lists only name the file.
 - **A lack of memory,** a cancellation, or a consumer that stops reading.
 - **Names and folders.** The files come in their right order. The cases in [`names/`](../names/README.md) show how a reader finds it.
 - **The hub.** Every read uses files only and has an end.
