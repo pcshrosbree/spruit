@@ -260,3 +260,5 @@
   href: ../../../decisions/0134-asking-again-before-spruit-says-that-an-event-is-missing.md
 - name: "0135. How far Spruit goes to notice a list of files that goes back"
   href: ../../../decisions/0135-how-far-spruit-goes-to-notice-a-list-of-files-that-goes-back.md
+- name: "0138. When a shared connection to a hub closes"
+  href: ../../../decisions/0138-when-a-shared-connection-to-a-hub-closes.md
