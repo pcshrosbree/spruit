@@ -198,7 +198,8 @@ internal sealed class StorageWork<T>(
 
     /// <inheritdoc/>
     public RequestEnd? NotPrepared =>
-        Token.End
+        Token is { Fault: AnswerFault.NoMemory, End: { } lack } ? lack with { Reason = RequestEndReason.LacksMemory }
+        : Token.End
             is {
                 Reason: RequestEndReason.StrategyThrew
                     or RequestEndReason.Cancelled
@@ -206,7 +207,7 @@ internal sealed class StorageWork<T>(
                     or RequestEndReason.WaitTooLong
             } end
             ? end
-            : null;
+        : null;
 
     /// <inheritdoc/>
     public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop) =>

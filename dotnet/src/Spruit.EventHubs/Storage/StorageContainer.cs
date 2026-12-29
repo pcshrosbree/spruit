@@ -68,12 +68,25 @@ internal sealed class StorageContainer
         string? marker,
         ITryReport report,
         CancellationToken stop
-    ) =>
-        AskAsync(new StorageTry(RequestKind.ListFiles, report), credential =>
+    ) => ListAsync(new StorageTry(RequestKind.ListFiles, report), prefix, from, marker, stop);
+
+    private Task<TryAnswer<StorageAnswer<ListingPage>>> ListAsync(
+        StorageTry current,
+        string prefix,
+        string? from,
+        string? marker,
+        CancellationToken stop
+    ) => AskAsync(current, credential =>
+        {
+            GetBlobsOptions options = ListingOptions(prefix, from);
 #pragma warning disable RS0030 // This is the one place that sends requests to storage.
-            PageAsync(new BlobContainerClient(_address, credential, _options), prefix, from, marker, stop)
+            IAsyncEnumerator<Page<BlobItem>> pages = new BlobContainerClient(_address, credential, _options)
+                .GetBlobsAsync(options, stop)
+                .AsPages(marker, ListingBody.MostEntries)
+                .GetAsyncEnumerator(stop);
 #pragma warning restore RS0030
-        );
+            return PageAsync(pages, current);
+        });
 
     /// <summary>The address of an entry, for every request about it.</summary>
     /// <param name="name">Its whole name, as a listing gives it.</param>
@@ -206,31 +219,31 @@ internal sealed class StorageContainer
         }
     }
 
-    private static async Task<StorageAnswer<ListingPage>> PageAsync(
-#pragma warning disable RS0030 // This is the one place that sends requests to storage.
-        BlobContainerClient client,
-#pragma warning restore RS0030
-        string prefix,
-        string? from,
-        string? marker,
-        CancellationToken stop
+    /// <summary>Takes the first page. A further one would be a request of its own, with tries of its own.</summary>
+    /// <param name="pages">The library's. They are closed here.</param>
+    /// <param name="current">The try. It keeps whether memory was lacking.</param>
+    internal static async Task<StorageAnswer<ListingPage>> PageAsync(
+        IAsyncEnumerator<Page<BlobItem>> pages,
+        StorageTry current
     )
     {
-        GetBlobsOptions options = ListingOptions(prefix, from);
-#pragma warning disable RS0030 // This is the one place that sends requests to storage.
-        IAsyncEnumerator<Page<BlobItem>> pages = client
-            .GetBlobsAsync(options, stop)
-            .AsPages(marker, ListingBody.MostEntries)
-            .GetAsyncEnumerator(stop);
-#pragma warning restore RS0030
+        StorageAnswer<ListingPage> answer = new(AnswerFault.NoListing, head: null);
         await using (pages.ConfigureAwait(false))
         {
-            // Only the first of them: a further page would be a request of its own, with tries of its own.
-            await pages.MoveNextAsync().ConfigureAwait(false);
-            return PageOf(pages.Current) is { } page
-                ? new StorageAnswer<ListingPage>(page)
-                : new StorageAnswer<ListingPage>(AnswerFault.NoListing, head: null);
+            try
+            {
+                await pages.MoveNextAsync().ConfigureAwait(false);
+                if (PageOf(pages.Current) is { } page)
+                {
+                    answer = new StorageAnswer<ListingPage>(page);
+                }
+            }
+            catch (Exception exception) when (current.KeepsLack(exception))
+            {
+                // The filter never says yes. It runs before the pages are closed: if that fails too, its exception comes out in the place of this one.
+            }
         }
+        return answer;
     }
 
     /// <summary>

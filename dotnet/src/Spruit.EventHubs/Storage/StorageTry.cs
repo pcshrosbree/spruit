@@ -61,6 +61,9 @@ internal sealed class StorageTry(RequestKind kind, ITryReport report)
     /// <summary>What went wrong while the request was sent or the answer came. Null if nothing did, or storage has answered with a failure.</summary>
     public Exception? Failure { get; private set; }
 
+    /// <summary>Somebody has seen that memory was lacking for the try. Nothing takes that back.</summary>
+    public bool LacksMemory { get; private set; }
+
     /// <summary>What is known of the server's certificate if it was refused. Null if it was not, or if another try has opened the connection.</summary>
     public CertificateRefusal? Certificate
     {
@@ -75,7 +78,7 @@ internal sealed class StorageTry(RequestKind kind, ITryReport report)
     public bool WasAskedAgain { get; private set; }
 
     /// <summary>One request has brought a good answer, and nobody has tried to send another one after it.</summary>
-    public bool IsGood => Head is { IsSuccess: true } && Failure is null && !WasAskedAgain;
+    public bool IsGood => Head is { IsSuccess: true } && Failure is null && !LacksMemory && !WasAskedAgain;
 
     /// <summary>The try whose request is being sent here. Null if there is none.</summary>
     public static StorageTry? OnItsWay => s_onItsWay.Value?.Try;
@@ -137,11 +140,25 @@ internal sealed class StorageTry(RequestKind kind, ITryReport report)
         RequestedWait = requestedWait;
     }
 
-    /// <summary>Keeps what went wrong with the request.</summary>
+    /// <summary>Keeps what went wrong with the request. The last one counts, but nothing takes the place of a lack of memory.</summary>
     /// <returns>Always false, so that a filter can call it and the exception goes on.</returns>
     public bool Fails(Exception exception)
     {
-        Failure = exception;
+        if (!LacksMemory)
+        {
+            Failure = exception;
+        }
+        return KeepsLack(exception);
+    }
+
+    /// <summary>
+    /// Keeps only whether memory was lacking, for a failure that says nothing else of the request. A step of the program could hide it, or closing something could
+    /// throw in its place.
+    /// </summary>
+    /// <returns>Always false, as above.</returns>
+    public bool KeepsLack(Exception exception)
+    {
+        LacksMemory = LacksMemory || StorageFailure.IsLackOfMemory(exception);
         return false;
     }
 

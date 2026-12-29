@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Spruit.EventHubs.Retries;
 
 /// <summary>
@@ -34,85 +36,196 @@ internal sealed class RequestRun<T>(
     /// <summary>The last try has been answered, so that what it has brought is no failure's.</summary>
     private bool _isAnswer;
 
+    /// <summary>What the last look at the clock has said.</summary>
+    private RequestTime _last;
+
+    /// <summary>What <see cref="Note"/> has written down: that the strategy threw, or that memory was lacking. Null if neither has happened.</summary>
+    private RequestEndReason? _first;
+
+    /// <summary>What the strategy threw then.</summary>
+    private Exception? _thrown;
+
+    /// <summary>What the one look at that has found. If memory was lacking and nothing was thrown, it is a lack too.</summary>
+    private LackLook _lack;
+
     private RequestTime Now
     {
         get
         {
             TimeSpan elapsed = clock.GetElapsedTime(_began);
             TimeSpan? left = limit is { } all ? TimeSpan.FromTicks(all.Ticks - elapsed.Ticks) : null;
-            return new RequestTime(elapsed, left);
+            return _last = new RequestTime(elapsed, left);
         }
     }
 
     /// <summary>
-    /// Goes through all tries until the request is over. <see cref="Take"/> says how it ended. It fails only for a reason that no rule foresees, such as for
-    /// want of memory. Then the strategy still hears of the end of a wait that it has granted.
+    /// Writes down that the strategy has thrown, or that memory was lacking. The first one stays. This makes no object, reads no clock and calls nobody, so nothing
+    /// can go wrong here. Only the look for a lack of memory goes before it, and that never fails.
     /// </summary>
-    public async Task RunAsync()
+    /// <remarks>
+    /// Only these two are written down here. An answer, a cancellation and each other end stand in <see cref="RequestSteps"/>, and a try that was given up tells nobody
+    /// what comes of it. <see cref="EndWith"/> sees both sides, and says which one counts.
+    /// </remarks>
+    /// <param name="reason">Which of the two.</param>
+    /// <param name="exception">What the strategy threw.</param>
+    /// <param name="lack">What a look at that has found.</param>
+    private void Note(RequestEndReason reason, Exception? exception, LackLook lack)
     {
-        try
+        if (_first is null)
         {
-            await GoThroughAsync().ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            TellWhatIsOwed();
-            throw;
+            _first = reason;
+            _thrown = exception;
+            _lack = lack;
         }
     }
 
+    /// <summary>The strategy has thrown.</summary>
+    private void NoteThrown(Exception thrown) =>
+        Note(RequestEndReason.StrategyThrew, thrown, LackOfMemory.LookAt(thrown));
+
+    private void NoteLack() => Note(RequestEndReason.LacksMemory, exception: null, LackLook.Inside);
+
+    /// <summary>The run itself has failed. That counts as a lack of memory if it is one, and otherwise as a mistake of Spruit's own.</summary>
+    private void NoteIfLack(Exception failure)
+    {
+        if (LackOfMemory.IsIn(failure))
+        {
+            NoteLack();
+        }
+    }
+
+    /// <summary>
+    /// Goes through all tries until the request is over. <see cref="Take"/> says how it ended. It fails only for a mistake of Spruit's own, such as one of its clock.
+    /// Then the strategy still hears of the end of a wait that it has granted.
+    /// </summary>
+    public async Task RunAsync()
+    {
+        // The loop stands here, and not in an async method of its own: if this one can't begin to wait, the loop has ended too. Otherwise it could go on, and call the
+        // strategy beside what follows.
+        try
+        {
+            while (_first is null && _steps.Step is not RequestStep.Done)
+            {
+                switch (_steps.Step)
+                {
+                    case RequestStep.Prepare:
+                        if (await PrepareAsync(isAfterWait: false).ConfigureAwait(false))
+                        {
+                            GoOn(_steps.Ready);
+                        }
+                        break;
+                    case RequestStep.Wait:
+                        if (
+                            await WaitAsync(_steps.Wait).ConfigureAwait(false)
+                            && (work.HasToken || await PrepareAsync(isAfterWait: true).ConfigureAwait(false))
+                        )
+                        {
+                            GoOn(_steps.WaitIsOver);
+                        }
+                        break;
+                    case RequestStep.Send:
+                        await SendAsync().ConfigureAwait(false);
+                        break;
+                    case RequestStep.Pause:
+                        if (await WaitAsync(RequestSteps.PauseAfterNo).ConfigureAwait(false))
+                        {
+                            GoOn(_steps.PauseIsOver);
+                        }
+                        break;
+                    default:
+                        Ask();
+                        break;
+                }
+            }
+        }
+        catch (Exception failure)
+        {
+            NoteIfLack(failure);
+            EndAsNoted();
+            if (_first is null)
+            {
+                throw;
+            }
+            return;
+        }
+        if (_first is not null)
+        {
+            EndAsNoted();
+        }
+    }
+
+    /// <summary>The strategy hears of the end, and what was noted ends the request, by then or by what the strategy does now.</summary>
+    private void EndAsNoted()
+    {
+        // The time comes first, since the strategy can take long.
+        RequestTime now = _last;
+        try
+        {
+            now = Now;
+        }
+#pragma warning disable CA1031 // Whatever a clock throws. What came first counts, and then the last look at the clock has to do.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            // Nothing to do.
+        }
+        TellWhatIsOwed();
+        if (_first is { } first)
+        {
+            EndWith(first, now);
+        }
+    }
+
+    /// <summary>
+    /// The one place that decides between what was noted and what had ended the request before. Both take the place of an answer: nobody gets that then. Only a lack of
+    /// memory takes the place of another end, also one inside of what the strategy threw (decision 0130, points 13 and 15). A cancellation takes the place of any other
+    /// end but these two and an answer, until the program has the end (<see cref="Take"/>).
+    /// </summary>
+    private void EndWith(RequestEndReason first, RequestTime now)
+    {
+        bool cameLater = _steps.Settled is not (null or RequestEndReason.Answered);
+        if (cameLater && _lack is LackLook.None)
+        {
+            _steps.EndsAsSettled();
+        }
+        else if (cameLater && _lack is LackLook.OnlyForTheLook)
+        {
+            // What the strategy threw holds no lack, so that alone would not take the place of the other end.
+            _steps.EndsWith(RequestEndReason.LacksMemory, exception: null, now);
+        }
+        else
+        {
+            _steps.EndsWith(first, _thrown, now);
+        }
+    }
+
+    /// <summary>
+    /// The strategy hears of the end of a wait that it has granted, if it has not heard of it yet. If memory was lacking or it has thrown, the wait came to nothing for
+    /// it, also if storage had answered (decision 0130, point 13).
+    /// </summary>
     private void TellWhatIsOwed()
     {
         if (!_owesEnd)
         {
             return;
         }
-        _owesEnd = false;
+        bool isKnown = _first is null && _steps.Step is RequestStep.TellEnded;
         try
         {
-            strategy.Ended(_steps.Context, _steps.Step is RequestStep.TellEnded ? _steps.Result : TryResult.Abandoned);
+            strategy.Ended(_steps.Context, isKnown ? _steps.Result : TryResult.Abandoned);
         }
-#pragma warning disable CA1031 // The program's own code. The first failure counts.
-        catch (Exception)
+#pragma warning disable CA1031 // The program's own code. What came first counts, but a mistake of Spruit's own does not hide a lack of memory.
+        catch (Exception thrown)
 #pragma warning restore CA1031
         {
-            // Whoever waits hears the first one.
-        }
-    }
-
-    private async Task GoThroughAsync()
-    {
-        while (_steps.Step is not RequestStep.Done)
-        {
-            switch (_steps.Step)
+            LackLook lack = LackOfMemory.LookAt(thrown);
+            if (lack is LackLook.Inside)
             {
-                case RequestStep.Prepare:
-                    if (await PrepareAsync(isAfterWait: false).ConfigureAwait(false))
-                    {
-                        GoOn(_steps.Ready);
-                    }
-                    break;
-                case RequestStep.Wait:
-                    if (
-                        await WaitAsync(_steps.Wait).ConfigureAwait(false)
-                        && (work.HasToken || await PrepareAsync(isAfterWait: true).ConfigureAwait(false))
-                    )
-                    {
-                        GoOn(_steps.WaitIsOver);
-                    }
-                    break;
-                case RequestStep.Send:
-                    await SendAsync().ConfigureAwait(false);
-                    break;
-                case RequestStep.Pause:
-                    if (await WaitAsync(RequestSteps.PauseAfterNo).ConfigureAwait(false))
-                    {
-                        GoOn(_steps.PauseIsOver);
-                    }
-                    break;
-                default:
-                    Ask();
-                    break;
+                Note(RequestEndReason.StrategyThrew, thrown, lack);
+            }
+            else if (lack is LackLook.OnlyForTheLook)
+            {
+                NoteLack();
             }
         }
     }
@@ -150,7 +263,6 @@ internal sealed class RequestRun<T>(
         RequestStep step = _steps.Step;
         TimeSpan? wait = null;
         bool yes = false;
-        Exception? thrown = null;
         try
         {
             switch (step)
@@ -172,14 +284,11 @@ internal sealed class RequestRun<T>(
         catch (Exception exception)
 #pragma warning restore CA1031
         {
-            thrown = exception;
+            NoteThrown(exception);
+            return;
         }
         // Not in there: if this fails, it was not the strategy that threw.
-        if (thrown is not null)
-        {
-            _steps.Threw(thrown, Now);
-        }
-        else if (step is RequestStep.AskWaitBefore)
+        if (step is RequestStep.AskWaitBefore)
         {
             _steps.Granted(wait, Now);
         }
@@ -198,7 +307,8 @@ internal sealed class RequestRun<T>(
     {
         if (cancellationToken.IsCancellationRequested)
         {
-            _steps.Stop(isCancelled: true, Now);
+            // It is only kept here, or takes the place of an end that has its time already. So no look at the clock is needed.
+            _steps.Stop(isCancelled: true, _last);
         }
     }
 
@@ -216,8 +326,24 @@ internal sealed class RequestRun<T>(
         {
             return await PrepareAsync(isAfterWait, cancellationToken).ConfigureAwait(false) || HearWhyNot();
         }
+        RequestWait wait = new(clock, _began, limit, countsSilence: false, cancellationToken);
+        await using ConfiguredAsyncDisposable letsGo = wait.ConfigureAwait(false);
+        try
+        {
+            return await PrepareWithinAsync(wait, isAfterWait).ConfigureAwait(false);
+        }
+        catch (Exception failure)
+        {
+            // Before the wait is let go of, since that can fail too.
+            NoteIfLack(failure);
+            throw;
+        }
+    }
+
+    /// <summary>The same with a wait that ends it at the limit or with a cancellation.</summary>
+    private async Task<bool> PrepareWithinAsync(RequestWait wait, bool isAfterWait)
+    {
         WorkStop stop = new();
-        using RequestWait wait = new(clock, _began, limit, countsSilence: false, cancellationToken);
         Task<bool> prepared = PrepareAsync(isAfterWait, stop.Token);
         wait.ComesWith(prepared);
         WaitEnd end = await wait.SettledAsync().ConfigureAwait(false);
@@ -235,12 +361,9 @@ internal sealed class RequestRun<T>(
         {
             // The strategy can block this thread beyond the limit while a token is looked for. What was over first counts.
             _steps.Stop(isCancelled: false, Now);
+            return false;
         }
-        else
-        {
-            _steps.HasNoToken(Now);
-        }
-        return false;
+        return HearWhyNot();
     }
 
     private Task<bool> PrepareAsync(bool isAfterWait, CancellationToken stop) =>
@@ -253,7 +376,10 @@ internal sealed class RequestRun<T>(
         switch (work.NotPrepared)
         {
             case { Reason: RequestEndReason.StrategyThrew, Exception: { } exception }:
-                _steps.TokenThrew(exception, Now);
+                NoteThrown(exception);
+                break;
+            case { Reason: RequestEndReason.LacksMemory }:
+                NoteLack();
                 break;
             case { Reason: var reason }:
                 _steps.Stop(reason is RequestEndReason.Cancelled, Now);
@@ -281,20 +407,24 @@ internal sealed class RequestRun<T>(
             return true;
         }
         TimeSpan until = After(time);
-        using RequestWait wait = new(
-            clock,
-            _began,
-            limit < until ? limit : until,
-            countsSilence: false,
-            cancellationToken
-        );
-        if (await wait.SettledAsync().ConfigureAwait(false) is WaitEnd.TimeIsOver)
+        RequestWait wait = new(clock, _began, limit < until ? limit : until, countsSilence: false, cancellationToken);
+        await using ConfiguredAsyncDisposable letsGo = wait.ConfigureAwait(false);
+        try
         {
-            // If the limit is over too, the steps see that by the time.
-            return true;
+            if (await wait.SettledAsync().ConfigureAwait(false) is WaitEnd.TimeIsOver)
+            {
+                // If the limit is over too, the steps see that by the time.
+                return true;
+            }
+            _steps.Stop(isCancelled: true, Now);
+            return false;
         }
-        _steps.Stop(isCancelled: true, Now);
-        return false;
+        catch (Exception failure)
+        {
+            // Before the wait is let go of, since that can fail too.
+            NoteIfLack(failure);
+            throw;
+        }
     }
 
     /// <summary>
@@ -304,7 +434,8 @@ internal sealed class RequestRun<T>(
     private async Task SendAsync()
     {
         WorkStop stop = new();
-        using RequestWait wait = new(clock, _began, limit, countsSilence: true, cancellationToken);
+        RequestWait wait = new(clock, _began, limit, countsSilence: true, cancellationToken);
+        await using ConfiguredAsyncDisposable letsGo = wait.ConfigureAwait(false);
         TryAnswer<T>? came = null;
         WaitEnd end;
         try
@@ -319,9 +450,11 @@ internal sealed class RequestRun<T>(
                 came = await sent.ConfigureAwait(false);
             }
         }
-        catch (Exception)
+        catch (Exception failure)
         {
-            // Memory can be lacking for a timer, or for the try itself. Nobody would wait for the try any more, and nobody would tell it.
+            // Memory can be lacking for a timer, or for the try itself. The wait is let go of behind this, and that can fail too.
+            NoteIfLack(failure);
+            // Nobody would wait for the try any more, and nobody would tell it.
             work.TryIsOver(counts: false);
             stop.Tell();
             throw;
@@ -329,9 +462,16 @@ internal sealed class RequestRun<T>(
         if (came is { } answer)
         {
             _brought = answer.Answer;
-            _isAnswer = answer.Outcome.Failure is null;
+            _isAnswer = answer.Outcome is { Failure: null, LacksMemory: false };
+            if (answer.Outcome.LacksMemory)
+            {
+                NoteLack();
+            }
             work.TryIsOver(counts: true);
-            _steps.TryIsOver(answer.Outcome, Now);
+            if (_first is null)
+            {
+                _steps.TryIsOver(answer.Outcome, Now);
+            }
             return;
         }
         work.TryIsOver(counts: false);

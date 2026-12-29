@@ -166,10 +166,11 @@ internal sealed class PartitionListing(PartitionNames names, ListBounds bounds)
                 }
             );
         }
-        catch (InvalidOperationException failed) when (failed.InnerException is OperationCanceledException cancelled)
+        catch (InvalidOperationException failed)
+            when (failed.InnerException is OperationCanceledException or OutOfMemoryException)
         {
             // .NET puts whatever a comparison throws into an exception of its own.
-            ExceptionDispatchInfo.Throw(cancelled);
+            ExceptionDispatchInfo.Throw(failed.InnerException);
         }
         int count = 0;
         Kept? lastSure = null;

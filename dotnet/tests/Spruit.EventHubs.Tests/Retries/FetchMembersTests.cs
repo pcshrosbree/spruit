@@ -749,6 +749,32 @@ public sealed class FetchMembersTests
         fetch.HasFailedToRenew.ShouldBeTrue();
     }
 
+    /// <summary>
+    /// No token has come, and no other try is allowed. `Ended` runs out of memory then. All who still wait hear that, also one that is cancelled while the strategy
+    /// runs. One that had gone before keeps its own end (decision 0132, point 1).
+    /// </summary>
+    [Fact]
+    public void Threw_LackOfMemoryInEnded_ReachesAllWhoStillWait()
+    {
+        (FetchMembers fetch, FetchMember gone) = Began(60);
+        FetchMember marked = Joined(fetch, 60, At(0));
+        FetchMember waits = Joined(fetch, 60, At(0));
+        Send(fetch);
+        fetch.Leave(gone, isCancelled: true, At(1));
+        fetch.TryIsOver(s_noToken, Seconds(2), At(2));
+        fetch.Step.ShouldBe(RequestStep.TellEnded);
+        fetch.Leave(marked, isCancelled: true, At(3));
+
+#pragma warning disable CA2201, MA0012 // It stands in for the runtime's.
+        InvalidOperationException lack = new("Ended", new OutOfMemoryException());
+#pragma warning restore CA2201, MA0012
+        fetch.Threw(lack, At(4));
+
+        Reason(gone).ShouldBe(RequestEndReason.Cancelled);
+        (Reason(marked), Reason(waits)).ShouldBe((RequestEndReason.StrategyThrew, RequestEndReason.StrategyThrew));
+        (marked.End?.Exception, waits.End?.Exception).ShouldBe((lack, lack));
+    }
+
     /// <summary>The background has begun it, and somebody needs it now: the background goes in that step, and its thirty seconds with it.</summary>
     [Fact]
     public void TryJoin_BegunInBackground_EndsTheBackgroundAndTheCutOff()

@@ -158,7 +158,7 @@ public sealed class RequestWaitTests
         (await settled).ShouldBe(WaitEnd.Came);
         int before = clock.Set.Count;
 #pragma warning disable IDISP016 // That it is over is what the test is about.
-        wait.Dispose();
+        await wait.DisposeAsync();
 
         wait.BeginAnew();
         wait.StandStill();

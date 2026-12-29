@@ -22,7 +22,7 @@ internal static class StorageFailure
     /// <param name="current">The try.</param>
     public static TryAnswer<StorageAnswer<T>> Of<T>(StorageTry current)
     {
-        if (current.Failure is { } failure && IsLackOfMemory(failure))
+        if (current.LacksMemory)
         {
             // A step of the program can catch it, and let something else come out.
             return WithoutMemory<T>(current);
@@ -135,8 +135,12 @@ internal static class StorageFailure
         return Over<T>(current.Kind is RequestKind.ListFiles ? AnswerFault.NoListing : AnswerFault.Unexpected, current);
     }
 
+    /// <summary>No other try. A lack of memory is no answer, whoever has noted it, such as the program's credential in the middle of the try.</summary>
     private static TryAnswer<StorageAnswer<T>> Over<T>(AnswerFault fault, StorageTry current) =>
-        new(new TryOutcome(null), new StorageAnswer<T>(fault, current.Head));
+        new(
+            new TryOutcome(null, LacksMemory: fault is AnswerFault.NoMemory),
+            new StorageAnswer<T>(fault, current.Head)
+        );
 
     private static TryAnswer<StorageAnswer<T>> Again<T>(
         RetryFailure failure,

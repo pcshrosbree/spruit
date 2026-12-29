@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using System.Xml;
 using Azure;
 using Azure.Core.Pipeline;
 using Azure.Storage.Blobs;
@@ -463,7 +464,102 @@ public sealed class StorageFailureTests
 
         TryAnswer<StorageAnswer<bool>> answer = StorageFailure.Of<bool>(current);
 
-        (answer.Outcome.Failure, answer.Answer.Fault).ShouldBe((null, AnswerFault.NoMemory));
+        (answer.Outcome, answer.Answer.Fault).ShouldBe((new TryOutcome(null, LacksMemory: true), AnswerFault.NoMemory));
+    }
+
+    /// <summary>
+    /// A try can fail twice, such as while the body comes and again when it is closed. A step of the program can swallow what comes out, so the try alone
+    /// knows. The last failure counts, but a lack of memory goes before every other, whichever came first.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    public void Fails_Twice_KeepsTheLastOneOrTheLackOfMemory(bool isFirstLack, bool isSecondLack, bool lacks)
+    {
+        StorageTry current = new(RequestKind.ListFiles, new SilenceCount());
+        current.Begins(new AnswerHead(200, null, null), null);
+        IOException first = new(Secret, LackIf(isFirstLack));
+        IOException second = new(Secret, LackIf(isSecondLack));
+
+        current.Fails(first).ShouldBeFalse();
+        current.Fails(second).ShouldBeFalse();
+
+        current.Failure.ShouldBeSameAs(isFirstLack ? first : second);
+        StorageFailure.Of<bool>(current).Outcome.LacksMemory.ShouldBe(lacks);
+
+#pragma warning disable CA2201 // It stands in for the runtime's.
+        static Exception? LackIf(bool isLack) => isLack ? new OutOfMemoryException(Secret) : null;
+#pragma warning restore CA2201
+    }
+
+    /// <summary>All went well by the answer, and only the try knows that memory was lacking behind it. So the answer isn't good, and no other failure is made up.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void KeepsLack_BehindAGoodAnswer_CountsOnlyIfItIsOne(bool isLack)
+    {
+        StorageTry current = new(RequestKind.ListFiles, new SilenceCount());
+        current.Begins(new AnswerHead(200, null, null), null);
+#pragma warning disable CA2201 // It stands in for the runtime's.
+        Exception exception = isLack ? new OutOfMemoryException(Secret) : new IOException(Secret);
+#pragma warning restore CA2201
+
+        current.KeepsLack(exception).ShouldBeFalse();
+        // What comes later takes nothing back.
+        current.KeepsLack(new IOException(Secret)).ShouldBeFalse();
+
+        (current.LacksMemory, current.IsGood, current.Failure).ShouldBe((isLack, !isLack, null));
+    }
+
+    /// <summary>A page over which the reader of XML fails.</summary>
+    private sealed class Unreadable(byte[] page, Exception exception)
+        : MemoryStream(page, 0, page.Length, writable: false, publiclyVisible: true)
+    {
+        public override int Read(byte[] buffer, int offset, int count) => throw exception;
+
+        public override int Read(Span<byte> buffer) => throw exception;
+    }
+
+    /// <summary>Broken XML is no listing. But a lack of memory says nothing about the page, also if it stands inside the reader's exception.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FaultOf_TheReaderOfXmlFails_SaysWhetherMemoryWasLacking(bool isLack)
+    {
+#pragma warning disable CA2201 // It stands in for the runtime's.
+        XmlException exception = new(Secret, isLack ? new OutOfMemoryException(Secret) : null);
+#pragma warning restore CA2201
+        using Unreadable page = new("<a></a>"u8.ToArray(), exception);
+
+        ListingBody.FaultOf(page).ShouldBe(isLack ? AnswerFault.NoMemory : AnswerFault.NoListing);
+    }
+
+    /// <summary>Pages that can't be had, and which then can't be closed either.</summary>
+    private sealed class NoPages(Exception moving) : IAsyncEnumerator<Page<BlobItem>>
+    {
+        public Page<BlobItem> Current => throw new NotSupportedException();
+
+        public ValueTask<bool> MoveNextAsync() => ValueTask.FromException<bool>(moving);
+
+        public ValueTask DisposeAsync() => ValueTask.FromException(new NotSupportedException());
+    }
+
+    /// <summary>The exception of closing them comes out. The try has kept the first one if that was a lack of memory.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PageAsync_ThePagesCannotBeClosedEither_ALackOfMemoryIsKept(bool isLack)
+    {
+        StorageTry current = new(RequestKind.ListFiles, new SilenceCount());
+#pragma warning disable CA2201 // It stands in for the runtime's.
+        Exception exception = isLack ? new OutOfMemoryException(Secret) : new IOException(Secret);
+#pragma warning restore CA2201
+        NoPages pages = new(exception);
+
+        await Should.ThrowAsync<NotSupportedException>(() => StorageContainer.PageAsync(pages, current));
+
+        current.LacksMemory.ShouldBe(isLack);
     }
 
     /// <summary>It can stand behind another failure, and as deep as somebody likes.</summary>
@@ -494,7 +590,10 @@ public sealed class StorageFailureTests
         using HttpClient connection = Failing(isInside ? new HttpRequestException(Secret, lack) : lack);
 
         (await ListAsync(connection)).ShouldBe(
-            new(new TryOutcome(null), new StorageAnswer<ListingPage>(AnswerFault.NoMemory, head: null))
+            new(
+                new TryOutcome(null, LacksMemory: true),
+                new StorageAnswer<ListingPage>(AnswerFault.NoMemory, head: null)
+            )
         );
     }
 
@@ -506,7 +605,10 @@ public sealed class StorageFailureTests
         StorageContainer container = await SignedIn.ContainerAsync(s_address, connection);
 
         (await container.ListAsync("", null, null, new NoRoom(), Cancel)).ShouldBe(
-            new(new TryOutcome(null), new StorageAnswer<ListingPage>(AnswerFault.NoMemory, head: null))
+            new(
+                new TryOutcome(null, LacksMemory: true),
+                new StorageAnswer<ListingPage>(AnswerFault.NoMemory, head: null)
+            )
         );
     }
 
@@ -541,6 +643,58 @@ public sealed class StorageFailureTests
     {
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
             ValueTask.FromException<int>(exception);
+    }
+
+    /// <summary>A body for which memory is lacking, and which then can't be closed. Whoever closes it again has no trouble.</summary>
+    private sealed class CannotBeClosed(Exception reading, Exception closing) : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, System.Net.TransportContext? context) =>
+            throw new NotSupportedException();
+
+        protected override Task<Stream> CreateContentReadStreamAsync() =>
+            Task.FromResult<Stream>(new Body(reading, closing));
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+
+        private sealed class Body(Exception reading, Exception closing) : MemoryStream
+        {
+            private bool _isClosed;
+
+            public override ValueTask<int> ReadAsync(
+                Memory<byte> buffer,
+                CancellationToken cancellationToken = default
+            ) => ValueTask.FromException<int>(reading);
+
+            public override ValueTask DisposeAsync()
+            {
+                bool isFirst = !_isClosed;
+                _isClosed = true;
+                return isFirst ? ValueTask.FromException(closing) : base.DisposeAsync();
+            }
+        }
+    }
+
+    /// <summary>What .NET throws when it closes the body comes out in the place of the first exception. A lack of memory counts all the same, whichever of the two it was.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ListAsync_LackOfMemoryAndABodyThatCannotBeClosed_IsTheLackOfMemory(bool isLackFirst)
+    {
+#pragma warning disable CA2201 // It stands in for the runtime's.
+        OutOfMemoryException lack = new(Secret);
+#pragma warning restore CA2201
+        IOException other = new(Secret);
+        using CannotBeClosed body = new(isLackFirst ? lack : other, isLackFirst ? other : lack);
+        using Answers network = new(body);
+        using HttpClient connection = new(network);
+
+        TryAnswer<StorageAnswer<ListingPage>> answer = await ListAsync(connection);
+
+        (answer.Outcome.LacksMemory, answer.Answer.Fault).ShouldBe((true, AnswerFault.NoMemory));
     }
 
     private sealed class Answers(HttpContent body) : HttpMessageHandler

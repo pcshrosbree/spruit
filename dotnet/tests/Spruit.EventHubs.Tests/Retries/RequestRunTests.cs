@@ -39,6 +39,9 @@ public sealed class RequestRunTests
 
         public RetryFailure Failure { get; init; } = RetryFailure.Busy;
 
+        /// <summary>There is not enough memory for a try.</summary>
+        public bool LacksMemory { get; init; }
+
         /// <summary>Runs before the outcome of a try is there.</summary>
         public Action<ITryReport>? InSend { get; init; }
 
@@ -67,7 +70,7 @@ public sealed class RequestRunTests
             Sent.ShouldBeLessThan(MostTries);
             return Task.FromResult<TryAnswer<string>>(
                 Sent > failures
-                    ? new(new TryOutcome(null), "whole")
+                    ? new(new TryOutcome(null, LacksMemory: LacksMemory), "whole")
                     : new(new TryOutcome(Failure, Failure is RetryFailure.Busy ? 503 : null), "what came with it")
             );
         }
@@ -467,6 +470,338 @@ public sealed class RequestRunTests
         (heard, ended).ShouldBe((failure, 1));
     }
 
+    /// <summary>
+    /// Storage has answered, and the run fails before the strategy hears of that. After a mistake, it hears of the answer. If memory was lacking, it hears that nothing
+    /// came of the wait. What it throws then changes nothing, unless that is the lack of memory (decision 0130, points 13 and 15).
+    /// </summary>
+    [Theory]
+    [InlineData("mistake", "nothing", "mistake", nameof(TryResult.Answered))]
+    [InlineData("mistake", "mistake", "mistake", nameof(TryResult.Answered))]
+    [InlineData("mistake", "lack", "lack in Ended", nameof(TryResult.Answered))]
+    [InlineData("mistake", "lack inside", "lack in Ended", nameof(TryResult.Answered))]
+    [InlineData("lack", "nothing", "lack", nameof(TryResult.Abandoned))]
+    [InlineData("lack inside", "nothing", "lack", nameof(TryResult.Abandoned))]
+    [InlineData("lack", "mistake", "lack", nameof(TryResult.Abandoned))]
+    [InlineData("lack", "lack", "lack", nameof(TryResult.Abandoned))]
+    public async Task RunAsync_FailsAfterTheAnswer_TheLackOfMemoryCountsAndIsTold(
+        string first,
+        string thrownInEnded,
+        string heard,
+        string told
+    )
+    {
+        using RequestClock clock = new();
+        Exception? failure = Made(first);
+        Exception? another = Made(thrownInEnded);
+        TaskCompletionSource<TryAnswer<string>> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        NoWait strategy = new()
+        {
+            InEnded = () =>
+            {
+                clock.OnTimerOver = null;
+                if (another is not null)
+                {
+                    throw another;
+                }
+            },
+        };
+        RequestRun<string> request = Request(new Later(answer.Task), strategy, clock, TimeSpan.FromMinutes(5));
+        Task run = request.RunAsync();
+        clock.OnTimerOver = () => throw failure!; // Each first failure is one.
+
+        answer.SetResult(new TryAnswer<string>(new TryOutcome(null), "whole"));
+
+        Exception? came = await Record.ExceptionAsync(() =>
+            run.WaitAsync(s_longEnough, TestContext.Current.CancellationToken)
+        );
+        came.ShouldBeSameAs(heard is "mistake" ? failure : null);
+        if (heard is not "mistake")
+        {
+            RequestEnd end = request.Take().End;
+            (end.Reason, end.Exception).ShouldBe(
+                heard is "lack" ? (RequestEndReason.LacksMemory, null) : (RequestEndReason.StrategyThrew, another)
+            );
+        }
+        strategy.Results.Select(static result => result.ToString()).ShouldBe([told]);
+
+        static Exception? Made(string what)
+        {
+#pragma warning disable CA2201, MA0012 // It stands in for the runtime's.
+            return what switch
+            {
+                "nothing" => null,
+                "mistake" => new InvalidOperationException("made up"),
+                "lack" => new OutOfMemoryException(),
+                _ => new InvalidOperationException("made up", new OutOfMemoryException()),
+            };
+#pragma warning restore CA2201, MA0012
+        }
+    }
+
+    /// <summary>Storage that answers when the test says so.</summary>
+    private sealed class Later(Task<TryAnswer<string>> answer) : IRequestWork<string>
+    {
+        /// <summary>Runs when the request has decided about the try, before it notes that.</summary>
+        public Action? InTryIsOver { get; init; }
+
+        public bool HasToken => true;
+
+        public bool KeepsTime => false;
+
+        public RequestEnd? NotPrepared => null;
+
+        public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop) => Task.FromResult(true);
+
+        public Task<bool> PrepareAfterWaitAsync(TimeSpan? left, CancellationToken stop) => Task.FromResult(true);
+
+        public void TryIsOver(bool counts) => InTryIsOver?.Invoke();
+
+#pragma warning disable VSTHRD003 // The test ends it, and needs no thread for that.
+        public Task<TryAnswer<string>> SendAsync(ITryReport report, CancellationToken stop) => answer;
+#pragma warning restore VSTHRD003
+    }
+
+    private static void ThrowLack()
+    {
+#pragma warning disable CA2201, MA0012 // It stands in for the runtime's.
+        throw new OutOfMemoryException();
+#pragma warning restore CA2201, MA0012
+    }
+
+    /// <summary>
+    /// The try has ended for lack of memory. Whatever fails after that does not take its place: Spruit's own timer or clock, or the strategy when it hears of it. And
+    /// the strategy hears of it once.
+    /// </summary>
+    [Theory]
+    [InlineData("the timer")]
+    [InlineData("the timer, and Ended throws")]
+    [InlineData("the timer, and Ended lacks memory")]
+    [InlineData("the clock after Ended")]
+    [InlineData("the clock at the end")]
+    [InlineData("the clock at once")]
+    public async Task RunAsync_SomethingFailsAfterALackOfMemory_TheLackStays(string fails)
+    {
+        using RequestClock clock = new();
+        using CancellationTokenSource program = new();
+        void FailNext() => clock.AfterNextLook = static () => throw new InvalidOperationException("the clock");
+        TaskCompletionSource<TryAnswer<string>> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Later work = new(answer.Task) { InTryIsOver = fails is "the clock at once" ? FailNext : null };
+        NoWait strategy = new()
+        {
+            InEnded = () =>
+            {
+                clock.OnTimerOver = null;
+                if (fails is "the clock after Ended")
+                {
+                    FailNext();
+                }
+                if (fails.EndsWith("Ended throws", StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException("Ended");
+                }
+                if (fails.EndsWith("Ended lacks memory", StringComparison.Ordinal))
+                {
+                    ThrowLack();
+                }
+            },
+        };
+        RequestRun<string> request = Request(work, strategy, clock, TimeSpan.FromMinutes(5), program.Token);
+        Task run = request.RunAsync();
+        if (fails.StartsWith("the timer", StringComparison.Ordinal))
+        {
+            clock.OnTimerOver = static () => throw new InvalidOperationException("the timer");
+        }
+
+        answer.SetResult(new TryAnswer<string>(new TryOutcome(null, LacksMemory: true), "what came"));
+        await run.WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
+
+        if (fails is "the clock at the end")
+        {
+            await program.CancelAsync();
+            FailNext();
+        }
+        RequestResult<string> result = request.Take();
+        (result.End.Reason, result.HasAnswer(out _)).ShouldBe((RequestEndReason.LacksMemory, false));
+        strategy.Results.ShouldBe([TryResult.Abandoned]);
+    }
+
+    /// <summary>
+    /// The strategy throws, and right after that Spruit's clock fails, or once the strategy has heard the end. The program gets what the strategy threw, since that came
+    /// first.
+    /// </summary>
+    [Theory]
+    [InlineData("WaitBefore", 0)]
+    [InlineData("MaySend", 1)]
+    [InlineData("MaySend, and Ended lacks memory", 1)]
+    [InlineData("MaySend, and the clock again after Ended", 1)]
+    [InlineData("Ended", 1)]
+    public async Task RunAsync_ClockFailsAfterTheStrategyThrew_TheProgramGetsWhatItThrew(string call, int ended)
+    {
+        using RequestClock clock = new();
+        InvalidOperationException thrown = new("the strategy's");
+        void FailNext() => clock.AfterNextLook = static () => throw new InvalidOperationException("the clock");
+        void Throw()
+        {
+            FailNext();
+            throw thrown;
+        }
+        NoWait strategy = new()
+        {
+            InWaitBefore = call is "WaitBefore" ? Throw : null,
+            InMaySend = call.StartsWith("MaySend", StringComparison.Ordinal) ? Throw : null,
+            InEnded = call switch
+            {
+                "Ended" => Throw,
+                "MaySend, and Ended lacks memory" => ThrowLack,
+                "MaySend, and the clock again after Ended" => FailNext,
+                _ => null,
+            },
+        };
+        RequestRun<string> request = Request(new AtOnce(failures: 0), strategy, clock);
+
+        await request.RunAsync().WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
+
+        RequestEnd end = request.Take().End;
+        (end.Reason, end.Exception).ShouldBe((RequestEndReason.StrategyThrew, thrown));
+        strategy.Results.Count.ShouldBe(ended);
+    }
+
+    /// <summary>The strategy throws, and then takes a minute to hear of the end. The end's time is that of the exception.</summary>
+    [Fact]
+    public async Task RunAsync_EndedTakesLongAfterTheStrategyThrew_TheTimeIsThatOfTheException()
+    {
+        using RequestClock clock = new();
+        NoWait strategy = new()
+        {
+            InMaySend = () =>
+            {
+                clock.Now += TimeSpan.FromSeconds(2);
+                throw new InvalidOperationException("the strategy's");
+            },
+            InEnded = () => clock.Now += TimeSpan.FromMinutes(1),
+        };
+        RequestRun<string> request = Request(new AtOnce(failures: 0), strategy, clock);
+
+        await request.RunAsync().WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
+
+        strategy.Results.ShouldBe([TryResult.Abandoned]);
+        request.Take().End.Elapsed.ShouldBe(TimeSpan.FromSeconds(2));
+    }
+
+    /// <summary>Memory was lacking for the try, and the program cancels or the limit is over before the request hears of that. What is there first counts.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RunAsync_CancelledOrLateWhenALackOfMemoryIsThere_EndsWithTheLack(bool isCancelled)
+    {
+        using RequestClock clock = new();
+        using CancellationTokenSource program = new();
+        AtOnce work = new(failures: 0)
+        {
+            InSend = _ =>
+            {
+                if (isCancelled)
+                {
+#pragma warning disable VSTHRD103 // The work is no async code here.
+                    program.Cancel();
+#pragma warning restore VSTHRD103
+                }
+                else
+                {
+                    clock.Now += TimeSpan.FromMinutes(6);
+                }
+            },
+            LacksMemory = true,
+        };
+        RequestRun<string> request = Request(work, new NoWait(), clock, TimeSpan.FromMinutes(5), program.Token);
+
+        await request.RunAsync().WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
+
+        request.Take().End.Reason.ShouldBe(RequestEndReason.LacksMemory);
+    }
+
+    /// <summary>
+    /// Memory was lacking when the token was fetched after a wait. That is what ends the request, and the strategy hears that nothing came of the wait. A lack of
+    /// memory in `Ended` is only the second one.
+    /// </summary>
+    [Fact]
+    public async Task RunAsync_LackOfMemoryForTheTokenAfterAWait_StaysTheFirst()
+    {
+        using RequestClock clock = new();
+        NoWait strategy = new() { InEnded = ThrowLack };
+        RequestRun<string> request = Request(new LacksItAfterAWait(), strategy, clock);
+
+        await request.RunAsync().WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
+
+        RequestEnd end = request.Take().End;
+        (end.Reason, end.Exception, end.Tries).ShouldBe((RequestEndReason.LacksMemory, null, 0));
+        strategy.Results.ShouldBe([TryResult.Abandoned]);
+    }
+
+    /// <summary>There is a token before the wait. After it, there is not enough memory to get the next one.</summary>
+    private sealed class LacksItAfterAWait : IRequestWork<string>
+    {
+        public bool HasToken => false;
+
+        public bool KeepsTime => true;
+
+        public RequestEnd? NotPrepared => new(RequestEndReason.LacksMemory, TimeSpan.Zero, 0, LastFailure: null);
+
+        public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop) => Task.FromResult(true);
+
+        public Task<bool> PrepareAfterWaitAsync(TimeSpan? left, CancellationToken stop) => Task.FromResult(false);
+
+        public void TryIsOver(bool counts) { }
+
+        public Task<TryAnswer<string>> SendAsync(ITryReport report, CancellationToken stop) =>
+            throw new InvalidOperationException("nothing goes out without a token");
+    }
+
+    /// <summary>Memory is lacking for the timer of the wait. Then the wait can't be let go of either, by a mistake. The lack of memory stays.</summary>
+    [Fact]
+    public async Task RunAsync_LackOfMemoryForTheTimerAndThenAMistake_TheLackStays()
+    {
+        using RequestClock clock = new();
+        clock.OnTimer = ThrowLack;
+        NoWait strategy = new();
+        int over = 0;
+        Later work = new(new TaskCompletionSource<TryAnswer<string>>().Task)
+        {
+            InTryIsOver = () =>
+            {
+                over++;
+                clock.AfterNextLook = static () => throw new InvalidOperationException("the clock");
+            },
+        };
+        RequestRun<string> request = Request(work, strategy, clock, TimeSpan.FromMinutes(5));
+
+        await request.RunAsync().WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
+
+        (request.Take().End.Reason, over).ShouldBe((RequestEndReason.LacksMemory, 1));
+        strategy.Results.ShouldBe([TryResult.Abandoned]);
+    }
+
+    /// <summary>What the try has left stays for the error, and is no answer.</summary>
+    [Fact]
+    public async Task Take_LackOfMemoryInTheTry_IsNoAnswer()
+    {
+        using RequestClock clock = new();
+        NoWait strategy = new();
+        RequestRun<string> request = Request(
+            new Later(Task.FromResult(new TryAnswer<string>(new TryOutcome(null, LacksMemory: true), "what came"))),
+            strategy,
+            clock
+        );
+
+        await request.RunAsync().WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
+
+        RequestResult<string> result = request.Take();
+        (result.End.Reason, result.HasAnswer(out _), result.LastFailed).ShouldBe(
+            (RequestEndReason.LacksMemory, false, "what came")
+        );
+        strategy.Results.ShouldBe([TryResult.Abandoned]);
+    }
+
     /// <summary>The same if already the look at the token fails.</summary>
     [Fact]
     public async Task RunAsync_LookAtTheTokenFails_TheStrategyHearsTheEnd()
@@ -488,6 +823,9 @@ public sealed class RequestRunTests
     /// <summary>Work that gets no token, and says why.</summary>
     private sealed class NoToken(RequestEndReason? why) : IRequestWork<string>
     {
+        /// <summary>It has one before the first question, and none after the wait.</summary>
+        public bool HasOneBefore { get; init; }
+
         public bool HasToken => false;
 
         public bool KeepsTime => true;
@@ -495,7 +833,7 @@ public sealed class RequestRunTests
         public RequestEnd? NotPrepared =>
             why is { } reason ? new RequestEnd(reason, TimeSpan.Zero, 0, LastFailure: null) : null;
 
-        public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop) => Task.FromResult(false);
+        public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop) => Task.FromResult(HasOneBefore);
 
         public Task<bool> PrepareAfterWaitAsync(TimeSpan? left, CancellationToken stop) => Task.FromResult(false);
 

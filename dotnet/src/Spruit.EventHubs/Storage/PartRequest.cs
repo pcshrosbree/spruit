@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Spruit.EventHubs.Retries;
 
@@ -135,7 +136,8 @@ internal static class PartRequest
             long began = clock.GetTimestamp();
             while (!progress.TryTakePiece(out Task? free))
             {
-                using RequestWait wait = new(clock, began, left, countsSilence: false, stop);
+                RequestWait wait = new(clock, began, left, countsSilence: false, stop);
+                await using ConfiguredAsyncDisposable letsGo = wait.ConfigureAwait(false);
                 wait.ComesWith(free);
                 WaitEnd end = await wait.SettledAsync().ConfigureAwait(false);
                 if (end is not WaitEnd.Came)

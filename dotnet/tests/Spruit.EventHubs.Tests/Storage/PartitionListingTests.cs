@@ -326,15 +326,19 @@ public sealed class PartitionListingTests
     }
 
     /// <summary>.NET would put it into an exception that says only that a comparison has failed.</summary>
-    [Fact]
-    public void PutInOrder_TheLookThrows_ThatVeryExceptionComesOut()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PutInOrder_TheLookThrows_ThatVeryExceptionComesOut(bool lacksMemory)
     {
         PartitionListing listing = Listing();
         listing.Add(Entry("21/14.avro", 508)).ShouldBe(NameKind.File);
         listing.Add(Entry("21/15.avro", 508)).ShouldBe(NameKind.File);
-        OperationCanceledException thrown = new();
+#pragma warning disable CA2201 // It stands in for the runtime's.
+        Exception thrown = lacksMemory ? new OutOfMemoryException() : new OperationCanceledException();
+#pragma warning restore CA2201
 
-        Should.Throw<OperationCanceledException>(() => listing.PutInOrder(() => throw thrown)).ShouldBeSameAs(thrown);
+        Should.Throw(() => listing.PutInOrder(() => throw thrown), thrown.GetType()).ShouldBeSameAs(thrown);
     }
 
     /// <summary>With millions of files, that part takes its time too.</summary>

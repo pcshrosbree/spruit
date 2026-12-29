@@ -9,7 +9,10 @@ internal enum TryResult
     /// <summary>One of the failures of <see cref="RetryFailure"/>.</summary>
     Failed,
 
-    /// <summary>Given up before its outcome was known, or the strategy itself said that it may not go out.</summary>
+    /// <summary>
+    /// Given up before its outcome was known, or the strategy itself said that it may not go out. Also if memory ran out in a request to storage before this is
+    /// told, whatever storage had answered.
+    /// </summary>
     Abandoned,
 }
 

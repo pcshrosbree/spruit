@@ -247,7 +247,7 @@ public sealed class StorageFileReaderTests
     {
         InvalidOperationException thrown = new("made up");
         RequestEnd end = new(
-            hasThrown ? RequestEndReason.StrategyThrew : RequestEndReason.Answered,
+            hasThrown ? RequestEndReason.StrategyThrew : RequestEndReason.LacksMemory,
             TimeSpan.Zero,
             Tries: 1,
             LastFailure: null,
@@ -512,24 +512,14 @@ public sealed class StorageFileReaderTests
     }
 
     /// <summary>A lack of memory in a try is no failure of storage.</summary>
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Of_NoMemory_Throws(bool isOfTheToken)
+    [Fact]
+    public void Of_NoMemory_Throws()
     {
-        RequestEnd end = new(
-            isOfTheToken ? RequestEndReason.NoToken : RequestEndReason.Answered,
-            TimeSpan.Zero,
-            Tries: 1,
-            LastFailure: null
-        );
+        RequestEnd end = new(RequestEndReason.LacksMemory, TimeSpan.Zero, Tries: 1, LastFailure: null);
         PartResult failed = new(
-            new RequestResult<StorageAnswer<int>>(
-                end,
-                isOfTheToken ? default : new StorageAnswer<int>(AnswerFault.NoMemory, head: null)
-            ),
+            new RequestResult<StorageAnswer<int>>(end, new StorageAnswer<int>(AnswerFault.NoMemory, head: null)),
             BytesFromTheStart: 0,
-            new TokenResult(!isOfTheToken, Fault: isOfTheToken ? AnswerFault.NoMemory : null)
+            new TokenResult(IsThere: true)
         );
 
         Should.Throw<OutOfMemoryException>(() => FileFailure.Of(failed, last: null, Cancel));

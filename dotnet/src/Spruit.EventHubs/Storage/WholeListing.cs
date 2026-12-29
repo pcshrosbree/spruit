@@ -137,7 +137,7 @@ internal static class WholeListing
         CancellationToken stop
     )
     {
-        FileFailure.ThrowIfNoFailureOfStorage(request, token, stop);
+        FileFailure.ThrowIfNoFailureOfStorage(request, stop);
         bool isAnswered = request.HasAnswer(out StorageAnswer<ListingPage> answer);
         StorageAnswer<ListingPage> said = isAnswered ? answer : request.LastFailed;
         return new ListingFailure(

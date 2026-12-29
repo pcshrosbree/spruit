@@ -29,20 +29,7 @@ internal sealed class TryPolicy(Uri container, TimeProvider clock) : HttpPipelin
     {
         StorageTry current = StorageTry.Of(message)
             ?? throw new InvalidOperationException("A request to storage belongs to no try.");
-        if (!current.MaySend())
-        {
-            // A program can add steps of its own to all of the library's clients, and such a step can send again.
-            throw new InvalidOperationException("A try sends its request once.");
-        }
-        if (!LeadsToTheContainer(message.Request.Uri))
-        {
-            throw new InvalidOperationException("The request leads to another host than the container's.");
-        }
-        foreach (string name in s_traceHeaders)
-        {
-            message.Request.Headers.Remove(name);
-        }
-        current.GoesOut();
+        LetOut(message, current);
         try
         {
             await ProcessNextAsync(message, pipeline).ConfigureAwait(false);
@@ -52,14 +39,16 @@ internal sealed class TryPolicy(Uri container, TimeProvider clock) : HttpPipelin
             {
                 // Before anything else is looked at, also before the library sees a demand to sign in. The answer counts as one that broke off before its first byte. This
                 // exception is the one that .NET's client has for an answer that is no HTTP.
+                // It is made first: if memory is lacking for that, the end of the body can't take the place of it.
+                RequestFailedException wrong = new(
+                    "The length of the answer cannot be right.",
+                    new HttpRequestException(HttpRequestError.InvalidResponse)
+                );
                 await using ((response.ContentStream ?? Stream.Null).ConfigureAwait(false))
                 {
                     // With a body, the connection closes too: nobody can say where the next answer would begin. After an answer that cannot have one, such as a 204,
                     // that is known.
-                    throw new RequestFailedException(
-                        "The length of the answer cannot be right.",
-                        new HttpRequestException(HttpRequestError.InvalidResponse)
-                    );
+                    throw wrong;
                 }
             }
             current.Begins(
@@ -79,6 +68,36 @@ internal sealed class TryPolicy(Uri container, TimeProvider clock) : HttpPipelin
             }
         }
         catch (Exception exception) when (current.Fails(exception))
+        {
+            // The filter never says yes.
+        }
+    }
+
+    /// <summary>
+    /// Looks whether the request may go out, and says that it does. A refusal is nothing that the try has seen, so it keeps no more of it than whether memory was lacking. It
+    /// isn't async: so nothing goes on behind it that nobody hears of.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">It may not.</exception>
+    private void LetOut(HttpMessage message, StorageTry current)
+    {
+        try
+        {
+            if (!current.MaySend())
+            {
+                // A program can add steps of its own to all of the library's clients, and such a step can send again.
+                throw new InvalidOperationException("A try sends its request once.");
+            }
+            if (!LeadsToTheContainer(message.Request.Uri))
+            {
+                throw new InvalidOperationException("The request leads to another host than the container's.");
+            }
+            foreach (string name in s_traceHeaders)
+            {
+                message.Request.Headers.Remove(name);
+            }
+            current.GoesOut();
+        }
+        catch (Exception exception) when (current.KeepsLack(exception))
         {
             // The filter never says yes.
         }
@@ -120,14 +139,21 @@ internal sealed class TryPolicy(Uri container, TimeProvider clock) : HttpPipelin
         {
             await using (answer.ConfigureAwait(false))
             {
-                if (current is { Kind: RequestKind.ListFiles, Head.Status: 200 })
+                try
                 {
-                    body = await ListingBody.ReadAsync(answer, cancellationToken).ConfigureAwait(false);
-                    current.Fault = body is null ? AnswerFault.TooLarge : ListingBody.FaultOf(body);
+                    if (current is { Kind: RequestKind.ListFiles, Head.Status: 200 })
+                    {
+                        body = await ListingBody.ReadAsync(answer, cancellationToken).ConfigureAwait(false);
+                        current.Fault = body is null ? AnswerFault.TooLarge : ListingBody.FaultOf(body);
+                    }
+                    else if (current is { Part: { } part, Head.IsSuccess: true })
+                    {
+                        current.Fault = await part.TakeAsync(response, cancellationToken).ConfigureAwait(false);
+                    }
                 }
-                else if (current is { Part: { } part, Head.IsSuccess: true })
+                catch (Exception exception) when (current.Fails(exception))
                 {
-                    current.Fault = await part.TakeAsync(response, cancellationToken).ConfigureAwait(false);
+                    // The filter never says yes. It runs before the body is closed: if that fails too, its exception comes out in the place of this one.
                 }
             }
         }

@@ -1092,7 +1092,7 @@ public sealed class StorageSignInTests
             ServerAnswer.Of(401, headers: Demand)
         );
 
-        (answer.Outcome.Failure, answer.Answer.Fault).ShouldBe((null, AnswerFault.NoMemory));
+        (answer.Outcome, answer.Answer.Fault).ShouldBe((new TryOutcome(null, LacksMemory: true), AnswerFault.NoMemory));
         signIn.IsValid.ShouldBeTrue();
     }
 

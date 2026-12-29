@@ -5,12 +5,16 @@ using Xunit;
 
 namespace Spruit.EventHubs.Tests.Retries;
 
-/// <summary>Grants no wait at all, and notes the numbers of the requests.</summary>
+/// <summary>Grants no wait at all if nothing else is said, and notes the numbers of the requests.</summary>
 internal sealed class NoWait : IRetryStrategy
 {
     public HashSet<long> Numbers { get; } = [];
 
+    public TimeSpan Wait { get; init; }
+
     public Action? InWaitBefore { get; init; }
+
+    public Action? InMaySend { get; init; }
 
     public Action? InEnded { get; init; }
 
@@ -35,6 +39,7 @@ internal sealed class NoWait : IRetryStrategy
     public bool MaySend(RetryContext next)
     {
         Asked++;
+        InMaySend?.Invoke();
         return true;
     }
 
@@ -42,7 +47,7 @@ internal sealed class NoWait : IRetryStrategy
     {
         Numbers.Add(next.RequestNumber);
         InWaitBefore?.Invoke();
-        return TimeSpan.Zero;
+        return Wait;
     }
 
     public void Ended(RetryContext what, TryResult result)

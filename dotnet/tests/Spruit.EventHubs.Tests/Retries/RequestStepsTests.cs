@@ -36,6 +36,7 @@ public sealed class RequestStepsTests
         private bool _goesWithout;
         private bool _isStopped;
         private bool _isCancelled;
+        private bool _lacksMemory;
         private RequestEnd? _end;
 
         private RequestTime Time => new(_now, limit - _now, _now < neededFrom);
@@ -103,6 +104,7 @@ public sealed class RequestStepsTests
                 {
                     (reason is RequestEndReason.Answered).ShouldBe(isAnswered, "nothing else hides an answer [P20]");
                 }
+                (reason is RequestEndReason.LacksMemory).ShouldBe(_lacksMemory, "nothing hides a lack of memory");
                 (reason is RequestEndReason.NotNeeded && !_goesWithout).ShouldBeFalse();
                 (reason is RequestEndReason.Refused && _goesWithout).ShouldBeFalse("the old token does");
             }
@@ -160,6 +162,13 @@ public sealed class RequestStepsTests
 
         private void Send(Move move)
         {
+            if (move.Outcome == 8)
+            {
+                _lacksMemory = true;
+                _mayRetry = false;
+                _steps.TryIsOver(new TryOutcome(null, LacksMemory: true), Time);
+                return;
+            }
             RetryFailure? failure = move.Outcome < 7 ? (RetryFailure)move.Outcome : null;
             _mayRetry = failure switch
             {
@@ -190,6 +199,7 @@ public sealed class RequestStepsTests
             }
             (_isStopped && !IsOver).ShouldBeFalse("nothing begins after a stop [P6]");
             (_goesWithout && !IsOver).ShouldBeFalse("nothing goes on after trouble with an optional answer");
+            (_lacksMemory && !IsOver).ShouldBeFalse("nothing goes on without memory");
         }
     }
 
@@ -339,14 +349,105 @@ public sealed class RequestStepsTests
         );
     }
 
+    private static Exception Lack(bool isInside = false)
+    {
+#pragma warning disable CA2201, MA0012 // It stands in for the runtime's.
+        OutOfMemoryException lack = new();
+#pragma warning restore CA2201, MA0012
+        return isInside ? new InvalidOperationException("Ended", lack) : lack;
+    }
+
     /// <summary>
-    /// The strategy threw when it was asked about the token. If this request had been granted a wait before, the strategy still hears that nothing went out
-    /// for it, and the request ends with the exception.
+    /// Memory was lacking for the try. The strategy hears that nothing came of the wait, and the request ends at once with the lack of memory: whatever `Ended` throws,
+    /// and also if the program has cancelled by then (decision 0130, points 13 and 15).
     /// </summary>
+    [Theory]
+    [InlineData("returns")]
+    [InlineData("throws")]
+    [InlineData("runs out of memory too")]
+    [InlineData("is cancelled")]
+    [InlineData("is cancelled at the end")]
+    public void TryIsOver_LackOfMemory_IsWhatEndsTheRequest(string ended)
+    {
+        RequestSteps steps = Sent();
+
+        steps.TryIsOver(new TryOutcome(null, LacksMemory: true), At(1));
+
+        (steps.Step, steps.Result).ShouldBe((RequestStep.TellEnded, TryResult.Abandoned));
+        if (ended is "is cancelled")
+        {
+            steps.Stop(isCancelled: true, At(2));
+        }
+        if (ended is "throws" or "runs out of memory too")
+        {
+            steps.Threw(ended is "throws" ? new InvalidOperationException("Ended") : Lack(), At(2));
+        }
+        else
+        {
+            steps.Told(At(2));
+        }
+        if (ended is "is cancelled at the end")
+        {
+            steps.Stop(isCancelled: true, At(3));
+        }
+        steps.End.ShouldBe(new RequestEnd(RequestEndReason.LacksMemory, Seconds(1), Tries: 1, LastFailure: null));
+    }
+
+    /// <summary>
+    /// Something other than the strategy has ended the request. Then `Ended` runs out of memory, and that counts, also if it stands inside another exception. Only what
+    /// another call of the strategy had thrown before stays (decision 0130, point 15).
+    /// </summary>
+    [Theory]
+    [InlineData("cancelled", false, true)]
+    [InlineData("cancelled", true, true)]
+    [InlineData("time is up", false, true)]
+    [InlineData("wait too long", false, true)]
+    [InlineData("no token", false, true)]
+    [InlineData("failed for good", false, true)]
+    [InlineData("the strategy threw", false, false)]
+    public void Threw_LackOfMemoryInEnded_GoesBeforeAllButAnEarlierException(string first, bool isInside, bool counts)
+    {
+        InvalidOperationException earlier = new("MaySend");
+        RequestSteps steps = first is "failed for good" ? Sent() : Asked();
+        if (first is "failed for good")
+        {
+            // Without the account's name, no other try is allowed.
+            steps.TryIsOver(new TryOutcome(RetryFailure.HostNotFound), At(1));
+        }
+        else
+        {
+            steps.Granted(first is "wait too long" ? Seconds(100) : Seconds(1), At(0));
+        }
+        switch (first)
+        {
+            case "cancelled" or "time is up":
+                steps.Stop(first is "cancelled", At(1));
+                break;
+            case "no token":
+                steps.HasNoToken(At(1));
+                break;
+            case "the strategy threw":
+                steps.WaitIsOver(At(1));
+                steps.Threw(earlier, At(1));
+                break;
+            default:
+                break;
+        }
+        steps.Step.ShouldBe(RequestStep.TellEnded);
+        steps.Settled.ShouldNotBeNull();
+        Exception lack = Lack(isInside);
+
+        steps.Threw(lack, At(2));
+
+        RequestEnd end = steps.End.ShouldNotBeNull();
+        (end.Reason, end.Exception).ShouldBe((RequestEndReason.StrategyThrew, counts ? lack : earlier));
+    }
+
+    /// <summary>Whatever was to come next, the request is over with that, and carries the exception.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void TokenThrew_AfterAWaitOrBefore_EndsWithTheException(bool isAfterWait)
+    public void EndsWith_InTheMiddleOrAtTheBeginning_IsTheEnd(bool isAfterWait)
     {
         RequestSteps steps = new(1, RequestKind.ReadFile, new StorageMemory());
         InvalidOperationException exception = new("made up");
@@ -356,15 +457,11 @@ public sealed class RequestStepsTests
             steps.Granted(TimeSpan.Zero, At(0));
         }
 
-        steps.TokenThrew(exception, At(1));
+        steps.EndsWith(RequestEndReason.StrategyThrew, exception, At(1));
 
-        if (isAfterWait)
-        {
-            (steps.Step, steps.Result).ShouldBe((RequestStep.TellEnded, TryResult.Abandoned));
-            steps.Told(At(1));
-        }
-        RequestEnd end = steps.End.ShouldNotBeNull();
-        (end.Reason, end.Exception).ShouldBe((RequestEndReason.StrategyThrew, exception));
+        steps.End.ShouldBe(
+            new RequestEnd(RequestEndReason.StrategyThrew, At(1).Elapsed, Tries: 0, LastFailure: null, exception)
+        );
     }
 
     /// <summary>Then the limit has ended the request, and the old token does not help it either.</summary>

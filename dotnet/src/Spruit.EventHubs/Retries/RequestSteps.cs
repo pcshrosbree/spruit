@@ -116,27 +116,28 @@ internal sealed class RequestSteps(long number, RequestKind kind, StorageMemory 
         Ask(RequestStep.AskWaitBefore, now);
     }
 
+    /// <summary>What the strategy threw when it heard of its last wait changes nothing. So the request is over, as it was settled.</summary>
+    public void EndsAsSettled()
+    {
+        Debug.Assert(_end is not null);
+        Close(_end.GetValueOrDefault());
+    }
+
+    /// <summary>
+    /// The request is over, whatever was to come next, and whatever had ended it: the strategy has thrown, or there was not enough memory. The strategy has heard of its
+    /// last wait already.
+    /// </summary>
+    public void EndsWith(RequestEndReason reason, Exception? exception, RequestTime now)
+    {
+        Debug.Assert(reason is RequestEndReason.StrategyThrew or RequestEndReason.LacksMemory);
+        Close(EndOf(reason, now) with { Exception = exception });
+    }
+
     /// <summary>The token did not come, before a question or after a wait.</summary>
     public void HasNoToken(RequestTime now)
     {
         Debug.Assert(Step is RequestStep.Prepare or RequestStep.Wait);
         Finish(RequestEndReason.NoToken, now);
-    }
-
-    /// <summary>The strategy threw when it was asked about the token. It is the same exception for each request that waited (decision 0093, point 21).</summary>
-    public void TokenThrew(Exception exception, RequestTime now)
-    {
-        Debug.Assert(Step is RequestStep.Prepare or RequestStep.Wait);
-        RequestEnd end = EndOf(RequestEndReason.StrategyThrew, now) with { Exception = exception };
-        if (Step is RequestStep.Wait)
-        {
-            _end = end;
-            Tell(TryResult.Abandoned);
-        }
-        else
-        {
-            Close(end);
-        }
     }
 
     /// <summary>The strategy has answered <see cref="RequestStep.AskWaitBefore"/>.</summary>
@@ -204,6 +205,12 @@ internal sealed class RequestSteps(long number, RequestKind kind, StorageMemory 
     public void TryIsOver(TryOutcome outcome, RequestTime now)
     {
         Debug.Assert(Step is RequestStep.Send);
+        if (outcome.LacksMemory)
+        {
+            // Also if the service had answered: nobody could take that in, so it says nothing of the service (decision 0130, point 13).
+            Finish(RequestEndReason.LacksMemory, now);
+            return;
+        }
         if (outcome.Failure is not { } failure)
         {
             _end = EndOf(RequestEndReason.Answered, now);
@@ -291,10 +298,10 @@ internal sealed class RequestSteps(long number, RequestKind kind, StorageMemory 
                 bool isHidden = _end?.Reason switch
                 {
                     null or RequestEndReason.Answered => false,
-                    // The caller goes on then, and a lack of memory has to end the read (decision 0107, point 8).
-                    RequestEndReason.NotNeeded => exception is not OutOfMemoryException,
-                    // Whatever else has ended the request came first.
-                    _ => true,
+                    // These two stay, whatever Ended throws: the one that came first counts.
+                    RequestEndReason.StrategyThrew or RequestEndReason.LacksMemory => true,
+                    // Whatever else has ended the request came first too, but hides no lack of memory (decision 0130, point 15).
+                    _ => !LackOfMemory.IsIn(exception),
                 };
                 Close(isHidden ? _end.GetValueOrDefault() : end);
                 break;
@@ -370,12 +377,13 @@ internal sealed class RequestSteps(long number, RequestKind kind, StorageMemory 
     }
 
     /// <summary>
-    /// A cancellation goes before any other error, as long as that has not come out. An answer stays, and so does what the strategy threw.
+    /// A cancellation goes before any other error, as long as that has not come out. An answer stays, and so do what the strategy threw and a lack of memory.
     /// The request was over when it was over.
     /// </summary>
     private RequestEnd Final(RequestEnd end) =>
         _stop is RequestEndReason.Cancelled
-        && end.Reason is not (RequestEndReason.Answered or RequestEndReason.StrategyThrew)
+        && end.Reason
+            is not (RequestEndReason.Answered or RequestEndReason.StrategyThrew or RequestEndReason.LacksMemory)
             ? end with
             {
                 Reason = RequestEndReason.Cancelled,

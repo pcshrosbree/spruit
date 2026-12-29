@@ -20,7 +20,7 @@ internal enum WaitEnd
 /// One wait of a request. What comes first settles it, and all else is too late: so an answer that is there counts, also if the time is
 /// up before the request goes on.
 /// </summary>
-internal sealed class RequestWait : ITryReport, IDisposable
+internal sealed class RequestWait : ITryReport, IDisposable, IAsyncDisposable
 {
     /// <summary>So long nothing may come from storage.</summary>
     public static readonly TimeSpan LongestSilence = TimeSpan.FromSeconds(30);
@@ -142,6 +142,16 @@ internal sealed class RequestWait : ITryReport, IDisposable
         }
         _registration.Dispose();
         _timer?.Dispose();
+    }
+
+    /// <summary>
+    /// The same, in the form in which a request lets go of it: that holds also if the request can't even begin to wait. Otherwise the program's token would keep
+    /// this wait for as long as it lives.
+    /// </summary>
+    public ValueTask DisposeAsync()
+    {
+        Dispose();
+        return ValueTask.CompletedTask;
     }
 
     private static TimeSpan SilentFrom(TimeSpan now) => TimeSpan.FromTicks(now.Ticks + LongestSilence.Ticks);

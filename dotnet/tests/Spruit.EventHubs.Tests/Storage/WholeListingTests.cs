@@ -459,6 +459,38 @@ public sealed class WholeListingTests
         requests.ShouldBe(0);
     }
 
+    /// <summary>
+    /// Storage demands another token in the middle of a try, and the credential lacks the memory for it. That is no answer of storage: the strategy hears that nothing
+    /// came of the try, and the program gets the lack of memory (decision 0130, point 13).
+    /// </summary>
+    [Fact]
+    public async Task RunAsync_LackOfMemoryForADemandedToken_EndsWithThat()
+    {
+        Tries strategy = new();
+#pragma warning disable CA2201, MA0012 // It stands in for the runtime's.
+        ScriptedCredential credential = new(
+            (call, _) =>
+                call == 1 ? Task.FromResult(ScriptedCredential.Numbered(call)) : throw new OutOfMemoryException()
+        );
+#pragma warning restore CA2201, MA0012
+
+        await Should.ThrowAsync<OutOfMemoryException>(() =>
+            ListAsync(
+                static _ =>
+                    ServerAnswer.Of(
+                        401,
+                        headers: "WWW-Authenticate: Bearer authorization_uri=https://login.example/00000000-0000-0000-0000-00000000002a/oauth2/authorize resource_id=https://storage.azure.com\r\n"
+                    ),
+                strategy,
+                credential: credential
+            )
+        );
+
+        credential.Asked.Count.ShouldBe(2);
+        strategy.Kinds.ShouldBe([RequestKind.GetToken, RequestKind.ListFiles]);
+        strategy.Results.ShouldBe([TryResult.Answered, TryResult.Abandoned]);
+    }
+
     /// <summary>It goes before the cancellation (decision 0104).</summary>
     [Theory]
     [InlineData(true)]
@@ -502,7 +534,12 @@ public sealed class WholeListingTests
             inner.PrepareAfterWaitAsync(left, stop);
 
         public Task<TryAnswer<StorageAnswer<ListingPage>>> SendAsync(ITryReport report, CancellationToken stop) =>
-            Task.FromResult(new TryAnswer<StorageAnswer<ListingPage>>(new TryOutcome(failure), answer));
+            Task.FromResult(
+                new TryAnswer<StorageAnswer<ListingPage>>(
+                    new TryOutcome(failure, LacksMemory: answer.Fault is AnswerFault.NoMemory),
+                    answer
+                )
+            );
 
         public void TryIsOver(bool counts) => inner.TryIsOver(counts);
     }

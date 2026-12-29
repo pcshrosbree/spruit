@@ -45,23 +45,17 @@ internal sealed record FileFailure(
     /// program's cancellation.
     /// </summary>
     /// <param name="request">How it ended.</param>
-    /// <param name="token">What came of the last look for a token.</param>
     /// <param name="stop">The program's.</param>
     /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
     /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
-    public static void ThrowIfNoFailureOfStorage<T>(
-        RequestResult<StorageAnswer<T>> request,
-        TokenResult token,
-        CancellationToken stop
-    )
+    public static void ThrowIfNoFailureOfStorage<T>(RequestResult<StorageAnswer<T>> request, CancellationToken stop)
     {
         if (request.End is { Reason: RequestEndReason.StrategyThrew, Exception: { } thrown })
         {
             // It is the program's own.
             ExceptionDispatchInfo.Throw(thrown);
         }
-        _ = request.HasAnswer(out StorageAnswer<T> answer);
-        if (answer.Fault is AnswerFault.NoMemory || token.Fault is AnswerFault.NoMemory)
+        if (request.End.Reason is RequestEndReason.LacksMemory)
         {
 #pragma warning disable CA2201, MA0012 // As in every other read (decisions 0043 and 0074). The runtime's own has ended the try, which hands on values alone.
             throw new OutOfMemoryException();
@@ -78,7 +72,7 @@ internal sealed record FileFailure(
     /// <exception cref="OutOfMemoryException">There was not enough memory. That is no failure of storage.</exception>
     public static FileFailure Of(PartResult failed, long? last, CancellationToken stop)
     {
-        ThrowIfNoFailureOfStorage(failed.Request, failed.Token, stop);
+        ThrowIfNoFailureOfStorage(failed.Request, stop);
         RequestEnd end = failed.Request.End;
         bool isAnswered = failed.Request.HasAnswer(out StorageAnswer<int> answer);
         FileFailureKind kind =

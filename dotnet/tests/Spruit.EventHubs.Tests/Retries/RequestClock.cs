@@ -31,6 +31,9 @@ internal sealed class RequestClock : TimeProvider, IDisposable
     /// <summary>What happens before a timer is made.</summary>
     public Action? OnTimer { get; set; }
 
+    /// <summary>What happens when a timer is no longer needed.</summary>
+    public Action? OnTimerOver { get; set; }
+
     /// <summary>What happens at each look at the time of day, before whoever looks goes on.</summary>
     public Action? OnTimeOfDay { get; set; }
 
@@ -120,7 +123,11 @@ internal sealed class RequestClock : TimeProvider, IDisposable
             return true;
         }
 
-        public void Dispose() => clock.Due = null;
+        public void Dispose()
+        {
+            clock.Due = null;
+            clock.OnTimerOver?.Invoke();
+        }
 
         public ValueTask DisposeAsync()
         {

@@ -37,6 +37,9 @@ internal enum RequestEndReason
 
     /// <summary>The program has cancelled.</summary>
     Cancelled,
+
+    /// <summary>There was not enough memory for a try, or to get the token for it. That is no failure of the service, and ends the request at once.</summary>
+    LacksMemory,
 }
 
 /// <summary>How a request ended.</summary>
@@ -55,14 +58,16 @@ internal readonly record struct RequestEnd(
 );
 
 /// <summary>What came of a try.</summary>
-/// <param name="Failure">Why it failed. Null if the service has answered.</param>
+/// <param name="Failure">Why it failed. Null if the service has answered, or if memory was lacking.</param>
 /// <param name="HttpStatus">The status that came with a failure, if one did.</param>
 /// <param name="RequestedWait">How long storage asks to wait.</param>
+/// <param name="LacksMemory">There was not enough memory for the try. Then the service has neither failed nor answered, whatever came.</param>
 [StructLayout(LayoutKind.Auto)]
 internal readonly record struct TryOutcome(
     RetryFailure? Failure,
     int? HttpStatus = null,
-    TimeSpan? RequestedWait = null
+    TimeSpan? RequestedWait = null,
+    bool LacksMemory = false
 );
 
 /// <summary>

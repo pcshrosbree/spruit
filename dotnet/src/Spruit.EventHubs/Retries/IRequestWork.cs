@@ -38,7 +38,8 @@ internal interface IRequestWork<T>
     public bool KeepsTime { get; }
 
     /// <summary>
-    /// Why the last preparation brought nothing, if it was not for want of a token: the limit, a cancellation, or what the strategy threw. Null otherwise.
+    /// Why the last preparation brought nothing, if it was not for want of a token: the limit, a cancellation, what the strategy threw, or a lack of memory. Null
+    /// otherwise.
     /// </summary>
     public RequestEnd? NotPrepared { get; }
 

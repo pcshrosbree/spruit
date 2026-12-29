@@ -88,9 +88,10 @@ internal static class ListingBody
             }
             return shape.IsWhole ? null : AnswerFault.NoListing;
         }
-        catch (XmlException)
+        catch (XmlException exception)
         {
-            return AnswerFault.NoListing;
+            // A lack of memory inside it says nothing about the page.
+            return StorageFailure.IsLackOfMemory(exception) ? AnswerFault.NoMemory : AnswerFault.NoListing;
         }
         finally
         {

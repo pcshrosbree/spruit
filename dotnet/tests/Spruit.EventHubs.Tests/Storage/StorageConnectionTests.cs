@@ -677,6 +677,96 @@ public sealed class StorageConnectionTests
         (answer.Answer.Value(), answer.Answer.Fault).ShouldBe((null, AnswerFault.NoListing));
     }
 
+    /// <summary>Memory runs out when the request is about to go out.</summary>
+    private sealed class NoRoomToBegin : ITryReport
+    {
+#pragma warning disable CA2201, MA0012 // It stands in for the runtime's.
+        public void BeginAnew() => throw new OutOfMemoryException();
+#pragma warning restore CA2201, MA0012
+
+        public void StandStill() { }
+
+        public void Holds(int bytes) { }
+    }
+
+    /// <summary>A step of the program can put an exception of its own in the place of the first one. The try has kept that it was a lack of memory.</summary>
+    [Fact]
+    public async Task Request_LackOfMemoryBeforeItGoesOutThatAStepHides_IsStillKnown()
+    {
+        FailsAfterwards.IsAdded.ShouldBeTrue();
+        FailsAfterwards.HearsOfAFailure.Value = static () => throw new IOException("The program's own log is full.");
+        await using StorageServer server = new(_ => ServerAnswer.Of(200, ListingText.Page("")));
+        using HttpClient connection = ToServer.Client(server.Port);
+        StorageContainer container = await SignedIn.ContainerAsync(
+            new Uri("https://account.example/files"),
+            connection
+        );
+
+        TryAnswer<StorageAnswer<ListingPage>> answer = await container.ListAsync(
+            "",
+            null,
+            null,
+            new NoRoomToBegin(),
+            Cancel
+        );
+
+        (answer.Outcome.LacksMemory, answer.Answer.Fault).ShouldBe((true, AnswerFault.NoMemory));
+        server.Requests.ShouldBeEmpty();
+    }
+
+    /// <summary>A request for whose address memory is lacking.</summary>
+    private sealed class NoRoomForTheAddress : Request
+    {
+        public override string ClientRequestId { get; set; } = "";
+
+        public override RequestUriBuilder Uri
+        {
+#pragma warning disable CA2201, MA0012, CA1065 // It stands in for the runtime's.
+            get => throw new OutOfMemoryException();
+#pragma warning restore CA2201, MA0012, CA1065
+            set => throw new NotSupportedException();
+        }
+
+#pragma warning disable IDISP010 // The base class has nothing to dispose of either.
+        public override void Dispose() { }
+#pragma warning restore IDISP010
+
+        protected override void AddHeader(string name, string value) => throw new NotSupportedException();
+
+        protected override bool ContainsHeader(string name) => false;
+
+        protected override IEnumerable<HttpHeader> EnumerateHeaders() => [];
+
+        protected override bool RemoveHeader(string name) => false;
+
+        protected override bool TryGetHeader(string name, [NotNullWhen(true)] out string? value)
+        {
+            value = null;
+            return false;
+        }
+
+        protected override bool TryGetHeaderValues(string name, [NotNullWhen(true)] out IEnumerable<string>? values)
+        {
+            values = null;
+            return false;
+        }
+    }
+
+    /// <summary>Memory is lacking while Spruit looks at the request, before it goes out. The try keeps that, since a step of the program can hide the exception.</summary>
+    [Fact]
+    public async Task ProcessAsync_LackOfMemoryBeforeTheRequestIsLetThrough_TheTryKeepsIt()
+    {
+        StorageTry current = new(RequestKind.ListFiles, new SilenceCount());
+        using NoRoomForTheAddress request = new();
+        using HttpMessage message = new(request, new ResponseClassifier());
+        message.SetProperty("Spruit.EventHubs.StorageTry", current);
+        TryPolicy policy = new(new Uri("https://account.example/files"), TimeProvider.System);
+
+        await Should.ThrowAsync<OutOfMemoryException>(async () => await policy.ProcessAsync(message, default));
+
+        (current.LacksMemory, current.Failure).ShouldBe((true, null));
+    }
+
     /// <summary>Allows one try.</summary>
     private sealed class OneTry : IRetryStrategy
     {
@@ -727,8 +817,10 @@ public sealed class StorageConnectionTests
 
         PartResult part = await WholePartAsync();
 
-        part.Request.HasAnswer(out StorageAnswer<int> answer).ShouldBeTrue();
-        answer.Fault.ShouldBe(fault);
+        bool lacksMemory = fault is AnswerFault.NoMemory;
+        part.Request.End.Reason.ShouldBe(lacksMemory ? RequestEndReason.LacksMemory : RequestEndReason.Answered);
+        part.Request.HasAnswer(out StorageAnswer<int> answer).ShouldBe(!lacksMemory);
+        (lacksMemory ? part.Request.LastFailed : answer).Fault.ShouldBe(fault);
         part.BytesFromTheStart.ShouldBe(3);
     }
 
