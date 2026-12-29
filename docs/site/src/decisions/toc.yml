@@ -264,6 +264,8 @@
   href: ../../../decisions/0137-when-memory-runs-out-or-spruit-makes-a-mistake.md
 - name: "0138. When a shared connection to a hub closes"
   href: ../../../decisions/0138-when-a-shared-connection-to-a-hub-closes.md
+- name: "0139. The next event has to be the first in its file if the checkpoint's file can't be read"
+  href: ../../../decisions/0139-the-next-event-has-to-be-the-first-in-its-file.md
 - name: "0141. A gap item at a start comes before a lack of memory"
   href: ../../../decisions/0141-a-gap-item-at-a-start-comes-before-a-lack-of-memory.md
 - name: "0142. A token that was found good once didn't come run out"
