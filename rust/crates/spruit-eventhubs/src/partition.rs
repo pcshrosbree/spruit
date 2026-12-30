@@ -57,8 +57,12 @@ pub(crate) enum GapReason {
     FileUnreadable,
     /// `files-position-missing`: the files have gone past the event of a checkpoint and do not hold it.
     FilesPositionMissing,
-    /// `live-position-missing`: the hub has gone past the event of a checkpoint and does not hold it.
+    /// `live-position-missing`: the hub has gone past the event of a checkpoint and does not hold it. Or, at a jump in the hub's numbers, it no
+    /// longer holds the event before the jump, or had an event inside it that has not come (decision 0163).
     LivePositionMissing,
+    /// `live-continuity-unproven`: there is a jump in the hub's numbers, and the hub gave no answer that says whether it has removed events there
+    /// (decision 0163).
+    LiveContinuityUnproven,
     /// `position-unproven`: a source holds an event with the number and time of a checkpoint's and another offset. It is probably the
     /// same one, and the read goes on by it (decision 0098).
     PositionUnproven,
@@ -78,6 +82,7 @@ impl GapReason {
             Self::FileUnreadable => "file-unreadable",
             Self::FilesPositionMissing => "files-position-missing",
             Self::LivePositionMissing => "live-position-missing",
+            Self::LiveContinuityUnproven => "live-continuity-unproven",
             Self::PositionUnproven => "position-unproven",
             Self::PositionMismatch => "position-mismatch",
             Self::EventUnreadable { .. } => "event-unreadable",

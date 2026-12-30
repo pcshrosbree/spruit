@@ -6,7 +6,13 @@ mod bytes;
 mod convert_tests;
 mod cursor_tests;
 mod hub_fields_tests;
+#[cfg(feature = "storage")]
+mod hub_question_tests;
 mod hub_tests;
+#[cfg(feature = "storage")]
+mod jump_random_tests;
+#[cfg(feature = "storage")]
+mod jump_tests;
 mod limit_cases;
 #[cfg(feature = "storage")]
 pub(crate) mod live_case_tests;

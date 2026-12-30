@@ -5,6 +5,8 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 use std::pin::pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
@@ -15,11 +17,13 @@ use super::made_files::FileMaker;
 use super::{EventPosition, Files, Timestamp};
 use crate::canonical_form::{cases, json_of, written, written_gap};
 use crate::capture::limits::Limits;
-use crate::live::hub::{Condition, EndingKind};
+use crate::live::hub::{Condition, Ending, EndingKind, HubPartition, Place};
+use crate::live::hub_question::{HubQuestion, NoRange};
 use crate::live::live_read::LiveReadError;
 use crate::live::tests::live_case_tests::Hub;
 use crate::live::tests::messages::{message, message_with, time_of, unreadable};
-use crate::live::tests::stand_in::{HandsOver, StandIn};
+use crate::live::tests::stand_in::questions::Answer;
+use crate::live::tests::stand_in::{HandsOver, StandIn, StandInReceiver};
 use crate::partition::join::{Beginning, Remembered, beginning};
 use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError, Origin};
 use crate::partition::memory_read::MemoryRead;
@@ -677,5 +681,162 @@ fn the_count_of_the_files_says_whether_the_list_had_any() {
             with(&files_with(blocks), &hub, |read| read.file_count()),
             count
         );
+    }
+}
+
+/// The stream ends at such a jump anyway. If the hub were asked, the failure of the question could come in place of what is missing.
+#[tokio::test(start_paused = true)]
+async fn no_question_goes_out_at_a_jump_over_the_remembered_event() {
+    for hands_over in BOTH_WAYS {
+        for bytes in [message(6), unreadable(6)] {
+            let hub = hub_with(hands_over, [3, 4]);
+            hub.gets(6, bytes);
+            hub.is_told_to_say([Err(NoRange::StrategyFailed)]);
+            let (words, error) = with(&files_with(&[&[5, 6]]), &hub, all);
+            assert_eq!(words, "3l 4l ");
+            assert!(misses(error.as_ref(), 5, Some(4)));
+            assert_eq!(hub.questions(), 0);
+        }
+    }
+}
+
+/// The remembered event comes right behind the jump, so the stream goes on, and what the jump means has to be known.
+#[tokio::test(start_paused = true)]
+async fn a_jump_to_the_remembered_event_is_asked_about_like_any_other() {
+    for hands_over in BOTH_WAYS {
+        let hub = hub_with(hands_over, [3, 5, 6, 8]);
+        let (words, error) = with(&files_with(&[&[5, 6]]), &hub, all);
+        assert_eq!(words, "3l 5l 6l 8l ");
+        assert!(error.is_none());
+        assert!(hub.questions() > 0);
+
+        let hub = hub_with(hands_over, [3]);
+        with(&files_with(&[&[5, 6]]), &hub, |read| {
+            assert_eq!(all(read).0, "3l ");
+            hub.falls_silent();
+            gets(&hub, 4..7);
+            hub.removes_up_to(4);
+            hub.goes_on();
+            let (words, error) = all(read);
+            assert_eq!(words, "live-position-missing 5l 6l ");
+            assert!(error.is_none());
+        });
+    }
+}
+
+/// The last event of the files is the one before the jump, and the last known one.
+#[tokio::test(start_paused = true)]
+async fn a_jump_right_behind_the_files_counts_from_their_last_event() {
+    for hands_over in BOTH_WAYS {
+        let hub = hub_with(hands_over, [1, 2]);
+        with(&files_with(&[&[1, 2]]), &hub, |read| {
+            assert_eq!(all(read).0, "1f 2f caught-up-at-2 ");
+            hub.falls_silent();
+            gets(&hub, 3..6);
+            hub.removes_up_to(4);
+            hub.goes_on();
+            let Some(Some(Ok(JoinedItem::Gap(gap)))) = call(read) else {
+                panic!("the hub has removed two events");
+            };
+            assert_eq!(gap.reason.word(), "live-position-missing");
+            assert_eq!(gap.last_known, Some(at(2, time_of(2))));
+            assert_eq!(gap.next_found, Some(at(5, time_of(5))));
+            assert_eq!(all(read).0, "5l ");
+            assert_eq!(hub.questions(), 1);
+        });
+    }
+}
+
+/// The hub gets the answer time that the joined read has.
+#[tokio::test(start_paused = true)]
+async fn a_jump_in_the_hub_has_the_answer_time_of_the_read() {
+    let hub = hub_with(HandsOver::All, [1, 3]);
+    hub.answers_no_question();
+    let files = files_with(&[]);
+    let listed = files.listed();
+    let files = MemoryRead::from_the_earliest(&listed, Limits::default());
+    let answer_time = Duration::from_secs(3);
+    let mut read = JoinedRead::new(files, hub.clone(), 10, answer_time);
+    assert_eq!(all(&mut read).0, "1l ");
+    time::advance(answer_time - Duration::from_millis(1)).await;
+    assert!(call(&mut read).is_none());
+    time::advance(Duration::from_millis(1)).await;
+    assert_eq!(all(&mut read).0, "live-continuity-unproven 3l ");
+}
+
+/// A hub that another one replaces after the first opening, as at a failover to a copy that lags behind.
+#[derive(Clone)]
+struct Moves {
+    first: StandIn,
+    then: StandIn,
+    has_moved: Arc<AtomicBool>,
+}
+
+impl HubPartition for Moves {
+    type Receiver = StandInReceiver;
+
+    fn open(
+        &self,
+        place: Place,
+    ) -> impl Future<Output = Result<StandInReceiver, Ending>> + Send + 'static {
+        if self.has_moved.swap(true, Ordering::Relaxed) {
+            self.then.open(place)
+        } else {
+            self.first.open(place)
+        }
+    }
+}
+
+impl HubQuestion for Moves {
+    fn asks(&self) -> impl Future<Output = Answer> + Send + 'static {
+        self.then.asks()
+    }
+}
+
+/// The reader has seen event 4 in the hub before it read the files. Behind them, the hub goes past it.
+#[tokio::test(start_paused = true)]
+async fn no_question_goes_out_behind_the_files_either_at_a_jump_over_the_remembered_event() {
+    for hands_over in BOTH_WAYS {
+        let hub = Moves {
+            first: hub_with(hands_over, [4]),
+            then: hub_with(hands_over, [2, 6]),
+            has_moved: Arc::default(),
+        };
+        let files = files_with(&[&[1, 2]]);
+        let listed = files.listed();
+        let files = MemoryRead::from_the_earliest(&listed, Limits::default());
+        let mut read = JoinedRead::new(files, hub.clone(), 10, ANSWER_TIME);
+        let error = loop {
+            match pin!(read.next()).poll(&mut Context::from_waker(Waker::noop())) {
+                Poll::Ready(Some(Ok(_))) => {}
+                Poll::Ready(Some(Err(error))) => break error,
+                Poll::Ready(None) | Poll::Pending => panic!("the hub goes past event 4"),
+            }
+        };
+        assert!(misses(Some(&error), 4, Some(2)));
+        assert_eq!(hub.then.questions(), 0);
+    }
+}
+
+/// The hub has given no event of its own yet, but the program has had those of the files.
+#[tokio::test(start_paused = true)]
+async fn an_error_right_behind_the_files_names_their_last_event() {
+    for is_asked in [false, true] {
+        let hub = hub_with(HandsOver::All, [1, 2]);
+        with(&files_with(&[&[1, 2]]), &hub, |read| {
+            assert_eq!(all(read).0, "1f 2f caught-up-at-2 ");
+            if is_asked {
+                hub.is_told_to_say([Err(NoRange::StrategyFailed)]);
+                gets(&hub, [5]);
+            } else {
+                hub.ends(EndingKind::TakenOver, None);
+            }
+            let (words, error) = all(read);
+            assert_eq!(words, "");
+            let error = error.unwrap().to_string();
+            let begin = "the read ended behind the event with the sequence number 2";
+            assert!(error.starts_with(begin));
+            assert_eq!(hub.questions(), usize::from(is_asked));
+        });
     }
 }

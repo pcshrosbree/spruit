@@ -1,7 +1,7 @@
 //! The rules of a live read, one event at a time. Each row says what follows from the first event that the hub gives.
 
 use super::super::hub::Place;
-use super::super::steps::{Arrival, LiveStart, LiveSteps, Outcome, Then};
+use super::super::steps::{Arrival, Jump, Known, LiveStart, LiveSteps, Outcome, Then};
 use crate::Timestamp;
 use crate::event::position::EventPosition;
 use crate::partition::resume::{Reference, Side};
@@ -78,7 +78,14 @@ fn the_first_event_is_compared_with_that_of_the_checkpoint() {
         ] {
             let mut steps = from_checkpoint(side);
             assert!(steps.compares() && !steps.has_met_an_event());
-            assert_eq!(steps.comes(arrival), Outcome { gap, then });
+            assert_eq!(
+                steps.comes(arrival),
+                Outcome {
+                    gap,
+                    jump: None,
+                    then
+                }
+            );
             assert!(!steps.compares() && steps.has_met_an_event());
         }
     }
@@ -97,6 +104,7 @@ fn an_unreadable_event_changes_no_reference() {
         };
         Outcome {
             gap: None,
+            jump: None,
             then: Then::GiveInstead(gap(reason, last_known, None)),
         }
     };
@@ -108,6 +116,7 @@ fn an_unreadable_event_changes_no_reference() {
         let mut steps = from_checkpoint(side);
         let passed_over = Outcome {
             gap: None,
+            jump: None,
             then: Then::PassOver,
         };
         assert_eq!(steps.comes(unreadable(5)), passed_over);
@@ -153,4 +162,129 @@ fn the_hub_is_asked_for_the_event_itself() {
         assert_eq!(start.place(), Place::AtNumber(5));
     }
     assert_eq!(LiveStart::Earliest.place(), Place::Beginning);
+}
+
+/// The hub's first answer has this oldest number.
+fn held_from(oldest: i64) -> Known {
+    Known::Answered {
+        oldest,
+        named_before: None,
+    }
+}
+
+/// The jump that ends with this event, by what the machine says of it.
+fn jump_at(steps: &mut LiveSteps, number: i64) -> Option<Jump> {
+    let outcome = steps.comes(event(position(number, 10 * number), "o"));
+    assert_eq!((outcome.gap, outcome.then), (None, Then::Give));
+    outcome.jump
+}
+
+#[test]
+fn only_a_step_of_more_than_one_is_a_jump() {
+    let mut steps = LiveSteps::new(LiveStart::Earliest);
+    // Before the first event there is nothing that could be missing.
+    assert_eq!(jump_at(&mut steps, 5), None);
+    assert_eq!(jump_at(&mut steps, 6), None);
+    assert!(jump_at(&mut steps, 8).is_some());
+    assert_eq!(jump_at(&mut steps, 9), None);
+    assert!(jump_at(&mut steps, i64::MAX / 10).is_some());
+}
+
+#[test]
+fn a_jump_is_a_hole_only_if_the_hub_still_holds_the_event_before_it() {
+    let mut steps = LiveSteps::new(LiveStart::Earliest);
+    jump_at(&mut steps, 5);
+    let jump = jump_at(&mut steps, 9).unwrap();
+    let due = |reason| Some(gap(reason, Some(position(5, 50)), Some(position(9, 90))));
+    let missing = due(GapReason::LivePositionMissing);
+    let unproven = due(GapReason::LiveContinuityUnproven);
+    for (known, expected) in [
+        (held_from(0), None),
+        (held_from(5), None),
+        (held_from(6), missing),
+        (held_from(9), missing),
+        (Known::NotProven, unproven),
+    ] {
+        assert_eq!(jump.gap(known), expected, "{known:?}");
+    }
+}
+
+/// The number before a jump is that of the event that couldn't be read. But the last known event is one that the program has had, or behind
+/// which the read begins.
+#[test]
+fn a_jump_behind_an_unreadable_event_counts_from_that_one() {
+    let own = Some(checkpoint().position);
+    let had = Side::After {
+        merge_time: Some(50),
+    };
+    for (side, last_known) in [(had, own), (AFTER, own), (Side::At, None)] {
+        let mut steps = from_checkpoint(side);
+        let unreadable = |number| Arrival {
+            is_readable: false,
+            ..event(position(number, 10 * number), "o")
+        };
+        steps.comes(unreadable(5));
+        assert_eq!(steps.comes(unreadable(6)).jump, None);
+        let jump = steps.comes(unreadable(8)).jump.unwrap();
+        assert_eq!(jump.gap(held_from(6)), None);
+        let reason = GapReason::LivePositionMissing;
+        let expected = gap(reason, last_known, Some(position(8, 80)));
+        assert_eq!(jump.gap(held_from(7)), Some(expected));
+    }
+}
+
+/// The event of the checkpoint is the one before the jump, although it doesn't come out.
+#[test]
+fn there_can_be_a_jump_right_behind_the_event_of_the_checkpoint() {
+    let mut steps = from_checkpoint(AFTER);
+    let first = steps.comes(event(checkpoint().position, "o"));
+    assert_eq!((first.jump, first.then), (None, Then::PassOver));
+    let jump = jump_at(&mut steps, 7).unwrap();
+    assert_eq!(jump.gap(held_from(5)), None);
+    let bounds = (Some(checkpoint().position), Some(position(7, 70)));
+    let unproven = gap(GapReason::LiveContinuityUnproven, bounds.0, bounds.1);
+    assert_eq!(jump.gap(Known::NotProven), Some(unproven));
+    let reason = GapReason::LivePositionMissing;
+    let expected = gap(reason, bounds.0, bounds.1);
+    assert_eq!(jump.gap(held_from(6)), Some(expected));
+
+    // From the first event on that comes out, it is that one.
+    let jump = jump_at(&mut steps, 9).unwrap();
+    let expected = gap(reason, Some(position(7, 70)), Some(position(9, 90)));
+    assert_eq!(jump.gap(held_from(8)), Some(expected));
+}
+
+#[test]
+fn a_jump_over_the_remembered_event_is_none_since_the_stream_ends_there() {
+    for (remembered, is_a_jump) in [
+        // The stream has gone past it, or gets it now.
+        (position(5, 50), true),
+        (position(9, 90), true),
+        (position(6, 60), false),
+        (position(8, 80), false),
+        // Another event has its number.
+        (position(9, 91), false),
+        (position(10, 100), true),
+    ] {
+        let mut steps = LiveSteps::new(LiveStart::Earliest);
+        steps.remembers(remembered);
+        assert_eq!(jump_at(&mut steps, 5), None);
+        let jump = jump_at(&mut steps, 9);
+        assert_eq!(jump.is_some(), is_a_jump, "{remembered:?}");
+    }
+}
+
+/// The hub had the event that an earlier answer names, and it hasn't come. So it is gone, although the oldest number says otherwise.
+#[test]
+fn an_event_inside_the_jump_that_an_earlier_answer_has_named_is_lost() {
+    let mut steps = LiveSteps::new(LiveStart::Earliest);
+    jump_at(&mut steps, 5);
+    let jump = jump_at(&mut steps, 9).unwrap();
+    for (named, is_lost) in [(4, false), (5, false), (6, true), (8, true), (9, false)] {
+        let known = Known::Answered {
+            oldest: 0,
+            named_before: Some(named),
+        };
+        assert_eq!(jump.gap(known).is_some(), is_lost, "{named}");
+    }
 }

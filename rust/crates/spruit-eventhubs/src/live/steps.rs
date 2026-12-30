@@ -41,7 +41,60 @@ pub(crate) struct Arrival<'e> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Outcome {
     pub(crate) gap: Option<Gap>,
+    /// Before anything comes out for this event, it has to be known what the jump means.
+    pub(crate) jump: Option<Jump>,
     pub(crate) then: Then,
+}
+
+/// A step of more than one from the number of the last event to this one. Either there is a hole in the numbers, or the hub has removed
+/// events that had not come yet. Only the hub can tell (decision 0163).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Jump {
+    /// The number of the last event before it. That can be one that couldn't be read.
+    last_number: i64,
+    /// What a gap item here has as its last known event. It is from before the jump.
+    last_known: Option<EventPosition>,
+    pub(crate) next_found: EventPosition,
+}
+
+/// What the hub has said of the jumps among the messages in hand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Known {
+    /// An answer has come that isn't older than those messages.
+    Answered {
+        /// The greatest oldest number that any answer of this read has had. In one history it never falls, so a lower one lags behind.
+        oldest: i64,
+        /// The greatest newest number of the answers before that one. The hub had an event with this number.
+        named_before: Option<i64>,
+    },
+    /// Nothing that helps.
+    NotProven,
+}
+
+impl Jump {
+    /// The gap item before the event. `None` if the hub still holds the last event before the jump: then it has removed nothing behind that one.
+    /// But if an earlier answer has named an event inside the jump, that one was there and hasn't come, whatever the oldest number is.
+    pub(crate) fn gap(self, known: Known) -> Option<Gap> {
+        let reason = match known {
+            Known::Answered {
+                oldest,
+                named_before,
+            } => {
+                let is_inside =
+                    |named| self.last_number < named && named < self.next_found.sequence_number;
+                if oldest <= self.last_number && !named_before.is_some_and(is_inside) {
+                    return None;
+                }
+                GapReason::LivePositionMissing
+            }
+            Known::NotProven => GapReason::LiveContinuityUnproven,
+        };
+        Some(Gap {
+            reason,
+            last_known: self.last_known,
+            next_found: Some(self.next_found),
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,14 +118,18 @@ pub(crate) struct LiveSteps {
     expected: Option<(Reference, Side)>,
     /// The last event that the program has had, in this read or before it.
     last_had: Option<EventPosition>,
+    /// The event behind which the read begins, whether the program has had it or not.
+    begins_behind: Option<EventPosition>,
     /// The number of the last event that has come. One that can't be read counts like any other (ITEM-18, "An unreadable event").
     last_number: Option<i64>,
+    /// The stream ends if it would go past this event without it (ITEM-18, "The remembered event").
+    remembered: Option<EventPosition>,
 }
 
 impl LiveSteps {
     pub(crate) fn new(start: LiveStart) -> Self {
-        let (expected, last_had) = match start {
-            LiveStart::Earliest => (None, None),
+        let (expected, last_had, begins_behind) = match start {
+            LiveStart::Earliest => (None, None, None),
             LiveStart::Event { event, side } => {
                 // Only an event that the program has had gives a merge time (MERGE-3).
                 let was_had = matches!(
@@ -82,14 +139,22 @@ impl LiveSteps {
                     }
                 );
                 let last_had = was_had.then_some(event.position);
-                (Some((event, side)), last_had)
+                let begins_behind = last_known(&event, side);
+                (Some((event, side)), last_had, begins_behind)
             }
         };
         Self {
             expected,
             last_had,
+            begins_behind,
             last_number: None,
+            remembered: None,
         }
+    }
+
+    /// Whoever takes the items ends the stream if it would go past this event without it. No jump over it has to be explained then.
+    pub(crate) fn remembers(&mut self, event: EventPosition) {
+        self.remembered = Some(event);
     }
 
     /// Whether the next event is compared with the one of the checkpoint. It may not come out then.
@@ -108,15 +173,22 @@ impl LiveSteps {
         if self.last_number.is_some_and(|last| number <= last) {
             return Outcome {
                 gap: None,
+                jump: None,
                 then: Then::NotRising,
             };
         }
+        // What was before the event is lost further down.
+        let jump = self.jump_to(event.position);
         self.last_number = Some(number);
         let mut gap = None;
         if let Some((expected, side)) = self.expected.take() {
             let (before, then) = compared(expected, side, event);
             if let Some(then) = then {
-                return Outcome { gap: before, then };
+                return Outcome {
+                    gap: before,
+                    jump,
+                    then,
+                };
             }
             gap = before;
         }
@@ -133,7 +205,27 @@ impl LiveSteps {
                 next_found: None,
             })
         };
-        Outcome { gap, then }
+        Outcome { gap, jump, then }
+    }
+
+    /// The jump that ends with this event. There is none before the first event that comes: where a checkpoint names one, the comparison with
+    /// that has its own gap item.
+    fn jump_to(&self, event: EventPosition) -> Option<Jump> {
+        let last_number = self.last_number?;
+        let number = event.sequence_number;
+        if last_number.checked_add(1) == Some(number) {
+            return None;
+        }
+        let goes_past_the_remembered = self.remembered.is_some_and(|remembered| {
+            remembered != event
+                && last_number < remembered.sequence_number
+                && remembered.sequence_number <= number
+        });
+        (!goes_past_the_remembered).then_some(Jump {
+            last_number,
+            last_known: self.last_had.or(self.begins_behind),
+            next_found: event,
+        })
     }
 
     /// An event has come whose number, time or offset can't be used, so the read ends. This is the gap item before the error, if one

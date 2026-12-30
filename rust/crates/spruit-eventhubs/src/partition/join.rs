@@ -45,6 +45,11 @@ impl Remembered {
         Self(Some(event))
     }
 
+    /// `None` if the stream has had it, or if there never was one.
+    pub(super) fn event(&self) -> Option<EventPosition> {
+        self.0
+    }
+
     /// The next event of the stream, also if it can't be read. An error has the remembered one, if the stream would go past it. Another event
     /// under its number is not that event.
     pub(super) fn meets(&mut self, event: EventPosition) -> Result<(), EventPosition> {

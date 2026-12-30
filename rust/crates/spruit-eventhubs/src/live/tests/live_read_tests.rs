@@ -19,9 +19,9 @@ use crate::live::steps::LiveStart;
 use crate::partition::resume::{Reference, Side};
 use crate::partition::{Gap, GapReason, Item};
 
-const BOTH_WAYS: [HandsOver; 2] = [HandsOver::One, HandsOver::All];
+pub(super) const BOTH_WAYS: [HandsOver; 2] = [HandsOver::One, HandsOver::All];
 
-fn position(number: i64) -> EventPosition {
+pub(super) fn position(number: i64) -> EventPosition {
     EventPosition {
         sequence_number: number,
         enqueued_time: Timestamp::new(time_of(number)),
@@ -29,7 +29,7 @@ fn position(number: i64) -> EventPosition {
 }
 
 /// From the event with this number and offset.
-fn from(number: i64, offset: &str, side: Side) -> LiveStart {
+pub(super) fn from(number: i64, offset: &str, side: Side) -> LiveStart {
     LiveStart::Event {
         event: Reference {
             position: position(number),
@@ -39,20 +39,20 @@ fn from(number: i64, offset: &str, side: Side) -> LiveStart {
     }
 }
 
-const AFTER: Side = Side::After { merge_time: None };
+pub(super) const AFTER: Side = Side::After { merge_time: None };
 
-fn read_of(hub: &StandIn, start: LiveStart) -> LiveRead<StandIn> {
-    LiveRead::new(hub.clone(), start, 10)
+pub(super) fn read_of(hub: &StandIn, start: LiveStart) -> LiveRead<StandIn> {
+    LiveRead::new(hub.clone(), start, 10, Duration::from_secs(10))
 }
 
-fn gets(hub: &StandIn, numbers: impl IntoIterator<Item = i64>) {
+pub(super) fn gets(hub: &StandIn, numbers: impl IntoIterator<Item = i64>) {
     for number in numbers {
         hub.gets(number, message(number));
     }
 }
 
 /// One call. `None` if it waits, and then it is dropped.
-fn call(read: &mut LiveRead<StandIn>) -> Option<Option<Result<Item, LiveReadError>>> {
+pub(super) fn call(read: &mut LiveRead<StandIn>) -> Option<Option<Result<Item, LiveReadError>>> {
     match pin!(read.next()).poll(&mut Context::from_waker(Waker::noop())) {
         Poll::Ready(next) => Some(next),
         Poll::Pending => None,
@@ -60,7 +60,7 @@ fn call(read: &mut LiveRead<StandIn>) -> Option<Option<Result<Item, LiveReadErro
 }
 
 /// All that comes until the read waits, or until its end: each event as its number, each gap item as its reason, and the error.
-fn all(read: &mut LiveRead<StandIn>) -> (String, Option<LiveReadError>) {
+pub(super) fn all(read: &mut LiveRead<StandIn>) -> (String, Option<LiveReadError>) {
     let mut words = String::new();
     while let Some(Some(next)) = call(read) {
         match next {
@@ -79,7 +79,7 @@ fn all(read: &mut LiveRead<StandIn>) -> (String, Option<LiveReadError>) {
     (words, None)
 }
 
-fn first_gap(read: &mut LiveRead<StandIn>) -> Gap {
+pub(super) fn first_gap(read: &mut LiveRead<StandIn>) -> Gap {
     match call(read) {
         Some(Some(Ok(Item::Gap(gap)))) => gap,
         other => panic!("{other:?}"),

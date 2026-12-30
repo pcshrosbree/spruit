@@ -2,6 +2,9 @@
 //!
 //! It needs no runtime and no clock. Whatever can happen has happened when a call of the test's comes back.
 
+#[cfg(feature = "storage")]
+pub(crate) mod questions;
+
 use std::collections::{BTreeMap, VecDeque};
 use std::future::poll_fn;
 use std::num::NonZeroUsize;
@@ -39,8 +42,12 @@ struct World {
     openings_under_way: usize,
     /// So many messages have gone out to all receivers together.
     sent: usize,
+    /// So often a receiver has given messages.
+    deliveries: usize,
     /// The open receivers, by the numbers of their connections.
     links: BTreeMap<u64, Link>,
+    #[cfg(feature = "storage")]
+    questions: questions::Questions,
 }
 
 /// The way from the hub to one receiver.
@@ -82,7 +89,10 @@ impl StandIn {
             openings: 0,
             openings_under_way: 0,
             sent: 0,
+            deliveries: 0,
             links: BTreeMap::new(),
+            #[cfg(feature = "storage")]
+            questions: questions::Questions::default(),
         })))
     }
 
@@ -160,6 +170,11 @@ impl StandIn {
 
     pub(crate) fn sent(&self) -> usize {
         self.world().sent
+    }
+
+    #[cfg(feature = "storage")]
+    pub(crate) fn deliveries(&self) -> usize {
+        self.world().deliveries
     }
 
     fn world(&self) -> MutexGuard<'_, World> {
@@ -285,6 +300,7 @@ impl HubReceiver for StandInReceiver {
             };
             if count > 0 {
                 into.extend(link.waiting.drain(..count));
+                world.deliveries += 1;
                 return Poll::Ready(Ok(()));
             }
             if let Some(ending) = link.ending {

@@ -1,7 +1,9 @@
 //! Whole messages and the events that come of them. The shared cases have more of them.
 
 use super::super::message_error::MessageFault;
-use super::super::reader::{LiveError, LiveEventReader, LiveFault, LiveReading, UnreadableEvent};
+use super::super::reader::{
+    LiveError, LiveEventReader, LiveFault, LiveReading, UnreadableEvent, number_of,
+};
 use super::bytes::{NULL, TRUE, binary, hex, list, long_compound, section, string, symbol};
 use crate::capture::limits::Limits;
 use crate::event::batch::{EventBatch, ReadState};
@@ -497,6 +499,20 @@ fn a_message_without_a_usable_field_ends_the_read() {
         assert_eq!(found, expected);
         assert!(batch.is_empty());
     }
+}
+
+#[test]
+fn the_number_of_a_message_needs_nothing_else_of_it() {
+    let whole = annotations(&[]);
+    assert_eq!(number_of(&whole), Some(7));
+    assert_eq!(number_of(&[&whole[..], &[0xff]].concat()), Some(7));
+    let (key, nine) = (symbol("x-opt-sequence-number"), long(9));
+    let once = map_section(0x72, &[&key, &nine]);
+    assert_eq!(number_of(&once), Some(9));
+    let twice = map_section(0x72, &[&key, &nine, &key, &nine]);
+    assert_eq!(number_of(&twice), None);
+    assert_eq!(number_of(&[0xff]), None);
+    assert_eq!(number_of(&[]), None);
 }
 
 #[test]

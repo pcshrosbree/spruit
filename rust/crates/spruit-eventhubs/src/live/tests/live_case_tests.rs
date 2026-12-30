@@ -5,6 +5,7 @@ use std::fs;
 use std::path::Path;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -48,13 +49,6 @@ const LEFT_OUT: [&str; 28] = [
     "newest-when-every-event-has-gone",
     "newest-without-events-when-the-first-ones-go",
     "right-after-a-number-that-has-gone",
-];
-
-/// The cases with a jump in the numbers (decision 0163). The reader does not ask the hub about one yet.
-const JUMPS: [&str; 3] = [
-    "events-go-and-a-hole-follows",
-    "events-go-behind-an-unreadable-message",
-    "events-go-while-a-live-read-waits",
 ];
 
 /// Whether the receiver ends in the case, and the reader opens the hub again. It can't do that yet, so no run plays such a case.
@@ -123,16 +117,21 @@ impl Hub {
         }
     }
 
+    /// If events arrive and others age out in one step, both have happened before the receiver gives anything.
     pub(crate) fn does(&mut self, step: &Value) {
-        let mut parts = step.as_object().unwrap().iter();
-        let (kind, value) = parts.next().unwrap();
-        assert!(parts.next().is_none(), "two things at once: {step}");
-        let number = value.as_i64().unwrap();
-        match &**kind {
-            "arrives" => self.arrives(number),
-            "ages_out" => self.stand_in.removes_up_to(number),
-            other => panic!("{other}"),
+        let parts = step.as_object().unwrap();
+        let known = ["arrives", "ages_out"];
+        assert!(parts.keys().all(|kind| known.contains(&&**kind)), "{step}");
+        let [arrives, ages_out] =
+            known.map(|kind| parts.get(kind).map(|number| number.as_i64().unwrap()));
+        self.stand_in.falls_silent();
+        if let Some(number) = arrives {
+            self.arrives(number);
         }
+        if let Some(number) = ages_out {
+            self.stand_in.removes_up_to(number);
+        }
+        self.stand_in.goes_on();
     }
 }
 
@@ -148,6 +147,7 @@ fn error_name(error: &LiveReadError) -> &'static str {
         LiveReadError::Message(LiveError::Memory(_))
         | LiveReadError::OpeningTookTooLong
         | LiveReadError::NotOpened(_)
+        | LiveReadError::NotAsked { .. }
         | LiveReadError::Ended { .. } => panic!("no case has this: {error}"),
     }
 }
@@ -183,7 +183,8 @@ fn play(folder: &Path, asked: &Value, start: LiveStart, hands_over: HandsOver) {
     let name = format!("{}, {hands_over:?}", folder.display());
     let mut hub = Hub::of_case(folder, asked, hands_over);
     let limit = Limits::default().max_map_entries;
-    let mut read = LiveRead::new(hub.stand_in.clone(), start, limit);
+    let answer_time = Duration::from_secs(10);
+    let mut read = LiveRead::new(hub.stand_in.clone(), start, limit, answer_time);
     let mut lines = Vec::new();
     let mut at_rest = Vec::new();
     let mut rests = takes(&mut read, asked, &mut lines);
@@ -217,7 +218,7 @@ async fn the_cases_with_the_hub_alone_give_their_streams() {
     for folder in cases("live") {
         let asked = json_of(&folder.join("case.json"));
         let name = folder.file_name().unwrap().to_str().unwrap();
-        if asked.get("files").is_some() || opens_again(&asked) || JUMPS.contains(&name) {
+        if asked.get("files").is_some() || opens_again(&asked) {
             continue;
         }
         if start_of(&asked).is_none() {
@@ -231,5 +232,5 @@ async fn the_cases_with_the_hub_alone_give_their_streams() {
     }
     assert_eq!(left_out, LEFT_OUT.map(str::to_owned).into());
     // So that cases cannot get lost.
-    assert!(played >= 39, "{played}");
+    assert!(played >= 42, "{played}");
 }
