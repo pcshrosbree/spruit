@@ -9,6 +9,7 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::token::{Mark, Token};
+use crate::credential_call;
 use crate::retry::clock::{GrantedWait, TimeLimit};
 use crate::retry::run::SharedPanic;
 use crate::retry::steps::{RequestTime, WhyNoToken};
@@ -137,20 +138,8 @@ pub(super) trait Reply {
 }
 
 /// What has come of the credential's task, and when.
-#[derive(Debug, Clone)]
-pub(super) struct Came {
-    pub(super) at: Instant,
-    pub(super) what: Outcome,
-}
-
-#[derive(Debug, Clone)]
-pub(super) enum Outcome {
-    Token(Token),
-    None,
-    /// The task is gone, since its runtime ends.
-    Lost,
-    SpruitIsAtFault,
-}
+pub(super) type Came = credential_call::Came<Token>;
+pub(super) type Outcome = credential_call::Outcome<Token>;
 
 /// Whether the fetch goes on after a step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -69,6 +69,9 @@
 mod canonical_form;
 mod capture;
 mod capture_file;
+#[cfg(feature = "storage")]
+#[cfg_attr(not(test), expect(dead_code, reason = "nothing asks for a token yet"))]
+mod credential_call;
 mod event;
 #[cfg_attr(
     not(test),
@@ -104,6 +107,12 @@ mod retry;
     expect(dead_code, reason = "no public read goes to storage yet")
 )]
 mod storage;
+#[cfg(feature = "storage")]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "nothing connects to storage or to a hub yet")
+)]
+mod threads;
 mod timestamp;
 
 pub use capture::{CaptureErrorKind, CaptureFormatError, CaptureLimitName, PropertyValue};

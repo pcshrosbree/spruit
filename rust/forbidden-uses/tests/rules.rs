@@ -62,7 +62,7 @@ const NAMES: [(&str, &str); 19] = [
 const SENDING: &str = "storage/container.rs";
 
 /// The one file that asks the program's credential for a token.
-const ASKING: &str = "storage/token_sender.rs";
+const ASKING: &str = "credential_call.rs";
 
 fn sources() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/spruit-eventhubs/src")

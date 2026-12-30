@@ -14,15 +14,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::net::TcpStream;
 
 use super::hub::{ConnectionNumber, Ending, EndingKind, Step};
+use crate::threads::Threads;
 use lookup::{Lookup, NoAddress};
-use threads::Threads;
 
 mod lookup;
-mod threads;
 mod tls;
 
 /// The port for AMQP over TLS.
 const PORT: u16 = 5671;
+
+/// So many threads of one connector at most are busy at once. An opening that is given up leaves its work behind, since nothing can end that.
+/// Without a bound, a name server that is silent would take a thread with every try.
+const MOST_THREADS: usize = 4;
 
 /// Where a namespace is. Whoever makes one has checked that both names can be those of a host (decision 0059, point 4).
 #[derive(Clone, PartialEq, Eq)]
@@ -82,7 +85,7 @@ impl Connector {
     pub(crate) fn new() -> Self {
         Self {
             lookup: Lookup::of_the_system(),
-            threads: Threads::new(),
+            threads: Threads::new(MOST_THREADS),
             #[cfg(test)]
             root: None,
         }
