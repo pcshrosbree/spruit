@@ -13,7 +13,7 @@ use super::token_keeper_tests::{Scripted, keeper_with_the_secret};
 use crate::canonical_form::json_of;
 use crate::storage::container::{Container, NoContainer};
 use crate::storage::first_read::{FirstReadError, FirstReadSource, first_read};
-use crate::storage::setting::{SettingFault, check_hub, check_namespace};
+use crate::storage::setting::{SettingFault, check_address, check_hub, check_namespace};
 
 /// So that cases cannot get lost. There can be more, and each is read.
 const ADDRESSES_AT_LEAST: usize = 25;
@@ -55,10 +55,14 @@ fn an_address_of_a_case_is_refused_or_not() {
     assert!(cases.len() >= ADDRESSES_AT_LEAST);
     for case in &cases {
         let (address, is_refused, about) = parts_of(case);
-        let fault = fault_at(address);
-        assert_eq!(fault.is_some(), is_refused, "{about}");
         // The check of the text finds it, before anything makes an address of it.
-        assert!(!is_refused || fault != Some(NoContainer::Client), "{about}");
+        let fault = check_address(address).err();
+        assert_eq!(fault.is_some(), is_refused, "{about}");
+        assert_eq!(
+            fault_at(address),
+            fault.map(NoContainer::Address),
+            "{about}"
+        );
     }
 }
 
@@ -78,17 +82,19 @@ fn an_address_can_have_a_port_and_a_scheme_in_capital_letters() {
     for right in ["https://127.0.0.1:9/files", "HTTPS://127.0.0.1/files"] {
         assert_eq!(fault_at(right), None, "{right}");
     }
-    for wrong in ["https://127.0.0.1:/files", "https://127.0.0.1:9a/files"] {
-        let expected = NoContainer::Address(SettingFault::Port);
-        assert_eq!(fault_at(wrong), Some(expected), "{wrong}");
+    for port in ["", "9a", "+9", "65536"] {
+        let address = format!("https://127.0.0.1:{port}/files");
+        assert_eq!(check_address(&address), Err(SettingFault::Port), "{port}");
     }
 }
 
 /// The text has nothing that is not allowed, and is no address all the same.
 #[test]
-fn a_port_that_no_address_can_have_is_refused() {
+fn a_host_that_no_address_can_have_is_refused() {
+    let address = "https://127.0.0.256/files";
+    assert_eq!(check_address(address), Ok(()));
     let expected = NoContainer::Address(SettingFault::Host);
-    assert_eq!(fault_at("https://127.0.0.1:65536/files"), Some(expected));
+    assert_eq!(fault_at(address), Some(expected));
 }
 
 #[test]
@@ -137,7 +143,7 @@ async fn a_read_with_a_refused_setting_says_which_and_why_and_sends_nothing() {
 /// Both forms in which Azure hands out a secret, with one that is made up.
 #[tokio::test]
 async fn no_error_repeats_a_refused_setting() {
-    let signed = format!("https://127.0.0.1:9/files%3Fsv%3D2026%26sig%3D{SECRET}");
+    let signed = format!("https://127.0.0.1:9/account/files%3Fsv%3D2026%26sig%3D{SECRET}");
     let connection = format!("Endpoint=sb://contoso/;SharedAccessKey={SECRET}");
     for (source, fault) in [
         (

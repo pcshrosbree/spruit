@@ -29,7 +29,6 @@ use super::file_part::FilePart;
 use super::held_place::HeldPlace;
 use super::list_page::{ListPage, WhichPage};
 use super::lookup::Lookup;
-use super::marker::Marker;
 use super::page_bounds::MOST_ENTRIES;
 use super::setting::{SettingFault, check_address};
 use super::token_desk::{GoesOut, Need, Own};
@@ -62,7 +61,7 @@ impl Container {
     /// It has nothing in it where a signature could stand (decision 0059, points 4 and 5).
     pub(crate) fn at(address: &str, keeper: Arc<TokenKeeper>) -> Result<Self, NoContainer> {
         check_address(address).map_err(NoContainer::Address)?;
-        // The characters are right by now. A number in the host or the port can still be one that no address has.
+        // The characters are right by now. A host of numbers can still be one that no address has.
         let address = Url::parse(address).map_err(|_| NoContainer::Address(SettingFault::Host))?;
         // The text has shown all this. It is looked at once more in what the requests go to.
         let names_a_user = !address.username().is_empty() || address.password().is_some();
@@ -106,7 +105,7 @@ impl Container {
         context: Context<'static>,
     ) -> Option<ListBlobsResponse> {
         let context = match &which.marker {
-            Some(marker) => context.with_value(Marker::of(marker.clone())),
+            Some(marker) => context.with_value(marker.clone()),
             None => context,
         };
         let options = BlobContainerClientListBlobsOptions {

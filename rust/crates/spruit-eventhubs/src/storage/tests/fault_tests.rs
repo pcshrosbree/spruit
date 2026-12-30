@@ -188,7 +188,8 @@ async fn why_and_which(trouble: Trouble, server: &Server) -> (Option<RetryFailur
     let sender = troubled(server, &Source::planning(trouble));
     let page = request(sender, &strategy).outcome().await.unwrap().unwrap();
     assert_eq!(strategy.heard(), [TryResult::Failed, TryResult::Answered]);
-    (strategy.failures_before()[1], page.next.unwrap())
+    let which = page.next.unwrap().text().to_owned();
+    (strategy.failures_before()[1], which)
 }
 
 #[tokio::test(start_paused = true)]

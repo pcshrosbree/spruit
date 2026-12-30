@@ -8,6 +8,7 @@ use super::asking::{Answer, ask};
 use super::server::{Server, answer};
 use crate::canonical_form::json_of;
 use crate::storage::Unusable;
+use crate::storage::marker::Marker;
 
 /// So that cases for Rust cannot get lost. There can be more, and each is read.
 const AT_LEAST: usize = 102;
@@ -35,7 +36,7 @@ fn written(page: Answer) -> Value {
             })
         })
         .collect();
-    json!({ "files": files, "next": page.next })
+    json!({ "files": files, "next": page.next.as_ref().map(Marker::text) })
 }
 
 #[tokio::test]

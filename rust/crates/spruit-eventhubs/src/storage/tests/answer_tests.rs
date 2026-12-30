@@ -25,6 +25,7 @@ use crate::storage::answer_head::{AnswerHead, StorageCode};
 use crate::storage::container::{Container, PageSender};
 use crate::storage::list_page::WhichPage;
 use crate::storage::lookup::Lookup;
+use crate::storage::marker::Marker;
 use crate::storage::wire::{has_possible_length, since_1970};
 
 const ID: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
@@ -69,13 +70,22 @@ fn a_length_can_be_right_only_as_a_number_that_is_not_too_large() {
 #[test]
 fn each_of_several_lengths_has_to_be_a_possible_one() {
     let can_be_right = |of: &[(&str, &str)]| has_possible_length(&headers(of));
-    for lengths in [["ten", "x"], ["7", "ten"], ["ten", "7"]] {
-        let several = lengths.map(|length| ("content-length", length));
+    for lengths in [
+        &["ten", "x"][..],
+        &["7", "ten"],
+        &["ten", "7"],
+        &["7", "7", "ten"],
+    ] {
+        let mut several: Vec<_> = lengths
+            .iter()
+            .map(|length| ("content-length", *length))
+            .collect();
         assert!(!can_be_right(&several), "{lengths:?}");
-        let [first, second] = several;
-        let chunked = [first, second, ("transfer-encoding", "chunked")];
-        assert!(can_be_right(&chunked), "{lengths:?}");
+        several.push(("transfer-encoding", "chunked"));
+        assert!(can_be_right(&several), "{lengths:?}");
     }
+    // The same one again says nothing else.
+    assert!(can_be_right(&[("content-length", "7"); 2]));
 }
 
 /// Storage was busy, but nobody has seen that. So the strategy does not hear of it, nor of the wait.
@@ -519,7 +529,7 @@ async fn a_page_that_names_itself_as_the_next_one_is_none() {
     ] {
         let server = Server::always(answer("200 OK", &page("", next))).await;
         let which = WhichPage {
-            marker: asked.map(str::to_owned),
+            marker: asked.and_then(|text| Marker::of(text.to_owned())),
             ..WhichPage::default()
         };
         let strategy = Tries::at_most(5);

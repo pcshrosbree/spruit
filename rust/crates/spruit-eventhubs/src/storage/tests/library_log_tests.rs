@@ -17,7 +17,7 @@ use tracing::{Event, Metadata, Subscriber, subscriber};
 use super::asking::{Tries, started};
 use super::entry_tests::properties;
 use super::file_part_tests::{answer_with, listed};
-use super::server::{Server, answer, one_file};
+use super::server::{Server, answer, one_file, page};
 use super::token_keeper_tests::{Scripted, Way, keeper};
 use crate::retry::RequestKind;
 use crate::retry::run::Sender;
@@ -26,7 +26,7 @@ use crate::storage::answer_error::AnswerError;
 use crate::storage::container::{Container, KindSender, PageSender, PartSender};
 use crate::storage::entry_address::EntryAddress;
 use crate::storage::file_part::FilePart;
-use crate::storage::list_page::WhichPage;
+use crate::storage::list_page::{ListPage, WhichPage};
 use crate::storage::lookup::Lookup;
 use crate::storage::marker::Marker;
 use crate::storage::wire::since_1970;
@@ -168,23 +168,36 @@ fn container_at(server: &Server) -> Container {
 enum Asks {
     Page,
     PageByMarker,
+    /// Its answer names the marker of a next one.
+    PageBeforeAnother,
     Question,
     Part,
 }
 
-const ALL: [Asks; 4] = [Asks::Page, Asks::PageByMarker, Asks::Question, Asks::Part];
+const ALL: [Asks; 5] = [
+    Asks::Page,
+    Asks::PageByMarker,
+    Asks::PageBeforeAnother,
+    Asks::Question,
+    Asks::Part,
+];
 
-/// Why a request has brought nothing. What it has brought is of no interest here.
+/// Lets the caller look at what a request has brought, or says why it has brought nothing.
 async fn end_of<T>(
     sender: impl Sender<Answer = Result<T, AnswerError>>,
     kind: RequestKind,
+    looks: impl FnOnce(T),
 ) -> Result<(), (Unusable, Option<u16>)> {
     let strategy = Tries::at_most(1);
     let mut request = started(kind, None, &Arc::default(), sender, &strategy);
     let answer = request.outcome().await.unwrap();
     answer
-        .map(drop)
+        .map(looks)
         .map_err(|error| (error.why, error.head.map(|head| head.status)))
+}
+
+fn marker() -> Option<Marker> {
+    Marker::of(MARKER.to_owned())
 }
 
 /// Sends one request, which storage answers or refuses, and gives what was caught of the log and the request as it came.
@@ -192,6 +205,7 @@ async fn round(asks: Asks, is_refused: bool) -> (Collector, String) {
     let said = match (asks, is_refused) {
         (_, true) => answer("403 Forbidden", b""),
         (Asks::Question, false) => properties("200 OK", ""),
+        (Asks::PageBeforeAnother, false) => answer("200 OK", &page("", MARKER)),
         (Asks::Part, false) => answer_with(b"file", "0x8D"),
         (Asks::Page | Asks::PageByMarker, false) => answer("200 OK", &one_file()),
     };
@@ -201,20 +215,41 @@ async fn round(asks: Asks, is_refused: bool) -> (Collector, String) {
     // The request's own task runs in this thread too.
     let catching = subscriber::set_default(caught.clone());
     let outcome = match asks {
-        Asks::Page | Asks::PageByMarker => {
+        Asks::Page | Asks::PageByMarker | Asks::PageBeforeAnother => {
             let which = WhichPage {
-                marker: (asks == Asks::PageByMarker).then(|| MARKER.to_owned()),
+                marker: if asks == Asks::PageByMarker {
+                    marker()
+                } else {
+                    None
+                },
                 ..WhichPage::default()
             };
-            end_of(PageSender::asking(container, which), RequestKind::ListFiles).await
+            let sender = PageSender::asking(container, which);
+            let next = if asks == Asks::PageBeforeAnother {
+                marker()
+            } else {
+                None
+            };
+            let looks = |page: ListPage| assert!(page.next == next, "{asks:?}");
+            end_of(sender, RequestKind::ListFiles, looks).await
         }
         Asks::Question => {
             let entry = EntryAddress::of("a/0.avro").unwrap();
-            end_of(KindSender::asking(container, entry), RequestKind::ReadFile).await
+            end_of(
+                KindSender::asking(container, entry),
+                RequestKind::ReadFile,
+                drop,
+            )
+            .await
         }
         Asks::Part => {
             let part = FilePart::whole(&listed(Some(4))).unwrap();
-            end_of(PartSender::asking(container, part), RequestKind::ReadFile).await
+            end_of(
+                PartSender::asking(container, part),
+                RequestKind::ReadFile,
+                drop,
+            )
+            .await
         }
     };
     drop(catching);
@@ -253,6 +288,8 @@ async fn the_marker_of_a_page_is_in_no_log() {
         assert!(line.contains(MARKER), "it was not asked for");
         assert!(!caught.has_marker(), "refused: {is_refused}");
     }
+    let (caught, _) = round(Asks::PageBeforeAnother, false).await;
+    assert!(!caught.has_marker(), "it came in the answer");
 }
 
 #[tokio::test]
@@ -266,9 +303,19 @@ async fn the_library_logs_a_failure_only_if_a_request_has_failed() {
 }
 
 #[test]
-fn a_marker_does_not_show_itself() {
-    let marker = Marker::of(MARKER.to_owned());
-    assert_eq!(format!("{marker:?}{marker:#?}"), "MarkerMarker");
+fn nothing_that_holds_a_marker_shows_it() {
+    let which = WhichPage {
+        marker: marker(),
+        ..WhichPage::default()
+    };
+    let page = ListPage {
+        entries: Vec::new(),
+        next: marker(),
+    };
+    let shown = format!("{which:?}{which:#?}{page:?}{page:#?}");
+    // It does say that there is one.
+    assert_eq!(shown.matches("Marker").count(), 4, "{shown}");
+    assert!(!shown.contains(MARKER), "{shown}");
 }
 
 fn caught_from(writes: impl FnOnce()) -> Collector {

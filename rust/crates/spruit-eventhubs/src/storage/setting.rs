@@ -36,7 +36,7 @@ pub(super) fn check_address(text: &str) -> Result<(), SettingFault> {
     if !has_only(host, |c| is_of_a_name(c) || c == '.') {
         return Err(SettingFault::Host);
     }
-    if port.is_some_and(|port| !has_only(port, |c| c.is_ascii_digit())) {
+    if port.is_some_and(|port| !is_a_port(port)) {
         return Err(SettingFault::Port);
     }
     let is_a_part = |part: &str| has_only(part.strip_prefix('$').unwrap_or(part), is_of_a_name);
@@ -59,6 +59,11 @@ pub(super) fn check_hub(text: &str) -> Result<(), SettingFault> {
 
 fn name_if(is_right: bool) -> Result<(), SettingFault> {
     is_right.then_some(()).ok_or(SettingFault::Name)
+}
+
+/// A number alone would not do: with a plus in front, it is one too.
+fn is_a_port(text: &str) -> bool {
+    has_only(text, |c| c.is_ascii_digit()) && text.parse::<u16>().is_ok()
 }
 
 const fn is_of_a_name(c: char) -> bool {

@@ -25,6 +25,8 @@ def fault(case, rule, left_open):
     """What is wrong with a case."""
     if set(case) != KEYS:
         return "its keys are not the ones that the README names"
+    if [type(case[key]) for key in ("description", "value", "refused")] != [str, str, bool]:
+        return "a key has a value of another kind than the README says"
     is_right = bool(rule.fullmatch(case["value"]))
     if not is_right and left_open.fullmatch(case["value"]):
         return "it depends on something that decision 0059 leaves open"
