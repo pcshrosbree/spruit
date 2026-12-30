@@ -1,4 +1,4 @@
-# Fuzz targets for spruit-eventhubs. Outside the Rust workspace, never published, and run by hand.
+# Fuzz targets for spruit-eventhubs. Outside the Rust workspace, never published. Fuzzing is done by hand; CI only runs fixed inputs.
 [package]
 name = "spruit-eventhubs-fuzz"
 version = "0.0.0"
@@ -15,7 +15,7 @@ cargo-fuzz = true
 [dependencies]
 # (MIT OR Apache-2.0) AND NCSA. It is part of the fuzz targets only.
 libfuzzer-sys = "0.4"
-spruit-eventhubs = { path = ".." }
+spruit-eventhubs = { path = "..", default-features = false }
 # What our decompressor was copied from, at that commit. The newest release, 0.9.1, lacks two of its corrections, so it
 # would differ on some streams that are not valid. MIT OR Zlib OR Apache-2.0.
 upstream = { package = "miniz_oxide", git = "https://github.com/Frommi/miniz_oxide", rev = "760072554b0e80efc832a681e3affba1e652a030" }

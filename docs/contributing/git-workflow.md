@@ -176,6 +176,7 @@ both of the hook's checks passed.
 | | Rust | Linux: format, clippy, forbidden calls, `spruit-eventhubs` without its feature `storage`, the storage library's log (`just rust-storage-log`), docs, tests, and the optimised tests (`just rust-test-release`). Windows and macOS: clippy, tests | Yes |
 | | Rust samples | Linux only: `just rust-samples-check`: clippy and the tests of the comparisons with Apache Avro in `rust/samples/` | Yes |
 | | .NET | Both target frameworks on every platform. Linux: `just dotnet-check` and the documentation site's tests (`just docs-test`). Windows and macOS: build, the programs in `tools/`, and the tests through `just dotnet-coverage` | Yes |
+| | Fuzz seeds | Linux only: `just rust-fuzz-seeds` if Rust changed, `just dotnet-fuzz-seeds` if .NET did: each fuzz target runs once over fixed inputs. It searches for no new ones | Yes |
 | | Spikes | Linux only: `just spikes-check`: the C# probe's format check and build, and the offline checks of the Azure set-up's template, which `just spikes-setup-check` runs alone, the check that the shared Capture file cases are up to date, and the Rust prototype's checks ([`spikes/`](../../spikes/README.md)) | Yes |
 | | Supply chain | `just rust-deny`: advisories, licences, bans, sources, also for `rust/forbidden-uses`; `just rust-samples-deny`: the same for the comparisons in `rust/samples/` | Yes |
 | | Coverage | `just rust-coverage`, `just dotnet-coverage`; reports uploaded as an artifact. It fails if its tests or tools fail; there is no minimum percentage | Yes |

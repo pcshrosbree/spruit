@@ -1,7 +1,8 @@
 //! Reads events that the fuzzer makes with `spruit_envelopes::read`, and compares each result with a second reading of the rules, which
 //! follows `spec/envelopes.md` and calls nothing of the product (`outcome` in `src/rules.rs`).
 //!
-//! The input is a list of changes to a sound event (`src/script.rs`). Each event is read as it is, and once more with the right check
+//! The input's first four bytes say how the last check below damages the event. The rest makes the event: which one to start from, and a list of
+//! changes to it (`src/script.rs`). Each event is read as it is, and once more with the right check
 //! value for what it holds then.
 //!
 //! **Crash contract,** for any event:
@@ -25,7 +26,7 @@
 //! cargo fuzz run --sanitizer none fuzz_envelopes_read -- -max_total_time=300
 //! ```
 //!
-//! There are no seeds and no dictionary: a run without them reaches every line of the crate that `read` can reach. Without a sanitizer, the
+//! A run needs no seeds and no dictionary: without them it reaches every line of the crate that `read` can reach. Without a sanitizer, the
 //! repository's own stable toolchain is enough, and the crate forbids unsafe code.
 #![no_main]
 

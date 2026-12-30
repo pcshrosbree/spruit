@@ -468,7 +468,7 @@ On Linux, with clang installed, this builds all five and runs one for five minut
 just dotnet-fuzz blocks 300
 ```
 
-- [SharpFuzz](https://github.com/Metalnem/sharpfuzz) and [libfuzzer-dotnet](https://github.com/Metalnem/libfuzzer-dotnet) connect .NET to clang's libFuzzer. Both are MIT, and neither gets into a package. [`tools/fuzz-dotnet.cs`](../../tools/fuzz-dotnet.cs) says how, and where the results are. CI builds the targets but does not run them.
+- [SharpFuzz](https://github.com/Metalnem/sharpfuzz) and [libfuzzer-dotnet](https://github.com/Metalnem/libfuzzer-dotnet) connect .NET to clang's libFuzzer. Both are MIT, and neither gets into a package. [`tools/fuzz-dotnet.cs`](../../tools/fuzz-dotnet.cs) says how, and where the results are. CI does not fuzz: if .NET code changed, it runs each target once over the inputs that the fuzzer would start from, and searches for no new ones. `just dotnet-fuzz-seeds` does the same and needs no clang.
 - **An input that breaks a target can show a fault that nobody has mended yet.** Report it as [SECURITY.md](../../SECURITY.md) says, not in an issue or a pull request. If the fault may be in somebody else's code, stop there and say so in the report.
 - A crash is made as small as possible and becomes a test, which comes with the fix.
 

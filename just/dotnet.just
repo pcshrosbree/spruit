@@ -69,15 +69,21 @@ dotnet-coverage: dotnet-build
 
 # Fuzz a .NET decoder for SECONDS with one target: blocks or header for Capture files, message for live ones, answer for what a hub says
 # about a partition, envelope for the fields of a numbered event. Linux only, and needs clang (docs/contributing/dotnet.md, "Fuzzing").
-# No other recipe runs it, and CI does not.
+# No other recipe runs it, and CI does not: it runs dotnet-fuzz-seeds.
 # Example: just dotnet-fuzz blocks 300
 [doc('Fuzz a .NET decoder for SECONDS with one TARGET: answer, blocks, envelope, header or message')]
 dotnet-fuzz target seconds: dotnet-tool-restore
     dotnet run --file tools/fuzz-dotnet.cs -c Release -- build
     dotnet run --file tools/fuzz-dotnet.cs -c Release -- run '{{ target }}' '{{ seconds }}'
 
+# Run each .NET fuzz target once over the inputs that a fuzzer would start from. It needs no fuzzer and searches for no new
+# inputs, so the result is the same each time.
+[doc('Run each .NET fuzz target over its first inputs, without a fuzzer')]
+dotnet-fuzz-seeds:
+    dotnet run --project dotnet/fuzz/Spruit.EventHubs.Fuzz -c Release -f net11.0 -- replay testdata
+
 # Check .NET formatting, build and test, compile the programs in tools/, and check that each
-# forbidden use is reported: what CI runs for .NET.
+# forbidden use is reported: what CI runs for .NET, but for coverage and dotnet-fuzz-seeds.
 dotnet-check: dotnet-format-check dotnet-build dotnet-tasks-build dotnet-forbidden-uses dotnet-test
 
 # Run one .NET test project's tests whose method name contains FILTER.
