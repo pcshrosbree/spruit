@@ -123,8 +123,8 @@ rust-samples-check:
 rust-samples-deny *args:
     cargo deny --locked --config ../../deny.toml check {{ args }}
 
-# The Rust checks of CI, but for coverage, the optimised tests and the storage library's log: format, lint, forbidden calls, tests, docs and dependencies. Of
-# the comparisons in samples/, it checks the formatting only.
-[doc("Run the Rust checks of CI, but for coverage, the optimised tests and the storage library's log")]
+# The Rust checks of CI, but for coverage, the optimised tests and the storage library's log: format, lint, forbidden calls, tests, docs and dependencies. The
+# comparisons in samples/ are checked too, but for their dependencies (rust-samples-deny): they repeat the lints of rust/Cargo.toml, so a change there can break them.
+[doc("Run the Rust checks of CI, but for coverage, the optimised tests, the storage library's log and the samples' dependencies")]
 [group('rust')]
-rust-check: rust-fmt-check rust-clippy rust-forbidden-uses rust-test rust-without-storage rust-doc rust-deny
+rust-check: rust-fmt-check rust-clippy rust-forbidden-uses rust-test rust-without-storage rust-samples-check rust-doc rust-deny
