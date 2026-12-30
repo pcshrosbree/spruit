@@ -58,7 +58,7 @@ noted below the schema:
 }
 ```
 
-Spruit's planned Avro decoder is specialised to these six fields
+Spruit's Avro decoder is specialised to these six fields
 ([decision 0012](../decisions/0012-hand-written-avro-decoder.md)). A file whose writer schema is not one that Spruit
 expects stops the read with an error ([decision 0035](../decisions/0035-an-unexpected-capture-schema-stops-the-read.md)),
 unless another decoder reads it ([decision 0037](../decisions/0037-which-capture-files-spruit-reads-and-a-replaceable-decoder.md)).
