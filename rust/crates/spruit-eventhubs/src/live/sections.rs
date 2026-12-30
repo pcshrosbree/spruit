@@ -1,5 +1,7 @@
 //! Splits a message into its sections, by the AMQP 1.0 standard, part 3, section 3.2.
 
+use std::fmt;
+
 use super::cursor::Cursor;
 use super::items::Items;
 use super::message_error::{MessageError, MessageFault};
@@ -57,7 +59,7 @@ pub(super) struct Sections<'m> {
 }
 
 /// The body, by the difference that EVENT-6 makes. Encoded sections come with their descriptors, as one piece of the message.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Body<'m> {
     /// Not even an empty one.
     #[default]
@@ -68,6 +70,18 @@ pub(super) enum Body<'m> {
     SeveralData(&'m [u8]),
     /// One or more lists, or one value of any type.
     Encoded(&'m [u8]),
+}
+
+/// The kind of body alone, without the program's data.
+impl fmt::Debug for Body<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::None => "None",
+            Self::Data(_) => "Data",
+            Self::SeveralData(_) => "SeveralData",
+            Self::Encoded(_) => "Encoded",
+        })
+    }
 }
 
 impl<'m> Sections<'m> {

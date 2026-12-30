@@ -1,6 +1,6 @@
 # 0010. AMQP transport: AMQP Lite and fe2o3-amqp behind narrow interfaces
 
-- **Status:** Superseded in part by [0018](0018-dotnet-amqp-transport-microsoft-azure-amqp.md), [0059](0059-a-hubs-settings-are-plain-data.md) and [0101](0101-how-spruit-connects.md)
+- **Status:** Superseded in part by [0018](0018-dotnet-amqp-transport-microsoft-azure-amqp.md), [0059](0059-a-hubs-settings-are-plain-data.md), [0101](0101-how-spruit-connects.md) and [0160](0160-rust-speaks-amqp-itself.md)
 - **Date:** 2026-12-16
 - **Deciders:** Peter Shrosbree
 

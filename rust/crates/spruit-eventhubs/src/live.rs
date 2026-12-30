@@ -3,11 +3,13 @@
 //!
 //! Messages are untrusted input: every sender writes their own. No length is believed before the bytes for it are
 //! there, and no count before there is a byte for each value. No message can
-//! cause a panic. The code that makes the events knows nothing of a connection: it is given a whole message.
+//! cause a panic. The code that makes the events knows nothing of a connection: it is given a whole message. [`amqp`] reads and writes
+//! what goes over a connection, by the same rules.
 //!
 //! Why this is not left to an AMQP library: those give a map, in which a repeated key has already vanished or is an
 //! error. EVENT-15 needs the single entries.
 
+mod amqp;
 mod convert;
 mod cursor;
 pub(crate) mod hub;
@@ -30,6 +32,12 @@ pub(crate) mod steps;
 )]
 pub(crate) mod tests;
 mod value;
+
+/// Reads `input` as the frames of a hub, for the fuzz target.
+#[cfg(fuzzing)]
+pub(crate) fn check_frames(input: &[u8]) -> usize {
+    amqp::check_frames(input)
+}
 
 /// What came of a message, for the fuzz target.
 #[cfg(fuzzing)]

@@ -90,3 +90,13 @@ fn a_value_that_does_not_fit_cannot_be_used() {
         );
     }
 }
+
+#[test]
+fn the_offset_is_never_shown() {
+    let mut fields = HubFields::default();
+    fields.take("x-opt-sequence-number", Value::Long(7));
+    fields.take("x-opt-enqueued-time", Value::Timestamp(0));
+    fields.take("x-opt-offset", Value::String("made-up-secret"));
+    let shown = format!("{fields:?} {:?}", fields.all().unwrap());
+    assert!(shown.contains('7') && !shown.contains("secret"), "{shown}");
+}

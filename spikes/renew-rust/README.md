@@ -74,6 +74,10 @@ Each line on standard output is a JSON object. The first, `start`, has the setti
 
 **One differs from its document:** the token's audience is `amqp://NAMESPACE/HUB`. Microsoft's pages give `sb://` or `http://` for the resource of a SAS token. The hub accepted every token that the program put with this form in the renewal run.
 
+## The library's commands
+
+The program [`library-commands`](src/library_commands.rs) writes the commands of AMQP that Spruit's own Rust code sends, with this spike's library. Spruit's tests compare theirs with [them](../../testdata/amqp/README.md). It connects to nothing.
+
 ## Tests
 
 `just spikes-renew-rust-test` runs the unit tests, then the program against [the fake hub](../amqp/peer/), which shares no code with `fe2o3-amqp`. For that it builds the program with the feature `test-harness`, which lets it connect to a port on this machine, without TLS or with a certificate of the test's own. The build for a real hub does not have the feature.
