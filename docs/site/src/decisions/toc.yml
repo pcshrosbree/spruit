@@ -290,3 +290,5 @@
   href: ../../../decisions/0150-the-number-of-an-event-has-a-name-of-spruits-own.md
 - name: "0152. When the old token runs out around an early fetch"
   href: ../../../decisions/0152-when-the-old-token-runs-out-around-an-early-fetch.md
+- name: "0154. An ETag in quotes in the list of files"
+  href: ../../../decisions/0154-an-etag-in-quotes-in-the-list-of-files.md
