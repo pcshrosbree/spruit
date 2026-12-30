@@ -84,7 +84,7 @@ just hooks-install
 just check          # repo-check, rust-check and dotnet-check, in that order
 just rust-check     # Rust: format, clippy, forbidden calls, tests, docs, cargo deny
 just dotnet-check   # .NET: format, build, forbidden uses, tests on every target framework
-just repo-check     # spelling, Markdown, shell scripts, the spikes' Python, C# suppressions, workflows
+just repo-check     # spelling, Markdown, shell scripts, the spikes' Python, C# suppressions, workflows, the git hooks' tests
 just links          # local links and anchors in Markdown
 just docs-check     # the documentation site: tests, build and a check in Chrome
 just --list         # every recipe
