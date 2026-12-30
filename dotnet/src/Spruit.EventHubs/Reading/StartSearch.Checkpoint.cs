@@ -11,11 +11,6 @@ namespace Spruit.EventHubs.Reading;
 /// </content>
 internal sealed partial class StartSearch
 {
-    /// <summary>
-    /// An event with a lower number than the checkpoint's shows another history if it is later by more than this, in ticks.
-    /// </summary>
-    private const long AnotherHistory = 10 * TimeSpan.TicksPerSecond;
-
     /// <summary>If the files disagree with the checkpoint, its event and theirs.</summary>
     public Mismatch? Mismatch { get; private set; }
 
@@ -139,7 +134,7 @@ internal sealed partial class StartSearch
     /// <summary>This event, which has a lower number than the checkpoint's, if it shows another history.</summary>
     private static Reference? TooLateAfter(Reference wanted, StoredEvent stored) =>
         EventResolver.EnqueuedTimeOf(stored) is DateTimeOffset time
-        && time.UtcTicks - wanted.Position.EnqueuedTime.UtcTicks > AnotherHistory
+        && time.UtcTicks - wanted.Position.EnqueuedTime.UtcTicks > Mismatch.AnotherHistory
         && stored.Offset.Length > 0
             ? new Reference(new EventPosition(stored.SequenceNumber, time), stored.Offset)
             : null;

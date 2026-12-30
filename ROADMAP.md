@@ -208,8 +208,9 @@ This is what exists in each language today:
 | Get the token for a hub from your credential, and renew it in time | built, not yet exposed | no code yet |
 | Receive the messages of one partition from a hub | built, not yet exposed | no code yet |
 | Read one partition from a hub, as events and gap items, up to the first failure | built, not yet exposed | no code yet |
+| Go on from the files to the hub in one stream, once the files have run out | built, not yet exposed | no code yet |
 
-**Built, not yet exposed** means: the code is in the libraries, with tests. No program can call it yet. Only .NET reads a partition's files from storage, and only from the earliest event on. Nothing goes on from the files to the hub.
+**Built, not yet exposed** means: the code is in the libraries, with tests. No program can call it yet. Only .NET reads a partition's files from storage, and only from the earliest event on.
 
 **A program can read one Capture file,** in .NET and in Rust: from a local disk, one block at a time, or from
 its bytes.
@@ -223,6 +224,8 @@ gone or archived, and the read ends with that list. It asks no storage for files
 one part of one file at a time. Our tests read the same files with it, from a server of our own, and with the reader from memory, and compare the two. It hasn't read from Azure yet.
 The other starts, a second look for new files, and reading ahead are still missing.
 
+**When the files have run out, that read goes on in the hub, in one stream.** It does so only if the hub still has the last event of the files. If the hub begins with an older event than the files, the read is live from the start. If the two don't fit together, or the hub gives no event in time, it ends with an error. Waiting for new files and going back from the hub to the files are still missing. So far, this has met only our own tests.
+
 **Beside it are parts that are not joined to the reader from memory:** in both libraries, signing in to storage, asking it for one page of the list of files,
 the rules for trying a request again, those for file names, those for telling a folder from a file, making an event from the
 bytes of a live message, and reading the hub's answer to the question how far a partition goes. Nothing sends that question yet.
@@ -230,7 +233,7 @@ bytes of a live message, and reading the hub's answer to the question how far a 
 hub's certificate, speaks AMQP on that connection, gets a token from the program's credential, hands it to the hub there, and
 renews it in time. It opens a receiver for one partition at a given place, and gives the events from there on, with a gap item where one is due. A read can begin at the earliest event, at an event or an offset, or behind one. If the connection breaks, the read ends with an error: trying again comes later. So far, this has met only the hub of our own tests, and no real one.
 
-**The next part in .NET is going on from the files to the hub,** and then the other starts for a read from storage. Rust first needs the read of one file from storage.
+**The next part in .NET is the other starts** for a read from storage and the hub. Rust first needs the read of one file from storage.
 
 What the partition cases leave out is listed on their page. The AMQP messages in `testdata/live/` are made up. The first
 59 recorded ones are in [`testdata/pairs/`](testdata/pairs/README.md), and more are to come ([#19](https://github.com/pcshrosbree/spruit/issues/19)).
