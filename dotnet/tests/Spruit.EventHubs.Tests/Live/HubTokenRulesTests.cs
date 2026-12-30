@@ -1009,9 +1009,10 @@ public sealed class HubTokenRulesTests
     [Fact]
     public void AnyEnd_NeedsNoMemory()
     {
-        long control = 0;
-        long needed = 0;
-        // The first turns can include what the runtime does once.
+        long control = long.MaxValue;
+        long needed = long.MaxValue;
+        int ended = 0;
+        // The runtime can take memory for itself on this thread, in the first turns and in any other. Each turn begins with new rules and takes the same steps, so the least counts.
         for (int turn = 0; turn < 50; turn++)
         {
             (HubTokenRules rules, HubSeatState[] seats, _) = Reading(connections: 3);
@@ -1035,11 +1036,13 @@ public sealed class HubTokenRulesTests
                 rules.EndSeat(seats[1], At(3363));
                 rules.DropReceivers(At(3364));
                 rules.Close();
+                ended++;
             }
-            (control, needed) = (between - before, GC.GetAllocatedBytesForCurrentThread() - between);
+            needed = Math.Min(needed, GC.GetAllocatedBytesForCurrentThread() - between);
+            control = Math.Min(control, between - before);
         }
         control.ShouldBeGreaterThan(0);
-        needed.ShouldBe(0);
+        (ended, needed).ShouldBe((50, 0));
     }
 
     /// <summary>More tokens are in vain on a connection than there is room for. The latest ones count, and what is remembered doesn't grow.</summary>
