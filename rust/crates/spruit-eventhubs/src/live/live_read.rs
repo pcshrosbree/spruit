@@ -1,7 +1,7 @@
 //! Reads one partition from its hub, from a start to the first failure.
 //!
 //! It opens one receiver and never a second one: whatever ends that ends the read. It asks the hub for messages only when the program asks
-//! for the next item and nothing that has come is left.
+//! for the next item and nothing that has come is left. At a jump in the numbers, it asks the hub how far the partition goes before it goes on.
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -12,8 +12,10 @@ use tokio::time::error::Elapsed;
 use tokio::time::timeout;
 
 use super::hub::{Ending, HubPartition, HubReceiver, Message, Place};
-use super::reader::{LiveError, LiveEventReader, LiveFault, LiveReading};
-use super::steps::{Arrival, LiveStart, LiveSteps, Then};
+use super::hub_question::{HubQuestion, NoRange};
+use super::jump_check::JumpCheck;
+use super::reader::{LiveError, LiveEventReader, LiveFault, LiveReading, number_of};
+use super::steps::{Arrival, Jump, LiveStart, LiveSteps, Then};
 use crate::capture::batch::BatchError;
 use crate::event::batch::{EventBatch, ReadState};
 use crate::event::position::EventPosition;
@@ -34,6 +36,13 @@ pub(crate) enum LiveReadError {
     #[error("the read ended{}: {ending}", behind(*.last_sequence_number))]
     Ended {
         ending: Ending,
+        /// Of the last event that came out.
+        last_sequence_number: Option<i64>,
+    },
+    /// At a jump in the numbers. The event behind it has not come out.
+    #[error("the read ended{}, since the hub could not be asked whether events are missing there: {why}", behind(*.last_sequence_number))]
+    NotAsked {
+        why: NoRange,
         /// Of the last event that came out.
         last_sequence_number: Option<i64>,
     },
@@ -77,6 +86,14 @@ enum Link<R> {
     Over,
 }
 
+/// What follows from an event behind a jump. It waits until it is known what the jump means.
+struct Held {
+    jump: Jump,
+    item: Item,
+    /// Of the last event that came out before this one.
+    last_sequence_number: Option<i64>,
+}
+
 /// See the module. After an error it is at its end.
 pub(crate) struct LiveRead<P: HubPartition> {
     partition: P,
@@ -84,6 +101,9 @@ pub(crate) struct LiveRead<P: HubPartition> {
     link: Link<P::Receiver>,
     /// What has come and has not been looked at.
     messages: VecDeque<Message>,
+    /// No other message is worked off before this has come out.
+    held: Option<Held>,
+    jumps: JumpCheck,
     steps: LiveSteps,
     reader: LiveEventReader,
     state: ReadState,
@@ -101,12 +121,18 @@ impl<P: HubPartition> fmt::Debug for LiveRead<P> {
     }
 }
 
-impl<P: HubPartition> LiveRead<P>
+impl<P: HubPartition + HubQuestion> LiveRead<P>
 where
     P::Receiver: 'static,
 {
-    /// `max_map_entries` is the limit for one map of an event, as for files (decision 0123, point 1).
-    pub(crate) fn new(partition: P, start: LiveStart, max_map_entries: u64) -> Self {
+    /// `max_map_entries` is the limit for one map of an event, as for files (decision 0123, point 1). At a jump in the numbers, the hub has
+    /// `answer_time` for a useful answer.
+    pub(crate) fn new(
+        partition: P,
+        start: LiveStart,
+        max_map_entries: u64,
+        answer_time: Duration,
+    ) -> Self {
         let mut state = ReadState::default();
         if let LiveStart::Event {
             side: Side::After {
@@ -123,11 +149,19 @@ where
             steps: LiveSteps::new(start),
             link: Link::NotOpened,
             messages: VecDeque::new(),
+            held: None,
+            jumps: JumpCheck::new(answer_time),
             reader: LiveEventReader::new(max_map_entries),
             state,
             first: None,
             ready: VecDeque::new(),
         }
+    }
+
+    /// Whoever takes the items ends the stream if it would go past this event without it. So the hub isn't asked about a jump over it. To be
+    /// called before the event behind such a jump is looked at.
+    pub(crate) fn remembers(&mut self, event: EventPosition) {
+        self.steps.remembers(event);
     }
 
     /// The next item. It waits for as long as the hub has none. An error is the last thing that comes, and `None` follows.
@@ -175,6 +209,10 @@ where
 
     /// Does the next thing that brings the read on. If the future is dropped, nothing is lost.
     async fn goes_on(&mut self) {
+        if self.held.is_some() {
+            self.settles_the_jump().await;
+            return;
+        }
         if let Some(message) = self.messages.pop_front() {
             if let Err(error) = self.look_at(&message) {
                 self.fails(error);
@@ -192,6 +230,7 @@ where
                 Err(_) => self.fails(LiveReadError::OpeningTookTooLong),
             },
             Link::Open(receiver) => {
+                self.jumps.forgets_the_answer();
                 if let Err(ending) = receiver.receive(&mut self.messages).await {
                     let last_sequence_number = self.state.last_sequence_number();
                     self.fails(LiveReadError::Ended {
@@ -201,6 +240,34 @@ where
                 }
             }
             Link::Over => {}
+        }
+    }
+
+    /// Finds out what the jump before the held event means. Its gap item, if one is due, and the event become ready together.
+    async fn settles_the_jump(&mut self) {
+        let Some(first) = (self.held.as_ref()).map(|held| held.jump.next_found.sequence_number)
+        else {
+            return;
+        };
+        let messages = &self.messages;
+        let greatest = || {
+            let numbers = messages.iter().filter_map(|it| number_of(it.bytes()));
+            numbers.fold(first, i64::max)
+        };
+        let known = self.jumps.settles(&self.partition, greatest).await;
+        let Some(held) = self.held.take() else {
+            return;
+        };
+        match known {
+            Ok(known) => {
+                let gap = held.jump.gap(known);
+                self.ready.extend(gap.map(|gap| Ok(Item::Gap(gap))));
+                self.ready.push_back(Ok(held.item));
+            }
+            Err(why) => self.fails(LiveReadError::NotAsked {
+                why,
+                last_sequence_number: held.last_sequence_number,
+            }),
         }
     }
 
@@ -227,6 +294,7 @@ where
         // Each event has memory of its own, since the program can keep it.
         let mut batch = EventBatch::new();
         let compares = self.steps.compares();
+        let last_sequence_number = self.state.last_sequence_number();
         // An event that may not come out must not count for the merge time.
         let mut apart = ReadState::default();
         let state = if compares {
@@ -249,27 +317,7 @@ where
                 return Err(error.into());
             }
         };
-        let arrival = match &reading {
-            LiveReading::Event => {
-                let Some(event) = batch.events().next() else {
-                    // The reader has just said that there is one. No event may vanish without a sign in any case.
-                    return Err(not_placed(LiveFault::SequenceNumberUnusable, None));
-                };
-                Arrival {
-                    position: EventPosition {
-                        sequence_number: event.sequence_number(),
-                        enqueued_time: event.enqueued_time(),
-                    },
-                    offset: event.offset(),
-                    is_readable: true,
-                }
-            }
-            LiveReading::Unreadable(event) => Arrival {
-                position: event.position,
-                offset: &event.offset,
-                is_readable: false,
-            },
-        };
+        let arrival = arrival_of(&reading, &batch)?;
         if !compares && !self.steps.has_met_an_event() {
             self.first = Some(Reference {
                 position: arrival.position,
@@ -278,16 +326,16 @@ where
         }
         let outcome = self.steps.comes(arrival);
         self.ready.extend(outcome.gap.map(|gap| Ok(Item::Gap(gap))));
-        match outcome.then {
+        let item = match outcome.then {
             Then::Give => {
                 if compares {
                     self.reader
                         .read(message.bytes(), &mut self.state, &mut batch)?;
                 }
-                self.ready.push_back(Ok(Item::Events(batch)));
+                Item::Events(batch)
             }
-            Then::GiveInstead(gap) => self.ready.push_back(Ok(Item::Gap(gap))),
-            Then::PassOver => {}
+            Then::GiveInstead(gap) => Item::Gap(gap),
+            Then::PassOver => return Ok(()),
             Then::NotRising => {
                 return Err(not_placed(
                     LiveFault::SequenceNumberNotRising,
@@ -301,8 +349,45 @@ where
                 };
                 return Err(Box::new(HubMismatch { expected, found }).into());
             }
+        };
+        if let Some(jump) = outcome.jump {
+            self.held = Some(Held {
+                jump,
+                item,
+                last_sequence_number,
+            });
+        } else {
+            self.ready.push_back(Ok(item));
         }
         Ok(())
+    }
+}
+
+/// What the rules are told of the event of a message.
+fn arrival_of<'r>(
+    reading: &'r LiveReading,
+    batch: &'r EventBatch,
+) -> Result<Arrival<'r>, LiveReadError> {
+    match reading {
+        LiveReading::Event => {
+            let Some(event) = batch.events().next() else {
+                // The reader has just said that there is one. No event may vanish without a sign in any case.
+                return Err(not_placed(LiveFault::SequenceNumberUnusable, None));
+            };
+            Ok(Arrival {
+                position: EventPosition {
+                    sequence_number: event.sequence_number(),
+                    enqueued_time: event.enqueued_time(),
+                },
+                offset: event.offset(),
+                is_readable: true,
+            })
+        }
+        LiveReading::Unreadable(event) => Ok(Arrival {
+            position: event.position,
+            offset: &event.offset,
+            is_readable: false,
+        }),
     }
 }
 

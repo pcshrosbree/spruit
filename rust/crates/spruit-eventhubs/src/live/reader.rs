@@ -144,8 +144,8 @@ impl LiveEventReader {
 
     /// Reads a whole message into `batch`, in place of what that had. Nothing of the message is borrowed afterwards.
     ///
-    /// `read` is the state that the read has for all its events, from files too. It changes only if an event
-    /// comes out, or if the memory runs out at the very end, which ends the read in any case.
+    /// `read` is the state that the read has for all its events, from files too. It changes only if the message
+    /// gives an event, or if the memory runs out at the very end, which ends the read in any case.
     pub(crate) fn read(
         &mut self,
         message: &[u8],
@@ -364,9 +364,13 @@ fn hub_fields(mut annotations: Items<'_>) -> Result<HubFields<'_>, MessageError>
     Ok(hub)
 }
 
-/// What takes the place of a message that cannot be read: a gap item, if the three fields can be used. If the bytes are wrong,
-/// those from before the fault count.
-fn unreadable(message: &[u8], why: MessageError) -> Result<LiveReading, LiveError> {
+/// The number of the event that a message is, if it can be used. The rest of the message is not looked at.
+pub(crate) fn number_of(message: &[u8]) -> Option<i64> {
+    fields_before_a_fault(message).sequence_number()
+}
+
+/// The hub's three fields. If the bytes are wrong, those from before the fault count.
+fn fields_before_a_fault(message: &[u8]) -> HubFields<'_> {
     let mut hub = HubFields::default();
     if let Ok(mut annotations) = find_annotations(message) {
         // It ends at the fault, if that is in here.
@@ -376,6 +380,12 @@ fn unreadable(message: &[u8], why: MessageError) -> Result<LiveReading, LiveErro
             }
         }
     }
+    hub
+}
+
+/// What takes the place of a message that cannot be read: a gap item, if the three fields can be used.
+fn unreadable(message: &[u8], why: MessageError) -> Result<LiveReading, LiveError> {
+    let hub = fields_before_a_fault(message);
     let at = hub.all().map_err(|fault| without_a_place(fault, &hub))?;
     let mut offset = String::new();
     offset

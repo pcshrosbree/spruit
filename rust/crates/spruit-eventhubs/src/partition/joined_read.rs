@@ -19,6 +19,7 @@ use crate::event::EventHubsEvent;
 use crate::event::batch::EventBatch;
 use crate::event::position::EventPosition;
 use crate::live::hub::HubPartition;
+use crate::live::hub_question::HubQuestion;
 use crate::live::live_read::{HubMismatch, LiveRead, LiveReadError};
 use crate::live::steps::LiveStart;
 use crate::retry::clock::passes;
@@ -112,7 +113,7 @@ enum Phase<'f, P: HubPartition> {
     /// The files' first events are there. They wait until it is known where the hub begins.
     LooksAtTheHub {
         files: Box<MemoryRead<'f>>,
-        first: EventBatch,
+        first: Box<EventBatch>,
         hub: Box<Asked<P>>,
     },
     InTheFiles(Box<MemoryRead<'f>>),
@@ -121,7 +122,7 @@ enum Phase<'f, P: HubPartition> {
         last: EventPosition,
         hub: Box<Asked<P>>,
     },
-    InTheHub(LiveRead<P>),
+    InTheHub(Box<LiveRead<P>>),
     Over,
 }
 
@@ -147,7 +148,7 @@ impl<P: HubPartition> fmt::Debug for JoinedRead<'_, P> {
     }
 }
 
-impl<P: HubPartition> Asked<P>
+impl<P: HubPartition + HubQuestion> Asked<P>
 where
     P::Receiver: 'static,
 {
@@ -169,12 +170,12 @@ where
     }
 }
 
-impl<'f, P: HubPartition + Clone> JoinedRead<'f, P>
+impl<'f, P: HubPartition + HubQuestion + Clone> JoinedRead<'f, P>
 where
     P::Receiver: 'static,
 {
     /// `files` begins at the earliest event. The hub has `answer_time` to give the first event of an open receiver, at the beginning and at the
-    /// switch.
+    /// switch, and as long again to answer at a jump in its numbers.
     pub(crate) fn new(
         files: MemoryRead<'f>,
         partition: P,
@@ -224,7 +225,7 @@ where
                     self.fails(JoinedReadError::NoAnswer(self.answer_time));
                 }
                 Phase::LooksAtTheHub { files, first, hub } => {
-                    self.has_looked(files, first, hub.read)
+                    self.has_looked(files, *first, hub.read)
                 }
                 Phase::Switches { last, hub } => self.joins(last, hub.read),
                 Phase::InTheHub(_) | Phase::Over => return None,
@@ -238,7 +239,12 @@ where
     }
 
     fn asks(&self, start: LiveStart) -> LiveRead<P> {
-        LiveRead::new(self.partition.clone(), start, self.max_map_entries)
+        let partition = self.partition.clone();
+        let mut read = LiveRead::new(partition, start, self.max_map_entries, self.answer_time);
+        if let Some(event) = self.remembered.event() {
+            read.remembers(event);
+        }
+        read
     }
 
     fn asks_for_the_first_event(&self, start: LiveStart) -> Box<Asked<P>> {
@@ -252,6 +258,7 @@ where
         match files.next() {
             Some(Ok(Item::Events(first))) => {
                 let hub = self.asks_for_the_first_event(LiveStart::Earliest);
+                let first = Box::new(first);
                 self.phase = Phase::LooksAtTheHub { files, first, hub };
             }
             Some(Ok(Item::Gap(gap))) => {
@@ -260,7 +267,7 @@ where
             }
             Some(Err(error)) => self.fails(error),
             // No file has an event, so there is nothing to compare with.
-            None => self.phase = Phase::InTheHub(self.asks(LiveStart::Earliest)),
+            None => self.phase = Phase::InTheHub(Box::new(self.asks(LiveStart::Earliest))),
         }
     }
 
@@ -290,7 +297,9 @@ where
             }
             Beginning::InTheHub => {
                 self.remembered = Remembered::new(in_the_files);
-                self.phase = Phase::InTheHub(hub);
+                // No event behind the hub's first one has been looked at yet.
+                hub.remembers(in_the_files);
+                self.phase = Phase::InTheHub(Box::new(hub));
             }
             Beginning::TwoEvents => {
                 self.ready.push_back(Ok(JoinedItem::Gap(Gap {
@@ -323,7 +332,7 @@ where
             None => {
                 let Some(Last { event, merge_time }) = self.last_of_the_files.take() else {
                     // The files have given an event, or the read would not be in them.
-                    self.phase = Phase::InTheHub(self.asks(LiveStart::Earliest));
+                    self.phase = Phase::InTheHub(Box::new(self.asks(LiveStart::Earliest)));
                     return;
                 };
                 let last = event.position;
@@ -356,7 +365,7 @@ where
                 self.ready.push_back(Ok(JoinedItem::ModeChange(ModeChange {
                     reference: last.sequence_number,
                 })));
-                self.phase = Phase::InTheHub(hub);
+                self.phase = Phase::InTheHub(Box::new(hub));
             }
             Some((GapReason::PositionMismatch, gap)) => {
                 self.ready.push_back(Ok(JoinedItem::Gap(gap)));
@@ -442,13 +451,22 @@ where
         self.phase = Phase::Over;
         self.last_of_the_files = None;
         let mut error = error.into();
-        if let JoinedReadError::Hub(LiveReadError::Ended {
-            last_sequence_number,
-            ..
-        }) = &mut error
-        {
-            // The read of the hub knows only of its own events.
-            *last_sequence_number = self.last_sequence_number;
+        if let JoinedReadError::Hub(error) = &mut error {
+            match error {
+                // The read of the hub knows only of its own events.
+                LiveReadError::Ended {
+                    last_sequence_number,
+                    ..
+                }
+                | LiveReadError::NotAsked {
+                    last_sequence_number,
+                    ..
+                } => *last_sequence_number = self.last_sequence_number,
+                LiveReadError::OpeningTookTooLong
+                | LiveReadError::NotOpened(_)
+                | LiveReadError::Message(_)
+                | LiveReadError::PositionMismatch(_) => {}
+            }
         }
         self.ready.push_back(Err(error));
     }
