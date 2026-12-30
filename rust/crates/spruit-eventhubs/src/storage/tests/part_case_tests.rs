@@ -94,8 +94,6 @@ fn written(outcome: &Result<Result<Vec<u8>, AnswerError>, RequestError>) -> &'st
     }
 }
 
-/// `counts` is compared for a whole part, and for an answer that is wrong: then no byte comes out. After one that broke off, the next try asks for all bytes again,
-/// so here nobody says how many of them count.
 #[tokio::test]
 async fn each_answer_with_a_part_means_what_its_case_says() {
     let cases = json_of(
@@ -111,12 +109,13 @@ async fn each_answer_with_a_part_means_what_its_case_says() {
         let server = Server::with(move |_| vec![Step::Send(answer.clone()), Step::Close]).await;
         let container = container_of(server.container(), Arc::default());
         let sender = PartSender::asking(container, part_of(case));
+        let arrived = sender.arrived();
         let outcome = question(sender, &Tries::at_most(1)).outcome().await;
         let result = written(&outcome);
-        let bytes = outcome.ok().and_then(Result::ok).unwrap_or_default();
-        let broke_off = matches!(result, "broken-off");
-        let has_its_bytes = broke_off || json!(bytes.len()) == case["counts"];
-        let are_its_bytes = bytes.is_empty() || bytes == bytes_of(case);
+        let whole = outcome.ok().and_then(Result::ok);
+        let bytes = whole.unwrap_or_else(|| arrived.takes_what_counts());
+        let has_its_bytes = json!(bytes.len()) == case["counts"];
+        let are_its_bytes = bytes_of(case).starts_with(&bytes);
         // The range goes out as the case has it, on the condition that the file is still the listed one.
         let requests = server.requests();
         let etag = case["listed"]["etag"].as_str().unwrap();

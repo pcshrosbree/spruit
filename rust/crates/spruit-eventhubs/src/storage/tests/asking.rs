@@ -116,7 +116,7 @@ pub(super) fn question<S: Sender>(sender: S, strategy: &Arc<Tries>) -> RunningRe
     )
 }
 
-fn started<S: Sender>(
+pub(super) fn started<S: Sender>(
     kind: RequestKind,
     limit: Option<Duration>,
     hub: &Arc<StorageMemory>,

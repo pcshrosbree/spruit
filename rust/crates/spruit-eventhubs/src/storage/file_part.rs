@@ -130,8 +130,8 @@ fn number(digits: &str) -> Option<u64> {
     is_number.then(|| digits.parse().ok()).flatten()
 }
 
-/// How much room `needed` bytes get, if there are `most` of them in the end: rounded up to a power of two, but never more than all. While the bytes move, the old room is there
-/// beside the new one. For [`LONGEST_FILE`], both together have at most one and a half times its bytes.
+/// How much room `needed` bytes of a part get, if there are `most` of them in the end: rounded up to a power of two, but never more than all. While the bytes
+/// move, the old room is there beside the new one. For [`LONGEST_FILE`], both together have at most one and a half times its bytes.
 pub(super) fn room(needed: usize, most: usize) -> usize {
     let room = needed.max(FIRST_ROOM).checked_next_power_of_two();
     room.map_or(most, |room| room.min(most))
