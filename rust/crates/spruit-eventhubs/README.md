@@ -96,7 +96,8 @@ damaged files, errors, asynchronous programs and tests.
 - reads a partition's files one after the other from memory;
 - signs in to Azure Storage, renews the token in time, and gets the files of a small partition from there, at most 64 MiB each and 256 MiB together;
 - makes an event from the bytes of a live message;
-- reads the hub's answer on how far a partition goes.
+- reads the hub's answer on how far a partition goes;
+- turns the live messages of a partition into events and gap items, by themselves or behind Capture files that are in memory.
 
 Nothing connects to a hub yet, and the parts for Azure Storage have met only servers of our own tests.
 

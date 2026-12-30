@@ -69,8 +69,8 @@ partition's stream fails, for each partition's events, all there and in order ([
 
 ## Fakes
 
-All tests run without Azure today. .NET has an in-memory hub for its tests, behind the interface to the hub. One for Rust, and an in-memory
-blob store, are planned. The storage tests of both libraries use a small local server of their own. Azurite, the local
+All tests run without Azure today. Both libraries have an in-memory hub for their tests, behind an internal interface to the hub. An in-memory
+blob store is planned. The storage tests of both libraries use a small local server of their own. Azurite, the local
 Azure Storage emulator, is not used so far.
 
 ## Models

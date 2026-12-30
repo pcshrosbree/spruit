@@ -111,8 +111,11 @@ In C# and F#, put the same three paragraphs in the test's XML doc comment, insid
 > [`testdata/partition/`](../../testdata/partition/README.md). Their tests compare the results
 > with what those files expect. Almost all of these files are made up. Both also run the small lists in
 > [`testdata/partition-lists/`](../../testdata/partition-lists/README.md), whose streams a function works out from the rules, but for those in which a request or a block fails: no library runs these yet. The first cases for the live hub are in
-> [`testdata/live/`](../../testdata/live/README.md). The tests of both libraries read each message of these cases. In .NET, tests with a stand-in for the hub run an internal reader through the whole streams of the cases that need the hub alone, but for those that start at a number or at the newest event. [`testdata/pairs/`](../../testdata/pairs/README.md) has 59 recorded events, each as a message and in one of Capture's files. Both libraries read both. Rust
-> still needs tests that run whole streams against such a stand-in. In .NET, such tests also cover the switch from the files to the hub, and Rust needs those too. Both libraries still need tests of the other switches and of merging partitions.
+> [`testdata/live/`](../../testdata/live/README.md). The tests of both libraries read each message of these cases. In both, tests with a stand-in for the hub also run whole streams.
+> Of the cases that need the hub alone, both leave out those that start at or after a sequence number, or at the newest event. Rust also leaves out those that start at or after an offset.
+> Of the cases that read files first, both run those that start at the earliest event, Rust without those in which the reader has to stay in the files once they have run out.
+> [`testdata/pairs/`](../../testdata/pairs/README.md) has 59 recorded events, each as a message and in one of Capture's files. Both libraries read both.
+> Both libraries still need tests of the other switches and of merging partitions.
 
 The .NET and Rust implementations share one specification, in
 [`spec/`](../../spec/README.md), as far as it is written. The shared tests check that both follow the same rules.
@@ -142,8 +145,8 @@ The .NET and Rust implementations share one specification, in
   the seam (the switch between files and live), throttling, disconnects, storage errors,
   archive-tier blobs, schema mismatches, a source that switches repeatedly between modes, and a
   live link that stalls while Capture keeps writing.
-- **Fakes.** .NET has an in-memory hub for its tests, behind the interface to the hub. One for Rust, and an in-memory
-  blob store, are planned. The storage tests of both libraries use a small local server of their own.
+- **Fakes.** Both libraries have an in-memory hub for their tests, behind an internal interface to the hub. An in-memory
+  blob store is planned. The storage tests of both libraries use a small local server of their own.
   [Azurite](https://github.com/Azure/Azurite) is not used so far.
 
 Rules for golden data:
