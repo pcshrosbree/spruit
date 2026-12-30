@@ -187,13 +187,13 @@ async fn head_of_request(connection: &mut TcpStream) -> Option<String> {
 
 /// A port that refuses each connection as long as the value lives. It belongs to a connection to somewhere else, since a port that is
 /// only bound does not refuse at once on every system.
-pub(super) struct RefusingPort {
-    pub(super) port: u16,
+pub(crate) struct RefusingPort {
+    pub(crate) port: u16,
     _held: (TcpListener, TcpStream),
 }
 
 impl RefusingPort {
-    pub(super) async fn new() -> Self {
+    pub(crate) async fn new() -> Self {
         let elsewhere = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let socket = TcpSocket::new_v4().unwrap();
         socket.bind(([127, 0, 0, 1], 0).into()).unwrap();

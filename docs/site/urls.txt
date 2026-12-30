@@ -174,6 +174,7 @@ decisions/0153-which-token-counts-when-spruit-looks-once-more-before-a-try.html
 decisions/0154-an-etag-in-quotes-in-the-list-of-files.html
 decisions/0157-a-lack-of-memory-while-spruit-ends-a-request-to-storage.html
 decisions/0158-how-a-send-in-dotnet-tells-what-became-of-its-events.html
+decisions/0159-encryption-for-rusts-connection-to-a-hub.html
 decisions/0160-rust-speaks-amqp-itself.html
 decisions/0161-a-second-question-to-the-hub-at-a-start-at-a-number.html
 decisions/0163-events-that-the-hub-removes-under-a-live-read.html

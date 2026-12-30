@@ -42,11 +42,20 @@ quick-xml = { version = "0.41.0", default-features = false }
 reqwest = { version = "0.13.5", default-features = false }
 # MIT OR Apache-2.0.
 thiserror = "2.0.21"
+# The encryption of a connection to a hub (decision 0159): the first two on Windows, and the others elsewhere. The HTTP client above
+# brings the same. MIT OR Apache-2.0, but MIT alone for `tokio-native-tls`, and ISC as well for `rustls`.
+native-tls = { version = "0.2.18", default-features = false }
+tokio-native-tls = { version = "0.3.1", default-features = false }
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-platform-verifier = { version = "0.7.1", default-features = false }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
 # Tests only: compresses. With it, `just rust-deny` still checks this release for advisories, which could concern our copy
 # of its decompressor too. MIT OR Zlib OR Apache-2.0.
 miniz_oxide = "0.9.1"
 # Tests only. MIT OR Apache-2.0.
 proptest = "1.12.0"
+# Tests only: makes the certificates of the servers in the tests. MIT OR Apache-2.0.
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs"] }
 # Tests only: reads the expected results of the shared cases. MIT OR Apache-2.0.
 serde_json = "1.0.157"
 # Tests only: catches what Microsoft's library for storage writes to the log. MIT.

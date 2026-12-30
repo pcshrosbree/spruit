@@ -14,14 +14,20 @@ publish.workspace = true
 
 [features]
 default = ["storage"]
-# Reading Capture's files from Azure Storage (decision 0099, point 4). Nothing public uses it yet.
+# Everything that needs a network: reading Capture's files from Azure Storage (decision 0099, point 4), and the connection to a hub.
+# Nothing public uses it yet.
 storage = [
     "dep:azure_core",
     "dep:azure_storage_blob",
     "dep:futures-core",
+    "dep:native-tls",
     "dep:quick-xml",
     "dep:reqwest",
+    "dep:rustls",
+    "dep:rustls-platform-verifier",
     "dep:tokio",
+    "dep:tokio-native-tls",
+    "dep:tokio-rustls",
 ]
 
 [dependencies]
@@ -32,22 +38,30 @@ futures-core = { workspace = true, optional = true }
 quick-xml = { workspace = true, optional = true }
 thiserror.workspace = true
 # "rt-multi-thread" alone lets Spruit tell a runtime that a call of the program's can block. Microsoft's library for storage has it switched on too.
-tokio = { workspace = true, optional = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+tokio = { workspace = true, optional = true, features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 
 # What Windows brings, so that nobody needs a C compiler there (decision 0099, point 3).
 [target.'cfg(windows)'.dependencies]
+native-tls = { workspace = true, optional = true }
 reqwest = { workspace = true, optional = true, features = ["native-tls", "stream"] }
+tokio-native-tls = { workspace = true, optional = true }
 
 [target.'cfg(not(windows))'.dependencies]
 reqwest = { workspace = true, optional = true, features = ["rustls", "stream"] }
+rustls = { workspace = true, optional = true }
+rustls-platform-verifier = { workspace = true, optional = true }
+tokio-rustls = { workspace = true, optional = true }
 
 [dev-dependencies]
 miniz_oxide.workspace = true
 proptest.workspace = true
 # With its other encodings, as if another dependency of the program had turned them on.
 quick-xml = { workspace = true, features = ["encoding"] }
+rcgen.workspace = true
 # With unpacking, as if another dependency of the program had turned it on (decision 0099, point 2).
 reqwest = { workspace = true, features = ["deflate"] }
+# The tests' server has it on Windows too. There, `aws-lc` comes with objects that are built already, so nobody needs NASM.
+rustls.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = [
     "io-util",
@@ -55,6 +69,7 @@ tokio = { workspace = true, features = [
     "rt-multi-thread",
     "test-util",
 ] }
+tokio-rustls.workspace = true
 tracing.workspace = true
 
 # docs.rs builds the documentation with every feature, and with `--cfg docsrs` so that code can

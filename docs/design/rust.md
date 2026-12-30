@@ -10,12 +10,12 @@
 - AMQP: a narrow transport trait hides the implementation
   ([decision 0010](../decisions/0010-amqp-transport.md)). Spruit reads and writes the frames and commands of AMQP
   itself, and the product has no AMQP library ([decision 0160](../decisions/0160-rust-speaks-amqp-itself.md)). That part is
-  built. The connection, the login and the receiver on top of it are not. Our earlier runs against real hubs used the
+  built, and so is the opening of a connection. The login and the receiver on top of it are not. Our earlier runs against real hubs used the
   library [`fe2o3-amqp`](https://docs.rs/fe2o3-amqp/): token renewal over CBS (claims-based security, AMQP's token
   exchange) [worked](../../spikes/results/renewal-run.md#token-renewal), and memory, credit and takeover
   were [measured](../../spikes/results/rust-memory-credit-takeover-run.md).
-- An internal part of its own opens the connection, over TCP or WebSockets, and gives a stream of
-  bytes ([decision 0101](../decisions/0101-how-spruit-connects.md)). It is designed and not built. Which crate brings the WebSockets is open.
+- An internal part of its own opens the connection and gives a stream of
+  bytes ([decision 0101](../decisions/0101-how-spruit-connects.md)). It is built for TCP, and no program can reach it yet. WebSockets and the proxy are designed and not built. Which crate brings the WebSockets is open.
 - References for Event Hubs protocol details:
   [`azeventhubs`](https://docs.rs/crate/azeventhubs/latest) (unofficial, by the `fe2o3-amqp`
   author) and the official [`azure_messaging_eventhubs`](https://docs.rs/azure_messaging_eventhubs).
@@ -27,8 +27,8 @@
   one part of a file with one request. The crate's retries are off, and one rule of Spruit's decides about every retry
   ([decision 0072](../decisions/0072-the-storage-library.md)). Spruit asks for version 1.1.0 or later. A Cargo feature, `storage`,
   brings it and is on by default. The program decides what it keeps of the crate's logs and traces ([decision 0099](../decisions/0099-storage-dependencies-logs-and-two-rules-for-retries.md)).
-- Encryption for storage: on Windows, Spruit uses what Windows brings. On Linux and macOS, it uses `rustls` with the encryption library that is set for the process, and `aws-lc` if none is set. To choose another one, make a `CryptoProvider` of `rustls` with it, and call `install_default` on that early in `main`, before you use Spruit. Your version of `rustls` has to be the one that `reqwest` uses, today 0.23. Spruit is tested with `aws-lc` alone
-  ([decision 0116](../decisions/0116-which-encryption-library-rust-uses.md)).
+- Encryption, for storage and for a hub: on Windows, Spruit uses what Windows brings. On Linux and macOS, it uses `rustls` with the encryption library that is set for the process, and `aws-lc` if none is set. To choose another one, make a `CryptoProvider` of `rustls` with it, and call `install_default` on that early in `main`, before you use Spruit. Your version of `rustls` has to be the one that Spruit and `reqwest` use, today 0.23. Spruit is tested with `aws-lc` alone
+  ([decision 0116](../decisions/0116-which-encryption-library-rust-uses.md) and [decision 0159](../decisions/0159-encryption-for-rusts-connection-to-a-hub.md)).
 
 The crate facts above (descriptions, labels, release dates and versions), but for the version of `azure_storage_blob`,
 come from search listings dated 16 December 2026. Check them against each crate's documentation before relying on them.
