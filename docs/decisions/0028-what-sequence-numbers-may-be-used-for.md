@@ -6,7 +6,7 @@
 > record says so. Invariant 3 is reworded to match. Its old last sentence, "for ordering and de-duplication only", contradicted
 > other invariants.*
 
-- **Status:** Superseded in part by [0071](0071-a-step-between-two-files-is-a-possible-gap.md) and [0076](0076-a-resume-when-the-checkpoints-file-cannot-be-read.md)
+- **Status:** Superseded in part by [0071](0071-a-step-between-two-files-is-a-possible-gap.md), [0076](0076-a-resume-when-the-checkpoints-file-cannot-be-read.md) and [0163](0163-events-that-the-hub-removes-under-a-live-read.md)
 - **Date:** 2026-12-21
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#25](https://github.com/pcshrosbree/spruit/issues/25)

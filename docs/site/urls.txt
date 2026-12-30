@@ -175,6 +175,7 @@ decisions/0154-an-etag-in-quotes-in-the-list-of-files.html
 decisions/0157-a-lack-of-memory-while-spruit-ends-a-request-to-storage.html
 decisions/0158-how-a-send-in-dotnet-tells-what-became-of-its-events.html
 decisions/0161-a-second-question-to-the-hub-at-a-start-at-a-number.html
+decisions/0163-events-that-the-hub-removes-under-a-live-read.html
 decisions/README.html
 guide/delivery.html
 guide/evaluate.html

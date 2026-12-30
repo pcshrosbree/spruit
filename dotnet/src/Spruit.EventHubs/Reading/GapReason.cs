@@ -34,8 +34,16 @@ internal enum GapReason
     /// </summary>
     PositionMismatch,
 
-    /// <summary><c>live-position-missing</c>: the hub does not hold the event after which, or at which, the read goes on, and begins with a later one.</summary>
+    /// <summary>
+    /// <c>live-position-missing</c>: the hub does not hold the event after which, or at which, the read goes on, and begins with a later one. At a jump in a live read, an event in
+    /// between can also be known to have gone (decision 0163).
+    /// </summary>
     LivePositionMissing,
+
+    /// <summary>
+    /// <c>live-continuity-unproven</c>: numbers are missing in the live read, and the hub has not said whether it has removed events there (decision 0163).
+    /// </summary>
+    LiveContinuityUnproven,
 
     /// <summary><c>known-event-missing</c>: a check at the hub has found a later event, and the files go past it without having it.</summary>
     KnownEventMissing,

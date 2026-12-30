@@ -2,7 +2,9 @@ using System.Reflection;
 using Shouldly;
 using Spruit.EventHubs.Events;
 using Spruit.EventHubs.Live;
+using Spruit.EventHubs.Questions;
 using Spruit.EventHubs.Reading;
+using Spruit.EventHubs.Retries;
 using Spruit.EventHubs.Storage;
 using Spruit.EventHubs.Tests.Live;
 using Spruit.EventHubs.Tests.Storage;
@@ -505,6 +507,122 @@ public sealed class PartitionReaderTests
         );
 
         (hub.Openings.Count, hub.OpenReceivers).ShouldBe((1, 0));
+    }
+
+    private static ScriptedQuestion Saying(params RangeReply[] replies)
+    {
+        ScriptedQuestion question = new();
+        foreach (RangeReply reply in replies)
+        {
+            question.Answer(reply);
+        }
+        return question;
+    }
+
+    private static RangeReply Goes(long oldest, long newest) =>
+        new(QuestionWay.Https, new RangeAnswer(new PartitionRange(oldest, newest, "100", FileSketch.Moment)));
+
+    /// <summary>The hub still has the files' last event when the read goes live, and removes the next ones before the reader has got them.</summary>
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(3, true)]
+    public async Task ReadAsync_AJumpRightBehindTheSwitch_IsAskedAbout(long oldest, bool isLost)
+    {
+        ScriptedQuestion question = Saying(Goes(oldest, newest: 5));
+
+        await JoinAsync(
+            EntriesOf("1 2"),
+            HubWith(Held(2), Held(5)),
+            async reader =>
+            {
+                await ShouldGiveAsync(reader, ReadOrigin.Files, 1, 2);
+                await ShouldSwitchAsync(reader, 2);
+                if (isLost)
+                {
+                    (await reader.ReadAsync()).ShouldBe(PartitionItem.Gap);
+                    reader.Gap.ShouldBe(new Gap(GapReason.LivePositionMissing, Position(2), Position(5)));
+                }
+                await ShouldGiveAsync(reader, ReadOrigin.Live, 5);
+                reader.Close();
+            },
+            new PartitionRead { HubQuestion = question }
+        );
+
+        question.Asked.ShouldBe(1);
+        question.Last.ShouldBe(new RangeQuestion("contoso.servicebus.windows.net", "orders", "$Default", "0"));
+    }
+
+    /// <summary>The hub has so long to answer as the read waits for it elsewhere.</summary>
+    [Fact]
+    public async Task ReadAsync_NoAnswerAtAJump_ReportsItAfterTheAnswerTime()
+    {
+        SetClock clock = new();
+        ScriptedQuestion question = Saying();
+
+        await JoinAsync(
+            EntriesOf("1 2"),
+            HubWith(Held(2), Held(5)),
+            async reader =>
+            {
+                await ShouldGiveAsync(reader, ReadOrigin.Files, 1, 2);
+                await ShouldSwitchAsync(reader, 2);
+                Task<PartitionItem> reading = reader.ReadAsync().AsTask();
+                await SignInStage.UntilAsync(() => question.Asked == 1);
+                clock.Advance(StoredPartition.AnswerTime - TimeSpan.FromTicks(1));
+                question.Stop.IsCancellationRequested.ShouldBeFalse();
+                clock.Advance(TimeSpan.FromTicks(1));
+
+                (await SignInStage.SoonAsync(reading)).ShouldBe(PartitionItem.Gap);
+                reader.Gap.ShouldBe(new Gap(GapReason.LiveContinuityUnproven, Position(2), Position(5)));
+                await ShouldGiveAsync(reader, ReadOrigin.Live, 5);
+                reader.Close();
+            },
+            new PartitionRead { HubQuestion = question },
+            clock
+        );
+    }
+
+    /// <summary>
+    /// The files begin with event 3, and the live read goes past it. That ends the read, so the hub isn't asked: neither a gap item nor what comes of a question may stand
+    /// before that error. If the hub has event 3 itself, the jump to it is one like any other.
+    /// </summary>
+    [Theory]
+    [InlineData(4, 0, true)]
+    [InlineData(3, 5, true)]
+    [InlineData(3, 0, false)]
+    public async Task ReadAsync_AJumpPastAnEventOfTheFiles_IsNotAskedAbout(long number, long later, bool isMissed)
+    {
+        RequestEnd token = new(
+            RequestEndReason.StrategyThrew,
+            TimeSpan.Zero,
+            Tries: 1,
+            LastFailure: null,
+            new InvalidOperationException("the program's mistake")
+        );
+        ScriptedQuestion question = Saying(
+            isMissed ? new RangeReply(QuestionWay.Https, QuestionFailure.NoToken) { Token = token } : Goes(1, newest: 4)
+        );
+
+        await JoinAsync(
+            EntriesOf("3 4"),
+            HubWith(Held(1), Held(number, later)),
+            async reader =>
+            {
+                await ShouldGiveAsync(reader, ReadOrigin.Live, 1);
+                if (isMissed)
+                {
+                    (await ShouldFailAsync(reader)).ShouldBe(
+                        new PartitionFailure { Missed = Position(3), LastSequenceNumber = 1 }
+                    );
+                    return;
+                }
+                await ShouldGiveAsync(reader, ReadOrigin.Live, 3);
+                reader.Close();
+            },
+            new PartitionRead { HubQuestion = question }
+        );
+
+        question.Asked.ShouldBe(isMissed ? 0 : 1);
     }
 
     /// <summary>One message can't be read, and says which event it is. It counts by its number: an older one begins the stream with its gap item.</summary>

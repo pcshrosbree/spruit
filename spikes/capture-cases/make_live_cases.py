@@ -640,12 +640,25 @@ class Model:
             # At the newest event, the checkpoint names that one. Without one, it is a start at the earliest.
             self.first = self.first or ("earliest" if self.start == "newest" else self.start)
 
+    def look_behind(self, seq):
+        """At a jump in a live read, whether the hub still holds the event before it (decision 0163)."""
+        before = [event["seq"] for event in (self.reference, self.reported) if event]
+        if not before or self.gap or seq <= max(before) + 1 or self.held[0] <= max(before):
+            return
+        need(not self.remembered, "the model has no rule for a lost place while an event is remembered")
+        need(
+            max(before) not in [event["seq"] for event in self.files],
+            "the model has no rule for the way back to the files",
+        )
+        self.gap = ("live-position-missing", self.had, None)
+
     def read_live(self):
         """Everything that a receiver has to give now."""
         for seq in [seq for seq in self.held if seq > self.after]:
             self.after = seq
             if not self.over and (self.least is None or seq >= self.least):
                 self.ask_for_the_oldest(seq)
+                self.look_behind(seq)
                 self.take(seq)
 
     def run(self):

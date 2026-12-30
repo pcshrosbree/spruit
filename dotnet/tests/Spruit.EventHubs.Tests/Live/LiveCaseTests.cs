@@ -22,7 +22,7 @@ namespace Spruit.EventHubs.Tests.Live;
 public sealed class LiveCaseTests
 {
     /// <summary>So that cases cannot get lost. There can be more, and each is read.</summary>
-    private const int AtLeast = 70;
+    private const int AtLeast = 73;
 
     internal const int MostEntries = 16_384;
 
@@ -399,6 +399,7 @@ public sealed class LiveCaseTests
             ["reason"] = gap.Reason switch
             {
                 GapReason.LivePositionMissing => "live-position-missing",
+                GapReason.LiveContinuityUnproven => "live-continuity-unproven",
                 GapReason.EventUnreadable => "event-unreadable",
                 GapReason.PositionUnproven => "position-unproven",
                 GapReason.PositionMismatch => "position-mismatch",

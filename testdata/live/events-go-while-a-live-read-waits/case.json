@@ -1,0 +1,16 @@
+{
+  "about": "The program has had events 43 and 44. Events up to 50 come, and the hub removes all up to 48 before the receiver gives any. The next event is 49. The hub no longer holds event 44, so the reader has lost its place, and a gap item says so.",
+  "rules": ["ITEM-1", "ITEM-16", "ITEM-18"],
+  "wrong_reader": [
+    "Takes 45 to 48 for a hole in the numbers, and says nothing",
+    "Gives the gap item after event 49",
+    "Ends the read"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 43, "offset": "8912", "enqueued": "2026-12-17T09:00:43.301Z"}},
+  "hub": {"holds": [43, 44], "last_given": 44},
+  "steps": [{"arrives": 50, "ages_out": 48}],
+  "lines_at_rest": [2, 5]
+}

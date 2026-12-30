@@ -287,7 +287,7 @@ events and nothing else is missing:
 - **When a live read has to open the hub again,** and neither the hub nor the files hold the event that it goes on from (ITEM-18 too). After a lost connection, that is normally the last event that the program got;
   after a restart, the one that its checkpoint names. If only the files hold that event, the read goes on there without a gap item. If its offset differs, there is one after a restart; what happens after a lost connection is open ([decision 0098](../decisions/0098-when-only-the-offset-differs.md), point 4).
 
-Inside one file, and in a live read whose connection holds, a hole in the numbers gives no gap item.
+Inside one file, a hole in the numbers gives no gap item. In a live read, the reader is normally to ask the hub once for each delivery with a hole ([decision 0163](../decisions/0163-events-that-the-hub-removes-under-a-live-read.md)). That makes the read slower, and a gap item can come if the hub has since removed the event before the hole, or gives no useful answer.
 
 **Status.** Not tested. Not known: what Capture's files hold for such a hub, and how often gap items would come.
 
@@ -333,6 +333,8 @@ The old files and the new ones lay in the same folders. So two different events 
 **What Spruit does.** Nothing specific. Decision 0019 notes that the reader cannot tell
 from the retention setting how long the hub holds an event. A position the hub no longer holds is
 handled as in [A start at an expired position](#a-start-at-an-expired-position).
+If a live read falls further behind than the hub keeps its events, the reader is to say so when the next event comes
+([decision 0163](../decisions/0163-events-that-the-hub-removes-under-a-live-read.md)). If no event comes after those, a read without files says nothing: it looks like one of a quiet partition ([decision 0063](../decisions/0063-a-hub-without-capture.md)).
 
 **Status.** Not reported to Microsoft. No fix is recorded. The readings do
 not show whether retention is a strict minimum: whether an event can go a little before the

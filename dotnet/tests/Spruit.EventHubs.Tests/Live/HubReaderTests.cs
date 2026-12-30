@@ -35,7 +35,7 @@ public sealed class HubReaderTests
 
     private HubReader Reader(Start? start = null) =>
         new(
-            new HubAccess(_script, new CountedTries(), Limit: null, new StorageMemory(), _clock),
+            new HubAccess(_script, new CountedTries(), Limit: null, new StorageMemory(), _clock, new NothingGone()),
             new ReceiverRequest(
                 "example.servicebus.windows.net",
                 "hub",
@@ -607,13 +607,10 @@ public sealed class HubReaderTests
     }
 
     [Fact]
-    public void Reader_AStartThatNeedsAQuestionToTheHub_IsRefusedAtOnce()
+    public void Reader_AStartAtATime_IsRefusedAtOnce()
     {
-        Start[] starts = [new Start.Newest(), new Start.AtNumber(5), new Start.AtTime(s_time)];
-        foreach (Start start in starts)
-        {
-            Should.Throw<NotSupportedException>(() => Reader(start));
-        }
+        Should.Throw<NotSupportedException>(() => Reader(new Start.AtTime(s_time)));
+
         _script.Openings.ShouldBe(0);
     }
 }

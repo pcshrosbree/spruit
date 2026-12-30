@@ -302,3 +302,5 @@
   href: ../../../decisions/0158-how-a-send-in-dotnet-tells-what-became-of-its-events.md
 - name: "0161. A second question to the hub at a start at a number"
   href: ../../../decisions/0161-a-second-question-to-the-hub-at-a-start-at-a-number.md
+- name: "0163. Events that the hub removes under a live read"
+  href: ../../../decisions/0163-events-that-the-hub-removes-under-a-live-read.md
