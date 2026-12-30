@@ -237,6 +237,7 @@ internal sealed class PartitionReader
             _stop.ThrowIfCancellationRequested();
             if (_hub is { } hub)
             {
+                hub.KnownAhead = Lower(_seen, _wait.Remembered);
                 return FromHub(hub, await hub.ReadAsync(_stop).ConfigureAwait(false));
             }
             if (_lastFile is null)
@@ -530,8 +531,12 @@ internal sealed class PartitionReader
 
     private static EventPosition PositionOf(EventHubsEvent found) => new(found.SequenceNumber, found.EnqueuedTime);
 
+    /// <summary>The one with the lower number of these two, or the one that there is.</summary>
+    private static EventPosition? Lower(EventPosition? one, EventPosition? other) =>
+        one is null || other?.SequenceNumber < one.Value.SequenceNumber ? other : one;
+
     /// <summary>Whether two origins have the same event. Its offset can differ between them (decision 0098).</summary>
-    private static bool IsSame(EventPosition one, EventPosition other) =>
+    internal static bool IsSame(EventPosition one, EventPosition other) =>
         one.SequenceNumber == other.SequenceNumber
         && one.EnqueuedTime.ToUnixTimeMilliseconds() == other.EnqueuedTime.ToUnixTimeMilliseconds();
 
@@ -678,13 +683,19 @@ internal sealed class PartitionReader
     /// <exception cref="NotSupportedException">Never: it can start at both places.</exception>
     private HubReader OpenHub() =>
         new(
-            new HubAccess(_sources.Hub, _sources.HubStrategy, _sources.HubTimeout, _sources.HubMemory, _sources.Clock),
+            new HubAccess(
+                _sources.Hub,
+                _sources.HubStrategy,
+                _sources.HubTimeout,
+                _sources.HubMemory,
+                _sources.Clock,
+                _sources.HubQuestion
+            ),
             _partition.LiveRequest(_sources.Waiting),
             _last is { } last
                 ? new Start.Resume(new Reference(last, _offset), IsDue: false, _mergeTime, PastUnreadable: false)
                 : new Start.Earliest(),
             _sources.MostMapEntries,
-            // Only the search for an offset has one yet.
-            answerTime: TimeSpan.Zero
+            _sources.AnswerTime
         );
 }

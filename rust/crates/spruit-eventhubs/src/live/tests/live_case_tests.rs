@@ -50,6 +50,13 @@ const LEFT_OUT: [&str; 28] = [
     "right-after-a-number-that-has-gone",
 ];
 
+/// The cases with a jump in the numbers (decision 0163). The reader does not ask the hub about one yet.
+const JUMPS: [&str; 3] = [
+    "events-go-and-a-hole-follows",
+    "events-go-behind-an-unreadable-message",
+    "events-go-while-a-live-read-waits",
+];
+
 /// Whether the receiver ends in the case, and the reader opens the hub again. It can't do that yet, so no run plays such a case.
 fn opens_again(asked: &Value) -> bool {
     let steps = asked["steps"].as_array().unwrap();
@@ -209,11 +216,12 @@ async fn the_cases_with_the_hub_alone_give_their_streams() {
     let mut left_out = BTreeSet::new();
     for folder in cases("live") {
         let asked = json_of(&folder.join("case.json"));
-        if asked.get("files").is_some() || opens_again(&asked) {
+        let name = folder.file_name().unwrap().to_str().unwrap();
+        if asked.get("files").is_some() || opens_again(&asked) || JUMPS.contains(&name) {
             continue;
         }
         if start_of(&asked).is_none() {
-            left_out.insert(folder.file_name().unwrap().to_str().unwrap().to_owned());
+            left_out.insert(name.to_owned());
             continue;
         }
         for hands_over in [HandsOver::One, HandsOver::All] {

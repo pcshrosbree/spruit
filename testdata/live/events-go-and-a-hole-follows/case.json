@@ -1,0 +1,16 @@
+{
+  "about": "The program has had events 43 and 44. Events up to 52 come, but the hub has left out the number 51, and it removes all up to 48. There are two jumps, from 44 to 49 and from 50 to 52. The hub's oldest event is 49. So events are missing at the first jump, and the second one is a hole.",
+  "rules": ["ITEM-1", "ITEM-16", "ITEM-18"],
+  "wrong_reader": [
+    "Gives a gap item at both jumps",
+    "Gives none at either",
+    "Gives one gap item from 44 to 52"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 43, "offset": "8912", "enqueued": "2026-12-17T09:00:43.301Z"}},
+  "hub": {"holds": [43, 44], "last_given": 44},
+  "steps": [{"arrives": 52, "ages_out": 48}],
+  "lines_at_rest": [2, 6]
+}

@@ -1,0 +1,14 @@
+{
+  "about": "The program has had events 43 and 44, and a gap item for 45, which cannot be read. Events 46 and 47 come, and the hub removes all up to 45. Event 46 follows 45 directly, so nothing is missing, and no other gap item comes.",
+  "rules": ["ITEM-1", "ITEM-16", "ITEM-18"],
+  "wrong_reader": [
+    "Counts from event 44, the last one that the program has had, and gives a gap item before 46"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 43, "offset": "8912", "enqueued": "2026-12-17T09:00:43.301Z"}},
+  "hub": {"holds": [43, 45], "last_given": 45},
+  "steps": [{"arrives": 47, "ages_out": 45}],
+  "lines_at_rest": [3, 5]
+}

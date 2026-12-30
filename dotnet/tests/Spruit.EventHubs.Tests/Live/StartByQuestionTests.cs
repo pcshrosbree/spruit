@@ -34,7 +34,7 @@ public sealed class StartByQuestionTests
 
     private HubReader Reader(Start start) => Reader(start, _question);
 
-    private HubReader Reader(Start start, IHubQuestion? question, IHubConnector? hub = null) =>
+    private HubReader Reader(Start start, IHubQuestion question, IHubConnector? hub = null) =>
         new(
             new HubAccess(hub ?? _hub, _strategy, Limit: null, new StorageMemory(), _clock, question),
             new ReceiverRequest(
@@ -140,9 +140,9 @@ public sealed class StartByQuestionTests
     {
         HubReader reader = Reader(new Start.Newest());
         HubSays(1, 5);
-        _hub.Give(Message(6), Message(8));
+        _hub.Give(Message(6), Message(7));
 
-        await ShouldGiveAsync(reader, 6, 8);
+        await ShouldGiveAsync(reader, 6, 7);
 
         _question.Asked.ShouldBe(1);
         _question.Last.ShouldBe(new RangeQuestion("example.servicebus.windows.net", "hub", "$Default", "0"));
@@ -203,14 +203,6 @@ public sealed class StartByQuestionTests
     [Fact]
     public void Constructor_ANegativeNumber_IsRefused() =>
         Should.Throw<ArgumentOutOfRangeException>(() => Reader(new Start.AtNumber(-1))).ParamName.ShouldBe("start");
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Constructor_NothingThatCanAsk_IsRefused(bool isNewest) =>
-        Should.Throw<NotSupportedException>(() =>
-            Reader(isNewest ? new Start.Newest() : new Start.AtNumber(1), question: null)
-        );
 
     /// <summary>The time for the answer begins with the first call, and not with the reader.</summary>
     [Fact]
@@ -598,7 +590,12 @@ public sealed class StartByQuestionTests
             _hub.End(s_broken);
         }
         bool isAnother = what is not "another offset";
-        _hub.Give(Message(5, isAnother ? AnHourLater : static own => own[3] = Text("101")), Message(6), Message(8));
+        _hub.Give(
+            Message(5, isAnother ? AnHourLater : static own => own[3] = Text("101")),
+            Message(6),
+            Message(7),
+            Message(8)
+        );
 
         if (isAnother)
         {
@@ -620,7 +617,7 @@ public sealed class StartByQuestionTests
         }
         else
         {
-            await ShouldGiveAsync(reader, number is null ? [6, 8] : [8]);
+            await ShouldGiveAsync(reader, number is null ? [6, 7, 8] : [8]);
         }
     }
 
@@ -867,8 +864,8 @@ public sealed class StartByQuestionTests
             reading = ReadAsync(reader);
         }
         await ShouldGiveAsync(reader, reading, 9);
-        _hub.Give(Message(11));
-        await ShouldGiveAsync(reader, 11);
+        _hub.Give(Message(10));
+        await ShouldGiveAsync(reader, 10);
 
         _question.Asked.ShouldBe(2);
     }
@@ -926,54 +923,4 @@ public sealed class StartByQuestionTests
     }
 
     private static HeldEvent Held(long number) => new(number, Offset, Message(number), s_time);
-
-    /// <summary>Gives the answers that the test has put there, one after the other, and waits for the next one if there is none.</summary>
-    private sealed class ScriptedQuestion : IHubQuestion
-    {
-        private readonly Lock _gate = new();
-        private readonly Queue<RangeReply> _replies = new();
-        private TaskCompletionSource _change = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private int _asked;
-
-        public int Asked => Volatile.Read(ref _asked);
-
-        public RangeQuestion? Last { get; private set; }
-
-        /// <summary>The token of the last question.</summary>
-        public CancellationToken Stop { get; private set; }
-
-        public void Answer(RangeReply reply)
-        {
-            TaskCompletionSource change;
-            lock (_gate)
-            {
-                _replies.Enqueue(reply);
-                (change, _change) = (_change, new(TaskCreationOptions.RunContinuationsAsynchronously));
-            }
-            change.SetResult();
-        }
-
-        public async Task<RangeReply> AskAsync(RangeQuestion question, CancellationToken stop)
-        {
-            (Last, Stop) = (question, stop);
-            Interlocked.Increment(ref _asked);
-            while (true)
-            {
-                Task change;
-                lock (_gate)
-                {
-                    if (_replies.TryDequeue(out RangeReply? reply))
-                    {
-                        return reply;
-                    }
-                    change = _change.Task;
-                }
-                await change.WaitAsync(stop).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                if (stop.IsCancellationRequested)
-                {
-                    return new RangeReply(QuestionWay.Https, QuestionFailure.GivenUp);
-                }
-            }
-        }
-    }
 }

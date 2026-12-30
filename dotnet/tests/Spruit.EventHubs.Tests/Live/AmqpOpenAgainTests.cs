@@ -28,7 +28,7 @@ public sealed class AmqpOpenAgainTests : IAsyncDisposable
 
     private HubReader Reader() =>
         new(
-            new HubAccess(_line, _strategy, Limit: null, new StorageMemory(), _clock),
+            new HubAccess(_line, _strategy, Limit: null, new StorageMemory(), _clock, new NothingGone()),
             new ReceiverRequest(
                 "example.servicebus.windows.net",
                 "hub",

@@ -34,7 +34,7 @@ public sealed class OpenAgainTests
 
     private HubReader Reader(Start? start = null) =>
         new(
-            new HubAccess(_hub, _strategy, s_limit, new StorageMemory(), _clock),
+            new HubAccess(_hub, _strategy, s_limit, new StorageMemory(), _clock, new NothingGone()),
             new ReceiverRequest(
                 "example.servicebus.windows.net",
                 "hub",

@@ -64,6 +64,9 @@ internal sealed record LiveFailure
     /// <param name="token">How the fetch of the token ended, if that is the reason.</param>
     public static LiveFailure Of(QuestionFailure why, RequestEnd? token) => new() { Question = why, Tries = token };
 
+    /// <summary>The same, from a reply without an answer.</summary>
+    public static LiveFailure Of(RangeReply reply) => Of(reply.Failure ?? QuestionFailure.Other, reply.Token);
+
     public static LiveFailure Of(PlaceLost place) => new() { PlaceLost = place };
 
     public static LiveFailure Of(LiveError error) => new() { Error = error };

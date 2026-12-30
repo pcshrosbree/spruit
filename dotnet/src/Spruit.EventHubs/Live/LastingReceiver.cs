@@ -32,14 +32,14 @@ internal readonly record struct LastingDelivery
 /// <param name="Limit">So long Spruit tries. Null for no limit.</param>
 /// <param name="Worked">Whether a name and a token have ever worked for this hub. All its reads share it.</param>
 /// <param name="Clock">The clock.</param>
-/// <param name="Question">Asks how far the partition goes. Null if no read of this hub starts at the newest event or at a number.</param>
+/// <param name="Question">Asks how far the partition goes, for some starts and at a jump in the numbers.</param>
 internal sealed record HubAccess(
     IHubConnector Connector,
     IRetryStrategy Strategy,
     TimeSpan? Limit,
     StorageMemory Worked,
     TimeProvider Clock,
-    IHubQuestion? Question = null
+    IHubQuestion Question
 );
 
 /// <summary>

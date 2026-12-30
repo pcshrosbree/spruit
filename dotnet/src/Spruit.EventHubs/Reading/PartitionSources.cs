@@ -1,6 +1,7 @@
 using Spruit.EventHubs.Capture;
 using Spruit.EventHubs.Live;
 using Spruit.EventHubs.Names;
+using Spruit.EventHubs.Questions;
 using Spruit.EventHubs.Retries;
 using Spruit.EventHubs.Storage;
 
@@ -34,12 +35,14 @@ internal sealed record PartitionToRead(string Host, NameFormat Format, string Co
 /// <param name="MostMapEntries">The most application properties that a live message may have, and the most annotations.</param>
 /// <param name="AnswerTime">
 /// So long the read waits for the hub's answer, the opening included: before it gives out the first event of the files, and at each look for their last one. Without an
-/// event by then, the read ends the first time. At the end of the files it stays there and asks again later, unless the silence time is over.
+/// event by then, the read ends the first time. At the end of the files it stays there and asks again later, unless the silence time is over. At a jump in the numbers of the
+/// live read, the hub has so long to say how far the partition goes.
 /// </param>
 /// <param name="Wait">How long the read waits at the end of the files.</param>
 /// <param name="HubStrategy">Says when the hub is opened again, and when it is enough.</param>
 /// <param name="HubTimeout">So long Spruit tries to open the hub. Null for no limit.</param>
 /// <param name="HubMemory">Whether a name and a token have ever worked for the live hub. All its reads share it.</param>
+/// <param name="HubQuestion">Asks the live hub how far the partition goes.</param>
 /// <param name="Clock">The clock.</param>
 internal sealed record PartitionSources(
     PageSource Pages,
@@ -54,5 +57,6 @@ internal sealed record PartitionSources(
     IRetryStrategy HubStrategy,
     TimeSpan? HubTimeout,
     StorageMemory HubMemory,
+    IHubQuestion HubQuestion,
     TimeProvider Clock
 );

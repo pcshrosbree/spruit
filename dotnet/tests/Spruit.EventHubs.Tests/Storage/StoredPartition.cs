@@ -3,6 +3,7 @@ using Shouldly;
 using Spruit.EventHubs.Capture;
 using Spruit.EventHubs.Live;
 using Spruit.EventHubs.Names;
+using Spruit.EventHubs.Questions;
 using Spruit.EventHubs.Reading;
 using Spruit.EventHubs.Retries;
 using Spruit.EventHubs.Storage;
@@ -83,6 +84,9 @@ internal sealed record PartitionRead
 
     /// <summary>For the hub, in a joined read. One try if there is none.</summary>
     public IRetryStrategy? HubStrategy { get; init; }
+
+    /// <summary>Says how far the hub's partition goes, in a joined read. Null for a hub that has never removed anything.</summary>
+    public IHubQuestion? HubQuestion { get; init; }
 
     /// <summary>So long the hub is tried.</summary>
     public TimeSpan? HubTimeout { get; init; }
@@ -213,6 +217,7 @@ internal static class StoredPartition
             how.HubStrategy ?? new CountedTries(),
             how.HubTimeout,
             new StorageMemory(),
+            how.HubQuestion ?? new NothingGone(),
             clock
         );
         (PartitionReader? reader, ListingFailure? failure) = await PartitionReader

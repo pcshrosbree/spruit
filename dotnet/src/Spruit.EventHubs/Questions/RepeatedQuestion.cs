@@ -1,0 +1,65 @@
+using Spruit.EventHubs.Retries;
+
+namespace Spruit.EventHubs.Questions;
+
+/// <summary>
+/// Asks until an answer reaches a number, or until asking again can't help. A live read needs that at a jump in the numbers (decision 0163). For one caller at a time.
+/// </summary>
+/// <param name="hub">Asks once.</param>
+/// <param name="clock">The clock.</param>
+internal sealed class RepeatedQuestion(IHubQuestion hub, TimeProvider clock) : IHubQuestion
+{
+    /// <summary>At least so long lies between the beginnings of two questions.</summary>
+    public static readonly TimeSpan Between = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// The number that the newest event of an answer has to reach. An answer with a lower one is older than the event with this number, so it says nothing of what was removed
+    /// before that. The same goes for one that names less than an earlier answer did. To be set before the question begins.
+    /// </summary>
+    public long Reach { get; set; }
+
+    /// <summary>What earlier answers have shown. An answer that doesn't reach the number comes to them. Not to be used while a question is under way.</summary>
+    public ShownNumbers Shown { get; set; }
+
+    /// <inheritdoc/>
+    /// <returns>An answer that reaches the number, or why there is none.</returns>
+    public async Task<RangeReply> AskAsync(RangeQuestion question, CancellationToken stop)
+    {
+        try
+        {
+            while (true)
+            {
+                long began = clock.GetTimestamp();
+                RangeReply reply = await hub.AskAsync(question, stop).ConfigureAwait(false);
+                long reach = Math.Max(Reach, Shown.Newest ?? Reach);
+                if (reply.Answer is { } answer ? answer.Range?.NewestNumber >= reach : !CanHelp(reply.Failure))
+                {
+                    return reply;
+                }
+                Shown = Shown.With(reply.Answer?.Range);
+                RequestWait wait = new(clock, began, Between, countsSilence: false, stop);
+                await using (wait.ConfigureAwait(false))
+                {
+                    if (await wait.SettledAsync().ConfigureAwait(false) is WaitEnd.Cancelled)
+                    {
+                        return new RangeReply(reply.Way, QuestionFailure.GivenUp);
+                    }
+                }
+            }
+        }
+        catch (OutOfMemoryException)
+        {
+            // Nobody may be waiting for the task any more, so it does not fail.
+            return new RangeReply(QuestionWay.Https, QuestionFailure.NoMemory);
+        }
+    }
+
+    /// <summary>Whether another try can bring an answer after this failure.</summary>
+    private static bool CanHelp(QuestionFailure? why) =>
+        why
+            is QuestionFailure.NoConnection
+                or QuestionFailure.BrokenOff
+                or QuestionFailure.Busy
+                or QuestionFailure.InternalError
+                or QuestionFailure.InvalidAnswer;
+}

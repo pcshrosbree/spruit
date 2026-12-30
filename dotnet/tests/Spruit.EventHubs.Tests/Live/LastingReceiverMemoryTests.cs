@@ -32,7 +32,14 @@ public sealed class LastingReceiverMemoryTests
     public void ReceiveAsync_MessagesThatAreThere_AllocatesNothing()
     {
         LastingReceiver receiver = new(
-            new HubAccess(new Ready(), new NotedStrategy(), Limit: null, new StorageMemory(), new SetClock()),
+            new HubAccess(
+                new Ready(),
+                new NotedStrategy(),
+                Limit: null,
+                new StorageMemory(),
+                new SetClock(),
+                new NothingGone()
+            ),
             new ReceiverRequest(
                 "example.servicebus.windows.net",
                 "hub",

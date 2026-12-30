@@ -62,6 +62,9 @@ public sealed class NewFilesTests
 
         public WaitTimes? Times { get; init; }
 
+        /// <summary>Says how far the hub's partition goes. A test that lets the numbers jump gives the answers.</summary>
+        public ScriptedQuestion Question { get; } = new();
+
         public PartitionReader Reader => _reader.ShouldNotBeNull();
 
         /// <summary>So often the hub has been asked, the look before the first event included.</summary>
@@ -79,6 +82,7 @@ public sealed class NewFilesTests
             {
                 Stop = _program.Token,
                 Wait = Times,
+                HubQuestion = Question,
                 Answer = (_, request) =>
                 {
                     if (request.Query("comp") is not "list" || request.Query("marker") is not null)
@@ -723,9 +727,15 @@ public sealed class NewFilesTests
                 // So does the one before another event 5.
                 (await stage.Reader.ReadAsync()).ShouldBe(PartitionItem.Gap);
             }
+            if (later == 0)
+            {
+                // The numbers jump from 4 to 6, and what stands before a jump comes out first.
+                await ShouldGiveAsync(stage.Reader, ReadOrigin.Live, 4);
+            }
             (await ShouldFailAsync(stage.Reader)).ShouldBe(
-                new PartitionFailure { Missed = Position(5), LastSequenceNumber = 3 }
+                new PartitionFailure { Missed = Position(5), LastSequenceNumber = later == 0 ? 4 : 3 }
             );
+            stage.Question.Asked.ShouldBe(0, "the read ends at the jump anyway");
         });
 
     /// <summary>Events 3, 4 and 6, or 4 and 6. With a time of its own, there is another event 5 too.</summary>
