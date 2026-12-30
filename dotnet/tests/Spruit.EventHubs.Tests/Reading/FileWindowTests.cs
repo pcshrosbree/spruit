@@ -192,19 +192,19 @@ public sealed class FileWindowTests
         const int Large = 50_000_000;
         // Its framing says how long it is, and the rest of it does not come.
         byte[] there = [.. FileOf(), .. BlockOf(Large).AsSpan(0, 5)];
-        FileWindow window = Fed(there, there.Length + Large + 100);
-        CaptureBlocks blocks = new(
-            CaptureHeader.Read(window.Bytes, CaptureLimits.Default),
-            CaptureLimits.Default,
-            new CaptureInflater()
-        );
-        window.PlanNoMore();
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        bool isMissing = window.NeedsBlock(blocks);
-        long made = GC.GetAllocatedBytesForCurrentThread() - before;
+        long made = LeastMadeBy(() =>
+        {
+            FileWindow window = Fed(there, there.Length + Large + 100);
+            CaptureBlocks blocks = new(
+                CaptureHeader.Read(window.Bytes, CaptureLimits.Default),
+                CaptureLimits.Default,
+                new CaptureInflater()
+            );
+            window.PlanNoMore();
+            return () => window.NeedsBlock(blocks);
+        });
 
-        isMissing.ShouldBeTrue();
         made.ShouldBeLessThan(Part);
     }
 
@@ -215,18 +215,39 @@ public sealed class FileWindowTests
         CaptureLimits limits = CaptureLimits.Default with { MaxMetadataEntryBytes = int.MaxValue };
         const int Large = 50_000_000;
         byte[] there = Header(Entry(SchemaKey, new byte[Large]))[..30];
-        FileWindow window = new(there.Length + Large, limits, there.Length);
-        window.NeedsHeader().ShouldBeTrue();
-        there.CopyTo(window.Room);
-        window.Add(there.Length);
-        window.PlanNoMore();
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        bool isMissing = window.NeedsHeader();
-        long made = GC.GetAllocatedBytesForCurrentThread() - before;
+        long made = LeastMadeBy(() =>
+        {
+            FileWindow window = new(there.Length + Large, limits, there.Length);
+            window.NeedsHeader().ShouldBeTrue();
+            there.CopyTo(window.Room);
+            window.Add(there.Length);
+            window.PlanNoMore();
+            return window.NeedsHeader;
+        });
 
-        isMissing.ShouldBeTrue();
         made.ShouldBeLessThan(Part);
+    }
+
+    /// <summary>
+    /// The least memory that a look takes in several rounds, and it always has to say that something is missing. In a single round, the runtime can take some for itself on
+    /// this thread. A window that has made room once needs none the next time, so each round has a new one.
+    /// </summary>
+    /// <param name="fresh">Makes a window that plans no more, and gives the look at it.</param>
+    private static long LeastMadeBy(Func<Func<bool>> fresh)
+    {
+        const int Rounds = 5;
+        long least = long.MaxValue;
+        for (int round = 0; round < Rounds; round++)
+        {
+            Func<bool> look = fresh();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            bool isMissing = look();
+            long made = GC.GetAllocatedBytesForCurrentThread() - before;
+            isMissing.ShouldBeTrue();
+            least = Math.Min(least, made);
+        }
+        return least;
     }
 
     /// <summary>What is there is still enough for the block that it holds.</summary>
