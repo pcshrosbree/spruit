@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Shouldly" />
+    <PackageReference Include="CsCheck" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Spruit.Envelopes\Spruit.Envelopes.csproj" />
+  </ItemGroup>
+
+  <!-- The helper that measures allocations stands beside the tests of Spruit.EventHubs. There is one of it, so that a mend reaches both. -->
+  <ItemGroup>
+    <Compile Include="..\Spruit.EventHubs.Tests\Allocations.cs" Link="Allocations.cs" />
+  </ItemGroup>
+
+  <!-- Copied beside the tests. A path taken from the source file would not do: in CI the build replaces such paths. -->
+  <ItemGroup>
+    <None Include="..\..\..\testdata\envelopes\*.json" LinkBase="testdata\envelopes" CopyToOutputDirectory="Always" />
+  </ItemGroup>
+</Project>

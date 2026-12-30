@@ -70,6 +70,71 @@ public sealed class HubStreamTests
         return new Heard(opening.Ending, await MadeUpChain.AskedAsync(named), echo);
     }
 
+    /// <summary>.NET makes no encrypted stream on one that nobody can write to. A lack of memory at the same place would have the same effect.</summary>
+    [Fact]
+    public async Task Encrypt_NoEncryptedStreamCanBeMade_ClosesTheConnection()
+    {
+        await using ReadOnlyEnd plain = new();
+
+        await Should.ThrowAsync<ArgumentException>(async () =>
+        {
+            await using Stream none = await HubStream.EncryptAsync(plain, HubStream.CreateOptions("localhost"), Cancel);
+        });
+
+        plain.IsClosed.ShouldBeTrue();
+    }
+
+    /// <summary>The opening has ended for a lack of memory, and what it was to wait for has gone on.</summary>
+    [Fact]
+    public async Task CloseOnceThere_StreamComesLater_ClosesIt()
+    {
+        await using ReadOnlyEnd late = new();
+        TaskCompletionSource<Stream> coming = new();
+
+        HubStream.CloseOnceThere(coming.Task);
+        late.IsClosed.ShouldBeFalse();
+        coming.SetResult(late);
+
+#pragma warning disable VSTHRD003 // It is a signal, and needs no thread of this one.
+        await late.Closed.WaitAsync(s_longEnough, Cancel);
+#pragma warning restore VSTHRD003
+    }
+
+    /// <summary>The connecting has gone on, and has ended without a stream. An exception here would end the program.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CloseWhatCame_NoStreamHasCome_SaysNothing(bool isCancelled)
+    {
+        Task<Stream> ended = isCancelled
+            ? Task.FromCanceled<Stream>(new CancellationToken(canceled: true))
+            : Task.FromException<Stream>(new IOException("made up"));
+
+        Should.NotThrow(() => HubStream.CloseWhatCame(ended));
+    }
+
+    /// <summary>A stream that nobody can write to.</summary>
+    private sealed class ReadOnlyEnd() : DelegatingStream(new MemoryStream())
+    {
+        public override bool CanWrite => false;
+
+        private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+#pragma warning disable VSTHRD003 // It is a signal, and needs no thread of whoever waits.
+        public Task Closed => _closed.Task;
+#pragma warning restore VSTHRD003
+
+        public bool IsClosed => _closed.Task.IsCompleted;
+
+        protected override void Dispose(bool disposing)
+        {
+#pragma warning disable IDISP023 // There is no finalizer. The test disposes of it.
+            _closed.TrySetResult();
+#pragma warning restore IDISP023
+            base.Dispose(disposing);
+        }
+    }
+
     private static HubEnding Refused(CertificateRefusal refusal) =>
         new(HubEndingKind.ConnectionFailed, HubStep.Tls, Certificate: refusal);
 

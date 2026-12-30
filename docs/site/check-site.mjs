@@ -335,11 +335,14 @@ try {
   let docfxPages = 0;
   for (const page of pages) {
     const html = await readFile(join(root, page), 'utf8');
-    // DocFX writes a name that it cannot link into such a span. Two are no fault: the first part of the namespace, which
-    // has no page, and the page's own type.
+    // DocFX writes a name that it cannot link into such a span. Three are no fault: the first part of the namespace, which
+    // has no page, the page's own type, and a type parameter that the page lists.
     if (page.startsWith('api/dotnet/')) {
-      const own = basename(page, '.html').replace('Spruit.EventHubs.', '');
-      unlinked.push(...[...html.matchAll(/<span class="xref">([^<]*)<\/span>/g)].map(m => m[1]).filter(n => n !== 'Spruit' && n !== own).map(n => `${n} on ${page}`));
+      const own = basename(page, '.html').split('.').pop().replace(/-\d+$/, '');
+      const lists = html.split('>Type Parameters</h4>').slice(1).map(rest => rest.split('</dl>')[0]);
+      const parameters = lists.flatMap(list => [...list.matchAll(/<dt><code>([^<]*)<\/code><\/dt>/g)].map(m => m[1]));
+      const known = new Set(['Spruit', own, ...parameters]);
+      unlinked.push(...[...html.matchAll(/<span class="xref">([^<]*)<\/span>/g)].map(m => m[1]).filter(n => !known.has(n)).map(n => `${n} on ${page}`));
     }
     const found = await sweep(html);
     if (!found) { elkPages.push(`${page} could not be read by the browser`); continue; }

@@ -94,7 +94,8 @@ internal sealed class HubConnection : IAsyncDisposable
 #pragma warning restore VSTHRD002, Ex0101
 
     /// <summary>
-    /// Greets the hub on a stream. The task does not fail, but for a lack of memory: each failure is an ending, and the stream is closed then.
+    /// Greets the hub on a stream. If that fails, there is an ending, and the stream is closed. The task fails for a lack of memory, and if the clock's timer can't be let
+    /// go of or the library can't abort its connection.
     /// </summary>
     /// <param name="stream">The connection. It belongs to what comes of this.</param>
     /// <param name="hostName">The namespace's own host name, also if the stream goes to another host.</param>
@@ -116,6 +117,7 @@ internal sealed class HubConnection : IAsyncDisposable
     {
         HubConnection? opening = null;
         bool isOpen = false;
+        bool isClosed = false;
         try
         {
 #pragma warning disable CA2000, IDISP001 // The caller gets it. If the greeting fails, it is closed here.
@@ -143,12 +145,18 @@ internal sealed class HubConnection : IAsyncDisposable
         {
             opening?.End(KindOf(failure));
         }
+        catch (OutOfMemoryException)
+        {
+            // If memory is lacking just as this method begins to wait, the finally below may not run, and the greeting may go on. It must not leave a connection behind.
+            isClosed = true;
+            CloseNow(opening, stream);
+            throw;
+        }
         finally
         {
-            if (!isOpen)
+            if (!isOpen && !isClosed)
             {
-                opening?.Abort();
-                HubTransport.Close(stream);
+                CloseNow(opening, stream);
             }
         }
         if (isOpen && opening is not null)
@@ -159,6 +167,14 @@ internal sealed class HubConnection : IAsyncDisposable
             ? new HubConnectionEnd(HubEndingKind.Other) // The clock gave no timer.
             : await opening.Ended.ConfigureAwait(false);
         return new HubConnectionOpening(new HubEnding(end.Kind, HubStep.SignIn, end.Condition, number));
+    }
+
+    /// <summary>Closes what there is of a connection that nobody gets.</summary>
+    private static void CloseNow(HubConnection? opening, Stream stream)
+    {
+        // This closes the stream too, also if it fails.
+        opening?.Abort();
+        HubTransport.Close(stream);
     }
 
     /// <summary>Logs in without a token, and opens the connection. It comes back too if the connection has ended meanwhile.</summary>
@@ -270,6 +286,7 @@ internal sealed class HubConnection : IAsyncDisposable
     /// </summary>
     public async ValueTask DisposeAsync()
     {
+        bool isClosed = false;
         try
         {
             if (_connection is { } connection && !_ended.Task.IsCompleted)
@@ -285,17 +302,44 @@ internal sealed class HubConnection : IAsyncDisposable
         {
             // It sees the connection close.
         }
+        catch (OutOfMemoryException)
+        {
+            // If memory is lacking just as this method begins to wait, the finally below may not run.
+            isClosed = true;
+            Abort();
+            throw;
+        }
         finally
         {
-            Abort();
+            if (!isClosed)
+            {
+                Abort();
+            }
         }
     }
 
+    /// <summary>
+    /// Closes the connection without telling the hub. It tries to let go of the timer for the silence, to abort the library's connection if there is one, and to
+    /// close the stream, each of them even if an earlier step fails. If one of the first two throws, the caller gets that exception, and if both do, the second
+    /// one. Exceptions from closing the stream are ignored.
+    /// </summary>
     private void Abort()
     {
-        _silence.Dispose();
-        _connection?.Abort();
-        HubTransport.Close(_stream);
+        try
+        {
+            _silence.Dispose();
+        }
+        finally
+        {
+            try
+            {
+                _connection?.Abort();
+            }
+            finally
+            {
+                HubTransport.Close(_stream);
+            }
+        }
     }
 
     /// <summary>

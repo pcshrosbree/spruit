@@ -414,7 +414,7 @@ class Shortest:
 def drawn():
     """The drawn lists that are worth keeping, the shortest first."""
     draw, ways = Draw(SEED), {}
-    rules = [(read, Shortest(FOR_A_BROKEN_RULE)) for _, read in broken()]
+    rules = [(module.read, Shortest(FOR_A_BROKEN_RULE)) for _, module in broken()]
     for place in range(DRAWN):
         files = draw_files(draw, 3 if place % 4 else 6)
         if draw.random() < 0.04 and any(block for blocks, _ in files for block in blocks):

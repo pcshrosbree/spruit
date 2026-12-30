@@ -11,6 +11,7 @@
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Spruit.Samples.ApacheAvro/Spruit.Samples.ApacheAvro.csproj" />
+    <Project Path="samples/Spruit.Samples.Envelopes/Spruit.Samples.Envelopes.csproj" />
     <Project Path="samples/Spruit.Samples.FSharp.ApacheAvro/Spruit.Samples.FSharp.ApacheAvro.fsproj" />
     <Project Path="samples/Spruit.Samples.FSharp.Handler.Tests/Spruit.Samples.FSharp.Handler.Tests.fsproj" />
     <Project Path="samples/Spruit.Samples.FSharp/Spruit.Samples.FSharp.fsproj" />
@@ -20,10 +21,12 @@
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Spruit.Core/Spruit.Core.csproj" />
+    <Project Path="src/Spruit.Envelopes/Spruit.Envelopes.csproj" />
     <Project Path="src/Spruit.EventHubs/Spruit.EventHubs.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Spruit.Core.Tests/Spruit.Core.Tests.csproj" />
+    <Project Path="tests/Spruit.Envelopes.Tests/Spruit.Envelopes.Tests.csproj" />
     <Project Path="tests/Spruit.EventHubs.Tests/Spruit.EventHubs.Tests.csproj" />
     <Project Path="tests/Spruit.Samples.Tests/Spruit.Samples.Tests.csproj" />
   </Folder>

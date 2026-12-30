@@ -25,7 +25,8 @@ stream for each partition. This crate starts with the files.
 
 - **Get events, not Avro records.** Each has a sequence number and a time in UTC. If they are there, you also get its body, its partition key,
   the fields of its message, such as an id, and its properties and annotations with the types that Capture kept. `event.dropped()` names
-  the keys whose values were lost, if Spruit can tell.
+  the keys whose values were lost, if Spruit can tell. For one property, `event.find_property(name)` says whether it is there, absent, or was
+  dropped.
 - **Log an event without its contents.** Its `Debug` text shows only its number and its time.
 - **Keep what is good in a damaged file.** The events that Spruit can read before the fault come first. Then a `ReadError::Capture`
   says what is wrong, with the sequence number of the last event that you got, if there was one.

@@ -9,7 +9,7 @@ using Spruit.EventHubs.Tests.Reading;
 using Spruit.EventHubs.Tests.Retries;
 using Xunit;
 
-#pragma warning disable IDISP001, IDISP016, IDISP017 // The class closes the connections. Two tests look at what closing does, and do it by hand.
+#pragma warning disable IDISP001, IDISP016, IDISP017 // The class closes the connections. Tests that check how a connection closes also close it themselves.
 #pragma warning disable VSTHRD003, IDISP013 // The tests start something, do something else meanwhile, and wait for it only then.
 
 namespace Spruit.EventHubs.Tests.Live;
@@ -329,6 +329,25 @@ public sealed class HubConnectionTests : IAsyncDisposable
         hub.Hub.IsClosed.ShouldBeTrue();
     }
 
+    /// <summary>
+    /// The greeting has ended here, by a lack of memory. So the caller hears of that, the stream is closed, and the timer is let go of once.
+    /// </summary>
+    [Fact]
+    public async Task Open_GreetingEndsWithALackOfMemory_ClosesOnceAndSaysSo()
+    {
+#pragma warning disable CA2201, MA0012 // It stands in for the runtime's.
+        OutOfMemoryException lack = new("made up");
+        await using ScriptedHub hub = new(AfterScript.Silence) { AtItsEnd = () => throw lack };
+#pragma warning restore CA2201, MA0012
+        int closes = 0;
+        _clock.OnDispose = () => closes++;
+
+        (await Should.ThrowAsync<OutOfMemoryException>(() => OpenAsync(hub))).ShouldBeSameAs(lack);
+
+        hub.IsClosed.ShouldBeTrue();
+        closes.ShouldBe(1);
+    }
+
     /// <summary>The library reads without a pause, and never comes to look at a token.</summary>
     [Fact]
     public async Task Open_FramesWithoutEnd_EndsWhenTheCallerGivesUpAndCloses()
@@ -563,6 +582,49 @@ public sealed class HubConnectionTests : IAsyncDisposable
 
         await SoonAsync(closing);
         await SoonAsync(hub.Closed);
+    }
+
+    /// <summary>Letting go of the timer comes first. If that fails, the rest is done all the same, and the failure comes out.</summary>
+    [Fact]
+    public async Task Dispose_TimerCannotBeLetGoOf_ClosesAllTheSame()
+    {
+        await using FakeHub hub = await FakeHub.StartAsync();
+        hub.AnswersClose = false;
+        HubConnection connection = await OpenedAsync(hub);
+        // Without a timer for it, nobody waits for the hub's answer. So the only timer to let go of is the one that watches for silence.
+        _clock.FailsAt = _clock.Made + 1;
+        _clock.OnDispose = static () => throw new InvalidOperationException("made up");
+
+        Task closing = connection.DisposeAsync().AsTask();
+
+        (await Should.ThrowAsync<InvalidOperationException>(() => SoonAsync(closing))).Message.ShouldBe("made up");
+        await SoonAsync(hub.Closed);
+        connection.Ended.IsCompleted.ShouldBeTrue();
+        _clock.OnDispose = null;
+    }
+
+    /// <summary>The library's own end of the connection comes next, and calls whoever listens for it. If that fails, the stream closes all the same.</summary>
+    [Fact]
+    public async Task Dispose_LibraryCannotEndIt_ClosesAllTheSame()
+    {
+        await using FakeHub hub = await FakeHub.StartAsync();
+        hub.AnswersClose = false;
+        HubConnection connection = await OpenedAsync(hub);
+        // It listens where the library tells of a session's end, and the library ends the sessions first.
+        AmqpSession session = connection.NewSession();
+        int calls = 0;
+        session.Closed += (_, _) =>
+        {
+            calls++;
+            throw new InvalidOperationException("made up");
+        };
+        _clock.FailsAt = _clock.Made + 1;
+
+        Task closing = connection.DisposeAsync().AsTask();
+
+        (await Should.ThrowAsync<InvalidOperationException>(() => SoonAsync(closing))).Message.ShouldBe("made up");
+        await SoonAsync(hub.Closed);
+        calls.ShouldBe(1);
     }
 }
 

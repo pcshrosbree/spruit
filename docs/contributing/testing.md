@@ -110,7 +110,7 @@ In C# and F#, put the same three paragraphs in the test's XML doc comment, insid
 > [`testdata/stream/`](../../testdata/stream/README.md) and
 > [`testdata/partition/`](../../testdata/partition/README.md). Their tests compare the results
 > with what those files expect. Almost all of these files are made up. Both also run the small lists in
-> [`testdata/partition-lists/`](../../testdata/partition-lists/README.md), whose streams a function works out from the rules. The first cases for the live hub are in
+> [`testdata/partition-lists/`](../../testdata/partition-lists/README.md), whose streams a function works out from the rules, but for those in which a request fails: no library runs these yet. The first cases for the live hub are in
 > [`testdata/live/`](../../testdata/live/README.md). The tests of both libraries read each message of these cases. No library runs the whole streams yet, since neither has a live reader. [`testdata/pairs/`](../../testdata/pairs/README.md) has 59 recorded events, each as a message and in one of Capture's files. Both libraries read both. The tests
 > of the live hub, the switches and the merge, are still to be written.
 

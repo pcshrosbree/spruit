@@ -60,6 +60,7 @@ Spruit.EventHubs.EventHubsEvent.Body.get -> System.ReadOnlyMemory<byte>
 Spruit.EventHubs.EventHubsEvent.Dropped.get -> System.Collections.Generic.IReadOnlyList<Spruit.EventHubs.DroppedKey>!
 Spruit.EventHubs.EventHubsEvent.EnqueuedTime.get -> System.DateTimeOffset
 Spruit.EventHubs.EventHubsEvent.Fields.get -> Spruit.EventHubs.MessageFields!
+Spruit.EventHubs.EventHubsEvent.FindProperty(string! name, out Spruit.EventHubs.PropertyValue value) -> Spruit.EventHubs.PropertyPresence
 Spruit.EventHubs.EventHubsEvent.HasBody.get -> bool
 Spruit.EventHubs.EventHubsEvent.PartitionKey.get -> string?
 Spruit.EventHubs.EventHubsEvent.Properties.get -> Spruit.EventHubs.EventProperties
@@ -93,6 +94,10 @@ Spruit.EventHubs.PropertyKind.Double = 2 -> Spruit.EventHubs.PropertyKind
 Spruit.EventHubs.PropertyKind.Long = 1 -> Spruit.EventHubs.PropertyKind
 Spruit.EventHubs.PropertyKind.Null = 0 -> Spruit.EventHubs.PropertyKind
 Spruit.EventHubs.PropertyKind.String = 3 -> Spruit.EventHubs.PropertyKind
+Spruit.EventHubs.PropertyPresence
+Spruit.EventHubs.PropertyPresence.Absent = 0 -> Spruit.EventHubs.PropertyPresence
+Spruit.EventHubs.PropertyPresence.Dropped = 2 -> Spruit.EventHubs.PropertyPresence
+Spruit.EventHubs.PropertyPresence.Present = 1 -> Spruit.EventHubs.PropertyPresence
 Spruit.EventHubs.PropertyValue
 Spruit.EventHubs.PropertyValue.Equals(Spruit.EventHubs.PropertyValue other) -> bool
 Spruit.EventHubs.PropertyValue.Kind.get -> Spruit.EventHubs.PropertyKind

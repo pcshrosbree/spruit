@@ -55,7 +55,7 @@ internal static class HubStream
             RemoteCertificateValidationCallback = static (_, _, _, errors) => errors == SslPolicyErrors.None,
         };
 
-    /// <summary>Opens a connection. The task does not fail: each failure is an ending, and nothing is left open then.</summary>
+    /// <summary>Opens a connection. If that fails, there is an ending, and nothing is left open. The task fails for a lack of memory alone.</summary>
     /// <param name="host">The host to connect to.</param>
     /// <param name="port">Its port, usually <see cref="Port"/>.</param>
     /// <param name="options">From <see cref="CreateOptions"/>, made for this opening alone.</param>
@@ -63,6 +63,7 @@ internal static class HubStream
     /// Fires when the caller gives up. It counts for every step, also while the other side is silent, and is the only limit. A connection that is
     /// there already is given all the same.
     /// </param>
+    /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
     public static async Task<HubStreamOpening> OpenAsync(
         string host,
         int port,
@@ -73,12 +74,15 @@ internal static class HubStream
         HubStep step = HubStep.Name;
         CertificateRefusal? refusal = null;
         Note(options, found => refusal = found);
+        Task<Stream>? connecting = null;
+        Stream? plain = null;
         try
         {
             IPAddress[] addresses = await FindAsync(host, stop).ConfigureAwait(false);
             step = HubStep.Tcp;
 #pragma warning disable CA2000, IDISP001 // The encrypted stream owns it.
-            Stream plain = await TcpConnection.ConnectAsync(addresses, port, stop).ConfigureAwait(false);
+            connecting = TcpConnection.ConnectAsync(addresses, port, stop);
+            plain = await connecting.ConfigureAwait(false);
 #pragma warning restore CA2000, IDISP001
             step = HubStep.Tls;
             return new HubStreamOpening(await EncryptAsync(plain, options, stop).ConfigureAwait(false));
@@ -104,6 +108,40 @@ internal static class HubStream
                 new HubEnding(kind, step, Certificate: kind is HubEndingKind.GivenUp ? null : refusal)
             );
         }
+        catch (OutOfMemoryException)
+        {
+            // Memory can be lacking just as this method begins to wait. Then the step that it was to wait for goes on, and nobody gets what comes of it.
+            if (plain is not null)
+            {
+                HubTransport.Close(plain);
+            }
+            else if (connecting is not null)
+            {
+                CloseOnceThere(connecting);
+            }
+            throw;
+        }
+    }
+
+    /// <summary>Closes a stream that nobody waits for any more, once it is there.</summary>
+    /// <exception cref="OutOfMemoryException">There was not enough memory for that.</exception>
+    internal static void CloseOnceThere(Task<Stream> coming) =>
+        coming.ConfigureAwait(false).GetAwaiter().UnsafeOnCompleted(() => CloseWhatCame(coming));
+
+    /// <summary>The same for work that has ended. Nobody hears an exception from here, and it would end the program.</summary>
+    internal static void CloseWhatCame(Task<Stream> ended)
+    {
+        if (!ended.IsCompletedSuccessfully)
+        {
+            // The program must not hear of a failure that nobody has looked at.
+            _ = ended.Exception;
+        }
+        else
+        {
+#pragma warning disable VSTHRD002, Ex0100 // It is there already, so nobody waits, and this throws nothing.
+            HubTransport.Close(ended.Result);
+#pragma warning restore VSTHRD002, Ex0100
+        }
     }
 
     /// <summary>
@@ -121,22 +159,25 @@ internal static class HubStream
         return finding.WaitAsync(stop);
     }
 
-    /// <summary>Agrees on the encryption. If that fails, the connection is closed.</summary>
+    /// <summary>Agrees on the encryption. If anything here fails, the connection is closed.</summary>
     /// <exception cref="AuthenticationException">The two did not agree, or the certificate was refused.</exception>
     /// <exception cref="IOException">The connection broke.</exception>
     /// <exception cref="OperationCanceledException">The caller gave up.</exception>
-    private static async Task<Stream> EncryptAsync(
+    internal static async Task<Stream> EncryptAsync(
         Stream plain,
         SslClientAuthenticationOptions options,
         CancellationToken stop
     )
     {
-#pragma warning disable CA2000, IDISP001 // The caller gets it. If there is no agreement, it is disposed of here.
-        SslStream encrypted = new(plain, leaveInnerStreamOpen: false);
-#pragma warning restore CA2000, IDISP001
+        // Whoever closes this closes the connection: the plain stream, until there is an encrypted one that owns it.
+        Stream open = plain;
         bool isDone = false;
         try
         {
+#pragma warning disable CA2000, IDISP001 // The caller gets it. If there is no agreement, it is disposed of here.
+            SslStream encrypted = new(plain, leaveInnerStreamOpen: false);
+#pragma warning restore CA2000, IDISP001
+            open = encrypted;
             await encrypted.AuthenticateAsClientAsync(options, stop).ConfigureAwait(false);
             isDone = true;
             return encrypted;
@@ -145,7 +186,9 @@ internal static class HubStream
         {
             if (!isDone)
             {
-                await encrypted.DisposeAsync().ConfigureAwait(false);
+#pragma warning disable IDISP007 // The plain stream is handed over to this method, whatever comes of it.
+                await open.DisposeAsync().ConfigureAwait(false);
+#pragma warning restore IDISP007
             }
         }
     }
