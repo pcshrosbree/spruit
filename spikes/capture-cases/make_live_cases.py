@@ -236,8 +236,10 @@ class Model:
     def __init__(self, case, events, others, files):
         self.case, self.start = case, case["start"]
         self.hub = {**events, **others}
-        self.files = [events[seq] for blocks in files.values() for block in blocks for seq in block]
-        ends = [[seq for block in blocks for seq in block] for blocks in files.values()]
+        self.blobs = {name: [events[seq] for block in blocks for seq in block] for name, blocks in files.items()}
+        # Those that are there at the beginning. A step can bring another one.
+        self.files = [event for name in case.get("files", []) for event in self.blobs[name]]
+        ends = [[event["seq"] for event in self.blobs[name]] for name in case.get("files", [])]
         ends = [(numbers[0], numbers[-1]) for numbers in ends if numbers]
         need(
             all(b[0] == a[1] + 1 for a, b in zip(ends, ends[1:], strict=False)),
@@ -542,6 +544,29 @@ class Model:
         # The files have run out, and a read that is files first accepts no lag (ITEM-12, caught-up).
         self.stays = live_first or not self.goes_live("caught-up")
 
+    def file_comes(self, name):
+        """Capture has written one more file, and the reader finds it with its next listing (ITEM-18, "From blob to blob")."""
+        need(
+            self.stays and self.remembered, "the model has a rule only for a read that waits after a check that failed"
+        )
+        need(self.case["read"] == "files-first", "the model has no rule for a new file in a read that is live first")
+        ahead = self.blobs[name]
+        need(ahead, "the new file has an event")
+        numbers = [event["seq"] for event in ahead]
+        need(numbers == sorted(set(numbers)), "the numbers in the new file rise")
+        # Until then, no check is due.
+        need(
+            numbers[-1] >= self.remembered["seq"],
+            "the model has no rule for a file that ends before the remembered event",
+        )
+        step = ahead[0]["seq"] - self.reference["seq"]
+        # Behind the remembered event, one gap item stands for both, and comes_to() gives it.
+        known = step == 1 or ahead[0]["seq"] > self.remembered["seq"]
+        need(known, "the model has no rule for this step between files")
+        same = all(self.named(e) == self.named(self.remembered) for e in ahead if e["seq"] == self.remembered["seq"])
+        need(same, "the model has no rule for another event under the number of the remembered one")
+        self.give_files(ahead)
+
     def goes_live(self, reason):
         """The check at a switch by choice, by the hub's first event from the reference on, and what follows (ITEM-18)."""
         known = self.reference
@@ -577,6 +602,8 @@ class Model:
             if step and "arrives" in step:
                 self.held += [seq for seq in self.hub if self.last < seq <= step["arrives"]]
                 self.last = step["arrives"]
+            elif step and "file_comes" in step:
+                self.file_comes(step["file_comes"])
             elif step:
                 self.held = [seq for seq in self.held if seq > step["ages_out"]]
             if not self.over and not self.stays:
@@ -633,7 +660,10 @@ def check_case(case, rules, events, files):
     )
     need(case["read"] in ("live-first", "files-first"), "read is live-first or files-first")
     need("files" in case or case["read"] == "live-first", "a read that is files first has files")
-    need(case.get("files", []) == list(files), "events.json and case.json name the same files, in the same order")
+    coming = [step["file_comes"] for step in case["steps"] if "file_comes" in step]
+    named = [*case.get("files", []), *coming]
+    need(named == list(files), "events.json and case.json name the same files, in the same order")
+    need(not coming or "files" in case, "a file can come only if there are files")
     need(all(isinstance(r, str) and r in rules for r in case["rules"]) and case["rules"], "rules holds ids of spec/")
     need(case["wrong_reader"] and all(isinstance(t, str) and t for t in case["wrong_reader"]), "wrong_reader has text")
     need(type(case["include_offset"]) is bool, "include_offset is a boolean")
@@ -657,12 +687,14 @@ def check_case(case, rules, events, files):
     need(is_long(last), "last_given is a number")
     other = case.get("other_number")
     need(other is None or is_long(other), "other_number is a number, or null")
-    need(all(is_long(value) for step in case["steps"] for value in step.values()), "a step has a number")
     need(held is None or held[0] in events and held[1] in events, "the hub holds events of the case")
     need(last == -1 or last in events, "the last number given is that of an event of the case")
     for step in case["steps"]:
-        need(len(step) == 1 and set(step) <= {"arrives", "ages_out"}, "a step is one that the README names")
-        need(next(iter(step.values())) in events, "a step names an event of the case")
+        need(
+            len(step) == 1 and set(step) <= {"arrives", "ages_out", "file_comes"}, "a step is one that the README names"
+        )
+        value = next(iter(step.values()))
+        need("file_comes" in step or is_long(value) and value in events, "a step names an event of the case")
     given = {seq for blocks in files.values() for block in blocks for seq in block}
     need(given <= set(events), "a file holds events of the case")
     plain = all(set(events[seq].get("message", {})) <= {"damage"} for seq in given)

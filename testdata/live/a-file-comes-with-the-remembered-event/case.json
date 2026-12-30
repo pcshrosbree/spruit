@@ -1,0 +1,18 @@
+{
+  "about": "The files end with event 3, and the hub begins with event 5. So the check fails, and the read waits for the next file. That brings events 4 and 5. Then the hub holds the last event, and the read goes live. Nothing is missing.",
+  "rules": ["ITEM-12", "ITEM-18"],
+  "wrong_reader": [
+    "Goes live at event 5 at once, and never gives event 4",
+    "Gives a gap item after event 3, or before event 4",
+    "Stays in the files after event 5",
+    "Gives event 5 twice"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [5, 7], "last_given": 7},
+  "steps": [{"file_comes": "blobs/2.avro"}],
+  "lines_at_rest": [3, 8]
+}
