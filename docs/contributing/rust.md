@@ -357,6 +357,8 @@ These mistakes can get past the compiler, Clippy and the lists. Look for them in
 
 The toolchain is pinned in `rust-toolchain.toml` at the repository root, and `rust-version` in `rust/Cargo.toml` has the same major and minor version, without the patch level ([decision 0006](../decisions/0006-rust-toolchain-and-msrv.md)). Bumping the pin is a change of its own: update both, and the `MINIMUM_RUST` constant in each crate's smoke test when the minor version changes; read the release notes for new lints that `-D warnings` turns into errors, and run `just rust-check`.
 
+Building the crates needs a C compiler on Linux and macOS, for the encryption library `aws-lc`. On Windows, only the tests need one: their server uses `aws-lc` too. The tests there use objects that come prebuilt in that library's package, unless NASM is installed. On Windows for ARM, the library asks for `clang-cl` ([its page on Windows](https://aws.github.io/aws-lc-rs/requirements/windows.html)).
+
 ## Before you finish
 
 Run the recipes, not bare Cargo commands; each chooses the flags the bare command would get wrong. `just rust-check` runs all the recipes below but `rust-test-release` and `rust-storage-log` in one command; you can also run them one by one.

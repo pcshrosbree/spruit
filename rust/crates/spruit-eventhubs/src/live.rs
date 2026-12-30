@@ -10,6 +10,8 @@
 //! error. EVENT-15 needs the single entries.
 
 mod amqp;
+#[cfg(feature = "storage")]
+mod connect;
 mod convert;
 mod cursor;
 pub(crate) mod hub;
