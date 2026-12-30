@@ -6,6 +6,7 @@ using Microsoft.Azure.Amqp;
 using Microsoft.Azure.Amqp.Framing;
 using Microsoft.Azure.Amqp.Sasl;
 using Microsoft.Azure.Amqp.Transport;
+using Spruit.EventHubs.Connecting;
 using Spruit.EventHubs.Retries;
 using CloseCommand = Microsoft.Azure.Amqp.Framing.Close;
 using OpenCommand = Microsoft.Azure.Amqp.Framing.Open;
@@ -205,7 +206,7 @@ internal sealed class HubConnection : IAsyncDisposable
         {
             // This closes the stream too, also if it fails.
             opening?.Abort();
-            HubTransport.Close(stream);
+            LeftBehind.Close(stream);
         }
     }
 
@@ -258,7 +259,7 @@ internal sealed class HubConnection : IAsyncDisposable
     /// <returns>Whether the step was done first. If it has failed, this fails too.</returns>
     private async Task<bool> IsFirstAsync(Task step)
     {
-        Observe(step);
+        LeftBehind.Observe(step);
 #pragma warning disable VSTHRD003 // None of them needs the caller's thread.
         bool isFirst = await Task.WhenAny(step, _ended.Task).ConfigureAwait(false) == step;
         if (isFirst)
@@ -268,23 +269,6 @@ internal sealed class HubConnection : IAsyncDisposable
 #pragma warning restore VSTHRD003
         return isFirst;
     }
-
-    /// <summary>
-    /// If it fails when nobody waits any more, the program must not hear of a failure that nobody has looked at. To ask for that takes memory. If that is lacking, the
-    /// caller hears so, and the task goes on.
-    /// </summary>
-    internal static void Observe(Task task) =>
-        task.ConfigureAwait(false).GetAwaiter().UnsafeOnCompleted(() => LookAt(task));
-
-    /// <summary>
-    /// Looks at the failure of a task that has ended, if it has one. This runs where nobody would catch an exception, and that would end the program. So it makes no
-    /// object, as <see cref="Task.Exception"/> does.
-    /// </summary>
-    /// <param name="ended">The task, as one without a result: .NET refuses this for the other kind.</param>
-    internal static void LookAt(Task ended) =>
-#pragma warning disable VSTHRD002, Ex0100 // It has ended, so nobody waits, and with this option it throws nothing.
-        ended.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing).GetAwaiter().GetResult();
-#pragma warning restore VSTHRD002, Ex0100
 
     /// <summary>The first call says why the connection is over. Each later one changes nothing.</summary>
     /// <param name="kind">Why.</param>
@@ -335,7 +319,7 @@ internal sealed class HubConnection : IAsyncDisposable
         }
         finally
         {
-            HubTransport.Close(_stream);
+            LeftBehind.Close(_stream);
         }
     }
 
@@ -377,7 +361,7 @@ internal sealed class HubConnection : IAsyncDisposable
             if (_connection is { } connection && !_ended.Task.IsCompleted)
             {
                 Task closing = connection.CloseAsync(CancellationToken.None);
-                Observe(closing);
+                LeftBehind.Observe(closing);
                 // If the connection breaks meanwhile, the library may never hear of it.
                 await Task.WhenAny(closing, _ended.Task).WaitAsync(CloseLimit, _clock).ConfigureAwait(false);
             }
@@ -423,7 +407,7 @@ internal sealed class HubConnection : IAsyncDisposable
             }
             finally
             {
-                HubTransport.Close(_stream);
+                LeftBehind.Close(_stream);
             }
         }
     }

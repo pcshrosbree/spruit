@@ -70,6 +70,7 @@ internal static class StorageConnection
     /// <exception cref="IOException">The connection has gone again.</exception>
     /// <exception cref="NotSupportedException">The machine has no such addresses.</exception>
     /// <exception cref="System.Security.SecurityException">The machine does not allow it.</exception>
+    /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
     private static async ValueTask<Stream> ConnectAsync(
         DnsEndPoint host,
         StorageMemory hub,
@@ -82,7 +83,17 @@ internal static class StorageConnection
             throw new SocketException((int)SocketError.HostNotFound);
         }
         hub.NameWasFound();
-        return await ConnectAsync(addresses, host.Port, cancellationToken).ConfigureAwait(false);
+        Task<Stream> connecting = ConnectAsync(addresses, host.Port, cancellationToken);
+        try
+        {
+            return await connecting.ConfigureAwait(false);
+        }
+        catch (OutOfMemoryException)
+        {
+            // If memory is lacking just as this method begins to wait, the connecting can go on, and nobody gets the connection.
+            LeftBehind.CloseOnceThere(connecting);
+            throw;
+        }
     }
 
     /// <summary>Tries one address after the other until one of them answers.</summary>

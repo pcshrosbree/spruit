@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using Shouldly;
+using Spruit.EventHubs.Connecting;
 using Spruit.EventHubs.Live;
 using Spruit.EventHubs.Retries;
 using Spruit.EventHubs.Tests.Reading;
@@ -327,7 +328,7 @@ public sealed class HubFailureSweepTests
                 }
                 catch (TimeoutException limit) when (!Playing.IsCompleted)
                 {
-                    HubConnection.Observe(Playing);
+                    LeftBehind.Observe(Playing);
                     // It can still go on. So this looks at nothing else of it.
                     throw new InvalidOperationException($"In the run with {this}, {_at}: {SceneTooLong}", limit);
                 }

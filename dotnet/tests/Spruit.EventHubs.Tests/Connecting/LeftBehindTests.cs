@@ -1,16 +1,17 @@
 using System.Runtime.CompilerServices;
 using Shouldly;
-using Spruit.EventHubs.Live;
+using Spruit.EventHubs.Connecting;
+using Spruit.EventHubs.Tests.Live;
 using Xunit;
 
-namespace Spruit.EventHubs.Tests.Live;
+namespace Spruit.EventHubs.Tests.Connecting;
 
 /// <summary>
 /// The look at the end of a task that nobody waits for any more. It runs on a thread where an exception would end the program, also one for a lack of memory. A
 /// test can't bring that about there, so it measures that the look takes none.
 /// </summary>
 [Collection(MeasuringTests.Name)]
-public sealed class HubLookTests
+public sealed class LeftBehindTests
 {
     private static Task EndedAsync(string how)
     {
@@ -50,7 +51,7 @@ public sealed class HubLookTests
         return taken;
     }
 
-    /// <summary>The hub's part gives it tasks with a result and without one, and .NET treats the two differently.</summary>
+    /// <summary>Its callers give it tasks with a result and without one, and .NET treats the two differently.</summary>
     [Theory]
     [InlineData("failed")]
     [InlineData("failed, with a result")]
@@ -58,13 +59,75 @@ public sealed class HubLookTests
     [InlineData("cancelled, with a result")]
     [InlineData("done")]
     public void LookAt_TaskThatHasEnded_ThrowsNothingAndTakesNoMemory(string how) =>
-        Taken(() => EndedAsync(how), HubConnection.LookAt).ShouldBe(0);
+        Taken(() => EndedAsync(how), LeftBehind.LookAt).ShouldBe(0);
 
     [Theory]
     [InlineData("failed, with a result")]
     [InlineData("cancelled, with a result")]
     public void CloseWhatCame_NoStreamHasCome_TakesNoMemory(string how) =>
-        Taken(() => (Task<Stream>)EndedAsync(how), HubStream.CloseWhatCame).ShouldBe(0);
+        Taken(() => (Task<Stream>)EndedAsync(how), LeftBehind.CloseWhatCame).ShouldBe(0);
+
+    /// <summary>The opening has ended for a lack of memory, and what it was to wait for has gone on.</summary>
+    [Fact]
+    public async Task CloseOnceThere_StreamComesLater_ClosesIt()
+    {
+        await using ToldEnd late = new();
+        TaskCompletionSource<Stream> coming = new();
+
+        LeftBehind.CloseOnceThere(coming.Task);
+        late.IsClosed.ShouldBeFalse();
+        coming.SetResult(late);
+
+#pragma warning disable VSTHRD003 // It is a signal, and needs no thread of this one.
+        await late.Closed.WaitAsync(TimeSpan.FromMinutes(2), TestContext.Current.CancellationToken);
+#pragma warning restore VSTHRD003
+    }
+
+    /// <summary>The connecting has ended just before.</summary>
+    [Fact]
+    public async Task CloseOnceThere_StreamIsThereAlready_ClosesIt()
+    {
+        await using ToldEnd there = new();
+
+        LeftBehind.CloseOnceThere(Task.FromResult<Stream>(there));
+
+#pragma warning disable VSTHRD003 // It is a signal, and needs no thread of this one.
+        await there.Closed.WaitAsync(TimeSpan.FromMinutes(2), TestContext.Current.CancellationToken);
+#pragma warning restore VSTHRD003
+    }
+
+    /// <summary>The connecting has gone on, and has ended without a stream. An exception here would end the program.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CloseWhatCame_NoStreamHasCome_SaysNothing(bool isCancelled)
+    {
+        Task<Stream> ended = isCancelled
+            ? Task.FromCanceled<Stream>(new CancellationToken(canceled: true))
+            : Task.FromException<Stream>(new IOException("made up"));
+
+        Should.NotThrow(() => LeftBehind.CloseWhatCame(ended));
+    }
+
+    /// <summary>A stream that tells when it is closed.</summary>
+    private sealed class ToldEnd() : DelegatingStream(new MemoryStream())
+    {
+        private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+#pragma warning disable VSTHRD003 // It is a signal, and needs no thread of whoever waits.
+        public Task Closed => _closed.Task;
+#pragma warning restore VSTHRD003
+
+        public bool IsClosed => _closed.Task.IsCompleted;
+
+        protected override void Dispose(bool disposing)
+        {
+#pragma warning disable IDISP023 // There is no finalizer. The test disposes of it.
+            _closed.TrySetResult();
+#pragma warning restore IDISP023
+            base.Dispose(disposing);
+        }
+    }
 
     /// <summary>.NET counts the failure as seen, so it doesn't tell the program of it once the task is collected.</summary>
     [Theory]
@@ -107,18 +170,18 @@ public sealed class HubLookTests
         if (what is "a task")
         {
             TaskCompletionSource plain = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            HubConnection.Observe(plain.Task);
+            LeftBehind.Observe(plain.Task);
             plain.SetException(new IOException(message));
             return new WeakReference(plain.Task);
         }
         TaskCompletionSource<Stream> source = new(TaskCreationOptions.RunContinuationsAsynchronously);
         if (what is "a task with a result")
         {
-            HubConnection.Observe(source.Task);
+            LeftBehind.Observe(source.Task);
         }
         else
         {
-            HubStream.CloseOnceThere(source.Task);
+            LeftBehind.CloseOnceThere(source.Task);
         }
         source.SetException(new IOException(message));
         return new WeakReference(source.Task);

@@ -2,6 +2,7 @@ using Azure.Core;
 using Microsoft.Azure.Amqp;
 using Microsoft.Azure.Amqp.Encoding;
 using Microsoft.Azure.Amqp.Framing;
+using Spruit.EventHubs.Connecting;
 using ValueSection = Microsoft.Azure.Amqp.Framing.AmqpValue;
 
 namespace Spruit.EventHubs.Live;
@@ -170,7 +171,7 @@ internal sealed class HubTokenLink
             _there.Closed += (_, _) => End();
             _back.Closed += (_, _) => End();
             _opened = OpenAsync();
-            HubConnection.Observe(_opened);
+            LeftBehind.Observe(_opened);
         }
 
         /// <summary>

@@ -93,11 +93,11 @@ internal static class HubStream
             // Memory can be lacking just as this method begins to wait. Then the step that it was to wait for can go on, and nobody gets what comes of it.
             if (plain is not null)
             {
-                HubTransport.Close(plain);
+                LeftBehind.Close(plain);
             }
             else if (connecting is not null)
             {
-                CloseOnceThere(connecting);
+                LeftBehind.CloseOnceThere(connecting);
             }
 #pragma warning disable CA2201, MA0012 // Another exception around the runtime's own one can hold any text, so it goes no further.
             throw failure as OutOfMemoryException ?? new OutOfMemoryException();
@@ -126,27 +126,6 @@ internal static class HubStream
         }
     }
 
-    /// <summary>Closes a stream that nobody waits for any more, once it is there.</summary>
-    /// <exception cref="OutOfMemoryException">There was not enough memory for that.</exception>
-    internal static void CloseOnceThere(Task<Stream> coming) =>
-        coming.ConfigureAwait(false).GetAwaiter().UnsafeOnCompleted(() => CloseWhatCame(coming));
-
-    /// <summary>The same for work that has ended. Nobody hears an exception from here, and it would end the program.</summary>
-    internal static void CloseWhatCame(Task<Stream> ended)
-    {
-        if (!ended.IsCompletedSuccessfully)
-        {
-            // The program must not hear of a failure that nobody has looked at.
-            HubConnection.LookAt(ended);
-        }
-        else
-        {
-#pragma warning disable VSTHRD002, Ex0100 // It is there already, so nobody waits, and this throws nothing.
-            HubTransport.Close(ended.Result);
-#pragma warning restore VSTHRD002, Ex0100
-        }
-    }
-
     /// <summary>
     /// Looks the name up. Some systems cannot break off a look-up that has begun, so a caller who gives up does not wait for its end. .NET
     /// can let those for one name follow each other: one that is stuck then holds up the later ones too, until their callers give up.
@@ -157,7 +136,7 @@ internal static class HubStream
     private static Task<IPAddress[]> FindAsync(string host, CancellationToken stop)
     {
         Task<IPAddress[]> finding = Dns.GetHostAddressesAsync(host, stop);
-        HubConnection.Observe(finding);
+        LeftBehind.Observe(finding);
         return finding.WaitAsync(stop);
     }
 

@@ -1,5 +1,6 @@
 using Microsoft.Azure.Amqp;
 using Microsoft.Azure.Amqp.Transport;
+using Spruit.EventHubs.Connecting;
 
 namespace Spruit.EventHubs.Live;
 
@@ -45,36 +46,12 @@ internal sealed class HubTransport(Stream stream, HubSilence silence, Action<Exc
     /// <inheritdoc/>
     protected override bool CloseInternal()
     {
-        Close(stream);
+        LeftBehind.Close(stream);
         return true;
     }
 
     /// <inheritdoc/>
-    protected override void AbortInternal() => Close(stream);
-
-    /// <summary>
-    /// Closes the stream of a connection that is over. If that fails, there is nothing that anybody could do, and it must not hide why the
-    /// connection ended.
-    /// </summary>
-    /// <remarks>
-    /// A lack of memory does not come out either: a timer calls this after two silent minutes, and an exception on its thread would end the whole
-    /// program. Whoever goes on afterwards needs memory too, and hears of the lack then.
-    /// </remarks>
-    public static void Close(Stream stream)
-    {
-        try
-        {
-#pragma warning disable IDISP007 // The connection's stream ends with it, whichever side ends it.
-            stream.Dispose();
-#pragma warning restore IDISP007
-        }
-#pragma warning disable CA1031 // The end of a connection. See above.
-        catch (Exception)
-#pragma warning restore CA1031
-        {
-            // It is not used any more in any case.
-        }
-    }
+    protected override void AbortInternal() => LeftBehind.Close(stream);
 }
 
 /// <summary>Where the library would say how to connect. Here it says that the connection is there.</summary>

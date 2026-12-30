@@ -1,4 +1,5 @@
 using Azure.Core;
+using Spruit.EventHubs.Connecting;
 using Spruit.EventHubs.Retries;
 
 namespace Spruit.EventHubs.Live;
@@ -85,7 +86,7 @@ internal sealed class HubSeat(
                 () => WhyItIsOver(stop) is not null,
                 forTheCredential.Token
             );
-            HubConnection.Observe(asking);
+            LeftBehind.Observe(asking);
             await _over.WaitBesideAsync(asking, stop).ConfigureAwait(false);
             hasAnswered = asking.IsCompleted;
             if (!hasAnswered)
