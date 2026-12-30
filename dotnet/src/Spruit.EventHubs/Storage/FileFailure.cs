@@ -29,15 +29,13 @@ internal enum FileFailureKind
 /// <param name="Head">The status, the known code and the request id of the last answer. Null if none came.</param>
 /// <param name="Certificate">Why there was no connection, if the server's certificate was refused.</param>
 /// <param name="Token">What came of the last look for a token.</param>
-/// <param name="LastSequenceNumber">The number of the last event that the read has given. Null if there is none.</param>
 internal sealed record FileFailure(
     FileFailureKind Kind,
     RequestEnd End,
     AnswerFault? Fault,
     AnswerHead? Head,
     CertificateRefusal? Certificate,
-    TokenResult Token,
-    long? LastSequenceNumber
+    TokenResult Token
 )
 {
     /// <summary>
@@ -64,23 +62,22 @@ internal sealed record FileFailure(
         stop.ThrowIfCancellationRequested();
     }
 
-    /// <summary>Says why a request for a part has failed for good.</summary>
-    /// <param name="failed">What it has brought.</param>
-    /// <param name="last">The number of the last event that the read has given.</param>
+    /// <summary>Says why a request for a part, or the question what an entry is, has failed for good.</summary>
+    /// <param name="request">How it ended.</param>
+    /// <param name="token">What came of the last look for a token.</param>
     /// <param name="stop">The program's. If it has cancelled, that comes before any failure of storage.</param>
     /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
     /// <exception cref="OutOfMemoryException">There was not enough memory. That is no failure of storage.</exception>
-    public static FileFailure Of(PartResult failed, long? last, CancellationToken stop)
+    public static FileFailure Of<T>(RequestResult<StorageAnswer<T>> request, TokenResult token, CancellationToken stop)
     {
-        ThrowIfNoFailureOfStorage(failed.Request, stop);
-        RequestEnd end = failed.Request.End;
-        bool isAnswered = failed.Request.HasAnswer(out StorageAnswer<int> answer);
+        ThrowIfNoFailureOfStorage(request, stop);
+        bool isAnswered = request.HasAnswer(out StorageAnswer<T> answer);
         FileFailureKind kind =
             !isAnswered ? FileFailureKind.RequestFailed
             : answer.Fault is AnswerFault.Changed ? FileFailureKind.Changed
             : answer.Fault is AnswerFault.Gone ? FileFailureKind.Gone
             : FileFailureKind.SomebodyHasToAct;
-        StorageAnswer<int> said = isAnswered ? answer : failed.Request.LastFailed;
-        return new FileFailure(kind, end, said.Fault, said.Head, said.Certificate, failed.Token, last);
+        StorageAnswer<T> said = isAnswered ? answer : request.LastFailed;
+        return new FileFailure(kind, request.End, said.Fault, said.Head, said.Certificate, token);
     }
 }

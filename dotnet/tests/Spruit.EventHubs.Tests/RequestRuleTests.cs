@@ -44,6 +44,7 @@ public sealed partial class RequestRuleTests
         "Questions/RangeFields.cs",
         "Reading/FaultGroup.cs",
         "Reading/FileWindow.cs",
+        "Reading/FilesErrors.cs",
         "Reading/FilesFailure.cs",
         "Reading/FilesItem.cs",
         "Reading/FilesReader.cs",
@@ -57,6 +58,7 @@ public sealed partial class RequestRuleTests
         "Reading/Start.cs",
         "Reading/StartSearch.Checkpoint.cs",
         "Reading/StartSearch.cs",
+        "Reading/StoredBlock.cs",
         "Reading/Unavailable.cs",
         "Retries/Backoff.cs",
         "Retries/IRetryStrategy.cs",
@@ -74,6 +76,7 @@ public sealed partial class RequestRuleTests
         "Storage/PartitionListing.cs",
         "Storage/RequestedWait.cs",
         "Storage/StorageFailure.cs",
+        "Storage/StorageFilesFailure.cs",
         "Storage/TextStore.cs",
     ];
 

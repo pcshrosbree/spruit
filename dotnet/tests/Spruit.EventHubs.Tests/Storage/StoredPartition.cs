@@ -1,0 +1,256 @@
+using System.Globalization;
+using Shouldly;
+using Spruit.EventHubs.Capture;
+using Spruit.EventHubs.Names;
+using Spruit.EventHubs.Retries;
+using Spruit.EventHubs.Storage;
+using Xunit;
+
+namespace Spruit.EventHubs.Tests.Storage;
+
+/// <summary>What storage does with an entry of a <see cref="StoredPartition"/>.</summary>
+public enum EntryState
+{
+    /// <summary>It is a file, as listed.</summary>
+    Sound,
+
+    /// <summary>It has another version by now.</summary>
+    Changed,
+
+    /// <summary>It is no longer there.</summary>
+    Gone,
+
+    /// <summary>The listing says that it is in the archive tier.</summary>
+    Archived,
+
+    /// <summary>It is a folder. The listing gives it no byte.</summary>
+    Folder,
+
+    /// <summary>The listing has an ETag that does not count.</summary>
+    NoETag,
+
+    /// <summary>It is a file, and the listing does not say how long it is.</summary>
+    NoLength,
+}
+
+/// <summary>An entry of the container.</summary>
+/// <param name="Name">Its whole name.</param>
+/// <param name="Bytes">What it holds.</param>
+/// <param name="State">What storage does with it.</param>
+internal sealed record StoredEntry(string Name, byte[] Bytes, EntryState State = EntryState.Sound)
+{
+    public bool IsNamed(string name) => string.Equals(Name, name, StringComparison.Ordinal);
+}
+
+/// <summary>How a partition is read from the server.</summary>
+internal sealed record PartitionRead
+{
+    /// <summary>Gets the name of an entry and the request for it. What it gives takes the place of the server's own answer. Null for that one.</summary>
+    public Func<string, ServerRequest, ServerAnswer?>? Answer { get; init; }
+
+    /// <summary>Hears of the requests about files, and not of those for the listing. Null for one try each.</summary>
+    public IRetryStrategy? Strategy { get; init; }
+
+    public CaptureLimits Limits { get; init; } = CaptureLimits.Default;
+
+    public CancellationToken? Stop { get; init; }
+
+    public int Part { get; init; } = StorageFileReader.PartBytes;
+
+    /// <summary>For each request about a file.</summary>
+    public TimeSpan? Limit { get; init; }
+
+    public Func<StorageWork<int>, IRequestWork<StorageAnswer<int>>>? Around { get; init; }
+
+    public Func<
+        StorageWork<EntryProperties>,
+        IRequestWork<StorageAnswer<EntryProperties>>
+    >? AroundQuestion { get; init; }
+
+    /// <summary>Sees the list before the reader has it.</summary>
+    public Action<PartitionListing>? Listed { get; init; }
+}
+
+/// <summary>Allows so many tries for each request, without a wait, and does what a test says when it hears how one ended.</summary>
+internal sealed class CountedTries(int most = 1) : IRetryStrategy
+{
+    private int _heard;
+
+    /// <summary>Gets the number of the call, from one on.</summary>
+    public Action<int>? InEnded { get; init; }
+
+    public TimeSpan? WaitBefore(RetryContext next) => next.FailedTries < most ? TimeSpan.Zero : null;
+
+    public void Ended(RetryContext what, TryResult result) => InEnded?.Invoke(Interlocked.Increment(ref _heard));
+}
+
+/// <summary>Partition 0 of a hub in a container of our own server, listed and read as Spruit does it.</summary>
+internal static class StoredPartition
+{
+    private const string Beginning = "contoso/orders/0/";
+    private const string Tag = "0x8D";
+
+    /// <summary>So few that most lists have several pages.</summary>
+    private const int EntriesOfAPage = 2;
+
+    private static readonly Uri s_address = new("https://account.example/files");
+
+    /// <summary>Of real time. What does not end fails the test, and does not hold it up for ever.</summary>
+    private static readonly TimeSpan s_longEnough = TimeSpan.FromMinutes(2);
+
+    private static CancellationToken Cancel => TestContext.Current.CancellationToken;
+
+    /// <summary>The name of the file at this place of the list.</summary>
+    public static string NameAt(int index) =>
+        string.Create(CultureInfo.InvariantCulture, $"{Beginning}2026/12/17/22/{index / 60:D2}/{index % 60:D2}.avro");
+
+    /// <summary>Lists the entries, and lets the test read them.</summary>
+    /// <param name="entries">The server lists them from the last to the first, so nothing rests on their order there.</param>
+    /// <param name="how">How they are read.</param>
+    /// <param name="read">The test.</param>
+    /// <returns>All requests but those for the listing.</returns>
+    public static async Task<IReadOnlyList<ServerRequest>> ReadAsync(
+        IReadOnlyList<StoredEntry> entries,
+        PartitionRead how,
+        Func<StorageFilesReader, Task> read
+    )
+    {
+        await using StorageServer server = new(request => AnswerTo(entries, how, request));
+        using HttpClient connection = ToServer.Client(server.Port);
+        StorageContainer container = await SignedIn.ContainerAsync(s_address, connection);
+        PartSource source = new(
+            container,
+            how.Strategy ?? new CountedTries(),
+            new StorageMemory(),
+            how.Limit,
+            TimeProvider.System
+        )
+        {
+            Around = how.Around,
+            AroundQuestion = how.AroundQuestion,
+        };
+        StorageFilesReader reader = new(
+            await ListAsync(container, how.Listed).WaitAsync(s_longEnough, Cancel),
+            how.Limits,
+            source,
+            how.Stop ?? Cancel,
+            how.Part
+        );
+
+        // The listing can have ended on this thread. Its methods, which hold the list, are then still below this one.
+        await Task.Yield();
+        await read(reader).WaitAsync(s_longEnough, Cancel);
+
+        ServerRequest[] requests = [.. server.Requests.Where(request => request.Query("comp") is not "list")];
+        // Each of them: another version's bytes must not come.
+        requests
+            .Where(request => request.Method is "GET")
+            .ShouldAllBe(request => request.Headers["If-Match"] == $"\"{Tag}\"");
+        return requests;
+    }
+
+    /// <summary>The name of the entry that a request is about.</summary>
+    public static string NameIn(ServerRequest request) =>
+        Uri.UnescapeDataString(request.Target.Split('?')[0])["/files/".Length..];
+
+    private static async Task<PartitionListing> ListAsync(StorageContainer container, Action<PartitionListing>? listed)
+    {
+        PageSource pages = new(container, new CountedTries(), new StorageMemory(), Limit: null, TimeProvider.System);
+        PartitionNames names = new(
+            NameFormat.Create(NameFormat.Default, "contoso", "orders", out _).ShouldNotBeNull(),
+            "0"
+        );
+        (PartitionListing? files, ListingFailure? failure) = await WholeListing.RunAsync(
+            names,
+            ListBounds.Default,
+            pages,
+            Cancel
+        );
+        failure.ShouldBeNull();
+        listed?.Invoke(files.ShouldNotBeNull());
+        return files.ShouldNotBeNull();
+    }
+
+    private static ServerAnswer AnswerTo(IReadOnlyList<StoredEntry> entries, PartitionRead how, ServerRequest request)
+    {
+        if (request.Query("comp") is "list")
+        {
+            return PageOf(entries, request.Query("marker"));
+        }
+        string name = NameIn(request);
+        if (how.Answer?.Invoke(name, request) is { } planned)
+        {
+            return planned;
+        }
+        // Storage has one entry with a name. If the listing gave two, the one with bytes is the file.
+        StoredEntry entry = entries.Where(one => one.IsNamed(name)).MaxBy(one => one.Bytes.Length).ShouldNotBeNull();
+        return request.Method is "HEAD"
+                ? PropertiesOf(entries.Where(one => one.IsNamed(name)).MinBy(one => one.Bytes.Length).ShouldNotBeNull())
+            : entry.State is EntryState.Changed ? Refusal(412, "ConditionNotMet")
+            : entry.State is EntryState.Gone ? Refusal(404, "BlobNotFound")
+            : PartOf(entry.Bytes, request);
+    }
+
+    /// <summary>An answer without what was asked for.</summary>
+    public static ServerAnswer Refusal(int status, string code) =>
+        ServerAnswer.Of(status, headers: $"x-ms-error-code: {code}\r\n");
+
+    private static ServerAnswer PageOf(IReadOnlyList<StoredEntry> entries, string? marker)
+    {
+        int page = marker is null ? 0 : int.Parse(marker, CultureInfo.InvariantCulture);
+        StoredEntry[] turned = [.. entries.Reverse()];
+        string next =
+            (page + 1) * EntriesOfAPage < turned.Length ? (page + 1).ToString(CultureInfo.InvariantCulture) : "";
+        return ServerAnswer.Of(
+            200,
+            ListingText.Page(next, turned.Skip(page * EntriesOfAPage).Take(EntriesOfAPage).Select(TextOf))
+        ) with
+        {
+            KeepsOpen = true,
+        };
+    }
+
+    private static string TextOf(StoredEntry entry)
+    {
+        string text = ListingText.Blob(
+            entry.Name,
+            entry.Bytes.Length,
+            entry.State is EntryState.Archived ? "Archive" : "Hot",
+            entry.State is EntryState.NoETag ? "" : Tag
+        );
+        string length = string.Create(
+            CultureInfo.InvariantCulture,
+            $"<Content-Length>{entry.Bytes.Length}</Content-Length>"
+        );
+        return entry.State is EntryState.NoLength ? text.Replace(length, "", StringComparison.Ordinal) : text;
+    }
+
+    private static ServerAnswer PropertiesOf(StoredEntry entry) =>
+        entry.State is EntryState.Gone
+            ? Refusal(404, "BlobNotFound")
+            : new ServerAnswer(
+                200,
+                [],
+                $"ETag: \"{(entry.State is EntryState.Changed ? "0x8E" : Tag)}\"\r\nContent-Length: {entry.Bytes.Length}\r\n"
+                    + $"x-ms-resource-type: {(entry.State is EntryState.Folder ? "directory" : "file")}\r\n",
+                GivesLength: false,
+                KeepsOpen: true
+            );
+
+    /// <summary>The bytes that a request asks for.</summary>
+    public static ServerAnswer PartOf(byte[] file, ServerRequest request)
+    {
+        string[] ends = request.Headers["x-ms-range"]["bytes=".Length..].Split('-');
+        int first = int.Parse(ends[0], CultureInfo.InvariantCulture);
+        int last = int.Parse(ends[1], CultureInfo.InvariantCulture);
+        return new ServerAnswer(
+            206,
+            [file[first..(last + 1)]],
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"ETag: \"{Tag}\"\r\nContent-Range: bytes {first}-{last}/{file.Length}\r\n"
+            ),
+            KeepsOpen: true
+        );
+    }
+}

@@ -1,0 +1,313 @@
+using System.Runtime.ExceptionServices;
+using Spruit.EventHubs.Capture;
+using Spruit.EventHubs.Reading;
+using Spruit.EventHubs.Retries;
+
+namespace Spruit.EventHubs.Storage;
+
+/// <summary>
+/// Reads the files of one partition from storage, one after the other, from the earliest event to the end of the list. It does what
+/// <see cref="FilesSteps{TError}"/> asks for, and nothing else. For one caller at a time. No program can call it yet.
+/// </summary>
+/// <remarks>
+/// One request is under way at a time, and none goes out while the program has an item. So a slow program holds the read up. Beside the list, it holds one decoded block and
+/// a window of the bytes of one file, each within the limits for a single file.
+/// </remarks>
+/// <param name="files">The whole list, in its order. The reader lets go of it at the end.</param>
+/// <param name="limits">The limits for each file.</param>
+/// <param name="source">Where the files are.</param>
+/// <param name="stop">The program's.</param>
+/// <param name="part">The size of a part. Only a test takes another one.</param>
+internal sealed class StorageFilesReader(
+    PartitionListing files,
+    CaptureLimits limits,
+    PartSource source,
+    CancellationToken stop,
+    int part = StorageFileReader.PartBytes
+)
+{
+    /// <summary>Its errors are the exceptions of the decoder, a <see cref="FileFailure"/> or a <see cref="FileObstacle"/>.</summary>
+    private readonly FilesSteps<object> _steps = new(files.Count, new Start.Earliest());
+    private readonly ReadState _state = new();
+
+    /// <summary>Null from the end on.</summary>
+    private PartitionListing? _files = files;
+
+    /// <summary>The open file. Null if it is a folder: that has no block.</summary>
+    private StorageFileReader? _file;
+
+    /// <summary>The number of the last event that the program has been given.</summary>
+    private long? _lastGiven;
+
+    /// <summary>
+    /// How many names of files of the partition the list has, each counted once. A folder can be among them. With none, the format of the names can be the wrong one.
+    /// </summary>
+    public int FileCount { get; } = files.Count;
+
+    /// <summary>How many entries of the listing have a name that almost fits. They are not in the list.</summary>
+    public long AlmostFitting { get; } = files.AlmostFitting;
+
+    /// <summary>The events, after <see cref="FilesItem.Events"/>. The next call of <see cref="ReadAsync"/> changes the list.</summary>
+    public List<EventHubsEvent> Events => _state.Events;
+
+    /// <summary>The gap, after <see cref="FilesItem.Gap"/>.</summary>
+    public Gap Gap { get; private set; }
+
+    /// <summary>Why the read ended, after <see cref="FilesItem.Failed"/>.</summary>
+    public StorageFilesFailure? Failure { get; private set; }
+
+    /// <summary>Goes on to the next item. After an exception or <see cref="FilesItem.Failed"/>, the read is at its end.</summary>
+    /// <exception cref="CaptureFormatException">A file cannot be read, or not to its end. The good events before the fault have come out.</exception>
+    /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
+    /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
+    public async ValueTask<FilesItem> ReadAsync()
+    {
+        if (_files is not { } list)
+        {
+            return FilesItem.End;
+        }
+        bool goesOn = false;
+        // It stays so if an exception of any kind ends the read.
+        _files = null;
+        try
+        {
+            FilesItem item = await ReadOnAsync(list).ConfigureAwait(false);
+            goesOn = item is FilesItem.Events or FilesItem.Gap;
+            return item;
+        }
+        finally
+        {
+            // If memory is lacking just as this method begins to wait, this may not run. Then the read is over all the same, and the memory goes with the reader.
+            if (goesOn)
+            {
+                _files = list;
+            }
+            else
+            {
+                Close();
+            }
+        }
+    }
+
+    /// <summary>Lets go of the list and of all memory. To be called if the program wants no more, and not while a call is under way. A second call does nothing.</summary>
+    public void Close()
+    {
+        _files = null;
+        _file = null;
+        _state.Release();
+    }
+
+    /// <summary>Does what the rules ask for, until there is an item.</summary>
+    /// <exception cref="CaptureFormatException">A file cannot be read, or not to its end.</exception>
+    /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
+    /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
+    private async ValueTask<FilesItem> ReadOnAsync(PartitionListing list)
+    {
+        if (_steps.Step is FilesStep.GiveGap or FilesStep.GiveEvents)
+        {
+            // The program has it by now, or it would not ask for more.
+            _steps.GoOn();
+        }
+        while (true)
+        {
+            switch (_steps.Step)
+            {
+                case FilesStep.OpenFile or FilesStep.NextBlock:
+                    await FetchAsync(list).ConfigureAwait(false);
+                    break;
+                case FilesStep.GiveGap:
+                    Gap = _steps.Gap;
+                    return FilesItem.Gap;
+                case FilesStep.GiveEvents:
+                    _state.Resolver.MakeEvents(
+                        _state.Stored.Events,
+                        Events,
+                        _steps.Count,
+                        _steps.GreatestBefore,
+                        _steps.First
+                    );
+                    _lastGiven = Events[^1].SequenceNumber;
+                    return FilesItem.Events;
+                case FilesStep.End:
+                    return FilesItem.End;
+                default:
+                    return Fail(list);
+            }
+        }
+    }
+
+    /// <summary>Gets what the rules ask for, and tells them what has come.</summary>
+    /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
+    /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
+    private async ValueTask FetchAsync(PartitionListing list)
+    {
+        try
+        {
+            if (_steps.Step is FilesStep.OpenFile)
+            {
+                await OpenAsync(list, _steps.File).ConfigureAwait(false);
+            }
+            else
+            {
+                await ReadBlockAsync().ConfigureAwait(false);
+            }
+        }
+#pragma warning disable CA1031 // The search for a new start ends at whatever goes wrong, what the program's strategy throws and a cancellation included. The read's own error stands (ITEM-22).
+        catch (Exception) when (_steps.Failure is not null)
+#pragma warning restore CA1031
+        {
+            _steps.Fails(FailureKind.RequestFailed, error: null);
+        }
+        catch (Exception fault) when (fault is CaptureFormatException or OutOfMemoryException)
+        {
+            _steps.Fails(FilesErrors.KindOf(fault), fault);
+        }
+    }
+
+    /// <summary>Opens a file from its beginning. If its entry could be a folder, storage is asked first.</summary>
+    /// <exception cref="CaptureFormatException">A file cannot be read, or not to its end.</exception>
+    /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
+    /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
+    private async ValueTask OpenAsync(PartitionListing list, int index)
+    {
+        _file = null;
+        if (_steps.Failure is not null)
+        {
+            // The search for a new start needs no memory of the failed file, and the block that failed can have taken much.
+            _state.Release();
+        }
+        stop.ThrowIfCancellationRequested();
+        ListedBlob blob = list[index];
+        EntryAddress? address = source.Container.AddressOf(blob.Name);
+        EntryProperties? said = null;
+        if (address is not null && list.CanBeAFolder(index))
+        {
+            (RequestResult<StorageAnswer<EntryProperties>> request, TokenResult token) = await source
+                .AskAsync(address, stop)
+                .ConfigureAwait(false);
+            if (
+                !request.HasAnswer(out StorageAnswer<EntryProperties> answer)
+                || !answer.HasValue(out EntryProperties properties)
+            )
+            {
+                Tell(FileFailure.Of(request, token, stop));
+                return;
+            }
+            if (!properties.IsFolder)
+            {
+                said = properties;
+            }
+            else if (list.BesideFolder(index) is { } file)
+            {
+                blob = file;
+            }
+            else
+            {
+                // It has no block, so the next answer is its end.
+                _steps.Opened();
+                return;
+            }
+        }
+        FileStart start = FileStart.Of(blob, address, said);
+        if (start.File is not { } stored)
+        {
+            Tell(start.Obstacle.GetValueOrDefault());
+            return;
+        }
+        StorageFileReader opened = new(source, stored, limits, _state, stop, part);
+        if (!await opened.OpenAsync().ConfigureAwait(false))
+        {
+            Tell(opened.Failure);
+            return;
+        }
+        _file = opened;
+        _steps.Opened();
+    }
+
+    /// <summary>Gets the next block of the open file.</summary>
+    /// <exception cref="CaptureFormatException">A file cannot be read, or not to its end.</exception>
+    /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
+    /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
+    private async ValueTask ReadBlockAsync()
+    {
+        if (_file is not { } file)
+        {
+            _steps.EndOfFile();
+            return;
+        }
+        switch (await file.ReadBlockAsync().ConfigureAwait(false))
+        {
+            case FileStep.Block:
+                _steps.Block(new StoredBlock(_state.Stored.Events), file.BlockOffset);
+                break;
+            case FileStep.End:
+                _steps.EndOfFile();
+                break;
+            default:
+                Tell(file.Failure);
+                break;
+        }
+    }
+
+    /// <summary>A request for the file has failed for good.</summary>
+    /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
+    private void Tell(FileFailure? failure) =>
+        _steps.Fails(
+            failure?.Kind switch
+            {
+                FileFailureKind.Changed or FileFailureKind.Gone => FailureKind.ChangedOrGone,
+                FileFailureKind.SomebodyHasToAct => failure.Fault is AnswerFault.InArchiveTier
+                    ? FailureKind.InArchiveTier
+                    : FailureKind.SomebodyHasToAct,
+                _ => FailureKind.RequestFailed,
+            },
+            failure
+        );
+
+    /// <summary>No part of the file can be asked for.</summary>
+    /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
+    private void Tell(FileObstacle obstacle) =>
+        _steps.Fails(
+            obstacle switch
+            {
+                FileObstacle.InArchiveTier => FailureKind.InArchiveTier,
+                FileObstacle.Changed => FailureKind.ChangedOrGone,
+                // Such a file counts as one that cannot be read (decision 0070).
+                FileObstacle.NoETag => FailureKind.Damaged,
+                _ => FailureKind.SomebodyHasToAct,
+            },
+            obstacle
+        );
+
+    /// <summary>Ends the read with what the rules say, and with the last event that the program has had.</summary>
+    /// <exception cref="CaptureFormatException">A file that is there cannot be read.</exception>
+    /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
+    private FilesItem Fail(PartitionListing list)
+    {
+        FilesFault<object> fault = _steps.Failure.GetValueOrDefault();
+        string name = list[fault.File].Name;
+        if (
+            (
+                FilesErrors.Of(fault, fault.Error as CaptureFormatException, name, _lastGiven)
+                ?? fault.Error as Exception
+            ) is
+            { } error
+        )
+        {
+            ExceptionDispatchInfo.Throw(error);
+        }
+        NameInError kept = NameInError.Of(name);
+        FileFailure? request = fault.Error as FileFailure;
+        FileObstacle? obstacle = fault.Error as FileObstacle?;
+        Failure = new StorageFilesFailure(
+            request?.Kind ?? FileStart.KindOf(obstacle.GetValueOrDefault()),
+            kept.Field,
+            kept.Text,
+            request,
+            obstacle,
+            _lastGiven,
+            FilesErrors.NewStartOf(fault, _lastGiven)
+        );
+        return FilesItem.Failed;
+    }
+}

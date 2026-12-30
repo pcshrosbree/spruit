@@ -194,6 +194,7 @@ This is what exists in each language today:
 | Ask storage for the whole list, page after page | built, not yet exposed | no code yet |
 | Ask storage for one part of a file | built, not yet exposed | no code yet |
 | Read one Capture file from storage, part by part | built, not yet exposed | no code yet |
+| Read a partition's Capture files from storage, one after the other, from the earliest event | built, not yet exposed | no code yet |
 | Sign in to storage before a request | built, not yet exposed | built, not yet exposed |
 | Try a request to storage again, with waits and a time limit | built, not yet exposed | built, not yet exposed |
 | Tell by the names which files belong to a partition | built, not yet exposed | built, not yet exposed |
@@ -206,7 +207,7 @@ This is what exists in each language today:
 | Get the token for a hub from your credential, and renew it in time | built, not yet exposed | no code yet |
 | Receive the messages of one partition from a hub | built, not yet exposed | no code yet |
 
-**Built, not yet exposed** means: the code is in the libraries, with tests. No program can call it yet. The reader of a partition's files doesn't get them from storage yet, and no reader is joined to the hub.
+**Built, not yet exposed** means: the code is in the libraries, with tests. No program can call it yet. Only .NET reads a partition's files from storage, and only from the earliest event on. No reader is joined to the hub.
 
 **A program can read one Capture file,** in .NET and in Rust: from a local disk, one block at a time, or from
 its bytes.
@@ -216,14 +217,18 @@ shared [partition cases](testdata/partition/README.md), which cover each kind of
 program can call it yet. It gets a list of files, each either whole in memory or marked as changed,
 gone or archived, and the read ends with that list. It asks no storage for files.
 
-**Beside it are parts that are not joined to it yet:** in both libraries, signing in to storage, asking it for one page of the list of files,
+**In .NET, the same rules also read a partition's files from storage,** from the earliest event to the end of the list. It lists the files once, and then gets
+one part of one file at a time. Our tests read the same files with it, from a server of our own, and with the reader from memory, and compare the two. It hasn't read from Azure yet.
+The other starts, a second look for new files, and reading ahead are still missing.
+
+**Beside it are parts that are not joined to the reader from memory:** in both libraries, signing in to storage, asking it for one page of the list of files,
 the rules for trying a request again, those for file names, those for telling a folder from a file, making an event from the
 bytes of a live message, and reading the hub's answer to the question how far a partition goes. Nothing sends that question yet.
-.NET can also get the whole list of a partition's files, page after page, read one Capture file from storage, part by part, and open an encrypted connection to a hub. It checks the
+.NET can also open an encrypted connection to a hub. It checks the
 hub's certificate, speaks AMQP on that connection, gets a token from the program's credential, hands it to the hub there, and
 renews it in time. It opens a receiver for one partition at a given place, and gets the messages from there on. So far, this has met only the hub of our own tests, and no real one.
 
-**The next part is joining the read of a file from storage to this reader,** so that it no longer needs files whole. Rust needs that read first.
+**The next part in .NET is going on from the files to the hub,** and then the other starts. Rust first needs the read of one file from storage.
 
 What the partition cases leave out is listed on their page. The AMQP messages in `testdata/live/` are made up. The first
 59 recorded ones are in [`testdata/pairs/`](testdata/pairs/README.md), and more are to come ([#19](https://github.com/pcshrosbree/spruit/issues/19)).
