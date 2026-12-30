@@ -6,83 +6,26 @@ use super::session::room_left;
 use super::token_exchange::{HubToken, TokenOutcome};
 use super::*;
 use crate::live::amqp::read::Role;
+use crate::live::hub::Place;
 use crate::live::items::Items;
 use crate::live::sections::{Body, Sections};
-use crate::live::tests::bytes::{NULL, TRUE, binary, list, long_compound, map, string, symbol};
+use crate::live::tests::bytes::{NULL, TRUE, binary, list, map, string, symbol};
+use crate::live::tests::frames::{
+    SECRET, answer, boolean, command, described, error, frame, int, open, open_with, outcome, uint,
+    ushort, ways,
+};
 use crate::live::value::Value;
 
+mod event_link_tests;
+
 const TOKEN: &str = "made-up-token";
-/// What the hub writes into every text that it can fill as it likes.
-const SECRET: &str = "made-up-secret";
+const ADDRESS: &str = "hub/ConsumerGroups/$Default/Partitions/0";
 const RUNS_OUT: Duration = Duration::from_secs(1_800_000_000);
 const TAKEN: Option<TokenOutcome> = Some(TokenOutcome::Taken { runs_out: RUNS_OUT });
 /// The channel that the hub chooses for the tokens' session, and its handles there. Both are the other way round than ours.
 const HUBS: u16 = 1;
 const QUESTIONS: u32 = 1;
 const ANSWERS: u32 = 0;
-
-fn uint(number: u32) -> Vec<u8> {
-    [&[0x70][..], &number.to_be_bytes()].concat()
-}
-
-fn ushort(number: u16) -> Vec<u8> {
-    [&[0x60][..], &number.to_be_bytes()].concat()
-}
-
-fn int(number: i32) -> Vec<u8> {
-    [&[0x71][..], &number.to_be_bytes()].concat()
-}
-
-fn boolean(value: bool) -> Vec<u8> {
-    vec![if value { 0x41 } else { 0x42 }]
-}
-
-fn described(code: u8, fields: &[&[u8]]) -> Vec<u8> {
-    [&[0x00, 0x53, code][..], &long_compound(0xd0, fields)].concat()
-}
-
-fn frame(kind: u8, channel: u16, contents: &[u8]) -> Vec<u8> {
-    let size = u32::try_from(contents.len() + 8).unwrap().to_be_bytes();
-    let [high, low] = channel.to_be_bytes();
-    [&size[..], &[2, kind, high, low], contents].concat()
-}
-
-fn command(channel: u16, code: u8, fields: &[&[u8]]) -> Vec<u8> {
-    frame(0, channel, &described(code, fields))
-}
-
-fn ways(names: &[&str]) -> Vec<u8> {
-    let names: Vec<u8> = names
-        .iter()
-        .flat_map(|name| [&[u8::try_from(name.len()).unwrap()], name.as_bytes()].concat())
-        .collect();
-    let size = u8::try_from(names.len() + 2).unwrap();
-    // An array of symbols.
-    let array = [&[0xe0, size, 2, 0xa3][..], &names].concat();
-    frame(1, 0, &described(0x40, &[&array]))
-}
-
-fn outcome(code: u8) -> Vec<u8> {
-    frame(1, 0, &described(0x44, &[&[0x50, code]]))
-}
-
-fn open_with(largest: u32, highest_channel: u16, time: u32) -> Vec<u8> {
-    command(
-        0,
-        0x10,
-        &[
-            &string(SECRET),
-            NULL,
-            &uint(largest),
-            &ushort(highest_channel),
-            &uint(time),
-        ],
-    )
-}
-
-fn open() -> Vec<u8> {
-    open_with(65_536, 4_999, 120_000)
-}
 
 /// The hub's answer to our `begin`. Its numbers begin just before they go round.
 fn begin(window: u32) -> Vec<u8> {
@@ -97,10 +40,6 @@ fn begin(window: u32) -> Vec<u8> {
             &uint(255),
         ],
     )
-}
-
-fn error(name: &str) -> Vec<u8> {
-    described(0x1d, &[&symbol(name), &string(SECRET)])
 }
 
 /// The hub's end of our link for questions.
@@ -158,17 +97,6 @@ fn flow_of(handle: u32, seen: u32, window: u32, credit: u32, drain: bool, echo: 
             &boolean(echo),
         ],
     )
-}
-
-fn answer(question: &str, status: &[u8]) -> Vec<u8> {
-    let properties = described(0x73, &[NULL, NULL, NULL, NULL, NULL, &string(question)]);
-    let more = map(&[
-        &string("status-description"),
-        &string(SECRET),
-        &string("status-code"),
-        status,
-    ]);
-    [&properties[..], &[0x00, 0x53, 0x74], &more].concat()
 }
 
 /// A piece of a message on the link for answers.
@@ -282,6 +210,10 @@ struct Line {
 
 impl Line {
     fn new() -> Self {
+        Self::at(Place::Beginning)
+    }
+
+    fn at(place: Place) -> Self {
         let names = Names {
             container: "c".to_owned(),
             host: "namespace.example".to_owned(),
@@ -289,7 +221,7 @@ impl Line {
         };
         let now = Instant::now();
         Self {
-            talk: Talk::new(names, token(TOKEN, RUNS_OUT), now),
+            talk: Talk::new(names, wanted(place), token(TOKEN, RUNS_OUT), now),
             now,
             rest: Vec::new(),
         }
@@ -309,9 +241,11 @@ impl Line {
             .collect()
     }
 
+    /// But for what is said about the events, which has tests of its own.
     #[track_caller]
     fn says(&mut self, expected: &[&str]) {
-        let said: Vec<_> = self.frames().iter().map(|frame| told(frame)).collect();
+        let said = self.frames().into_iter().map(|frame| told(&frame));
+        let said: Vec<_> = said.filter(|said| !said.starts_with("1: ")).collect();
         assert_eq!(said, expected);
     }
 
@@ -367,6 +301,13 @@ impl Line {
         );
         assert_eq!(line.talk.token_outcome(), TAKEN);
         line
+    }
+}
+
+fn wanted(place: Place) -> Wanted {
+    Wanted {
+        address: ADDRESS.to_owned(),
+        place,
     }
 }
 
@@ -650,6 +591,14 @@ fn a_close_ends_all_with_its_reason() {
         // On the channel of a session it is the connection's all the same.
         for channel in [0, HUBS] {
             let close = command(channel, 0x18, &[&reason]);
+            let found = Line::signed_in().hears(&close);
+            assert_eq!(found, Err(Fault { kind, condition }));
+            // Until the hub has taken a token, it is that token which gives no right.
+            let kind = if kind == EndingKind::RightRefused {
+                EndingKind::TokenRefused
+            } else {
+                kind
+            };
             let found = Line::asked().hears(&close);
             assert_eq!(found, Err(Fault { kind, condition }));
         }
@@ -660,7 +609,10 @@ fn a_close_ends_all_with_its_reason() {
 fn signs_of_life_go_out_and_are_wanted() {
     let mut line = Line::signed_in();
     let began = line.now;
-    assert_eq!(line.talk.wakes_at(), Some(began + Duration::from_secs(60)));
+    assert_eq!(
+        line.talk.wakes_at(true),
+        Some(began + Duration::from_secs(60))
+    );
     line.now += Duration::from_millis(59_999);
     line.says(&[]);
     line.now += Duration::from_millis(1);
@@ -874,6 +826,19 @@ fn the_same_handle_or_channel_cannot_be_two_things() {
     line.frames();
     let wrong = attach("c-tokens-0", QUESTIONS, false, &source, NULL);
     assert_eq!(line.hears(&wrong), Err(Fault::BROKEN_ANSWER));
+}
+
+/// Neither handle is in use, so only the name can tell.
+#[test]
+fn a_link_cannot_be_there_twice() {
+    let mut line = Line::opened();
+    line.frames();
+    line.hears(&begin(100)).unwrap();
+    line.frames();
+    line.hears(&gives_answers(0)).unwrap();
+    let source = described(0x28, &[&string("$cbs")]);
+    let again = attach("c-answers-0", QUESTIONS, false, &source, NULL);
+    assert_eq!(line.hears(&again), Err(Fault::BROKEN_ANSWER));
 }
 
 #[test]
@@ -1266,7 +1231,7 @@ fn nothing_comes_behind_our_last_word() {
     // The token, an answer to the hub's question and a sign of life were due, or would be.
     line.now += Duration::from_secs(100);
     line.says(&[]);
-    assert!(line.talk.wakes_at().unwrap() > line.now);
+    assert!(line.talk.wakes_at(true).unwrap() > line.now);
     assert!(line.talk.close().is_none());
     line.talk.takes_a_token(token(TOKEN, RUNS_OUT));
     line.says(&[]);
@@ -1309,7 +1274,7 @@ fn a_token_does_not_outlive_a_fault() {
     line.talk.takes_a_token(token(TOKEN, RUNS_OUT));
     line.now += Duration::from_secs(100);
     line.says(&[]);
-    assert!(line.talk.wakes_at().unwrap() > line.now);
+    assert!(line.talk.wakes_at(true).unwrap() > line.now);
     assert!(line.talk.close().is_some());
 
     let mut line = Line::attached();

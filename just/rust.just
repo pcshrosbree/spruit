@@ -152,6 +152,7 @@ rust-fuzz-seeds-eventhubs:
     target/release/fuzz_capture_header -runs=1 {{ fuzz_cases }}/capture/valid/*.avro {{ fuzz_cases }}/capture/malformed/*.avro {{ fuzz_cases }}/capture/departures/*.avro {{ fuzz_cases }}/capture/schemas/*.avro
     target/release/fuzz_live_message -runs=1 {{ fuzz_cases }}/pairs/*.bin
     target/release/fuzz_amqp_frames -runs=1 seeds/amqp_frames/*.bin
+    target/release/fuzz_hub_talk -runs=1 seeds/hub_talk/*.bin
     target/release/fuzz_deflate_limits -runs=1 seeds/deflate/*.bin
     target/release/fuzz_deflate_decompress -runs=1 seeds/deflate/*.bin
 

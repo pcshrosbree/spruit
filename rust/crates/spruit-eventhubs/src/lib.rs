@@ -72,6 +72,8 @@ mod capture_file;
 #[cfg(feature = "storage")]
 #[cfg_attr(not(test), expect(dead_code, reason = "nothing asks for a token yet"))]
 mod credential_call;
+#[cfg(feature = "storage")]
+mod date_clock;
 mod event;
 #[cfg_attr(
     not(test),
@@ -101,6 +103,12 @@ mod read_error;
     expect(dead_code, reason = "nothing sends a request to storage yet")
 )]
 mod retry;
+#[cfg(feature = "storage")]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no public read has such a setting yet")
+)]
+mod setting;
 #[cfg(feature = "storage")]
 #[cfg_attr(
     not(test),
@@ -191,4 +199,17 @@ pub fn fuzz_live_message(input: &[u8]) -> FuzzedMessage {
 #[must_use]
 pub fn fuzz_amqp_frames(input: &[u8]) -> usize {
     live::check_frames(input)
+}
+
+/// Plays `input` as a row of steps against the rules for a connection to a hub, for the fuzz target.
+///
+/// # Panics
+///
+/// If more messages come out than were asked for, or if anything but one `close` goes out once the connection can't go on. Or if there is always one
+/// more frame to write.
+#[cfg(fuzzing)]
+#[doc(hidden)]
+#[must_use]
+pub fn fuzz_hub_talk(input: &[u8]) -> live::PlayedRow {
+    live::check_row(input)
 }

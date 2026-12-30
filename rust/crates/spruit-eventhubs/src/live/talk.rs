@@ -1,6 +1,6 @@
-//! What Spruit says to a hub over one connection, and what it makes of the answers: the login, the sessions, and the tokens.
+//! What Spruit says to a hub over one connection, and what it makes of the answers: the login, the sessions, the tokens, and the receiver.
 //!
-//! It has the rules alone, as a machine. Bytes and moments go in. Frames to write, and what has become of a token, come out. It waits for
+//! It has the rules alone, as a machine. Bytes and moments go in. Frames to write, messages, and what has become of a token, come out. It waits for
 //! nothing and starts nothing, so whoever holds the socket and the clocks is a thin part around it.
 //!
 //! Everything from the hub is untrusted. What isn't expected ends the connection, with a [`Fault`].
@@ -13,11 +13,15 @@ use tokio::time::Instant;
 use super::amqp::frame::{AMQP_HEADER, Frame, FrameKind, SASL_HEADER, first_frame};
 use super::amqp::read::{Command, Login, Open};
 use super::amqp::write::{self, OurOpen, SIGN_OF_LIFE};
-use super::hub::{Condition, EndingKind};
+use super::hub::{Condition, EndingKind, Message, Step};
+use event_link::{EventLink, Wanted};
 use token_exchange::{HubToken, TokenExchange, TokenOutcome};
 use written::Written;
 
+pub(crate) mod event_link;
 mod pieces;
+#[cfg(fuzzing)]
+pub(super) mod rows;
 mod session;
 pub(crate) mod token_exchange;
 pub(crate) mod written;
@@ -26,9 +30,10 @@ pub(crate) mod written;
 pub(crate) const LARGEST_FRAME: usize = 64 << 10;
 /// So many each side has to take before it has said more (part 2, section 4.1).
 const LARGEST_FRAME_AT_FIRST: usize = 512;
-/// The tokens go over this channel of ours, and the events come over the next.
+/// Our channels. The tokens have a session of their own.
 const CHANNEL_OF_THE_TOKENS: u16 = 0;
-const HIGHEST_CHANNEL: u16 = 1;
+const CHANNEL_OF_THE_EVENTS: u16 = 1;
+const HIGHEST_CHANNEL: u16 = CHANNEL_OF_THE_EVENTS;
 /// We ask the hub for a sign of life each minute, in milliseconds.
 const WE_WANT_TO_HEAR: u32 = 60_000;
 /// After so long without a byte, the connection counts as broken (decision 0110, point 5).
@@ -47,7 +52,7 @@ pub(crate) struct Fault {
 impl Fault {
     const BROKEN_ANSWER: Self = Self::of(EndingKind::BrokenAnswer);
 
-    const fn of(kind: EndingKind) -> Self {
+    pub(crate) const fn of(kind: EndingKind) -> Self {
         Self {
             kind,
             condition: None,
@@ -102,6 +107,16 @@ enum Greeting {
     Open,
 }
 
+/// How much an ending says, the most telling one first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Rank {
+    /// Another reader's takeover counts, whatever else comes with it.
+    is_no_takeover: bool,
+    has_no_reason: bool,
+    /// The link's own ending goes before that of its session, and that before the connection's.
+    level: u8,
+}
+
 /// Who talks to whom.
 #[derive(Clone)]
 pub(crate) struct Names {
@@ -125,6 +140,7 @@ pub(crate) struct Talk {
     last_written: Instant,
     last_heard: Instant,
     tokens: TokenExchange,
+    events: EventLink,
     /// Nothing goes out any more, but for our `close`.
     is_over: bool,
 }
@@ -140,13 +156,14 @@ impl fmt::Debug for Talk {
 
 impl Talk {
     /// The connection stands, and its certificate has been checked. The token goes out as soon as the hub can take it.
-    pub(crate) fn new(names: Names, token: HubToken, now: Instant) -> Self {
+    pub(crate) fn new(names: Names, wanted: Wanted, token: HubToken, now: Instant) -> Self {
         let mut tokens = TokenExchange::new(
             CHANNEL_OF_THE_TOKENS,
             names.container.clone(),
             names.audience.clone(),
         );
         tokens.takes(token);
+        let events = EventLink::new(CHANNEL_OF_THE_EVENTS, &names.container, wanted, now);
         Self {
             names,
             stage: Stage::HeaderOfTheLogin,
@@ -156,6 +173,7 @@ impl Talk {
             last_written: now,
             last_heard: now,
             tokens,
+            events,
             is_over: false,
         }
     }
@@ -182,6 +200,32 @@ impl Talk {
     /// What has become of the last token, once.
     pub(crate) fn token_outcome(&mut self) -> Option<TokenOutcome> {
         self.tokens.outcome()
+    }
+
+    /// Whether the hub has opened the receiver.
+    pub(crate) fn is_open(&self) -> bool {
+        self.events.is_open()
+    }
+
+    /// How far it has got.
+    pub(crate) fn step(&self) -> Step {
+        if self.events.is_open() {
+            Step::Receiving
+        } else if self.events.has_begun() {
+            Step::OpeningTheReceiver
+        } else {
+            Step::SigningIn
+        }
+    }
+
+    /// The hub may send until so many messages have come, counted from the first one on.
+    pub(crate) fn wants(&mut self, goal: u64) {
+        self.events.wants(goal);
+    }
+
+    /// The next message, in the hub's order.
+    pub(crate) fn takes_a_message(&mut self) -> Option<Message> {
+        self.events.takes_a_message()
     }
 
     /// `bytes` is what has come and wasn't used before. Returns how many of them it has used. The rest is the beginning of a frame.
@@ -229,11 +273,74 @@ impl Talk {
                 let Some((frame, length)) = frame else {
                     return Ok(used);
                 };
-                self.hears_a_frame(&frame)?;
+                // Before it is heard: afterwards, a link can be gone.
+                let ending = self.ending_in(&frame);
+                if let Err(fault) = self.hears_a_frame(&frame) {
+                    let rest = rest.get(length..).unwrap_or_default();
+                    return Err(ending.map_or(fault, |ending| self.most_telling(ending, rest)));
+                }
                 length
             };
             used = used.saturating_add(length);
         }
+    }
+
+    /// Whether the hub ends the receiver, its session or the connection with this frame, and how much that says.
+    fn ending_in(&mut self, frame: &Frame<'_>) -> Option<(Rank, Fault)> {
+        let has_begun = matches!(self.stage, Stage::Reason | Stage::Talking);
+        if !has_begun || frame.kind != FrameKind::Amqp || frame.contents.is_empty() {
+            return None;
+        }
+        let is_of_the_events = self.events.session().hears_on(frame.channel);
+        let (level, condition, fault) = match Command::read(frame.contents).ok()? {
+            Command::Detach(detach) if is_of_the_events && self.events.is_link(detach.handle) => {
+                let condition = detach.condition;
+                (0, condition, self.events.fault_of_the_link(condition))
+            }
+            Command::End(condition) if is_of_the_events => (1, condition, Fault::ended(condition)),
+            Command::Close(condition) => (2, condition, self.fault_of_the_connection(condition)),
+            Command::Detach(_)
+            | Command::End(_)
+            | Command::Open(_)
+            | Command::Begin(_)
+            | Command::Attach(_)
+            | Command::Flow(_)
+            | Command::Transfer(_)
+            | Command::Disposition(_) => return None,
+        };
+        let rank = Rank {
+            is_no_takeover: condition != Some(Condition::LinkStolen),
+            has_no_reason: condition.is_none(),
+            level,
+        };
+        Some((rank, fault))
+    }
+
+    /// Why the hub has ended the connection. Until it has taken a token, a missing right is about that one.
+    fn fault_of_the_connection(&self, condition: Option<Condition>) -> Fault {
+        let fault = Fault::ended(condition);
+        if fault.kind == EndingKind::RightRefused && !self.events.has_begun() {
+            return Fault {
+                kind: EndingKind::TokenRefused,
+                ..fault
+            };
+        }
+        fault
+    }
+
+    /// The hub can end the link, its session and the connection one right after the other, and only one of them says why. `rest` is what has come
+    /// behind the first.
+    fn most_telling(&mut self, first: (Rank, Fault), mut rest: &[u8]) -> Fault {
+        let mut best = first;
+        while let Ok(Some((frame, length))) = first_frame(rest, LARGEST_FRAME) {
+            if let Some(ending) = self.ending_in(&frame)
+                && ending.0 < best.0
+            {
+                best = ending;
+            }
+            rest = rest.get(length..).unwrap_or_default();
+        }
+        best.1
     }
 
     fn hears_a_frame(&mut self, frame: &Frame<'_>) -> Result<(), Fault> {
@@ -262,7 +369,7 @@ impl Talk {
         match (self.stage, command) {
             (Stage::Open, Command::Open(open)) if frame.channel == 0 => self.hears_open(&open),
             (Stage::Reason | Stage::Talking, Command::Close(condition)) => {
-                Err(Fault::ended(condition))
+                Err(self.fault_of_the_connection(condition))
             }
             (Stage::Talking, command) => self.hears_a_session(frame.channel, &command),
             _ => Err(Fault::BROKEN_ANSWER),
@@ -321,31 +428,65 @@ impl Talk {
     }
 
     fn hears_a_session(&mut self, channel: u16, command: &Command<'_>) -> Result<(), Fault> {
-        if let Command::Begin(begin) = command {
-            return if begin.remote_channel == Some(CHANNEL_OF_THE_TOKENS) {
-                self.tokens.session().is_answered(channel, begin)
-            } else {
-                Err(Fault::BROKEN_ANSWER)
-            };
+        let is_of_the_tokens = self.tokens.session().hears_on(channel);
+        let is_of_the_events = self.events.session().hears_on(channel);
+        match command {
+            Command::Begin(begin) => {
+                let session = match begin.remote_channel {
+                    Some(CHANNEL_OF_THE_TOKENS) => self.tokens.session(),
+                    Some(CHANNEL_OF_THE_EVENTS) => self.events.session(),
+                    _ => return Err(Fault::BROKEN_ANSWER),
+                };
+                if is_of_the_tokens || is_of_the_events {
+                    return Err(Fault::BROKEN_ANSWER);
+                }
+                session.is_answered(channel, begin)
+            }
+            Command::End(condition) if is_of_the_events => Err(Fault::ended(*condition)),
+            command if is_of_the_events => self.events.hears(command, self.last_heard),
+            Command::End(condition) if is_of_the_tokens => {
+                self.tokens.is_ended(*condition);
+                Ok(())
+            }
+            command if is_of_the_tokens => {
+                self.tokens.hears(command)?;
+                if self.tokens.has_been_taken() {
+                    self.events.begins();
+                }
+                Ok(())
+            }
+            // Nobody hears on this channel.
+            Command::Open(_)
+            | Command::Attach(_)
+            | Command::Flow(_)
+            | Command::Transfer(_)
+            | Command::Disposition(_)
+            | Command::Detach(_)
+            | Command::End(_)
+            | Command::Close(_) => Err(Fault::BROKEN_ANSWER),
         }
-        if !self.tokens.session().hears_on(channel) {
-            return Err(Fault::BROKEN_ANSWER);
-        }
-        if let Command::End(condition) = command {
-            self.tokens.is_ended(*condition);
-            return Ok(());
-        }
-        self.tokens.hears(command)
     }
 
-    /// The next frame to write, or `None` if nothing is due. It has to go out whole before this is asked again.
+    /// The next frame to write, or `None` if nothing is due. It has to go out whole before this is asked again. A fault is the end, as in
+    /// [`hears`](Self::hears).
     pub(crate) fn next_frame(&mut self, now: Instant) -> Result<Option<Written>, Fault> {
         if self.is_over {
             return Ok(None);
         }
+        let frame = self.next_due(now);
+        if frame.is_err() {
+            self.is_at_its_end();
+        }
+        frame
+    }
+
+    fn next_due(&mut self, now: Instant) -> Result<Option<Written>, Fault> {
         let mut frame = self.greets()?;
         if frame.is_none() && self.stage == Stage::Talking {
-            frame = self.tokens.next_frame(self.largest)?;
+            frame = self.events.next_frame(self.largest)?;
+            if frame.is_none() {
+                frame = self.tokens.next_frame(self.largest)?;
+            }
             let is_due = self.next_sign_of_life().is_some_and(|due| due <= now);
             if frame.is_none() && is_due {
                 frame = Some(Written::plain(&SIGN_OF_LIFE));
@@ -414,15 +555,21 @@ impl Talk {
         self.last_heard.checked_add(LONGEST_SILENCE)
     }
 
-    /// When to look again, if nothing comes before.
-    pub(crate) fn wakes_at(&self) -> Option<Instant> {
-        let moments = [self.next_sign_of_life(), self.end_of_the_silence()];
+    /// When to look again, if nothing comes before. Our sign of life counts only if it `can_go_out` then: as long as another frame is in its way, its
+    /// moment can be past, and nobody would ever wait.
+    pub(crate) fn wakes_at(&self, can_go_out: bool) -> Option<Instant> {
+        let moments = [
+            self.next_sign_of_life().filter(|_| can_go_out),
+            self.end_of_the_silence(),
+            self.events.end_of_the_pause(),
+        ];
         moments.into_iter().flatten().min()
     }
 
     /// Whether the connection still counts as good. A fault is the end, as in [`hears`](Self::hears).
     pub(crate) fn looks(&mut self, now: Instant) -> Result<(), Fault> {
-        if self.end_of_the_silence().is_some_and(|end| end <= now) {
+        let ends = [self.end_of_the_silence(), self.events.end_of_the_pause()];
+        if ends.into_iter().flatten().any(|end| end <= now) {
             self.is_at_its_end();
             return Err(Fault::of(EndingKind::ConnectionFailed));
         }

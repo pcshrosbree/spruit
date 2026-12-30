@@ -22,6 +22,7 @@ use super::file_part_tests::listed;
 use super::machine::{goes_on, is_waiting, machine, sets_the_machine_back, starts_the_machine};
 use super::server::{Gate, Server, answer, one_file};
 use super::token_keeper_tests::{Scripted, Way, ask};
+use crate::date_clock::DateClock;
 use crate::retry::clock::TimeLimit;
 use crate::retry::programs_own::Shared;
 use crate::retry::run::{NotReady, Request, RunningRequest, Sender, start};
@@ -37,7 +38,6 @@ use crate::storage::lookup::Lookup;
 use crate::storage::token::Token;
 use crate::storage::token_desk::Need;
 use crate::storage::token_keeper::TokenKeeper;
-use crate::storage::wire::DateClock;
 
 const SECOND: Duration = Duration::from_secs(1);
 const MILLISECOND: Duration = Duration::from_millis(1);
@@ -1322,7 +1322,7 @@ pub(super) fn page_of(server: &Server, keeper: Arc<TokenKeeper>) -> PageSender {
         server.container(),
         keeper,
         lookup,
-        crate::storage::wire::since_1970,
+        crate::date_clock::since_1970,
     )
     .unwrap();
     PageSender::asking(container, WhichPage::default())

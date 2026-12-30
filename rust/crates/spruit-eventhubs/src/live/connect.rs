@@ -14,11 +14,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::net::TcpStream;
 
 use super::hub::{ConnectionNumber, Ending, EndingKind, Step};
+use super::progress::Progress;
 use crate::threads::Threads;
 use lookup::{Lookup, NoAddress};
 
 mod lookup;
 mod tls;
+
+pub(crate) use tls::Stream;
 
 /// The port for AMQP over TLS.
 const PORT: u16 = 5671;
@@ -91,27 +94,34 @@ impl Connector {
         }
     }
 
-    /// The ending says at which step it failed, and has nothing of the system's own error: that can hold any text.
-    pub(crate) async fn connect(&self, host: &Host) -> Result<Connection, Ending> {
+    /// `progress` hears of each step, so that whoever gives this up knows how far it had got. The ending has nothing of the system's own error: that can
+    /// hold any text.
+    pub(crate) async fn connect(
+        &self,
+        host: &Host,
+        progress: &Progress,
+    ) -> Result<Connection, Ending> {
+        let failed = || progress.ending(EndingKind::ConnectionFailed, None);
+        progress.is_at(Step::FindingTheName);
         let name = host.connect_to.as_ref().unwrap_or(&host.namespace);
         let addresses = self
             .lookup
             .addresses(&self.threads, name, host.port)
             .await
             .map_err(|error| match error {
-                NoAddress::NotFound => ending(EndingKind::NotFound, Step::FindingTheName, None),
-                NoAddress::NotAsked => failed(Step::FindingTheName, None),
+                NoAddress::NotFound => progress.ending(EndingKind::NotFound, None),
+                NoAddress::NotAsked => failed(),
             })?;
+        progress.is_at(Step::Connecting);
         // One after the other, until one connects.
         let socket = TcpStream::connect(addresses.as_slice())
             .await
-            .map_err(|_| failed(Step::Connecting, None))?;
+            .map_err(|_| failed())?;
         let number = next_number();
+        progress.has_connected(number);
         // A command is small, and somebody waits for the answer to it.
-        socket
-            .set_nodelay(true)
-            .map_err(|_| failed(Step::Connecting, Some(number)))?;
-        let not_secured = || failed(Step::SecuringTheConnection, Some(number));
+        socket.set_nodelay(true).map_err(|_| failed())?;
+        progress.is_at(Step::SecuringTheConnection);
         #[cfg(test)]
         let root = self.root.clone();
         // Made anew each time, so a root that somebody has installed since counts.
@@ -124,11 +134,11 @@ impl Connector {
                 )
             })
             .await
-            .ok_or_else(not_secured)?
-            .map_err(|tls::NotSecured| not_secured())?;
+            .ok_or_else(failed)?
+            .map_err(|tls::NotSecured| failed())?;
         let bytes = tls::secured(socket, &host.namespace, settings)
             .await
-            .map_err(|tls::NotSecured| not_secured())?;
+            .map_err(|tls::NotSecured| failed())?;
         Ok(Connection { bytes, number })
     }
 }
@@ -137,19 +147,6 @@ fn next_number() -> ConnectionNumber {
     static LAST: AtomicU64 = AtomicU64::new(0);
     // No program lives long enough for it to go round.
     ConnectionNumber(LAST.fetch_add(1, Ordering::Relaxed).wrapping_add(1))
-}
-
-fn failed(step: Step, connection: Option<ConnectionNumber>) -> Ending {
-    ending(EndingKind::ConnectionFailed, step, connection)
-}
-
-fn ending(kind: EndingKind, step: Step, connection: Option<ConnectionNumber>) -> Ending {
-    Ending {
-        kind,
-        step,
-        condition: None,
-        connection,
-    }
 }
 
 #[cfg(test)]

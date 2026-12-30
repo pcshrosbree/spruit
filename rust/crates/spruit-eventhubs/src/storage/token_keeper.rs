@@ -14,7 +14,7 @@ use super::shared_desk::SharedDesk;
 use super::token::Mark;
 use super::token_desk::{Answer, GoesOut, Need, Own, Taken};
 use super::token_run::{RunPromise, SharedRun, TokenRun};
-use super::wire::DateClock;
+use crate::date_clock::DateClock;
 use crate::retry::StorageMemory;
 use crate::retry::clock::TimeLimit;
 use crate::retry::outermost::Promised;

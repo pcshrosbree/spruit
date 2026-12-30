@@ -19,6 +19,7 @@ use super::server::{SECRET, Server, Step, answer, one_file};
 use super::token_keeper_tests::{Scripted, Way, ask};
 use super::token_place_tests::{holding, joins, look, token};
 use super::token_tests::tokens;
+use crate::date_clock::since_1970;
 use crate::retry::clock::TimeLimit;
 use crate::retry::programs_own::Shared;
 use crate::retry::run::{Request, RequestError, Sender, SharedPanic, caught, start};
@@ -39,7 +40,6 @@ use crate::storage::token_desk::{
     Answer as Told, Asked, Delivery, HowGone, Look, Need, Own, TokenDesk,
 };
 use crate::storage::token_keeper::TokenKeeper;
-use crate::storage::wire::since_1970;
 
 const MINUTE: Duration = Duration::from_secs(60);
 const MILLISECOND: Duration = Duration::from_millis(1);

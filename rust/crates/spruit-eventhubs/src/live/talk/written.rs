@@ -12,7 +12,7 @@ use crate::live::hub::EndingKind;
 pub(crate) struct Written(Zeroizing<Vec<u8>>);
 
 impl Written {
-    pub(super) fn plain(bytes: &[u8]) -> Self {
+    pub(in crate::live) fn plain(bytes: &[u8]) -> Self {
         Self(Zeroizing::new(bytes.to_vec()))
     }
 

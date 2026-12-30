@@ -11,9 +11,9 @@ use serde_json::Value;
 use super::server::SECRET;
 use super::token_keeper_tests::{Scripted, keeper_with_the_secret};
 use crate::canonical_form::json_of;
+use crate::setting::{SettingFault, check_address, check_hub, check_namespace};
 use crate::storage::container::{Container, NoContainer};
 use crate::storage::first_read::{FirstReadError, FirstReadSource, first_read};
-use crate::storage::setting::{SettingFault, check_address, check_hub, check_namespace};
 
 /// So that cases cannot get lost. There can be more, and each is read.
 const ADDRESSES_AT_LEAST: usize = 25;

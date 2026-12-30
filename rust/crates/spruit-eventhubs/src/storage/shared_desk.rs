@@ -6,7 +6,7 @@ use tokio::sync::{oneshot, watch};
 use tokio::time::Instant;
 
 use super::token_desk::{Answer, Delivery, Look, Reply, TokenDesk};
-use super::wire::DateClock;
+use crate::date_clock::DateClock;
 
 /// The way of an answer to one that waits. It waits in a task of Spruit's own, so to wake it runs none of the program's code.
 pub(super) type Way = oneshot::Sender<Answer>;

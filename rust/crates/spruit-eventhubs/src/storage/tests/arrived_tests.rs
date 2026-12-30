@@ -16,6 +16,7 @@ use super::asking::{StillClock, Tries, container_of, last_failure, question, sta
 use super::file_part_tests::listed;
 use super::server::{Gate, SECRET, Server, Step};
 use super::shown::{Shown, hears_now, shown_question};
+use crate::date_clock::since_1970;
 use crate::retry::RequestKind::ReadFile;
 use crate::retry::run::RequestError;
 use crate::retry::silence::{Hearing, Silence};
@@ -27,7 +28,7 @@ use crate::storage::container::PartSender;
 use crate::storage::file_part::FilePart;
 use crate::storage::lookup::Lookup;
 use crate::storage::token::Token;
-use crate::storage::wire::{Watch, Wire, since_1970};
+use crate::storage::wire::{Watch, Wire};
 
 const FILE: &[u8] = b"0123456789";
 

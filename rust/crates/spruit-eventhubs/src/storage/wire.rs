@@ -7,7 +7,6 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, SystemTime};
 
 use azure_core::error::ErrorKind;
 use azure_core::http::headers::Headers;
@@ -25,6 +24,7 @@ use super::marker::Marker;
 use super::page_bounds::{self, MOST_BYTES};
 use super::page_shape;
 use super::token::Token;
+use crate::date_clock::DateClock;
 use crate::retry::RetryFailure;
 use crate::retry::silence::Hearing;
 use crate::retry::steps::TryFailure;
@@ -78,9 +78,6 @@ impl Watch {
         self.kind.get().copied()
     }
 }
-
-/// Says how long 1970 is ago. Storage can name a date until which it asks to wait, and tokio's clock knows no dates.
-pub(super) type DateClock = fn() -> Duration;
 
 /// The last step of the library's pipeline.
 #[derive(Debug)]
@@ -383,17 +380,6 @@ pub(super) fn why(error: &reqwest::Error) -> Fault {
         http_status: None,
         requested_wait: None,
     })
-}
-
-/// The clock of the machine.
-pub(super) fn since_1970() -> Duration {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "this is the clock that a test replaces"
-    )]
-    let now = SystemTime::now();
-    now.duration_since(SystemTime::UNIX_EPOCH)
-        .unwrap_or_default()
 }
 
 /// The library writes this trait with the macro of `async-trait`. This is what the macro makes of `async fn send`.

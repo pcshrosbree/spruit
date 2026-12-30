@@ -1,7 +1,9 @@
 //! Connections to a server in the test, with certificates that are made in the run. Their keys never leave the memory.
 
+use std::collections::VecDeque;
 use std::io;
 use std::net::SocketAddr;
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, SystemTime};
@@ -18,8 +20,13 @@ use tokio::task::JoinHandle;
 use tokio_rustls::TlsAcceptor;
 
 use super::lookup::Lookup;
-use super::{Connector, Host};
-use crate::live::hub::{Ending, EndingKind, Step};
+use super::{Connection, Connector, Host};
+use crate::live::hub::{Ending, EndingKind, HubPartition, HubReceiver, Place, Room, Step};
+use crate::live::hub_names::HubNames;
+use crate::live::hub_receiver::{RealPartition, TlsDial};
+use crate::live::progress::Progress;
+use crate::live::tests::speaking_hub::{self, SpeakingHub};
+use crate::live::tests::stand_in::{HandsOver, StandIn};
 use crate::storage::tests::server::RefusingPort;
 
 const NAMESPACE: &str = "namespace.example";
@@ -169,6 +176,41 @@ fn asking(
     }
 }
 
+/// The whole way: the name, TCP, TLS, the login, a token, and an event.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_event_comes_over_tls() {
+    let hub = SpeakingHub::new(StandIn::new(HandsOver::One, 1));
+    hub.stand_in.gets(0, vec![7]);
+    let root = Root::new();
+    let acceptor = root.server(speaking_hub::NAMESPACE, -1, 48);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let hubs_side = hub.clone();
+    let talks = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let stream = acceptor.accept(socket).await.unwrap();
+        hubs_side.talks_over(stream).await;
+    });
+    let names = HubNames::of(speaking_hub::NAMESPACE, None, "readings", "$Default", "3").unwrap();
+    let dial = TlsDial::new(connector(address, Some(&root)), &names);
+    let room = Room {
+        messages: NonZeroUsize::MIN,
+        bytes: usize::MAX,
+    };
+    let partition = RealPartition::new(dial, names, speaking_hub::good_tokens(), room);
+    let mut receiver = soon("the receiver", partition.open(Place::Beginning))
+        .await
+        .unwrap();
+    let mut messages = VecDeque::new();
+    soon("the event", receiver.receive(&mut messages))
+        .await
+        .unwrap();
+    assert_eq!(messages[0].bytes(), [7]);
+    drop(receiver);
+    soon("the goodbye", talks).await.unwrap();
+    assert_eq!(hub.seen().closes, 1);
+}
+
 fn namespace() -> Host {
     Host::of(NAMESPACE.to_owned(), None)
 }
@@ -177,9 +219,14 @@ fn through_the_gateway() -> Host {
     Host::of(NAMESPACE.to_owned(), Some(GATEWAY.to_owned()))
 }
 
+/// Nobody looks at the steps.
+async fn connects(connector: &Connector, host: &Host) -> Result<Connection, Ending> {
+    connector.connect(host, &Progress::default()).await
+}
+
 /// Why no connection opened, and whether it had a number by then.
 async fn refused(connector: &Connector, host: &Host) -> (EndingKind, Step, bool) {
-    let Err(ending) = soon("the failure", connector.connect(host)).await else {
+    let Err(ending) = soon("the failure", connects(connector, host)).await else {
         panic!("it has connected");
     };
     let shown = format!("{ending} {ending:?}");
@@ -201,7 +248,7 @@ async fn a_connection_is_for_the_namespace_wherever_it_goes() {
     for host in [namespace(), through_the_gateway()] {
         let (address, seen) = serves(root.server(NAMESPACE, -1, 48)).await;
         let connector = connector(address, Some(&root));
-        let mut connection = soon("the connection", connector.connect(&host))
+        let mut connection = soon("the connection", connects(&connector, &host))
             .await
             .unwrap();
         numbers.push(connection.number.0);
@@ -310,7 +357,7 @@ async fn the_machine_does_not_trust_the_tests_root() {
         root: Some(root.certificate.der().to_vec()),
         ..Connector::new()
     };
-    soon("the connection", trusts.connect(&at(address)))
+    soon("the connection", connects(&trusts, &at(address)))
         .await
         .unwrap();
 
@@ -375,12 +422,24 @@ async fn the_addresses_are_tried_in_their_order_until_one_connects() {
             root: Some(root.certificate.der().to_vec()),
             ..asking(move |_, _| Ok(addresses.clone()))
         };
-        soon("the connection", connector.connect(&namespace()))
+        soon("the connection", connects(&connector, &namespace()))
             .await
             .unwrap();
         let seen = soon("the server", seen).await.unwrap();
         assert!(matches!(seen, Seen::Secured { .. }), "{seen:?}");
     }
+}
+
+/// It has only characters that a name may have, so the check of the settings lets it through.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_name_that_no_server_can_have_ends_the_opening() {
+    let root = Root::new();
+    let (address, seen) = serves(root.server(NAMESPACE, -1, 48)).await;
+    let host = Host::of("namespace..example".to_owned(), None);
+    let (_, step, _) = refused(&connector(address, Some(&root)), &host).await;
+    assert_eq!(step, Step::SecuringTheConnection);
+    let seen = soon("the server", seen).await.unwrap();
+    assert!(!matches!(seen, Seen::Secured { .. }), "it was taken");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -455,7 +514,7 @@ async fn an_opening_that_is_dropped_closes_its_socket() {
     let connector = connector(address, None);
     let host = namespace();
     tokio::select! {
-        _ = connector.connect(&host) => panic!("nobody has answered"),
+        _ = connects(&connector, &host) => panic!("nobody has answered"),
         () = soon("the handshake", has_begun.notified()) => {}
     }
     soon("the end of the socket", silent).await.unwrap();
@@ -483,14 +542,14 @@ async fn no_more_than_four_lookups_wait_for_the_system() {
     for _ in 0..4 {
         let host = namespace();
         tokio::select! {
-            _ = connector.connect(&host) => panic!("the system hasn't answered"),
+            _ = connects(&connector, &host) => panic!("the system hasn't answered"),
             _ = soon("the lookup", told.recv()) => {}
         }
     }
     // Nobody waits for them any more, and they still hold their places.
     assert_eq!(connector.threads.free(), 0);
     let host = namespace();
-    let mut fifth = std::pin::pin!(connector.connect(&host));
+    let mut fifth = std::pin::pin!(connects(&connector, &host));
     // All that can happen has happened after one poll: the places are taken.
     let waker = std::task::Waker::noop();
     let mut context = std::task::Context::from_waker(waker);

@@ -40,6 +40,13 @@ pub(crate) struct HubToken {
     pub(crate) runs_out: Duration,
 }
 
+impl HubToken {
+    /// Whether it is this one.
+    pub(crate) fn is(&self, other: &Self) -> bool {
+        self.runs_out == other.runs_out && self.token.secret() == other.token.secret()
+    }
+}
+
 /// What has become of a token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TokenOutcome {
@@ -175,6 +182,11 @@ impl TokenExchange {
     #[cfg(test)]
     pub(super) fn holds_a_token(&self) -> bool {
         matches!(self.handing, Handing::Waits(_))
+    }
+
+    /// Whether the hub has just taken a token.
+    pub(super) fn has_been_taken(&self) -> bool {
+        matches!(self.outcome, Some(TokenOutcome::Taken { .. }))
     }
 
     /// What has become of the last token, once.

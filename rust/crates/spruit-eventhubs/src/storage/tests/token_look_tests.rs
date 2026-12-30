@@ -21,6 +21,7 @@ use super::asking::{Answer, StillClock, page_with_one_file};
 use super::server::{Server, Step, answer, one_file};
 use super::token_tests::tokens;
 use crate::canonical_form::json_of;
+use crate::date_clock::since_1970;
 use crate::retry::clock::TimeLimit;
 use crate::retry::programs_own::Shared;
 use crate::retry::run::{Request, RequestError, Sender, next_request_number, start};
@@ -34,7 +35,6 @@ use crate::storage::list_page::WhichPage;
 use crate::storage::lookup::Lookup;
 use crate::storage::token::Token;
 use crate::storage::token_keeper::TokenKeeper;
-use crate::storage::wire::since_1970;
 
 const LIMIT: Duration = Duration::from_secs(5);
 /// The start of each test, as seconds since 1970 on the clock of its machine.

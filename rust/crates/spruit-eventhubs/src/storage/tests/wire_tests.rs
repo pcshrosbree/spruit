@@ -23,16 +23,17 @@ use super::server::{
 };
 use super::shown::{hears_now, shown};
 use super::token_keeper_tests::keeper_with_the_secret;
+use crate::date_clock::since_1970;
 use crate::retry::silence::Silence;
 use crate::retry::{RequestKind, RetryFailure, TryResult};
+use crate::setting::SettingFault;
 use crate::storage::Unusable;
 use crate::storage::container::{Container, NoContainer};
 use crate::storage::list_page::WhichPage;
 use crate::storage::lookup::Lookup;
 use crate::storage::page_bounds::{MOST_BYTES, MOST_ENTRIES};
-use crate::storage::setting::SettingFault;
 use crate::storage::token::Token;
-use crate::storage::wire::{Fault, Watch, Wire, since_1970, why};
+use crate::storage::wire::{Fault, Watch, Wire, why};
 
 #[tokio::test]
 async fn a_kept_connection_that_closes_without_an_answer_brings_one_request() {

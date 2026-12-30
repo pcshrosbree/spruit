@@ -33,9 +33,7 @@ pub(super) fn check_address(text: &str) -> Result<(), SettingFault> {
     let (host, port) = server
         .split_once(':')
         .map_or((server, None), |(host, port)| (host, Some(port)));
-    if !has_only(host, |c| is_of_a_name(c) || c == '.') {
-        return Err(SettingFault::Host);
-    }
+    check_host(host)?;
     if port.is_some_and(|port| !is_a_port(port)) {
         return Err(SettingFault::Port);
     }
@@ -44,6 +42,13 @@ pub(super) fn check_address(text: &str) -> Result<(), SettingFault> {
         return Err(SettingFault::Path);
     }
     Ok(())
+}
+
+/// The host name of a namespace, or of another host to connect to. It has no port.
+pub(super) fn check_host(text: &str) -> Result<(), SettingFault> {
+    has_only(text, |c| is_of_a_name(c) || c == '.')
+        .then_some(())
+        .ok_or(SettingFault::Host)
 }
 
 /// The name of the namespace as it stands in the names of the files. It is not the namespace's host name, which has periods.
@@ -55,6 +60,18 @@ pub(super) fn check_hub(text: &str) -> Result<(), SettingFault> {
     name_if(has_only(text, |c| {
         is_of_a_name(c) || matches!(c, '.' | '_')
     }))
+}
+
+pub(super) fn check_consumer_group(text: &str) -> Result<(), SettingFault> {
+    if text == "$Default" {
+        return Ok(());
+    }
+    check_hub(text)
+}
+
+/// The hub gives the ids of its partitions. No rule of Azure's says what one looks like, so it may be what a hub's name may be.
+pub(super) fn check_partition(text: &str) -> Result<(), SettingFault> {
+    check_hub(text)
 }
 
 fn name_if(is_right: bool) -> Result<(), SettingFault> {
