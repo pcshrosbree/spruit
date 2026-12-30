@@ -458,6 +458,34 @@ public sealed class HubReceiverTests : IAsyncDisposable
         await ShouldHaveComeBeforeTheEndAsync(receiver, Message(1), Message(2));
     }
 
+    /// <summary>
+    /// The hub begins to send a message, and then either ends it or takes it back. In the second case nothing of it comes out, and the read ends behind what had come before,
+    /// which nobody has taken yet.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Receive_AMessageThatTheHubEndsOrTakesBack_ComesOnlyIfItIsEnded(bool counts)
+    {
+        IHubReceiver receiver = await OpenAsync();
+        // It makes room for messages.
+        (await SoonAsync(receiver.ReceiveAsync(s_fired).AsTask())).IsGivenUp.ShouldBeTrue();
+        await _partition.ArriveAsync(Message(1));
+        await SignInStage.UntilAsync(() => _partition.Sent == 1);
+
+        await _partition.SendInTwoFramesAsync(Message(2), counts);
+
+        if (counts)
+        {
+            (await TakeAsync(receiver, 2)).ShouldBe([Message(1), Message(2)]);
+        }
+        else
+        {
+            await SoonAsync(_hub.ShouldNotBeNull().Closed);
+            await ShouldHaveComeBeforeTheEndAsync(receiver, Message(1));
+        }
+    }
+
     [Fact]
     public async Task Receive_AMessageOfTheLargestSize_ComesWhole()
     {

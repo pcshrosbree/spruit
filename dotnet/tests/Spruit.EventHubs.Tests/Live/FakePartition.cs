@@ -202,6 +202,46 @@ internal sealed class FakePartition : IDisposable
         }
     }
 
+    /// <summary>
+    /// Sends the bytes of a message in one frame. A second one has no bytes of it, and either ends the message or takes it back.
+    /// </summary>
+    /// <param name="part">The bytes.</param>
+    /// <param name="counts">False if the hub takes it back.</param>
+    public async Task SendInTwoFramesAsync(byte[] part, bool counts)
+    {
+        await _one.WaitAsync();
+        try
+        {
+            uint number = NextNumber++;
+            _frames += 2;
+            await SendAsync(
+                new Transfer
+                {
+                    Handle = _handle,
+                    DeliveryId = number,
+                    DeliveryTag = new ArraySegment<byte>(BitConverter.GetBytes(number)),
+                    Settled = true,
+                    More = true,
+                },
+                part
+            );
+            await SendAsync(
+                new Transfer
+                {
+                    Handle = _handle,
+                    More = false,
+                    Aborted = !counts,
+                },
+                []
+            );
+            _sent++;
+        }
+        finally
+        {
+            _one.Release();
+        }
+    }
+
     private async Task SendMessageAsync(byte[] whole)
     {
         uint number = NextNumber++;
