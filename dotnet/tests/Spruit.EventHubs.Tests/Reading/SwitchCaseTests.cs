@@ -19,7 +19,7 @@ namespace Spruit.EventHubs.Tests.Reading;
 public sealed class SwitchCaseTests
 {
     /// <summary>So that cases cannot get lost. There can be more.</summary>
-    private const int AtLeast = 93;
+    private const int AtLeast = 95;
 
     private const string NeedsTheNewestOrANumber = "a start at a sequence number, or at the newest event";
     private const string NeedsAnotherStart = "a start other than the earliest event, in a read with files";
@@ -65,6 +65,8 @@ public sealed class SwitchCaseTests
         ["newest-when-the-files-hold-events-too"] = NeedsTheNewestOrANumber,
         ["resume-in-the-files-and-caught-up"] = NeedsAnotherStart,
         ["right-after-a-number-that-has-gone"] = NeedsTheNewestOrANumber,
+        ["the-files-fall-silent-and-the-hub-has-another-event"] = NeedsNewFiles,
+        ["the-files-fall-silent-and-the-hub-lacks-the-event"] = NeedsNewFiles,
     };
 
     public static TheoryData<string> Cases() =>

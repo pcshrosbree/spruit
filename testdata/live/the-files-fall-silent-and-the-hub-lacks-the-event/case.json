@@ -1,0 +1,20 @@
+{
+  "about": "The files end with event 3, and the hub begins with event 5. So the check fails, and the read waits for the next file. None comes, and the silence time of the files runs out. The hub has held a later event all that time, so Capture counts as stalled. The read goes live, although the hub doesn't have event 3, and a gap item says so. The mode change comes first, and then the gap item. Event 5, which the reader remembers, comes next, so no item says that a known event is missing.",
+  "rules": ["ITEM-12", "ITEM-14", "ITEM-16", "ITEM-18"],
+  "wrong_reader": [
+    "Goes on waiting for a file",
+    "Gives the reason caught-up",
+    "Leaves out the gap item",
+    "Gives the gap item before the mode change",
+    "Gives known-event-missing, or a second gap item, before event 5",
+    "Goes on behind event 5, which it knows already"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [5, 6], "last_given": 6},
+  "steps": [{"time_runs_out": "silence-of-the-files"}],
+  "lines_at_rest": [3, 7]
+}
