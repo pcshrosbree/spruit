@@ -42,6 +42,7 @@ spikes-cases-check:
     {{ spikes_python }} spikes/capture-cases/make_sample_files.py --check
     {{ spikes_python }} spikes/capture-cases/check_partition_lists.py
     {{ spikes_python }} spikes/capture-cases/check_failed_lists.py
+    {{ spikes_python }} spikes/capture-cases/check_block_lists.py
     {{ spikes_python }} spikes/capture-cases/check_name_cases.py
     {{ spikes_python }} spikes/capture-cases/check_proxy_cases.py
     {{ spikes_python }} spikes/capture-cases/check_retry_cases.py
