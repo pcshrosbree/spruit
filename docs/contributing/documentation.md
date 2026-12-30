@@ -187,6 +187,7 @@ markers, not page headings; DocFX turns them into tabs:
   `Spruit.Samples.Envelopes` in `dotnet/samples/`. `Spruit.Samples.Tests` compares the code and the output of each with its README, so change
   both together. The example in the README of a crate is compiled by the doctests. That of `spruit-envelopes` is the program `read_numbers` in its `examples/`,
   and a test of the crate compares the code and the output with the README.
+  The second example in the README of `Spruit.Envelopes` sends events with another library's client: `Spruit.Samples.Envelopes.EventHubs`. A test runs it with a stand-in for that client.
 - **A sample that is a test** runs as itself, with the other tests: `Spruit.Samples.Handler.Tests` and `Spruit.Samples.FSharp.Handler.Tests`
   in `dotnet/samples/`, and `tests/test_your_handler.rs` in Rust.
 - **Comparisons without Spruit** have projects of their own, so that no package of Spruit depends on what they use:

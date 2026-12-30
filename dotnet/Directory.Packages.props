@@ -36,6 +36,8 @@
   <ItemGroup Label="Samples">
     <!-- Only the comparisons in samples/ use it: they show a task without Spruit. No package of Spruit depends on it. -->
     <PackageVersion Include="Apache.Avro" Version="1.12.2" />
+    <!-- MIT. The example in the README of Spruit.Envelopes sends with it. No package of Spruit depends on it. -->
+    <PackageVersion Include="Azure.Messaging.EventHubs" Version="5.12.2" />
   </ItemGroup>
 
   <ItemGroup Label="Tests">

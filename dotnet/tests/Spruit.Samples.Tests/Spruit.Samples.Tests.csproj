@@ -9,6 +9,7 @@
     <ProjectReference Include="../../samples/Spruit.Samples.FSharp/Spruit.Samples.FSharp.fsproj" />
     <ProjectReference Include="../../samples/Spruit.Samples.Readme/Spruit.Samples.Readme.csproj" />
     <ProjectReference Include="../../samples/Spruit.Samples.Envelopes/Spruit.Samples.Envelopes.csproj" />
+    <ProjectReference Include="../../samples/Spruit.Samples.Envelopes.EventHubs/Spruit.Samples.Envelopes.EventHubs.csproj" />
     <ProjectReference Include="../../samples/Spruit.Samples.ApacheAvro/Spruit.Samples.ApacheAvro.csproj" />
     <ProjectReference Include="../../samples/Spruit.Samples.FSharp.ApacheAvro/Spruit.Samples.FSharp.ApacheAvro.fsproj" />
   </ItemGroup>
@@ -38,6 +39,11 @@
     <None
       Include="../../samples/Spruit.Samples.Envelopes/Program.cs"
       Link="readme/Spruit.Envelopes/Program.cs"
+      CopyToOutputDirectory="PreserveNewest"
+    />
+    <None
+      Include="../../samples/Spruit.Samples.Envelopes.EventHubs/ReadingSender.cs"
+      Link="readme/Spruit.Envelopes/ReadingSender.cs"
       CopyToOutputDirectory="PreserveNewest"
     />
     <!-- Files that Capture does not write: no Avro file, another codec, and another schema. -->
