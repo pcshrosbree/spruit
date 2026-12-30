@@ -292,3 +292,5 @@
   href: ../../../decisions/0152-when-the-old-token-runs-out-around-an-early-fetch.md
 - name: "0154. An ETag in quotes in the list of files"
   href: ../../../decisions/0154-an-etag-in-quotes-in-the-list-of-files.md
+- name: "0157. A lack of memory while Spruit ends a request to storage"
+  href: ../../../decisions/0157-a-lack-of-memory-while-spruit-ends-a-request-to-storage.md
