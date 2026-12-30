@@ -2,7 +2,7 @@
 
 > *After a "no" of the retry strategy, Spruit goes on with a token for storage that had run out when it came, but fetches a new one if the token was good and has run out since. This record says which of the two it is if one request has found the token good, and another looks at it only after it has run out: it was good.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0153](0153-which-token-counts-when-spruit-looks-once-more-before-a-try.md)
 - **Date:** 2026-12-29
 - **Deciders:** Peter Shrosbree
 - **Adds to:** [0133](0133-more-rare-moments-of-a-token.md) (point 7) and [0126](0126-rare-moments-of-a-token-for-storage.md) (points 1 and 2): when a token for storage counts as good, for the look after a "no"
