@@ -53,7 +53,7 @@ E is the newest event that the hub names when the reader looks for the start.
 
 ## Consequences
 
-- **If the first event comes from the hub, no event from N on that the hub has removed is missing without a sign,** however long the reader waits, and also over a break. If it comes from the files, everything stays as it was.
+- **If the first event comes from the hub, no event from N up to that one is missing without a sign because the hub has removed it,** however long the reader waits for that first event, and also if the connection breaks before it comes. If it comes from the files, everything stays as it was.
 - **That rests on a second answer that isn't older than the event in hand.** Point 4 catches one whose newest number is too low. If only its oldest number were behind, nobody could tell, unless the first answer has named an event from N on that didn't come.
 - **It needs a fresh answer.** If the hub's answer were a little behind its receivers, sound reads would end here with an error. With little traffic, we haven't seen that. Soon after a forced promotion, answers were late ([geo-replication run](../../spikes/results/geo-replication-run.md#what-a-reader-sees-of-a-promotion)).
 - **Now and then, a gap item comes although nothing is missing:** if N was in a hole, and the hub has since removed everything before it. The hub's answer can't tell the two apart.
