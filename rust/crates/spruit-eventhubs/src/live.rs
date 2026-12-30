@@ -1,14 +1,16 @@
-//! Makes events from the messages that a hub sends, by the rules in `spec/event-model.md`.
+//! Makes events from the messages that a hub sends, by the rules in `spec/event-model.md`. [`hub`] says what the reader needs of
+//! a hub. Nothing connects to a real one yet.
 //!
 //! Messages are untrusted input: every sender writes their own. No length is believed before the bytes for it are
 //! there, and no count before there is a byte for each value. No message can
-//! cause a panic. The code knows nothing of a connection: it is given a whole message.
+//! cause a panic. The code that makes the events knows nothing of a connection: it is given a whole message.
 //!
 //! Why this is not left to an AMQP library: those give a map, in which a repeated key has already vanished or is an
 //! error. EVENT-15 needs the single entries.
 
 mod convert;
 mod cursor;
+mod hub;
 mod hub_fields;
 mod items;
 mod message_error;
