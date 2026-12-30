@@ -10,7 +10,8 @@ use crate::event::{CONTENT_TYPE, Event, FIELDS, Value};
 const GREATEST: u128 = 9_223_372_036_854_775_807;
 
 /// The fields that only this format has.
-pub const OWN: [&str; 5] = [
+pub const OWN: [&str; 6] = [
+    "spruitnumber",
     "spruitrun",
     "spruitconfirmed",
     "spruitcheck",
@@ -23,7 +24,7 @@ const REQUIRED: [&str; 8] = [
     "type",
     "source",
     "id",
-    "sequence",
+    "spruitnumber",
     "spruitrun",
     "spruitconfirmed",
     "spruitcheck",
@@ -33,7 +34,7 @@ const REQUIRED: [&str; 8] = [
 pub const COVERED: [&str; 8] = [
     "source",
     "id",
-    "sequence",
+    "spruitnumber",
     "partitionkey",
     "spruitrun",
     "spruitconfirmed",
@@ -126,7 +127,7 @@ fn filled<'e>(event: &'e Event, field: &str) -> Option<&'e str> {
 
 fn other_cloud_event(event: &Event) -> Option<Outcome> {
     let is_twice = |field: &&str| event.values_of(field).len() > 1;
-    if FIELDS[..6].iter().any(is_twice) || text(event, "specversion") != Some("1.0") {
+    if FIELDS[..5].iter().any(is_twice) || text(event, "specversion") != Some("1.0") {
         return None;
     }
     Some(Outcome::OtherCloudEvent {
@@ -184,7 +185,7 @@ pub fn crc32c(bytes: &[u8]) -> u32 {
 /// The event, if each field has its form in ENV-1 and ENV-4.
 fn numbered(event: &Event) -> Option<Outcome> {
     let run = text(event, "spruitrun").filter(|text| is_run(text))?;
-    let number = padded(text(event, "sequence")?)?;
+    let number = padded(text(event, "spruitnumber")?)?;
     let confirmed = padded(text(event, "spruitconfirmed")?)?;
     let is_empty = |field: &str| text(event, field) == Some("");
     let closing = text(event, "spruitclosing");

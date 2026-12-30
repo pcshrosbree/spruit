@@ -1,10 +1,11 @@
 //! The steps of ENV-3 and the cost of ENV-6, where the shared cases leave something open.
 
-use super::{Event, Kept, PREFIXES};
+use super::{Event, FIELDS, Kept, PREFIXES};
 use crate::{Envelope, EnvelopeFailure, Property};
 
 const STRUCTURED: &str = "application/cloudevents";
-const OWN: [&str; 5] = [
+const OWN: [&str; 6] = [
+    "spruitnumber",
     "spruitrun",
     "spruitconfirmed",
     "spruitcheck",
@@ -32,18 +33,18 @@ fn cost(event: &Event) -> usize {
 }
 
 #[test]
-fn an_event_without_a_field_costs_19_lookups() {
+fn an_event_without_a_field_costs_22_lookups() {
     let mut event = Event::default();
     event.set_property("temperature", text("21.5"));
     let names = event.lookups();
-    assert_eq!(names.len(), 19);
+    assert_eq!(names.len(), 22);
     assert_eq!(names[0], "content-type");
     assert!(
-        names[1..16].iter().all(|name| name.contains("spruit")),
+        names[1..19].iter().all(|name| name.contains("spruit")),
         "{names:?}"
     );
     assert!(
-        names[16..].iter().all(|name| name.ends_with("specversion")),
+        names[19..].iter().all(|name| name.ends_with("specversion")),
         "{names:?}"
     );
 }
@@ -52,7 +53,7 @@ fn an_event_without_a_field_costs_19_lookups() {
 fn another_version_of_cloudevents_costs_no_more() {
     let mut event = another_cloud_event();
     event.set_text("specversion", "0.3");
-    assert_eq!(cost(&event), 19);
+    assert_eq!(cost(&event), 22);
 }
 
 #[test]
@@ -196,15 +197,7 @@ fn a_field_under_two_prefixes_comes_before_the_other_reasons() {
 
 #[test]
 fn each_field_that_is_there_has_to_be_a_text() {
-    let fields = [
-        "specversion",
-        "type",
-        "source",
-        "id",
-        "sequence",
-        "partitionkey",
-    ];
-    for field in fields.iter().chain(&OWN) {
+    for field in FIELDS {
         for value in [Kept::NotText, Kept::Bytes(vec![0xff])] {
             let mut event = Event::numbered();
             event.set(field, value);
@@ -226,17 +219,9 @@ fn another_cloud_event_needs_its_four_fields() {
 }
 
 #[test]
-fn another_cloud_event_has_none_of_six_fields_twice() {
-    for field in [
-        "specversion",
-        "type",
-        "source",
-        "id",
-        "sequence",
-        "partitionkey",
-    ] {
+fn another_cloud_event_has_none_of_five_fields_twice() {
+    for field in ["specversion", "type", "source", "id", "partitionkey"] {
         let mut event = another_cloud_event();
-        event.set_text("sequence", "a");
         event.set("partitionkey", Kept::NotText);
         assert!(matches!(event.envelope(), Envelope::OtherCloudEvent(_)));
         event.set_property(&format!("ce_{field}"), text("1.0"));
@@ -254,7 +239,7 @@ fn each_form_counts_by_itself() {
         ("source", ""),
         ("id", ""),
         ("partitionkey", ""),
-        ("sequence", "7"),
+        ("spruitnumber", "7"),
         ("spruitrun", "0f8c"),
         ("spruitconfirmed", "6"),
         ("spruitconfirmed", "00000000000000000007"),
@@ -274,7 +259,7 @@ fn each_form_counts_by_itself() {
 #[test]
 fn a_run_has_no_number_zero() {
     let mut event = Event::first();
-    event.set_text("sequence", "00000000000000000000");
+    event.set_text("spruitnumber", "00000000000000000000");
     event.seal();
     assert_eq!(
         event.envelope(),

@@ -93,7 +93,6 @@ public sealed class EnvelopeTests
     [InlineData("type")]
     [InlineData("source")]
     [InlineData("id")]
-    [InlineData("sequence")]
     [InlineData("partitionkey")]
     public void Read_OtherCloudEventWithAFieldUnderTwoPrefixes_IsOrdinary(string name)
     {
@@ -184,14 +183,14 @@ public sealed class EnvelopeTests
     }
 
     [Fact]
-    public void Read_OrdinaryEvent_Asks18Times()
+    public void Read_OrdinaryEvent_Asks21Times()
     {
         Properties properties = new() { ["battery"] = EnvelopeProperty.NotText };
 
         Envelope envelope = properties.Read();
 
         envelope.TryGetFailure(out _).ShouldBeFalse();
-        properties.Asked.ShouldBe(18);
+        properties.Asked.ShouldBe(21);
     }
 
     [Fact]
@@ -224,7 +223,7 @@ public sealed class EnvelopeTests
 
     /// <summary>ENV-6: these have one possible length in bytes. With any other, nobody looks at more than whether it is text, and the CRC.</summary>
     [Theory]
-    [InlineData("sequence", "7", EnvelopeFailure.WrongForm)]
+    [InlineData("spruitnumber", "7", EnvelopeFailure.WrongForm)]
     [InlineData("spruitrun", "0f", EnvelopeFailure.WrongForm)]
     [InlineData("spruitconfirmed", "6", EnvelopeFailure.WrongForm)]
     [InlineData("spruitclosing", "true ", EnvelopeFailure.WrongForm)]

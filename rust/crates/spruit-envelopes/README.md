@@ -33,7 +33,7 @@ is open, and any sender can write it. This crate finds these fields in an event 
   from. It has no dependencies.
 - **Read values that came through Kafka's endpoint.** They arrive as bytes, and with another prefix. Both are understood.
 - **Read events from strangers.** Whatever an event holds, the read gives one of the four results and doesn't panic. It looks up 34 names at most, and
-  at most 19 for an event that has none of the fields. It makes no copy of a text.
+  at most 22 for an event that has none of the fields. It makes no copy of a text.
 
 ## Try it
 

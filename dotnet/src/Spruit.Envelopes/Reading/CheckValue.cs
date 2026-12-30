@@ -15,7 +15,7 @@ internal static class CheckValue
         crc.Append("1\n"u8);
         AppendLine(ref crc, "source:"u8, fields[(int)Field.Source]);
         AppendLine(ref crc, "id:"u8, fields[(int)Field.Id]);
-        AppendLine(ref crc, "sequence:"u8, fields[(int)Field.Sequence]);
+        AppendLine(ref crc, "spruitnumber:"u8, fields[(int)Field.Number]);
         AppendLine(ref crc, "partitionkey:"u8, fields[(int)Field.PartitionKey]);
         AppendLine(ref crc, "spruitrun:"u8, fields[(int)Field.Run]);
         AppendLine(ref crc, "spruitconfirmed:"u8, fields[(int)Field.Confirmed]);

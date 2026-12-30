@@ -36,8 +36,8 @@ internal static class EnvelopeTarget
         "type",
         "source",
         "id",
-        "sequence",
         "partitionkey",
+        "spruitnumber",
         "spruitrun",
         "spruitconfirmed",
         "spruitended",
@@ -269,7 +269,7 @@ internal static class EnvelopeTarget
         answer.Key.ShouldBe(fields.GetValueOrDefault("partitionkey"));
         answer.Run.ShouldBe(fields["spruitrun"]);
         ShouldBeRunName(fields["spruitrun"]);
-        Properties.Padded(answer.Number).ShouldBe(fields["sequence"]);
+        Properties.Padded(answer.Number).ShouldBe(fields["spruitnumber"]);
         long confirmed = long.Parse(fields["spruitconfirmed"], NumberStyles.None, CultureInfo.InvariantCulture);
         Properties.Padded(confirmed).ShouldBe(fields["spruitconfirmed"]);
         confirmed.ShouldBeLessThan(answer.Number);

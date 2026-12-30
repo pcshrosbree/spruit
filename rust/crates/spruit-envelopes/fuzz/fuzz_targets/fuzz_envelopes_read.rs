@@ -7,7 +7,8 @@
 //! **Crash contract,** for any event:
 //!
 //! - No panic, and `read` returns. It asks for names of ENV-1 and `content-type` alone, and for none of them twice. There are
-//!   34, so it can't ask for more. For an event without any of the fields, it asks for 19 at most.
+//!   34, so it can't ask for more. For an event without any of the fields, it asks for 22 at most.
+//! - It never asks for CloudEvents' own `sequence` and `sequencetype`, and gives the same result with them.
 //! - The result is the one that ENV-3 gives, with the first reason that applies. A numbered event has the number, the run, the source,
 //!   the identifier, the type and the key of the event's properties, and says whether it closes its run.
 //! - A value as a string and the same value as bytes give the same result.
@@ -34,10 +35,12 @@ use libfuzzer_sys::fuzz_target;
 use spruit_envelopes::{Envelope, EnvelopeFailure, Property, read};
 use spruit_envelopes_fuzz::event::{CONTENT_TYPE, Event, FIELDS, PREFIXES, Value};
 use spruit_envelopes_fuzz::rules::{COVERED, Outcome, crc32c, outcome};
-use spruit_envelopes_fuzz::script::{Script, other_cloud_event, seal, sound_event};
+use spruit_envelopes_fuzz::script::{
+    Script, event_with_the_number_alone, other_cloud_event, seal, sound_event,
+};
 
 /// The most names for an event that has none of the fields.
-const NAMES_WITHOUT_FIELDS: usize = 19;
+const NAMES_WITHOUT_FIELDS: usize = 22;
 
 type Find<'f, 'e> = &'f mut dyn FnMut(&str) -> Property<'e>;
 
@@ -154,15 +157,15 @@ fn example() -> Event {
             "id",
             "0f8c1b6e5d2a47939e10c4b7a6f3d852-00000000000000000001",
         ),
-        ("sequence", "00000000000000000001"),
         ("partitionkey", "pump-é"),
+        ("spruitnumber", "00000000000000000001"),
         ("spruitrun", "0f8c1b6e5d2a47939e10c4b7a6f3d852"),
         ("spruitconfirmed", "00000000000000000000"),
         (
             "spruitended",
             "all;b7e4419d02c85f6aa3317c0e9bd64f28,41,44,42-42,44-44",
         ),
-        ("spruitcheck", "1-f364c307"),
+        ("spruitcheck", "1-ad17421c"),
     ] {
         event.set(
             &format!("cloudEvents:{field}"),
@@ -210,6 +213,31 @@ fn check_long_values() {
     }
 }
 
+/// The five fields with only one possible length (ENV-6), each with 65,536 bytes too many. If that length is cut to 16 bits, it is the
+/// right one, and the rest of the text can still be taken for a good value. The fuzzer can't make such a value.
+fn check_lengths_beyond_16_bits() {
+    let zeros = "0".repeat(1 << 16);
+    let run = "0f8c1b6e5d2a47939e10c4b7a6f3d852";
+    for (field, text) in [
+        ("spruitnumber", format!("{zeros}00000000000000000001")),
+        ("spruitconfirmed", format!("{zeros}00000000000000000000")),
+        ("spruitrun", format!("{zeros}{run}")),
+        ("spruitclosing", format!("true{zeros}")),
+    ] {
+        let result = check_result(read_all, &example_with(field, &text));
+        let is_wrong = result == Ok(Outcome::Failed(EnvelopeFailure::WrongForm));
+        assert!(is_wrong, "65,536 bytes too many in {field}");
+    }
+    let mut event = example();
+    event.set(
+        "cloudEvents:spruitcheck",
+        Value::Text(format!("1-{zeros}ad17421c")),
+    );
+    let result = check_result(read_all, &event);
+    let is_wrong = result == Ok(Outcome::Failed(EnvelopeFailure::WrongCheckValue));
+    assert!(is_wrong, "65,536 bytes too many in spruitcheck");
+}
+
 /// Shows that both readings are right about events whose results are known, and that the checks notice a faulty reader. Otherwise a
 /// target that checks nothing would pass, and nobody would see it.
 fn check_the_target() {
@@ -228,20 +256,33 @@ fn check_the_target() {
     let mut wrong_check = example();
     wrong_check.set(
         "cloudEvents:spruitcheck",
-        Value::Text("1-f364c308".to_owned()),
+        Value::Text("1-ad17421d".to_owned()),
     );
     let mut twice = example();
     twice.set("ce_id", Value::NotText);
     let mut structured = example();
     structured.content_type = Some("\tApplication/CloudEvents".to_owned());
+    let two = || Value::Text("00000000000000000002".to_owned());
+    let mut with_a_sequence = example();
+    with_a_sequence.set("cloudEvents:sequence", two());
+    let mut with_a_sequence_twice = with_a_sequence.clone();
+    with_a_sequence_twice.set("ce_sequence", Value::NotText);
+    let mut sequence_for_the_number = with_a_sequence.clone();
+    sequence_for_the_number.remove("cloudEvents:spruitnumber");
     let failed = Outcome::Failed;
     for (event, expected) in [
         (example(), numbered.clone()),
+        (with_a_sequence, numbered.clone()),
+        (with_a_sequence_twice, numbered.clone()),
+        (
+            sequence_for_the_number,
+            failed(EnvelopeFailure::MissingField),
+        ),
         (example_with("spruitended", &longest), numbered),
         (wrong_check, failed(EnvelopeFailure::WrongCheckValue)),
         (twice, failed(EnvelopeFailure::TwoPrefixes)),
         (
-            example_with("sequence", "00000000000000000002"),
+            example_with("spruitnumber", "00000000000000000002"),
             failed(EnvelopeFailure::WrongForm),
         ),
         (structured, Outcome::Ordinary),
@@ -250,6 +291,7 @@ fn check_the_target() {
         assert_eq!(check_result(read_all, &event), Ok(expected));
     }
     check_long_values();
+    check_lengths_beyond_16_bits();
     let damage = Damage {
         field: 0,
         place: 0,
@@ -260,12 +302,16 @@ fn check_the_target() {
         // The maker of events has to leave none of Spruit's own fields in it.
         let result = check_result(read_all, &other_cloud_event(prefix));
         assert!(matches!(result, Ok(Outcome::OtherCloudEvent { .. })));
+        let result = check_result(read_all, &event_with_the_number_alone(prefix));
+        assert_eq!(result, Ok(failed(EnvelopeFailure::MissingField)));
     }
-    let faulty: [(Reader, &str); 5] = [
+    let faulty: [(Reader, &str); 7] = [
         (|_, _| Envelope::Ordinary, "sees no field"),
         (asks_twice, "asks twice"),
         (takes_no_bytes, "takes no bytes"),
         (asks_for_the_body, "asks for another name"),
+        (asks_for_sequence, "asks for `sequence`"),
+        (takes_sequence, "takes `sequence` for the number"),
         (confuses_reasons, "gives another reason"),
     ];
     for (reader, fault) in faulty {
@@ -293,6 +339,17 @@ fn takes_no_bytes<'e>(content_type: Option<&str>, find: Find<'_, 'e>) -> Envelop
 fn asks_for_the_body<'e>(content_type: Option<&str>, find: Find<'_, 'e>) -> Envelope<'e> {
     let _ = find("body");
     read(content_type, find)
+}
+
+fn asks_for_sequence<'e>(content_type: Option<&str>, find: Find<'_, 'e>) -> Envelope<'e> {
+    let _ = find("ce_sequence");
+    read(content_type, find)
+}
+
+fn takes_sequence<'e>(content_type: Option<&str>, find: Find<'_, 'e>) -> Envelope<'e> {
+    read(content_type, |name| {
+        find(&name.replace("spruitnumber", "sequence"))
+    })
 }
 
 fn confuses_reasons<'e>(content_type: Option<&str>, find: Find<'_, 'e>) -> Envelope<'e> {

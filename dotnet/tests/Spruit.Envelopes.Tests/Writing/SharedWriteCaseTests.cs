@@ -18,7 +18,7 @@ public sealed class SharedWriteCaseTests
         [.. s_cases.Select(one => one.GetProperty("name").GetString().ShouldNotBeNull())];
 
     [Fact]
-    public void Names_OfTheSharedCases_AreAllThere() => Names().Count.ShouldBeGreaterThanOrEqualTo(136);
+    public void Names_OfTheSharedCases_AreAllThere() => Names().Count.ShouldBeGreaterThanOrEqualTo(142);
 
     [Theory]
     [MemberData(nameof(Names))]
@@ -57,7 +57,7 @@ public sealed class SharedWriteCaseTests
         RunPlace place = new()
         {
             Run = Text(one, "run").ShouldNotBeNull(),
-            Number = one.GetProperty("sequence").GetInt64(),
+            Number = one.GetProperty("number").GetInt64(),
             Confirmed = EnvelopeWriter.Padded(one.GetProperty("confirmed").GetInt64()),
         };
         foreach ((string written, string text) in EnvelopeWriter.Write(details, place))

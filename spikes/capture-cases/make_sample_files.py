@@ -69,7 +69,7 @@ def numbered(seq, number, celsius, prefix="cloudEvents:", form="string", changed
         "type": "com.example.reading",
         "source": "/greenhouse/north",
         "id": f"{RUN}-{number:020}",
-        "sequence": f"{number:020}",
+        "spruitnumber": f"{number:020}",
         "spruitrun": RUN,
         "spruitconfirmed": f"{number - 1:020}",
     }

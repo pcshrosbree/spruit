@@ -14,7 +14,7 @@ internal static class EnvelopeReader
         }
         FoundFields fields = default;
         bool isOurs = false;
-        for (Field field = Field.Run; field <= Field.Closing; field++)
+        for (Field field = Field.Number; field <= Field.Closing; field++)
         {
             fields[(int)field] = Find(source, find, field);
             isOurs |= fields[(int)field].IsThere;
@@ -80,7 +80,6 @@ internal static class EnvelopeReader
         fields[(int)Field.Type].IsUsable
         && fields[(int)Field.Source].IsUsable
         && fields[(int)Field.Id].IsUsable
-        && !fields[(int)Field.Sequence].IsTwice
         && !fields[(int)Field.PartitionKey].IsTwice
             ? new Envelope(Common(ref fields))
             : default;
@@ -147,7 +146,7 @@ internal static class EnvelopeReader
     {
         run = default;
         number = 0;
-        ref readonly FoundField sequence = ref fields[(int)Field.Sequence];
+        ref readonly FoundField numberField = ref fields[(int)Field.Number];
         ref readonly FoundField key = ref fields[(int)Field.PartitionKey];
         ref readonly FoundField name = ref fields[(int)Field.Run];
         ref readonly FoundField confirmedField = ref fields[(int)Field.Confirmed];
@@ -158,8 +157,8 @@ internal static class EnvelopeReader
             && fields[(int)Field.Source].Bytes > 0
             && fields[(int)Field.Id].Bytes > 0
             && (!key.IsThere || key.Bytes > 0)
-            && sequence.Bytes == Forms.NumberBytes
-            && sequence.Value.TryReadNumber(out number)
+            && numberField.Bytes == Forms.NumberBytes
+            && numberField.Value.TryReadNumber(out number)
             && name.Bytes == Forms.RunBytes
             && name.Value.TryReadRun(out run)
             && confirmedField.Bytes == Forms.NumberBytes

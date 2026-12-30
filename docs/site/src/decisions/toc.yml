@@ -286,3 +286,5 @@
   href: ../../../decisions/0148-when-memory-runs-out-while-a-hubs-token-is-fetched.md
 - name: "0149. A writer keeps two rules of CloudEvents' draft"
   href: ../../../decisions/0149-a-writer-keeps-two-rules-of-cloudevents-draft.md
+- name: "0150. The number of an event has a name of Spruit's own"
+  href: ../../../decisions/0150-the-number-of-an-event-has-a-name-of-spruits-own.md

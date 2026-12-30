@@ -7,7 +7,7 @@ use crate::{CloudEventFields, EnvelopeFailure, NumberedEvent};
 pub enum Envelope<'e> {
     /// The event has a number, and its fields have the right check value and the right form.
     Numbered(NumberedEvent<'e>),
-    /// A CloudEvent without Spruit's fields. It can still have a `sequence` of somebody else's, whose form is ignored.
+    /// A CloudEvent without Spruit's fields. It can still have CloudEvents' own `sequence`, which isn't looked at.
     OtherCloudEvent(CloudEventFields<'e>),
     /// The event has at least one of the fields that only Spruit's format has, and something is wrong. So its number isn't known.
     Failed(EnvelopeFailure),

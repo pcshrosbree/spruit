@@ -9,7 +9,7 @@
 //!
 //! - **It asks for properties by name.** The program gives it a closure that looks for one application property. So this crate
 //!   depends on no reader of events, and works with any.
-//! - **It asks for few.** It looks up at most 19 names for an event that has none of the fields, and never more than 34.
+//! - **It asks for few.** It looks up at most 22 names for an event that has none of the fields, and never more than 34.
 //! - **It borrows.** The texts that it returns are those of the event. It makes no copy of them and doesn't allocate.
 //! - **It never fails, and it doesn't look at the body.** What it can't confirm is an [`EnvelopeFailure`], and the event itself is as good as
 //!   before.

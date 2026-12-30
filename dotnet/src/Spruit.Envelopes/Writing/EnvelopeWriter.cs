@@ -15,21 +15,21 @@ internal static class EnvelopeWriter
     /// </summary>
     internal static WrittenEnvelope Write(in EnvelopeDetails details, in RunPlace place)
     {
-        string sequence = Padded(place.Number);
-        string id = details.Id ?? $"{place.Run}-{sequence}";
+        string number = Padded(place.Number);
+        string id = details.Id ?? $"{place.Run}-{number}";
         FoundFields covered = default;
         covered[(int)Field.Source] = Covered(details.Source);
         covered[(int)Field.Id] = Covered(id);
-        covered[(int)Field.Sequence] = Covered(sequence);
+        covered[(int)Field.Number] = Covered(number);
         covered[(int)Field.PartitionKey] = Covered(details.PartitionKey);
         covered[(int)Field.Run] = Covered(place.Run);
         covered[(int)Field.Confirmed] = Covered(place.Confirmed);
         covered[(int)Field.Ended] = Covered(place.Ended);
         covered[(int)Field.Closing] = Covered(place.IsClosing ? Forms.Closing : null);
-        return new WrittenEnvelope(details, place, id, sequence, Check(CheckValue.Of(ref covered)));
+        return new WrittenEnvelope(details, place, id, number, Check(CheckValue.Of(ref covered)));
     }
 
-    /// <summary>A number in the form of <c>sequence</c> and <c>spruitconfirmed</c>: 20 digits.</summary>
+    /// <summary>A number in the form of <c>spruitnumber</c> and <c>spruitconfirmed</c>: 20 digits.</summary>
     internal static string Padded(long number)
     {
         Span<char> digits = stackalloc char[Forms.NumberBytes];

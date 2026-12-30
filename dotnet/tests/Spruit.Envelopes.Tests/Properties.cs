@@ -13,7 +13,7 @@ internal sealed class Properties
     [
         "source",
         "id",
-        "sequence",
+        "spruitnumber",
         "partitionkey",
         "spruitrun",
         "spruitconfirmed",
@@ -48,7 +48,7 @@ internal sealed class Properties
             ["type"] = "com.example.reading",
             ["source"] = "/plant-7/line-2",
             ["id"] = $"{Run}-{Padded(number)}",
-            ["sequence"] = Padded(number),
+            ["spruitnumber"] = Padded(number),
             ["spruitrun"] = Run,
             ["spruitconfirmed"] = Padded(number - 1),
         };

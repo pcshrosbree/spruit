@@ -1,7 +1,7 @@
 //! The steps of ENV-3.
 
 use crate::field::{
-    self, CHECK, CLOSING, CONFIRMED, ENDED, Found, ID, PARTITION_KEY, RUN, SEQUENCE, SOURCE,
+    self, CHECK, CLOSING, CONFIRMED, ENDED, Found, ID, NUMBER, PARTITION_KEY, RUN, SOURCE,
     SPEC_VERSION, TYPE, Texts,
 };
 use crate::{
@@ -24,7 +24,7 @@ const IS_CLOSING: &str = "true";
 /// Reads what the sender of an event says about it: its identifier, its run and its number.
 ///
 /// `content_type` is the content type of the message, if it has one. `find` looks for the application property with exactly the name that
-/// it gets, capital and small letters included. It is called up to 34 times, and at most 19 times for an event that has none of the fields.
+/// it gets, capital and small letters included. It is called up to 34 times, and at most 22 times for an event that has none of the fields.
 ///
 /// This never fails and never panics by itself, whatever the event holds. What it returns borrows from the event.
 ///
@@ -86,8 +86,9 @@ fn says_structured(property: Property<'_>) -> bool {
     }
 }
 
-/// The five fields that only this format has.
+/// The six fields that only this format has.
 struct OwnFields<'e> {
+    number: Found<'e>,
     run: Found<'e>,
     confirmed: Found<'e>,
     check: Found<'e>,
@@ -98,6 +99,7 @@ struct OwnFields<'e> {
 impl<'e> OwnFields<'e> {
     fn look_for(find: &mut impl FnMut(&str) -> Property<'e>) -> Self {
         Self {
+            number: field::look_for(&NUMBER, find),
             run: field::look_for(&RUN, find),
             confirmed: field::look_for(&CONFIRMED, find),
             check: field::look_for(&CHECK, find),
@@ -108,6 +110,7 @@ impl<'e> OwnFields<'e> {
 
     fn are_absent(&self) -> bool {
         [
+            self.number,
             self.run,
             self.confirmed,
             self.check,
@@ -132,10 +135,8 @@ fn other_cloud_event<'e>(
         source: field::look_for(&SOURCE, find).filled()?,
         id: field::look_for(&ID, find).filled()?,
     };
-    let has_one_twice = [SEQUENCE, PARTITION_KEY]
-        .iter()
-        .any(|field| matches!(field::look_for(field, find), Found::Twice));
-    (!has_one_twice).then_some(fields)
+    let has_key_twice = matches!(field::look_for(&PARTITION_KEY, find), Found::Twice);
+    (!has_key_twice).then_some(fields)
 }
 
 /// The texts of all fields, or the first of the reasons `TwoPrefixes`, `MissingField` and `NotText` that applies.
@@ -148,7 +149,7 @@ fn texts<'e>(
         field::look_for(&TYPE, find),
         field::look_for(&SOURCE, find),
         field::look_for(&ID, find),
-        field::look_for(&SEQUENCE, find),
+        own.number,
         own.run,
         own.confirmed,
         own.check,
@@ -168,7 +169,7 @@ fn texts<'e>(
         Found::Text(event_type),
         Found::Text(source),
         Found::Text(id),
-        Found::Text(sequence),
+        Found::Text(number),
         Found::Text(run),
         Found::Text(confirmed),
         Found::Text(check),
@@ -181,8 +182,8 @@ fn texts<'e>(
         event_type,
         source,
         id,
-        sequence,
         partition_key: text_if_there(partition_key)?,
+        number,
         run,
         confirmed,
         check,
@@ -209,7 +210,7 @@ fn numbered<'e>(texts: &Texts<'e>) -> Result<NumberedEvent<'e>, EnvelopeFailure>
 
 /// The event, if each field has its form in ENV-1.
 fn in_its_form<'e>(texts: &Texts<'e>) -> Option<NumberedEvent<'e>> {
-    let number = digits::padded(texts.sequence)?;
+    let number = digits::padded(texts.number)?;
     let confirmed = digits::padded(texts.confirmed)?;
     let run = RunName::from_text(texts.run)?;
     let has_empty = texts.event_type.is_empty()

@@ -62,10 +62,8 @@ internal static class SecondWay
         "type",
         "source",
         "id",
-        "sequence",
         "partitionkey",
         "data",
-        "sequencetype",
         "datacontenttype",
     ];
 

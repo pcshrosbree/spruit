@@ -12,15 +12,30 @@ mod steps_tests;
 mod values_tests;
 
 /// So that cases cannot get lost. There can be more, and each is read.
-const CASES_AT_LEAST: usize = 157;
+const CASES_AT_LEAST: usize = 163;
 
 const PREFIXES: [&str; 3] = ["cloudEvents:", "cloudEvents_", "ce_"];
+
+/// The fields of ENV-1, in the order of its table.
+const FIELDS: [&str; 11] = [
+    "specversion",
+    "type",
+    "source",
+    "id",
+    "partitionkey",
+    "spruitnumber",
+    "spruitrun",
+    "spruitconfirmed",
+    "spruitcheck",
+    "spruitended",
+    "spruitclosing",
+];
 
 /// The fields under the check value, in their order.
 const COVERED: [&str; 8] = [
     "source",
     "id",
-    "sequence",
+    "spruitnumber",
     "partitionkey",
     "spruitrun",
     "spruitconfirmed",
@@ -61,7 +76,7 @@ impl Event {
             ("type", "com.example.reading"),
             ("source", "/plant-7/line-2"),
             ("id", "reading-7"),
-            ("sequence", "00000000000000000007"),
+            ("spruitnumber", "00000000000000000007"),
             ("spruitrun", "0f8c1b6e5d2a47939e10c4b7a6f3d852"),
             ("spruitconfirmed", "00000000000000000006"),
         ]);
@@ -72,7 +87,7 @@ impl Event {
     /// The same, but the first of its run. So it can have the field `spruitended`.
     fn first() -> Self {
         let mut event = Self::numbered();
-        event.set_text("sequence", "00000000000000000001");
+        event.set_text("spruitnumber", "00000000000000000001");
         event.set_text("spruitconfirmed", "00000000000000000000");
         event.seal();
         event
@@ -287,5 +302,17 @@ fn no_shared_case_costs_more_than_34_lookups() {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), count, "a name twice: {case}");
+    }
+}
+
+/// Among others, CloudEvents' own `sequence` and `sequencetype` are never asked for (ENV-3).
+#[test]
+fn no_shared_case_makes_a_reader_ask_for_a_name_that_is_no_field() {
+    for case in cases() {
+        for name in event_of(&case).lookups() {
+            let field = PREFIXES.iter().find_map(|prefix| name.strip_prefix(prefix));
+            let is_known = field.map_or(name == "content-type", |field| FIELDS.contains(&field));
+            assert!(is_known, "{name}: {case}");
+        }
     }
 }

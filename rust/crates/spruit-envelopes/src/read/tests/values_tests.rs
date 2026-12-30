@@ -17,15 +17,15 @@ fn example() -> Event {
             "id",
             "0f8c1b6e5d2a47939e10c4b7a6f3d852-00000000000000000001",
         ),
-        ("sequence", "00000000000000000001"),
         ("partitionkey", KEY),
+        ("spruitnumber", "00000000000000000001"),
         ("spruitrun", "0f8c1b6e5d2a47939e10c4b7a6f3d852"),
         ("spruitconfirmed", "00000000000000000000"),
         (
             "spruitended",
             "all;b7e4419d02c85f6aa3317c0e9bd64f28,41,44,42-42,44-44",
         ),
-        ("spruitcheck", "1-f364c307"),
+        ("spruitcheck", "1-ad17421c"),
     ])
 }
 
@@ -63,7 +63,7 @@ fn a_closing_event_without_a_key_says_so() {
 #[test]
 fn the_greatest_number_arrives_whole() {
     let mut event = Event::numbered();
-    event.set_text("sequence", "09223372036854775807");
+    event.set_text("spruitnumber", "09223372036854775807");
     event.seal();
     assert_eq!(event.unwrap_numbered().number(), i64::MAX);
 }

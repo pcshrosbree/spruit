@@ -28,8 +28,8 @@ pub(crate) const SPEC_VERSION: Field = field!("specversion");
 pub(crate) const TYPE: Field = field!("type");
 pub(crate) const SOURCE: Field = field!("source");
 pub(crate) const ID: Field = field!("id");
-pub(crate) const SEQUENCE: Field = field!("sequence");
 pub(crate) const PARTITION_KEY: Field = field!("partitionkey");
+pub(crate) const NUMBER: Field = field!("spruitnumber");
 pub(crate) const RUN: Field = field!("spruitrun");
 pub(crate) const CONFIRMED: Field = field!("spruitconfirmed");
 pub(crate) const CHECK: Field = field!("spruitcheck");
@@ -90,8 +90,8 @@ pub(crate) struct Texts<'e> {
     pub(crate) event_type: &'e str,
     pub(crate) source: &'e str,
     pub(crate) id: &'e str,
-    pub(crate) sequence: &'e str,
     pub(crate) partition_key: Option<&'e str>,
+    pub(crate) number: &'e str,
     pub(crate) run: &'e str,
     pub(crate) confirmed: &'e str,
     pub(crate) check: &'e str,
