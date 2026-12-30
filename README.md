@@ -76,6 +76,7 @@ Standard. The receiver's speed varied widely in tuning, so neither figure is a p
 | --- | --- | --- |
 | `Spruit.Core` | `spruit-core` | Event type, stream items, groups, merge, interfaces |
 | `Spruit.EventHubs` | `spruit-eventhubs` | Hybrid reader for Event Hubs with Capture |
+| `Spruit.Envelopes` | `spruit-envelopes` | Reads the identifier and the number that a sender gave an event, in [Spruit's format](spec/envelopes.md). So far, it exists in .NET alone. Writing them is planned |
 
 More packages follow. Those that build on the reader wait until it passes its fidelity tests, which check that reading the
 same range from Capture and from the hub gives the same events, as

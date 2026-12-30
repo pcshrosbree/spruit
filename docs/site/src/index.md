@@ -127,7 +127,7 @@ _layout: landing
 <li><a href="../../design/README.md">Concepts</a><p>The design: goals, invariants, <a href="../../design/reader.md">the reader</a>, merge and coordination.</p></li>
 <li><a href="../../../spec/README.md">Specification</a><p>The exact rules for both implementations; being written.</p></li>
 <li><a href="../../decisions/README.md">Decisions</a><p>Each design decision, with its reasoning.</p></li>
-<li><a href="api/index.md">API reference</a><p>Built from <code>main</code>: so far, reading one Capture file.</p></li>
+<li><a href="api/index.md">API reference</a><p>Built from <code>main</code>: so far, reading one Capture file, and in .NET also the identifier and the number that a sender gave an event.</p></li>
 </ul>
 </nav>
 
