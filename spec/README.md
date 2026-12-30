@@ -21,6 +21,7 @@ parts:
 - **Envelopes.** The format of an event that carries an identifier and a number, so that a
   reader can find missing and repeated events.
 - **Counting.** How an object gives the events of one partition their numbers.
+- **The check.** What a reader learns from these numbers: what is missing, and what came before.
 
 ## Pages
 
@@ -32,6 +33,7 @@ parts:
 | [The merge rules](merge.md) | The merge key, source ids, the release rule, the merged stream's items and the stall policy | [#61](https://github.com/pcshrosbree/spruit/issues/61) |
 | [Envelopes](envelopes.md) | The format of an event that carries its number: the fields, the check value, what a reader makes of an event, and what a writer refuses | None ([decision 0125](../docs/decisions/0125-spruit-can-send-events-and-number-them.md)) |
 | [Counting](counting.md) | How an object numbers the events of one partition: which number each event gets, what each end of a send does, and what a new run says about earlier ones | None ([decision 0140](../docs/decisions/0140-envelopes-counts-the-events-that-it-writes.md)) |
+| [The check](check.md) | What a reader makes of the numbers of events: which are missing, which came before, what nobody can know, and how far each answer holds | None ([decision 0125](../docs/decisions/0125-spruit-can-send-events-and-number-them.md)) |
 
 ## Models
 

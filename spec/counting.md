@@ -2,7 +2,7 @@
 
 > *A program that sends numbered events by itself lets an object do the counting. This page says which number each event gets, what each end of a send does to the numbers, and what the first event of a new run says about the runs before it.*
 
-> **Status:** specified, and built in .NET and in Rust. The rules rest on [decision 0140](../docs/decisions/0140-envelopes-counts-the-events-that-it-writes.md), points 1 to 8, and on [decision 0125](../docs/decisions/0125-spruit-can-send-events-and-number-them.md), points 7 and 9 to 13. How a number stands in an event is on [the page on the format](envelopes.md). The shared lists of steps are in [`testdata/envelopes/counting.jsonl`](../testdata/envelopes/counting.md). What a reader makes of the numbers is a page still to come.
+> **Status:** specified, and built in .NET and in Rust. The rules rest on [decision 0140](../docs/decisions/0140-envelopes-counts-the-events-that-it-writes.md), points 1 to 8, and on [decision 0125](../docs/decisions/0125-spruit-can-send-events-and-number-them.md), points 7 and 9 to 13. How a number stands in an event is on [the page on the format](envelopes.md). The shared lists of steps are in [`testdata/envelopes/counting.jsonl`](../testdata/envelopes/counting.md). What a reader makes of the numbers is on [the page on the check](check.md).
 
 ## Terms
 
