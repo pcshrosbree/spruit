@@ -565,3 +565,30 @@ fn nothing_of_a_message_shows_in_the_next_one() {
     }
     assert_eq!(outcomes.len(), 3, "{outcomes:?}");
 }
+
+#[test]
+fn nothing_shows_what_a_message_had() {
+    let mut reader = LiveEventReader::new(9);
+    let message = [
+        annotations(&[]),
+        section(0x75, &binary(b"made-up-")),
+        section(0x75, &binary(b"secret")),
+    ];
+    // Now its memory has the joined body.
+    let mut batch = EventBatch::new();
+    let found = reader.read(&message.concat(), &mut ReadState::default(), &mut batch);
+    assert_eq!(found, Ok(LiveReading::Event));
+    assert_eq!(only(&batch).body(), Some(&b"made-up-secret"[..]));
+    let shown = format!("{reader:?}");
+    assert_eq!(shown, "LiveEventReader { max_map_entries: 9, .. }");
+    let gap = UnreadableEvent {
+        position: EventPosition {
+            sequence_number: 7,
+            enqueued_time: Timestamp::new(0),
+        },
+        offset: "made-up-secret".to_owned(),
+        why: MessageFault::Truncated.at(3),
+    };
+    let shown = format!("{:?}", LiveReading::Unreadable(gap));
+    assert!(shown.contains('7') && !shown.contains("secret"), "{shown}");
+}

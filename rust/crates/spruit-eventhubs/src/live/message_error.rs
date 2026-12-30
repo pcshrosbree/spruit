@@ -40,6 +40,12 @@ pub(crate) enum MessageFault {
     /// The position is that of the first key.
     #[error("more entries than the reader takes")]
     TooManyEntries,
+    /// Not in a message, but in a command of the hub's.
+    #[error("a field that has to be there is missing")]
+    MissingField,
+    /// Where a command should begin, there is none that a hub sends to a receiver.
+    #[error("unknown command")]
+    UnknownCommand,
 }
 
 impl MessageFault {

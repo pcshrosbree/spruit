@@ -37,6 +37,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "fuzz_amqp_frames"
+path = "fuzz_targets/fuzz_amqp_frames.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "fuzz_live_message"
 path = "fuzz_targets/fuzz_live_message.rs"
 test = false

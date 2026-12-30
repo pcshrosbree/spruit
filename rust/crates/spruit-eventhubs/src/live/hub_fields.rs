@@ -1,5 +1,7 @@
 //! The three annotations by which the hub says which event a message is.
 
+use std::fmt;
+
 use super::value::Value;
 use crate::event::batch::ENQUEUED_TIME;
 use crate::event::time;
@@ -40,7 +42,7 @@ impl<T: Copy> Seen<T> {
 pub(super) struct HubFields<'m> {
     sequence_number: Seen<i64>,
     enqueued_time: Seen<i64>,
-    offset: Seen<&'m str>,
+    offset: Seen<Hidden<'m>>,
 }
 
 /// The first field that cannot be used, in the order of EVENT-5.
@@ -52,13 +54,33 @@ pub(super) enum HubFieldFault {
 }
 
 /// All three, once each is known to be usable.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct EventAt<'m> {
     pub(super) sequence_number: i64,
     /// Milliseconds since 1970, in the years 1 to 9999.
     pub(super) enqueued_time: i64,
     /// Not empty.
     pub(super) offset: &'m str,
+}
+
+/// Without the offset, as for [`Hidden`].
+impl fmt::Debug for EventAt<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EventAt")
+            .field("sequence_number", &self.sequence_number)
+            .field("enqueued_time", &self.enqueued_time)
+            .finish_non_exhaustive()
+    }
+}
+
+/// An offset, which can be any text of the hub's. So its `Debug` doesn't show it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Hidden<'m>(&'m str);
+
+impl fmt::Debug for Hidden<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("_")
+    }
 }
 
 impl<'m> HubFields<'m> {
@@ -77,7 +99,7 @@ impl<'m> HubFields<'m> {
         match name {
             SEQUENCE_NUMBER => self.sequence_number.take(long(value)),
             ENQUEUED_TIME => self.enqueued_time.take(timestamp(value)),
-            OFFSET => self.offset.take(text(value)),
+            OFFSET => self.offset.take(text(value).map(Hidden)),
             _ => {}
         }
     }
@@ -100,7 +122,7 @@ impl<'m> HubFields<'m> {
                 .enqueued_time
                 .usable()
                 .ok_or(HubFieldFault::EnqueuedTime)?,
-            offset: self.offset.usable().ok_or(HubFieldFault::Offset)?,
+            offset: self.offset.usable().ok_or(HubFieldFault::Offset)?.0,
         })
     }
 }

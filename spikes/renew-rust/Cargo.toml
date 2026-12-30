@@ -12,6 +12,15 @@ license = "MIT OR Apache-2.0"
 # tests against the fake peer. The live build never sets it.
 test-harness = []
 
+[[bin]]
+name = "spike-renew"
+path = "src/main.rs"
+
+# Not in `src/bin/`, since the repository ignores every folder with that name.
+[[bin]]
+name = "library-commands"
+path = "src/library_commands.rs"
+
 [dependencies]
 aws-lc-rs = "1"
 base64 = "0.22"

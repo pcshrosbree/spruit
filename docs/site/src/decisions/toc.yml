@@ -300,6 +300,8 @@
   href: ../../../decisions/0157-a-lack-of-memory-while-spruit-ends-a-request-to-storage.md
 - name: "0158. How a send in .NET tells a program what became of its events"
   href: ../../../decisions/0158-how-a-send-in-dotnet-tells-what-became-of-its-events.md
+- name: "0160. Rust speaks AMQP itself, as far as a receiver needs it"
+  href: ../../../decisions/0160-rust-speaks-amqp-itself.md
 - name: "0161. A second question to the hub at a start at a number"
   href: ../../../decisions/0161-a-second-question-to-the-hub-at-a-start-at-a-number.md
 - name: "0163. Events that the hub removes under a live read"

@@ -8,15 +8,14 @@
 
 - Async runtime: tokio ([decision 0011](../decisions/0011-rust-runtime-and-credentials.md)).
 - AMQP: a narrow transport trait hides the implementation
-  ([decision 0010](../decisions/0010-amqp-transport.md)). The transport implementation builds
-  directly on [`fe2o3-amqp`](https://docs.rs/fe2o3-amqp/) and its companion crates for CBS
-  (claims-based security, AMQP's token exchange) and for the management link. Both companion
-  crates are labelled experimental. Token renewal over CBS
-  [worked in a run against a real hub](../../spikes/results/renewal-run.md#token-renewal). Memory, credit and takeover
-  were [measured too](../../spikes/results/rust-memory-credit-takeover-run.md).
-- An internal part of its own opens the connection, over TCP or WebSockets, and gives the library a stream of
-  bytes. It is designed and not built. For WebSockets, Spruit is to take the crate
-  [`fe2o3-amqp-ws`](https://docs.rs/fe2o3-amqp-ws/), after a check of its licence and of what it brings along ([decision 0101](../decisions/0101-how-spruit-connects.md)).
+  ([decision 0010](../decisions/0010-amqp-transport.md)). Spruit reads and writes the frames and commands of AMQP
+  itself, and the product has no AMQP library ([decision 0160](../decisions/0160-rust-speaks-amqp-itself.md)). That part is
+  built. The connection, the login and the receiver on top of it are not. Our earlier runs against real hubs used the
+  library [`fe2o3-amqp`](https://docs.rs/fe2o3-amqp/): token renewal over CBS (claims-based security, AMQP's token
+  exchange) [worked](../../spikes/results/renewal-run.md#token-renewal), and memory, credit and takeover
+  were [measured](../../spikes/results/rust-memory-credit-takeover-run.md).
+- An internal part of its own opens the connection, over TCP or WebSockets, and gives a stream of
+  bytes ([decision 0101](../decisions/0101-how-spruit-connects.md)). It is designed and not built. Which crate brings the WebSockets is open.
 - References for Event Hubs protocol details:
   [`azeventhubs`](https://docs.rs/crate/azeventhubs/latest) (unofficial, by the `fe2o3-amqp`
   author) and the official [`azure_messaging_eventhubs`](https://docs.rs/azure_messaging_eventhubs).

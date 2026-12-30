@@ -1,5 +1,7 @@
 //! Decodes single values. The type codes are those of the AMQP 1.0 standard, part 1, section 1.6.
 
+use std::fmt;
+
 use super::items::Items;
 use super::message_error::{MessageError, MessageFault};
 use super::value::{Compound, Value};
@@ -11,6 +13,10 @@ const SHORT_LIST: u8 = 0xc0;
 const LONG_LIST: u8 = 0xd0;
 const SHORT_MAP: u8 = 0xc1;
 const LONG_MAP: u8 = 0xd1;
+const SHORT_ARRAY: u8 = 0xe0;
+const LONG_ARRAY: u8 = 0xf0;
+const SHORT_SYMBOL: u8 = 0xa3;
+const LONG_SYMBOL: u8 = 0xb3;
 
 /// How many bytes the count takes, by the form of the list or map. They are part of the size that stands before them.
 const SHORT_COUNT: usize = 1;
@@ -20,13 +26,22 @@ const LONG_COUNT: usize = 4;
 ///
 /// There are two kinds of fault. Without a known end of a value, nothing behind it can be found either: that is an error.
 /// Bad contents between known ends spoil that value alone, which is then [`Value::Invalid`].
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(super) struct Cursor<'m> {
     data: &'m [u8],
     /// The bytes of the message before `data`.
     before: usize,
     /// The place in `data`. It never lies behind its end.
     next: usize,
+}
+
+/// Without the bytes: they are the program's data, or a hub sent them.
+impl fmt::Debug for Cursor<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Cursor")
+            .field("position", &self.position())
+            .finish_non_exhaustive()
+    }
 }
 
 impl<'m> Cursor<'m> {
@@ -50,6 +65,57 @@ impl<'m> Cursor<'m> {
 
     fn rest(&self) -> &'m [u8] {
         self.data.get(self.next..).unwrap_or_default()
+    }
+
+    /// The type code of the next value. `None` at the end.
+    pub(super) fn code(&self) -> Option<u8> {
+        self.rest().first().copied()
+    }
+
+    /// Calls `each` with every symbol of the next value, which is an array of them, one alone, or null.
+    pub(super) fn read_symbols(
+        &mut self,
+        mut each: impl FnMut(&'m str),
+    ) -> Result<(), MessageError> {
+        let start = self.position();
+        let count_size = match self.code() {
+            Some(SHORT_ARRAY) => SHORT_COUNT,
+            Some(LONG_ARRAY) => LONG_COUNT,
+            _ => {
+                let value = self.read()?;
+                if let Value::Symbol(name) = value {
+                    each(name);
+                } else if let Value::Invalid(fault) = value {
+                    return Err(fault.at(start));
+                } else if value != Value::Null {
+                    return Err(MessageFault::WrongType.at(start));
+                }
+                return Ok(());
+            }
+        };
+        self.byte(start)?;
+        let array = self
+            .compound(count_size, start)?
+            .map_err(|fault| fault.at(start))?;
+        let mut inside = Self::new(array.bytes, array.position);
+        // One type code stands for all of them.
+        let code = inside.byte(start)?;
+        for _ in 0..array.count {
+            let name = match code {
+                SHORT_SYMBOL => symbol(inside.short_bytes(start)?),
+                LONG_SYMBOL => symbol(inside.long_bytes(start)?),
+                _ => return Err(MessageFault::WrongType.at(start)),
+            };
+            let Value::Symbol(name) = name else {
+                return Err(MessageFault::InvalidValue.at(start));
+            };
+            each(name);
+        }
+        if inside.at_end() {
+            Ok(())
+        } else {
+            Err(MessageFault::BytesLeftOver.at(inside.position()))
+        }
     }
 
     /// Looks only at the type code of the next value, so this can be a list whose count is wrong.
@@ -146,8 +212,8 @@ impl<'m> Cursor<'m> {
             0xb0 => Value::Binary(self.long_bytes(start)?),
             0xa1 => text(self.short_bytes(start)?),
             0xb1 => text(self.long_bytes(start)?),
-            0xa3 => symbol(self.short_bytes(start)?),
-            0xb3 => symbol(self.long_bytes(start)?),
+            SHORT_SYMBOL => symbol(self.short_bytes(start)?),
+            LONG_SYMBOL => symbol(self.long_bytes(start)?),
             EMPTY_LIST => Value::List(Compound {
                 bytes: &[],
                 position: self.position(),
@@ -161,11 +227,11 @@ impl<'m> Cursor<'m> {
                 .map_or_else(Value::Invalid, Value::List),
             SHORT_MAP => map(self.compound(SHORT_COUNT, start)?),
             LONG_MAP => map(self.compound(LONG_COUNT, start)?),
-            0xe0 => {
+            SHORT_ARRAY => {
                 self.short_bytes(start)?;
                 Value::Array
             }
-            0xf0 => {
+            LONG_ARRAY => {
                 self.long_bytes(start)?;
                 Value::Array
             }

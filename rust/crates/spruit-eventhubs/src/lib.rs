@@ -170,3 +170,16 @@ pub use live::FuzzedMessage;
 pub fn fuzz_live_message(input: &[u8]) -> FuzzedMessage {
     live::check_message(input)
 }
+
+/// Reads `input` as the frames that a hub sends one after another, for the fuzz target. Returns how many commands there were.
+///
+/// # Panics
+///
+/// If a part of a frame counts as a whole one. Or if a byte behind a sound command doesn't make it unreadable, or doesn't
+/// belong to the message behind a `transfer`.
+#[cfg(fuzzing)]
+#[doc(hidden)]
+#[must_use]
+pub fn fuzz_amqp_frames(input: &[u8]) -> usize {
+    live::check_frames(input)
+}

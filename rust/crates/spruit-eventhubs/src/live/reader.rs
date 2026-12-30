@@ -3,6 +3,8 @@
 //! It writes the message down as Capture would have, in the form of a record, and lets [`EventBatch`] make the event of that,
 //! as it does for files. So the rules for both origins are in one place.
 
+use std::fmt;
+
 use super::convert::{Place, convert};
 use super::hub_fields::{EventAt, HubFieldFault, HubFields};
 use super::items::Items;
@@ -52,13 +54,23 @@ pub(crate) enum LiveReading {
 }
 
 /// An event whose message cannot be read. The hub's three fields can be used, so it is known which one it is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct UnreadableEvent {
     pub(crate) position: EventPosition,
     /// It counts in comparisons as any event's does.
     pub(crate) offset: String,
     /// One fault of the message, for the log. If there are several, it need not be the first.
     pub(crate) why: MessageError,
+}
+
+/// Without the offset, which can be any text of the hub's.
+impl fmt::Debug for UnreadableEvent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UnreadableEvent")
+            .field("position", &self.position)
+            .field("why", &self.why)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Why the read cannot go on after a message.
@@ -122,7 +134,6 @@ struct Unnamed {
 }
 
 /// Reads the messages of one partition, one after the other. Beside the limit, what it has is memory to use again.
-#[derive(Debug)]
 pub(crate) struct LiveEventReader {
     /// Most application properties, and most annotations, that a message can have.
     max_map_entries: u64,
@@ -130,6 +141,15 @@ pub(crate) struct LiveEventReader {
     made: String,
     /// The body of a message with several data sections.
     joined: Vec<u8>,
+}
+
+/// Without what its memory still has of the last message.
+impl fmt::Debug for LiveEventReader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LiveEventReader")
+            .field("max_map_entries", &self.max_map_entries)
+            .finish_non_exhaustive()
+    }
 }
 
 impl LiveEventReader {

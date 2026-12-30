@@ -1,5 +1,7 @@
 //! Tests of the live messages. Each writes its bytes with [`bytes`], which has nothing of the code under test.
 
+mod amqp_library_tests;
+mod amqp_tests;
 mod bytes;
 mod convert_tests;
 mod cursor_tests;

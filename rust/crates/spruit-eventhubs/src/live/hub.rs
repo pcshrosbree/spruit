@@ -186,6 +186,8 @@ pub(crate) enum Condition {
     ConnectionForced,
     #[error("amqp:link:detach-forced")]
     DetachForced,
+    #[error("amqp:link:message-size-exceeded")]
+    MessageSizeExceeded,
     #[error("amqp:internal-error")]
     InternalError,
     #[error("com.microsoft:server-busy")]
@@ -201,4 +203,26 @@ pub(crate) enum Condition {
     /// Its text is dropped: anything can stand in it.
     #[error("a condition that Spruit doesn't know")]
     Unknown,
+}
+
+impl Condition {
+    /// The condition with this name.
+    pub(crate) fn named(name: &str) -> Self {
+        match name {
+            "amqp:link:stolen" => Self::LinkStolen,
+            "amqp:unauthorized-access" => Self::UnauthorizedAccess,
+            "amqp:not-found" => Self::NotFound,
+            "amqp:resource-limit-exceeded" => Self::ResourceLimitExceeded,
+            "amqp:connection:forced" => Self::ConnectionForced,
+            "amqp:link:detach-forced" => Self::DetachForced,
+            "amqp:link:message-size-exceeded" => Self::MessageSizeExceeded,
+            "amqp:internal-error" => Self::InternalError,
+            "com.microsoft:server-busy" => Self::ServerBusy,
+            "com.microsoft:timeout" => Self::Timeout,
+            "com.microsoft:argument-error" => Self::ArgumentError,
+            "com.microsoft:georeplication:invalid-offset" => Self::InvalidOffset,
+            "com.microsoft:entity-updated" => Self::EntityUpdated,
+            _ => Self::Unknown,
+        }
+    }
 }
