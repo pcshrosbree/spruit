@@ -2,7 +2,7 @@
 
 > *The Event Hubs connector reads Capture's files with `Azure.Storage.Blobs` in .NET and `azure_storage_blob` in Rust, behind an internal interface of its own. The library's own retries are off: one rule of Spruit's decides about every retry, also when a download is interrupted. All parts of a file come from the version that was listed. No text of the library or the service gets into Spruit's errors.*
 
-- **Status:** Superseded in part by [0085](0085-how-long-spruit-waits-for-storage.md), [0086](0086-a-program-can-bring-its-own-retry-strategy.md), [0099](0099-storage-dependencies-logs-and-two-rules-for-retries.md), [0127](0127-what-an-answer-to-a-request-for-a-part-of-a-file-means.md) and [0133](0133-more-rare-moments-of-a-token.md)
+- **Status:** Superseded in part by [0085](0085-how-long-spruit-waits-for-storage.md), [0086](0086-a-program-can-bring-its-own-retry-strategy.md), [0099](0099-storage-dependencies-logs-and-two-rules-for-retries.md), [0127](0127-what-an-answer-to-a-request-for-a-part-of-a-file-means.md), [0133](0133-more-rare-moments-of-a-token.md) and [0146](0146-which-token-a-request-to-storage-goes-out-with.md)
 - **Date:** 2026-12-24
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part:** [0011](0011-rust-runtime-and-credentials.md) and [0012](0012-hand-written-avro-decoder.md), where they leave this choice to an experiment against the real service; and [0027](0027-core-packages-take-only-needed-dependencies.md), with one exception for `Apache.Arrow`

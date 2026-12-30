@@ -162,6 +162,8 @@ decisions/0140-envelopes-counts-the-events-that-it-writes.html
 decisions/0141-a-gap-item-at-a-start-comes-before-a-lack-of-memory.html
 decisions/0142-a-token-that-was-found-good-once.html
 decisions/0143-two-rules-for-a-writer-the-second-60-and-spaces-in-a-content-type.html
+decisions/0144-the-token-that-spruit-holds-counts-as-a-request-goes-on.html
+decisions/0146-which-token-a-request-to-storage-goes-out-with.html
 decisions/README.html
 guide/delivery.html
 guide/evaluate.html

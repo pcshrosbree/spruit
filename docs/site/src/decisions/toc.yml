@@ -276,3 +276,7 @@
   href: ../../../decisions/0142-a-token-that-was-found-good-once.md
 - name: "0143. Two rules for a writer: the second 60, and spaces in a content type"
   href: ../../../decisions/0143-two-rules-for-a-writer-the-second-60-and-spaces-in-a-content-type.md
+- name: "0144. The token that Spruit holds counts as a request goes on"
+  href: ../../../decisions/0144-the-token-that-spruit-holds-counts-as-a-request-goes-on.md
+- name: "0146. Which token a request to storage goes out with"
+  href: ../../../decisions/0146-which-token-a-request-to-storage-goes-out-with.md

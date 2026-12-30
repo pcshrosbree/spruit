@@ -2,7 +2,7 @@
 
 > *Spruit reads a Capture file from storage in parts. This record says exactly when an answer brings the part that Spruit asked for, which of its bytes count if something goes wrong on the way, and what it means if storage refuses. The aim is that no wrong byte gets into an event, and that a sound file isn't taken for one that has changed or gone.*
 
-- **Status:** Superseded in part by [0137](0137-when-memory-runs-out-or-spruit-makes-a-mistake.md)
+- **Status:** Superseded in part by [0137](0137-when-memory-runs-out-or-spruit-makes-a-mistake.md) and [0146](0146-which-token-a-request-to-storage-goes-out-with.md)
 - **Date:** 2026-12-28
 - **Deciders:** Peter Shrosbree
 - **Adds to:** [0070](0070-a-file-that-cannot-be-read-ends-the-read.md) (points 2 and 4), [0072](0072-the-storage-library.md) (points 4, 7 and 8), [0083](0083-a-capture-file-that-changes.md) (point 1) and [0111](0111-when-storage-gives-wrong-answers-or-lists-without-an-end.md) (points 1 and 2)
