@@ -1,7 +1,5 @@
 using System.Runtime.ExceptionServices;
-using System.Runtime.InteropServices;
 using Spruit.EventHubs.Capture;
-using Spruit.EventHubs.Events;
 
 namespace Spruit.EventHubs.Reading;
 
@@ -117,7 +115,7 @@ internal sealed class MemoryFilesReader(IReadOnlyList<ListedFile> files, Start s
         }
         catch (Exception fault) when (fault is CaptureFormatException or OutOfMemoryException)
         {
-            _steps.Fails(KindOf(fault), fault);
+            _steps.Fails(FilesErrors.KindOf(fault), fault);
             return;
         }
         if (_file is null)
@@ -141,7 +139,7 @@ internal sealed class MemoryFilesReader(IReadOnlyList<ListedFile> files, Start s
         }
         catch (Exception fault) when (fault is CaptureFormatException or OutOfMemoryException)
         {
-            _steps.Fails(KindOf(fault), fault);
+            _steps.Fails(FilesErrors.KindOf(fault), fault);
             return;
         }
         if (isThere)
@@ -154,16 +152,6 @@ internal sealed class MemoryFilesReader(IReadOnlyList<ListedFile> files, Start s
         }
     }
 
-    private static FailureKind KindOf(Exception fault) =>
-        fault is not CaptureFormatException format
-            ? FailureKind.NoMemory
-            : format.Error switch
-            {
-                CaptureError.LimitExceeded => FailureKind.SomebodyHasToAct,
-                CaptureError.UnexpectedSchema or CaptureError.UnsupportedCodec => FailureKind.CannotBeUsed,
-                _ => FailureKind.Damaged,
-            };
-
     /// <summary>Ends the read with what the steps say, and with the last event that the program has had.</summary>
     /// <exception cref="CaptureFormatException">A file that is there cannot be read.</exception>
     private FilesItem Fail()
@@ -175,29 +163,19 @@ internal sealed class MemoryFilesReader(IReadOnlyList<ListedFile> files, Start s
         }
         FilesFault<Exception> failure = _steps.Failure.GetValueOrDefault();
         ListedFile file = _files[failure.File];
-        // The same event must not come twice. If the numbers begin again, a lower one is another event.
-        long? newStart =
-            failure.BeginsAgain || _lastGiven is null || failure.NewStart > _lastGiven ? failure.NewStart : null;
-        Exception? error = failure.Event is EventAtFault found
-            ? CaptureFormatException.OfEvent(
-                CaptureFileReader.ErrorOf(found.Fault),
-                found.Block,
-                found.Place,
-                found.Number,
-                _lastGiven
-            )
-            : failure.Error;
-        if (error is CaptureFormatException format)
-        {
-            format.SetFile(file.Name);
-            format.SetLast(_lastGiven);
-            format.NewStart = newStart;
-        }
-        if (error is not null)
+        if (
+            (
+                FilesErrors.Of(failure, failure.Error as CaptureFormatException, file.Name, _lastGiven) ?? failure.Error
+            ) is
+            { } error
+        )
         {
             ExceptionDispatchInfo.Throw(error);
         }
-        Failure = FilesFailure.OfFile(file.Name, file.Why.GetValueOrDefault(), _lastGiven) with { NewStart = newStart };
+        Failure = FilesFailure.OfFile(file.Name, file.Why.GetValueOrDefault(), _lastGiven) with
+        {
+            NewStart = FilesErrors.NewStartOf(failure, _lastGiven),
+        };
         return FilesItem.Failed;
     }
 
@@ -210,17 +188,5 @@ internal sealed class MemoryFilesReader(IReadOnlyList<ListedFile> files, Start s
             names.Add(_files[place].Name);
         }
         return FilesFailure.OffsetNotFound(names, search.UnreadCount, search.OtherNumber);
-    }
-
-    /// <summary>The events of a block as the decoder has stored them.</summary>
-    [StructLayout(LayoutKind.Auto)]
-    private readonly struct StoredBlock(List<StoredEvent> events) : IBlockEvents
-    {
-        public int Count => events.Count;
-
-        public EventFields this[int place] =>
-            new(events[place].SequenceNumber, EventResolver.EnqueuedTimeOf(events[place]), events[place].Offset);
-
-        public string OffsetAt(int place) => events[place].Offset;
     }
 }

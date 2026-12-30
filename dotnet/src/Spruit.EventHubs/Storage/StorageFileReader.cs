@@ -13,11 +13,11 @@ namespace Spruit.EventHubs.Storage;
 /// <param name="Length">How many bytes it has. Nothing behind them is asked for.</param>
 internal sealed record StoredFile(string Name, EntryAddress Entry, string ETag, long Length);
 
-/// <summary>What all requests for the parts of files have in common.</summary>
+/// <summary>What all requests about files have in common, but for the listing.</summary>
 /// <param name="Container">The container of the files.</param>
 /// <param name="Strategy">The program's, or Spruit's own.</param>
 /// <param name="Hub">What the hub remembers of storage.</param>
-/// <param name="Limit">For one part with all its tries. Null for none.</param>
+/// <param name="Limit">For one part, or for one question, with all its tries. Null for none.</param>
 /// <param name="Clock">The clock.</param>
 internal sealed record PartSource(
     StorageContainer Container,
@@ -27,8 +27,14 @@ internal sealed record PartSource(
     TimeProvider Clock
 )
 {
-    /// <summary>Puts a layer for faults around what sends. Null for none.</summary>
+    /// <summary>Puts a layer for faults around what sends for a part. Null for none.</summary>
     public Func<StorageWork<int>, IRequestWork<StorageAnswer<int>>>? Around { get; init; }
+
+    /// <summary>The same for the question what an entry is.</summary>
+    public Func<
+        StorageWork<EntryProperties>,
+        IRequestWork<StorageAnswer<EntryProperties>>
+    >? AroundQuestion { get; init; }
 
     /// <summary>Fetches the bytes from this place on, as many as the memory has room for.</summary>
     /// <param name="file">The file.</param>
@@ -53,6 +59,29 @@ internal sealed record PartSource(
             cancellationToken,
             Around
         );
+
+    /// <summary>Asks what an entry is, with all tries.</summary>
+    /// <param name="entry">Its address.</param>
+    /// <param name="stop">The program's.</param>
+    /// <returns>How it ended, and what came of the last look for a token.</returns>
+    public async Task<(RequestResult<StorageAnswer<EntryProperties>> Request, TokenResult Token)> AskAsync(
+        EntryAddress entry,
+        CancellationToken stop
+    )
+    {
+        StorageWork<EntryProperties> sends = Container.PropertiesWork(entry);
+        RequestRun<StorageAnswer<EntryProperties>> run = new(
+            RequestKind.ReadFile,
+            AroundQuestion?.Invoke(sends) ?? sends,
+            Strategy,
+            Hub,
+            Limit,
+            Clock,
+            stop
+        );
+        await run.RunAsync().ConfigureAwait(false);
+        return (run.Take(), sends.Token);
+    }
 }
 
 /// <summary>What a step of the read has come to.</summary>
@@ -69,17 +98,17 @@ internal enum FileStep
 }
 
 /// <summary>
-/// Reads the events of one file from storage, block after block, with one request at a time. For one loop.
+/// Reads the blocks of one file from storage, one after another, with one request at a time. For one loop.
 /// </summary>
 /// <remarks>
-/// What to read is for the <see cref="FileWindow"/> to say, as for a file on a disk, so both give the same events and errors. If a request
+/// What to read is for the <see cref="FileWindow"/> to say, as for a file on a disk, so both give the same blocks and errors. It doesn't judge the events. If a request
 /// fails for good, the bytes before the first missing one still count: what the decoder makes of them comes out first, and a fault
 /// in them is the error (CAP-36). Every end is final, and the loop calls nothing after it.
 /// </remarks>
 /// <param name="source">Where the parts come from.</param>
 /// <param name="file">The file.</param>
 /// <param name="limits">The limits of the read.</param>
-/// <param name="state">The read goes on with it. It may have it from an earlier file.</param>
+/// <param name="state">Takes the events of each block as they are stored. The read may have it from an earlier file.</param>
 /// <param name="stop">The program's.</param>
 /// <param name="part">The size of a part. Only a test takes another one.</param>
 internal sealed class StorageFileReader(
@@ -106,8 +135,8 @@ internal sealed class StorageFileReader(
     /// <summary>Why needed bytes cannot be had, once a step has said so.</summary>
     public FileFailure? Failure { get; private set; }
 
-    /// <summary>The events of the block that was read last, up to one that cannot be used.</summary>
-    public List<EventHubsEvent> Events => state.Events;
+    /// <summary>Where the block that was read last starts in the file.</summary>
+    public long BlockOffset => Reader.BlockOffset;
 
     /// <summary>There from a good end of <see cref="OpenAsync"/> on, and the loop calls nothing else before.</summary>
     private CaptureFileReader Reader => _reader!; // As the line above says.
@@ -135,20 +164,17 @@ internal sealed class StorageFileReader(
         catch (CaptureFormatException fault)
         {
             fault.SetFile(file.Name);
-            // An earlier file can have given it (ITEM-22). In a block, the decoder sees to it.
-            fault.SetLast(state.Resolver.LastGiven);
             throw;
         }
     }
 
     /// <summary>
-    /// Reads the next block into <see cref="Events"/>. After the caller has given the events out, it asks <see cref="ThrowIfAtFault"/> before
-    /// it goes on.
+    /// Reads the next block, and leaves its events in the state as they are stored. Nobody has judged them yet.
     /// </summary>
     /// <exception cref="CaptureFormatException">The block is damaged or goes over a limit.</exception>
     /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
     /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
-    public async Task<FileStep> ReadBlockAsync()
+    public async ValueTask<FileStep> ReadBlockAsync()
     {
         // Before each block, also if its bytes are there already.
         if (stop.IsCancellationRequested)
@@ -156,7 +182,7 @@ internal sealed class StorageFileReader(
             if (_failed is { } failed)
             {
                 // The cancellation does not replace what the strategy threw (decision 0104, point 1). This throws in each case.
-                Failure = FileFailure.Of(failed, state.Resolver.LastGiven, stop);
+                Failure = FileFailure.Of(failed.Request, failed.Token, stop);
             }
             stop.ThrowIfCancellationRequested();
         }
@@ -170,23 +196,7 @@ internal sealed class StorageFileReader(
         }
         try
         {
-            return Reader.ReadBlock(_window.Bytes) ? FileStep.Block : FileStep.End;
-        }
-        catch (CaptureFormatException fault)
-        {
-            fault.SetFile(file.Name);
-            throw;
-        }
-    }
-
-    /// <summary>Ends the read if the block has an event that cannot be used.</summary>
-    /// <remarks>It does not ask for the length again, as for a file on a disk. Each part was of the listed version.</remarks>
-    /// <exception cref="CaptureFormatException">It has one.</exception>
-    public void ThrowIfAtFault()
-    {
-        try
-        {
-            Reader.ThrowIfAtFault();
+            return Reader.ReadStored(_window.Bytes) ? FileStep.Block : FileStep.End;
         }
         catch (CaptureFormatException fault)
         {
@@ -203,7 +213,7 @@ internal sealed class StorageFileReader(
     {
         if (_failed is { } failed)
         {
-            Failure = FileFailure.Of(failed, state.Resolver.LastGiven, stop);
+            Failure = FileFailure.Of(failed.Request, failed.Token, stop);
             return false;
         }
         // The piece of the window is lent until the task is over.

@@ -104,8 +104,9 @@ internal sealed class CaptureFileReader
     /// <exception cref="CaptureFormatException">The block is damaged or goes over a limit.</exception>
     public bool ReadStored() => ReadStored(_file);
 
+    /// <summary>The same with a window that holds what <see cref="Blocks"/> asked for.</summary>
     /// <exception cref="CaptureFormatException">The block is damaged or goes over a limit.</exception>
-    private bool ReadStored(in CaptureWindow file)
+    public bool ReadStored(in CaptureWindow file)
     {
         // First, so that the events of the block before can be collected while this one is decoded.
         _state.StartBlock();

@@ -72,6 +72,9 @@ internal sealed class PartitionListing(PartitionNames names, ListBounds bounds)
     /// <summary>The list has gone over a bound. Nothing more is kept, and the read has to end.</summary>
     public bool IsTooLong { get; private set; }
 
+    /// <summary>How many entries had a name that almost fits (ITEM-23). None of them is kept.</summary>
+    public long AlmostFitting { get; private set; }
+
     /// <summary>How many entries are kept. After <see cref="PutInOrder"/>, each name is there once.</summary>
     public int Count => _files.Count;
 
@@ -100,6 +103,7 @@ internal sealed class PartitionListing(PartitionNames names, ListBounds bounds)
     public NameKind Add(ListedBlob blob)
     {
         NameKind kind = names.Judge(blob.Name, out FileName? file);
+        AlmostFitting += kind is NameKind.AlmostFits ? 1 : 0;
         if (file is not FileName name || IsTooLong)
         {
             return kind;

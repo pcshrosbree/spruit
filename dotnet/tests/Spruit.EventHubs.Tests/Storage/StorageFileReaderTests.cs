@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using Shouldly;
 using Spruit.EventHubs.Capture;
+using Spruit.EventHubs.Events;
 using Spruit.EventHubs.Reading;
 using Spruit.EventHubs.Retries;
 using Spruit.EventHubs.Storage;
@@ -118,24 +119,24 @@ public sealed class StorageFileReaderTests
             Around = around,
         };
         StoredFile stored = new(Name, container.AddressOf(Name).ShouldNotBeNull(), Tag, file.Length);
-        StorageFileReader reader = new(
-            source,
-            stored,
-            limits ?? CaptureLimits.Default,
-            state ?? new ReadState(),
-            stop ?? Cancel,
-            part
-        );
+        state ??= new ReadState();
+        StorageFileReader reader = new(source, stored, limits ?? CaptureLimits.Default, state, stop ?? Cancel, part);
         List<string> events = [];
         Exception? error = await Record.ExceptionAsync(() =>
-            LoopAsync(reader, events, afterEach).WaitAsync(s_longEnough, Cancel)
+            LoopAsync(reader, state, events, afterEach).WaitAsync(s_longEnough, Cancel)
         );
         // Each of them: another version's bytes must not come.
         server.Requests.ShouldAllBe(request => request.Headers["If-Match"] == $"\"{Tag}\"");
         return new Came(events, reader.Failure, error, server.Requests);
     }
 
-    private static async Task LoopAsync(StorageFileReader reader, List<string> events, Action? afterEach)
+    /// <summary>Reads block after block, and judges the events as the reader of a file in memory does.</summary>
+    private static async Task LoopAsync(
+        StorageFileReader reader,
+        ReadState state,
+        List<string> events,
+        Action? afterEach
+    )
     {
         if (!await reader.OpenAsync())
         {
@@ -143,12 +144,24 @@ public sealed class StorageFileReaderTests
         }
         while (await reader.ReadBlockAsync() is FileStep.Block)
         {
-            foreach (EventHubsEvent found in reader.Events)
+            EventError? fault = state.Resolver.ResolveBlock(state.Stored.Events, state.Events);
+            foreach (EventHubsEvent found in state.Events)
             {
                 events.Add(Loop.AllOf(found));
                 afterEach?.Invoke();
             }
-            reader.ThrowIfAtFault();
+            if (fault is { } wrong)
+            {
+                CaptureFormatException error = CaptureFormatException.OfEvent(
+                    CaptureFileReader.ErrorOf(wrong.Fault),
+                    reader.BlockOffset,
+                    wrong.Place,
+                    wrong.SequenceNumber,
+                    state.Resolver.LastGiven
+                );
+                error.SetFile(Name);
+                throw error;
+            }
         }
     }
 
@@ -227,18 +240,6 @@ public sealed class StorageFileReaderTests
         came.Requests.ShouldBeEmpty();
     }
 
-    /// <summary>The state goes on from file to file. So an error in the second one still says which event came out last.</summary>
-    [Fact]
-    public async Task Read_TheNextFilesHeaderIsDamaged_NamesTheLastEventOfTheFileBefore()
-    {
-        ReadState state = new();
-        (await ReadAsync(ThreeBlocks, StorageFileReader.PartBytes, state: state)).Events.Count.ShouldBe(6);
-
-        Came came = await ReadAsync("no Avro file"u8.ToArray(), StorageFileReader.PartBytes, state: state);
-
-        came.Error.ShouldBeOfType<CaptureFormatException>().LastSequenceNumber.ShouldBe(6);
-    }
-
     /// <summary>What the strategy threw, or a lack of memory, goes before a cancellation that has come as well.</summary>
     [Theory]
     [InlineData(true)]
@@ -263,7 +264,7 @@ public sealed class StorageFileReaderTests
         );
 
         Exception came = Should.Throw<Exception>(() =>
-            FileFailure.Of(failed, last: null, new CancellationToken(canceled: true))
+            FileFailure.Of(failed.Request, failed.Token, new CancellationToken(canceled: true))
         );
 
         came.GetType().ShouldBe(hasThrown ? typeof(InvalidOperationException) : typeof(OutOfMemoryException));
@@ -300,7 +301,6 @@ public sealed class StorageFileReaderTests
         came.Events.ShouldBe(FromMemory(file).Events.Take(4));
         FileFailure failure = came.Failure.ShouldNotBeNull();
         (failure.Kind, failure.End.LastFailure).ShouldBe((FileFailureKind.RequestFailed, RetryFailure.BrokenOff));
-        failure.LastSequenceNumber.ShouldBe(4);
         came.Requests.Count.ShouldBe(1);
     }
 
@@ -376,7 +376,6 @@ public sealed class StorageFileReaderTests
         FileFailure failure = came.Failure.ShouldNotBeNull();
         failure.Kind.ToString().ShouldBe(kind);
         failure.Head.ShouldNotBeNull().Status.ShouldBe(status);
-        failure.LastSequenceNumber.ShouldBe(refused == 1 ? null : 2);
         came.Events.Count.ShouldBe(refused == 1 ? 0 : 2);
         came.Requests.Count.ShouldBe(refused);
     }
@@ -522,7 +521,7 @@ public sealed class StorageFileReaderTests
             new TokenResult(IsThere: true)
         );
 
-        Should.Throw<OutOfMemoryException>(() => FileFailure.Of(failed, last: null, Cancel));
+        Should.Throw<OutOfMemoryException>(() => FileFailure.Of(failed.Request, failed.Token, Cancel));
     }
 
     /// <summary>
