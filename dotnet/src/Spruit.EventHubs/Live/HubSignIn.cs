@@ -19,7 +19,8 @@ namespace Spruit.EventHubs.Live;
 /// </remarks>
 internal sealed class HubSignIn
 {
-    private const string Scope = "https://eventhubs.azure.net/.default";
+    /// <summary>What a token for Event Hubs is asked for.</summary>
+    public const string Scope = "https://eventhubs.azure.net/.default";
 
     /// <summary>The time of day can be set anew, and no timer hears of that. So the loop looks at it at least this often.</summary>
     private static readonly TimeSpan s_longestSleep = TimeSpan.FromMinutes(1);
