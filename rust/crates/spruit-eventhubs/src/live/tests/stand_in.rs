@@ -15,14 +15,14 @@ use crate::live::hub::{
 
 /// How many messages a call gets, if several are there.
 #[derive(Debug, Clone, Copy)]
-pub(in crate::live) enum HandsOver {
+pub(crate) enum HandsOver {
     One,
     All,
 }
 
 /// The hub. A clone is the same hub.
 #[derive(Debug, Clone)]
-pub(in crate::live) struct StandIn(Arc<Mutex<World>>);
+pub(crate) struct StandIn(Arc<Mutex<World>>);
 
 #[derive(Debug)]
 struct World {
@@ -58,7 +58,7 @@ struct Link {
 
 /// A receiver of the stand-in's.
 #[derive(Debug)]
-pub(in crate::live) struct StandInReceiver {
+pub(crate) struct StandInReceiver {
     hub: StandIn,
     connection: u64,
 }
@@ -68,7 +68,7 @@ struct UnderWay(StandIn);
 
 impl StandIn {
     /// A hub that never had an event. There is room for so many messages, whatever their size.
-    pub(in crate::live) fn new(hands_over: HandsOver, messages: usize) -> Self {
+    pub(crate) fn new(hands_over: HandsOver, messages: usize) -> Self {
         Self(Arc::new(Mutex::new(World {
             hands_over,
             room: Room {
@@ -87,7 +87,7 @@ impl StandIn {
     }
 
     /// The hub gets an event with this number and this message.
-    pub(in crate::live) fn gets(&self, number: i64, message: Vec<u8>) {
+    pub(crate) fn gets(&self, number: i64, message: Vec<u8>) {
         let mut world = self.world();
         assert!(number > world.last_given, "the hub gives rising numbers");
         world.last_given = number;
@@ -96,25 +96,25 @@ impl StandIn {
     }
 
     /// The hub has given this number to an event, and holds it no longer.
-    pub(in crate::live) fn has_given(&self, number: i64) {
+    pub(crate) fn has_given(&self, number: i64) {
         let mut world = self.world();
         world.last_given = world.last_given.max(number);
     }
 
     /// The hub removes its events up to this number.
-    pub(in crate::live) fn removes_up_to(&self, number: i64) {
+    pub(crate) fn removes_up_to(&self, number: i64) {
         self.world().held.retain(|&held, _| held > number);
     }
 
     /// Nothing gets through any more on the connections that are open now.
-    pub(in crate::live) fn falls_silent(&self) {
+    pub(crate) fn falls_silent(&self) {
         for link in self.world().links.values_mut() {
             link.is_silent = true;
         }
     }
 
     /// What the silence has held up comes through.
-    pub(in crate::live) fn goes_on(&self) {
+    pub(crate) fn goes_on(&self) {
         let mut world = self.world();
         for link in world.links.values_mut() {
             link.is_silent = false;
@@ -123,7 +123,7 @@ impl StandIn {
     }
 
     /// Every open receiver ends with this. What a silence has held up is lost.
-    pub(in crate::live) fn ends(&self, kind: EndingKind, condition: Option<Condition>) {
+    pub(crate) fn ends(&self, kind: EndingKind, condition: Option<Condition>) {
         for (&connection, link) in &mut self.world().links {
             link.ends(Ending {
                 kind,
@@ -135,12 +135,12 @@ impl StandIn {
     }
 
     /// From now on, no opening gets an answer.
-    pub(in crate::live) fn answers_no_opening(&self) {
+    pub(crate) fn answers_no_opening(&self) {
         self.world().answers_openings = false;
     }
 
     /// From now on, every opening gets its answer, also one that waits.
-    pub(in crate::live) fn answers_openings(&self) {
+    pub(crate) fn answers_openings(&self) {
         let mut world = self.world();
         world.answers_openings = true;
         for waker in std::mem::take(&mut world.openings_wait) {
@@ -148,17 +148,17 @@ impl StandIn {
         }
     }
 
-    pub(in crate::live) fn openings(&self) -> u64 {
+    pub(crate) fn openings(&self) -> u64 {
         self.world().openings
     }
 
     /// So many receivers are open, or about to be.
-    pub(in crate::live) fn still_open(&self) -> usize {
+    pub(crate) fn still_open(&self) -> usize {
         let world = self.world();
         world.links.len() + world.openings_under_way
     }
 
-    pub(in crate::live) fn sent(&self) -> usize {
+    pub(crate) fn sent(&self) -> usize {
         self.world().sent
     }
 

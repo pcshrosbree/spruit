@@ -47,6 +47,11 @@ impl<'f> MemoryRead<'f> {
         }
     }
 
+    #[cfg(feature = "storage")]
+    pub(super) fn file_count(&self) -> usize {
+        self.files.len()
+    }
+
     /// The program can keep a read that is over, and it needs neither the last block nor the open file then.
     fn lets_go(&mut self) {
         self.open = None;

@@ -197,6 +197,12 @@ impl EventBatch {
         Ok(())
     }
 
+    /// Leaves only so many of its events, from the first one on.
+    #[cfg(feature = "storage")]
+    pub(crate) fn cut_to(&mut self, count: usize) {
+        self.rows.events.truncate(count);
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.rows.events.is_empty()
     }

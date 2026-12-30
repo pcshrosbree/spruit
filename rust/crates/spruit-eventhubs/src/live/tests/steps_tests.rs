@@ -77,9 +77,9 @@ fn the_first_event_is_compared_with_that_of_the_checkpoint() {
             (event(position(4, 50), "o"), None, Then::NotRising),
         ] {
             let mut steps = from_checkpoint(side);
-            assert!(steps.compares());
+            assert!(steps.compares() && !steps.has_met_an_event());
             assert_eq!(steps.comes(arrival), Outcome { gap, then });
-            assert!(!steps.compares(), "it happens once");
+            assert!(!steps.compares() && steps.has_met_an_event());
         }
     }
 }
