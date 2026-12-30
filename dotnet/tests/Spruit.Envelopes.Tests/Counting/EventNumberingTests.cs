@@ -51,18 +51,12 @@ public sealed class EventNumberingTests
         Sent? first = null;
 
         batch
-            .TryAdd(
-                Program.Details,
-                ownProperties: null,
-                0,
-                (_, envelope) =>
-                {
-                    first = new Sent(envelope);
-                    ShouldBeRefused(call, batch);
-                    return true;
-                },
-                out _
-            )
+            .TryAdd(Program.Details, ownProperties: null, 0, (_, envelope) =>
+            {
+                first = new Sent(envelope);
+                ShouldBeRefused(call, batch);
+                return true;
+            })
             .ShouldBeTrue();
 
         Sent second = batch.Add();
@@ -80,15 +74,17 @@ public sealed class EventNumberingTests
         using NumberedBatch batch = _numbering.BeginBatch();
         batch.Add();
 
-        SendEnd end = await batch.SendAsync(
-            0,
-            (_, _) =>
-            {
-                ShouldBeRefused(call, batch);
-                return Task.CompletedTask;
-            },
-            CancellationToken.None
-        );
+        SendEnd end = await batch
+            .SendAsync(
+                0,
+                (_, _) =>
+                {
+                    ShouldBeRefused(call, batch);
+                    return Task.CompletedTask;
+                },
+                CancellationToken.None
+            )
+            .ToldAsync();
 
         end.ShouldBe(SendEnd.Confirmed);
         _numbering.Next().Number.ShouldBe(Properties.Padded(2));
@@ -101,15 +97,17 @@ public sealed class EventNumberingTests
     {
         Sent last = await _numbering.SendOneAsync();
 
-        SendEnd end = await _numbering.EndRunAsync(
-            0,
-            (_, _, _) =>
-            {
-                ShouldBeRefused(call, batch: null);
-                return Task.CompletedTask;
-            },
-            CancellationToken.None
-        );
+        SendEnd end = await _numbering
+            .EndRunAsync(
+                0,
+                (_, _, _) =>
+                {
+                    ShouldBeRefused(call, batch: null);
+                    return Task.CompletedTask;
+                },
+                CancellationToken.None
+            )
+            .ToldAsync();
 
         end.ShouldBe(SendEnd.Confirmed);
         using NumberedBatch next = _numbering.BeginBatch();
@@ -122,7 +120,7 @@ public sealed class EventNumberingTests
         using CancellationTokenSource stop = new();
         TaskCompletionSource end = new();
         Sent last = await _numbering.SendOneAsync();
-        Task<SendEnd> close = _numbering.EndRunAsync(end, static (end, _, _) => end.Task, stop.Token);
+        Task<SendOutcome> close = _numbering.EndRunAsync(end, static (end, _, _) => end.Task, stop.Token);
 
         await stop.CancelAsync();
         close.IsCompleted.ShouldBeFalse();
@@ -130,7 +128,7 @@ public sealed class EventNumberingTests
         ShouldBeRefused("close", batch: null);
         end.SetResult();
 
-        (await close).ShouldBe(SendEnd.Confirmed);
+        (await close).ShouldBe(SendOutcome.Confirmed);
         using NumberedBatch next = _numbering.BeginBatch();
         next.Add()["spruitended"].ShouldBe($"all;{last["spruitrun"]},2,2");
     }
@@ -142,16 +140,18 @@ public sealed class EventNumberingTests
         using NumberedBatch batch = _numbering.BeginBatch();
         Sent sent = batch.Add();
 
-        SendEnd end = await batch.SendAsync(
-            0,
-            (_, _) =>
-            {
-                batch.Dispose();
-                next = _numbering.BeginBatch();
-                return Task.CompletedTask;
-            },
-            CancellationToken.None
-        );
+        SendEnd end = await batch
+            .SendAsync(
+                0,
+                (_, _) =>
+                {
+                    batch.Dispose();
+                    next = _numbering.BeginBatch();
+                    return Task.CompletedTask;
+                },
+                CancellationToken.None
+            )
+            .ToldAsync();
 
         end.ShouldBe(SendEnd.NotKnown);
         using (next)
@@ -178,12 +178,12 @@ public sealed class EventNumberingTests
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default
         );
-        Task<SendEnd> send = batch.SendAsync(end.Task);
+        Task<SendOutcome> send = batch.SendAsync(end.Task);
 
         end.SetResult();
 
         await first;
-        (atOnce, await send).ShouldBe((SendEnd.Confirmed, SendEnd.Confirmed));
+        (atOnce, await send).ShouldBe((SendEnd.Confirmed, SendOutcome.Confirmed));
         _numbering.Next().Number.ShouldBe(Properties.Padded(2));
     }
 
@@ -220,18 +220,18 @@ public sealed class EventNumberingTests
         TaskCompletionSource nextEnd = new();
         using NumberedBatch old = _numbering.BeginBatch();
         old.Add();
-        Task<SendEnd> oldSend = old.SendAsync(oldEnd.Task);
+        Task<SendOutcome> oldSend = old.SendAsync(oldEnd.Task);
         old.Dispose();
         using NumberedBatch next = _numbering.BeginBatch();
         next.Add();
-        Task<SendEnd> nextSend = next.SendAsync(nextEnd.Task);
+        Task<SendOutcome> nextSend = next.SendAsync(nextEnd.Task);
 
         oldEnd.SetResult();
 
-        (await oldSend).ShouldBe(SendEnd.NotKnown);
+        (await oldSend.ToldAsync()).ShouldBe(SendEnd.NotKnown);
         Should.Throw<InvalidOperationException>(_numbering.BeginBatch);
         nextEnd.SetResult();
-        (await nextSend).ShouldBe(SendEnd.Confirmed);
+        (await nextSend).ShouldBe(SendOutcome.Confirmed);
         _numbering.Next().Number.ShouldBe(Properties.Padded(2));
     }
 
@@ -243,7 +243,7 @@ public sealed class EventNumberingTests
         using NumberedBatch batch = _numbering.BeginBatch();
         batch.Add();
         CancellationToken given = default;
-        Task<SendEnd> send = batch.SendAsync(
+        Task<SendOutcome> send = batch.SendAsync(
             end,
             (end, cancellation) =>
             {
@@ -257,7 +257,7 @@ public sealed class EventNumberingTests
         send.IsCompleted.ShouldBeFalse();
         end.SetResult();
 
-        (await send).ShouldBe(SendEnd.Confirmed);
+        (await send).ShouldBe(SendOutcome.Confirmed);
         given.ShouldBe(stop.Token);
     }
 
@@ -274,39 +274,24 @@ public sealed class EventNumberingTests
         _numbering.Next().Number.ShouldBe(Properties.Padded(1));
     }
 
-    [Fact]
-    public async Task Send_ThatFails_GivesTheProgramsOwnException()
-    {
-        ProgramException own = new();
-        using NumberedBatch batch = _numbering.BeginBatch();
-        batch.Add();
-
-        (await Should.ThrowAsync<ProgramException>(batch.SendAsync(Task.FromException(own)))).ShouldBeSameAs(own);
-
-        batch.End.ShouldBe(SendEnd.NotKnown);
-    }
-
     /// <summary>
     /// If memory runs out while an async method sets up a wait, it skips a plain <c>finally</c>, and the object would stay blocked. No test can
     /// bring that about, so this one looks at the form of what the compiler made: a <c>catch</c> isn't skipped.
     /// </summary>
     [Fact]
-    public void AsyncMethods_OfTheCounting_HaveNoPlainFinally()
+    public void AsyncMethods_OfThePackage_HaveNoPlainFinally()
     {
         MethodInfo[] steps =
         [
             .. typeof(EventNumbering)
                 .Assembly.GetTypes()
-                .Where(type =>
-                    string.Equals(type.Namespace, typeof(EventNumbering).Namespace, StringComparison.Ordinal)
-                    && type.IsAssignableTo(typeof(IAsyncStateMachine))
-                )
+                .Where(type => type.IsAssignableTo(typeof(IAsyncStateMachine)))
                 .Select(type =>
                     type.GetMethod("MoveNext", BindingFlags.Instance | BindingFlags.NonPublic).ShouldNotBeNull()
                 ),
         ];
 
-        steps.Length.ShouldBe(2);
+        steps.Length.ShouldBe(3);
         foreach (MethodInfo step in steps)
         {
             IList<ExceptionHandlingClause> clauses = step.GetMethodBody().ShouldNotBeNull().ExceptionHandlingClauses;
@@ -323,7 +308,7 @@ public sealed class EventNumberingTests
 
         Should
             .Throw<ProgramException>(() =>
-                batch.TryAdd(Program.Details, ownProperties: null, own, static (own, _) => throw own, out _)
+                batch.TryAdd(Program.Details, ownProperties: null, own, static (own, _) => throw own)
             )
             .ShouldBeSameAs(own);
 
@@ -337,7 +322,7 @@ public sealed class EventNumberingTests
         Sent first = batch.Add();
         KeyValuePair<string, object?>[] nameless = [new(null!, "text")]; // It is what the test is about.
 
-        Should.Throw<ArgumentException>(() => batch.TryAdd(Program.Details, nameless, 0, static (_, _) => true, out _));
+        Should.Throw<ArgumentException>(() => batch.TryAdd(Program.Details, nameless, 0, static (_, _) => true));
 
         Sent second = batch.Add();
         (second["spruitrun"], second["spruitnumber"]).ShouldBe((first["spruitrun"], Properties.Padded(2)));
@@ -352,18 +337,12 @@ public sealed class EventNumberingTests
         Sent? without = null;
 
         batch
-            .TryAdd(
-                Program.Details,
-                ownProperties: null,
-                0,
-                (_, envelope) =>
-                {
-                    asked++;
-                    without = new Sent(envelope);
-                    return false;
-                },
-                out _
-            )
+            .TryAdd(Program.Details, ownProperties: null, 0, (_, envelope) =>
+            {
+                asked++;
+                without = new Sent(envelope);
+                return false;
+            })
             .ShouldBeFalse();
 
         asked.ShouldBe(1);
@@ -381,9 +360,11 @@ public sealed class EventNumberingTests
         using NumberedBatch batch = _numbering.BeginBatch();
         Dictionary<string, object?> own = new(StringComparer.Ordinal) { ["cloudEvents:id"] = "5" };
 
-        batch.TryAdd(Program.Details, own, 0, static (_, _) => true, out Refusal? refusal).ShouldBeFalse();
+        EnvelopeRefusedException refused = Should.Throw<EnvelopeRefusedException>(() =>
+            batch.TryAdd(Program.Details, own, 0, static (_, _) => true)
+        );
 
-        refusal.ShouldBe(new Refusal(RefusalReason.NameNotAllowed, "cloudEvents:id"));
+        (refused.Reason, refused.Name).ShouldBe((RefusalReason.NameNotAllowed, "cloudEvents:id"));
     }
 
     [Fact]
@@ -391,25 +372,19 @@ public sealed class EventNumberingTests
     {
         EnvelopeDetails details = Program.Details;
         using NumberedBatch batch = _numbering.BeginBatch();
-        batch.TryAdd(
-            details,
-            ownProperties: null,
-            0,
-            (_, _) =>
-            {
-                details = new() { Type = "other", Source = "/other" };
-                return true;
-            },
-            out _
-        );
-        (await batch.SendAsync(Task.CompletedTask)).ShouldBe(SendEnd.Confirmed);
+        batch.TryAdd(details, ownProperties: null, 0, (_, _) =>
+        {
+            details = new() { Type = "other", Source = "/other" };
+            return true;
+        });
+        (await batch.SendAsync(Task.CompletedTask)).ShouldBe(SendOutcome.Confirmed);
 
         (await _numbering.CloseAsync()).ShouldNotBeNull()["source"].ShouldBe(Program.Details.Source);
     }
 
     [Fact]
     public void ClosingEvent_BodyAndContentType_AreAnEmptyObjectInJson() =>
-        (Encoding.UTF8.GetString(ClosingEvent.Body.Span), ClosingEvent.JsonContentType).ShouldBe(
+        (Encoding.UTF8.GetString(default(ClosingEvent).Body.Span), default(ClosingEvent).ContentType).ShouldBe(
             ("{}", "application/json")
         );
 
@@ -418,7 +393,7 @@ public sealed class EventNumberingTests
     {
         using NumberedBatch batch = _numbering.BeginBatch();
 
-        Should.Throw<ArgumentNullException>(() => batch.TryAdd(Program.Details, ownProperties: null, 0, null!, out _)); // It is what the test is about.
+        Should.Throw<ArgumentNullException>(() => batch.TryAdd(Program.Details, ownProperties: null, 0, null!)); // It is what the test is about.
         ShouldThrowAtOnce<ArgumentNullException>(() => batch.SendAsync(0, null!, CancellationToken.None)); // As above.
         batch.Add()["spruitnumber"].ShouldBe(Properties.Padded(1));
         batch.Dispose();
@@ -453,10 +428,10 @@ public sealed class EventNumberingTests
         }
     }
 
-    private static void ShouldThrowAtOnce<TException>(Func<Task<SendEnd>> call)
+    private static void ShouldThrowAtOnce<TException>(Func<Task<SendOutcome>> call)
         where TException : Exception
     {
-        Task<SendEnd>? started = null;
+        Task<SendOutcome>? started = null;
         Should.Throw<TException>(void () => started = call());
         started.ShouldBeNull();
     }

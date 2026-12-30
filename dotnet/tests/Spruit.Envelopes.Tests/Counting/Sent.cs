@@ -1,5 +1,3 @@
-using Spruit.Envelopes.Writing;
-
 namespace Spruit.Envelopes.Tests.Counting;
 
 /// <summary>What a program's own function throws in a test.</summary>

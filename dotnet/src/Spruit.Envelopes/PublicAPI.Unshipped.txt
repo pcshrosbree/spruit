@@ -1,4 +1,9 @@
 #nullable enable
+Spruit.Envelopes.ClosingEvent
+Spruit.Envelopes.ClosingEvent.Body.get -> System.ReadOnlyMemory<byte>
+Spruit.Envelopes.ClosingEvent.ClosingEvent() -> void
+Spruit.Envelopes.ClosingEvent.ContentType.get -> string!
+Spruit.Envelopes.ClosingEvent.Envelope.get -> Spruit.Envelopes.WrittenEnvelope
 Spruit.Envelopes.CloudEventFields
 Spruit.Envelopes.CloudEventFields.CloudEventFields() -> void
 Spruit.Envelopes.CloudEventFields.Id.get -> string!
@@ -9,6 +14,20 @@ Spruit.Envelopes.Envelope.Envelope() -> void
 Spruit.Envelopes.Envelope.TryGetFailure(out Spruit.Envelopes.EnvelopeFailure failure) -> bool
 Spruit.Envelopes.Envelope.TryGetNumbered(out Spruit.Envelopes.NumberedEvent numbered) -> bool
 Spruit.Envelopes.Envelope.TryGetOtherCloudEvent(out Spruit.Envelopes.CloudEventFields other) -> bool
+Spruit.Envelopes.EnvelopeDetails
+Spruit.Envelopes.EnvelopeDetails.Attributes.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+Spruit.Envelopes.EnvelopeDetails.Attributes.init -> void
+Spruit.Envelopes.EnvelopeDetails.ContentType.get -> string?
+Spruit.Envelopes.EnvelopeDetails.ContentType.init -> void
+Spruit.Envelopes.EnvelopeDetails.EnvelopeDetails() -> void
+Spruit.Envelopes.EnvelopeDetails.Id.get -> string?
+Spruit.Envelopes.EnvelopeDetails.Id.init -> void
+Spruit.Envelopes.EnvelopeDetails.PartitionKey.get -> string?
+Spruit.Envelopes.EnvelopeDetails.PartitionKey.init -> void
+Spruit.Envelopes.EnvelopeDetails.Source.get -> string!
+Spruit.Envelopes.EnvelopeDetails.Source.init -> void
+Spruit.Envelopes.EnvelopeDetails.Type.get -> string!
+Spruit.Envelopes.EnvelopeDetails.Type.init -> void
 Spruit.Envelopes.EnvelopeFailure
 Spruit.Envelopes.EnvelopeFailure.MissingField = 1 -> Spruit.Envelopes.EnvelopeFailure
 Spruit.Envelopes.EnvelopeFailure.NotText = 2 -> Spruit.Envelopes.EnvelopeFailure
@@ -18,6 +37,19 @@ Spruit.Envelopes.EnvelopeFailure.WrongCheckValue = 4 -> Spruit.Envelopes.Envelop
 Spruit.Envelopes.EnvelopeFailure.WrongForm = 5 -> Spruit.Envelopes.EnvelopeFailure
 Spruit.Envelopes.EnvelopeProperty
 Spruit.Envelopes.EnvelopeProperty.EnvelopeProperty() -> void
+Spruit.Envelopes.EnvelopeRefusedException
+Spruit.Envelopes.EnvelopeRefusedException.Name.get -> string!
+Spruit.Envelopes.EnvelopeRefusedException.Reason.get -> Spruit.Envelopes.RefusalReason
+Spruit.Envelopes.EnvelopeTaker<TState>
+Spruit.Envelopes.EventNumbering
+Spruit.Envelopes.EventNumbering.BeginBatch() -> Spruit.Envelopes.NumberedBatch!
+Spruit.Envelopes.EventNumbering.EndRunAsync<TState>(TState state, System.Func<TState, Spruit.Envelopes.ClosingEvent, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! send, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Spruit.Envelopes.SendOutcome>!
+Spruit.Envelopes.EventNumbering.EventNumbering(string! partitionId) -> void
+Spruit.Envelopes.EventNumbering.PartitionId.get -> string!
+Spruit.Envelopes.NumberedBatch
+Spruit.Envelopes.NumberedBatch.Dispose() -> void
+Spruit.Envelopes.NumberedBatch.SendAsync<TState>(TState state, System.Func<TState, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! send, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Spruit.Envelopes.SendOutcome>!
+Spruit.Envelopes.NumberedBatch.TryAdd<TState>(Spruit.Envelopes.EnvelopeDetails details, System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, object?>>? ownProperties, TState state, Spruit.Envelopes.EnvelopeTaker<TState>! add) -> bool
 Spruit.Envelopes.NumberedEvent
 Spruit.Envelopes.NumberedEvent.Fields.get -> Spruit.Envelopes.CloudEventFields
 Spruit.Envelopes.NumberedEvent.IsClosing.get -> bool
@@ -26,9 +58,29 @@ Spruit.Envelopes.NumberedEvent.NumberedEvent() -> void
 Spruit.Envelopes.NumberedEvent.PartitionKey.get -> string?
 Spruit.Envelopes.NumberedEvent.Run.get -> Spruit.Envelopes.RunName
 Spruit.Envelopes.PropertyFinder<TEvent>
+Spruit.Envelopes.RefusalReason
+Spruit.Envelopes.RefusalReason.AboveTheBasicPlane = 2 -> Spruit.Envelopes.RefusalReason
+Spruit.Envelopes.RefusalReason.Empty = 0 -> Spruit.Envelopes.RefusalReason
+Spruit.Envelopes.RefusalReason.ForbiddenCharacter = 1 -> Spruit.Envelopes.RefusalReason
+Spruit.Envelopes.RefusalReason.NameNotAllowed = 6 -> Spruit.Envelopes.RefusalReason
+Spruit.Envelopes.RefusalReason.OtherMode = 5 -> Spruit.Envelopes.RefusalReason
+Spruit.Envelopes.RefusalReason.ReadsAsAnError = 3 -> Spruit.Envelopes.RefusalReason
+Spruit.Envelopes.RefusalReason.WrongFormat = 4 -> Spruit.Envelopes.RefusalReason
 Spruit.Envelopes.RunName
 Spruit.Envelopes.RunName.Equals(Spruit.Envelopes.RunName other) -> bool
 Spruit.Envelopes.RunName.RunName() -> void
+Spruit.Envelopes.SendOutcome
+Spruit.Envelopes.SendOutcome.Confirmed = 1 -> Spruit.Envelopes.SendOutcome
+Spruit.Envelopes.SendOutcome.NothingSent = 0 -> Spruit.Envelopes.SendOutcome
+Spruit.Envelopes.SendOutcomeUnknownException
+Spruit.Envelopes.WrittenEnvelope
+Spruit.Envelopes.WrittenEnvelope.Enumerator
+Spruit.Envelopes.WrittenEnvelope.Enumerator.Current.get -> System.Collections.Generic.KeyValuePair<string!, string!>
+Spruit.Envelopes.WrittenEnvelope.Enumerator.Dispose() -> void
+Spruit.Envelopes.WrittenEnvelope.Enumerator.Enumerator() -> void
+Spruit.Envelopes.WrittenEnvelope.Enumerator.MoveNext() -> bool
+Spruit.Envelopes.WrittenEnvelope.GetEnumerator() -> Spruit.Envelopes.WrittenEnvelope.Enumerator
+Spruit.Envelopes.WrittenEnvelope.WrittenEnvelope() -> void
 override Spruit.Envelopes.RunName.Equals(object? obj) -> bool
 override Spruit.Envelopes.RunName.GetHashCode() -> int
 override Spruit.Envelopes.RunName.ToString() -> string!
@@ -39,4 +91,5 @@ static Spruit.Envelopes.EnvelopeProperty.FromText(string! text) -> Spruit.Envelo
 static Spruit.Envelopes.EnvelopeProperty.NotText.get -> Spruit.Envelopes.EnvelopeProperty
 static Spruit.Envelopes.RunName.operator !=(Spruit.Envelopes.RunName left, Spruit.Envelopes.RunName right) -> bool
 static Spruit.Envelopes.RunName.operator ==(Spruit.Envelopes.RunName left, Spruit.Envelopes.RunName right) -> bool
+virtual Spruit.Envelopes.EnvelopeTaker<TState>.Invoke(TState state, Spruit.Envelopes.WrittenEnvelope envelope) -> bool
 virtual Spruit.Envelopes.PropertyFinder<TEvent>.Invoke(TEvent source, string! name) -> Spruit.Envelopes.EnvelopeProperty

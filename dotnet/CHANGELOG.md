@@ -1,7 +1,7 @@
 # Changelog
 
-Notable changes to Spruit's NuGet packages, `Spruit.Core` and `Spruit.EventHubs`. The format is
-based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and each package's
+Notable changes to Spruit's NuGet packages, `Spruit.Core`, `Spruit.EventHubs` and
+`Spruit.Envelopes`. The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and each package's
 versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
 The packages are versioned independently of each other and of the Rust crates, so a release's
@@ -13,6 +13,13 @@ each section. The Rust crates keep their own changelogs, beside each crate.
 
 ### Added
 
+- `Spruit.Envelopes`: `EventNumbering`, which numbers the events that a program sends to one partition with a
+  client of its own. `NumberedBatch` gives each event its number and the properties to set, and calls the
+  program's function that sends. `EndRunAsync` ends a run with a closing event.
+- `Spruit.Envelopes`: `SendOutcome` and `SendOutcomeUnknownException`, which say what became of a send, and
+  `EnvelopeRefusedException`, for an event that can't get a number.
+- `Spruit.Envelopes`: `Envelope.Read`, which reads the identifier and the number that a sender gave an event,
+  and says if they are damaged.
 - `Spruit.EventHubs`: `CaptureFile.ReadEventsFromFile`, which gives the events of a Capture file on a local
   disk. It decodes one block at a time, so the file can be larger than the memory. A fault of the
   disk or the path is one of .NET's own exceptions, such as `IOException`.

@@ -26,7 +26,7 @@ public sealed class NumberingAllocationTests
         int added = 0;
 
         long counted = Allocations.InRounds(Rounds, () =>
-            added += batch.TryAdd(Program.Details, ownProperties: null, 0, static (_, _) => true, out _) ? 1 : 0
+            added += batch.TryAdd(Program.Details, ownProperties: null, 0, static (_, _) => true) ? 1 : 0
         );
         long written = Allocations.InRounds(Rounds, () => _ = EnvelopeWriter.Write(Program.Details, place));
 

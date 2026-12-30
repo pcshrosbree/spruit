@@ -21,7 +21,7 @@ The marks mean:
 | Merge partitions of several hubs into one stream ([groups and merge](../../../design/groups-and-merge.md)) | Designed |
 | Share the work among several copies of a service, and store checkpoints ([coordination](../../../design/coordination.md)) | Designed. How a store refuses the writes of a former owner is open |
 
-Spruit can't send events yet. For the first release, we plan that it writes an identifier and a counter into each event that it sends, and uses both when reading, to find missing and repeated events. Programs can use Spruit to read these fields, but cannot yet use it to write them. The format is that of CloudEvents ([decision 0125](../../../decisions/0125-spruit-can-send-events-and-number-them.md)). The first release requires a .NET writer. When a Rust writer will ship is open. The [roadmap](../../../../ROADMAP.md) has the order of the parts.
+Spruit can't send events yet. For the first release, we plan that it writes an identifier and a counter into each event that it sends, and uses both when reading, to find missing and repeated events. Programs can use Spruit to read these fields. A .NET program that sends events by itself can also use Spruit to number them and to make the fields. The search for missing and repeated events isn't built yet. The format is that of CloudEvents ([decision 0125](../../../decisions/0125-spruit-can-send-events-and-number-them.md)). The first release requires a .NET writer. When a Rust writer will ship is open. The [roadmap](../../../../ROADMAP.md) has the order of the parts.
 
 ## Delivery
 

@@ -7,10 +7,10 @@
 
 # Spruit.Envelopes
 
-**Know which event you have in your hand: its identifier, its number, and a check value that shows damage to them.**
+**Number the events that you send, and know which event you have in your hand when you read: its identifier, its number, and a check value that shows damage to them.**
 
-> **Early development, and not on NuGet yet.** This package reads the fields. Spruit doesn't write them yet, and the check that finds
-> missing and repeated events is still to come. Both are planned.
+> **Early development, and not on NuGet yet.** This package makes the fields for events that you send with your own client, and reads them. The check that
+> finds missing and repeated events is still to come. And no run on Azure has shown yet that Event Hubs Capture keeps these fields unchanged.
 
 Azure gives each event a sequence number, a time and an offset. These alone can't always show whether an event is missing or came twice. If the
 sender numbers its events without holes, a reader can see which numbers are missing between those that it had, and which came twice. *Envelopes* are the fields for that: an identifier, a number and a check value,
@@ -18,6 +18,10 @@ as properties of the event. They have the form of [CloudEvents](https://cloudeve
 
 ## What you can do with it today
 
+- **Number the events that you send,** with the client that you have. An object counts for each partition, and gives you the properties to set on each event.
+  It learns from your own send whether the hub has a batch. If nobody knows, the next events say so, and a reader can tell a number that was never
+  confirmed from one that got lost.
+- **Know what became of each send:** nothing went out, the hub has it, or nobody knows. The three never look alike.
 - **Read the number of an event,** the run to which it belongs, and its type, source and id. Spruit works the check value out again. If it
   doesn't fit the number, the run, the source, the id and the key, Spruit says so and gives no number. Some damage can't show: for example, an event
   that has lost all of Spruit's own fields looks like one that never had a number. The check value doesn't cover the type or the body.
@@ -91,9 +95,40 @@ can't tell: NotText
 
 The fourth event is an ordinary one. In the fifth, somebody has changed the source on the way. The sixth has the property for the key twice, so Spruit's reader dropped both values.
 
+## Number your events
+
+`EventNumbering` counts for one partition. Your program keeps one for each partition to which it sends, for as long as it runs. The steps for each batch:
+
+1. **Begin** one of your client's batches for that partition, and one of Spruit's with `BeginBatch`.
+2. **Add** each event with `TryAdd`. You say its type, its source and, if you like, its key. Your function gets the properties, sets them on the event, and adds it to your
+   client's batch. If there is no room, discard any event your add function prepared. It may carry a number that another event gets.
+   Make a fresh one for the next batch.
+3. **Send** with `SendAsync`. Your function sends your client's batch, and may try again as often as it likes.
+4. When your program stops, **end the run** with `EndRunAsync`. A reader that gets the closing event can check for gaps in its run.
+
+| What the send gives | What it means |
+| --- | --- |
+| `SendOutcome.Confirmed` | Your function ended well: the hub has the events |
+| `SendOutcome.NothingSent` | There was nothing to send |
+| `OperationCanceledException` | It was cancelled before your function was called. Nothing went out |
+| `SendOutcomeUnknownException` | Your function was called and didn't end well. Nobody knows whether the hub has the events. Your own exception is inside. Take every other exception for this one too |
+
+**Spruit can't see these mistakes.** After them, a reader reports losses that never were, or misses real ones:
+
+- **You send without naming the partition, or with a key.** The hub then spreads one run over several partitions. This is the likeliest mistake.
+- **Your function ends well although the hub hasn't confirmed the batch,** for example since it catches the exception.
+- **Your function for adding answers wrongly,** or you change the batch between two tries.
+- **You use one object for two partitions, or a new one for each batch.**
+- **You set a property or a content type on the event that you didn't name to `TryAdd`.**
+- **You take back what you lent to your send,** such as the client's batch, while that send is still running. After an end that nobody knows, it can be.
+
+An event is refused with `EnvelopeRefusedException` if it couldn't be stored or read later, for example for a key with an emoji. The batch goes on without it.
+
 ## Good to know
 
-- **The check value is there for damage. It proves nothing about who sent the event.** Anybody can make a right one.
+- **The check value is there for damage. It proves nothing about who sent the event.** Anybody can make a right one. Whoever may send to the hub, and knows the
+  name of a run, can make a reader take an honest event for a repeat, or hide a loss. Let only senders that you trust send to a hub on whose numbers you rely.
+- **`SendOutcomeUnknownException` prints your own exception with it,** as .NET does with every inner one. If yours can hold something secret, take care where you log it.
 - **The sender chose the source, the id, the type and the key.** They can hold line breaks, or anything else. Escape them before you print them.
 - **Another CloudEvent isn't checked in full.** Spruit looks whether it has version 1.0 and the other required fields, each once and as text. It
   doesn't look whether, for example, the source is a right URI.
@@ -108,7 +143,7 @@ The fourth event is an ordinary one. In the fifth, somebody has changed the sour
 
 ## What is coming
 
-- **Writing:** an object that numbers your events and learns whether each batch was stored.
+- **A program that you can copy,** which numbers events and sends them.
 - **The check:** which events are missing, and which came twice. It leaves the repeats out.
 
 The [roadmap](https://github.com/pcshrosbree/spruit/blob/main/ROADMAP.md#6-an-identifier-and-a-counter-in-each-event) has the order of the parts.

@@ -1,10 +1,14 @@
 using System.Security.Cryptography;
+using Spruit.Envelopes.Counting;
 using Spruit.Envelopes.Writing;
 
-namespace Spruit.Envelopes.Counting;
+namespace Spruit.Envelopes;
 
-/// <summary>The numbers of the events that go out together. The events themselves are in the program's own batch.</summary>
-internal sealed class NumberedBatch : IDisposable
+/// <summary>
+/// The numbers of the events that go out together. The events themselves are in your own batch, one of your client's. Throw both away after the send, and
+/// if you don't send them.
+/// </summary>
+public sealed class NumberedBatch : IDisposable
 {
     /// <summary>The turn has this mark while an event is being added.</summary>
     private readonly object _adding = new();
@@ -32,32 +36,33 @@ internal sealed class NumberedBatch : IDisposable
     internal SendEnd End => _end;
 
     /// <summary>
-    /// Gives an event the next number, and lets the program add it to its own batch. If there is no room, or the event is refused, the next
-    /// event gets that number. An exception from the program's function or collections comes out unchanged.
+    /// Gives an event the next number, and lets you add it to your own batch. If there is no room, or the event is refused, the next event gets that
+    /// number. An exception from your own collections comes out unchanged, and the batch goes on.
     /// </summary>
-    /// <param name="details">What the program says of the event.</param>
-    /// <param name="ownProperties">The properties that the program sets on the event itself.</param>
+    /// <typeparam name="TState">The type of what the function needs.</typeparam>
+    /// <param name="details">What you say of the event. Its attributes are copied before Spruit looks at them.</param>
+    /// <param name="ownProperties">The properties that you set on the event yourself, or null. They can't have the name of one that Spruit sets.</param>
     /// <param name="state">What the function needs, so that it can be static.</param>
     /// <param name="add">
-    /// Sets the properties on the event, adds it to the program's batch, and says whether there was room. If it throws, nobody knows whether
-    /// the event is in that batch, and this one is over without a send.
+    /// Sets the properties on the event, adds it to your batch, and says whether there was room. If it throws, its exception comes out unchanged. Nobody
+    /// knows then whether the event is in your batch, so this batch is over, and nothing of it went out.
     /// </param>
-    /// <param name="refusal">Why the event can't get a number, or null if it can.</param>
-    /// <returns>Whether the event is in the batch.</returns>
+    /// <returns>
+    /// Whether the event is in the batch. If not, discard any event your add function prepared. It may carry a number that another event gets. Make a
+    /// fresh one for the next batch. If your batch was empty, the event is too large for any.
+    /// </returns>
+    /// <exception cref="EnvelopeRefusedException">The event can't get a number. The batch goes on without it.</exception>
     /// <exception cref="InvalidOperationException">The batch is over, or another call runs.</exception>
-    /// <exception cref="ArgumentException">There is no function, an attribute has no value, or a property name is null.</exception>
+    /// <exception cref="ArgumentException">There is no function, an attribute has no value, or a name is null or there twice.</exception>
     /// <exception cref="CryptographicException">The system gives no random bits for a run's name.</exception>
-    internal bool TryAdd<TState>(
-        in EnvelopeDetails details,
+    public bool TryAdd<TState>(
+        EnvelopeDetails details,
         IEnumerable<KeyValuePair<string, object?>>? ownProperties,
         TState state,
-        Func<TState, WrittenEnvelope, bool> add,
-        out Refusal? refusal
+        EnvelopeTaker<TState> add
     )
     {
         ArgumentNullException.ThrowIfNull(add);
-        // The program's code runs below, and could put other details in the same place.
-        EnvelopeDetails given = details;
         if (!_turn.TryChange(this, _adding))
         {
             throw NotFree();
@@ -65,19 +70,27 @@ internal sealed class NumberedBatch : IDisposable
         bool isAnswerOwed = false;
         try
         {
-            refusal = EventRules.Refuse(given, ownProperties);
-            if (refusal is not null || !_numbers.HasNext)
+            if (details.Attributes is not null)
+            {
+                // What is looked at now has to be what is written later, and the program can change its own dictionary in between.
+                details = details with { Attributes = CopyOf(details.Attributes) };
+            }
+            if (EventRules.Refuse(details, ownProperties) is { } refusal)
+            {
+                throw new EnvelopeRefusedException(refusal.Reason, refusal.Name);
+            }
+            if (!_numbers.HasNext)
             {
                 return false;
             }
-            WrittenEnvelope envelope = EnvelopeWriter.Write(given, _numbers.Next());
+            WrittenEnvelope envelope = EnvelopeWriter.Write(details, _numbers.Next());
             isAnswerOwed = true;
             bool hasRoom = add(state, envelope);
             isAnswerOwed = false;
             // From the answer to the end of the call, nothing here can fail.
             if (hasRoom)
             {
-                _numbers.Note(given.Source);
+                _numbers.Note(details.Source);
             }
             return hasRoom;
         }
@@ -94,19 +107,27 @@ internal sealed class NumberedBatch : IDisposable
         }
     }
 
-    /// <summary>
-    /// Sends the batch, once. It sends nothing if there is no event in it. An exception from the send function comes out unchanged. The end is
-    /// then not known.
-    /// </summary>
+    /// <summary>Sends the batch, once. After that it is over, whatever comes out.</summary>
+    /// <typeparam name="TState">The type of what the function needs.</typeparam>
     /// <param name="state">What the function needs, so that it can be static.</param>
-    /// <param name="send">Sends the program's batch. Its task may end well only when the hub has confirmed all of it. It can try again as often as it likes.</param>
-    /// <param name="cancellation">Before the function is called, it ends the batch without a send. After that, only the function looks at it.</param>
+    /// <param name="send">
+    /// Sends your batch to the partition. It isn't called if there is no event in the batch. Its task may end well only when the hub has confirmed all of
+    /// it. It can try again with the same batch as often as you like.
+    /// </param>
+    /// <param name="cancellationToken">
+    /// Before your function is called, it ends the batch without a send. After that, only your function looks at it.
+    /// </param>
+    /// <returns>What has become of the events. Wait for it before you dispose of the batch.</returns>
     /// <exception cref="ArgumentNullException">There is no function.</exception>
     /// <exception cref="InvalidOperationException">The batch is over, or another call runs.</exception>
-    internal Task<SendEnd> SendAsync<TState>(
+    /// <exception cref="OperationCanceledException">It was cancelled before your function was called. Nothing went out.</exception>
+    /// <exception cref="SendOutcomeUnknownException">
+    /// Your function was called, and didn't end well, or the batch was disposed of before that. Take every other exception for this one too.
+    /// </exception>
+    public Task<SendOutcome> SendAsync<TState>(
         TState state,
         Func<TState, CancellationToken, Task> send,
-        CancellationToken cancellation
+        CancellationToken cancellationToken = default
     )
     {
         ArgumentNullException.ThrowIfNull(send);
@@ -118,16 +139,16 @@ internal sealed class NumberedBatch : IDisposable
         {
             throw NotFree();
         }
-        bool isCancelled = cancellation.IsCancellationRequested;
+        bool isCancelled = cancellationToken.IsCancellationRequested;
         if (isCancelled || _numbers.Count == 0)
         {
             Finish(SendEnd.NothingSent);
-            return EventNumbering.NothingSentAsync(isCancelled, cancellation);
+            return EventNumbering.NothingSentAsync(isCancelled, cancellationToken);
         }
         _sending = sending;
         // From here on, the function counts as called. If another thread ends the batch before its first step, the end is not known either.
         _turn.Change(_numbers);
-        return SendOnceAsync(sending, state, send, cancellation);
+        return SendOnceAsync(sending, state, send, cancellationToken);
     }
 
     /// <summary>
@@ -145,9 +166,11 @@ internal sealed class NumberedBatch : IDisposable
             }
             else if (ReferenceEquals(found, _adding))
             {
+#pragma warning disable CA1065 // It would come from within the function that adds the event. To end the batch there would lose that event (COUNT-12).
                 throw new InvalidOperationException(
                     "An event is being added to the batch. Dispose of the batch after that."
                 );
+#pragma warning restore CA1065
             }
             else
             {
@@ -157,21 +180,31 @@ internal sealed class NumberedBatch : IDisposable
         }
     }
 
-    private async Task<SendEnd> SendOnceAsync<TState>(
+    /// <exception cref="ArgumentException">Two attributes have one name, or a name is null. The message doesn't show it.</exception>
+    private static Dictionary<string, string> CopyOf(IReadOnlyDictionary<string, string> attributes)
+    {
+        Dictionary<string, string> copy = new(attributes.Count, StringComparer.Ordinal);
+        foreach ((string name, string value) in attributes)
+        {
+            // The program's own dictionary can tell names apart that have the same text.
+            if (!copy.TryAdd(name, value))
+            {
+                throw new ArgumentException("Two attributes have the same name.", nameof(attributes));
+            }
+        }
+        return copy;
+    }
+
+    /// <exception cref="SendOutcomeUnknownException">Nobody knows whether the hub has the events.</exception>
+    private async Task<SendOutcome> SendOnceAsync<TState>(
         Sending sending,
         TState state,
         Func<TState, CancellationToken, Task> send,
-        CancellationToken cancellation
+        CancellationToken cancellationToken
     )
     {
-        await using (sending.ConfigureAwait(false))
-        {
-            Task sent = send(state, cancellation);
-            // Before this step, nobody else can know that the function has returned. A batch that is ended until then is not known.
-            sending.Task = sent;
-            await sent.ConfigureAwait(false);
-        }
-        return _end;
+        Exception? thrown = await sending.EndAsync(state, send, cancellationToken).ConfigureAwait(false);
+        return _end is SendEnd.Confirmed ? SendOutcome.Confirmed : throw new SendOutcomeUnknownException(thrown);
     }
 
     /// <summary>Notes how the send ended, or waits until the call that ended the batch first has written that down.</summary>
