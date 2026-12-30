@@ -209,6 +209,7 @@ This is what exists in each language today:
 | Receive the messages of one partition from a hub | built, not yet exposed | no code yet |
 | Read one partition from a hub, as events and gap items, up to the first failure | built, not yet exposed | no code yet |
 | Go on from the files to the hub in one stream, once the files have run out | built, not yet exposed | no code yet |
+| Look for new files as long as the hub can't take over | built, not yet exposed | no code yet |
 
 **Built, not yet exposed** means: the code is in the libraries, with tests. No program can call it yet. A partition's files are read from storage only from the earliest event on.
 
@@ -220,11 +221,11 @@ shared [partition cases](testdata/partition/README.md), which cover each kind of
 program can call it yet. It gets a list of files, each either whole in memory or marked as changed,
 gone or archived, and the read ends with that list. By itself, it asks no storage for files.
 
-**In .NET, the same rules also read a partition's files from storage,** from the earliest event to the end of the list. It lists the files once, and then gets
+**In .NET, the same rules also read a partition's files from storage,** from the earliest event to the end of the list. It lists the files, and then gets
 one part of one file at a time. Our tests read the same files with it, from a server of our own, and with the reader from memory, and compare the two. It hasn't read from Azure yet.
-The other starts, a second look for new files, and reading ahead are still missing.
+The other starts and reading ahead are still missing.
 
-**When the files have run out, that read goes on in the hub, in one stream.** It does so only if the hub still has the last event of the files. If the hub begins with an older event than the files, the read is live from the start. If the two don't fit together, or the hub gives no event in time, it ends with an error. Waiting for new files and going back from the hub to the files are still missing. So far, this has met only our own tests.
+**When the files have run out, that read lists them again and reads the new ones. If they bring no event, it looks whether the hub can take over, and goes on there in one stream.** It does so only if the hub still has the last event of the files. If not, the read stays in the files, and lists them again from time to time. If the hub is ahead and no file with an event comes for a set time, the read goes on in the hub all the same, with a gap item if the hub lacks that event. If the hub begins with an older event than the files, the read is live from the start. If the two don't fit together, or the hub can't be read, the read ends with an error, and also if the hub gives no event in time before the first item. Going back from the hub to the files is still missing. So far, this has met only our own tests.
 
 **In Rust, the reader from memory can get its files from storage,** so far only for a small partition, only from the earliest event to the end of the list, and without going on to the hub. Spruit lists the files, fetches each one whole and then reads them, so all of them are in memory together. If an answer with a file breaks off, the next try goes on at the first byte that does not count yet. The read ends
 with an error before it asks for a file if the list has more than 1,000 pages, if more than 10,000 of its entries have the name of a file of the partition, if those names and their ETags have more than 16 MiB,

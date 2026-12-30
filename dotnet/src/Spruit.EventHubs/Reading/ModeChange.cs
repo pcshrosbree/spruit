@@ -17,6 +17,9 @@ internal enum ModeChangeReason
 {
     /// <summary><c>caught-up</c>: the files have run out, and the program doesn't want to wait for the next one.</summary>
     CaughtUp,
+
+    /// <summary><c>files-stalled</c>: the hub is ahead, and for the silence time no file has brought an event.</summary>
+    FilesStalled,
 }
 
 /// <summary>A read goes on from another origin. A program may pass it over (ITEM-9).</summary>

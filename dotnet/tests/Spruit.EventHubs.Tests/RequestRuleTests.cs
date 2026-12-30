@@ -60,6 +60,7 @@ public sealed partial class RequestRuleTests
         "Reading/StartSearch.cs",
         "Reading/StoredBlock.cs",
         "Reading/Unavailable.cs",
+        "Reading/WaitSteps.cs",
         "Retries/Backoff.cs",
         "Retries/IRetryStrategy.cs",
         "Retries/LackOfMemory.cs",

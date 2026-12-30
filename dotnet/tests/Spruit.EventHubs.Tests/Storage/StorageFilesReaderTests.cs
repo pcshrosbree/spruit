@@ -24,7 +24,7 @@ public sealed class StorageFilesReaderTests
     /// <summary>No read here has nearly as many.</summary>
     private const int MostItems = 10_000;
 
-    private static readonly string s_partitions = Path.Combine(AppContext.BaseDirectory, "testdata", "partition");
+    internal static readonly string s_partitions = Path.Combine(AppContext.BaseDirectory, "testdata", "partition");
 
     /// <summary>Of real time, for something that another thread has to do. Without it the test fails.</summary>
     private static readonly TimeSpan s_longEnough = TimeSpan.FromSeconds(30);
@@ -50,10 +50,10 @@ public sealed class StorageFilesReaderTests
             Requests.Select(request => $"{request.Method} {StoredPartition.NameIn(request)}");
     }
 
-    private static string LineOf(EventHubsEvent one) =>
+    internal static string LineOf(EventHubsEvent one) =>
         $"{one.SequenceNumber}/{one.MergeTime:O}/{CanonicalForm.Written(one, includeOffset: true)}";
 
-    private static string LineOf(CaptureFormatException error) =>
+    internal static string LineOf(CaptureFormatException error) =>
         $"{error.Message} | {error.Error} {error.FileName} {error.Offset} {error.Record} {error.SequenceNumber} "
         + $"last {error.LastSequenceNumber} new {error.NewStart}";
 
@@ -61,7 +61,7 @@ public sealed class StorageFilesReaderTests
         [.. files.Select((bytes, index) => new StoredEntry(StoredPartition.NameAt(index), bytes))];
 
     /// <summary>The files of sketches such as <c>1 2 | 3</c>.</summary>
-    private static StoredEntry[] EntriesOf(params string[] sketches) =>
+    internal static StoredEntry[] EntriesOf(params string[] sketches) =>
         EntriesOf([.. sketches.Select((sketch, index) => FileSketch.Of(sketch).InAList(index).Bytes.ToArray())]);
 
     private static async Task<Came> ReadAsync(IReadOnlyList<StoredEntry> entries, PartitionRead? how = null)
@@ -166,7 +166,7 @@ public sealed class StorageFilesReaderTests
         };
 
     /// <summary>The files of a shared case, in the state in which the case has them.</summary>
-    private static StoredEntry[] EntriesOf(JsonElement question, string folder)
+    internal static StoredEntry[] EntriesOf(JsonElement question, string folder)
     {
         Dictionary<string, EntryState> states = new(StringComparer.Ordinal);
         if (question.TryGetProperty("storage", out JsonElement storage))

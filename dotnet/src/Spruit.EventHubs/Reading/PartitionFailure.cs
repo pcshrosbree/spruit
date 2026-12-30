@@ -4,11 +4,6 @@ using Spruit.EventHubs.Storage;
 
 namespace Spruit.EventHubs.Reading;
 
-/// <summary>The hub begins behind the last event of the files, so events between the two can be missing.</summary>
-/// <param name="LastOfFiles">The last event of the files. The hub doesn't hold it.</param>
-/// <param name="FirstOfHub">The first event that the hub has given in its place.</param>
-internal sealed record HubBeginsLater(Reference LastOfFiles, EventPosition? FirstOfHub);
-
 /// <summary>Files and hub begin with two events that don't fit together, so nobody can tell which one is the earliest.</summary>
 /// <param name="FirstOfFiles">The first event of the files.</param>
 /// <param name="FirstOfHub">The first event of the hub.</param>
@@ -28,24 +23,21 @@ internal sealed record PartitionFailure
     /// <summary>The hub could not be read, or has another event under the number of the files' last one. Null for the other reasons.</summary>
     public LiveFailure? Hub { get; init; }
 
-    /// <summary>
-    /// The hub no longer holds the last event of the files. A later file can close the gap, but Spruit doesn't look for new files yet. A new read does. Null for the
-    /// other reasons.
-    /// </summary>
-    public HubBeginsLater? Behind { get; init; }
+    /// <summary>The files could not be listed again. Null for the other reasons.</summary>
+    public ListingFailure? Listing { get; init; }
 
     /// <summary>The read could not begin, since files and hub don't fit together. Null for the other reasons.</summary>
     public BeginningsDiffer? Beginnings { get; init; }
 
     /// <summary>
-    /// The read could not begin: the hub has given no event in the time for that. It can hold older events than the files, or none at all, and Spruit can't tell the two
-    /// apart yet.
+    /// The hub has given no event in the time for that. Without a last event, the read could not begin: the hub can hold older events than the files, or none at all, and
+    /// Spruit can't tell the two apart yet. With one, no file has come for a long time although the hub had a later event, and now the hub says nothing either.
     /// </summary>
     public bool IsHubSilent { get; init; }
 
     /// <summary>
-    /// Before its first event, the reader has seen this one in the origin that it did not choose. The other origin goes past it without having it, so the read ends before
-    /// that. Null for the other reasons.
+    /// The reader has seen this event in the origin that it doesn't read: before its first event, or at a look at the end of the files. The other origin goes past it without
+    /// having it, and no gap item says so, so the read ends before that. Null for the other reasons.
     /// </summary>
     public EventPosition? Missed { get; init; }
 

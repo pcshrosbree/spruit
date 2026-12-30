@@ -6,7 +6,7 @@ using Spruit.EventHubs.Retries;
 namespace Spruit.EventHubs.Storage;
 
 /// <summary>
-/// Reads the files of one partition from storage, one after the other, from the earliest event to the end of the list. It does what
+/// Reads the files of one partition from storage, one after the other, to the end of the list: from the earliest event, or behind the last one of a read before. It does what
 /// <see cref="FilesSteps{TError}"/> asks for, and nothing else. For one caller at a time. No program can call it yet.
 /// </summary>
 /// <remarks>
@@ -17,17 +17,23 @@ namespace Spruit.EventHubs.Storage;
 /// <param name="limits">The limits for each file.</param>
 /// <param name="source">Where the files are.</param>
 /// <param name="stop">The program's.</param>
+/// <param name="behind">Where the read stands, if these files go on with it. Null for the earliest event.</param>
+/// <param name="alsoUsesHub">The read takes events from the hub too.</param>
 /// <param name="part">The size of a part. Only a test takes another one.</param>
 internal sealed class StorageFilesReader(
     PartitionListing files,
     CaptureLimits limits,
     PartSource source,
     CancellationToken stop,
+    ReadPlace? behind = null,
+    bool alsoUsesHub = false,
     int part = StorageFileReader.PartBytes
 )
 {
     /// <summary>Its errors are the exceptions of the decoder, a <see cref="FileFailure"/> or a <see cref="FileObstacle"/>.</summary>
-    private readonly FilesSteps<object> _steps = new(files.Count, new Start.Earliest());
+    private readonly FilesSteps<object> _steps = behind is { } place
+        ? new(files.Count, place) { AlsoUsesHub = alsoUsesHub }
+        : new(files.Count, new Start.Earliest()) { AlsoUsesHub = alsoUsesHub };
     private readonly ReadState _state = new();
 
     /// <summary>Null from the end on.</summary>
@@ -37,7 +43,10 @@ internal sealed class StorageFilesReader(
     private StorageFileReader? _file;
 
     /// <summary>The number of the last event that the program has been given.</summary>
-    private long? _lastGiven;
+    private long? _lastGiven = behind?.Last.SequenceNumber;
+
+    /// <summary>The place in the list of the last file that has given an event.</summary>
+    private int? _lastFile;
 
     /// <summary>What has ended the read, if that was an exception.</summary>
     private Exception? _error;
@@ -55,6 +64,11 @@ internal sealed class StorageFilesReader(
 
     /// <summary>The gap, after <see cref="PartitionItem.Gap"/>.</summary>
     public Gap Gap { get; private set; }
+
+    /// <summary>
+    /// After <see cref="PartitionItem.End"/>: which file the last event came from. A later listing is compared with it. Null if none of these files had an event.
+    /// </summary>
+    public FileMark? LastFile { get; private set; }
 
     /// <summary>Why the read ended, after <see cref="PartitionItem.Failed"/>.</summary>
     public StorageFilesFailure? Failure { get; private set; }
@@ -148,8 +162,10 @@ internal sealed class StorageFilesReader(
                         _steps.First
                     );
                     _lastGiven = Events[^1].SequenceNumber;
+                    _lastFile = _steps.File;
                     return PartitionItem.Events;
                 case FilesStep.End:
+                    LastFile = _lastFile is int last ? list.MarkOf(last) : null;
                     return PartitionItem.End;
                 default:
                     return Fail(list);

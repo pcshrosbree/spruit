@@ -37,6 +37,9 @@ internal enum GapReason
     /// <summary><c>live-position-missing</c>: the hub does not hold the event after which, or at which, the read goes on, and begins with a later one.</summary>
     LivePositionMissing,
 
+    /// <summary><c>known-event-missing</c>: a check at the hub has found a later event, and the files go past it without having it.</summary>
+    KnownEventMissing,
+
     /// <summary><c>event-unreadable</c>: a message can't be read, and says which event it is (decision 0113). The item stands for that event alone.</summary>
     EventUnreadable,
 }

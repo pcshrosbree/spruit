@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Shouldly;
+using Spruit.EventHubs.Live;
 using Spruit.EventHubs.Reading;
 using Spruit.EventHubs.Storage;
 using Spruit.EventHubs.Tests.Events;
@@ -25,13 +26,8 @@ public sealed class SwitchCaseTests
     private const string NeedsAnotherStart = "a start other than the earliest event, in a read with files";
     private const string NeedsLiveFirst = "a read that prefers the hub";
 
-    /// <summary><see cref="PartitionReaderTests"/> plays the two <c>caught-up</c> cases up to the error that ends the read there.</summary>
-    private const string NeedsNewFiles = "the wait for new files, after a check that has not passed";
-
     private static readonly Dictionary<string, string> s_notPlayed = new(StringComparer.Ordinal)
     {
-        ["a-file-comes-behind-the-remembered-event"] = NeedsNewFiles,
-        ["a-file-comes-with-the-remembered-event"] = NeedsNewFiles,
         ["a-start-that-has-gone-before-a-missing-time"] = NeedsTheNewestOrANumber,
         ["a-start-that-has-gone-before-a-wrong-offset"] = NeedsTheNewestOrANumber,
         ["a-start-that-has-gone-before-an-unreadable-message"] = NeedsTheNewestOrANumber,
@@ -55,8 +51,6 @@ public sealed class SwitchCaseTests
         ["at-an-offset-that-the-hub-gives-to-another-event"] = NeedsAnotherStart,
         ["at-an-offset-that-the-hub-has-removed"] = NeedsAnotherStart,
         ["at-the-next-number"] = NeedsTheNewestOrANumber,
-        ["caught-up-and-the-hub-has-another-event"] = NeedsNewFiles,
-        ["caught-up-and-the-hub-lacks-the-event"] = NeedsNewFiles,
         ["live-first-and-both-hold-the-start"] = NeedsLiveFirst,
         ["live-first-and-the-hub-lacks-the-start"] = NeedsLiveFirst,
         ["newest"] = NeedsTheNewestOrANumber,
@@ -65,8 +59,6 @@ public sealed class SwitchCaseTests
         ["newest-when-the-files-hold-events-too"] = NeedsTheNewestOrANumber,
         ["resume-in-the-files-and-caught-up"] = NeedsAnotherStart,
         ["right-after-a-number-that-has-gone"] = NeedsTheNewestOrANumber,
-        ["the-files-fall-silent-and-the-hub-has-another-event"] = NeedsNewFiles,
-        ["the-files-fall-silent-and-the-hub-lacks-the-event"] = NeedsNewFiles,
     };
 
     public static TheoryData<string> Cases() =>
@@ -106,21 +98,18 @@ public sealed class SwitchCaseTests
     }
 
     /// <summary>The files of a case, in the order of its list.</summary>
-    internal static StoredEntry[] FilesOf(string folder) =>
+    private static StoredEntry[] FilesOf(string folder) =>
         [
             .. LiveCaseTests
                 .ItemsOf(LiveCaseTests.JsonOf(folder, "case.json").GetProperty("files"))
-                .Select(
-                    (path, index) =>
-                        new StoredEntry(
-                            StoredPartition.NameAt(index),
-                            File.ReadAllBytes(Path.Combine(folder, $"{path}"))
-                        )
-                ),
+                .Select((path, index) => FileAt(index, folder, $"{path}")),
         ];
 
+    private static StoredEntry FileAt(int index, string folder, string path) =>
+        new(StoredPartition.NameAt(index), File.ReadAllBytes(Path.Combine(folder, path)));
+
     /// <summary>A hub that holds what the case says, as the case begins.</summary>
-    internal static HubStandIn HubOf(string folder)
+    private static HubStandIn HubOf(string folder)
     {
         JsonElement said = LiveCaseTests.JsonOf(folder, "case.json").GetProperty("hub");
         JsonElement holds = said.GetProperty("holds");
@@ -132,7 +121,7 @@ public sealed class SwitchCaseTests
     }
 
     /// <summary>What an item is as lines of the canonical form.</summary>
-    internal static IEnumerable<JsonNode> LinesOf(PartitionReader reader, PartitionItem item, bool includeOffset) =>
+    private static IEnumerable<JsonNode> LinesOf(PartitionReader reader, PartitionItem item, bool includeOffset) =>
         item switch
         {
             PartitionItem.Events => reader.Events.Select(one =>
@@ -150,13 +139,18 @@ public sealed class SwitchCaseTests
             {
                 ["from"] = change.From is ReadOrigin.Files ? "files" : "live",
                 ["to"] = change.To is ReadOrigin.Files ? "files" : "live",
-                ["reason"] = change.Reason is ModeChangeReason.CaughtUp ? "caught-up" : $"{change.Reason}",
+                ["reason"] = change.Reason switch
+                {
+                    ModeChangeReason.CaughtUp => "caught-up",
+                    ModeChangeReason.FilesStalled => "files-stalled",
+                    _ => throw new InvalidDataException($"{change.Reason}"),
+                },
                 ["reference"] = change.Reference,
             },
         };
 
     /// <summary>The lines have to be those of the case, one by one.</summary>
-    internal static void ShouldBe(IReadOnlyList<JsonNode> lines, string folder)
+    private static void ShouldBe(List<JsonNode> lines, string folder)
     {
         string[] expected = File.ReadAllLines(Path.Combine(folder, "expected.jsonl"));
         lines.Count.ShouldBe(expected.Length, string.Join('\n', lines));
@@ -179,7 +173,9 @@ public sealed class SwitchCaseTests
         );
 
         PartitionRead how = new() { Stop = stop.Token };
-        await StoredPartition.JoinAsync(FilesOf(folder), how, hub, most, new SetClock(), async (found, _) =>
+        SetClock clock = new();
+        List<StoredEntry> files = [.. FilesOf(folder)];
+        await StoredPartition.JoinAsync(files, how, hub, most, clock, async (found, _) =>
         {
             PartitionReader reader = found.ShouldNotBeNull();
             Task reading = ReadAllAsync(reader, lines, question.GetProperty("include_offset").GetBoolean());
@@ -187,16 +183,38 @@ public sealed class SwitchCaseTests
             foreach (JsonElement atRest in LiveCaseTests.ItemsOf(question.GetProperty("lines_at_rest")))
             {
                 int wanted = atRest.GetInt32();
-                // The reader waits at the hub, and nothing is there for it.
+                // The reader waits at the hub and nothing is there for it, or it waits for its next listing.
                 await SignInStage.UntilAsync(() =>
-                    (LiveCaseTests.CountOf(lines) >= wanted && hub.OpenCalls == 1) || reading.IsCompleted
+                    (LiveCaseTests.CountOf(lines) >= wanted && (hub.OpenCalls == 1 || WaitsInTheFiles(clock)))
+                    || reading.IsCompleted
                 );
                 LiveCaseTests.CountOf(lines).ShouldBe(wanted);
                 if (steps.TryDequeue(out JsonElement step))
                 {
-                    long upTo = step.GetProperty("arrives").GetInt64();
-                    hub.Partition().Arrive([.. events.Where(one => one.Number > newest && one.Number <= upTo)]);
-                    newest = upTo;
+                    if (step.TryGetProperty("file_comes", out JsonElement path))
+                    {
+                        // The reader waits, so it doesn't look at the list now.
+                        files.Add(FileAt(files.Count, folder, $"{path}"));
+                        if (WaitsInTheFiles(clock))
+                        {
+                            clock.Advance(StoredPartition.Wait.BetweenLists);
+                        }
+                    }
+                    else if (step.TryGetProperty("time_runs_out", out JsonElement time))
+                    {
+                        $"{time}".ShouldBe("silence-of-the-files");
+                        await PassSilenceAsync(clock, reading, () =>
+                        {
+                            reading.IsCompleted.ShouldBeFalse();
+                            LiveCaseTests.CountOf(lines).ShouldBe(wanted);
+                        });
+                    }
+                    else
+                    {
+                        long upTo = step.GetProperty("arrives").GetInt64();
+                        hub.Partition().Arrive([.. events.Where(one => one.Number > newest && one.Number <= upTo)]);
+                        newest = upTo;
+                    }
                 }
             }
             if (EndsByItself(folder))
@@ -213,6 +231,26 @@ public sealed class SwitchCaseTests
         hub.OpenReceivers.ShouldBe(0);
         ShouldBe(lines, folder);
     }
+
+    /// <summary>
+    /// Lets the silence time of the files go by, in steps that are shorter than each wait of the reader. After each one but the last, the reader rests in the files again:
+    /// the hub answers its questions at once.
+    /// </summary>
+    private static async Task PassSilenceAsync(SetClock clock, Task reading, Action beforeTheEnd)
+    {
+        TimeSpan step = TimeSpan.FromSeconds(0.25);
+        for (TimeSpan left = StoredPartition.Wait.Silence - step; left > TimeSpan.Zero; left -= step)
+        {
+            clock.Advance(step);
+            await SignInStage.UntilAsync(() => WaitsInTheFiles(clock) || reading.IsCompleted);
+            beforeTheEnd();
+        }
+        clock.Advance(step);
+    }
+
+    /// <summary>No other time of a read is as short as the one between two listings.</summary>
+    internal static bool WaitsInTheFiles(SetClock clock) =>
+        clock.WaitsAtMostUntil(clock.GetElapsedTime(0) + StoredPartition.Wait.BetweenLists);
 
     private static async Task ReadAllAsync(PartitionReader reader, List<JsonNode> lines, bool includeOffset)
     {
@@ -240,7 +278,7 @@ public sealed class SwitchCaseTests
         JsonNode.Parse(File.ReadLines(Path.Combine(folder, "expected.jsonl")).Last())?["end"] is not null;
 
     private static string NameOf(PartitionFailure failure) =>
-        failure.Beginnings is not null ? "position-mismatch" : $"{failure}";
+        failure.Beginnings is not null || failure.Hub?.Mismatch is not null ? "position-mismatch" : $"{failure}";
 
     /// <summary>The error names both events: the files' own one, and the hub's as the case has it.</summary>
     private static void CheckFailure(PartitionFailure failure, string folder, JsonElement question)
@@ -251,6 +289,13 @@ public sealed class SwitchCaseTests
                 .ItemsOf(LiveCaseTests.JsonOf(folder, "events.json").GetProperty("events"))
                 .Single(one => one.GetProperty("seq").GetInt64() == inHub.Position.SequenceNumber)
         );
+        if (failure.Hub is { } live)
+        {
+            // It stands in the live part, so that is the origin that disagrees.
+            live.Mismatch.ShouldBe(new Mismatch(inFiles, inHub));
+            (failure.Beginnings, failure.LastSequenceNumber).ShouldBe((null, inFiles.Position.SequenceNumber));
+            return;
+        }
         failure.ShouldBe(
             new PartitionFailure { Beginnings = new BeginningsDiffer(inFiles, inHub.Position, inHub.Offset) }
         );

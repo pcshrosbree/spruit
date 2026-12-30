@@ -36,12 +36,19 @@ public sealed class FilesStepsTests
     /// The search for a new start behind a fault isn't in it.
     /// </param>
     /// <param name="failed">Gets the place of each file whose request fails before then.</param>
-    private static string Play(string list, Start? start = null, List<int>? searched = null, List<int>? failed = null)
+    /// <param name="given">The rules, if they aren't those for a start.</param>
+    private static string Play(
+        string list,
+        Start? start = null,
+        List<int>? searched = null,
+        List<int>? failed = null,
+        FilesSteps<string>? given = null
+    )
     {
         string[] words = list.Length == 0 ? [] : list.Split('/');
         FileSketch[] files = [.. words.Select(word => FileSketch.Of(word.TrimStart('?', '*', '+')))];
         int[] requests = new int[words.Length];
-        FilesSteps<string> steps = new(files.Length, start ?? new Start.Earliest());
+        FilesSteps<string> steps = given ?? new(files.Length, start ?? new Start.Earliest());
         List<string> seen = [];
         int block = 0;
         bool breaksOff = false;
@@ -202,6 +209,47 @@ public sealed class FilesStepsTests
     [InlineData("1 1-t", "give 1, failed in 0: SequenceNumberNotRising at 0:1 with 1")]
     public void Play_AnEventAtFault_EndsTheReadBehindTheGoodOnes(string list, string expected) =>
         Play(list).ShouldBe($"open 0, next, {expected}");
+
+    /// <summary>The first event of later files is compared with the last one of the read, as from one file to the next. Here that is event 2.</summary>
+    [Theory]
+    [InlineData("", "end")]
+    [InlineData("3/4", "open 0, next, give 3, next, open 1, next, give 4, next, end")]
+    [InlineData("5", "open 0, next, gap 2..5, give 5, next, end")]
+    [InlineData("/5", "open 0, next, open 1, next, gap 2..5, give 5, next, end")]
+    [InlineData("2", "open 0, next, failed in 0: SequenceNumberNotRising at 0:0 with 2")]
+    [InlineData("3 | 3", "open 0, next, give 3, next, failed in 0: SequenceNumberNotRising at 1:0 with 3")]
+    public void Play_BehindAnEvent_GoesOnAsFromFileToFile(string list, string expected) =>
+        Play(list, given: new FilesSteps<string>(list.Length == 0 ? 0 : list.Split('/').Length, BehindEvent(2)))
+            .ShouldBe(expected);
+
+    private static ReadPlace BehindEvent(long number) =>
+        new(FileSketch.Of($"{number}").Blocks[0][0].Position.ShouldNotBeNull(), FileSketch.Moment.AddSeconds(number));
+
+    /// <summary>A later event with a lower number names no new start of its own then. An event behind the file still can.</summary>
+    [Theory]
+    [InlineData("5/2@5001", "")]
+    [InlineData("5/2@5001/9", ", new start at 9")]
+    public void Play_TheNumbersBeginAgainInAReadThatAlsoUsesTheHub_ThatIsNoNewStart(string list, string expected)
+    {
+        int files = list.Split('/').Length;
+
+        string seen = Play(list, given: new FilesSteps<string>(files, new Start.Earliest()) { AlsoUsesHub = true });
+
+        seen.ShouldEndWith($"failed in 1: SequenceNumberNotRising at 0:0 with 2{expected}");
+    }
+
+    /// <summary>The merge time goes on from that of the last event, also if that was not its own time.</summary>
+    [Fact]
+    public void GreatestBefore_BehindAnEvent_IsItsMergeTime()
+    {
+        DateTimeOffset greatest = FileSketch.Moment.AddSeconds(9);
+        FilesSteps<string> steps = new(files: 1, BehindEvent(2) with { MergeTime = greatest });
+        steps.Opened();
+
+        steps.Block(new Events(FileSketch.Of("3").Blocks[0]), block: 0);
+
+        (steps.Step, steps.GreatestBefore).ShouldBe((FilesStep.GiveEvents, greatest));
+    }
 
     /// <summary>
     /// A later file begins with a number that is not greater. If that event is later, by any time, its own number is where a new read can start.

@@ -334,6 +334,7 @@ public sealed class LiveCaseTests
                 GapReason.EventUnreadable => "event-unreadable",
                 GapReason.PositionUnproven => "position-unproven",
                 GapReason.PositionMismatch => "position-mismatch",
+                GapReason.KnownEventMissing => "known-event-missing",
                 _ => throw new InvalidDataException($"{gap.Reason}"),
             },
             ["requested"] = gap.Requested,
