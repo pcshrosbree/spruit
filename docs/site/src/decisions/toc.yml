@@ -288,6 +288,8 @@
   href: ../../../decisions/0149-a-writer-keeps-two-rules-of-cloudevents-draft.md
 - name: "0150. The number of an event has a name of Spruit's own"
   href: ../../../decisions/0150-the-number-of-an-event-has-a-name-of-spruits-own.md
+- name: "0151. Only a file's first event rules out earlier files"
+  href: ../../../decisions/0151-only-a-files-first-event-rules-out-earlier-files.md
 - name: "0152. When the old token runs out around an early fetch"
   href: ../../../decisions/0152-when-the-old-token-runs-out-around-an-early-fetch.md
 - name: "0154. An ETag in quotes in the list of files"
