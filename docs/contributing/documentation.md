@@ -55,6 +55,9 @@ The [Rust](rust.md) and [.NET](dotnet.md) guides give each language's convention
 - **Status.** A page that describes something not yet built says so near the top, for example
   `> **Status:** design; not implemented yet.` Update it in the same pull request that
   implements what the page describes.
+- **What is built and not yet public:** the table in the [roadmap](../../ROADMAP.md#where-to-start) has the full list. The README of a package or crate
+  names the main parts of its own. The main README and the site's home page name only the larger steps, and link to the
+  table. So they change only when a larger step is done, or when a sentence there is no longer true.
 - **Summary.** A page that opens with a summary puts it in a quote block, in italics, with no
   label:
 

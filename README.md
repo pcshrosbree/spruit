@@ -24,11 +24,12 @@ Old events come from the Capture blobs in Azure Storage, recent ones from the hu
 the switch between the two is automatic. Every switch yields a mode-change item, which the
 consumer may watch for or ignore.
 
-> **Status: early development.** Nothing is released yet, and no program can read from Azure with Spruit. The first
-> piece can read the events of one Capture file, in both languages: from a local disk, one block at a time,
-> or from bytes that the program has, for example from a download or a test. The per-partition
-> reader is being built part by part, from a written specification and spikes (short experiments)
-> against real Capture files. See [the roadmap](ROADMAP.md), [the design](docs/design/README.md)
+> **Status: early development.** Nothing is released yet, and no program can read from Azure with Spruit. A program can
+> read the events of one Capture file, in both languages: from a local disk, one block at a time,
+> or from bytes that it has, for example from a download or a test. Inside the .NET library, a first version of the
+> per-partition reader goes from a partition's files in storage on to the live hub, in one stream. No program can call it yet. It
+> begins at the earliest event only, and so far it has met only our own tests. The reader is being built part by part, from a
+> written specification and spikes (short experiments) against real Capture files. See [the roadmap](ROADMAP.md), [the design](docs/design/README.md)
 > and [the decision log](docs/decisions/README.md); the design and the decisions are also on
 > [the documentation site](https://pcshrosbree.github.io/spruit/).
 
@@ -90,8 +91,8 @@ same range from Capture and from the hub gives the same events, as
 | [`docs/decisions/`](docs/decisions/README.md) | Decision records |
 | [`spec/`](spec/README.md) | The specification, the source of truth for both languages: Capture files, event model, stream items, seam and merge rules, and the format of events that carry a number |
 | [`testdata/`](testdata/README.md) | Golden Capture files and expected outputs, shared by both languages, and AMQP messages, made-up ones and recorded ones that a hub sent |
-| `dotnet/` | .NET packages and their tests; for now, a skeleton of `Spruit.Core`, in `Spruit.EventHubs` the read of one Capture file, and in `Spruit.Envelopes` the read of the number that a sender gave an event. Separate internal parts read a partition's Capture files from memory, read them from storage from the earliest event on, make an event from the bytes of a live message, read the hub's answer on how far a partition goes, open an encrypted connection to a hub, with AMQP on it, get the hub's token, hand it over there and renew it, and read one partition from there, without trying again if the connection breaks. Another counts the events that a program sends to one partition, and makes the fields of a numbered event. And one looks for new files, and goes on from the files to the hub. No program can read from a hub yet. F# packages are planned |
-| `rust/` | Rust crates and their tests; for now, a skeleton of `spruit-core`, in `spruit-eventhubs` the read of one Capture file, and in `spruit-envelopes` the read of the number that a sender gave an event. Separate internal parts read a partition's Capture files from memory, get the files of a small partition from storage for that, make an event from the bytes of a live message, and read the hub's answer on how far a partition goes |
+| `dotnet/` | .NET packages and their tests. A program can read one Capture file with `Spruit.EventHubs`, and the identifier and the number that a sender gave an event with `Spruit.Envelopes`. `Spruit.Core` has no public types yet. More is built inside, and [the roadmap lists it](ROADMAP.md#where-to-start). F# packages are planned |
+| `rust/` | Rust crates and their tests. A program can read one Capture file with `spruit-eventhubs`, and the identifier and the number that a sender gave an event with `spruit-envelopes`. `spruit-core` has no public types yet. More is built inside, and [the roadmap lists it](ROADMAP.md#where-to-start) |
 | [`tools/`](tools/README.md) | `tasks.cs`, the contributor tasks for .NET coverage and the docs build, and the brand-asset check. Planned: a Capture inspector, an event generator and a benchmark harness |
 | [`docs/contributing/`](docs/contributing/) | Coding, testing and workflow conventions; start with [CONTRIBUTING.md](CONTRIBUTING.md) |
 | [`docs/site/`](docs/site/README.md) | Source of the documentation site |

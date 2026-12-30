@@ -251,8 +251,32 @@ public sealed class WholeListingTests
 
         ListingFailure failure = came.Failure.ShouldNotBeNull();
         (failure.Kind, failure.Fault, failure.Head?.Status).ShouldBe((ListingFailureKind.Circle, null, 200));
-        // It is noticed before four times as many pages have come as there are.
-        came.Requests.Count.ShouldBeInRange(3, 11);
+        // The third page names the marker of the first one again.
+        came.Requests.Count.ShouldBe(3);
+    }
+
+    /// <summary>The sixth page leads back to the third one, and that would now be the last. The files behind the sixth would be missing, and nothing would say so.</summary>
+    [Fact]
+    public async Task RunAsync_ThePagesGoBackAndWouldThenEnd_IsNoList()
+    {
+        Dictionary<string, string> next = new(StringComparer.Ordinal)
+        {
+            [""] = "a",
+            ["a"] = "b",
+            ["b"] = "c",
+            ["c"] = "d",
+            ["d"] = "e",
+            ["e"] = "b",
+        };
+        Came came = await ListAsync(request =>
+        {
+            string marker = request.Query("marker") ?? "";
+            _ = next.Remove(marker, out string? leadsTo);
+            return ServerAnswer.Of(200, ListingText.Page(leadsTo ?? "", File("14.avro"))) with { KeepsOpen = true };
+        });
+
+        came.Failure.ShouldNotBeNull().Kind.ShouldBe(ListingFailureKind.Circle);
+        came.Markers.ShouldBe([null, "a", "b", "c", "d", "e"]);
     }
 
     /// <summary>

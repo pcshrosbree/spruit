@@ -40,6 +40,7 @@ Run the recipes from the repository root, not bare Cargo commands:
 - `just rust-forbidden-uses` after any change to a `clippy.toml` or to `rust/forbidden-uses/`: each forbidden call needs a use in `rust/forbidden-uses/src/lib.rs`;
 - `just rust-test` (nextest, then the doctests, which nextest skips; report a total failure count only from a run with `--no-fail-fast`);
 - `just rust-test-release` after a change to arithmetic or to a hot path: the unit and integration tests, optimised and with overflow checks;
+- `just rust-samples-check` after a change to `rust/samples/`, to `testdata/samples/`, or to the lints in `rust/Cargo.toml`, which `rust/samples/apache-avro/Cargo.toml` repeats;
 - `just rust-doc` (rustdoc warnings denied);
 - `just rust-deny` after any dependency change; dependencies go in `[workspace.dependencies]`, crates.io only, permissive licences only;
 - or `just rust-check` for all of these but `just rust-test-release`.

@@ -499,6 +499,24 @@ public sealed class PartRequestTests
         came.Heard.ShouldBe([TryResult.Failed, TryResult.Answered]);
     }
 
+    /// <summary>A header that is there more than once is no better than its worst value. What the answer says of the file doesn't count.</summary>
+    [Theory]
+    [InlineData("Content-Length: ten\r\nContent-Length: ten\r\n")]
+    [InlineData("Content-Length: \r\nContent-Length: \r\n")]
+    public async Task RunAsync_NoneOfTheLengthsIsANumber_AsksAgain(string lengths)
+    {
+        Came came = await AskAsync(
+            (request, number) =>
+                number == 1
+                    ? new ServerAnswer(404, [], "x-ms-error-code: BlobNotFound\r\n" + lengths, GivesLength: false)
+                    : Good(request)
+        );
+
+        ShouldBeWhole(came);
+        came.Heard.ShouldBe([TryResult.Failed, TryResult.Answered]);
+        came.Result.Request.End.LastFailure.ShouldBe(RetryFailure.BrokenOff);
+    }
+
     /// <summary>
     /// Nobody has seen the 401 then. So the library does not ask for another token in the middle of the try, and the one that is there stays.
     /// </summary>

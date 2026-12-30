@@ -466,6 +466,25 @@ public sealed class NewFilesTests
         stage.Listings.ShouldBe(33);
     }
 
+    /// <summary>The hub has shown event 5, and the read hasn't come to it. The file's own error comes out all the same.</summary>
+    [Fact]
+    public async Task ReadAsync_ANewFileCannotBeHadWhileTheHubIsAhead_EndsWithItsError()
+    {
+        using Stage stage = new(["1 2"], HubWith(Held(5)));
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2);
+            Task<PartitionItem> asked = await stage.AskAsync();
+            stage.Comes(1, "3");
+            stage.Files[1] = stage.Files[1] with { State = EntryState.Gone };
+            await stage.ShouldBringAsync(asked, PartitionItem.Failed);
+            PartitionFailure failure = await ShouldFailAsync(stage.Reader);
+            failure.Files.ShouldNotBeNull().Kind.ShouldBe(FileFailureKind.Gone);
+            failure.LastSequenceNumber.ShouldBe(2);
+        });
+    }
+
     [Fact]
     public async Task ReadAsync_ANewFileCannotBeHad_EndsWithItsError()
     {

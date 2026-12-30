@@ -114,7 +114,8 @@ async fn the_last_byte_counts_only_once_the_answer_is_over() {
 /// Neither brings a byte, and neither takes one away.
 #[tokio::test]
 async fn a_refusal_in_between_costs_no_bytes() {
-    let busy = "HTTP/1.1 503 Busy\r\nContent-Length: 4\r\n\r\nxxxx";
+    // It is whole, so the client may keep the connection unless the answer says that it closes. A try on it would be lost, and no script used.
+    let busy = "HTTP/1.1 503 Busy\r\nContent-Length: 4\r\nConnection: close\r\n\r\nxxxx";
     let without_a_length = "HTTP/1.1 206 Part\r\nContent-Length: x\r\nContent-Range: bytes 4-9/10\r\nETag: \"0x8D\"\r\n\r\nxxxxxx";
     let scripts = vec![
         breaks_off(0, 4),

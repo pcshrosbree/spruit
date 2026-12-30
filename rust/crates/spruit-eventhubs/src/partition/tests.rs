@@ -15,9 +15,10 @@ use super::files_error::{FilesError, Mismatch};
 use super::listed_file::{Content, ListedFile, Unavailable};
 use super::resume::{Reference, Resume, Side};
 use super::search::Start;
-use super::{FilesRead, Gap, GapReason, Item};
+use super::{FilesRead, Item};
 use crate::canonical_form::{
-    cases, error_name, json_of, place_after, stored, written, written_time,
+    cases, error_name, json_of, milliseconds, place_after, reason_of, reference, stored, written,
+    written_gap,
 };
 use crate::capture::error_name::ErrorName;
 use crate::capture::limits::Limits;
@@ -42,32 +43,6 @@ struct Seen {
     error: Option<CaptureFormatError>,
     /// Any other error.
     other_error: Option<FilesError>,
-}
-
-fn bound(position: EventPosition) -> Value {
-    json!({ "seq": position.sequence_number, "enqueued": written_time(position.enqueued_time) })
-}
-
-/// The name of the check that failed, and the number that a start asked for.
-fn reason_of(gap: &Gap) -> (&'static str, Option<i64>) {
-    match gap.reason {
-        GapReason::StartUnavailable { requested } => ("start-unavailable", Some(requested)),
-        GapReason::FilesContinuityUnproven => ("files-continuity-unproven", None),
-        GapReason::FileUnreadable => ("file-unreadable", None),
-        GapReason::FilesPositionMissing => ("files-position-missing", None),
-        GapReason::PositionUnproven => ("position-unproven", None),
-        GapReason::PositionMismatch => ("position-mismatch", None),
-    }
-}
-
-fn written_gap(gap: &Gap) -> Value {
-    let (reason, requested) = reason_of(gap);
-    json!({ "gap": {
-        "last_known": gap.last_known.map(bound),
-        "next_found": gap.next_found.map(bound),
-        "reason": reason,
-        "requested": requested,
-    }})
 }
 
 fn written_error(error: &FilesError) -> String {
@@ -260,23 +235,6 @@ fn start_of(asked: &Value) -> Start {
             })
         }
         other => panic!("{other}"),
-    }
-}
-
-/// A time of an event, with three digits after the second.
-fn milliseconds(text: &Value) -> i64 {
-    let text = text.as_str().unwrap().replace('Z', "0000Z");
-    time::parse(&text).unwrap()
-}
-
-/// The event that a case gives with all three fields.
-fn reference(event: &Value) -> Reference {
-    Reference {
-        position: EventPosition {
-            sequence_number: event["seq"].as_i64().unwrap(),
-            enqueued_time: Timestamp::new(milliseconds(&event["enqueued"])),
-        },
-        offset: event["offset"].as_str().unwrap().to_owned(),
     }
 }
 
