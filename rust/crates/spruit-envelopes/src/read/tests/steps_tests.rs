@@ -91,8 +91,11 @@ fn the_structured_mode_is_known_by_how_the_content_type_begins() {
         let mut by_property = Event::numbered();
         by_property.set_property("content-type", text(content_type));
         for event in [&by_field, &by_property, &by_property.in_bytes()] {
-            let is_ordinary = event.envelope() == Envelope::Ordinary;
-            assert_eq!(is_ordinary, is_structured, "{content_type:?}");
+            if is_structured {
+                assert_eq!(event.envelope(), Envelope::Ordinary, "{content_type:?}");
+            } else {
+                event.unwrap_numbered();
+            }
         }
     }
 }
@@ -277,8 +280,12 @@ fn what_the_first_event_says_of_earlier_runs_is_checked() {
         let mut event = Event::first();
         event.set_text("spruitended", ended);
         event.seal();
-        let is_numbered = matches!(event.envelope(), Envelope::Numbered(_));
-        assert_eq!(is_numbered, good, "{ended}");
+        if good {
+            event.unwrap_numbered();
+        } else {
+            let failed = Envelope::Failed(EnvelopeFailure::WrongForm);
+            assert_eq!(event.envelope(), failed, "{ended}");
+        }
     }
 }
 

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::{Envelope, EnvelopeFailure, NumberedEvent, Property, crc32c};
+use crate::{CloudEventFields, Envelope, EnvelopeFailure, NumberedEvent, Property, crc32c};
 
 mod properties_tests;
 mod steps_tests;
@@ -241,6 +241,40 @@ fn failure_of(reason: &str) -> EnvelopeFailure {
     }
 }
 
+/// The three values that each CloudEvent has are those of its properties.
+fn check_common(name: &str, event: &Event, fields: CloudEventFields<'_>) {
+    for (field, value) in [
+        ("type", fields.event_type()),
+        ("source", fields.source()),
+        ("id", fields.id()),
+    ] {
+        assert_eq!(
+            event.text_of(field),
+            Some(value.as_bytes()),
+            "{name}: {field}"
+        );
+    }
+}
+
+/// Each value that a reader gives is that of its property.
+fn check_values(name: &str, event: &Event, numbered: &NumberedEvent<'_>) {
+    check_common(name, event, numbered.fields());
+    let number = format!("{:020}", numbered.number());
+    let run = numbered.run().to_string();
+    for (field, value) in [
+        ("spruitnumber", Some(number.as_str())),
+        ("spruitrun", Some(run.as_str())),
+        ("partitionkey", numbered.partition_key()),
+        ("spruitclosing", numbered.is_closing().then_some("true")),
+    ] {
+        assert_eq!(
+            event.text_of(field),
+            value.map(str::as_bytes),
+            "{name}: {field}"
+        );
+    }
+}
+
 fn check(case: &Value, event: &Event) {
     let name = text_of(case, "name");
     let envelope = event.envelope();
@@ -249,15 +283,16 @@ fn check(case: &Value, event: &Event) {
             let Envelope::Numbered(numbered) = envelope else {
                 panic!("{name}: {envelope:?}");
             };
+            check_values(name, event, &numbered);
             if let Some(closing) = case.get("closing") {
                 assert_eq!(numbered.is_closing(), closing.as_bool().unwrap(), "{name}");
             }
         }
         "another-cloud-event" => {
-            assert!(
-                matches!(envelope, Envelope::OtherCloudEvent(_)),
-                "{name}: {envelope:?}"
-            );
+            let Envelope::OtherCloudEvent(fields) = envelope else {
+                panic!("{name}: {envelope:?}");
+            };
+            check_common(name, event, fields);
         }
         "ordinary" => assert_eq!(envelope, Envelope::Ordinary, "{name}"),
         "failed" => {
