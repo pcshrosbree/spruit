@@ -1,15 +1,9 @@
-using System.Globalization;
-
 namespace Spruit.Envelopes.Reading;
 
 /// <summary>What a reader makes of an event (ENV-3). It does no I/O, and allocates nothing for an event.</summary>
 internal static class EnvelopeReader
 {
     private const string ContentType = "content-type";
-    private const string Closing = "true";
-
-    /// <summary>Enough for every number of 64 bits.</summary>
-    private const int MaxNumberBytes = 20;
 
     /// <summary>Reads the envelope of an event. An exception from <paramref name="find"/> comes out unchanged.</summary>
     internal static Envelope Read<TEvent>(TEvent source, string? contentType, PropertyFinder<TEvent> find)
@@ -42,7 +36,7 @@ internal static class EnvelopeReader
         return isOurs ? Judge(ref fields) : OtherCloudEvent(ref fields);
     }
 
-    private static bool IsVersion1(in FoundField version) => version.IsUsable && version.Value.Is("1.0");
+    private static bool IsVersion1(in FoundField version) => version.IsUsable && version.Value.Is(Forms.Version1);
 
     /// <summary>The property counts only if it is a text.</summary>
     private static bool IsStructuredMode(EnvelopeProperty contentType) =>
@@ -116,7 +110,7 @@ internal static class EnvelopeReader
         {
             return new Envelope(EnvelopeFailure.NotText);
         }
-        if (!fields[(int)Field.Check].Value.StartsWith("1-"))
+        if (!fields[(int)Field.Check].Value.StartsWith(Forms.CheckVersion))
         {
             return new Envelope(EnvelopeFailure.UnknownVersion);
         }
@@ -138,7 +132,6 @@ internal static class EnvelopeReader
             : new NumberedEvent(Common(ref fields), run, number, isClosing);
     }
 
-    /// <summary>The check value of ENV-5, taken over a line for each field that is there.</summary>
     private static bool HasRightCheckValue(ref FoundFields fields)
     {
         ref readonly FoundField check = ref fields[(int)Field.Check];
@@ -146,32 +139,7 @@ internal static class EnvelopeReader
         {
             return false;
         }
-        Crc32C crc = new();
-        crc.Append("1\n"u8);
-        AppendLine(ref crc, "source:"u8, fields[(int)Field.Source]);
-        AppendLine(ref crc, "id:"u8, fields[(int)Field.Id]);
-        AppendLine(ref crc, "sequence:"u8, fields[(int)Field.Sequence]);
-        AppendLine(ref crc, "partitionkey:"u8, fields[(int)Field.PartitionKey]);
-        AppendLine(ref crc, "spruitrun:"u8, fields[(int)Field.Run]);
-        AppendLine(ref crc, "spruitconfirmed:"u8, fields[(int)Field.Confirmed]);
-        AppendLine(ref crc, "spruitended:"u8, fields[(int)Field.Ended]);
-        AppendLine(ref crc, "spruitclosing:"u8, fields[(int)Field.Closing]);
-        return given == crc.Value;
-    }
-
-    private static void AppendLine(ref Crc32C crc, ReadOnlySpan<byte> nameAndColon, in FoundField field)
-    {
-        if (!field.IsThere)
-        {
-            return;
-        }
-        crc.Append(nameAndColon);
-        Span<byte> length = stackalloc byte[MaxNumberBytes];
-        _ = field.Bytes.TryFormat(length, out int written, provider: CultureInfo.InvariantCulture);
-        crc.Append(length[..written]);
-        crc.Append(":"u8);
-        field.Value.AppendTo(ref crc);
-        crc.Append("\n"u8);
+        return given == CheckValue.Of(ref fields);
     }
 
     /// <summary>The forms of ENV-1 and ENV-4. Each length is looked at before the value is taken apart (ENV-6).</summary>
@@ -185,7 +153,7 @@ internal static class EnvelopeReader
         ref readonly FoundField confirmedField = ref fields[(int)Field.Confirmed];
         ref readonly FoundField ended = ref fields[(int)Field.Ended];
         ref readonly FoundField closing = ref fields[(int)Field.Closing];
-        return fields[(int)Field.SpecVersion].Value.Is("1.0")
+        return fields[(int)Field.SpecVersion].Value.Is(Forms.Version1)
             && fields[(int)Field.Type].Bytes > 0
             && fields[(int)Field.Source].Bytes > 0
             && fields[(int)Field.Id].Bytes > 0
@@ -198,7 +166,7 @@ internal static class EnvelopeReader
             && confirmedField.Value.TryReadNumber(out long confirmed)
             // So the number is not 0 either.
             && confirmed < number
-            && (!closing.IsThere || (closing.Bytes == Closing.Length && closing.Value.Is(Closing)))
+            && (!closing.IsThere || (closing.Bytes == Forms.Closing.Length && closing.Value.Is(Forms.Closing)))
             && (
                 !ended.IsThere
                 || (number == 1 && ended.Bytes <= EndedRuns.MaxBytes && ended.Value.SaysHowRunsEnded(run))

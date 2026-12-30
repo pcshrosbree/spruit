@@ -187,6 +187,7 @@ This is what exists in each language today:
 | --- | --- | --- |
 | Read one Capture file | a program can use it | a program can use it |
 | Read the identifier and the number that a sender gave an event | a program can use it | a program can use it |
+| Make these fields for an event, or refuse it | built, not yet exposed | no code yet |
 | Read a partition's Capture files one after the other, from memory | built, not yet exposed | built, not yet exposed |
 | Ask storage for one page of the list of files | built, not yet exposed | built, not yet exposed |
 | Ask storage for the whole list, page after page | built, not yet exposed | no code yet |

@@ -17,6 +17,15 @@ internal static class Forms
     /// <summary>The bytes of a check value: the version, a hyphen and eight digits.</summary>
     internal const int CheckBytes = 10;
 
+    /// <summary>What a check value of this version begins with.</summary>
+    internal const string CheckVersion = "1-";
+
+    /// <summary>The version of CloudEvents.</summary>
+    internal const string Version1 = "1.0";
+
+    /// <summary>What <c>spruitclosing</c> says. It has no other value.</summary>
+    internal const string Closing = "true";
+
     private static ReadOnlySpan<byte> StructuredMode => "application/cloudevents"u8;
 
     /// <summary>One digit of a number, or a value above 9 if it is none.</summary>

@@ -24,27 +24,51 @@ internal static class FieldNames
     /// <summary>How many prefixes there are. A field can stand under each of them.</summary>
     internal const int Prefixes = 3;
 
+    /// <summary>The place of the prefix that a writer uses.</summary>
+    internal const int Written = 0;
+
+    /// <summary>The prefix that a writer uses.</summary>
+    internal const string WrittenPrefix = "cloudEvents:";
+
+    private static readonly string[] s_prefixes = [WrittenPrefix, "cloudEvents_", "ce_"];
+
+    private static readonly string[] s_fields =
+    [
+        "specversion",
+        "type",
+        "source",
+        "id",
+        "sequence",
+        "partitionkey",
+        "spruitrun",
+        "spruitconfirmed",
+        "spruitcheck",
+        "spruitended",
+        "spruitclosing",
+    ];
+
     // The names under the first prefix, then those under the second and the third, made once: a reader looks for them in every event.
     private static readonly string[] s_names =
     [
-        .. new[] { "cloudEvents:", "cloudEvents_", "ce_" }.SelectMany(prefix =>
-            new[]
-            {
-                "specversion",
-                "type",
-                "source",
-                "id",
-                "sequence",
-                "partitionkey",
-                "spruitrun",
-                "spruitconfirmed",
-                "spruitcheck",
-                "spruitended",
-                "spruitclosing",
-            }.Select(name => prefix + name)
-        ),
+        .. s_prefixes.SelectMany(prefix => s_fields.Select(name => prefix + name)),
     ];
 
     /// <summary>The name of the property that holds the field under one of the prefixes.</summary>
     internal static string Of(Field field, int prefix) => s_names[(prefix * Count) + (int)field];
+
+    /// <summary>Whether a name without a prefix is that of a field.</summary>
+    internal static bool IsField(string name) => s_fields.Contains(name, StringComparer.Ordinal);
+
+    /// <summary>Whether a property's name begins with one of the prefixes.</summary>
+    internal static bool HasPrefix(string name)
+    {
+        foreach (string prefix in s_prefixes)
+        {
+            if (name.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 }
