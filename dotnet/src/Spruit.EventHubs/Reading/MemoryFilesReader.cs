@@ -22,30 +22,30 @@ internal sealed class MemoryFilesReader(IReadOnlyList<ListedFile> files, Start s
     private long? _lastGiven;
     private bool _ended;
 
-    /// <summary>The events, after <see cref="FilesItem.Events"/>. The next call of <see cref="Read"/> changes the list.</summary>
+    /// <summary>The events, after <see cref="PartitionItem.Events"/>. The next call of <see cref="Read"/> changes the list.</summary>
     public List<EventHubsEvent> Events => _state.Events;
 
-    /// <summary>The gap, after <see cref="FilesItem.Gap"/>.</summary>
+    /// <summary>The gap, after <see cref="PartitionItem.Gap"/>.</summary>
     public Gap Gap { get; private set; }
 
-    /// <summary>Why the read ended, after <see cref="FilesItem.Failed"/>.</summary>
+    /// <summary>Why the read ended, after <see cref="PartitionItem.Failed"/>.</summary>
     public FilesFailure? Failure { get; private set; }
 
-    /// <summary>Goes on to the next item. After an exception or <see cref="FilesItem.Failed"/>, the read is at its end.</summary>
+    /// <summary>Goes on to the next item. After an exception or <see cref="PartitionItem.Failed"/>, the read is at its end.</summary>
     /// <exception cref="CaptureFormatException">A file cannot be read, or not to its end. The good events before the fault have come out.</exception>
     /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
-    public FilesItem Read()
+    public PartitionItem Read()
     {
         if (_ended)
         {
-            return FilesItem.End;
+            return PartitionItem.End;
         }
         // It stays so if an exception of any kind ends the read.
         _ended = true;
         try
         {
-            FilesItem item = ReadOn();
-            _ended = item is FilesItem.End or FilesItem.Failed;
+            PartitionItem item = ReadOn();
+            _ended = item is PartitionItem.End or PartitionItem.Failed;
             return item;
         }
         finally
@@ -62,7 +62,7 @@ internal sealed class MemoryFilesReader(IReadOnlyList<ListedFile> files, Start s
 
     /// <exception cref="CaptureFormatException">A file cannot be read, or not to its end.</exception>
     /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
-    private FilesItem ReadOn()
+    private PartitionItem ReadOn()
     {
         if (_steps.Step is FilesStep.GiveGap or FilesStep.GiveEvents)
         {
@@ -81,7 +81,7 @@ internal sealed class MemoryFilesReader(IReadOnlyList<ListedFile> files, Start s
                     break;
                 case FilesStep.GiveGap:
                     Gap = _steps.Gap;
-                    return FilesItem.Gap;
+                    return PartitionItem.Gap;
                 case FilesStep.GiveEvents:
                     _state.Resolver.MakeEvents(
                         _state.Stored.Events,
@@ -91,9 +91,9 @@ internal sealed class MemoryFilesReader(IReadOnlyList<ListedFile> files, Start s
                         _steps.First
                     );
                     _lastGiven = Events[^1].SequenceNumber;
-                    return FilesItem.Events;
+                    return PartitionItem.Events;
                 case FilesStep.End:
-                    return FilesItem.End;
+                    return PartitionItem.End;
                 default:
                     return Fail();
             }
@@ -154,12 +154,12 @@ internal sealed class MemoryFilesReader(IReadOnlyList<ListedFile> files, Start s
 
     /// <summary>Ends the read with what the steps say, and with the last event that the program has had.</summary>
     /// <exception cref="CaptureFormatException">A file that is there cannot be read.</exception>
-    private FilesItem Fail()
+    private PartitionItem Fail()
     {
         if (_steps.NotFound is OffsetSearch search)
         {
             Failure = NotFoundIn(search);
-            return FilesItem.Failed;
+            return PartitionItem.Failed;
         }
         FilesFault<Exception> failure = _steps.Failure.GetValueOrDefault();
         ListedFile file = _files[failure.File];
@@ -176,7 +176,7 @@ internal sealed class MemoryFilesReader(IReadOnlyList<ListedFile> files, Start s
         {
             NewStart = FilesErrors.NewStartOf(failure, _lastGiven),
         };
-        return FilesItem.Failed;
+        return PartitionItem.Failed;
     }
 
     /// <summary>The offset is in none of the files that could be read.</summary>

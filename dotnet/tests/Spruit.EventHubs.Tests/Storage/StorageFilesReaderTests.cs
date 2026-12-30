@@ -77,7 +77,7 @@ public sealed class StorageFilesReaderTests
             {
                 error = await Record.ExceptionAsync(() => LoopAsync(reader, lines, numbers));
                 failure = reader.Failure;
-                (await reader.ReadAsync()).ShouldBe(FilesItem.End, "nothing comes after the end");
+                (await reader.ReadAsync()).ShouldBe(PartitionItem.End, "nothing comes after the end");
                 reader.Events.ShouldBeEmpty();
             }
         );
@@ -86,15 +86,15 @@ public sealed class StorageFilesReaderTests
 
     private static async Task LoopAsync(StorageFilesReader reader, List<string> lines, List<long> numbers)
     {
-        FilesItem item;
-        while ((item = await reader.ReadAsync()) is FilesItem.Events or FilesItem.Gap)
+        PartitionItem item;
+        while ((item = await reader.ReadAsync()) is PartitionItem.Events or PartitionItem.Gap)
         {
             // A read that goes round in a circle never waits, so no limit in time would end it.
             lines.Count.ShouldBeLessThan(MostItems, "the read doesn't end");
-            lines.Add(item is FilesItem.Gap ? $"{reader.Gap}" : string.Join(" ", reader.Events.Select(LineOf)));
-            numbers.AddRange(item is FilesItem.Gap ? [] : reader.Events.Select(found => found.SequenceNumber));
+            lines.Add(item is PartitionItem.Gap ? $"{reader.Gap}" : string.Join(" ", reader.Events.Select(LineOf)));
+            numbers.AddRange(item is PartitionItem.Gap ? [] : reader.Events.Select(found => found.SequenceNumber));
         }
-        (item is FilesItem.Failed).ShouldBe(reader.Failure is not null);
+        (item is PartitionItem.Failed).ShouldBe(reader.Failure is not null);
     }
 
     /// <summary>The same read from memory.</summary>
@@ -118,10 +118,10 @@ public sealed class StorageFilesReaderTests
         List<string> lines = [];
         try
         {
-            FilesItem item;
-            while ((item = reader.Read()) is FilesItem.Events or FilesItem.Gap)
+            PartitionItem item;
+            while ((item = reader.Read()) is PartitionItem.Events or PartitionItem.Gap)
             {
-                lines.Add(item is FilesItem.Gap ? $"{reader.Gap}" : string.Join(" ", reader.Events.Select(LineOf)));
+                lines.Add(item is PartitionItem.Gap ? $"{reader.Gap}" : string.Join(" ", reader.Events.Select(LineOf)));
             }
             if (reader.Failure is { } failure)
             {
@@ -580,7 +580,7 @@ public sealed class StorageFilesReaderTests
             async opened =>
             {
                 reader = opened;
-                (await opened.ReadAsync()).ShouldBe(FilesItem.Events);
+                (await opened.ReadAsync()).ShouldBe(PartitionItem.Events);
                 opened.Events.EnsureCapacity(0).ShouldBeGreaterThan(0);
                 await Should.ThrowAsync<CaptureFormatException>(async () => await opened.ReadAsync());
             }
@@ -808,7 +808,7 @@ public sealed class StorageFilesReaderTests
             async reader =>
             {
                 beganByThen.Add(began);
-                while (await reader.ReadAsync() is FilesItem.Events && beganByThen.Count < MostItems)
+                while (await reader.ReadAsync() is PartitionItem.Events && beganByThen.Count < MostItems)
                 {
                     beganByThen.Add(began);
                 }
@@ -830,7 +830,7 @@ public sealed class StorageFilesReaderTests
             new("contoso/orders/0/2026/12/17/22/21/14", file),
         ];
         (int, long) counted = default;
-        FilesItem item = FilesItem.Events;
+        PartitionItem item = PartitionItem.Events;
 
         await StoredPartition.ReadAsync(entries, new PartitionRead(), async reader =>
         {
@@ -838,7 +838,7 @@ public sealed class StorageFilesReaderTests
             counted = (reader.FileCount, reader.AlmostFitting);
         });
 
-        item.ShouldBe(FilesItem.End);
+        item.ShouldBe(PartitionItem.End);
         counted.ShouldBe((0, 3));
     }
 
@@ -850,7 +850,7 @@ public sealed class StorageFilesReaderTests
 
         await StoredPartition.ReadAsync(entries, new PartitionRead(), async reader =>
         {
-            (await LastItemAsync(reader)).ShouldBe(FilesItem.End);
+            (await LastItemAsync(reader)).ShouldBe(PartitionItem.End);
             counted = (reader.FileCount, reader.AlmostFitting);
         });
 
@@ -930,16 +930,16 @@ public sealed class StorageFilesReaderTests
             new PartitionRead { Listed = files => list = new WeakReference(files) },
             async reader =>
             {
-                (await reader.ReadAsync()).ShouldBe(FilesItem.Events);
+                (await reader.ReadAsync()).ShouldBe(PartitionItem.Events);
                 if (isClosedEarly)
                 {
                     reader.Close();
-                    (await reader.ReadAsync()).ShouldBe(FilesItem.End);
+                    (await reader.ReadAsync()).ShouldBe(PartitionItem.End);
                 }
                 else
                 {
                     (await LastItemAsync(reader)).ShouldBe(
-                        second is EntryState.Gone ? FilesItem.Failed : FilesItem.End
+                        second is EntryState.Gone ? PartitionItem.Failed : PartitionItem.End
                     );
                 }
                 // The thread on which the read has ended can still be in its methods, which hold the list. That passes.
@@ -970,13 +970,13 @@ public sealed class StorageFilesReaderTests
     public async Task ReadAsync_AfterTheEnd_HoldsNoBytesOfAFile(bool isClosedEarly) =>
         await StoredPartition.ReadAsync(EntriesOf("1 | 2"), new PartitionRead(), async reader =>
         {
-            (await reader.ReadAsync()).ShouldBe(FilesItem.Events);
+            (await reader.ReadAsync()).ShouldBe(PartitionItem.Events);
             HoldsAFile(reader).ShouldBeTrue();
             if (isClosedEarly)
             {
                 reader.Close();
             }
-            (await LastItemAsync(reader)).ShouldBe(FilesItem.End);
+            (await LastItemAsync(reader)).ShouldBe(PartitionItem.End);
 
             HoldsAFile(reader).ShouldBeFalse();
         });
@@ -1003,7 +1003,7 @@ public sealed class StorageFilesReaderTests
         await StoredPartition.ReadAsync(entries, how, async opened =>
         {
             reader = opened;
-            (await reader.ReadAsync()).ShouldBe(FilesItem.Events);
+            (await reader.ReadAsync()).ShouldBe(PartitionItem.Events);
             HoldsAFile(reader).ShouldBeTrue();
             CaptureFormatException error = await Should.ThrowAsync<CaptureFormatException>(() => LastItemAsync(reader));
             (error.FileName, error.LastSequenceNumber).ShouldBe(
@@ -1016,12 +1016,12 @@ public sealed class StorageFilesReaderTests
     }
 
     /// <summary>Reads until something other than events comes.</summary>
-    private static async Task<FilesItem> LastItemAsync(StorageFilesReader reader)
+    private static async Task<PartitionItem> LastItemAsync(StorageFilesReader reader)
     {
         for (int items = 0; items < MostItems; items++)
         {
-            FilesItem item = await reader.ReadAsync();
-            if (item is not FilesItem.Events)
+            PartitionItem item = await reader.ReadAsync();
+            if (item is not PartitionItem.Events)
             {
                 return item;
             }
@@ -1050,14 +1050,14 @@ public sealed class StorageFilesReaderTests
 
         await StoredPartition.ReadAsync(EntriesOf(file), new PartitionRead(), async reader =>
         {
-            more &= await reader.ReadAsync() is FilesItem.Events;
+            more &= await reader.ReadAsync() is PartitionItem.Events;
             allocated = Allocations.InRounds(Rounds, () =>
             {
-                ValueTask<FilesItem> next = reader.ReadAsync();
+                ValueTask<PartitionItem> next = reader.ReadAsync();
                 // Without a request, it does not wait.
                 more &= next.IsCompletedSuccessfully;
 #pragma warning disable VSTHRD002 // It is over, as the line above has seen.
-                more &= next.GetAwaiter().GetResult() is FilesItem.Events;
+                more &= next.GetAwaiter().GetResult() is PartitionItem.Events;
 #pragma warning restore VSTHRD002
             });
         });

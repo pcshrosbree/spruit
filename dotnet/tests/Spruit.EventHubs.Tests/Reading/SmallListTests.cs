@@ -173,7 +173,7 @@ public sealed class SmallListTests
     /// <summary>The whole stream, in the form of the lists.</summary>
     private static JsonObject Play(
         ListedFile[] files,
-        Func<FilesItem> read,
+        Func<PartitionItem> read,
         Func<Gap> gap,
         Func<FilesFailure?> failure,
         List<EventHubsEvent> events
@@ -183,10 +183,10 @@ public sealed class SmallListTests
         JsonObject end;
         try
         {
-            FilesItem item;
-            while ((item = read()) is FilesItem.Events or FilesItem.Gap)
+            PartitionItem item;
+            while ((item = read()) is PartitionItem.Events or PartitionItem.Gap)
             {
-                if (item is FilesItem.Gap)
+                if (item is PartitionItem.Gap)
                 {
                     items.Add(Written(gap()));
                     continue;
@@ -208,8 +208,8 @@ public sealed class SmallListTests
             }
             end = item switch
             {
-                FilesItem.Failed => Written(failure().ShouldNotBeNull(), files),
-                FilesItem.End => new JsonObject { ["error"] = null },
+                PartitionItem.Failed => Written(failure().ShouldNotBeNull(), files),
+                PartitionItem.End => new JsonObject { ["error"] = null },
                 _ => throw new InvalidDataException($"{item}"),
             };
         }
@@ -224,7 +224,7 @@ public sealed class SmallListTests
                 ["last_given"] = error.LastSequenceNumber,
             };
         }
-        read().ShouldBe(FilesItem.End, "nothing comes after the end");
+        read().ShouldBe(PartitionItem.End, "nothing comes after the end");
         return new JsonObject { ["items"] = items, ["end"] = end };
     }
 

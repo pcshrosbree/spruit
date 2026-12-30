@@ -46,7 +46,7 @@ public sealed partial class RequestRuleTests
         "Reading/FileWindow.cs",
         "Reading/FilesErrors.cs",
         "Reading/FilesFailure.cs",
-        "Reading/FilesItem.cs",
+        "Reading/PartitionItem.cs",
         "Reading/FilesReader.cs",
         "Reading/FilesSteps.cs",
         "Reading/Gap.cs",
