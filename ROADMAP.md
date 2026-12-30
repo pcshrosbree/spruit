@@ -6,7 +6,7 @@
 > per-partition reader in .NET and Rust, then groups, merging and coordination, then the
 > adapters. The sixth is sending events, with an identifier and a counter in each. It comes before
 > the first release. The first three overlap: a part of the reader can be built once the rules that it
-> rests on are accepted and have golden data. Reading Capture files comes before the live hub.*
+> rests on are accepted and have golden data.*
 
 [Spruit](README.md) is a client library for .NET and Rust that will present each Azure Event
 Hubs partition as one continuous stream, reading old events from Event Hubs Capture blobs and
@@ -80,8 +80,8 @@ The first parts, in this order:
 
 The live reader and the switches between the two sources, in both directions, have rules in
 [Stream items](spec/stream-items.md). Some points of these are still open. The [golden data](testdata/live/README.md)
-covers live reads and successful switches from files to live. It doesn't cover everything yet: switches back to
-the files, failed checks and a connection that breaks, for example, still need cases.
+covers live reads, switches from files to live, and checks that fail there. It doesn't cover everything yet: switches back to
+the files, checks that get no answer and a connection that breaks, for example, still need cases.
 
 Rules and golden data for behaviour that neither language has yet may land before the code. When
 a rule or a golden case changes, every implementation that already has the behaviour gets the
@@ -197,6 +197,7 @@ This is what exists in each language today:
 | Read one Capture file from storage | built, not yet exposed: part by part | built, not yet exposed: whole files of up to 64 MiB |
 | Read a partition's Capture files from storage, one after the other, from the earliest event | built, not yet exposed | built, not yet exposed: small partitions, whose files are all in memory together |
 | Sign in to storage before a request | built, not yet exposed | built, not yet exposed |
+| Get a new token for storage before the old one runs out | built, not yet exposed | built, not yet exposed |
 | Try a request to storage again, with waits and a time limit | built, not yet exposed | built, not yet exposed |
 | Tell by the names which files belong to a partition | built, not yet exposed | built, not yet exposed |
 | Leave real folders out of the list of files | built, not yet exposed | built, not yet exposed |
@@ -225,7 +226,11 @@ gone or archived, and the read ends with that list. By itself, it asks no storag
 one part of one file at a time. Our tests read the same files with it, from a server of our own, and with the reader from memory, and compare the two. It hasn't read from Azure yet.
 The other starts and reading ahead are still missing.
 
-**When the files have run out, that read lists them again and reads the new ones. If they bring no event, it looks whether the hub can take over, and goes on there in one stream.** It does so only if the hub still has the last event of the files. If not, the read stays in the files, and lists them again from time to time. If the hub is ahead and no file with an event comes for a set time, the read goes on in the hub all the same, with a gap item if the hub lacks that event. If the hub begins with an older event than the files, the read is live from the start. If the two don't fit together, or the hub can't be read, the read ends with an error, and also if the hub gives no event in time before the first item. Going back from the hub to the files is still missing. So far, this has met only our own tests.
+**A second reader in .NET goes on from the files to the hub, in one stream.** When the files have run out, it lists them again, and reads the new ones that come after the last file with an event. If they bring no event, it looks in the hub for the last event of the files. Once the hub has it, the read goes live. Until then, it stays in the files and lists them again from time to time. If the hub has a different event under the same sequence number, a gap item reports it, and the read stays in the files too.
+
+If the hub is ahead and no file with an event comes for a set time, the read goes live all the same, with a gap item if the hub lacks that last event. But if the hub gives no answer then, or a disagreement over an event is unresolved, the read ends with an error.
+
+If no file has an event, the read begins in the hub. Otherwise, the reader compares the first events of both sources before its first item. If the hub begins with an older event than the files, the read is live from the start. If the two don't fit together, or the hub gives no event in time, the read ends with an error. A hub that can't be read ends the read at any time. Going back from the hub to the files is still missing. So far, all this has met only our own tests.
 
 **In Rust, the reader from memory can get its files from storage,** so far only for a small partition, only from the earliest event to the end of the list, and without going on to the hub. Spruit lists the files, fetches each one whole and then reads them, so all of them are in memory together. If an answer with a file breaks off, the next try goes on at the first byte that does not count yet. The read ends
 with an error before it asks for a file if the list has more than 1,000 pages, if more than 10,000 of its entries have the name of a file of the partition, if those names and their ETags have more than 16 MiB,
@@ -238,7 +243,7 @@ bytes of a live message, and reading the hub's answer to the question how far a 
 hub's certificate, speaks AMQP on that connection, gets a token from the program's credential, hands it to the hub there, and
 renews it in time. It opens a receiver for one partition at a given place, and gives the events from there on, with a gap item where one is due. A read can begin at the earliest event, at an event or an offset, or behind one. If the connection breaks, the read ends with an error: trying again comes later. So far, this has met only the hub of our own tests, and no real one.
 
-**The next part in .NET is the other starts** for a read from storage and the hub. In Rust, it is reading one partition from the hub.
+**The next part in .NET is opening the hub again after a break.** The other starts for a read from storage and the hub come after it. In Rust, the next part is reading one partition from the hub.
 
 What the partition cases leave out is listed on their page. The AMQP messages in `testdata/live/` are made up. The first
 59 recorded ones are in [`testdata/pairs/`](testdata/pairs/README.md), and more are to come ([#19](https://github.com/pcshrosbree/spruit/issues/19)).
