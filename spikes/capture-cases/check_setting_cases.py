@@ -36,6 +36,8 @@ def fault(case, rule, left_open):
 
 def faults(cases, rule, left_open):
     """What is wrong with the cases of a file."""
+    if not isinstance(cases, list):
+        return ["it is no list of cases"]
     found = [f"{case}: {why}" for case in cases if (why := fault(case, rule, left_open))]
     if found:
         return found
@@ -51,10 +53,12 @@ def main():
     wrong = 0
     for name, (rule, left_open) in RULES.items():
         cases = json.loads((folder / name).read_text(encoding="utf-8"))
-        for why in faults(cases, rule, left_open):
-            wrong += 1
+        found = faults(cases, rule, left_open)
+        wrong += len(found)
+        for why in found:
             print(f"{name}: {why}")
-        print(f"{len(cases)} cases in {name}")
+        if not found:
+            print(f"{len(cases)} cases in {name}")
     print(f"{wrong} wrong")
     return 1 if wrong else 0
 

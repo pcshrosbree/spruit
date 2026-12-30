@@ -293,7 +293,7 @@ async fn the_marker_of_a_page_is_in_no_log() {
 }
 
 #[tokio::test]
-async fn the_library_logs_a_failure_only_if_a_try_has_failed() {
+async fn the_library_logs_a_failure_only_if_a_try_brings_nothing() {
     for asks in ALL {
         for is_refused in [false, true] {
             let (caught, _) = round(asks, is_refused).await;
@@ -310,11 +310,14 @@ async fn a_part_that_has_not_come_whole_is_a_failure_in_the_library_too() {
     let server = Server::with(move |_| vec![Step::Send(cut.clone()), Step::Close]).await;
     let part = FilePart::whole(&listed(Some(4))).unwrap();
     let sender = PartSender::asking(container_at(&server), part);
+    let arrived = sender.arrived();
     let caught = Collector::default();
     let catching = subscriber::set_default(caught.clone());
     let outcome = question(sender, &Tries::at_most(1)).outcome().await;
     drop(catching);
     assert_eq!(last_failure(&outcome), Some(RetryFailure::BrokenOff));
+    // The answer was taken, up to the place where it broke off.
+    assert_eq!(arrived.takes_what_counts(), b"fi");
     assert!(caught.has_failure());
 }
 
