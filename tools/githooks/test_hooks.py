@@ -22,15 +22,16 @@ HOOKS = pathlib.Path(__file__).resolve().parents[2] / ".githooks"
 
 LINT = "repo-check.sh lint"
 LINKS = "repo-check.sh links"
-RUST = "just rust-fmt-check rust-clippy"
+RUST = "just rust-fmt-check,rust-clippy"
 DOTNET = "just dotnet-format-check"
 SPIKES = "just spikes-format-check"
 RUST_TESTS = "just rust-test"
-DOTNET_TESTS = "just dotnet-test docs-test"
+DOTNET_TESTS = "just dotnet-test,docs-test"
 
-# Notes its own name and arguments in a file of its own, since pre-commit starts its checks at the
-# same time, and fails if it is the check that FAILING names.
+# Notes its own name and arguments, with commas between the arguments, in a file of its own, since
+# pre-commit starts its checks at the same time, and fails if it is the check that FAILING names.
 STAND_IN = """#!/bin/sh
+IFS=,
 call="${0##*/} $*"
 printf '%s\\n' "$call" >"$(mktemp "$STARTED/XXXXXX")"
 [ "$call" != "${FAILING:-}" ]
@@ -77,6 +78,9 @@ class HooksTest(unittest.TestCase):
             GIT_CONFIG_GLOBAL=os.devnull,
             GIT_CONFIG_NOSYSTEM="1",
         )
+        # A colon in the temporary folder's path splits PATH there, and the hooks would find the real `just`.
+        self.git("-c", "alias.which-just=!just --version", "which-just")
+        self.assertEqual(self.calls(), ["just --version"], "just is not the stand-in; no hook was run")
         self.git("init", "-q", "--bare", "../origin")
         self.git("init", "-q")
         with (self.root / ".git/config").open("a", encoding="utf-8") as config:
@@ -158,6 +162,7 @@ class HooksTest(unittest.TestCase):
             ("just/spikes.just", [SPIKES], []),
             ("justfile", [], [RUST_TESTS, DOTNET_TESTS]),
             ("spec/a.txt", [], [RUST_TESTS, DOTNET_TESTS]),
+            ("testdata/a.bin", [], [RUST_TESTS, DOTNET_TESTS]),
         ):
             with self.subTest(path):
                 self.write(path)
@@ -182,15 +187,54 @@ class HooksTest(unittest.TestCase):
             self.commit()
         self.assertEqual(self.push("one", "two"), sorted([RUST_TESTS, DOTNET_TESTS]))
 
+    def test_every_pushed_commit_counts(self) -> None:
+        for path in ("rust/a.rs", "dotnet/A.cs"):
+            self.write(path)
+            self.commit()
+        self.assertEqual(self.push(), sorted([RUST_TESTS, DOTNET_TESTS]))
+
+    def merge_a_pushed_branch(self) -> None:
+        """Start a merge of a branch that touches Rust and that the remote has, and don't commit it yet."""
+        self.git("checkout", "-q", "-b", "other")
+        self.write("rust/a.rs")
+        self.commit()
+        self.push("other")
+        self.git("checkout", "-q", "-b", "here", "HEAD~1")
+        self.write("notes.txt")
+        self.commit()
+        self.push("here")
+        self.git("merge", "-q", "--no-commit", "other")
+
+    def test_a_merge_of_pushed_commits_starts_nothing(self) -> None:
+        self.merge_a_pushed_branch()
+        self.git("commit", "-q", "--no-verify", "-m", "merge")
+        self.assertEqual(self.push("here"), [])
+
+    def test_an_edit_made_in_a_merge_counts(self) -> None:
+        self.merge_a_pushed_branch()
+        (self.root / "rust/a.rs").write_text("edited in the merge\n", encoding="utf-8")
+        self.git("commit", "-q", "--no-verify", "-a", "-m", "merge")
+        self.assertEqual(self.push("here"), [RUST_TESTS])
+
+    def test_an_edit_that_is_not_staged_starts_nothing(self) -> None:
+        self.write("rust/a.rs")
+        self.commit()
+        (self.root / "rust/a.rs").write_text("edited\n", encoding="utf-8")
+        self.write("notes.txt")
+        self.git("add", "notes.txt")
+        self.git("commit", "-q", "-m", "change")
+        self.assertEqual(self.calls(), [LINT])
+
     def test_nothing_to_check_starts_nothing(self) -> None:
         self.assertEqual(self.commit("--allow-empty"), [])
         self.git("push", "-q", "--no-verify", "origin", "HEAD:refs/heads/old")
         self.assertEqual(self.push(":refs/heads/old"), [])
 
     def test_odd_file_names_count(self) -> None:
-        names = ["a b", "\u00fcn\u00ef \u6587"]
+        # The second word of "a dotnet/b" would count as .NET if a name were split at its space.
+        names = ["a b", "a dotnet/b", "\u00fcn\u00ef \u6587"]
         if os.name != "nt":  # not allowed in a Windows file name
-            names.append('say "a"')
+            names += ['say "a"', "a\\b"]
         for name in names:
             with self.subTest(name):
                 self.write(f"rust/{name}.rs", f"{name}.md")
