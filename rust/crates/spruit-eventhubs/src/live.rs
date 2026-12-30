@@ -1,5 +1,5 @@
 //! Makes events from the messages that a hub sends, by the rules in `spec/event-model.md`. [`hub`] says what the reader needs of
-//! a hub. Nothing connects to a real one yet.
+//! a hub. `connect` opens a connection to a real one, and no read uses it yet.
 //!
 //! Messages are untrusted input: every sender writes their own. No length is believed before the bytes for it are
 //! there, and no count before there is a byte for each value. No message can

@@ -10,11 +10,9 @@ use std::io;
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::sync::Arc;
 
-use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-use tokio::sync::Semaphore;
-use tokio::task;
-
 use crate::retry::StorageMemory;
+use crate::threads::Threads;
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 
 /// So many threads at most wait for the system at once. A try that is given up leaves its lookup behind, since nothing can end that one.
 /// Without a bound, a name server that is silent would take a thread with every try.
@@ -55,7 +53,7 @@ type Ask = dyn Fn(&str) -> io::Result<Vec<SocketAddr>> + Send + Sync;
 #[derive(Clone)]
 pub(super) struct Lookup {
     hub: Arc<StorageMemory>,
-    room: Arc<Semaphore>,
+    threads: Threads,
     ask: Arc<Ask>,
 }
 
@@ -72,32 +70,26 @@ impl Lookup {
     ) -> Self {
         Self {
             hub,
-            room: Arc::new(Semaphore::new(MOST_LOOKUPS)),
+            threads: Threads::new(MOST_LOOKUPS),
             ask: Arc::new(ask),
         }
     }
 
     async fn addresses(self, name: String) -> Result<Vec<SocketAddr>, NoAddress> {
-        // Nobody closes the semaphore. If all places are taken, the 30 seconds of the try go on.
-        let place = self
-            .room
-            .acquire_owned()
-            .await
-            .map_err(|_| NoAddress::NotAsked)?;
-        let answer = task::spawn_blocking(move || {
-            // Given back when the system has answered, and not when the try is given up.
-            let _place = place;
-            let addresses = (self.ask)(&name)
+        let Self { hub, threads, ask } = self;
+        // If all of them are busy, the 30 seconds of the try go on.
+        let answer = threads.run(move || {
+            let addresses = ask(&name)
                 .ok()
                 .filter(|addresses| !addresses.is_empty())
                 .ok_or(NameNotFound)?;
             // Told here, since the try can have been given up by now. The name was found all the same.
-            self.hub.name_was_found();
+            hub.name_was_found();
             Ok(addresses)
         });
         answer
             .await
-            .map_err(|_| NoAddress::NotAsked)?
+            .ok_or(NoAddress::NotAsked)?
             .map_err(NoAddress::NotFound)
     }
 }
