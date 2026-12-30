@@ -1,6 +1,6 @@
 # Tools
 
-Developer tools for working on Spruit. Eight exist today:
+Developer tools for working on Spruit. Nine exist today:
 
 - [`tasks.cs`](tasks.cs), the tasks that the `just` recipes run when one command is not enough:
   `coverage` (for `just dotnet-coverage`), `docs-build` (for `just docs-build`) and
@@ -48,6 +48,9 @@ Developer tools for working on Spruit. Eight exist today:
   ([how to](../spec/models/retry.md#run-it-on-github)). Its tests are in
   [`models/test_check.py`](models/test_check.py); they need no Java.
   `just repo-check` runs them with Python 3.9 or later. Without it, the check skips the tests with a warning on your machine and fails in CI.
+- [`githooks/test_hooks.py`](githooks/test_hooks.py), the tests of the [git hooks](../docs/contributing/git-workflow.md#git-hooks).
+  git runs both hooks in a scratch repository, with stand-ins for `just` and the check script that only note how
+  they were called. `just repo-check` runs them with Python 3.9 or later.
 
 Three more are planned:
 

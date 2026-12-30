@@ -104,7 +104,7 @@ just hooks-install        # sets core.hooksPath to .githooks
 
 | Hook | Runs | When |
 | --- | --- | --- |
-| `pre-commit` | `just repo-check`'s checks (spelling, Markdown, shell scripts, the Python under `spikes/`, C# suppressions, workflows, the brand assets, the tests of `tools/models/check.py`; a missing tool is skipped) | Always |
+| `pre-commit` | `just lint`'s checks (spelling, Markdown, shell scripts, the Python under `spikes/`, C# suppressions, workflows, the brand assets, the tests of `tools/models/check.py`; a missing tool is skipped) | Always |
 | | `just links` (local links and anchors, offline) | A Markdown file is staged |
 | | `just rust-fmt-check rust-clippy` | Rust code or configuration is staged |
 | | `just dotnet-format-check` | .NET code or configuration is staged |
@@ -259,10 +259,11 @@ which both have, and with PowerShell 7 (`pwsh`) on Windows. `just` is the entry 
   `tools/`, where no `Directory.Build.props` applies, so that it builds as a plain program.
 - **Rust** for tooling that only Rust needs.
 - No script needs the SDK of a language that its work does not involve.
-- Three groups of tools keep their own languages: [`docs/site/check-site.mjs`](../../docs/site/check-site.mjs),
+- Four groups of tools keep their own languages: [`docs/site/check-site.mjs`](../../docs/site/check-site.mjs),
   run with Node, which the documentation site needs anyway; the brand-asset tools in
   `tools/brand/` ([listed in the tools README](../../tools/README.md)), in Python: the manifest check, which replaced the
   importer, the content check and the favicon packer; and [`tools/models/check.py`](../../tools/models/check.py), in Python too,
-  so that somebody who only wants to run a model needs no .NET SDK.
+  so that somebody who only wants to run a model needs no .NET SDK; and the tests of the git hooks in
+  [`tools/githooks/`](../../tools/githooks/test_hooks.py), in Python for the same reason.
 
 If you could not run a change to a recipe or a tool on Windows, say so in the pull request.

@@ -73,6 +73,10 @@ touched() {
     case "$_touched_status" in
         0) echo true ;;
         1) echo false ;;
-        *) return "$_touched_status" ;;
+        *)
+            # Read what grep left, or the program that writes the list can fail too, with a message of its own.
+            cat >/dev/null
+            return "$_touched_status"
+            ;;
     esac
 }

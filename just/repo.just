@@ -1,5 +1,6 @@
 # Repository-wide checks: spelling, Markdown, shell scripts, the spikes' Python, C# suppressions,
-# workflows, the brand assets, the tests of tools/models/check.py, links and git hooks.
+# workflows, the brand assets, the tests of tools/models/check.py and of the git hooks,
+# links and git hooks.
 # Imported by the root justfile. Every recipe runs from the repository root.
 #
 # The checks run in .githooks/lib/repo-check.sh, a POSIX sh script, which the git hooks run too.
@@ -60,6 +61,11 @@ lint-brand:
 lint-models:
     @{{ repo_check }} models
 
+# Run the tests of the git hooks: which checks each one starts, and that a failure stops git
+[group('repo')]
+lint-hooks:
+    @{{ repo_check }} hooks
+
 # Check Markdown links: local files and anchors only, or `just links online` to fetch URLs too
 [group('repo')]
 links mode="offline":
@@ -74,7 +80,7 @@ hooks-install:
     git config core.hooksPath .githooks
     @echo "Git hooks installed: core.hooksPath = .githooks."
 
-# The same check as `just lint`; `just check` and CI run it under this name
+# `just lint`, then the tests of the git hooks, which take too long on Windows to run before every commit
 [group('repo')]
-[doc('Every repository-wide check: the same as just lint')]
-repo-check: lint
+[doc('Every repository-wide check: just lint, then just lint-hooks')]
+repo-check: lint lint-hooks

@@ -14,6 +14,7 @@
 #   sh .githooks/lib/repo-check.sh brand           assets/ against its manifest and the brand rules
 #   sh .githooks/lib/repo-check.sh models          the tests of tools/models/check.py, which need no Java
 #   sh .githooks/lib/repo-check.sh links [online]  local links and anchors; online fetches URLs too
+#   sh .githooks/lib/repo-check.sh hooks           the tests of the git hooks; not in lint, which runs before every commit
 #
 # The file lists come from git, so every ignore source applies. A missing tool is skipped with a
 # warning on a contributor's machine and is an error when the CI environment variable is set (to
@@ -171,6 +172,12 @@ models() {
     python3 -I tools/models/test_check.py
 }
 
+# hooks: the tests of pre-commit and pre-push, which run in a scratch repository and start no check.
+hooks() {
+    echo "== hooks"
+    python3 -I tools/githooks/test_hooks.py
+}
+
 # links MODE: lychee on every Markdown file git does not ignore; offline checks local files and
 # anchors only, online fetches URLs too.
 links() {
@@ -211,6 +218,11 @@ run_brand() {
 run_models() {
     if have python3 "$PYTHON_INSTALL" && python3_supported "the tests of tools/models/check.py"; then
         models || failed=1
+    fi
+}
+run_hooks() {
+    if have python3 "$PYTHON_INSTALL" && python3_supported "the tests of the git hooks"; then
+        hooks || failed=1
     fi
 }
 
@@ -264,6 +276,7 @@ case "${1:-}" in
     actions) run_actions; exit "$failed" ;;
     brand) run_brand; exit "$failed" ;;
     models) run_models; exit "$failed" ;;
+    hooks) run_hooks; exit "$failed" ;;
     links)
         mode=${2:-offline}
         case "$mode" in
@@ -276,7 +289,7 @@ case "${1:-}" in
         exit "$failed"
         ;;
     *)
-        echo "usage: sh .githooks/lib/repo-check.sh lint|typos|markdown|shell|python|suppressions|actions|brand|models|links [offline|online]" >&2
+        echo "usage: sh .githooks/lib/repo-check.sh lint|typos|markdown|shell|python|suppressions|actions|brand|models|hooks|links [offline|online]" >&2
         exit 2
         ;;
 esac
