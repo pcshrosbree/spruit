@@ -91,10 +91,7 @@ internal sealed class HttpsQuestion : IHubQuestion
 #pragma warning disable CA2000, IDISP001 // Each way out of here disposes of it.
             own = CancellationTokenSource.CreateLinkedTokenSource(stop);
 #pragma warning restore CA2000, IDISP001
-            (RangeAnswer? answer, QuestionFailure failure) = await TryAsync(question, own.Token).ConfigureAwait(false);
-            return answer is null
-                ? new RangeReply(QuestionWay.Https, failure)
-                : new RangeReply(QuestionWay.Https, answer);
+            return await TryAsync(question, own.Token).ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // The task does not fail. An exception can hold any text, so only its kind goes on.
         catch (Exception failure)
@@ -122,20 +119,18 @@ internal sealed class HttpsQuestion : IHubQuestion
         }
     }
 
-    /// <returns>The answer. If there is none, why.</returns>
+    private static RangeReply No(QuestionFailure why) => new(QuestionWay.Https, why);
+
     /// <exception cref="HttpRequestException">There was no whole answer.</exception>
     /// <exception cref="IOException">The connection broke in the answer's body.</exception>
     /// <exception cref="OperationCanceledException">The caller has given up.</exception>
     /// <exception cref="UriFormatException">A name is too long for an address.</exception>
     /// <exception cref="NotSupportedException">Never: the body can be read.</exception>
-    private async Task<(RangeAnswer? Answer, QuestionFailure Failure)> TryAsync(
-        RangeQuestion question,
-        CancellationToken stop
-    )
+    private async Task<RangeReply> TryAsync(RangeQuestion question, CancellationToken stop)
     {
         if (stop.IsCancellationRequested)
         {
-            return (null, QuestionFailure.GivenUp);
+            return No(QuestionFailure.GivenUp);
         }
         // Nothing goes out with a name that could mean something else to the hub.
         if (
@@ -145,17 +140,19 @@ internal sealed class HttpsQuestion : IHubQuestion
             || !HubSource.IsName(question.Partition)
         )
         {
-            return (null, QuestionFailure.Other);
+            return No(QuestionFailure.Other);
         }
         TokenFetch fetch = await _tokens.EnsureAsync(left: null, isAfterWait: false, stop).ConfigureAwait(false);
         if (!fetch.IsThere || _held.ForTry is not { } token)
         {
-            return (
-                null,
+            return No(
                 fetch.LacksMemory ? QuestionFailure.NoMemory
                 : stop.IsCancellationRequested ? QuestionFailure.GivenUp
                 : QuestionFailure.NoToken
-            );
+            ) with
+            {
+                Token = fetch.End,
+            };
         }
         using HttpMessageHandler handler = _createHandler();
         using HttpMessageInvoker sender = new(handler, disposeHandler: false);
@@ -173,11 +170,13 @@ internal sealed class HttpsQuestion : IHubQuestion
         }
         if (KindOf(response.StatusCode) is { } refusal)
         {
-            return (null, refusal);
+            return No(refusal);
         }
-        return response.Version == HttpVersion.Version11
-            ? (await ReadAsync(response.Content, question, stop).ConfigureAwait(false), QuestionFailure.InvalidAnswer)
-            : (null, QuestionFailure.InvalidAnswer);
+        return
+            response.Version == HttpVersion.Version11
+            && await ReadAsync(response.Content, question, stop).ConfigureAwait(false) is { } answer
+            ? new RangeReply(QuestionWay.Https, answer)
+            : No(QuestionFailure.InvalidAnswer);
     }
 
     /// <exception cref="UriFormatException">A name is too long for an address.</exception>

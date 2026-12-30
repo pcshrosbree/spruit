@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Spruit.EventHubs.Events;
+using Spruit.EventHubs.Questions;
 using Spruit.EventHubs.Reading;
 
 namespace Spruit.EventHubs.Live;
@@ -43,7 +44,7 @@ internal readonly record struct PlaceCheck(
 internal static class LivePlace
 {
     /// <summary>What to ask the hub for. If the start names an event, that event comes first, so that it shows whether the hub still holds it.</summary>
-    /// <exception cref="NotSupportedException">The start needs the hub's answer how far the partition goes, and nothing asks for that yet.</exception>
+    /// <exception cref="NotSupportedException">The read can't start there yet.</exception>
     public static HubPlace Of(Start start) =>
         start switch
         {
@@ -51,8 +52,32 @@ internal static class LivePlace
             Start.Resume resume => HubPlace.At(resume.Event.Position.SequenceNumber),
             Start.AtOffset(var offset, _) => HubPlace.At(offset),
             Start.AfterOffset(var offset, _) => HubPlace.At(offset),
+            // The hub's answer says it: see below.
+            Start.Newest or Start.AtNumber => HubPlace.Beginning,
             _ => throw new NotSupportedException("A live read can't start there yet."),
         };
+
+    /// <summary>
+    /// What to ask the hub for once it has said how far the partition goes. The hub refuses a number that it has not given yet. So a read that begins behind the newest event
+    /// opens at that event, and passes over what comes before its own number. If the hub still has the newest event, it then shows that its numbers are the same as before.
+    /// </summary>
+    /// <param name="number">The number at which the read starts.</param>
+    /// <param name="range">The hub's answer. Null if the partition never had an event.</param>
+    public static HubPlace Of(long number, PartitionRange? range) =>
+        range is null || number == 0 ? HubPlace.Beginning
+        : number > range.NewestNumber ? HubPlace.At(range.NewestNumber)
+        : HubPlace.After(number - 1);
+
+    /// <summary>
+    /// The number at which a start at the newest event begins: the one behind it, or 0 if there never was one. From then on it is a start at that number, so events that
+    /// go before the first one comes are noticed in the same way.
+    /// </summary>
+    /// <param name="range">The hub's answer. Null if the partition never had an event.</param>
+    /// <returns>The number. Null if the newest event has the highest one that there is.</returns>
+    public static long? Behind(PartitionRange? range) =>
+        range is null ? 0
+        : range.NewestNumber < long.MaxValue ? range.NewestNumber + 1
+        : null;
 
     /// <summary>The event that the program has had last, before the read has given one. Null if it has had none.</summary>
     public static EventPosition? LastHad(Start start) =>

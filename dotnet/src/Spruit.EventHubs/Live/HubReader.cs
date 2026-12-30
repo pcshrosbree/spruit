@@ -1,5 +1,6 @@
 using Spruit.EventHubs.Connecting;
 using Spruit.EventHubs.Events;
+using Spruit.EventHubs.Questions;
 using Spruit.EventHubs.Reading;
 
 namespace Spruit.EventHubs.Live;
@@ -26,6 +27,30 @@ internal sealed class HubReader
     private readonly LiveEventReader _look;
 
     private readonly LastingReceiver _receiver;
+    private readonly int _maxMapEntries;
+
+    /// <summary>Asks how far the partition goes. Null if the start doesn't need that.</summary>
+    private readonly LastingQuestion? _question;
+
+    /// <summary>The hub has said where the read begins.</summary>
+    private bool _knowsPlace;
+
+    /// <summary>
+    /// The number at which the read starts, until its first event is found. For a start at the newest event, the hub's answer gives it. Null if the start needs no question, and from the first event on.
+    /// </summary>
+    private long? _from;
+
+    /// <summary>The newest event as the hub has named it. If the read begins behind it and the hub gives it, it has to be the same one. Null if there never was one.</summary>
+    private Reference? _newest;
+
+    /// <summary>The oldest number in the hub's first answer. Within one history it never goes back, so a later answer with a lower one lags behind.</summary>
+    private long _oldest;
+
+    /// <summary>The first event at that number or behind it, while the hub is asked about the time before it. It is the next message.</summary>
+    private (long Number, EventPosition? Position)? _first;
+
+    /// <summary>The last number that was passed over on the way there, and the receiver from which it came.</summary>
+    private (long Number, int Opening)? _passed;
 
     /// <summary>What came of the look for the place. Null before that.</summary>
     private PlaceCheck? _check;
@@ -52,17 +77,34 @@ internal sealed class HubReader
     /// <param name="request">What to read, and how much may wait. Its place is not used: the start says it.</param>
     /// <param name="start">Where to begin. After files, that is behind their last event, with its merge time.</param>
     /// <param name="maxMapEntries">The most application properties that a message may have, and the most annotations.</param>
-    /// <param name="answerTime">So long the search for an offset waits for the hub's first event, the opening included (decision 0067).</param>
-    /// <exception cref="NotSupportedException">The read can't start there yet.</exception>
+    /// <param name="answerTime">
+    /// So long the search for an offset waits for the hub's first event, the opening included, and so long the hub has for each answer how far the partition goes (decision
+    /// 0067).
+    /// </param>
+    /// <exception cref="ArgumentOutOfRangeException">The start is at a negative number.</exception>
+    /// <exception cref="NotSupportedException">The read can't start there yet, or nothing can ask the hub.</exception>
     public HubReader(HubAccess access, ReceiverRequest request, Start start, int maxMapEntries, TimeSpan answerTime)
     {
         _start = start;
         _answerTime = answerTime;
         _clock = access.Clock;
+        _maxMapEntries = maxMapEntries;
         _reader = new LiveEventReader(_resolver, maxMapEntries);
         _look = new LiveEventReader(new EventResolver(), maxMapEntries);
         _receiver = new LastingReceiver(access, request with { Place = LivePlace.Of(start) }, maxMapEntries);
         _lastHad = LivePlace.LastHad(start);
+        if (start is Start.Newest or Start.AtNumber)
+        {
+            _from = (start as Start.AtNumber)?.Number;
+            ArgumentOutOfRangeException.ThrowIfNegative(_from.GetValueOrDefault(), nameof(start));
+            _question = new LastingQuestion(
+                access.Question
+                    ?? throw new NotSupportedException("Nothing can ask the hub how far the partition goes."),
+                new RangeQuestion(request.Namespace, request.Hub, request.ConsumerGroup, request.Partition),
+                answerTime,
+                access.Clock
+            );
+        }
         if (start is Start.Resume { MergeTime: DateTimeOffset mergeTime })
         {
             _resolver.StartAtMergeTime(mergeTime);
@@ -119,6 +161,10 @@ internal sealed class HubReader
     /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
     private async ValueTask<PlaceCheck> FindPlaceAsync(CancellationToken stop)
     {
+        if (_question is not null)
+        {
+            return await FindByQuestionAsync(_question, stop).ConfigureAwait(false);
+        }
         _began ??= _clock.GetTimestamp();
         if (_start is Start.Earliest)
         {
@@ -148,6 +194,141 @@ internal sealed class HubReader
         // An event that the program has had already is no sign of a repair (decision 0110, point 3).
         bool hasNew = messages.Count > 1 || !IsPassedOver(check);
         return Settle(hasNew && _receiver.Repaired() is { Failure: { } thrown } ? Failed(thrown) : check);
+    }
+
+    /// <summary>Asks how far the partition goes, and opens the receiver by the answer.</summary>
+    /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
+    private async ValueTask<PlaceCheck> FindByQuestionAsync(LastingQuestion question, CancellationToken stop)
+    {
+        if (!_knowsPlace)
+        {
+            if (await question.AskAsync(stop).ConfigureAwait(false) is not { } reply)
+            {
+                return default;
+            }
+            if (reply.Answer is not { } answer)
+            {
+                return Settle(Failed(WhyNoAnswer(reply)));
+            }
+            if ((_from ?? LivePlace.Behind(answer.Range)) is not { } from)
+            {
+                return Settle(Failed(LiveFailure.Of(QuestionFailure.InvalidAnswer, token: null)));
+            }
+            _from = from;
+            _receiver.Place = LivePlace.Of(from, answer.Range);
+            _oldest = answer.Range?.OldestNumber ?? 0;
+            _newest = answer.Range is { } range
+                ? new Reference(new EventPosition(range.NewestNumber, range.NewestTime), range.NewestOffset)
+                : null;
+            _knowsPlace = true;
+        }
+        return await _receiver.OpenAsync(stop).ConfigureAwait(false) is not { } end
+                ? Settle(new PlaceCheck(PlaceOutcome.Passed))
+            : end.Failure is { } why ? Settle(Failed(why))
+            : default;
+    }
+
+    private static LiveFailure WhyNoAnswer(RangeReply reply) =>
+        LiveFailure.Of(reply.Failure ?? QuestionFailure.Other, reply.Token);
+
+    /// <summary>
+    /// On the way to the first event of a start by a question: goes through the messages in hand up to that event. If it has a greater number than the start, events
+    /// can have been removed before it. So the hub is asked once more then, before the event comes out (decision 0161).
+    /// </summary>
+    /// <returns>False if the caller gave the wait up. The next call goes on.</returns>
+    /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
+    private async ValueTask<bool> FindFirstAsync(LastingQuestion question, long from, CancellationToken stop)
+    {
+        while (_first is null)
+        {
+            if (_at >= _messages.Count || _due is not null)
+            {
+                return true;
+            }
+            PassOver(_messages[_at], from);
+        }
+        // It is new. What was passed over is no sign of a repair.
+        if (_receiver.Repaired() is { Failure: { } thrown })
+        {
+            _due = thrown;
+            return true;
+        }
+        (long number, EventPosition? position) = _first.GetValueOrDefault();
+        // If it can't be read, a break behind it opens here again. What was passed over would then come back too, and look like another event.
+        _receiver.Place = HubPlace.At(number);
+        if (number > from)
+        {
+            if (await question.AskAsync(stop).ConfigureAwait(false) is not { } reply)
+            {
+                return false;
+            }
+            if (reply.Answer is not { } answer)
+            {
+                _due = WhyNoAnswer(reply);
+                return true;
+            }
+            if (answer.Range is not { } range || range.NewestNumber < number)
+            {
+                // It doesn't know of the event in hand. So it is older, and says nothing of what was removed before that event.
+                _due = LiveFailure.Of(QuestionFailure.InvalidAnswer, token: null);
+                return true;
+            }
+            // The first answer has named an event of this read, and the receiver has gone past it. So that one is gone, whatever the second answer says.
+            bool hasLostOne = _newest?.Position.SequenceNumber is { } newest && newest >= from && newest < number;
+            if (hasLostOne || Math.Max(range.OldestNumber, _oldest) >= from)
+            {
+                // At the start's own number too: the receiver has just gone past that one, so the hub doesn't have it any more.
+                _gaps.Enqueue(new Gap(GapReason.StartUnavailable, LastKnown: null, position, Requested: from));
+            }
+        }
+        _from = null;
+        return true;
+    }
+
+    /// <summary>
+    /// Looks at one message. If its number is lower than the start's, it is passed over, whatever else is wrong with it (ITEM-19). Only this ends the read there too: a
+    /// number that can't be used or doesn't rise, and another event under the number of the one that was the newest, or one there whose time can't be used.
+    /// </summary>
+    private void PassOver(ReadOnlyMemory<byte> message, long from)
+    {
+        // Each message is looked at by itself. This reader has no last number, so it has none to compare with.
+        LiveReading reading = new LiveEventReader(new EventResolver(), _maxMapEntries).Read(message.Span);
+        LiveError? error = reading.Error;
+        Reference? found = error is null ? LastingReceiver.Which(reading).Event : null;
+        EventPosition? position =
+            found is not null ? found.Position
+            : error is { SequenceNumber: { } its, EnqueuedTime: { } time } ? new EventPosition(its, time)
+            : (EventPosition?)null;
+        if ((position?.SequenceNumber ?? error?.SequenceNumber) is not { } number)
+        {
+            _due = LiveFailure.Of(error.GetValueOrDefault());
+            return;
+        }
+        if (_passed is var (last, opening) && opening == _receiver.Openings && number <= last)
+        {
+            _due = LiveFailure.Of(new LiveError(LiveFault.SequenceNumberNotRising, number, position?.EnqueuedTime));
+            return;
+        }
+        if (number >= from)
+        {
+            _first = (number, position);
+        }
+        else if (number == _newest?.Position.SequenceNumber && position != _newest.Position)
+        {
+            // The hub counts anew, or nobody can tell. The offset says nothing: over HTTPS, the hub can write another one (decision 0098).
+            if (found is null)
+            {
+                _due = LiveFailure.Of(error.GetValueOrDefault());
+                return;
+            }
+            _gaps.Enqueue(new Gap(GapReason.PositionMismatch, LastKnown: null, NextFound: null));
+            _due = LiveFailure.Of(new Mismatch(_newest, found));
+        }
+        else
+        {
+            _passed = (number, _receiver.Openings);
+            _at++;
+        }
     }
 
     /// <summary>The hub's first event is the one of the start, and stays out of the stream.</summary>
@@ -297,7 +478,15 @@ internal sealed class HubReader
         }
         while (true)
         {
-            while (_gaps.Count == 0 && _due is null && _at < _messages.Count)
+            if (
+                _from is { } from
+                && _question is not null
+                && !await FindFirstAsync(_question, from, stop).ConfigureAwait(false)
+            )
+            {
+                throw new OperationCanceledException(stop);
+            }
+            while (_from is null && _gaps.Count == 0 && _due is null && _at < _messages.Count)
             {
                 Read(_messages[_at++]);
             }
@@ -373,7 +562,9 @@ internal sealed class HubReader
     private async ValueTask ReceiveAsync(CancellationToken stop)
     {
         // All that had come is read by now. So the receiver knows what has to come again after a break.
-        LastingDelivery delivery = await _receiver.ReceiveAsync(stop).ConfigureAwait(false);
+        LastingDelivery delivery = _from is null
+            ? await _receiver.ReceiveAsync(stop).ConfigureAwait(false)
+            : await _receiver.LookAsync(stop).ConfigureAwait(false);
         if (delivery.Messages is { } messages)
         {
             _messages = messages;
@@ -393,6 +584,7 @@ internal sealed class HubReader
     {
         _ended = true;
         _messages = [];
+        _question?.Close();
         _receiver.Close();
     }
 }

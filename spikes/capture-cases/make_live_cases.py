@@ -381,7 +381,8 @@ class Model:
         kind, value = (self.start, None) if isinstance(self.start, str) else next(iter(self.start.items()))
         self.after = -1
         if kind == "newest":
-            self.after = self.last
+            # The hub gives its newest event once more, and the reader passes over it. So it changes nothing here (decision 0161).
+            self.after, self.least = self.last, self.last + 1
             # Without such an event, it is a start at the earliest one, until the reader has found that (decision 0066, point 6).
             if self.last >= 0:
                 self.first = {"after_undelivered_event": self.named(self.hub[self.last])}
@@ -466,12 +467,12 @@ class Model:
         self.give_files(self.files[self.files.index(event) + (not at) :])
 
     def read_files(self, kind, value):
-        if self.least is not None:
-            self.files_from_a_number()
-            return
         if kind == "newest":
             # The end is the hub's, so nothing of the files comes out (ITEM-19).
             need(self.files and self.files[-1]["seq"] <= self.last, "the files end no later than the hub")
+            return
+        if self.least is not None:
+            self.files_from_a_number()
             return
         need(kind in ("earliest", "after_event"), "the model has no rule for this start in the files")
         if kind == "earliest" and not self.files:
@@ -567,6 +568,22 @@ class Model:
         need(same, "the model has no rule for another event under the number of the remembered one")
         self.give_files(ahead)
 
+    def link_breaks(self, newest):
+        """The receiver ends, events up to this number come, and the reader opens the hub again (ITEM-25)."""
+        need(not self.stays, "the model has a rule only for a read that is live")
+        need(newest >= self.last, "a break takes back no number that the hub has given")
+        self.held += [seq for seq in self.hub if self.last < seq <= newest]
+        self.last = newest
+        need(self.reference, "the model has no rule for a break before the read has a last event")
+        place = self.reference["seq"]
+        need(place in self.held, "the model has no rule for a hub that no longer has the last event")
+        # Decision 0110 leaves open what follows after a break if only the offset differs.
+        same = self.named(self.hub[place]) == {key: self.reference[key] for key in ("seq", "offset", "enqueued")}
+        need(same, "the model has no rule for a break behind an event that differs in the hub")
+        need(not self.reported or self.reported["seq"] in self.held, "the hub still has the last unreadable event")
+        # An unreadable event that was reported comes again behind the last event, and take() passes over it.
+        self.after = place
+
     def files_fall_silent(self):
         """No file has come for the silence time of the files, although the hub has held a later event (ITEM-12, files-stalled)."""
         need(self.stays, "the model has a rule only for a read that waits after a check that has not passed")
@@ -614,11 +631,21 @@ class Model:
         self.after = known["seq"]
         return True
 
+    def ask_for_the_oldest(self, seq):
+        """At a start at a number, or at the newest event, the question before a later event comes out (decision 0161)."""
+        if self.least is None or self.lines or self.gap or seq == self.least:
+            return
+        if self.held[0] >= self.least:
+            self.gap = ("start-unavailable", None, self.least)
+            # At the newest event, the checkpoint names that one. Without one, it is a start at the earliest.
+            self.first = self.first or ("earliest" if self.start == "newest" else self.start)
+
     def read_live(self):
         """Everything that a receiver has to give now."""
         for seq in [seq for seq in self.held if seq > self.after]:
             self.after = seq
             if not self.over and (self.least is None or seq >= self.least):
+                self.ask_for_the_oldest(seq)
                 self.take(seq)
 
     def run(self):
@@ -628,10 +655,13 @@ class Model:
             if step and "arrives" in step:
                 self.held += [seq for seq in self.hub if self.last < seq <= step["arrives"]]
                 self.last = step["arrives"]
+                self.held = [seq for seq in self.held if seq > step.get("ages_out", -1)]
             elif step and "file_comes" in step:
                 self.file_comes(step["file_comes"])
             elif step and "time_runs_out" in step:
                 self.files_fall_silent()
+            elif step and "link_breaks" in step:
+                self.link_breaks(step["link_breaks"])
             elif step:
                 self.held = [seq for seq in self.held if seq > step["ages_out"]]
             if not self.over and not self.stays:
@@ -719,14 +749,17 @@ def check_case(case, rules, events, files):
     need(last == -1 or last in events, "the last number given is that of an event of the case")
     for step in case["steps"]:
         need(
-            len(step) == 1 and set(step) <= {"arrives", "ages_out", "file_comes", "time_runs_out"},
+            len(step) == 1
+            and set(step) <= {"arrives", "ages_out", "file_comes", "time_runs_out", "link_breaks"}
+            or set(step) == {"arrives", "ages_out"},
             "a step is one that the README names",
         )
         if "time_runs_out" in step:
             need(step["time_runs_out"] == "silence-of-the-files", "a time that runs out is one that the README names")
             continue
-        value = next(iter(step.values()))
-        need("file_comes" in step or is_long(value) and value in events, "a step names an event of the case")
+        for value in step.values():
+            need("file_comes" in step or is_long(value) and value in events, "a step names an event of the case")
+        need(len(step) == 1 or step["ages_out"] < step["arrives"], "the hub still holds the newest event that came")
     given = {seq for blocks in files.values() for block in blocks for seq in block}
     need(given <= set(events), "a file holds events of the case")
     plain = all(set(events[seq].get("message", {})) <= {"damage"} for seq in given)

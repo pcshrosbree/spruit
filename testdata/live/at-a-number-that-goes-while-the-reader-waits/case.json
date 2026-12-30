@@ -1,0 +1,16 @@
+{
+  "about": "The program names a number that lies ahead, and the reader waits for it. Events up to 50 come, and the hub removes all up to 48 before the receiver gives any. The first event is 49. Only the hub's oldest number at that moment shows that 47 can have gone, and need not be a hole.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Compares 47 only with the oldest event that the hub held at the beginning, and begins with 49 without a gap item",
+    "Gives the gap item after the first event",
+    "Names 44 as the last event known"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": {"at_sequence_number": 47},
+  "first_checkpoint": {"at_sequence_number": 47},
+  "hub": {"holds": [40, 44], "last_given": 44},
+  "steps": [{"arrives": 50, "ages_out": 48}],
+  "lines_at_rest": [0, 3]
+}

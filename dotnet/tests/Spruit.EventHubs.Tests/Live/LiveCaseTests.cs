@@ -17,14 +17,20 @@ namespace Spruit.EventHubs.Tests.Live;
 
 /// <summary>
 /// The shared live cases (<c>testdata/live</c>) that need the hub alone, as whole streams: from the stand-in, and once more over AMQP through the real
-/// receiver. Those that start at a number or at the newest event need a question to the hub that nothing sends yet.
+/// receiver. The stand-in also answers how far the partition goes.
 /// </summary>
 public sealed class LiveCaseTests
 {
     /// <summary>So that cases cannot get lost. There can be more, and each is read.</summary>
-    private const int AtLeast = 48;
+    private const int AtLeast = 70;
 
     internal const int MostEntries = 16_384;
+
+    /// <summary>The step in which the open receiver ends, and events come while none is open.</summary>
+    internal const string Breaks = "link_breaks";
+
+    /// <summary>Beside events that come: the hub has removed its oldest ones up to this number before the open receiver gives anything.</summary>
+    private const string AgesOut = "ages_out";
 
     internal static readonly string s_root = Path.Combine(AppContext.BaseDirectory, "testdata", "live");
 
@@ -37,9 +43,7 @@ public sealed class LiveCaseTests
                 .Order(StringComparer.Ordinal),
         ];
 
-    private static bool IsForTheHubAlone(JsonElement question) =>
-        !question.TryGetProperty("files", out _)
-        && !(NameOfStart(question) is "newest" or "at_sequence_number" or "after_sequence_number");
+    private static bool IsForTheHubAlone(JsonElement question) => !question.TryGetProperty("files", out _);
 
     internal static string NameOfStart(JsonElement question)
     {
@@ -69,6 +73,9 @@ public sealed class LiveCaseTests
         return NameOfStart(question) switch
         {
             "earliest" => new Start.Earliest(),
+            "newest" => new Start.Newest(),
+            "at_sequence_number" => new Start.AtNumber(value.GetInt64()),
+            "after_sequence_number" => new Start.AtNumber(value.GetInt64() + 1),
             "at_offset" => AtOffsetOf(value),
             "after_offset" when AtOffsetOf(value) is var (offset, number) => new Start.AfterOffset(offset, number),
             // Only an event that the program has had gives a merge time.
@@ -107,14 +114,17 @@ public sealed class LiveCaseTests
     internal static HeldEvent[] EventsOf(string folder)
     {
         JsonElement written = JsonOf(folder, "events.json");
-        Dictionary<long, string> offsets = [];
+        Dictionary<long, (string Offset, DateTimeOffset Time)> known = [];
         foreach (string list in new[] { "events", "other_events" })
         {
             if (written.TryGetProperty(list, out JsonElement events))
             {
                 foreach (JsonElement one in ItemsOf(events))
                 {
-                    offsets[one.GetProperty("seq").GetInt64()] = $"{one.GetProperty("offset")}";
+                    known[one.GetProperty("seq").GetInt64()] = (
+                        $"{one.GetProperty("offset")}",
+                        TimeOf($"{one.GetProperty("enqueued")}")
+                    );
                 }
             }
         }
@@ -124,7 +134,12 @@ public sealed class LiveCaseTests
                 .Select(static line => JsonNode.Parse(line).ShouldNotBeNull())
                 .Select(line => ((long)line["seq"]!, (string)line["hex"]!)) // Each line has both.
                 .OrderBy(static one => one.Item1)
-                .Select(one => new HeldEvent(one.Item1, offsets[one.Item1], Convert.FromHexString(one.Item2))),
+                .Select(one => new HeldEvent(
+                    one.Item1,
+                    known[one.Item1].Offset,
+                    Convert.FromHexString(one.Item2),
+                    known[one.Item1].Time
+                )),
         ];
     }
 
@@ -140,21 +155,51 @@ public sealed class LiveCaseTests
         {
             HubStandIn hub = new();
             // The reader waits, and nothing is there for it.
-            await RunAsync(name, hub, hub, static () => Task.CompletedTask, () => hub.OpenCalls == 1, most);
+            await RunAsync(
+                name,
+                hub,
+                hub,
+                static () => Task.CompletedTask,
+                arrive =>
+                {
+                    hub.BreakAnd(arrive);
+                    return Task.CompletedTask;
+                },
+                () => hub.OpenCalls == 1,
+                most
+            );
             hub.OpenReceivers.ShouldBe(0);
         }
     }
 
     /// <summary>
-    /// The same from the frames on. How the events are divided, the connection decides. That the reader rests can't be seen from here: the run above does that.
+    /// The same from the frames on. How the events are divided, the connection decides. That the reader rests can't be seen from here, so a break can come while it still
+    /// looks at what has arrived. The run above waits for that.
     /// </summary>
     [Theory]
     [MemberData(nameof(Cases))]
     public async Task Read_LiveCaseOverAmqp_GivesItsExpectedStream(string name)
     {
         HubStandIn hub = new();
-        await using AmqpHub overAmqp = new(hub);
-        await RunAsync(name, hub, overAmqp, overAmqp.SendAsync, static () => true, most: 100);
+        await using AmqpLine line = new(hub);
+        await RunAsync(
+            name,
+            hub,
+            line,
+            () => line.Last.SendAsync(),
+            async arrive =>
+            {
+                // Something has come on the receiver, so the reader has it open.
+                await SignInStage.UntilAsync(() => line.Openings == 1 && line.Last.Sent > 0);
+                await SignInStage.SoonAsync(line.Last.HasArrivedAsync());
+                // The hub has them now, and the old connection doesn't get them any more.
+                arrive();
+                await SignInStage.SoonAsync(line.Last.BreakAsync());
+            },
+            // By then the reader has asked how far the partition goes, if its start needs that. Else the next step could change the answer.
+            () => line.Openings > 0,
+            most: 100
+        );
     }
 
     private static async Task RunAsync(
@@ -162,6 +207,7 @@ public sealed class LiveCaseTests
         HubStandIn hub,
         IHubConnector connector,
         Func<Task> hasArrived,
+        Func<Action, Task> breakAnd,
         Func<bool> isAtRest,
         int most
     )
@@ -182,7 +228,7 @@ public sealed class LiveCaseTests
             new WaitingLimits(most, long.MaxValue)
         );
         HubReader reader = new(
-            new HubAccess(connector, new CountedTries(), Limit: null, new StorageMemory(), new SetClock()),
+            new HubAccess(connector, OneMoreTry(), Limit: null, new StorageMemory(), new SetClock(), hub),
             request,
             StartOf(question),
             MostEntries,
@@ -202,10 +248,28 @@ public sealed class LiveCaseTests
             CountOf(lines).ShouldBe(wanted);
             if (steps.TryDequeue(out JsonElement step))
             {
-                long upTo = step.GetProperty("arrives").GetInt64();
-                hub.Partition().Arrive([.. events.Where(one => one.Number > newest && one.Number <= upTo)]);
+                bool isBreak = step.TryGetProperty(Breaks, out JsonElement last);
+                long upTo = (isBreak ? last : step.GetProperty("arrives")).GetInt64();
+                HeldEvent[] next = [.. events.Where(one => one.Number > newest && one.Number <= upTo)];
                 newest = upTo;
-                await hasArrived();
+                if (isBreak)
+                {
+                    int openings = 0;
+                    await breakAnd(() =>
+                    {
+                        // The receiver that ends is one of them.
+                        openings = hub.Openings.Count;
+                        hub.Partition().Arrive(next);
+                    });
+                    // The stream would be the same without a break. So the reader has to ask for another receiver.
+                    await SignInStage.UntilAsync(() => hub.Openings.Count > openings || reading.IsCompleted);
+                }
+                else
+                {
+                    long gone = step.TryGetProperty(AgesOut, out JsonElement number) ? number.GetInt64() : -1;
+                    hub.Partition().ArriveAndAgeOut(gone, next);
+                    await hasArrived();
+                }
             }
         }
         string[] expected = await File.ReadAllLinesAsync(Path.Combine(folder, "expected.jsonl"), stop.Token);
@@ -229,6 +293,9 @@ public sealed class LiveCaseTests
         }
         CheckFailure(reader.Failure, question, lines);
     }
+
+    /// <summary>A break before anything new has come counts as a failed try, and the one behind it succeeds. It waits for no time, so no test has to move a clock for it.</summary>
+    internal static CountedTries OneMoreTry() => new(most: 2);
 
     internal static int CountOf(List<JsonNode> lines)
     {
@@ -336,6 +403,7 @@ public sealed class LiveCaseTests
                 GapReason.PositionUnproven => "position-unproven",
                 GapReason.PositionMismatch => "position-mismatch",
                 GapReason.KnownEventMissing => "known-event-missing",
+                GapReason.StartUnavailable => "start-unavailable",
                 _ => throw new InvalidDataException($"{gap.Reason}"),
             },
             ["requested"] = gap.Requested,

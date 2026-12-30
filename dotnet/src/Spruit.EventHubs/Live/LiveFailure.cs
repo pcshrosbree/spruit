@@ -1,3 +1,4 @@
+using Spruit.EventHubs.Questions;
 using Spruit.EventHubs.Reading;
 using Spruit.EventHubs.Retries;
 
@@ -21,7 +22,16 @@ internal sealed record LiveFailure
     /// <summary>The receiver did not open, or has ended. Null for the other reasons.</summary>
     public HubEnding? Ending { get; private init; }
 
-    /// <summary>How long and how often Spruit had tried, and why it stopped. <see cref="Ending"/> says what had failed last. Null for the other reasons.</summary>
+    /// <summary>
+    /// The start needs the hub's answer how far the partition goes, and there is none. <see cref="QuestionFailure.GivenUp"/> says that it did not come within the answer time.
+    /// Null for the other reasons.
+    /// </summary>
+    public QuestionFailure? Question { get; private init; }
+
+    /// <summary>
+    /// How long and how often Spruit had tried, and why it stopped. <see cref="Ending"/> says what had failed last. With <see cref="Question"/>, it is about the token
+    /// alone. Null for the other reasons.
+    /// </summary>
     public RequestEnd? Tries { get; private init; }
 
     /// <summary>After a break, the hub gives something else than before. Null for the other reasons.</summary>
@@ -48,6 +58,11 @@ internal sealed record LiveFailure
     /// <param name="ending">What had failed last. Null if nothing has: the strategy can give up before the first try.</param>
     /// <param name="tries">How the tries ended.</param>
     public static LiveFailure Of(HubEnding? ending, RequestEnd tries) => new() { Ending = ending, Tries = tries };
+
+    /// <summary>The hub has given no answer to the question.</summary>
+    /// <param name="why">Why.</param>
+    /// <param name="token">How the fetch of the token ended, if that is the reason.</param>
+    public static LiveFailure Of(QuestionFailure why, RequestEnd? token) => new() { Question = why, Tries = token };
 
     public static LiveFailure Of(PlaceLost place) => new() { PlaceLost = place };
 

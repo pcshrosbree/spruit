@@ -1,3 +1,5 @@
+using Spruit.EventHubs.Retries;
+
 namespace Spruit.EventHubs.Questions;
 
 /// <summary>Which partition is asked about.</summary>
@@ -102,6 +104,12 @@ internal sealed record RangeReply
         Failure = failure;
         Connection = connection;
     }
+
+    /// <summary>
+    /// How the fetch of the token ended, if that is why there is no answer. It can hold an exception of the program's own strategy, which then ends the read (decision
+    /// 0093, point 21).
+    /// </summary>
+    public RequestEnd? Token { get; init; }
 
     /// <summary>The way by which the question went.</summary>
     public QuestionWay Way { get; }

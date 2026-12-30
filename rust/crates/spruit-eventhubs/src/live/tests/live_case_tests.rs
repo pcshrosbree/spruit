@@ -19,7 +19,7 @@ use crate::partition::Item;
 use crate::partition::resume::Side;
 
 /// The cases that no run plays yet because of their start: the reader first has to ask the hub, or to look for the event.
-const LEFT_OUT: [&str; 24] = [
+const LEFT_OUT: [&str; 28] = [
     "a-start-that-has-gone-before-a-missing-time",
     "a-start-that-has-gone-before-a-wrong-offset",
     "a-start-that-has-gone-before-an-unreadable-message",
@@ -35,14 +35,18 @@ const LEFT_OUT: [&str; 24] = [
     "at-a-number",
     "at-a-number-further-ahead",
     "at-a-number-that-cannot-be-read",
+    "at-a-number-that-goes-while-the-reader-waits",
     "at-a-number-that-has-gone",
+    "at-a-number-that-the-hub-leaves-out",
     "at-an-offset",
     "at-an-offset-that-the-hub-has-twice",
     "at-an-offset-with-its-number",
     "at-the-next-number",
     "newest",
     "newest-on-a-partition-without-events",
+    "newest-when-events-go-while-the-reader-waits",
     "newest-when-every-event-has-gone",
+    "newest-without-events-when-the-first-ones-go",
     "right-after-a-number-that-has-gone",
 ];
 

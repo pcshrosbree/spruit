@@ -1,0 +1,17 @@
+{
+  "about": "Event 3 is the last one of the files, where it is sound. In the hub it cannot be read. The read has gone live behind it when the link breaks. The reader finds its place by the number, the time and the offset, so the read goes on. No gap item comes for event 3, which the program has had.",
+  "rules": ["ITEM-12", "ITEM-18", "ITEM-25"],
+  "wrong_reader": [
+    "Takes the place for lost",
+    "Gives a gap item for event 3",
+    "Waits in the files for event 4, or switches back to them"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [2, 3], "last_given": 3},
+  "steps": [{"link_breaks": 4}],
+  "lines_at_rest": [4, 5]
+}

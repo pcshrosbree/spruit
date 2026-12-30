@@ -5,6 +5,7 @@ using System.Text;
 using Azure.Core;
 using Shouldly;
 using Spruit.EventHubs.Questions;
+using Spruit.EventHubs.Retries;
 using Spruit.EventHubs.Tests.Reading;
 using Spruit.EventHubs.Tests.Storage;
 using Xunit;
@@ -577,6 +578,23 @@ public sealed class HttpsQuestionTests
         seen.IsCancellationRequested.ShouldBeFalse();
     }
 
+    /// <summary>The exception is the program's own, and must not pass for a missing token (decision 0093, point 21).</summary>
+    [Fact]
+    public async Task Ask_TheStrategyThrows_HandsItsExceptionOn()
+    {
+        InvalidOperationException mistake = new("the program's mistake");
+        HttpsQuestion asks = new(_credential, new ThrowingStrategy(mistake), _clock, static () =>
+            throw new InvalidOperationException("Nothing is sent.")
+        );
+
+        RangeReply reply = await AskAsync(asks);
+
+        ShouldFail(reply, QuestionFailure.NoToken);
+        RequestEnd token = reply.Token.ShouldNotBeNull();
+        token.Reason.ShouldBe(RequestEndReason.StrategyThrew);
+        token.Exception.ShouldBeSameAs(mistake);
+    }
+
     [Fact]
     public async Task Ask_NoToken_SaysSoAndSendsNothing()
     {
@@ -685,5 +703,15 @@ public sealed class HttpsQuestionTests
 
         ShouldFail(await asking, QuestionFailure.GivenUp);
         body.IsDisposed.ShouldBeTrue();
+    }
+
+    /// <summary>A mistake of the program's: it throws before each try.</summary>
+    private sealed class ThrowingStrategy(Exception mistake) : IRetryStrategy
+    {
+        public TimeSpan? WaitBefore(RetryContext next) => throw mistake;
+
+        public bool MaySend(RetryContext next) => throw mistake;
+
+        public void Ended(RetryContext what, TryResult result) { }
     }
 }

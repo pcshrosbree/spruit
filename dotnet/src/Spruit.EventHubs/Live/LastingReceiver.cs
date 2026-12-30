@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Spruit.EventHubs.Events;
+using Spruit.EventHubs.Questions;
 using Spruit.EventHubs.Reading;
 using Spruit.EventHubs.Retries;
 
@@ -31,12 +32,14 @@ internal readonly record struct LastingDelivery
 /// <param name="Limit">So long Spruit tries. Null for no limit.</param>
 /// <param name="Worked">Whether a name and a token have ever worked for this hub. All its reads share it.</param>
 /// <param name="Clock">The clock.</param>
+/// <param name="Question">Asks how far the partition goes. Null if no read of this hub starts at the newest event or at a number.</param>
 internal sealed record HubAccess(
     IHubConnector Connector,
     IRetryStrategy Strategy,
     TimeSpan? Limit,
     StorageMemory Worked,
-    TimeProvider Clock
+    TimeProvider Clock,
+    IHubQuestion? Question = null
 );
 
 /// <summary>
@@ -48,7 +51,7 @@ internal sealed record HubAccess(
 /// again what it had given before, nothing comes out, and the connection does not count as repaired.
 /// </remarks>
 /// <param name="access">How to open the hub.</param>
-/// <param name="request">What to read. Its place counts until the hub has given an event.</param>
+/// <param name="request">What to read.</param>
 /// <param name="maxMapEntries">The most application properties that a message may have, and the most annotations.</param>
 #pragma warning disable CA1001 // Close lets go of what it holds. The read has no other end.
 internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request, int maxMapEntries)
@@ -99,6 +102,12 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
     /// <summary>A receiver has been open in this read.</summary>
     private bool _hasOpened;
     private bool _isClosed;
+
+    /// <summary>Where the hub is opened until <see cref="Last"/> is there. The caller can change it until then.</summary>
+    public HubPlace Place { get; set; } = request.Place;
+
+    /// <summary>So many receivers were open. If one more has opened and there is no <see cref="Last"/>, the hub gives its events again from <see cref="Place"/> on.</summary>
+    public int Openings { get; private set; }
 
     /// <summary>The last event of the read, as the hub gave it. Null as long as the hub has given none in this read. The caller sets it.</summary>
     public (EventPosition Position, string Offset)? Last { get; set; }
@@ -241,7 +250,10 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
             {
                 Place = HubPlace.At(last.Position.SequenceNumber),
             }
-            : request;
+            : request with
+            {
+                Place = Place,
+            };
         return access.Connector.OpenAsync(next, _openingTime.Token);
     }
 
@@ -259,6 +271,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
         _receiver = receiver;
         _lastEnding = null;
         _hasOpened = true;
+        Openings++;
         _openedAt = access.Clock.GetTimestamp();
         _owesRepair = true;
         _proof = new PlaceAgain(AsReference(Last), AsReference(Unreadable));
@@ -467,7 +480,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
 
     /// <summary>Waits until this is over. It goes on also if the caller waits no longer.</summary>
     /// <returns>False if the caller gave it up.</returns>
-    private static async ValueTask<bool> HasComeAsync(Task work, CancellationToken stop)
+    internal static async ValueTask<bool> HasComeAsync(Task work, CancellationToken stop)
     {
 #pragma warning disable Ex0100 // It is told to throw nothing.
         await work.WaitAsync(stop).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
