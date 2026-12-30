@@ -85,7 +85,8 @@ internal sealed record SmallFile(SmallEvent[][] Blocks, SmallFault? Fault)
 
     private InvalidOperationException Impossible() => new($"No file can have blocks before {Fault}.");
 
-    private byte[] Bytes()
+    /// <summary>What the file holds. Not for one that storage doesn't give.</summary>
+    public byte[] Bytes()
     {
         SmallEvent never = new(NeverSeen, 0, "never");
         IEnumerable<byte[]> behind = Fault switch

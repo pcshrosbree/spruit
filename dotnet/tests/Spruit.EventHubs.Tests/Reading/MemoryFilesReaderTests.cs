@@ -75,7 +75,9 @@ public sealed class MemoryFilesReaderTests
         return Play(reader.Read, () => reader.Gap, () => reader.Failure, reader.Events);
     }
 
-    /// <summary>The earliest and the newest event, and each number, time and offset that the first blocks of the files have.</summary>
+    /// <summary>
+    /// The earliest and the newest event, each number, time and offset that the first blocks of the files have, and checkpoints at and after those events.
+    /// </summary>
     private static List<Start> StartsIn(ListedFile[] files)
     {
         List<Start> starts =
@@ -105,9 +107,23 @@ public sealed class MemoryFilesReaderTests
                 starts.Add(new Start.AtTime(found.EnqueuedTime));
                 starts.Add(new Start.AtOffset(offset));
                 starts.Add(new Start.AfterOffset(offset, found.SequenceNumber));
+                starts.AddRange(CheckpointsNear(new EventPosition(found.SequenceNumber, found.EnqueuedTime), offset));
             }
         }
         return starts;
+    }
+
+    /// <summary>At and after this event, one with another offset, one that is a little later, and the number before it.</summary>
+    private static IEnumerable<Start.Resume> CheckpointsNear(EventPosition at, string offset)
+    {
+        DateTimeOffset merged = at.EnqueuedTime.AddSeconds(-1);
+        yield return new Start.Resume(new Reference(at, offset), IsDue: true, MergeTime: null, PastUnreadable: false);
+        yield return new Start.Resume(new Reference(at, offset), IsDue: false, merged, PastUnreadable: false);
+        yield return new Start.Resume(new Reference(at, "another"), IsDue: false, merged, PastUnreadable: true);
+        EventPosition later = at with { EnqueuedTime = at.EnqueuedTime.AddMilliseconds(1) };
+        yield return new Start.Resume(new Reference(later, offset), IsDue: false, merged, PastUnreadable: true);
+        EventPosition before = at with { SequenceNumber = Math.Max(at.SequenceNumber, long.MinValue + 1) - 1 };
+        yield return new Start.Resume(new Reference(before, offset), IsDue: false, merged, PastUnreadable: false);
     }
 
     /// <summary>The files of every shared case, whatever start the case has for them.</summary>
@@ -172,8 +188,36 @@ public sealed class MemoryFilesReaderTests
             + failure
     );
 
+    /// <summary>Mostly, its event has the time and the offset of its number, as most events in the files have.</summary>
+    private static readonly Gen<Start> s_checkpoint = Gen.Select(
+        Gen.Int[0, 10],
+        Gen.Frequency((3, Gen.Const(0)), (1, Gen.Int[1, 3])),
+        Gen.Frequency((4, Gen.Const(0)), (1, Gen.Int[1, 9])),
+        Gen.Int[0, 14],
+        Gen.Bool,
+        Gen.Bool,
+        (number, time, offset, merged, isDue, pastUnreadable) =>
+            (Start)
+                new Start.Resume(
+                    new Reference(
+                        new EventPosition(number, FileSketch.Moment.AddSeconds(time == 0 ? number : time * 4)),
+                        FileSketch.OffsetOf($"{(offset == 0 ? number : offset)}")
+                    ),
+                    isDue,
+                    // A program that has not had the event can have none.
+                    isDue || merged == 0
+                        ? null
+                        : FileSketch.Moment.AddSeconds(merged),
+                    pastUnreadable
+                )
+    );
+
     /// <summary>Two events in three have the offset of their number, so an offset is often there, comes again or has another number.</summary>
     private static readonly Gen<Start> s_start = Gen.OneOf(
+        // As often as three of the others: it has the most rules.
+        s_checkpoint,
+        s_checkpoint,
+        s_checkpoint,
         Gen.Const<Start>(new Start.Earliest()),
         Gen.Const<Start>(new Start.Newest()),
         Gen.Int[0, 10].Select(number => (Start)new Start.AtNumber(number)),

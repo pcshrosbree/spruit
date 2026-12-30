@@ -30,7 +30,7 @@ public sealed class SmallListTests
     public void Read_EachSmallList_GivesItsWholeStream() =>
         ReadAll(_ => true, ReadFiles).ShouldBeGreaterThanOrEqualTo(AtLeast);
 
-    /// <summary>The reader that goes by <see cref="FilesSteps{TError}"/> knows these starts so far.</summary>
+    /// <summary>The same by the reader that goes by <see cref="FilesSteps{TError}"/>, for each kind of start by itself.</summary>
     [Theory]
     [InlineData("earliest", 283)]
     [InlineData("newest", 141)]
@@ -38,6 +38,8 @@ public sealed class SmallListTests
     [InlineData("at_time", 459)]
     [InlineData("at_offset", 389)]
     [InlineData("after_offset", 520)]
+    [InlineData("at_event", 1705)]
+    [InlineData("after_event", 2781)]
     public void Read_EachSmallListFromSuchAStart_GivesTheSameByTheSteps(string kind, int atLeast) =>
         ReadAll(start => start.ContainsKey(kind), ReadBySteps).ShouldBeGreaterThanOrEqualTo(atLeast);
 
@@ -58,7 +60,7 @@ public sealed class SmallListTests
             read++;
             ListedFile[] files =
             [
-                .. Of(list, "files").AsArray().Select((file, index) => FileOf(file.ShouldNotBeNull(), index)),
+                .. Of(list, "files").AsArray().Select((file, index) => FileOf(file.ShouldNotBeNull()).At(index)),
             ];
             JsonObject given = reader(files, start);
             if (
@@ -78,27 +80,36 @@ public sealed class SmallListTests
         Start from = StartOf(start);
         FilesReader reader = new(files, from, SmallFile.Limits);
         JsonObject stream = Play(files, reader.Read, () => reader.Gap, () => reader.Failure, reader.Events);
-        if (reader.Failure?.Mismatch is Mismatch mismatch)
+        ShouldExpect(from, reader.Failure);
+        return stream;
+    }
+
+    /// <summary>The lists have only the other event of a mismatch, since this one is that of the start.</summary>
+    private static void ShouldExpect(Start from, FilesFailure? failure)
+    {
+        if (failure?.Mismatch is Mismatch mismatch)
         {
-            // The lists have only the other event, since this one is that of the start.
             mismatch.Expected.ShouldBe(from.ShouldBeOfType<Start.Resume>().Event);
         }
-        return stream;
     }
 
     private static JsonObject ReadBySteps(ListedFile[] files, JsonObject start)
     {
-        MemoryFilesReader reader = new(files, StartOf(start), SmallFile.Limits);
-        return Play(files, reader.Read, () => reader.Gap, () => reader.Failure, reader.Events);
+        Start from = StartOf(start);
+        MemoryFilesReader reader = new(files, from, SmallFile.Limits);
+        JsonObject stream = Play(files, reader.Read, () => reader.Gap, () => reader.Failure, reader.Events);
+        ShouldExpect(from, reader.Failure);
+        return stream;
     }
 
     /// <summary>What stands under a key. It can be null, but the key has to be there, or a list would mean something else without a word.</summary>
-    private static JsonNode? At(JsonNode one, string key) =>
+    internal static JsonNode? At(JsonNode one, string key) =>
         one.AsObject().TryGetPropertyValue(key, out JsonNode? value) ? value : throw new InvalidDataException(key);
 
-    private static JsonNode Of(JsonNode one, string key) => At(one, key) ?? throw new InvalidDataException(key);
+    internal static JsonNode Of(JsonNode one, string key) => At(one, key) ?? throw new InvalidDataException(key);
 
-    private static ListedFile FileOf(JsonNode file, int index)
+    /// <summary>A file of a list.</summary>
+    internal static SmallFile FileOf(JsonNode file)
     {
         SmallEvent[][] blocks =
         [
@@ -119,7 +130,7 @@ public sealed class SmallListTests
             ? Enum.GetValues<SmallFault>()
                 .Single(one => string.Equals(NameOf(one), (string?)name, StringComparison.Ordinal))
             : null;
-        return new SmallFile(blocks, fault).At(index);
+        return new SmallFile(blocks, fault);
     }
 
     private static long Of(JsonNode one, int place) => one[place].ShouldNotBeNull().GetValue<long>();
@@ -140,7 +151,7 @@ public sealed class SmallListTests
         "after_event",
     ];
 
-    private static Start StartOf(JsonObject start)
+    internal static Start StartOf(JsonObject start)
     {
         string kind = s_kinds.Single(start.ContainsKey);
         return kind switch
@@ -194,16 +205,7 @@ public sealed class SmallListTests
                 events.ShouldNotBeEmpty();
                 foreach (EventHubsEvent one in events)
                 {
-                    items.Add(
-                        new JsonObject
-                        {
-                            ["event"] = new JsonArray(
-                                one.SequenceNumber,
-                                Written(one.EnqueuedTime),
-                                Written(one.MergeTime)
-                            ),
-                        }
-                    );
+                    items.Add(Written(one));
                 }
             }
             end = item switch
@@ -215,21 +217,14 @@ public sealed class SmallListTests
         }
         catch (CaptureFormatException error)
         {
-            end = new JsonObject
-            {
-                ["error"] = NameOf(error.Error),
-                ["file"] = PlaceOf(error.FileName, files),
-                ["event"] = error.SequenceNumber,
-                ["new_start"] = error.NewStart,
-                ["last_given"] = error.LastSequenceNumber,
-            };
+            end = Written(error, PlaceOf(error.FileName, files));
         }
         read().ShouldBe(PartitionItem.End, "nothing comes after the end");
         return new JsonObject { ["items"] = items, ["end"] = end };
     }
 
     /// <summary>The name that the specification gives it, which is the name in the code in small letters, with hyphens.</summary>
-    private static string NameOf<T>(T value)
+    internal static string NameOf<T>(T value)
         where T : struct, Enum => JsonNamingPolicy.KebabCaseLower.ConvertName($"{value}");
 
     private static JsonValue Written(DateTimeOffset time)
@@ -242,7 +237,23 @@ public sealed class SmallListTests
     private static JsonArray? Written(EventPosition? position) =>
         position is EventPosition known ? [known.SequenceNumber, Written(known.EnqueuedTime)] : null;
 
-    private static JsonObject Written(Gap gap) =>
+    internal static JsonObject Written(EventHubsEvent one) =>
+        new() { ["event"] = new JsonArray(one.SequenceNumber, Written(one.EnqueuedTime), Written(one.MergeTime)) };
+
+    /// <summary>The end of a read, for a fault in a file.</summary>
+    /// <param name="error">What was thrown.</param>
+    /// <param name="file">The place of the file in the list.</param>
+    internal static JsonObject Written(CaptureFormatException error, int file) =>
+        new()
+        {
+            ["error"] = NameOf(error.Error),
+            ["file"] = file,
+            ["event"] = error.SequenceNumber,
+            ["new_start"] = error.NewStart,
+            ["last_given"] = error.LastSequenceNumber,
+        };
+
+    internal static JsonObject Written(Gap gap) =>
         new()
         {
             ["gap"] = NameOf(gap.Reason),

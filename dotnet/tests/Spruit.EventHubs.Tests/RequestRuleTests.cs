@@ -48,6 +48,8 @@ public sealed partial class RequestRuleTests
         "Reading/FilesFailure.cs",
         "Reading/PartitionItem.cs",
         "Reading/FilesReader.cs",
+        "Reading/BackwardSearches.cs",
+        "Reading/CheckpointSearch.cs",
         "Reading/FilesSteps.cs",
         "Reading/Gap.cs",
         "Reading/GapReason.cs",

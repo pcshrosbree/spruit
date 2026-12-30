@@ -158,7 +158,12 @@ internal sealed class MemoryFilesReader(IReadOnlyList<ListedFile> files, Start s
     {
         if (_steps.NotFound is OffsetSearch search)
         {
-            Failure = NotFoundIn(search);
+            Failure = FilesFailure.OffsetNotFound(search, place => _files[place].Name);
+            return PartitionItem.Failed;
+        }
+        if (_steps.Mismatch is { } mismatch)
+        {
+            Failure = FilesFailure.Of(mismatch);
             return PartitionItem.Failed;
         }
         FilesFault<Exception> failure = _steps.Failure.GetValueOrDefault();
@@ -177,16 +182,5 @@ internal sealed class MemoryFilesReader(IReadOnlyList<ListedFile> files, Start s
             NewStart = FilesErrors.NewStartOf(failure, _lastGiven),
         };
         return PartitionItem.Failed;
-    }
-
-    /// <summary>The offset is in none of the files that could be read.</summary>
-    private FilesFailure NotFoundIn(OffsetSearch search)
-    {
-        List<string> names = new(search.Unread.Length);
-        foreach (int place in search.Unread)
-        {
-            names.Add(_files[place].Name);
-        }
-        return FilesFailure.OffsetNotFound(names, search.UnreadCount, search.OtherNumber);
     }
 }

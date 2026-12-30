@@ -115,7 +115,7 @@ public sealed class StorageFilesReaderTests
     }
 
     /// <summary>The same read from memory.</summary>
-    private static List<string> FromMemory(IReadOnlyList<StoredEntry> entries)
+    private static List<string> FromMemory(IReadOnlyList<StoredEntry> entries, Start? start = null)
     {
         MemoryFilesReader reader = new(
             [
@@ -129,7 +129,7 @@ public sealed class StorageFilesReaderTests
                     }
                 ),
             ],
-            new Start.Earliest(),
+            start ?? new Start.Earliest(),
             CaptureLimits.Default
         );
         List<string> lines = [];
@@ -142,7 +142,11 @@ public sealed class StorageFilesReaderTests
             }
             if (reader.Failure is { } failure)
             {
-                lines.Add($"{failure.Why} {failure.FileName} last {failure.LastSequenceNumber} new {failure.NewStart}");
+                lines.Add(
+                    failure.Why is null
+                        ? LineOf(failure)
+                        : $"{failure.Why} {failure.FileName} last {failure.LastSequenceNumber} new {failure.NewStart}"
+                );
             }
         }
         catch (CaptureFormatException error)
@@ -152,12 +156,19 @@ public sealed class StorageFilesReaderTests
         return lines;
     }
 
+    /// <summary>For an offset that was not found, or files that disagree with a checkpoint.</summary>
+    private static string LineOf(FilesFailure failure) =>
+        failure.Mismatch is { } mismatch
+            ? $"mismatch: {mismatch}"
+            : $"not found: {string.Join(' ', failure.UnreadFiles)} {failure.UnreadCount} {failure.OtherNumber} {failure.ShownName}";
+
     /// <summary>What <see cref="FromMemory"/> writes behind the items.</summary>
     private static string[] EndOf(Came came) =>
         came switch
         {
             { Error: CaptureFormatException error } => [LineOf(error)],
             { Error: { } other } => [other.ToString()],
+            { Failure.Files: { } files } => [LineOf(files)],
             { Failure: { } failure } =>
             [
                 $"{(failure.Obstacle is { } obstacle ? $"{obstacle}" : $"{failure.Kind}")} {failure.FileName} last {failure.LastSequenceNumber} new {failure.NewStart}",
@@ -200,6 +211,43 @@ public sealed class StorageFilesReaderTests
                         )
                 ),
         ];
+    }
+
+    /// <summary>The shared cases with another start than the earliest event, from that start, in parts of both sizes.</summary>
+    [Theory]
+    [InlineData(StorageFileReader.PartBytes)]
+    [InlineData(300)]
+    public async Task ReadAsync_TheSharedCasesFromTheirStart_GivesWhatMemoryGives(int part)
+    {
+        Dictionary<string, int> cases = new(StringComparer.Ordinal);
+        foreach (string folder in Directory.EnumerateDirectories(s_partitions))
+        {
+            using JsonDocument question = JsonDocument.Parse(
+                await File.ReadAllBytesAsync(Path.Combine(folder, "case.json"), Cancel)
+            );
+            Start start = PartitionCaseTests.StartOf(question.RootElement);
+            if (start is Start.Earliest)
+            {
+                continue;
+            }
+            StoredEntry[] entries = EntriesOf(question.RootElement, folder);
+
+            Came came = await ReadAsync(entries, new PartitionRead { Part = part, Start = start });
+
+            came.Lines.Concat(EndOf(came)).ShouldBe(FromMemory(entries, start), folder);
+            cases[start.GetType().Name] = cases.GetValueOrDefault(start.GetType().Name) + 1;
+        }
+        cases.Keys.ShouldBe(
+            [
+                nameof(Start.AfterOffset),
+                nameof(Start.AtNumber),
+                nameof(Start.AtOffset),
+                nameof(Start.AtTime),
+                nameof(Start.Newest),
+                nameof(Start.Resume),
+            ],
+            ignoreOrder: true
+        );
     }
 
     /// <summary>

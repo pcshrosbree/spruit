@@ -35,7 +35,7 @@ public sealed class PartitionCaseTests
     }
 
     /// <summary>The start of a case.</summary>
-    private static Start StartOf(JsonElement question)
+    internal static Start StartOf(JsonElement question)
     {
         JsonElement start = question.GetProperty("start");
         if (start.ValueKind is JsonValueKind.String)
