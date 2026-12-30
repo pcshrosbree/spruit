@@ -9,6 +9,7 @@ pub(crate) mod answer_head;
 mod container;
 mod entry_address;
 mod entry_kind;
+mod file_part;
 pub(crate) mod held_place;
 mod list_page;
 mod lookup;
@@ -36,8 +37,13 @@ mod wire;
 pub(crate) enum Unusable {
     /// The answer has a status that is no success, and after which there is no other try.
     Refused,
-    /// The entry is no longer there. Only the question about an entry has this: there, every 404 says so (decision 0122, point 5).
+    /// The entry is no longer there. To the question about an entry, every 404 says so (decision 0122, point 5). To a request for a part of a file, only one with
+    /// the code for it does (decision 0127, point 9).
     Gone,
+    /// The file is no longer the one that the list has named.
+    Changed,
+    /// The file is in the archive tier, from which nothing can be read.
+    Archived,
     /// A page of a listing exceeds one of Spruit's limits. Even a valid page can exceed the byte limit.
     TooLarge,
     /// It has a status of success, and is not what was asked for.

@@ -193,8 +193,8 @@ This is what exists in each language today:
 | Read a partition's Capture files one after the other, from memory | built, not yet exposed | built, not yet exposed |
 | Ask storage for one page of the list of files | built, not yet exposed | built, not yet exposed |
 | Ask storage for the whole list, page after page | built, not yet exposed | no code yet |
-| Ask storage for one part of a file | built, not yet exposed | no code yet |
-| Read one Capture file from storage, part by part | built, not yet exposed | no code yet |
+| Ask storage for one part of a file | built, not yet exposed | built, not yet exposed |
+| Read one Capture file from storage | built, not yet exposed: part by part | fetching is built, not yet exposed: whole files of up to 64 MiB |
 | Read a partition's Capture files from storage, one after the other, from the earliest event | built, not yet exposed | no code yet |
 | Sign in to storage before a request | built, not yet exposed | built, not yet exposed |
 | Try a request to storage again, with waits and a time limit | built, not yet exposed | built, not yet exposed |
@@ -229,11 +229,12 @@ The other starts, a second look for new files, and reading ahead are still missi
 **Beside it are parts that are not joined to the reader from memory:** in both libraries, signing in to storage, asking it for one page of the list of files,
 the rules for trying a request again, those for file names, those for telling a folder from a file, making an event from the
 bytes of a live message, and reading the hub's answer to the question how far a partition goes. Nothing sends that question yet.
+Rust can also fetch one whole Capture file from storage, with one request, if it has no more than 64 MiB. Nothing reads its events from there yet. If the answer breaks off, the next try asks for the whole file again, and not for the bytes that are missing.
 .NET can also open an encrypted connection to a hub. It checks the
 hub's certificate, speaks AMQP on that connection, gets a token from the program's credential, hands it to the hub there, and
 renews it in time. It opens a receiver for one partition at a given place, and gives the events from there on, with a gap item where one is due. A read can begin at the earliest event, at an event or an offset, or behind one. If the connection breaks, the read ends with an error: trying again comes later. So far, this has met only the hub of our own tests, and no real one.
 
-**The next part in .NET is the other starts** for a read from storage and the hub. Rust first needs the read of one file from storage.
+**The next part in .NET is the other starts** for a read from storage and the hub. In Rust, it is reading a partition's files from storage too.
 
 What the partition cases leave out is listed on their page. The AMQP messages in `testdata/live/` are made up. The first
 59 recorded ones are in [`testdata/pairs/`](testdata/pairs/README.md), and more are to come ([#19](https://github.com/pcshrosbree/spruit/issues/19)).

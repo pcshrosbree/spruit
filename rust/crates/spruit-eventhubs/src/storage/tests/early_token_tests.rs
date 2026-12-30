@@ -17,6 +17,7 @@ use tokio::task::yield_now;
 use tokio::time::{self, Instant};
 
 use super::asking::{Answer, StillClock, Tries, page_with_one_file, request_with};
+use super::file_part_tests::listed;
 use super::machine::{goes_on, is_waiting, machine, sets_the_machine_back, starts_the_machine};
 use super::server::{Gate, Server, answer, one_file};
 use super::token_keeper_tests::{Scripted, Way, ask};
@@ -26,8 +27,9 @@ use crate::retry::run::{NotReady, Request, RunningRequest, Sender, start};
 use crate::retry::steps::{EndReason, WhyNoToken};
 use crate::retry::strategy::RetryStrategy;
 use crate::retry::{RequestKind, RetryContext, TryResult};
-use crate::storage::container::{Container, KindSender, PageSender};
+use crate::storage::container::{Container, KindSender, PageSender, PartSender};
 use crate::storage::entry_address::EntryAddress;
+use crate::storage::file_part::FilePart;
 use crate::storage::held_place::HeldPlace;
 use crate::storage::list_page::WhichPage;
 use crate::storage::lookup::Lookup;
@@ -975,7 +977,7 @@ async fn that_no_token_comes_goes_before_the_limit() {
 }
 
 /// A request that waits for its token, as the program holds it. Nothing is sent before that comes, so the address leads nowhere.
-fn asking(keeper: &Arc<TokenKeeper>, for_a_page: bool) -> Box<dyn Send> {
+fn asking(keeper: &Arc<TokenKeeper>, what: &str) -> Box<dyn Send> {
     fn starts<S: Sender>(sender: S) -> Box<dyn Send> {
         let request = Request {
             number: 0,
@@ -999,13 +1001,17 @@ fn asking(keeper: &Arc<TokenKeeper>, for_a_page: bool) -> Box<dyn Send> {
         machine,
     )
     .unwrap();
-    if for_a_page {
-        starts(PageSender::asking(container, WhichPage::default()))
-    } else {
-        starts(KindSender::asking(
+    match what {
+        "page" => starts(PageSender::asking(container, WhichPage::default())),
+        "kind" => starts(KindSender::asking(
             container,
             EntryAddress::of("a").unwrap(),
-        ))
+        )),
+        "file" => {
+            let part = FilePart::whole(&listed(Some(4))).unwrap();
+            starts(PartSender::asking(container, part))
+        }
+        _ => panic!("{what}"),
     }
 }
 
@@ -1013,11 +1019,11 @@ fn asking(keeper: &Arc<TokenKeeper>, for_a_page: bool) -> Box<dyn Send> {
 /// doesn't count any more all the same (decision 0126, point 7).
 #[tokio::test(start_paused = true)]
 async fn a_request_that_the_program_drops_counts_no_more_at_once() {
-    for for_a_page in [true, false] {
+    for what in ["page", "kind", "file"] {
         let strategy = Noting::willing();
         let ways = [never(), Way::Gives("new", 3_600)];
         let (keeper, credential) = keeper_with_an_old_token(&ways, &strategy).await;
-        let running = asking(&keeper, for_a_page);
+        let running = asking(&keeper, what);
         while credential.calls() < 2 {
             yield_now().await;
         }
@@ -1031,7 +1037,7 @@ async fn a_request_that_the_program_drops_counts_no_more_at_once() {
         goes_on(30 * SECOND);
         time::sleep(MILLISECOND).await;
         let heard = [TryResult::Answered, TryResult::Abandoned];
-        assert_eq!(strategy.heard(), heard, "{for_a_page}");
+        assert_eq!(strategy.heard(), heard, "{what}");
         // There is no pause.
         assert_eq!(ask(&keeper, 60).await.unwrap(), "Bearer new");
         assert_eq!(credential.calls(), 3);

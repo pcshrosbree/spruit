@@ -82,9 +82,11 @@ fn without_quotes(etag: &str) -> Option<String> {
         .strip_prefix('"')
         .and_then(|rest| rest.strip_suffix('"'))
         .unwrap_or(etag);
-    let is_usable = !inside.is_empty()
-        && inside
-            .bytes()
-            .all(|byte| byte.is_ascii_graphic() && byte != b'"');
-    is_usable.then(|| inside.to_owned())
+    is_etag(inside).then(|| inside.to_owned())
+}
+
+/// Whether this can stand between the quotes of an ETag (decision 0127, point 3).
+pub(super) fn is_etag(inside: &str) -> bool {
+    let can_stand_there = |byte: u8| byte.is_ascii_graphic() && byte != b'"';
+    !inside.is_empty() && inside.bytes().all(can_stand_there)
 }

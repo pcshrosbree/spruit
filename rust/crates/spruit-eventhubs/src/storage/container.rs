@@ -4,13 +4,17 @@
 //! send something. So a layer around a sender meets every request.
 
 use std::future;
+use std::num::NonZero;
 use std::pin::pin;
 use std::sync::Arc;
 
 use azure_core::http::pager::PagerOptions;
-use azure_core::http::{ClientMethodOptions, ClientOptions, Context, RetryOptions, Transport, Url};
+use azure_core::http::{
+    ClientMethodOptions, ClientOptions, Context, Etag, RetryOptions, Transport, Url,
+};
 use azure_storage_blob::models::{
-    BlobClientGetPropertiesOptions, BlobContainerClientListBlobsOptions, ListBlobsResponse,
+    BlobClientDownloadOptions, BlobClientGetPropertiesOptions, BlobContainerClientListBlobsOptions,
+    HttpRange, ListBlobsResponse,
 };
 use azure_storage_blob::{BlobContainerClient, BlobContainerClientOptions};
 use futures_core::Stream;
@@ -20,6 +24,7 @@ use super::answer_error::AnswerError;
 use super::answer_head::AnswerHead;
 use super::entry_address::EntryAddress;
 use super::entry_kind::EntryKind;
+use super::file_part::FilePart;
 use super::held_place::HeldPlace;
 use super::list_page::{ListPage, WhichPage};
 use super::lookup::Lookup;
@@ -117,6 +122,34 @@ impl Container {
             reason = "this file is the one place that sends"
         )]
         let answer = entry.get_properties(Some(options));
+        drop(answer.await);
+    }
+
+    /// Asks for a part of a file with one request, on the condition that the file is still the listed one. The watch in the context gets the bytes, and what the
+    /// library says of them counts for nothing.
+    async fn ask_for_part(&self, part: &FilePart, context: Context<'static>) {
+        // The library divides what is longer than this into several requests.
+        let one_request = usize::try_from(part.length).ok().and_then(NonZero::new);
+        if one_request.is_none() {
+            return;
+        }
+        let options = BlobClientDownloadOptions {
+            // In quotes, also if it is a star: without them, that would mean any version.
+            if_match: Some(Etag::from(format!("\"{}\"", part.etag))),
+            method_options: ClientMethodOptions {
+                context: context.with_value(part.clone()),
+            },
+            parallel: Some(NonZero::<usize>::MIN),
+            partition_size: one_request,
+            range: Some(HttpRange::new(part.first, part.length)),
+            ..BlobClientDownloadOptions::default()
+        };
+        let file = self.client.blob_client(part.address.name());
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "this file is the one place that sends"
+        )]
+        let answer = file.download(Some(options));
         drop(answer.await);
     }
 }
@@ -318,6 +351,51 @@ impl Sender for KindSender {
         let said = Attempt::ends(&watch, || watch.kind().ok_or(Unusable::NoRequest));
         let said = self.attempt.has_one_more_chance(said)?;
         Ok(said.map_err(gone_if_not_found))
+    }
+
+    fn head(&self) -> Option<AnswerHead> {
+        self.attempt.head()
+    }
+
+    fn place(&self) -> HeldPlace {
+        self.attempt.place.clone()
+    }
+}
+
+/// Asks for a part of a file.
+pub(crate) struct PartSender {
+    container: Container,
+    part: FilePart,
+    attempt: Attempt,
+}
+
+impl PartSender {
+    pub(crate) fn asking(container: Container, part: FilePart) -> Self {
+        Self {
+            container,
+            part,
+            attempt: Attempt::default(),
+        }
+    }
+}
+
+impl Sender for PartSender {
+    type Answer = Result<Vec<u8>, AnswerError>;
+
+    async fn prepare(&mut self, limit: TimeLimit) -> Result<(), NotReady> {
+        self.attempt.prepares(&self.container, limit).await
+    }
+
+    async fn renew(&mut self, limit: TimeLimit) -> Result<(), NotReady> {
+        self.attempt.renews(&self.container, limit).await
+    }
+
+    async fn send(&mut self, hearing: Hearing) -> Result<Self::Answer, TryFailure> {
+        let (context, watch) = self.attempt.begins(&self.container, hearing);
+        self.container.ask_for_part(&self.part, context).await;
+        // No bytes and no failure: the library has not sent the request.
+        let said = Attempt::ends(&watch, || watch.takes_bytes().ok_or(Unusable::NoRequest));
+        self.attempt.has_one_more_chance(said)
     }
 
     fn head(&self) -> Option<AnswerHead> {

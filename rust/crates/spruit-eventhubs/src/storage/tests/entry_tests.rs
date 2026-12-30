@@ -248,7 +248,11 @@ fn meaning(outcome: &Result<Result<EntryKind, AnswerError>, RequestError>) -> &'
             Unusable::Gone => "file-gone",
             Unusable::Unexpected => "not-what-was-asked-for",
             Unusable::Refused => "refused",
-            Unusable::TooLarge | Unusable::NoMemory | Unusable::NoRequest => "another end",
+            Unusable::TooLarge
+            | Unusable::NoMemory
+            | Unusable::NoRequest
+            | Unusable::Changed
+            | Unusable::Archived => "another end",
         },
         Err(_) if last_failure(outcome) == Some(RetryFailure::Busy) => "tried-again",
         Err(_) => "another failure",

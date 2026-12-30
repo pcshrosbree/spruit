@@ -42,7 +42,7 @@ AMQP reads. It will also report both rates for the merged output of a
 
 ## A file from storage, in parts
 
-Spruit reads a Capture file from Azure Storage with one request for each part. **A part has 4 MiB at most, for every file.** The last one of a file can be shorter. So far only .NET has this code, and no program can call it yet. It asks for one part at a time.
+Spruit reads a Capture file from Azure Storage with one request for each part. **A part has 4 MiB at most, for every file.** The last one of a file can be shorter. So far only .NET does it this way, and no program can call it yet. It asks for one part at a time. Rust still asks for a whole file with one request, and refuses one of more than 64 MiB. While a file comes, the room for its bytes can take up to 96 MiB of memory.
 
 **Why 4 MiB:**
 
