@@ -118,12 +118,14 @@ node docs/site/check-site.mjs docs/site/_site google-chrome
    The build names each file it removes. `check-site.mjs` fails if one is served again, or if
    a page asks for the elk layout.
 4. **Clean-up.** The template's other source maps, which no page loads, are removed.
-5. **404 page.** GitHub Pages answers every missing address under the site, such as
+5. **Empty code boxes.** DocFX gives no error when it does not find the region that a page includes: the page shows an empty
+   box. The build reads the pages that DocFX wrote, names each one with an empty code box, and fails.
+6. **404 page.** GitHub Pages answers every missing address under the site, such as
    `/spruit/concepts/missing.html`, with `404.html`, so that page's links must work from any
    address. The build sets the page's base URL to `/spruit/` and makes its two paths to the
    tables of contents (`docfx:navrel` and `docfx:tocrel`) absolute. If a change to the
    template's 404 page prevents any of these edits, the build fails.
-6. **Content hashes.** GitHub Pages lets a browser keep each file for ten minutes. So somebody who comes back soon after an
+7. **Content hashes.** GitHub Pages lets a browser keep each file for ten minutes. So somebody who comes back soon after an
    update could get the new page with the old styles. The build therefore adds a hash of the content to the addresses of
    `main.css`, `main.js`, `docfx.min.css` and `docfx.min.js` in every DocFX page. An import map does it for `main.js`, which a
    script of the template loads. If a DocFX page cannot be changed in this way, the build fails. A first visit
@@ -136,9 +138,10 @@ warning. `docfx.json` lowers that warning to information, and the template
 lowered warning, `LinkTests` checks that every relative link names a published page, a rustdoc
 page of a crate that exists (the crate only, not the page within it), or a file or folder in
 the repository. What git ignores, such as build output, counts as missing, because a link to it works
-on one machine only. It also checks every anchor into a Markdown page,
+on one machine only. `LinkTests` also checks every anchor into a Markdown page,
 and that every code include names a file that exists and, when it names a region, a file that
-has that region complete: its opening and closing markers, in order.
+has that region once and complete: its opening and closing markers, in order and in a form that DocFX reads in
+the include's language (`CodeRegion.cs` lists the languages).
 
 ## The browser checks
 

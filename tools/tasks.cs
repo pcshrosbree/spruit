@@ -43,6 +43,12 @@ internal static class Tasks
         RegexOptions.CultureInvariant
     );
 
+    // A code box as DocFX writes it, for an include and for a fenced block alike, with its code.
+    private static readonly Regex s_codeBox = new(
+        "<pre><code\\b[^>]*>(.*?)</code></pre>",
+        RegexOptions.Singleline | RegexOptions.CultureInvariant
+    );
+
     public static int Run(string[] args)
     {
         try
@@ -396,7 +402,8 @@ internal static class Tasks
     //      fails. First, fail if the docs tests' Markdig is not the version inside that DocFX.
     //   3. Remove the elk layout chunk, whose licence terms the site cannot meet: decision 0021.
     //   4. Remove the template's source maps, which no page loads.
-    //   5. Make the 404 page's links work at any address under the site's base, /spruit/.
+    //   5. Fail if a page shows an empty code box: DocFX gives no error for a region that it does not find.
+    //   6. Make the 404 page's links work at any address under the site's base, /spruit/.
     //
     // Run the docs tests first (just docs-test): they check the navigation, urls.txt and the links.
     // ---------------------------------------------------------------------------------------------
@@ -450,7 +457,7 @@ internal static class Tasks
             }
         }
 
-        if (!Patch404(Path.Combine(output, "404.html")) || !AddContentHashes(output))
+        if (!ShowsAllCode(output) || !Patch404(Path.Combine(output, "404.html")) || !AddContentHashes(output))
         {
             return 1;
         }
@@ -555,6 +562,43 @@ internal static class Tasks
             throw new InvalidOperationException($"dotnet nuget locals did not name the packages folder: {output}");
         }
         return output[(start + Label.Length)..].Split('\n')[0].Trim();
+    }
+
+    // The docs tests check that each region a page includes is in its file, by rules of their own. DocFX decides what a page
+    // shows, and leaves the box empty where it finds nothing, so the built pages have the last word.
+    private static bool ShowsAllCode(string output)
+    {
+        int boxes = 0;
+        List<string> empty = [];
+        foreach (string path in Directory.EnumerateFiles(output, "*.html", SearchOption.AllDirectories))
+        {
+            string page = Path.GetRelativePath(output, path).Replace('\\', '/');
+            if (page.StartsWith("api/rust/", StringComparison.Ordinal))
+            {
+                continue; // rustdoc's pages, whose code DocFX does not include
+            }
+            foreach (Match box in s_codeBox.Matches(File.ReadAllText(path)))
+            {
+                boxes++;
+                if (string.IsNullOrWhiteSpace(box.Groups[1].Value))
+                {
+                    empty.Add(page);
+                }
+            }
+        }
+        foreach (string page in empty.Distinct(StringComparer.Ordinal))
+        {
+            Console.Error.WriteLine(
+                $"docs-build: {page} shows an empty code box; DocFX did not find the code to include"
+            );
+        }
+        if (boxes == 0)
+        {
+            Console.Error.WriteLine(
+                $"docs-build: no page has a code box, so DocFX's HTML has changed; see {nameof(s_codeBox)}"
+            );
+        }
+        return boxes > 0 && empty.Count == 0;
     }
 
     // The template ships elkjs, the layout engine of mermaid's elk layout, as a chunk loaded only

@@ -67,7 +67,12 @@ public sealed partial class LinkTests
         foreach (var include in CodeIncludes(text))
         {
             var line = text.AsSpan(0, include.Index).Count('\n') + 1;
-            var problem = CheckInclude(repository, page, include.Groups["path"].Value);
+            var problem = CheckInclude(
+                repository,
+                page,
+                include.Groups["language"].Value,
+                include.Groups["path"].Value
+            );
             if (problem is not null)
             {
                 problems.Add($"{label} line {line}: {include.Value}: {problem}");
@@ -103,7 +108,10 @@ public sealed partial class LinkTests
         return (Path.GetFullPath(Path.Combine(Path.GetDirectoryName(page)!, Uri.UnescapeDataString(path))), region); // A page path always has a folder.
     }
 
-    internal static string? CheckInclude(string repository, string page, string target)
+    /// <summary>
+    /// The problem with one code include, or null if it resolves. The language is the one that the include names, or empty.
+    /// </summary>
+    internal static string? CheckInclude(string repository, string page, string language, string target)
     {
         var (file, region) = IncludeTarget(page, target);
         if (!IsInRepository(repository, file))
@@ -118,9 +126,10 @@ public sealed partial class LinkTests
         {
             return null;
         }
-        return HasRegion(File.ReadAllText(file), region)
+        var effectiveLanguage = language.Length > 0 ? language : Path.GetExtension(file).TrimStart('.');
+        return CodeRegion.IsComplete(File.ReadAllText(file), effectiveLanguage, region)
             ? null
-            : $"the included file has no complete region or tag named {region}";
+            : $"the included file does not hold one complete region named {region}, in a form that DocFX reads in {effectiveLanguage}";
     }
 
     /// <summary>
@@ -134,63 +143,12 @@ public sealed partial class LinkTests
         return Path.TrimEndingDirectorySeparator(file).StartsWith(prefix, comparison);
     }
 
-    /// <summary>
-    /// Whether a source file holds a complete region that DocFX can include: a comment line with only
-    /// the tag <c>&lt;name&gt;</c>, followed later by one with only <c>&lt;/name&gt;</c>, or a
-    /// <c>#region name</c> line closed by its own <c>#endregion</c>, counting nested regions. An
-    /// opening marker alone does not count, and neither does a nested region's <c>#endregion</c>. A
-    /// marker counts only where DocFX reads it, at the start of a line: not in a string, in prose or
-    /// after <c>//</c>.
-    /// </summary>
-    internal static bool HasRegion(string source, string region)
-    {
-        var lines = source.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
-        var open = lines.FindIndex(l => IsTagLine(l, region));
-        if (open >= 0 && lines.FindIndex(open, l => IsTagLine(l, $"/{region}")) > open)
-        {
-            return true;
-        }
-        var start = $@"^\s*#region\s+{Regex.Escape(region)}\s*$";
-        int? depth = null; // null until the region opens; then the depth of regions nested in it
-        foreach (var line in lines)
-        {
-            if (depth is null)
-            {
-                if (Regex.IsMatch(line, start, RegexOptions.None, TimeSpan.FromSeconds(1)))
-                {
-                    depth = 0;
-                }
-            }
-            else if (Regex.IsMatch(line, @"^\s*#region\b", RegexOptions.None, TimeSpan.FromSeconds(1)))
-            {
-                depth++;
-            }
-            else if (Regex.IsMatch(line, @"^\s*#endregion\b", RegexOptions.None, TimeSpan.FromSeconds(1)))
-            {
-                if (depth == 0)
-                {
-                    return true;
-                }
-                depth--;
-            }
-        }
-        return false;
-    }
-
-    /// <summary>Whether a line is a comment that holds only this tag, in one of the comment forms DocFX reads tags in.</summary>
-    private static bool IsTagLine(string line, string tag) =>
-        Regex.IsMatch(
-            line,
-            $@"^\s*(?:(?://|#|--|'|%|;|rem)\s*<{Regex.Escape(tag)}>|<!--\s*<{Regex.Escape(tag)}>\s*-->)\s*$",
-            RegexOptions.IgnoreCase,
-            TimeSpan.FromSeconds(1)
-        );
-
     private static string RegionName(string suffix)
     {
-        if (suffix.StartsWith('#'))
+        var hash = suffix.IndexOf('#', StringComparison.Ordinal);
+        if (hash >= 0)
         {
-            return suffix[1..];
+            return suffix[(hash + 1)..]; // DocFX takes this name also if a query stands before it.
         }
         var name = Regex.Match(suffix, @"[?&]name=(?<name>[^&]+)", RegexOptions.None, TimeSpan.FromSeconds(1));
         return name.Success ? name.Groups["name"].Value : "";
@@ -238,6 +196,7 @@ public sealed partial class LinkTests
     [InlineData("<p><a href='single.md'>x</a></p>", "single.md")]
     [InlineData("Text <img src=\"double.svg\"> text.", "double.svg")]
     [InlineData("Text <img src='single.svg'> text.", "single.svg")]
+    [InlineData("<p>Say = \"see <a href='quoted.md'>x</a>\"</p>", "quoted.md")] // quoted text, not an attribute's value
     public void Links_HtmlAttributes_EitherQuote_AreChecked(string page, string url)
     {
         var urls = Links(Markdown.Parse(page, s_pipeline)).Select(l => l.Url).ToList();
@@ -252,7 +211,26 @@ public sealed partial class LinkTests
     [InlineData("<a href='../../AGENTS.md'>x</a>")]
     [InlineData("<a class=\"c\" href = '../../AGENTS.md'>x</a>")]
     [InlineData("<A HREF='../../AGENTS.md'>x</A>")]
-    public void Template_LinkInEitherQuote_IsRewritten(string html)
+    public void Template_LinkInEitherQuote_IsFound(string html)
+    {
+        var address = TemplateLink(html);
+
+        address.ShouldBe("../../AGENTS.md");
+        HtmlLinks(html).ShouldBe([(address, false)]);
+    }
+
+    // The text of a title is no address, in either quote form. The template and the check above both find the one behind it.
+    [Theory]
+    [InlineData("<a title=\"write href='x.md' here\" href=\"../../AGENTS.md\">x</a>")]
+    [InlineData("<a title='write href=\"x.md\" here' href='../../AGENTS.md'>x</a>")]
+    public void Template_AddressInATitle_IsPassedOver(string html)
+    {
+        TemplateLink(html).ShouldBe("../../AGENTS.md");
+        HtmlLinks(html).ShouldBe([("../../AGENTS.md", false)]);
+    }
+
+    /// <summary>The address that the template's own expression finds in a link.</summary>
+    private static string TemplateLink(string html)
     {
         var script = File.ReadAllText(Path.Combine(Site.Instance.Folder, "template", "conceptual.extension.js"));
         var expression = Regex
@@ -260,11 +238,7 @@ public sealed partial class LinkTests
             .Groups["it"]
             .Value;
         expression.ShouldNotBeEmpty();
-
-        var link = Regex.Match(html, expression, RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
-
-        link.Groups[3].Value.ShouldBe(HtmlLink().Match(html).Groups["url"].Value);
-        link.Groups[3].Value.ShouldBe("../../AGENTS.md");
+        return Regex.Match(html, expression, RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1)).Groups[3].Value;
     }
 
     // Every target exists on disk; only git tells them apart. The site is one of its own in a scratch
@@ -330,31 +304,97 @@ public sealed partial class LinkTests
 
     // Each case breaks or completes one form of region.
     [Theory]
-    [InlineData("// <snippet>\ncode\n// </snippet>\n", true)]
-    [InlineData("// <snippet>\ncode\n", false)] // tag opened, never closed
-    [InlineData("// </snippet>\ncode\n// <snippet>\n", false)] // closed before it opens
-    [InlineData("    # <snippet>\ncode\n    # </snippet>\n", true)]
-    [InlineData("<!-- <snippet> -->\ncode\n<!-- </snippet> -->\n", true)]
-    [InlineData("var open = \"<snippet>\";\n// </snippet>\n", false)] // opened only in a string
-    [InlineData("// <snippet>\nvar close = \"</snippet>\";\n", false)] // closed only in a string
-    [InlineData("// Put <snippet> first\n// and </snippet> last.\n", false)] // tags in prose
-    [InlineData("#region snippet\ncode\n#endregion\n", true)]
-    [InlineData("#region snippet\ncode\n", false)] // region opened, never closed
-    [InlineData("#endregion\n#region snippet\ncode\n", false)] // the only end comes before it
-    [InlineData("// Begin with #region snippet\ncode\n#endregion\n", false)] // the start is prose
-    [InlineData("#region snippet\ncode\n// #endregion\n", false)] // the end is commented out
-    public void Includes_Regions_MustBeComplete(string source, bool complete)
+    [InlineData("csharp", "// <snippet>\ncode\n// </snippet>\n", true)]
+    [InlineData("csharp", "// <snippet>\ncode\n", false)] // tag opened, never closed
+    [InlineData("csharp", "// </snippet>\ncode\n// <snippet>\n", false)] // closed before it opens
+    [InlineData("python", "    # <snippet>\ncode\n    # </snippet>\n", true)]
+    [InlineData("xml", "<!-- <snippet> -->\ncode\n<!-- </snippet> -->\n", true)]
+    [InlineData("css", "/* <snippet> */\ncode\n/* </snippet> */\n", true)]
+    [InlineData("csharp", "// <snippet>\ncode\n// </other>\n", false)] // the end names another region
+    [InlineData("csharp", "// <Snippet>\ncode\n// </Snippet>\n", true)] // DocFX ignores case
+    [InlineData("csharp", "var open = \"<snippet>\";\n// </snippet>\n", false)] // opened only in a string
+    [InlineData("csharp", "// <snippet>\nvar close = \"</snippet>\";\n", false)] // closed only in a string
+    [InlineData("csharp", "// Put <snippet> first\n// and </snippet> last.\n", false)] // tags in prose
+    [InlineData("csharp", "#region snippet\ncode\n#endregion\n", true)]
+    [InlineData("csharp", "#region snippet\ncode\n", false)] // region opened, never closed
+    [InlineData("csharp", "#endregion\n#region snippet\ncode\n", false)] // the only end comes before it
+    [InlineData("csharp", "// Begin with #region snippet\ncode\n#endregion\n", false)] // the start is prose
+    [InlineData("csharp", "#region snippet\ncode\n// #endregion\n", false)] // the end is commented out
+    public void Includes_Regions_MustBeComplete(string language, string source, bool complete)
     {
-        HasRegion(source, "snippet").ShouldBe(complete);
+        CodeRegion.IsComplete(source, language, "snippet").ShouldBe(complete);
+    }
+
+    // Each region is complete, in a form that DocFX reads in another language.
+    [Theory]
+    [InlineData("fsharp", "#region snippet\ncode\n#endregion\n")]
+    [InlineData("rust", "#region snippet\ncode\n#endregion\n")]
+    [InlineData("rust", "# <snippet>\ncode\n# </snippet>\n")]
+    [InlineData("python", "// <snippet>\ncode\n// </snippet>\n")]
+    [InlineData("text", "// <snippet>\ncode\n// </snippet>\n")] // a language that has no row in the table
+    public void Includes_MarkersOfAnotherLanguage_DoNotCount(string language, string source)
+    {
+        CodeRegion.IsComplete(source, language, "snippet").ShouldBeFalse();
+    }
+
+    // Each case has both markers, and DocFX shows nothing, a region that is cut short, or only one of two.
+    [Theory]
+    [InlineData("// <snippet>\ncode\n# </snippet>\n")] // the end is in another form of comment
+    [InlineData("// <snippet>\ncode\n#endregion\n")] // the end is that of a #region
+    [InlineData("// <snippet>\ncode\n#region snippet\ncode\n#endregion\n")] // only the second form is complete
+    [InlineData("#region snippet\ncode\n#endregion\n// <snippet>\ncode\n// </snippet>\n")] // both forms are complete
+    [InlineData("// <snippet>\ncode\n// </snippet>\n// <snippet>\ncode\n")] // opened again, never closed
+    [InlineData("// <snippet>\ncode\n// </snippet>\n// <snippet>\ncode\n// </snippet>\n")] // two of the same name
+    [InlineData("#region snippet\n#region two words\ncode\n#endregion\ncode\n#endregion\n")] // the inner end cuts it short
+    [InlineData("#region snippet\n#region\ncode\n#endregion\ncode\n#endregion\n")] // the same, without a name
+    [InlineData("#region snippet\n# region two words\ncode\n#endregion\ncode\n#endregion\n")] // C# allows this space
+    public void Includes_RegionsThatDocFxReadsOtherwise_AreRejected(string source)
+    {
+        CodeRegion.IsComplete(source, "csharp", "snippet").ShouldBeFalse();
     }
 
     // A nested region's #endregion must not close the outer one.
     [Theory]
     [InlineData("#region snippet\n#region inner\ncode\n#endregion\n#endregion\n", true)]
     [InlineData("#region snippet\n#region inner\ncode\n#endregion\n", false)]
+    [InlineData("#region two words\n#region snippet\ncode\n#endregion\n#endregion\n", true)] // the outer name does no harm
     public void Includes_NestedRegions_AreCounted(string source, bool complete)
     {
-        HasRegion(source, "snippet").ShouldBe(complete);
+        CodeRegion.IsComplete(source, "csharp", "snippet").ShouldBe(complete);
+    }
+
+    // The language that the include names comes first, then the file's extension.
+    [Theory]
+    [InlineData("[!code-csharp[](x.fs#snippet)]", true)]
+    [InlineData("[!code-fsharp[](x.cs#snippet)]", false)]
+    [InlineData("[!code[](x.cs#snippet)]", true)]
+    [InlineData("[!code-fsharp[](x.cs?highlight=1#snippet)]", false)] // the name behind a query counts too
+    [InlineData("[!code[](x.fs#snippet)]", false)]
+    public void Includes_Language_DecidesOnTheMarkers(string page, bool resolves)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), $"spruit-language-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(folder);
+        try
+        {
+            foreach (var name in new[] { "x.cs", "x.fs" })
+            {
+                File.WriteAllText(Path.Combine(folder, name), "#region snippet\ncode\n#endregion\n");
+            }
+            var file = Path.Combine(folder, "page.md");
+            File.WriteAllText(file, page);
+            var problems = new List<string>();
+
+            ReadIncludes(folder, file, "page.md", problems).ShouldBeNullOrWhiteSpace("the include was not read as one");
+
+            problems
+                .Count(p => p.Contains("one complete region named snippet", StringComparison.Ordinal))
+                .ShouldBe(resolves ? 0 : 1);
+            problems.Count.ShouldBe(resolves ? 0 : 1);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     // Each case puts the included file in one place relative to a repository root at <base>/repo.
@@ -385,7 +425,7 @@ public sealed partial class LinkTests
             var page = Path.Combine(repository, "docs", "page.md");
             var target = Path.GetRelativePath(Path.GetDirectoryName(page)!, outside).Replace('\\', '/');
 
-            CheckInclude(repository, page, target).ShouldNotBeNull().ShouldContain("outside the repository");
+            CheckInclude(repository, page, "csharp", target).ShouldNotBeNull().ShouldContain("outside the repository");
         }
         finally
         {
@@ -408,28 +448,32 @@ public sealed partial class LinkTests
                     yield return (link.Url ?? "", link.Line, link.IsImage);
                     break;
                 case HtmlBlock html:
-                    foreach (Match m in HtmlLink().Matches(html.Lines.ToString()))
+                    foreach (var (url, image) in HtmlLinks(html.Lines.ToString()))
                     {
-                        yield return (
-                            m.Groups["url"].Value,
-                            html.Line,
-                            string.Equals(m.Groups["attr"].Value, "src", StringComparison.OrdinalIgnoreCase)
-                        );
+                        yield return (url, html.Line, image);
                     }
                     break;
                 case HtmlInline html:
-                    foreach (Match m in HtmlLink().Matches(html.Tag))
+                    foreach (var (url, image) in HtmlLinks(html.Tag))
                     {
-                        yield return (
-                            m.Groups["url"].Value,
-                            html.Line,
-                            string.Equals(m.Groups["attr"].Value, "src", StringComparison.OrdinalIgnoreCase)
-                        );
+                        yield return (url, html.Line, image);
                     }
                     break;
             }
         }
     }
+
+    /// <summary>The addresses in a piece of HTML, and whether each is an image's.</summary>
+    private static IEnumerable<(string Url, bool Image)> HtmlLinks(string html) =>
+        HtmlLink()
+            .Matches(html)
+            .Where(m => m.Groups["url"].Success)
+            .Select(m =>
+                (
+                    m.Groups["url"].Value,
+                    string.Equals(m.Groups["attr"].Value, "src", StringComparison.OrdinalIgnoreCase)
+                )
+            );
 
     /// <summary>
     /// Whether a link is a DocFX tab marker: the only content of a heading, linking to
@@ -525,14 +569,20 @@ public sealed partial class LinkTests
     }
 
     [GeneratedRegex(
-        @"\[!(?:code(?:-[\w+#.-]+)?|INCLUDE)\s*\[[^\]]*\]\(\s*<?(?<path>[^)\s>""]+)>?[^)]*\)\]",
+        @"\[!(?:code(?:-(?<language>[\w+#.-]+))?|INCLUDE)\s*\[[^\]]*\]\(\s*<?(?<path>[^)\s>""]+)>?[^)]*\)\]",
         RegexOptions.IgnoreCase,
         1000
     )]
     private static partial Regex CodeInclude();
 
     // Either quote form: HTML allows both.
-    [GeneratedRegex(@"\b(?<attr>href|src)\s*=\s*(?:""(?<url>[^""]*)""|'(?<url>[^']*)')", RegexOptions.IgnoreCase, 1000)]
+    // The second half takes the value of any other attribute whole, so that a title's text is not read as an address. A value
+    // with a "<" in it is not taken, because in a block of HTML it can be quoted text around a link.
+    [GeneratedRegex(
+        @"\b(?<attr>href|src)\s*=\s*(?:""(?<url>[^""]*)""|'(?<url>[^']*)')|=\s*(?:""[^""<]*""|'[^'<]*')",
+        RegexOptions.IgnoreCase,
+        1000
+    )]
     private static partial Regex HtmlLink();
 
     [GeneratedRegex(@"\b(?:id|name)\s*=\s*(?:""(?<id>[^""]+)""|'(?<id>[^']+)')", RegexOptions.IgnoreCase, 1000)]

@@ -190,7 +190,7 @@ markers, not page headings; DocFX turns them into tabs:
   `Spruit.Samples.ApacheAvro` and `Spruit.Samples.FSharp.ApacheAvro` in `dotnet/samples/`, and `rust/samples/apache-avro/`. They are tested in the same way.
   The Rust one is a workspace with a `Cargo.lock` of its own, which `just rust-samples-check` lints and tests.
 - **The checks.** `just docs-test` fails if an included file is missing or has no region with
-  the name given; DocFX itself does not fail on a missing region. `just docs-test` also checks each sample's page: it has the section on production, with one to four points
+  the name given; DocFX itself does not fail on a missing region, so `just docs-build` fails if a page shows an empty code box. `just docs-test` also checks each sample's page: it has the section on production, with one to four points
   and a link to *From a sample to production*, and each region that shows Spruit begins with the page's address. Whether the points are the right ones is for the review. The Docs workflow runs on
   changes to `dotnet/samples/`, `rust/crates/`, `rust/samples/` and `testdata/samples/`, so a pull request that renames
   a region or moves an example also checks the pages that include it.
