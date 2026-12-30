@@ -125,6 +125,27 @@ public sealed class HubSourceTests
         IsConfirmed(FilterName).ShouldBeFalse();
     }
 
+    /// <summary>A filter that nobody has asked for could hold events back. An entry whose value is null is as good as none.</summary>
+    [Fact]
+    public void IsConfirmedBy_NoOtherFilterBesideIt()
+    {
+        HubSource source = Of(HubPlace.At(5));
+
+        bool IsConfirmedWith(object? other)
+        {
+            Source confirmed = source.ToSource();
+            confirmed.FilterSet.Add("another", other);
+            return source.IsConfirmedBy(confirmed);
+        }
+
+        IsConfirmedWith(null).ShouldBeTrue();
+        IsConfirmedWith(new DescribedType((AmqpSymbol)"another", "x")).ShouldBeFalse();
+        // Of the same kind as ours, but from another number on.
+        IsConfirmedWith(new DescribedType(FilterCode, Of(HubPlace.At(6)).Filter)).ShouldBeFalse();
+        // By the protocol a filter has a kind. This one has none, but the hub names it all the same.
+        IsConfirmedWith("x").ShouldBeFalse();
+    }
+
     /// <summary>If the hub names an address, it is the one that was asked for. Names of hubs don't tell capital letters from small ones.</summary>
     [Theory]
     [InlineData(null, true)]

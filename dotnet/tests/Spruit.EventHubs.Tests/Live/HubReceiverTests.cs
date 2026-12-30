@@ -1,5 +1,6 @@
 using Azure.Core;
 using Microsoft.Azure.Amqp;
+using Microsoft.Azure.Amqp.Encoding;
 using Microsoft.Azure.Amqp.Framing;
 using Shouldly;
 using Spruit.EventHubs.Live;
@@ -200,6 +201,23 @@ public sealed class HubReceiverTests : IAsyncDisposable
     public async Task Open_AHubThatDoesNotConfirmTheFilter_IsABadAnswer()
     {
         _partition.Confirms = static source => new Source { Address = source.Address };
+
+        HubOpening opening = await TryAsync();
+
+        HubEnding ending = opening.Ending.ShouldNotBeNull();
+        (ending.Kind, ending.Step).ShouldBe((HubEndingKind.BadAnswer, HubStep.OpeningLink));
+        await SoonAsync(_hub.ShouldNotBeNull().Closed);
+    }
+
+    /// <summary>The hub names a filter that nobody has asked for. It could hold events back, and nobody would hear of those.</summary>
+    [Fact]
+    public async Task Open_AHubThatNamesAnotherFilterToo_IsABadAnswer()
+    {
+        _partition.Confirms = static source =>
+        {
+            source.FilterSet.Add("another", new DescribedType((AmqpSymbol)"another", "x"));
+            return source;
+        };
 
         HubOpening opening = await TryAsync();
 

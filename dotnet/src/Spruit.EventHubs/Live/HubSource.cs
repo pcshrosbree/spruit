@@ -97,8 +97,8 @@ internal readonly record struct HubSource(string Address, string Filter)
     }
 
     /// <summary>
-    /// Whether the hub has confirmed the filter. By the protocol it names the filters that it applies. Without this one, it would begin somewhere else,
-    /// and nobody would hear of it. If it names an address, that has to be the one that was asked for.
+    /// Whether the hub has confirmed the filter, and no other. By the protocol it names the filters that it applies. Without this one, it could begin somewhere else.
+    /// Another one could hold events back. Nobody would hear of either. If the hub names an address, that has to be the one that was asked for.
     /// </summary>
     /// <param name="confirmed">What the hub has sent when it opened the link.</param>
     public bool IsConfirmedBy(Source? confirmed) =>
@@ -110,5 +110,7 @@ internal readonly record struct HubSource(string Address, string Filter)
         && filters.TryGetValue(FilterName, out object? filter)
         && filter is DescribedType { Value: string text } described
         && IsTheFilters(described.Descriptor)
-        && string.Equals(text, Filter, StringComparison.Ordinal);
+        && string.Equals(text, Filter, StringComparison.Ordinal)
+        // By the protocol, an entry whose value is null is as good as none.
+        && filters.All(one => one.Value is null || ReferenceEquals(one.Value, filter));
 }
