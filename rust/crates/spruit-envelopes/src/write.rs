@@ -9,8 +9,10 @@ use crate::field::{
     self, CHECK, CLOSING, CLOUD_EVENTS_VERSION, CONFIRMED, Covered, ENDED, ID, IS_CLOSING, NUMBER,
     PARTITION_KEY, RUN, SOURCE, SPEC_VERSION, TYPE,
 };
+use crate::look::look;
+use crate::refusal::EnvelopeRefusal;
 use crate::short_text::ShortText;
-use crate::{RunName, check_value, digits, run_name};
+use crate::{Property, RunName, check_value, digits, run_name};
 
 /// The type of the event that closes a run.
 pub(crate) const CLOSING_TYPE: &str = "spruit.run.closed";
@@ -43,7 +45,7 @@ pub(crate) struct Place<'e> {
 /// The fields of one event, as the properties that a sender puts into it.
 ///
 /// It borrows the program's texts and the names of the further attributes, and has the others in itself.
-pub(crate) struct WrittenEnvelope<'e> {
+pub struct WrittenEnvelope<'e> {
     details: EnvelopeDetails<'e>,
     made_id: ShortText<MADE_ID>,
     number: ShortText<PADDED>,
@@ -57,13 +59,31 @@ pub(crate) struct WrittenEnvelope<'e> {
 }
 
 impl<'e> WrittenEnvelope<'e> {
-    /// The properties of an event that [`look`](crate::look::look) found good. Nothing is looked at again here.
+    /// Looks at an event, and makes its properties if it is good. This is the only way to them, but for a closing event, so no event goes out
+    /// that nobody has looked at.
+    ///
+    /// Without a place, there is no number left. The event is looked at all the same, since its mistake would stay (COUNT-4), and `None` says that it
+    /// is good.
+    pub(crate) fn look_and_write<'p>(
+        details: &EnvelopeDetails<'p>,
+        own_properties: impl IntoIterator<Item = (&'p str, Property<'p>)>,
+        place: Option<Place<'e>>,
+        storage: &'e mut AttributeStorage,
+    ) -> Result<Option<Self>, EnvelopeRefusal<'p>>
+    where
+        'p: 'e,
+    {
+        look(details, own_properties, storage)?;
+        Ok(place.map(|place| Self::new(*details, place, storage)))
+    }
+
+    /// The properties of an event that [`look`] found good. Nothing is looked at again here.
     ///
     /// # Allocations
     ///
     /// None, but for the growth of `storage` if the names of the further attributes are longer together than those of any event before it.
     /// It is lent for as long as the properties are used.
-    pub(crate) fn new(
+    fn new(
         details: EnvelopeDetails<'e>,
         place: Place<'e>,
         storage: &'e mut AttributeStorage,
@@ -120,7 +140,7 @@ impl<'e> WrittenEnvelope<'e> {
 
     /// The name of each property and its text, in the order of ENV-1, and then the further attributes as the program gave them. Every
     /// text is to be sent as a string.
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
         let fields = [
             (SPEC_VERSION.written(), Some(CLOUD_EVENTS_VERSION)),
             (TYPE.written(), Some(self.details.event_type)),

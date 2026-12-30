@@ -1,6 +1,6 @@
 [package]
 name = "spruit-envelopes"
-description = "Reads the identifier, the number and the check value that a sender gave an event, from its CloudEvents properties."
+description = "Numbers the events that a program sends, and reads the identifier, the number and the check value of an event, in its CloudEvents properties."
 readme = "README.md"
 keywords = ["event-hubs", "cloudevents", "sequence", "checksum", "streaming"]
 categories = ["parser-implementations", "encoding"]
@@ -12,7 +12,14 @@ homepage.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+default = ["numbering"]
+# Everything that writes: the object that gives numbers to a program's events. Without it, the crate only reads, and has no dependency.
+numbering = ["dep:getrandom"]
+
 [dependencies]
+# With `std`, its error is one of the standard library's.
+getrandom = { workspace = true, optional = true, features = ["std"] }
 
 [dev-dependencies]
 proptest.workspace = true

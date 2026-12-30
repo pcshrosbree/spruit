@@ -177,6 +177,8 @@ decisions/0158-how-a-send-in-dotnet-tells-what-became-of-its-events.html
 decisions/0160-rust-speaks-amqp-itself.html
 decisions/0161-a-second-question-to-the-hub-at-a-start-at-a-number.html
 decisions/0163-events-that-the-hub-removes-under-a-live-read.html
+decisions/0167-where-rust-takes-the-name-of-a-run.html
+decisions/0168-how-a-send-in-rust-tells-what-became-of-its-events.html
 decisions/README.html
 guide/delivery.html
 guide/evaluate.html

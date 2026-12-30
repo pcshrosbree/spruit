@@ -1598,6 +1598,7 @@ version = "0.1.0"
 name = "spruit-envelopes"
 version = "0.1.0"
 dependencies = [
+ "getrandom 0.4.4",
  "proptest",
  "serde_json",
  "spruit-eventhubs",

@@ -12,15 +12,16 @@
 
 # spruit-envelopes
 
-**Read the identifier and the number that a sender gave an event, and check that they are undamaged.**
+**Give the events that your program sends an identifier and a number. Read them from an event, and check that they are undamaged.**
 
-> **Early development, and not on crates.io yet.** This crate only reads. Spruit doesn't write these fields yet, and the check that finds missing and
+> **Early development, and not on crates.io yet.** This crate sends nothing by itself, and the check that finds missing and
 > repeated events isn't built.
 
 An event hub numbers its events, but those numbers can have holes when nothing is missing, and an event that was sent twice gets two of
 them. Only the sender knows what it sent. So a sender can give each event an identifier and a number of its own, in the
 form of a [CloudEvent](https://cloudevents.io/) with a check value. [The format](https://github.com/pcshrosbree/spruit/blob/main/spec/envelopes.md)
-is open, and any sender can write it. This crate finds these fields in an event and tells you what they say.
+is open, and any sender can write it. This crate finds these fields in an event and tells you what they say. It also makes
+them for [the events that your program sends](#number-your-events).
 
 ## What you can do with it today
 
@@ -30,7 +31,7 @@ is open, and any sender can write it. This crate finds these fields in an event 
 - **Notice damage.** The check value covers the fields that a check for losses needs. If it doesn't fit, the event counts as failed, with
   the reason.
 - **Use it with any reader of events.** It asks your program for a property by its name, and knows nothing of where the event came
-  from. It has no dependencies.
+  from. Without its feature `numbering`, this crate has no dependency.
 - **Read values that came through Kafka's endpoint.** They arrive as bytes, and with another prefix. Both are understood.
 - **Read events from strangers.** Whatever an event holds, the read gives one of the four results and doesn't panic. It looks up 34 names at most, and
   at most 22 for an event that has none of the fields. It makes no copy of a text.
@@ -115,6 +116,159 @@ It prints:
 
 In event 205, the source was changed after the check value was made. Event 206 has one of the fields twice, so the reader of the file
 dropped its value.
+
+## Number your events
+
+Your program sends by itself, with a client of its own. An `EventNumbering` gives each event its number and its other fields, and learns
+from your function how each send ended. Make one for each partition to which you send, and keep it for as long as the program runs.
+
+This whole program has a stand-in for the client, so it sends nothing. Put your own client in its place:
+
+```rust
+use std::collections::VecDeque;
+use std::error::Error;
+use std::pin::pin;
+use std::task::{Context, Poll, Waker};
+
+use spruit_envelopes::{Added, EnvelopeDetails, EventNumbering, SendOutcome};
+
+/// Stands in for the message of your client.
+#[derive(Default)]
+struct Message {
+    body: Vec<u8>,
+    content_type: String,
+    properties: Vec<(String, String)>,
+}
+
+/// Stands in for the batch of your client. This one has room for two events.
+struct HubBatch {
+    partition_id: String,
+    messages: Vec<Message>,
+}
+
+impl HubBatch {
+    fn for_partition(partition_id: &str) -> Self {
+        Self {
+            partition_id: partition_id.into(),
+            messages: Vec::new(),
+        }
+    }
+
+    fn try_add(&mut self, message: Message) -> bool {
+        let has_room = self.messages.len() < 2;
+        if has_room {
+            self.messages.push(message);
+        }
+        has_room
+    }
+}
+
+/// Stands in for your client. A real one returns `Ok` only when the hub has confirmed the batch.
+struct Client;
+
+impl Client {
+    async fn send(&self, batch: &HubBatch) -> Result<(), String> {
+        println!(
+            "{} events to partition {}",
+            batch.messages.len(),
+            batch.partition_id
+        );
+        Ok(())
+    }
+}
+
+async fn send_all(mut waiting: VecDeque<(&str, &str)>) -> Result<(), Box<dyn Error + Send + Sync>> {
+    let client = Client;
+    let mut numbering = EventNumbering::new("3");
+    while !waiting.is_empty() {
+        let mut hub_batch = HubBatch::for_partition(numbering.partition_id());
+        let mut batch = numbering.begin_batch()?;
+        while let Some((pump, json)) = waiting.front() {
+            let details = EnvelopeDetails {
+                event_type: "com.example.reading",
+                source: "/plant-7/line-2",
+                partition_key: Some(pump),
+                content_type: Some("application/json"),
+                ..EnvelopeDetails::default()
+            };
+            // The message gets the content type from above, and all properties of the envelope.
+            let added = batch.add(&details, [], |envelope| {
+                let mut message = Message {
+                    body: json.as_bytes().to_vec(),
+                    content_type: "application/json".into(),
+                    ..Message::default()
+                };
+                let properties = envelope.iter();
+                message
+                    .properties
+                    .extend(properties.map(|(name, text)| (name.into(), text.into())));
+                hub_batch.try_add(message)
+            });
+            match added {
+                Ok(Added::InBatch) => {}
+                // It goes into the next batch.
+                Ok(Added::NoRoom) if !hub_batch.messages.is_empty() => break,
+                Ok(Added::NoRoom) => println!("too large"),
+                Err(refusal) => println!("refused: {refusal}"),
+            }
+            waiting.pop_front();
+        }
+        match batch.send(async || client.send(&hub_batch).await).await? {
+            SendOutcome::NothingSent => println!("nothing to send"),
+            SendOutcome::Confirmed => println!("confirmed"),
+        }
+    }
+
+    // The program stops, and tells the readers that no higher number follows.
+    let mut hub_batch = HubBatch::for_partition(numbering.partition_id());
+    let outcome = numbering
+        .end_run(async |event| {
+            let properties = event.envelope.iter();
+            let is_added = hub_batch.try_add(Message {
+                body: event.body.to_vec(),
+                content_type: event.content_type.into(),
+                properties: properties
+                    .map(|(name, text)| (name.into(), text.into()))
+                    .collect(),
+            });
+            if !is_added {
+                return Err("no room for the closing event".into());
+            }
+            client.send(&hub_batch).await
+        })
+        .await?;
+    println!("the end: {outcome:?}");
+    Ok(())
+}
+
+fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
+    let waiting = VecDeque::from([
+        ("pump-1", r#"{"bar":4.1}"#),
+        ("pump-2", "{}"),
+        ("pump-1", "{}"),
+    ]);
+    // Your program awaits this in its runtime. The stand-in never waits, so here one poll is enough.
+    match pin!(send_all(waiting)).poll(&mut Context::from_waker(Waker::noop())) {
+        Poll::Ready(result) => result,
+        Poll::Pending => Err("the stand-in never waits".into()),
+    }
+}
+```
+
+What your program has to do right:
+
+- **Send each batch to the object's partition by its id,** and without a key for the hub. Otherwise the hub can spread one run over several
+  partitions, and readers report losses that never were.
+- **Return `Ok` from the function that sends only if the hub has confirmed the batch.** To try again, do it inside that function, always with
+  the same batch.
+- **After `NotKnown`, don't send that batch once more.** Nobody knows whether the hub has it. The next batch begins a new run, and its
+  first event says how the earlier one ended.
+- **If you drop the future of a send, for example at a time limit, treat the events as *not known* too.**
+- **Give the message the same content type and the same properties of your own as you gave to `add`.** Nobody notices if they differ.
+- **If a numbered batch isn't sent, throw the client's batch away.** The next one gives its numbers again.
+
+**If your crate only reads events,** take this one with `default-features = false`. Without its feature `numbering`, this crate has no
+dependency. A program can't turn the feature off if a crate in between leaves it on.
 
 ## What is coming
 

@@ -1,6 +1,6 @@
 # Lists of steps for the object that counts events
 
-> *291 small lists of calls to the object that numbers the events of one partition, with what each call has to give. A function in Python works that out from the rules. The tests of .NET play all of them. Those of Rust are to follow, without the lists that its compiler refuses.*
+> *291 small lists of calls to the object that numbers the events of one partition, with what each call has to give. A function in Python works that out from the rules. The tests of .NET play all of them. Those of Rust play 165, and leave out the lists that its compiler refuses.*
 
 **The rules are on [the page on counting](../../spec/counting.md),** COUNT-1 to COUNT-12. [`event_counter.py`](../../spikes/capture-cases/event_counter.py) builds them in Python, and [`check_counting_lists.py`](../../spikes/capture-cases/check_counting_lists.py) holds each list against it. If a library and a list disagree, the page decides, and not the list. Never change a line by hand: mend the function or the page, and run [`make_counting_lists.py`](../../spikes/capture-cases/make_counting_lists.py) again.
 

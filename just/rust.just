@@ -57,6 +57,15 @@ rust-without-storage:
     cargo nextest run --package spruit-eventhubs --no-default-features --locked
     cargo test --package spruit-eventhubs --no-default-features --locked --doc
 
+# A program that only reads the numbers of events can leave out what gives them, with its dependency.
+[doc('Lint and test spruit-envelopes without its feature `numbering`')]
+[group('rust')]
+[working-directory('rust')]
+rust-without-numbering:
+    cargo clippy --package spruit-envelopes --no-default-features --all-targets --locked --config "build.warnings='deny'" -- -D warnings
+    cargo nextest run --package spruit-envelopes --no-default-features --locked
+    cargo test --package spruit-envelopes --no-default-features --locked --doc
+
 # The feature `debug` of Microsoft's library for storage takes away what hides a token in its log (decision 0099, point 6). Spruit gives that
 # library none that it could print, and this shows it. The first line fails if the feature is not on. CI runs this on Linux.
 [doc("Check that the storage library's log has no token, with that library's feature `debug`")]
@@ -127,4 +136,4 @@ rust-samples-deny *args:
 # comparisons in samples/ are checked too, but for their dependencies (rust-samples-deny): they repeat the lints of rust/Cargo.toml, so a change there can break them.
 [doc("Run the Rust checks of CI, but for coverage, the optimised tests, the storage library's log and the samples' dependencies")]
 [group('rust')]
-rust-check: rust-fmt-check rust-clippy rust-forbidden-uses rust-test rust-without-storage rust-samples-check rust-doc rust-deny
+rust-check: rust-fmt-check rust-clippy rust-forbidden-uses rust-test rust-without-storage rust-without-numbering rust-samples-check rust-doc rust-deny
