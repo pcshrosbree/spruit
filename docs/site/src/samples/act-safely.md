@@ -2,7 +2,7 @@
 
 > *Reading an event again is harmless. Paying, sending or counting for it again may not be. This page shows how to guard against repeated actions, and how to say that a result may be incomplete.*
 
-> **Status:** Spruit has no release, and its API can still change. It reads one Capture file today. What this page says of partitions, checkpoints and gap items is designed and not built, and is marked *planned*.
+> **Status:** Spruit has no release, and its API can still change. It reads one Capture file today. A program can't use Spruit yet to read a partition, to save checkpoints or to get gap items. This page marks these as *planned*.
 
 This page goes with [From a sample to production](production.md), which has the rest: files, stopping, load, security and operations.
 
