@@ -23,14 +23,20 @@ internal enum GapReason
     FilesPositionMissing,
 
     /// <summary>
-    /// <c>position-unproven</c>: the files hold an event with the number and time of a checkpoint's and another offset. It is probably
+    /// <c>position-unproven</c>: the source that the read looks in holds an event with the number and time of a checkpoint's and another offset. It is probably
     /// the same one, and the read goes on by it (decision 0098).
     /// </summary>
     PositionUnproven,
 
     /// <summary>
-    /// <c>position-mismatch</c>: the files hold another event under the number of a checkpoint's, or another history of the
-    /// partition (decision 0097). The read ends with it.
+    /// <c>position-mismatch</c>: the source that the read looks in holds another event under the number of a checkpoint's, or the files hold another history of
+    /// the partition (decision 0097). The read ends with it.
     /// </summary>
     PositionMismatch,
+
+    /// <summary><c>live-position-missing</c>: the hub does not hold the event after which, or at which, the read goes on, and begins with a later one.</summary>
+    LivePositionMissing,
+
+    /// <summary><c>event-unreadable</c>: a message can't be read, and says which event it is (decision 0113). The item stands for that event alone.</summary>
+    EventUnreadable,
 }

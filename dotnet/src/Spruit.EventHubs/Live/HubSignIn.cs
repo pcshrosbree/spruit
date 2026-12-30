@@ -187,7 +187,7 @@ internal sealed class HubSignIn
     }
 
     /// <summary>Tells the work that nobody waits for it any more, and lets go of the source then. To do it twice does no harm.</summary>
-    private static void StopAndLetGo(CancellationTokenSource stop)
+    internal static void StopAndLetGo(CancellationTokenSource stop)
     {
         try
         {
@@ -203,7 +203,7 @@ internal sealed class HubSignIn
         }
         finally
         {
-#pragma warning disable IDISP007 // The one caller has made it.
+#pragma warning disable IDISP007 // Each caller has made it.
             stop.Dispose();
 #pragma warning restore IDISP007
         }

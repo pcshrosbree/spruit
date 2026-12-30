@@ -16,5 +16,5 @@ internal sealed record Reference(EventPosition Position, string Offset)
 /// number, it is so much later that the files seem to hold another history (decision 0097). It has nothing of their contents.
 /// </summary>
 /// <param name="Expected">The event of the checkpoint.</param>
-/// <param name="Found">The one in the files.</param>
+/// <param name="Found">The one in the files, or the hub's.</param>
 internal sealed record Mismatch(Reference Expected, Reference Found);

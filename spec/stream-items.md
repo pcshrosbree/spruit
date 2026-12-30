@@ -9,13 +9,13 @@
 
 > **Status:** specified, with open points ([#17](https://github.com/pcshrosbree/spruit/issues/17)).
 > Both libraries have an internal reader of a partition's Capture files, for files that are in memory
-> and a read that ends with them. No program can call it yet, and there is no reader of files in
-> storage or of the live hub. Golden data for a read of files only is in
+> and a read that ends with them. .NET also has one for a partition's files in storage, so far only from the earliest event on, and one for a read from the live hub alone, up to the first failure.
+> No program can call them yet. Golden data for a read of files only is in
 > [`testdata/stream/`](../testdata/stream/README.md) and [`testdata/partition/`](../testdata/partition/README.md).
 > [`testdata/names/`](../testdata/names/README.md) has cases for file names. The tests of both libraries run those, but not yet the ones for a warning.
 > [`testdata/retry/`](../testdata/retry/README.md) has cases for one request to storage with its tries. The tests of each library run those that are for it.
 > [`testdata/answers/`](../testdata/answers/README.md) has cases for the wait, the error code and the id that an answer of storage names, for the pages of a listing, and for the answers to a request for a part of a blob. The tests of both libraries, .NET and Rust, run those. Only .NET's run the last kind so far, since Rust has no request for a part yet.
-> [`testdata/live/`](../testdata/live/README.md) has cases for a read from the hub, also after the files have run out. The tests of both libraries read each message of these cases. No library runs the whole streams yet, since neither has a live reader.
+> [`testdata/live/`](../testdata/live/README.md) has cases for a read from the hub, also after the files have run out. The tests of both libraries read each message of these cases. In .NET, an internal reader runs the whole streams of the cases that need the hub alone, but for those that start at a number or at the newest event.
 > [`testdata/hub-answers/`](../testdata/hub-answers/README.md) has cases for the hub's answer over HTTPS to the question how far a partition goes. The tests of both libraries run them.
 > More golden data is to come ([#19](https://github.com/pcshrosbree/spruit/issues/19)).
 
