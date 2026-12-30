@@ -58,7 +58,7 @@ Every recipe needs `just`, and on Windows PowerShell 7 (`pwsh`). Beyond that:
 
 | Recipe | Needs |
 | --- | --- |
-| `just docs-test` | the .NET SDK named in `global.json` and the .NET 10 runtime |
+| `just docs-test` | the .NET SDK named in `global.json`, the .NET 10 runtime, git and a clone of the repository |
 | `just docs-serve` | the .NET SDK |
 | `just docs-build` | the .NET SDK and the Rust toolchain |
 | `just docs-check` | all of those, Node 22 or later, and Chrome or Chromium |
@@ -135,7 +135,8 @@ warning. `docfx.json` lowers that warning to information, and the template
 (`template/conceptual.extension.js`) points the link at the file on GitHub. To make up for the
 lowered warning, `LinkTests` checks that every relative link names a published page, a rustdoc
 page of a crate that exists (the crate only, not the page within it), or a file or folder in
-the repository. It also checks every anchor into a Markdown page,
+the repository. What git ignores, such as build output, counts as missing, because a link to it works
+on one machine only. It also checks every anchor into a Markdown page,
 and that every code include names a file that exists and, when it names a region, a file that
 has that region complete: its opening and closing markers, in order.
 

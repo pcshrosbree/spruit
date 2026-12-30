@@ -13,7 +13,8 @@ namespace Spruit.Docs.Tests;
 /// Every relative link, image, anchor and code include on every page of the site resolves. A link
 /// may name another page of the site (and a heading on it), a page of the rustdoc output for a
 /// crate in rust/crates, or any other file or folder in the repository, which the site's template
-/// turns into a link to that file on GitHub. An image must be published with the site. A code
+/// turns into a link to that file on GitHub. A file that git ignores is on one machine only, so it
+/// counts as missing. An image must be published with the site. A code
 /// include must name a file that exists and, when it names a region, a region in that file. A
 /// DocFX tab marker, such as <c># [C#](#tab/csharp)</c>, is not a link and is not checked.
 /// DocFX's own check of file links is lowered to information in docfx.json, because it also
@@ -25,6 +26,8 @@ public sealed partial class LinkTests
         .UsePipeTables()
         .UseAutoIdentifiers(Markdig.Extensions.AutoIdentifiers.AutoIdentifierOptions.GitHub)
         .Build();
+
+    private const string Ignored = "git ignores it, so it is not in the repository on GitHub";
 
     private readonly Dictionary<string, HashSet<string>> _anchors = new(StringComparer.Ordinal);
 
@@ -264,6 +267,67 @@ public sealed partial class LinkTests
         link.Groups[3].Value.ShouldBe("../../AGENTS.md");
     }
 
+    // Every target exists on disk; only git tells them apart. The site is one of its own in a scratch
+    // repository, so that the test does not depend on what the checkout holds.
+    [Theory]
+    [InlineData("../../notes/tracked.md", false, false)]
+    [InlineData("../../notes/new.md", false, false)] // a new file in the same change
+    [InlineData("../../notes/forced.log", false, false)] // git tracks it although a pattern matches
+    [InlineData("../../notes", false, false)]
+    [InlineData("../../notes/local.log", false, true)]
+    [InlineData("../../notes/local.log#part", false, true)]
+    [InlineData("../../notes/d\u00e9j\u00e0%20vu.log", false, true)]
+    [InlineData("../../out", false, true)]
+    [InlineData("../../out/", false, true)]
+    [InlineData("../../out/deep/page.md", false, true)] // ignored with a folder above it
+    [InlineData("new.svg", true, false)]
+    [InlineData("local.log.svg", true, true)]
+    public void Links_ToWhatGitIgnores_AreProblems(string url, bool image, bool ignored)
+    {
+        var repository = Path.Combine(Path.GetTempPath(), $"spruit-ignored-{Guid.NewGuid():N}");
+        var folder = Path.Combine(repository, "docs", "site");
+        try
+        {
+            Write(
+                "docs/site/docfx.json",
+                """{ "build": { "content": [], "resource": [{ "src": ".", "files": ["*.svg"] }] } }"""
+            );
+            Write("docs/site/new.svg", "");
+            Write("docs/site/local.log.svg", "");
+            Write("notes/tracked.md", "");
+            Write("notes/new.md", "");
+            Write("notes/forced.log", "");
+            Write("notes/local.log", "");
+            Write("notes/d\u00e9j\u00e0 vu.log", "");
+            Write("out/deep/page.md", "");
+            Write(".gitignore", "*.log\n*.log.svg\nout/\n");
+            Site.Git(repository, "init", "--quiet");
+            // The contributor's own excludes must not decide the cases.
+            Site.Git(repository, "config", "core.excludesFile", "no-such-file");
+            Site.Git(repository, "add", "--force", "notes/tracked.md", "notes/forced.log");
+
+            var problem = Check(new Site(folder), Path.Combine(folder, "page.md"), url, image);
+
+            problem.ShouldBe(ignored ? Ignored : null);
+        }
+        finally
+        {
+            // Git makes the files of its database read-only, and Windows does not delete such a file.
+            foreach (var file in Directory.EnumerateFiles(repository, "*", SearchOption.AllDirectories))
+            {
+                File.SetAttributes(file, FileAttributes.Normal);
+            }
+            Directory.Delete(repository, recursive: true);
+        }
+
+        void Write(string path, string text)
+        {
+            var file = Path.Combine(repository, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!); // The file is always in a folder.
+            File.WriteAllText(file, text);
+        }
+    }
+
     // Each case breaks or completes one form of region.
     [Theory]
     [InlineData("// <snippet>\ncode\n// </snippet>\n", true)]
@@ -402,9 +466,11 @@ public sealed partial class LinkTests
                 : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(page)!, Uri.UnescapeDataString(path))); // A page path always has a folder.
         if (image)
         {
-            return site.Resources.Contains(target)
-                ? null
-                : "an image that is not published with the site (add it to a resource group in docfx.json)";
+            if (!site.Resources.Contains(target))
+            {
+                return "an image that is not published with the site (add it to a resource group in docfx.json)";
+            }
+            return site.IsIgnored(target) ? Ignored : null;
         }
         if (site.IsRustDocPage(target, out var rustProblem))
         {
@@ -414,6 +480,10 @@ public sealed partial class LinkTests
         if (!inRepository || !(File.Exists(target) || Directory.Exists(target)))
         {
             return "names no file or folder in the repository";
+        }
+        if (site.IsIgnored(target))
+        {
+            return Ignored;
         }
         if (fragment is null || !target.EndsWith(".md", StringComparison.Ordinal))
         {

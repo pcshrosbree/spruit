@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -13,10 +15,14 @@ internal sealed class Site
 {
     private static readonly JsonSerializerOptions s_json = new() { PropertyNameCaseInsensitive = true };
 
-    private Site(string folder)
+    // What git ignores in the repository, by full path. A folder that is ignored as a whole stands for all that is in it.
+    private readonly Lazy<HashSet<string>> _ignored;
+
+    internal Site(string folder)
     {
         Folder = folder;
         Repository = Path.GetFullPath(Path.Combine(folder, "..", ".."));
+        _ignored = new(ReadIgnored);
         var config = JsonSerializer.Deserialize<DocfxConfig>(
             File.ReadAllText(Path.Combine(folder, "docfx.json")),
             s_json
@@ -107,6 +113,65 @@ internal sealed class Site
         }
         return true;
     }
+
+    /// <summary>
+    /// Whether git ignores a file or folder that exists in the repository, by its own name or with a
+    /// folder above it. A file that git tracks is not ignored, and neither is a new one that git
+    /// would add.
+    /// </summary>
+    public bool IsIgnored(string path)
+    {
+        var current = Path.TrimEndingDirectorySeparator(path);
+        while (current is not null && current.Length > Repository.Length)
+        {
+            if (_ignored.Value.Contains(current))
+            {
+                return true;
+            }
+            current = Path.GetDirectoryName(current);
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Runs git in a folder and returns its output. Git runs hooks with GIT_DIR, GIT_INDEX_FILE and the
+    /// like set, and the pre-push hook runs these tests: left in place, they could point git at another
+    /// repository.
+    /// </summary>
+    internal static string Git(string folder, params string[] arguments)
+    {
+        var start = new ProcessStartInfo("git", arguments)
+        {
+            WorkingDirectory = folder,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+        };
+        foreach (var name in start.Environment.Keys.Where(IsGitVariable).ToList())
+        {
+            start.Environment.Remove(name);
+        }
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("could not start git");
+        // Both are read at the same time: a process that fills one pipe waits until it is read.
+        var error = new StringBuilder();
+        process.ErrorDataReceived += (_, line) => error.AppendLine(line.Data);
+        process.BeginErrorReadLine();
+        var output = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        return process.ExitCode == 0
+            ? output
+            : throw new InvalidOperationException($"git {string.Join(' ', arguments)} failed in {folder}: {error}");
+    }
+
+    private static bool IsGitVariable(string name) => name.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase);
+
+    // One run of git for the whole site: a run for each link would be slow.
+    private HashSet<string> ReadIgnored() =>
+        Git(Repository, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z")
+            .Split('\0', StringSplitOptions.RemoveEmptyEntries)
+            .Select(p => Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(Repository, p))))
+            .ToHashSet(OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
 
     private bool IsGenerated(string folder) =>
         !Relative(Path.Combine(Folder, "obj"), folder).StartsWith("..", StringComparison.Ordinal);
