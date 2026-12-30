@@ -66,14 +66,19 @@ internal sealed class TextStore
         place += length;
     }
 
-    /// <summary>Compares two texts of digits as numbers. Neither begins with a zero, so a longer one is greater.</summary>
-    public int CompareNumbers(long one, long other)
+    /// <summary>
+    /// Compares two texts of digits as numbers. Neither begins with a zero, so a longer one is greater. For any two texts, zero means that they are the same.
+    /// </summary>
+    /// <param name="one">The place of a text here.</param>
+    /// <param name="others">Where the other text is. It can be here too.</param>
+    /// <param name="other">Its place there.</param>
+    public int CompareNumbers(long one, TextStore others, long other)
     {
         int length = ReadLength(ref one);
-        int order = length.CompareTo(ReadLength(ref other));
+        int order = length.CompareTo(others.ReadLength(ref other));
         for (int i = 0; order == 0 && i < length; i++)
         {
-            order = At(one + i).CompareTo(At(other + i));
+            order = At(one + i).CompareTo(others.At(other + i));
         }
         return order;
     }

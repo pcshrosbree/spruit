@@ -185,6 +185,23 @@ internal sealed class FilesSteps<TError>
         }
     }
 
+    /// <summary>The read goes on behind an event, with files that come after all that it has read.</summary>
+    /// <param name="files">How many files the list has.</param>
+    /// <param name="behind">Where the read stands.</param>
+#pragma warning disable Ex0100 // This kind of start is known.
+    public FilesSteps(int files, ReadPlace behind)
+        : this(files, new Start.Earliest())
+#pragma warning restore Ex0100
+    {
+        _last = behind.Last;
+        _greatest = behind.MergeTime;
+    }
+
+    /// <summary>
+    /// The read takes events from the hub too. Then no error says that a new read can start where the numbers begin again: that is for a read of files alone (ITEM-22).
+    /// </summary>
+    public bool AlsoUsesHub { get; init; }
+
     /// <summary>What to do now. It changes only when something is told.</summary>
     public FilesStep Step { get; private set; } = FilesStep.OpenFile;
 
@@ -585,7 +602,7 @@ internal sealed class FilesSteps<TError>
             EventFields found = events[place];
             if (found.FaultBehind(_last?.SequenceNumber) is EventFault fault)
             {
-                bool beginsAgain = place == first && BeginsAgain(before, found);
+                bool beginsAgain = !AlsoUsesHub && place == first && BeginsAgain(before, found);
                 EventAtFault atFault = new(block, place, found.Number, fault);
                 Failure = new FilesFault<TError>(File, FailureKind.CannotBeUsed, Error: null, atFault)
                 {

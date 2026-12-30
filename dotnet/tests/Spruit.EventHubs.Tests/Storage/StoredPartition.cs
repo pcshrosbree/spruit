@@ -42,6 +42,9 @@ public enum EntryState
 /// <param name="State">What storage does with it.</param>
 internal sealed record StoredEntry(string Name, byte[] Bytes, EntryState State = EntryState.Sound)
 {
+    /// <summary>The ETag that the listing has. Null for the one of every file.</summary>
+    public string? Tag { get; init; }
+
     public bool IsNamed(string name) => string.Equals(Name, name, StringComparison.Ordinal);
 }
 
@@ -60,6 +63,11 @@ internal sealed record PartitionRead
 
     public int Part { get; init; } = StorageFileReader.PartBytes;
 
+    /// <summary>Where the read stands, if it goes on with these files.</summary>
+    public ReadPlace? Behind { get; init; }
+
+    public bool AlsoUsesHub { get; init; }
+
     /// <summary>For each request about a file.</summary>
     public TimeSpan? Limit { get; init; }
 
@@ -69,6 +77,9 @@ internal sealed record PartitionRead
         StorageWork<EntryProperties>,
         IRequestWork<StorageAnswer<EntryProperties>>
     >? AroundQuestion { get; init; }
+
+    /// <summary>How long a joined read waits at the end of the files. Null for <see cref="StoredPartition.Wait"/>.</summary>
+    public WaitTimes? Wait { get; init; }
 
     /// <summary>Sees the list before the reader has it.</summary>
     public Action<PartitionListing>? Listed { get; init; }
@@ -95,6 +106,15 @@ internal static class StoredPartition
 
     /// <summary>So long a joined read waits for the hub's first event.</summary>
     public static readonly TimeSpan AnswerTime = TimeSpan.FromSeconds(7);
+
+    /// <summary>
+    /// How long a joined read waits at the end of the files. The next listing comes long before each other time is over, and no two times are over at one moment.
+    /// </summary>
+    public static readonly WaitTimes Wait = new(
+        BetweenLists: TimeSpan.FromSeconds(1),
+        BetweenChecks: TimeSpan.FromSeconds(11.5),
+        Silence: TimeSpan.FromSeconds(30.25)
+    );
 
     /// <summary>So few that most lists have several pages.</summary>
     private const int EntriesOfAPage = 2;
@@ -133,6 +153,8 @@ internal static class StoredPartition
             how.Limits,
             PartsOf(container, how),
             how.Stop ?? Cancel,
+            how.Behind,
+            how.AlsoUsesHub,
             how.Part
         );
 
@@ -181,6 +203,7 @@ internal static class StoredPartition
             new WaitingLimits(most, long.MaxValue),
             LiveCaseTests.MostEntries,
             AnswerTime,
+            how.Wait ?? Wait,
             clock
         );
         (PartitionReader? reader, ListingFailure? failure) = await PartitionReader
@@ -235,7 +258,7 @@ internal static class StoredPartition
                 ? PropertiesOf(entries.Where(one => one.IsNamed(name)).MinBy(one => one.Bytes.Length).ShouldNotBeNull())
             : entry.State is EntryState.Changed ? Refusal(412, "ConditionNotMet")
             : entry.State is EntryState.Gone ? Refusal(404, "BlobNotFound")
-            : PartOf(entry.Bytes, request);
+            : PartOf(entry.Bytes, request, entry.Tag);
     }
 
     /// <summary>An answer without what was asked for.</summary>
@@ -263,7 +286,7 @@ internal static class StoredPartition
             entry.Name,
             entry.Bytes.Length,
             entry.State is EntryState.Archived ? "Archive" : "Hot",
-            entry.State is EntryState.NoETag ? "" : Tag
+            entry.State is EntryState.NoETag ? "" : entry.Tag ?? Tag
         );
         string length = string.Create(
             CultureInfo.InvariantCulture,
@@ -285,7 +308,7 @@ internal static class StoredPartition
             );
 
     /// <summary>The bytes that a request asks for.</summary>
-    public static ServerAnswer PartOf(byte[] file, ServerRequest request)
+    public static ServerAnswer PartOf(byte[] file, ServerRequest request, string? tag = null)
     {
         string[] ends = request.Headers["x-ms-range"]["bytes=".Length..].Split('-');
         int first = int.Parse(ends[0], CultureInfo.InvariantCulture);
@@ -295,7 +318,7 @@ internal static class StoredPartition
             [file[first..(last + 1)]],
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"ETag: \"{Tag}\"\r\nContent-Range: bytes {first}-{last}/{file.Length}\r\n"
+                $"ETag: \"{tag ?? Tag}\"\r\nContent-Range: bytes {first}-{last}/{file.Length}\r\n"
             ),
             KeepsOpen: true
         );

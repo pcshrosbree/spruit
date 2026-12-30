@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Text.Json.Nodes;
 using Shouldly;
 using Spruit.EventHubs.Events;
 using Spruit.EventHubs.Live;
@@ -42,7 +41,7 @@ public sealed class PartitionReaderTests
         }
     }
 
-    private static StoredEntry[] EntriesOf(params string[] sketches) =>
+    internal static StoredEntry[] EntriesOf(params string[] sketches) =>
         [
             .. sketches.Select(
                 (sketch, index) =>
@@ -51,7 +50,7 @@ public sealed class PartitionReaderTests
         ];
 
     /// <summary>The hub's message for the event that a sketch of a file has under this number, or for one that comes so many milliseconds later.</summary>
-    private static HeldEvent Held(long number, long later = 0)
+    internal static HeldEvent Held(long number, long later = 0)
     {
         byte[] message = [.. AnnotationsOf(number, later), .. Section(0x75, Binary(1, 2, 3))];
         return new HeldEvent(number, FileSketch.OffsetOf($"{number}"), message);
@@ -70,7 +69,7 @@ public sealed class PartitionReaderTests
             ])
         );
 
-    private static HubStandIn HubWith(params HeldEvent[] events)
+    internal static HubStandIn HubWith(params HeldEvent[] events)
     {
         HubStandIn hub = new();
         hub.Partition().Arrive(events);
@@ -93,7 +92,7 @@ public sealed class PartitionReaderTests
             (reader, _) => read(reader.ShouldNotBeNull())
         );
 
-    private static async Task ShouldGiveAsync(PartitionReader reader, ReadOrigin origin, params long[] numbers)
+    internal static async Task ShouldGiveAsync(PartitionReader reader, ReadOrigin origin, params long[] numbers)
     {
         (await reader.ReadAsync()).ShouldBe(PartitionItem.Events, $"{reader.Failure}");
         (reader.Origin, string.Join(' ', reader.Events.Select(one => one.SequenceNumber))).ShouldBe(
@@ -101,7 +100,7 @@ public sealed class PartitionReaderTests
         );
     }
 
-    private static async Task ShouldSwitchAsync(PartitionReader reader, long reference)
+    internal static async Task ShouldSwitchAsync(PartitionReader reader, long reference)
     {
         (await reader.ReadAsync()).ShouldBe(PartitionItem.ModeChange, $"{reader.Failure}");
         reader.ModeChange.ShouldBe(
@@ -110,7 +109,7 @@ public sealed class PartitionReaderTests
     }
 
     /// <summary>The read ends with a failure, and each further call gives the same one.</summary>
-    private static async Task<PartitionFailure> ShouldFailAsync(PartitionReader reader)
+    internal static async Task<PartitionFailure> ShouldFailAsync(PartitionReader reader)
     {
         (await reader.ReadAsync()).ShouldBe(PartitionItem.Failed);
         PartitionFailure failure = reader.Failure.ShouldNotBeNull();
@@ -120,7 +119,7 @@ public sealed class PartitionReaderTests
     }
 
     /// <summary>The read ends with an exception, and each further call gives the same one. For a cancellation, .NET makes a new one each time.</summary>
-    private static async Task<TException> ShouldThrowAsync<TException>(PartitionReader reader)
+    internal static async Task<TException> ShouldThrowAsync<TException>(PartitionReader reader)
         where TException : Exception
     {
         TException first = await Should.ThrowAsync<TException>(async () => await reader.ReadAsync());
@@ -190,60 +189,6 @@ public sealed class PartitionReaderTests
         hub.Openings.ShouldHaveSingleItem().Place.ShouldBe(HubPlace.Beginning);
     }
 
-    /// <summary>The switch doesn't take place. The read would go on in the files, but Spruit doesn't look for new ones yet, so it ends. No event of the hub comes.</summary>
-    [Fact]
-    public async Task ReadAsync_TheHubLacksTheLastEvent_EndsWithAnErrorOfItsOwn()
-    {
-        string folder = Path.Combine(LiveCaseTests.s_root, "caught-up-and-the-hub-lacks-the-event");
-        HubStandIn hub = SwitchCaseTests.HubOf(folder);
-        List<JsonNode> lines = [];
-
-        await JoinAsync(SwitchCaseTests.FilesOf(folder), hub, async reader =>
-        {
-            await ReadUntilItFailsAsync(reader, lines);
-            PartitionFailure failure = reader.Failure.ShouldNotBeNull();
-            (failure.Files, failure.Hub, failure.LastSequenceNumber).ShouldBe((null, null, 3));
-            HubBeginsLater behind = failure.Behind.ShouldNotBeNull();
-            behind.LastOfFiles.Position.SequenceNumber.ShouldBe(3);
-            behind.FirstOfHub.ShouldNotBeNull().SequenceNumber.ShouldBe(5);
-        });
-
-        SwitchCaseTests.ShouldBe(lines, folder);
-        ShouldBeOverAtTheHub(hub);
-    }
-
-    /// <summary>The hub is in another history. The gap item says so, there is no mode change, and no event of the hub comes.</summary>
-    [Fact]
-    public async Task ReadAsync_TheHubHasAnotherEvent_GivesTheGapItemAndEndsWithAnError()
-    {
-        string folder = Path.Combine(LiveCaseTests.s_root, "caught-up-and-the-hub-has-another-event");
-        HubStandIn hub = SwitchCaseTests.HubOf(folder);
-        List<JsonNode> lines = [];
-
-        await JoinAsync(SwitchCaseTests.FilesOf(folder), hub, async reader =>
-        {
-            await ReadUntilItFailsAsync(reader, lines);
-            PartitionFailure failure = reader.Failure.ShouldNotBeNull();
-            (failure.Files, failure.Behind, failure.LastSequenceNumber).ShouldBe((null, null, 3));
-            Mismatch mismatch = failure.Hub.ShouldNotBeNull().Mismatch.ShouldNotBeNull();
-            (mismatch.Expected.Position.SequenceNumber, mismatch.Found.Position.SequenceNumber).ShouldBe((3, 3));
-        });
-
-        SwitchCaseTests.ShouldBe(lines, folder);
-        ShouldBeOverAtTheHub(hub);
-    }
-
-    private static async Task ReadUntilItFailsAsync(PartitionReader reader, List<JsonNode> lines)
-    {
-        PartitionItem item;
-        while ((item = await reader.ReadAsync()) is not PartitionItem.Failed)
-        {
-            lines.AddRange(SwitchCaseTests.LinesOf(reader, item, includeOffset: false));
-            lines.Count.ShouldBeLessThan(100, "the read doesn't end");
-        }
-        (await reader.ReadAsync()).ShouldBe(PartitionItem.Failed);
-    }
-
     /// <summary>It was asked before the first event, and once more at the files' end. No receiver is open.</summary>
     private static void ShouldBeOverAtTheHub(HubStandIn hub) =>
         (hub.Openings.Count, hub.OpenReceivers, hub.OpenCalls).ShouldBe((2, 0, 0));
@@ -301,6 +246,18 @@ public sealed class PartitionReaderTests
         );
 
         hub.Openings.ShouldBeEmpty();
+    }
+
+    /// <summary>A read of files alone would name event 2 as a new start (ITEM-22). For a read that also uses the hub, that is open, so nothing is said.</summary>
+    [Fact]
+    public async Task ReadAsync_TheFilesNumbersBeginAgain_TheErrorNamesNoNewStart()
+    {
+        await JoinAsync(EntriesOf("5", "2@6000"), HubWith(Held(5)), async reader =>
+        {
+            await ShouldGiveAsync(reader, ReadOrigin.Files, 5);
+            CaptureFormatException error = await ShouldThrowAsync<CaptureFormatException>(reader);
+            (error.SequenceNumber, error.LastSequenceNumber, error.NewStart).ShouldBe((2, 5, null));
+        });
     }
 
     /// <summary>A cancellation in the files ends the whole read. It must not look like the files' end.</summary>
@@ -769,7 +726,7 @@ public sealed class PartitionReaderTests
             hub.Partition().EndReceivers(s_broken.Kind);
             PartitionFailure failure = await ShouldFailAsync(reader);
             failure.Hub.ShouldNotBeNull().Ending.ShouldNotBeNull().Kind.ShouldBe(s_broken.Kind);
-            (failure.Files, failure.Behind, failure.LastSequenceNumber).ShouldBe((null, null, last));
+            (failure.Files, failure.LastSequenceNumber).ShouldBe((null, last));
         });
 
         ShouldBeOverAtTheHub(hub);
@@ -818,12 +775,15 @@ public sealed class PartitionReaderTests
         });
     }
 
-    /// <summary>The reader of the files has their list, which can be long, and the bytes of one of them.</summary>
-    private static bool HoldsTheFiles(PartitionReader reader) =>
+    /// <summary>The reader of the files has the bytes of one of them. The list can be long.</summary>
+    private static bool HoldsTheFiles(PartitionReader reader) => Holds(reader, "_files") || Holds(reader, "_list");
+
+    private static bool Holds(PartitionReader reader, string field) =>
         typeof(PartitionReader)
-            .GetField("_files", BindingFlags.Instance | BindingFlags.NonPublic)
+            .GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)
             .ShouldNotBeNull()
-            .GetValue(reader) is StorageFilesReader;
+            .GetValue(reader)
+            is not null;
 
     /// <summary>A receiver that gives these messages, and then lacks memory.</summary>
     private sealed class LacksMemoryBehind(OutOfMemoryException lack, params HeldEvent[] events) : IHubReceiver

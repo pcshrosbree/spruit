@@ -16,6 +16,19 @@ internal readonly record struct ListBounds(int Names, long NumberDigits, long ET
     public static ListBounds Default => new(Names: 10_000_000, NumberDigits: 200_000_000, ETagCharacters: 400_000_000);
 }
 
+/// <summary>Where a file stands in the order of the partition's files, by its name. It holds for every listing.</summary>
+/// <param name="Time">The date and time in the name, as one number.</param>
+/// <param name="Number">The digits at its end, without a zero at their beginning. Empty if there are none.</param>
+[StructLayout(LayoutKind.Auto)]
+internal readonly record struct FileMark(long Time, string Number);
+
+/// <summary>What a listing has that an older one of the same partition had not, or in another version.</summary>
+/// <param name="ToRead">The files behind the last one that has given an event, in order. There can be none.</param>
+/// <param name="TooLate">How many files stand before that one. They are not read (ITEM-22).</param>
+/// <param name="LastHasChanged">That one itself is there in another version. It is not read again (decision 0083, point 6).</param>
+[StructLayout(LayoutKind.Auto)]
+internal readonly record struct NewInListing(PartitionListing ToRead, int TooLate, bool LastHasChanged);
+
 /// <summary>
 /// The files of a partition, from the entries of a listing (ITEM-23): first all entries are added, and then the list is put in order. Storage is
 /// asked nothing here. The list says which file could be a folder, and whoever needs that file asks.
@@ -38,12 +51,21 @@ internal sealed class PartitionListing(PartitionNames names, ListBounds bounds)
     private const long NoLength = -1;
 
     private readonly List<Kept> _files = [];
+
+    /// <summary>A list of what is new in a listing has that of the listing itself.</summary>
     private readonly TextStore _texts = new();
     private long _numberDigits;
     private long _eTagCharacters;
 
     /// <summary>For the place of a file whose last entry could be a folder: the last entry of that name that is a file for sure.</summary>
     private readonly Dictionary<int, Kept> _besideFolders = [];
+
+    /// <summary>A part of another list.</summary>
+    /// <param name="names">Those of the other list.</param>
+    /// <param name="bounds">Those of the other list. A part never goes over them.</param>
+    /// <param name="texts">Where the texts of its files are.</param>
+    private PartitionListing(PartitionNames names, ListBounds bounds, TextStore texts)
+        : this(names, bounds) => _texts = texts;
 
     /// <summary>An entry of the listing.</summary>
     /// <param name="Time">The date and time in its name, as one number.</param>
@@ -166,7 +188,7 @@ internal sealed class PartitionListing(PartitionNames names, ListBounds bounds)
                 (one, other) =>
                 {
                     look();
-                    return Compare(one, other) is not 0 and int order ? order : one.Texts.CompareTo(other.Texts);
+                    return Compare(one, this, other) is not 0 and int order ? order : one.Texts.CompareTo(other.Texts);
                 }
             );
         }
@@ -183,7 +205,7 @@ internal sealed class PartitionListing(PartitionNames names, ListBounds bounds)
             look();
             Kept file = _files[i];
             lastSure = file.CanBeAFolder ? lastSure : file;
-            if (i + 1 < _files.Count && Compare(file, _files[i + 1]) == 0)
+            if (i + 1 < _files.Count && Compare(file, this, _files[i + 1]) == 0)
             {
                 continue;
             }
@@ -202,7 +224,10 @@ internal sealed class PartitionListing(PartitionNames names, ListBounds bounds)
     }
 
     /// <summary>By the date and time, and within a second by the number, where a file without one is the first. Zero for the same name.</summary>
-    private int Compare(Kept one, Kept other)
+    /// <param name="one">A file of this list.</param>
+    /// <param name="others">The list of the other file. It can be this one.</param>
+    /// <param name="other">The other file.</param>
+    private int Compare(Kept one, PartitionListing others, Kept other)
     {
         int order = one.Time.CompareTo(other.Time);
         // A long number is greater than each one that is not.
@@ -210,8 +235,99 @@ internal sealed class PartitionListing(PartitionNames names, ListBounds bounds)
         order = order != 0 ? order : one.Number.CompareTo(other.Number);
         return order != 0 || !one.HasLongNumber
             ? order
-            : _texts.CompareNumbers(PlaceOfNumber(one), PlaceOfNumber(other));
+            : _texts.CompareNumbers(PlaceOfNumber(one), others._texts, others.PlaceOfNumber(other));
     }
+
+    /// <summary>Where the file at this place stands among all files of the partition.</summary>
+    /// <param name="index">The place, once the list is in order.</param>
+    public FileMark MarkOf(int index)
+    {
+        Kept file = _files[index];
+        long place = PlaceOfNumber(file);
+        return new FileMark(file.Time, NumberOf(file, ref place));
+    }
+
+    /// <summary>The digits at the end of its name.</summary>
+    /// <param name="file">The file.</param>
+    /// <param name="place">Where its long number is, if it has one.</param>
+    private string NumberOf(Kept file, ref long place) =>
+        file.HasLongNumber ? _texts.Read(ref place)
+        : file.Number == 0 ? ""
+        : file.Number.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>By the order of the files. No number begins with a zero, so a longer one is greater.</summary>
+    private int CompareWith(Kept file, FileMark mark)
+    {
+        int order = file.Time.CompareTo(mark.Time);
+        if (order != 0)
+        {
+            return order;
+        }
+        long place = PlaceOfNumber(file);
+        string number = NumberOf(file, ref place);
+        order = number.Length.CompareTo(mark.Number.Length);
+        return order != 0 ? order : string.CompareOrdinal(number, mark.Number);
+    }
+
+    /// <summary>
+    /// Goes through this list and an older one side by side. Both are in order. A file is new if the older list has no such name, or has it with another ETag. That a
+    /// file is gone says nothing: the read has finished with it.
+    /// </summary>
+    /// <param name="before">The older list.</param>
+    /// <param name="last">The last file that has given an event. It can be gone from both lists.</param>
+    /// <param name="look">Is called for each file. If the program has cancelled, it throws an <see cref="OperationCanceledException"/>, and nothing else.</param>
+    /// <exception cref="OutOfMemoryException">There is not enough memory for the list.</exception>
+    public NewInListing Since(PartitionListing before, FileMark last, Action look)
+    {
+        PartitionListing toRead = new(names, bounds, _texts);
+        int tooLate = 0;
+        bool lastHasChanged = false;
+        int old = 0;
+        for (int i = 0; i < _files.Count; i++)
+        {
+            look();
+            Kept file = _files[i];
+            int order = -1;
+            while (old < before._files.Count && (order = before.Compare(before._files[old], this, file)) < 0)
+            {
+                old++;
+            }
+            if (
+                old < before._files.Count
+                && order == 0
+                && HasSameETag(file, before, before._files[old])
+                && HasSameBesideFolder(i, before, old)
+            )
+            {
+                continue;
+            }
+            switch (CompareWith(file, last))
+            {
+                case < 0:
+                    tooLate++;
+                    break;
+                case 0:
+                    lastHasChanged = true;
+                    break;
+                default:
+                    if (_besideFolders.TryGetValue(i, out Kept sure))
+                    {
+                        toRead._besideFolders.Add(toRead._files.Count, sure);
+                    }
+                    toRead._files.Add(file);
+                    break;
+            }
+        }
+        return new NewInListing(toRead, tooLate, lastHasChanged);
+    }
+
+    /// <summary>A folder can stay the same while a file of its name comes or changes.</summary>
+    private bool HasSameBesideFolder(int index, PartitionListing others, int other) =>
+        !_besideFolders.TryGetValue(index, out Kept file)
+        || (others._besideFolders.TryGetValue(other, out Kept known) && HasSameETag(file, others, known));
+
+    private bool HasSameETag(Kept file, PartitionListing others, Kept other) =>
+        _texts.CompareNumbers(file.Texts, others._texts, other.Texts) == 0;
 
     /// <summary>The digits of a long number stand behind the ETag.</summary>
     private long PlaceOfNumber(Kept file)
@@ -225,12 +341,8 @@ internal sealed class PartitionListing(PartitionNames names, ListBounds bounds)
     {
         long place = file.Texts;
         string eTag = _texts.Read(ref place);
-        string number =
-            file.HasLongNumber ? _texts.Read(ref place)
-            : file.Number == 0 ? ""
-            : file.Number.ToString(CultureInfo.InvariantCulture);
         return new ListedBlob(
-            names.NameOf(file.Time, number),
+            names.NameOf(file.Time, NumberOf(file, ref place)),
             file.Length is NoLength ? null : file.Length,
             eTag.Length == 0 ? null : eTag,
             file.IsArchived

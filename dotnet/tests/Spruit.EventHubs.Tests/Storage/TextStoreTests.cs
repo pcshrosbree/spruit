@@ -100,7 +100,7 @@ public sealed class TextStoreTests
         long first = store.Add(digits + "1");
         long second = store.Add(digits + "2");
 
-        Math.Sign(store.CompareNumbers(first, second)).ShouldBe(-1);
+        Math.Sign(store.CompareNumbers(first, store, second)).ShouldBe(-1);
     }
 
     [Theory]
@@ -114,8 +114,8 @@ public sealed class TextStoreTests
         long first = store.Add(one);
         long second = store.Add(other);
 
-        Math.Sign(store.CompareNumbers(first, second)).ShouldBe(expected);
-        Math.Sign(store.CompareNumbers(second, first)).ShouldBe(-expected);
+        Math.Sign(store.CompareNumbers(first, store, second)).ShouldBe(expected);
+        Math.Sign(store.CompareNumbers(second, store, first)).ShouldBe(-expected);
     }
 
     /// <summary>One byte cannot hold it, and an ETag that came back otherwise would name another version.</summary>

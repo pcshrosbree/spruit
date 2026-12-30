@@ -32,8 +32,10 @@ internal sealed record PartitionToRead(string Host, NameFormat Format, string Co
 /// <param name="Waiting">How much a receiver may hold.</param>
 /// <param name="MostMapEntries">The most application properties that a live message may have, and the most annotations.</param>
 /// <param name="AnswerTime">
-/// So long the read waits for the hub's first event before it gives out the first one of the files, the opening included. Without an event by then, the read ends.
+/// So long the read waits for the hub's answer, the opening included: before it gives out the first event of the files, and at each look for their last one. Without an
+/// event by then, the read ends the first time. At the end of the files it stays there and asks again later, unless the silence time is over.
 /// </param>
+/// <param name="Wait">How long the read waits at the end of the files.</param>
 /// <param name="Clock">The clock.</param>
 internal sealed record PartitionSources(
     PageSource Pages,
@@ -44,5 +46,6 @@ internal sealed record PartitionSources(
     WaitingLimits Waiting,
     int MostMapEntries,
     TimeSpan AnswerTime,
+    WaitTimes Wait,
     TimeProvider Clock
 );
