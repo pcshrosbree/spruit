@@ -37,18 +37,48 @@
     clippy::panic_in_result_fn
 )]
 
+mod attribute_storage;
 mod check_value;
 mod cloud_event_fields;
+mod content_type;
 mod crc32c;
+mod details;
 mod digits;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "only the tests call it yet. The object that counts events comes next"
+    )
+)]
+mod earlier_runs;
 mod ended;
 mod envelope;
 mod envelope_failure;
 mod field;
+mod form;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "only the tests call it yet. The object that counts events comes next"
+    )
+)]
+mod look;
 mod numbered_event;
 mod property;
 mod read;
+mod refusal;
 mod run_name;
+mod short_text;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "only the tests call it yet. The object that counts events comes next"
+    )
+)]
+mod write;
 
 pub use cloud_event_fields::CloudEventFields;
 pub use envelope::Envelope;
