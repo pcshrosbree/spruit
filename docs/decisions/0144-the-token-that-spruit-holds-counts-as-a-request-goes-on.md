@@ -2,7 +2,7 @@
 
 > *Several requests to storage can wait for one fetch of a sign-in token, and go on one by one after it. What counts then is the token that Spruit holds as a request goes on: a good one is used, also if it came only after the fetch had failed, and of two that have run out, the held one goes out. And if the old token runs out during an early fetch, that counts only if Spruit has seen it.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0152](0152-when-the-old-token-runs-out-around-an-early-fetch.md)
 - **Date:** 2026-12-29
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part,** for storage:

@@ -2,7 +2,7 @@
 
 > *In Rust, Spruit sends a request to storage once for each try, also if storage refuses the token. In .NET, signing in can take a second request. So a program with a credential for another tenant can work in .NET and not in Rust. And in both languages, a token that has already run out when it comes is fetched once more, unless Spruit still holds a valid one. If the next one has run out too, Spruit sends it all the same, and storage decides. If storage has refused the token with the status 401, Spruit drops it, and asks the credential again for the next request.*
 
-- **Status:** Superseded in part by [0127](0127-what-an-answer-to-a-request-for-a-part-of-a-file-means.md), [0130](0130-more-exact-rules-for-reading-files-from-storage.md), [0133](0133-more-rare-moments-of-a-token.md), [0144](0144-the-token-that-spruit-holds-counts-as-a-request-goes-on.md) and [0146](0146-which-token-a-request-to-storage-goes-out-with.md)
+- **Status:** Superseded in part by [0127](0127-what-an-answer-to-a-request-for-a-part-of-a-file-means.md), [0130](0130-more-exact-rules-for-reading-files-from-storage.md), [0133](0133-more-rare-moments-of-a-token.md), [0144](0144-the-token-that-spruit-holds-counts-as-a-request-goes-on.md), [0146](0146-which-token-a-request-to-storage-goes-out-with.md) and [0152](0152-when-the-old-token-runs-out-around-an-early-fetch.md)
 - **Date:** 2026-12-27
 - **Deciders:** Peter Shrosbree
 - **Adds to:** [0072](0072-the-storage-library.md) (point 5), [0090](0090-corrections-to-how-spruit-waits-and-tries-again.md) (point 5) and [0107](0107-when-spruit-fetches-a-new-token-for-storage.md) (what it leaves open about a token that has already run out)

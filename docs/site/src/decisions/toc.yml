@@ -288,3 +288,5 @@
   href: ../../../decisions/0149-a-writer-keeps-two-rules-of-cloudevents-draft.md
 - name: "0150. The number of an event has a name of Spruit's own"
   href: ../../../decisions/0150-the-number-of-an-event-has-a-name-of-spruits-own.md
+- name: "0152. When the old token runs out around an early fetch"
+  href: ../../../decisions/0152-when-the-old-token-runs-out-around-an-early-fetch.md

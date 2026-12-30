@@ -2,7 +2,7 @@
 
 > *If the token that Spruit holds for storage has less than five minutes left, Spruit tries once to get a new one before the next try, for at most 30 seconds. If that brings none, it goes on with the old one, as long as that is valid. And Spruit sends no trace id of the program to storage.*
 
-- **Status:** Superseded in part by [0124](0124-when-storage-refuses-a-token-or-a-token-has-run-out.md), [0126](0126-rare-moments-of-a-token-for-storage.md), [0129](0129-exceptions-for-rare-moments-of-a-shared-token.md), [0130](0130-more-exact-rules-for-reading-files-from-storage.md), [0132](0132-when-a-fault-stops-the-fetch-of-a-token.md), [0133](0133-more-rare-moments-of-a-token.md) and [0144](0144-the-token-that-spruit-holds-counts-as-a-request-goes-on.md)
+- **Status:** Superseded in part by [0124](0124-when-storage-refuses-a-token-or-a-token-has-run-out.md), [0126](0126-rare-moments-of-a-token-for-storage.md), [0129](0129-exceptions-for-rare-moments-of-a-shared-token.md), [0130](0130-more-exact-rules-for-reading-files-from-storage.md), [0132](0132-when-a-fault-stops-the-fetch-of-a-token.md), [0133](0133-more-rare-moments-of-a-token.md), [0144](0144-the-token-that-spruit-holds-counts-as-a-request-goes-on.md) and [0152](0152-when-the-old-token-runs-out-around-an-early-fetch.md)
 - **Date:** 2026-12-27
 - **Deciders:** Peter Shrosbree
 - **Adds to:** [0090](0090-corrections-to-how-spruit-waits-and-tries-again.md) (points 5 and 6), [0091](0091-what-spruit-does-for-traces.md) (points 10 and 12) and [0093](0093-more-exact-rules-for-waiting-and-trying-again.md) (points 1 and 2)
