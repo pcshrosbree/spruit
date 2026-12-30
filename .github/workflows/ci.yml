@@ -343,7 +343,7 @@ jobs:
         # rust-test comes last: everything after it is passed to nextest.
         include:
           - os: ubuntu-latest
-            recipes: rust-fmt-check rust-clippy rust-forbidden-uses rust-without-storage rust-storage-log rust-doc rust-test-release rust-test --profile ci
+            recipes: rust-fmt-check rust-clippy rust-forbidden-uses rust-without-storage rust-without-numbering rust-storage-log rust-doc rust-test-release rust-test --profile ci
           - os: windows-latest
             recipes: rust-clippy rust-test --profile ci
           - os: macos-latest

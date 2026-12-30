@@ -15,7 +15,8 @@ cargo-fuzz = true
 [dependencies]
 # (MIT OR Apache-2.0) AND NCSA. It is part of the fuzz target only.
 libfuzzer-sys = "0.4"
-spruit-envelopes = { path = ".." }
+# The target only reads.
+spruit-envelopes = { path = "..", default-features = false }
 
 [[bin]]
 name = "fuzz_envelopes_read"

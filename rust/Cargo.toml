@@ -28,6 +28,8 @@ publish = false
 [workspace.dependencies]
 # The checksum in our copy of miniz_oxide's decompressor. 0BSD OR MIT OR Apache-2.0.
 adler2 = { version = "2.0.1", default-features = false }
+# Random bits from the operating system, for the name of a run. MIT OR Apache-2.0.
+getrandom = { version = "0.4.4", default-features = false }
 # Microsoft's library for storage, and what it rests on (decisions 0072 and 0099). Without their default features: those bring
 # encryption and unpacking that Spruit chooses itself. MIT.
 azure_core = { version = "1.1.0", default-features = false }

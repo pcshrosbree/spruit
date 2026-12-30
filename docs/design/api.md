@@ -892,7 +892,7 @@ Nothing can stop a plain call.
 
 ## Read an event's number
 
-A sender can give each event an identifier and a number of its own, in [this format](../../spec/envelopes.md). The package for that depends on nothing and works with the events of any library: the program hands it a function that looks up a property by its name. Reading exists in both languages. In .NET it is `Spruit.Envelopes`. [Its README](../../dotnet/src/Spruit.Envelopes/README.md) has a whole program with that function, here called `Find`:
+A sender can give each event an identifier and a number of its own, in [this format](../../spec/envelopes.md). The package for that works with the events of any library, and to read them it needs no other package: the program hands it a function that looks up a property by its name. Reading exists in both languages. In .NET it is `Spruit.Envelopes`. [Its README](../../dotnet/src/Spruit.Envelopes/README.md) has a whole program with that function, here called `Find`:
 
 ```csharp
 Envelope envelope = Envelope.Read(found, found.Fields.ContentType, Find);
@@ -929,16 +929,19 @@ The names for sending with Spruit itself come here with the code that sends.
 
 ## Number the events that you send
 
-A program that sends with a client of its own can let `Spruit.Envelopes` number its events. So far, this is in .NET only. The program hands over two functions: one adds an event to its client's batch, and one sends that batch. [The package's README](../../dotnet/src/Spruit.Envelopes/README.md#number-your-events) has the steps, and [the page on counting](../../spec/counting.md) the rules.
+A program that sends with a client of its own can let `Spruit.Envelopes` or `spruit-envelopes` number its events. The program hands over two functions: one adds an event to its client's batch, and one sends that batch. The READMEs [for .NET](../../dotnet/src/Spruit.Envelopes/README.md#number-your-events) and [for Rust](../../rust/crates/spruit-envelopes/README.md#number-your-events) have the steps, and [the page on counting](../../spec/counting.md) the rules.
 
-| What it names | .NET |
-| --- | --- |
-| The object that counts for one partition, and one batch of it | `EventNumbering`, `BeginBatch`, `NumberedBatch` |
-| What the program says of an event | `EnvelopeDetails` |
-| To give an event its number, and the properties to set | `TryAdd`, `EnvelopeTaker`, `WrittenEnvelope` |
-| An event that can't get a number, and why | `EnvelopeRefusedException`, `RefusalReason` |
-| To send, and what became of it ([decision 0158](../decisions/0158-how-a-send-in-dotnet-tells-what-became-of-its-events.md)) | `SendAsync`, `SendOutcome`, `SendOutcomeUnknownException` |
-| To end a run, and the event for it | `EndRunAsync`, `ClosingEvent` |
+In Rust, all of this stands behind the Cargo feature `numbering`. It is on by default, and brings one dependency, for the random name of a run ([decision 0167](../decisions/0167-where-rust-takes-the-name-of-a-run.md)).
+
+| What it names | .NET | Rust |
+| --- | --- | --- |
+| The object that counts for one partition, and one batch of it | `EventNumbering`, `BeginBatch`, `NumberedBatch` | `EventNumbering`, `begin_batch`, `NumberedBatch` |
+| A new run that gets no name | .NET's own exception | `RunNameError` |
+| What the program says of an event | `EnvelopeDetails` | `EnvelopeDetails` |
+| To give an event its number, and the properties to set | `TryAdd`, `EnvelopeTaker`, `WrittenEnvelope` | `add` with a closure, `Added`, `WrittenEnvelope` |
+| An event that can't get a number, and why | `EnvelopeRefusedException`, `RefusalReason` | `EnvelopeRefusal`, `RefusalReason` |
+| To send, and what became of it (decisions [0158](../decisions/0158-how-a-send-in-dotnet-tells-what-became-of-its-events.md) and [0168](../decisions/0168-how-a-send-in-rust-tells-what-became-of-its-events.md)) | `SendAsync`, `SendOutcome`, `SendOutcomeUnknownException` | `send`, `SendOutcome`, `NotKnown` |
+| To end a run, and the event for it | `EndRunAsync`, `ClosingEvent` | `end_run`, `EndRunError`, `ClosingEvent` |
 
 These names, too, can change until the first release.
 

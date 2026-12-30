@@ -77,7 +77,7 @@ When the crates have code, the hot modules and functions are listed here. A pull
 
 - **Derive `Debug` on every public type** (the `missing_debug_implementations` lint enforces it). Derive `Clone`, `Copy` and `Default` only when the type's design calls for them: `Clone` on a type that owns heap memory puts a deep copy one call away, `Copy` exempts every copy from rule 2 of [Shared rules](#shared-rules), and `Default` on an identifier invents a meaningless value. Adding one to an existing public type changes its API, so propose it first.
 - **Keep error types small.** The largest variant of an error enum sets the size of every `Result` that carries it. Box a large payload or leave it out. Do not silence `clippy::result_large_err` on a hot path.
-- **Errors** are `Result<T, E>` with an error enum derived with `thiserror`. Never swallow an error; propagate it with `?`. Keep secrets, such as a signed URL, and an event's contents out of every error's fields, message and sources: if an error from below may hold either, return a safe one that does not keep it.
+- **Errors** are `Result<T, E>` with an error enum derived with `thiserror`. Never swallow an error; propagate it with `?`. Keep secrets, such as a signed URL, and an event's contents out of every error's fields, message and sources: if an error from below may hold either, return a safe one that does not keep it. There is one exception: an error that the program's own function gave may be inside. It is the program's, and Spruit says nothing of what is in it ([decision 0168](../decisions/0168-how-a-send-in-rust-tells-what-became-of-its-events.md)).
 - **Logging** uses `tracing`, never `println!` or `eprintln!` in library code. Metrics go through the core's own interface ([Telemetry](../design/telemetry.md)).
 
 ### When the borrow checker objects
@@ -369,6 +369,7 @@ Run the recipes, not bare Cargo commands; each chooses the flags the bare comman
 - [ ] **Forbidden calls:** `just rust-forbidden-uses` after any change to a `clippy.toml` or to `rust/forbidden-uses/`.
 - [ ] **Tests:** `just rust-test`. It runs nextest and then the doctests.
 - [ ] **Without storage:** `just rust-without-storage`. It lints and tests `spruit-eventhubs` without its feature `storage`, which the other recipes turn on.
+- [ ] **Without numbering:** `just rust-without-numbering`. It lints and tests `spruit-envelopes` without its feature `numbering`, as a crate has it that only reads.
 - [ ] **Samples:** `just rust-samples-check` after a change to `rust/samples/`, to the lints in `rust/Cargo.toml` or to `testdata/samples/`. It lints and tests the comparisons with Apache Avro in `rust/samples/`, which repeat those lints.
 - [ ] **A change to how a request to storage gets its token:** also `just rust-storage-log`, on Linux or macOS. It checks that the log of Microsoft's library has no token, also with that library's feature `debug`. `rust-check` leaves it out, and CI runs it on Linux.
 - [ ] **Arithmetic or a hot path touched:** also `just rust-test-release`, which `rust-check` leaves out. It runs the unit and integration tests, optimised and with overflow checks, as CI does on Linux.

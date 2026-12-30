@@ -3,6 +3,8 @@
 use std::fmt;
 
 use crate::digits;
+#[cfg(feature = "numbering")]
+use crate::run_name_error::RunNameError;
 use crate::short_text::ShortText;
 
 /// How many digits a name has as a text.
@@ -27,6 +29,14 @@ impl RunName {
             return None;
         }
         digits::small_hexadecimal(text).map(Self)
+    }
+
+    /// 128 random bits from the operating system, and from nowhere else: if it gives none, there is no name.
+    #[cfg(feature = "numbering")]
+    pub(crate) fn random() -> Result<Self, RunNameError> {
+        let mut bytes = [0; 16];
+        getrandom::fill(&mut bytes).map_err(RunNameError::new)?;
+        Ok(Self(u128::from_ne_bytes(bytes)))
     }
 
     /// The text that stands in the event, made without the heap.
