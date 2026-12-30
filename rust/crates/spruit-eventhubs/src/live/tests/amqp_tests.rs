@@ -1,5 +1,7 @@
 //! Frames and commands. What a hub sends is written by hand here, and what we write is held against bytes written by hand.
 
+use std::mem::discriminant;
+
 use super::super::amqp::frame::{AMQP_HEADER, FrameFault, FrameKind, SASL_HEADER, first_frame};
 use super::super::amqp::read::{
     Begin, Command, Detach, Disposition, Flow, LinkFlow, Login, Open, ReceiverSettles, Role,
@@ -507,6 +509,65 @@ fn a_command_can_have_a_name_and_the_long_form_of_a_number() {
     refused(&hex("00 53 17 c0 02 05 40"), InvalidCount);
 }
 
+/// Whatever a hub can name, it can name as the standard does, in place of the number.
+#[test]
+fn each_name_of_the_standard_is_known() {
+    let named = |name: &str, fields: &[&[u8]]| {
+        [&[0x00][..], &symbol(name), &long_compound(0xd0, fields)].concat()
+    };
+    for (code, name) in [
+        (0x10, "amqp:open:list"),
+        (0x11, "amqp:begin:list"),
+        (0x12, "amqp:attach:list"),
+        (0x13, "amqp:flow:list"),
+        (0x14, "amqp:transfer:list"),
+        (0x15, "amqp:disposition:list"),
+        (0x16, "amqp:detach:list"),
+        (0x17, "amqp:end:list"),
+        (0x18, "amqp:close:list"),
+    ] {
+        let fields = needed().into_iter().find(|(needs, ..)| *needs == code);
+        let fields = fields.map_or_else(Vec::new, |(_, fields, _)| fields);
+        let fields: Vec<&[u8]> = fields.iter().map(Vec::as_slice).collect();
+        let (by_name, by_number) = (named(name, &fields), command(code, &fields));
+        let [by_name, by_number] = [read(&by_name), read(&by_number)];
+        assert_eq!(discriminant(&by_name), discriminant(&by_number), "{name}");
+    }
+
+    let source = named("amqp:source:list", &[&string("a")]);
+    let target = named("amqp:target:list", &[&string("t")]);
+    let fields = [
+        &string("n")[..],
+        &uint(4),
+        TRUE,
+        NULL,
+        NULL,
+        &source,
+        &target,
+    ];
+    let bytes = named("amqp:attach:list", &fields);
+    let Command::Attach(attach) = read(&bytes) else {
+        panic!("another command");
+    };
+    assert_eq!(attach.source.unwrap().address, Some("a"));
+    assert_eq!(attach.target.unwrap().address, Some("t"));
+    let error = named("amqp:error:list", &[&symbol("amqp:not-found")]);
+    let bytes = command(0x18, &[&error]);
+    assert!(matches!(
+        read(&bytes),
+        Command::Close(Some(Condition::NotFound))
+    ));
+
+    let ways = named("amqp:sasl-mechanisms:list", &[&symbol("ANONYMOUS")]);
+    let anonymous = Login::Ways {
+        mssbcbs: false,
+        anonymous: true,
+    };
+    assert_eq!(login(&ways), Ok(anonymous));
+    let outcome = named("amqp:sasl-outcome:list", &[&hex("50 00")]);
+    assert_eq!(login(&outcome), Ok(Login::Outcome(0)));
+}
+
 /// The fields of each command that have to be there, with good values.
 fn needed() -> Vec<(u8, Vec<Vec<u8>>, Vec<usize>)> {
     let null = || NULL.to_vec();
@@ -612,6 +673,37 @@ fn nothing_may_be_left_over_but_behind_a_transfer() {
     refused(&[&command(0x17, &[])[..], NULL].concat(), BytesLeftOver);
 }
 
+/// The same for the values inside a command: each has more bytes than its count says.
+#[test]
+fn nothing_may_be_left_over_deep_inside() {
+    let longer = |code, fields: &[&[u8]]| {
+        let mut bytes = command(code, &[fields, &[NULL]].concat());
+        bytes[5] -= 1;
+        bytes
+    };
+    let mut filters = map(&[&symbol("f"), NULL, NULL, NULL]);
+    // One entry, and two bytes behind it.
+    filters[2] = 2;
+    let filtered = command(0x28, &[NULL, NULL, NULL, NULL, NULL, NULL, NULL, &filters]);
+    let good = command(0x28, &[NULL]);
+    let name = string("n");
+    for (what, source, target) in [
+        ("source", longer(0x28, &[NULL]), command(0x29, &[NULL])),
+        ("target", good, longer(0x29, &[NULL])),
+        ("filters", filtered, command(0x29, &[NULL])),
+    ] {
+        let fields = [&name[..], &uint(4), TRUE, NULL, NULL, &source, &target];
+        let found = Command::read(&command(0x12, &fields))
+            .err()
+            .map(|error| error.fault);
+        assert_eq!(found, Some(BytesLeftOver), "{what}");
+    }
+    let error = longer(0x1d, &[&symbol("e")]);
+    refused(&command(0x16, &[&uint(4), TRUE, &error]), BytesLeftOver);
+    refused(&command(0x17, &[&error]), BytesLeftOver);
+    refused(&command(0x18, &[&error]), BytesLeftOver);
+}
+
 #[test]
 fn fields_that_a_later_standard_adds_are_passed_over() {
     let more = [NULL, NULL, NULL, NULL, NULL, TRUE];
@@ -649,6 +741,13 @@ fn the_ways_to_log_in_are_read() {
             ways(true, false),
         ),
         ("a3 09 414e4f4e594d4f5553", ways(false, true)),
+        // The length of a name and that of the array have their own sizes.
+        ("e0 0d 01 b3 00000007 4d535342434253", ways(true, false)),
+        (
+            "f0 0000000d 00000001 a3 07 4d535342434253",
+            ways(true, false),
+        ),
+        ("b3 00000007 4d535342434253", ways(true, false)),
         ("40", ways(false, false)),
         ("e0 02 00 a3", ways(false, false)),
         // The count is too high, too low, or can't be true.
@@ -941,24 +1040,25 @@ fn no_value_shows_what_is_in_it() {
     use super::super::value::Value;
 
     let secret = "made-up-secret";
-    for bytes in [
+    let values = [
         string(secret),
         symbol(secret),
         binary(secret.as_bytes()),
         list(&[&string(secret)]),
         map(&[&string(secret), NULL]),
-    ] {
-        let mut cursor = Cursor::new(&bytes, 0);
+    ];
+    for (place, bytes) in values.iter().enumerate() {
+        let mut cursor = Cursor::new(bytes, 0);
         let before = format!("{cursor:?}");
         let value = cursor.read().unwrap();
         let mut shown = format!("{before} {value:?} {value:#?}");
         if let Value::List(compound) | Value::Map(compound) = value {
             shown += &format!("{compound:?} {:?}", Items::new(compound));
         }
-        // The bytes as numbers would do as well.
+        // The bytes as numbers would do as well. The message doesn't repeat what was found.
         assert!(
             !shown.contains(secret) && !shown.contains("109, 97"),
-            "{shown}"
+            "value {place} shows what is in it"
         );
     }
 }
@@ -991,6 +1091,6 @@ fn no_body_shows_what_is_in_it() {
         format!("{sections:?}")
     });
     for (shown, kind) in shown.iter().zip(["Data", "SeveralData", "Encoded"]) {
-        assert!(shown.ends_with(&format!("body: {kind} }}")), "{shown}");
+        assert!(shown.ends_with(&format!("body: {kind} }}")), "{kind}");
     }
 }

@@ -1,6 +1,6 @@
 # Commands of AMQP
 
-> *The commands that Spruit's Rust receiver sends to a hub, as an AMQP library writes them for the same made-up values. A test of the Rust crate holds what Spruit writes against them. No shared cases: in .NET, a library writes the commands.*
+> *The commands that Spruit's Rust code writes for a receiver, as an AMQP library writes them for the same made-up values. A test of the Rust crate holds what Spruit writes against them. No shared cases: in .NET, a library writes the commands.*
 
 `library-commands.json` has one entry for each command: its name here, and the bytes of the command in hexadecimal, without the frame around it.
 

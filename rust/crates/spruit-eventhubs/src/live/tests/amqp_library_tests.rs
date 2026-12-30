@@ -93,7 +93,7 @@ fn same(name: &str, contents: impl Fn(&mut Values), by_default: &[(&str, &str)])
     let bytes = hex(json_of(&path)[name].as_str().unwrap());
     let mut ours = ours(contents);
     for (written, left_out) in by_default {
-        assert_eq!(ours.matches(written).count(), 1, "{ours}");
+        assert_eq!(ours.matches(written).count(), 1, "{name}: {written}");
         ours = ours.replace(written, left_out);
     }
     assert_eq!(ours, values_of(&bytes), "{name}");
