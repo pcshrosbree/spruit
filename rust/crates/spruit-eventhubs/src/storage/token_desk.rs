@@ -866,6 +866,15 @@ impl<R: Reply> TokenDesk<R> {
         self.pause_until = since.checked_add(PAUSE);
     }
 
+    /// Leaves the fetch as a step would that has written this answer down for one that waits, and has panicked then.
+    #[cfg(test)]
+    pub(super) fn keeps_an_answer(&mut self, answer: Answer) {
+        let mut places = self.fetch.iter_mut().flat_map(|fetch| &mut fetch.places);
+        if let Some(place) = places.next() {
+            place.answer = Some(answer);
+        }
+    }
+
     /// The end of the fetch. Everything is worked out and written down first, and then the fetch is taken, in one move.
     fn ends(&mut self, out: &mut Delivery<R>, answer: impl Fn(&Place<R>) -> Answer) -> Goes {
         if let Some(fetch) = &mut self.fetch {

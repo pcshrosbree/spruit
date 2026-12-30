@@ -606,31 +606,51 @@ async fn nobody_is_woken_under_a_lock_as_a_request_leaves() {
     }
 }
 
+/// What a strategy panics with. It looks at both locks as it goes, and counts that if they are free.
+///
+/// `is_locked` says yes whoever holds the lock. So the tests with this have no runtime: the payload goes on the spot, and nobody else is there. In a thread
+/// of its own, it could find a lock that the test's thread takes just afterwards, or come too late for one that was held as it was let go.
+struct LooksForLocks {
+    desk: Arc<SharedDesk>,
+    place: HeldPlace,
+    drops: Arc<AtomicUsize>,
+}
+
+impl LooksForLocks {
+    fn panics(desk: &Arc<SharedDesk>, place: &HeldPlace, drops: &Arc<AtomicUsize>) -> SharedPanic {
+        let looks = Self {
+            desk: Arc::clone(desk),
+            place: place.clone(),
+            drops: Arc::clone(drops),
+        };
+        let panics = || panic::resume_unwind(Box::new(looks));
+        SharedPanic::of(caught::<()>(panics).unwrap_err())
+    }
+}
+
+impl Drop for LooksForLocks {
+    fn drop(&mut self) {
+        assert!(!self.desk.is_locked() && !self.place.is_locked());
+        self.drops.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+fn run_at(desk: &Arc<SharedDesk>) -> Arc<SharedRun> {
+    SharedRun::new(TokenRun::new(
+        Arc::clone(desk),
+        Arc::default(),
+        Shared::of(Arc::<HoldsRequestsBack>::default()),
+        Shared::of(Scripted::doing(&[Way::Fails])),
+    ))
+}
+
 /// What the strategy has panicked with, and nobody takes. The last request leaves before that is handed out, or with the answer in its hand. Whoever has the
 /// last share then lets go of it, and both locks are free.
-#[tokio::test(start_paused = true)]
-async fn a_panic_that_nobody_takes_goes_when_both_locks_are_free() {
-    struct Looks {
-        desk: Arc<SharedDesk>,
-        place: HeldPlace,
-        drops: Arc<AtomicUsize>,
-    }
-
-    impl Drop for Looks {
-        fn drop(&mut self) {
-            assert!(!self.desk.is_locked() && !self.place.is_locked());
-            self.drops.fetch_add(1, Ordering::Relaxed);
-        }
-    }
-
+#[test]
+fn a_panic_that_nobody_takes_goes_when_both_locks_are_free() {
     for leaves_first in [true, false] {
         let desk = Arc::new(SharedDesk::new(machine));
-        let run = SharedRun::new(TokenRun::new(
-            Arc::clone(&desk),
-            Arc::default(),
-            Shared::of(Arc::<HoldsRequestsBack>::default()),
-            Shared::of(Scripted::doing(&[Way::Fails])),
-        ));
+        let run = run_at(&desk);
         let (limit, place) = (TimeLimit::starting_now(None), HeldPlace::default());
         let asked = place.asks(&desk, Need::Fresh, None, limit, &run).unwrap();
         let AskedHere::Waits {
@@ -640,16 +660,12 @@ async fn a_panic_that_nobody_takes_goes_when_both_locks_are_free() {
             panic!("no fetch")
         };
         let drops = Arc::<AtomicUsize>::default();
-        let looks = Looks {
-            desk: Arc::clone(&desk),
-            place: place.clone(),
-            drops: Arc::clone(&drops),
-        };
-        let panics = || panic::resume_unwind(Box::new(looks));
-        let panic = SharedPanic::of(caught::<()>(panics).unwrap_err());
+        let panic = LooksForLocks::panics(&desk, &place, &drops);
         let hands_out = |panic: SharedPanic| {
             let now = Instant::now();
             desk.step_without_date(|desk, out| {
+                // The test keeps no share of its own beyond the step. If nobody waits, the last one is in `out` then.
+                let panic = panic;
                 desk.strategy_panicked(run.fetch(), &panic, now, now, out);
             });
         };
@@ -666,8 +682,38 @@ async fn a_panic_that_nobody_takes_goes_when_both_locks_are_free() {
             assert_eq!(drops.load(Ordering::Relaxed), 0);
             request_leaves();
         }
-        // It goes in a thread of its own, and the paused clock waits for that.
-        time::sleep(MILLISECOND).await;
+        assert_eq!(drops.load(Ordering::Relaxed), 1);
+    }
+}
+
+/// The only share of the panic is with the fetch, in the place of the request. As that leaves, the panic goes with it, and both locks are free.
+#[test]
+fn a_panic_in_the_place_of_a_request_goes_when_both_locks_are_free() {
+    for is_dropped_by_the_program in [true, false] {
+        let desk = Arc::new(SharedDesk::new(machine));
+        let run = run_at(&desk);
+        let (limit, place) = (TimeLimit::starting_now(None), HeldPlace::default());
+        let asked = place.asks(&desk, Need::Fresh, None, limit, &run).unwrap();
+        let AskedHere::Waits {
+            answer, keeping, ..
+        } = asked
+        else {
+            panic!("no fetch")
+        };
+        let drops = Arc::<AtomicUsize>::default();
+        let kept = Answer::StrategyPanicked {
+            panic: LooksForLocks::panics(&desk, &place, &drops),
+            also_after_the_limit: false,
+        };
+        desk.step_without_date(|desk, _| desk.keeps_an_answer(kept));
+        // Nobody takes it at the other end.
+        drop(answer);
+        assert_eq!(drops.load(Ordering::Relaxed), 0);
+        if is_dropped_by_the_program {
+            place.request_is_dropped();
+        } else {
+            drop(keeping);
+        }
         assert_eq!(drops.load(Ordering::Relaxed), 1);
     }
 }

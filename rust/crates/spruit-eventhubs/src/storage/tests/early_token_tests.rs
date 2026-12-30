@@ -13,6 +13,7 @@ use std::thread;
 use std::time::Duration;
 
 use azure_core::http::Url;
+use tokio::runtime::Handle;
 use tokio::task::yield_now;
 use tokio::time::{self, Instant};
 
@@ -760,10 +761,13 @@ async fn a_panic_about_an_attempt_comes_out() {
 
 /// What the strategy has panicked with, and nobody has taken, since the request leaves after it was told. When it is dropped, it asks the same keeper
 /// for a token, so that must not happen under the lock of the desk, nor under that of the request.
-#[tokio::test(start_paused = true)]
-async fn what_a_panic_leaves_behind_may_ask_for_a_token() {
-    #[derive(Default)]
+///
+/// Outside the runtime it goes on the spot, and only there it can tell who holds a lock. Inside, it goes in a thread of its own.
+#[test]
+fn what_a_panic_leaves_behind_may_ask_for_a_token() {
     struct Known {
+        runtime: Handle,
+        goes_on_the_spot: bool,
         keeper: OnceLock<Weak<TokenKeeper>>,
         /// Of the request that leaves last.
         place: HeldPlace,
@@ -775,10 +779,15 @@ async fn what_a_panic_leaves_behind_may_ask_for_a_token() {
 
     impl Drop for Asks {
         fn drop(&mut self) {
-            assert!(!self.0.place.is_locked());
             let keeper = self.0.keeper.get().unwrap().upgrade().unwrap();
-            let mut asking = pin!(ask(&keeper, 60));
-            assert!(is_waiting(asking.as_mut()));
+            if self.0.goes_on_the_spot {
+                assert!(!self.0.place.is_locked() && !keeper.desk().is_locked());
+            }
+            {
+                let _there = self.0.runtime.enter();
+                let mut asking = pin!(ask(&keeper, 60));
+                assert!(is_waiting(asking.as_mut()));
+            }
             self.0.drops.fetch_add(1, Ordering::SeqCst);
         }
     }
@@ -803,23 +812,37 @@ async fn what_a_panic_leaves_behind_may_ask_for_a_token() {
         }
     }
 
-    let known = Arc::<Known>::default();
-    let strategy = Arc::new(Panics(Arc::clone(&known)));
-    let keeper = keeper(&Scripted::doing(&[Way::Fails]), &strategy);
-    known.keeper.set(Arc::downgrade(&keeper)).unwrap();
-    let leaving = tokio::spawn({
-        let (known, keeper) = (Arc::clone(&known), Arc::clone(&keeper));
-        async move {
-            let limit = TimeLimit::starting_now(Some(60 * SECOND));
-            let mut asking = Box::pin(token_for(&keeper, Need::Fresh, limit, &known.place));
+    for goes_on_the_spot in [true, false] {
+        let runtime = paused_runtime();
+        let known = Arc::new(Known {
+            runtime: runtime.handle().clone(),
+            goes_on_the_spot,
+            keeper: OnceLock::new(),
+            place: HeldPlace::default(),
+            panics: Gate::default(),
+            drops: AtomicUsize::default(),
+        });
+        let strategy = Arc::new(Panics(Arc::clone(&known)));
+        let keeper = keeper(&Scripted::doing(&[Way::Fails]), &strategy);
+        known.keeper.set(Arc::downgrade(&keeper)).unwrap();
+        // By the runtime's clock.
+        let limit = runtime.block_on(async { TimeLimit::starting_now(Some(60 * SECOND)) });
+        let mut asking = Box::pin(token_for(&keeper, Need::Fresh, limit, &known.place));
+        runtime.block_on(async {
             assert!(is_waiting(asking.as_mut()));
             known.panics.is_open().await;
-            assert_eq!(known.drops.load(Ordering::SeqCst), 0);
+        });
+        assert_eq!(known.drops.load(Ordering::SeqCst), 0);
+        if goes_on_the_spot {
+            drop(asking);
+        } else {
+            let _there = runtime.enter();
+            drop(asking);
+            // The paused clock waits for the other thread.
+            runtime.block_on(time::sleep(SECOND));
         }
-    });
-    leaving.await.unwrap();
-    time::sleep(SECOND).await;
-    assert_eq!(known.drops.load(Ordering::SeqCst), 1);
+        assert_eq!(known.drops.load(Ordering::SeqCst), 1);
+    }
 }
 
 /// The strategy has panicked, and hears how its wait has ended. One that asks just then has nothing to do with that.
