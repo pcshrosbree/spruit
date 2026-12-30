@@ -4,7 +4,7 @@
 > local disk or from bytes that the program has. What is marked "built" is in place, and what is marked "design" is decided, and no program can use it yet. "Planned" is work for
 > the first release. The last section lists questions that are still open.*
 
-> **Status:** as of 28 December 2026. No release has been made. No program can read from Azure with Spruit yet.
+> **Status:** as of 28 December 2026. No release has been made. Spruit has no public way yet to read from Azure.
 
 This page is for somebody who assesses the security of a system that uses Spruit, and for a reviewer who checks Spruit's code. To report
 a vulnerability, see the [security policy](../../SECURITY.md).
@@ -25,7 +25,7 @@ Some words that the page needs:
 
 ## At a glance
 
-No release has been made, and no program can read from Azure with Spruit yet. If you copy a row, copy its marks too: only what is marked "built" protects you today. Code that is built and not yet exposed protects nobody yet.
+No release has been made, and Spruit has no public way yet to read from Azure. If you copy a row, copy its marks too: only what is marked "built" protects you today. Code that is built and not yet exposed protects nobody yet.
 
 | Area | What Spruit trusts | What it promises | What it does not cover | What you do |
 | --- | --- | --- | --- | --- |
@@ -94,8 +94,8 @@ Design, for storage:
   read has no limit ([decision 0085](../decisions/0085-how-long-spruit-waits-for-storage.md), points 1 to 5).
 
 For the hub, the contributor guides demand that its bytes count as untrusted and that every buffer is bounded ([.NET](../contributing/dotnet.md#untrusted-input), [Rust](../contributing/rust.md#untrusted-input)). *Built, not yet exposed,*
-in .NET: once the login is done, a frame from the hub can have at most 64 KiB. The hub's answer to a token can have at most 64 KiB too, and a connection that brings no byte for two minutes ends. A message can have at most 2 MiB, and Spruit asks the hub for no more messages than may wait. If the hub sends a larger one or more than that, or if the numbers of its deliveries have a hole,
-the read ends with an error. The settings for these limits, and the limit in bytes, are designed ([decision 0123](../decisions/0123-limits-of-a-live-read.md)). Other limits are [open](#open-questions), some of those on time too. By the design so far, one wait has no end: if Capture has stalled, and the hub doesn't answer the switch to it
+in .NET: once the login is done, a frame from the hub can have at most 64 KiB. The hub's answer to a token can have at most 64 KiB too, and a connection that brings no byte for two minutes ends. A message can have at most 2 MiB, and Spruit asks the hub for no more messages than may wait. If the hub sends a larger one or more than that, if the numbers of its deliveries have a hole, or if it takes back a message that it has begun to send,
+the read ends with an error. Nothing comes out of a message that was taken back, even if what has come of it can be read as an event. The settings for these limits, and the limit in bytes, are designed ([decision 0123](../decisions/0123-limits-of-a-live-read.md)). Other limits are [open](#open-questions), some of those on time too. By the design so far, one wait has no end: if Capture has stalled, and the hub doesn't answer the switch to it
 ([decision 0085](../decisions/0085-how-long-spruit-waits-for-storage.md), "Not settled here"; [#40](https://github.com/pcshrosbree/spruit/issues/40)).
 
 **What you do:** keep the time limit for storage, or choose another. Decide which certificates the machine trusts. If a server or proxy leaves out one that is needed and the machine doesn't have it, install it on the machine.

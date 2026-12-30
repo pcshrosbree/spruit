@@ -18,9 +18,9 @@ use super::wire::since_1970;
 use crate::capture::limits::Limits;
 use crate::event::EventHubsEvent;
 use crate::names::format::DEFAULT;
+use crate::partition::Item;
 use crate::partition::files_error::FilesError;
 use crate::partition::memory_read::MemoryRead;
-use crate::partition::{GapReason, Item};
 use crate::read_error::ReadError;
 use crate::retry::StorageMemory;
 use crate::retry::backoff::Backoff;
@@ -182,7 +182,7 @@ pub(super) async fn reads(
             }
             Ok(Item::Gap(gap)) => {
                 counts.gaps = counts.gaps.saturating_add(1);
-                each(FirstReadItem::Gap(word_for(gap.reason)));
+                each(FirstReadItem::Gap(gap.reason.word()));
             }
             Err(error) => {
                 let mut told = FirstReadError::of(&kind_of(&error), None);
@@ -192,18 +192,6 @@ pub(super) async fn reads(
         }
     }
     Ok(counts)
-}
-
-/// The word of the specification (ITEM-16).
-fn word_for(reason: GapReason) -> &'static str {
-    match reason {
-        GapReason::StartUnavailable { .. } => "start-unavailable",
-        GapReason::FilesContinuityUnproven => "files-continuity-unproven",
-        GapReason::FileUnreadable => "file-unreadable",
-        GapReason::FilesPositionMissing => "files-position-missing",
-        GapReason::PositionUnproven => "position-unproven",
-        GapReason::PositionMismatch => "position-mismatch",
-    }
 }
 
 fn of(error: &NotFetched) -> FirstReadError {

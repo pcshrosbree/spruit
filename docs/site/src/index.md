@@ -11,7 +11,7 @@ _layout: landing
 </div>
 <div>
 <p class="lede">A client library for .NET and Rust. It will read each partition of an Azure event hub as one continuous stream: old events from the files that <a href="https://learn.microsoft.com/azure/event-hubs/event-hubs-capture-overview">Event Hubs Capture</a> writes to storage, as far back as they go, and recent ones live from the hub. The switch between the two will be automatic, with a check each time.</p>
-<p class="stage"><strong>Early development.</strong> Nothing is released yet, and no program can read from Azure with Spruit.</p>
+<p class="stage"><strong>Early development.</strong> Nothing is released yet, and Spruit has no public way yet to read from Azure. A program can read one Capture file. The reader of a partition is <a href="#today-title">being built</a>.</p>
 </div>
 </section>
 
@@ -70,7 +70,7 @@ _layout: landing
 </div>
 <div class="panels" aria-live="polite">
 <p class="panel" data-idea="partition"><strong>Partition.</strong> An independent lane of events in an event hub. Spruit will read each one as one continuous stream. <span class="pill">Planned</span> <a href="../../design/reader.md">How the reader will work</a></p>
-<p class="panel" data-idea="archive"><strong>Files.</strong> Stored event history: the files that Event Hubs Capture writes to storage. Spruit reads one such file today, from a local disk or from its bytes. Reading them from storage is planned. <span class="pill">Planned</span> <a href="../../design/reader.md">How the reader will work</a></p>
+<p class="panel" data-idea="archive"><strong>Files.</strong> Stored event history: the files that Event Hubs Capture writes to storage. Spruit reads one such file today, from a local disk or from its bytes. It has no public way yet to read them from storage. <span class="pill">Planned</span> <a href="../../design/reader.md">How the reader will work</a></p>
 <p class="panel" data-idea="seam"><strong>Seam.</strong> The join between the files and the live stream. At each switch the reader will look for the last event that it delivered. If that event is there, Spruit takes the stream as unbroken. If only its offset differs, a gap item normally says that the match is unproven. A completed switch after the first event also puts an item in the stream, which a program may ignore. <span class="pill">Planned</span> <a href="../../design/reader.md">How the reader will work</a></p>
 <p class="panel" data-idea="live"><strong>Live stream.</strong> The incoming event feed: recent events, which Spruit will read from the hub over AMQP. <span class="pill">Planned</span> <a href="../../design/reader.md">How the reader will work</a></p>
 <p class="panel" data-idea="gap"><strong>Gap.</strong> A known or possible break in continuity. If the reader notices one where it goes on, the program will get a gap item in the stream, with the reason, or the read ends with an error. Some losses cannot be noticed. <span class="pill">Planned</span> <a href="../../design/invariants.md">What the reader can notice</a></p>
@@ -85,10 +85,10 @@ _layout: landing
 <div class="today-text">
 <h2 id="today-title">Where Spruit stands</h2>
 <ol class="road">
-<li class="done"><strong>Exists</strong> <span>Spruit reads the events of one Capture file: from a local disk, one block at a time, or from bytes that your program has, such as a download. If Spruit finds a fault in the file, the events that it could read before the fault come first, then an error that says what is wrong and which event came out last, if any did. Spruit can also read the identifier and the number that a sender gave an event, if it has them in <a href="../../../spec/envelopes.md">this format</a>. In .NET, it also numbers the events that your own program sends.</span></li>
-<li><strong>Built, not yet exposed</strong> <span>Both libraries have code that reads several files of a partition, code that signs in to storage and asks it for a page of the list of files, code that makes an event from a live message, and code that reads the hub's answer on how far a partition goes. Both also have code that lists a partition's Capture files in storage and reads them one after the other, so far only from the earliest event on, and in Rust only for a small partition. Other .NET code opens an encrypted connection to a hub, signs in there and reads one partition, without trying again if the connection breaks. No program can use these parts yet.</span></li>
-<li><strong>Next</strong> <span>Reading a partition from its Capture files alone.</span></li>
-<li><strong>Later</strong> <span>The live hub, the switch, merged partitions, and sending events.</span></li>
+<li class="done"><strong>Exists</strong> <span>Spruit reads the events of one Capture file: from a local disk, one block at a time, or from bytes that your program has, such as a download. If Spruit finds a fault in the file, the events that it could read before the fault come first, then an error that says what is wrong and which event came out last, if any did. Spruit can also read the identifier and the number that a sender gave an event, if it has them in <a href="../../../spec/envelopes.md">this format</a>. Spruit doesn't write them yet.</span></li>
+<li><strong>Built, not yet exposed</strong> <span>In .NET, a first version of the reader reads a partition's Capture files from storage and goes on to the live hub, in one stream. That passed <a href="../../../spikes/results/first-read-run.md">one run on Azure</a>, with one small hub. Since then, the reader also looks for new files. That part has met only our own tests. In Rust, a first version reads the files of a small partition from storage. It has met only our own tests too. Both begin at the earliest event only, and neither is public yet.</span></li>
+<li><strong>Next</strong> <span>In .NET, opening the hub again after a break, and then more places to start from. In Rust, reading one partition from the hub.</span></li>
+<li><strong>Later</strong> <span>A reader of a partition that programs can use, sending events, and merged partitions.</span></li>
 </ol>
 <p class="small">No packages yet: build from <code>main</code>. <a href="samples/read-file.md">Run this example</a> · <a href="../../../ROADMAP.md#where-to-start">How far each part is</a> · <a href="../../../ROADMAP.md">Roadmap</a></p>
 </div>

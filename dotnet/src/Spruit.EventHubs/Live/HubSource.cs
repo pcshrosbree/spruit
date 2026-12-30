@@ -32,10 +32,8 @@ internal readonly record struct HubSource(string Address, string Filter)
     public static HubSource Of(ReceiverRequest request, out HubEnding? refusal)
     {
         refusal =
-            !IsMadeOf(request.Namespace, s_hostCharacters) ? new HubEnding(HubEndingKind.NotFound, HubStep.Name)
-            : !IsMadeOf(request.Hub, s_nameCharacters)
-            || !IsMadeOf(request.ConsumerGroup, s_nameCharacters)
-            || !IsMadeOf(request.Partition, s_nameCharacters)
+            !IsHost(request.Namespace) ? new HubEnding(HubEndingKind.NotFound, HubStep.Name)
+            : !IsName(request.Hub) || !IsName(request.ConsumerGroup) || !IsName(request.Partition)
                 ? new HubEnding(HubEndingKind.NotFound, HubStep.OpeningLink)
             : FilterOf(request.Place) is null ? new HubEnding(HubEndingKind.PlaceRefused, HubStep.OpeningLink)
             : null;
@@ -46,6 +44,12 @@ internal readonly record struct HubSource(string Address, string Filter)
             )
             : default;
     }
+
+    /// <summary>Whether this can be the host name of a namespace, and nothing else beside it.</summary>
+    public static bool IsHost(string name) => IsMadeOf(name, s_hostCharacters);
+
+    /// <summary>Whether this can name a hub, a consumer group or a partition, and leads nowhere else in an address.</summary>
+    public static bool IsName(string name) => IsMadeOf(name, s_nameCharacters);
 
     private static bool IsMadeOf(string name, SearchValues<char> characters) =>
         name.Length > 0 && name[0] != '.' && !name.AsSpan().ContainsAnyExcept(characters);

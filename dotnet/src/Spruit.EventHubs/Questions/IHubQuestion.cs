@@ -1,7 +1,7 @@
 namespace Spruit.EventHubs.Questions;
 
 /// <summary>Which partition is asked about.</summary>
-/// <param name="Namespace">The host name of the namespace.</param>
+/// <param name="Namespace">The host name of the namespace, from the program's own settings: the token goes there.</param>
 /// <param name="Hub">The event hub.</param>
 /// <param name="ConsumerGroup">The consumer group. The reader does not join it (decision 0077, point 8).</param>
 /// <param name="Partition">The partition's id.</param>
@@ -71,6 +71,9 @@ internal enum QuestionFailure
     /// <summary>What came is no valid answer to this question.</summary>
     InvalidAnswer,
 
+    /// <summary>There was not enough memory. That says nothing of the hub, and ends a read (decision 0107, point 8), so the other way is not tried.</summary>
+    NoMemory,
+
     /// <summary>Something else.</summary>
     Other,
 }
@@ -126,7 +129,7 @@ internal interface IHubQuestion
     /// <param name="question">The partition.</param>
     /// <param name="stop">
     /// Fires when the caller gives up. The task then ends soon, with <see cref="QuestionFailure.GivenUp"/>. An answer that is there already
-    /// is given.
+    /// is given. Nothing else limits the time, so whoever asks has to let it fire after the answer time.
     /// </param>
     public Task<RangeReply> AskAsync(RangeQuestion question, CancellationToken stop);
 }

@@ -512,8 +512,17 @@ internal sealed class HubConnection : IAsyncDisposable
         }
 
         /// <summary>The library has read a frame, and has not acted on it yet.</summary>
+        /// <exception cref="InvalidDataException">
+        /// The hub has taken back a message. The connection ends with that, as with a bad frame, and nobody acts on this one. So nothing of the message goes on, also if the
+        /// connection was over before for another reason.
+        /// </exception>
+        /// <exception cref="MessageFormatException">It can't be told where a field of the frame ends.</exception>
         void IAmqpUsageMeter.OnRead(AmqpConnection connection, ulong frameCode, int numberOfBytes)
         {
+            if (frameCode is TransferFrame.Code && TransferFrame.IsAborted(_frame))
+            {
+                throw new InvalidDataException("The hub has taken back a message that it had begun to send.");
+            }
             if (frameCode is not (OpenCode or CloseCode))
             {
                 return;

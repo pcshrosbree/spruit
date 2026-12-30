@@ -1,0 +1,676 @@
+//! A read that goes over the files and then the hub: its rules, the shared cases in `testdata/live/` that have files, and what these do not show.
+
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+use std::fs;
+use std::path::Path;
+use std::pin::pin;
+use std::task::{Context, Poll, Waker};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tokio::time;
+
+use super::made_files::FileMaker;
+use super::{EventPosition, Files, Timestamp};
+use crate::canonical_form::{cases, json_of, written, written_gap};
+use crate::capture::limits::Limits;
+use crate::live::hub::{Condition, EndingKind};
+use crate::live::live_read::LiveReadError;
+use crate::live::tests::live_case_tests::Hub;
+use crate::live::tests::messages::{message, message_with, time_of, unreadable};
+use crate::live::tests::stand_in::{HandsOver, StandIn};
+use crate::partition::join::{Beginning, Remembered, beginning};
+use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError, Origin};
+use crate::partition::memory_read::MemoryRead;
+use crate::partition::resume::Reference;
+
+const BOTH_WAYS: [HandsOver; 2] = [HandsOver::One, HandsOver::All];
+const ANSWER_TIME: Duration = Duration::from_secs(10);
+
+fn at(sequence_number: i64, milliseconds: i64) -> EventPosition {
+    EventPosition {
+        sequence_number,
+        enqueued_time: Timestamp::new(milliseconds),
+    }
+}
+
+#[test]
+fn a_read_begins_at_the_lowest_number_that_either_source_holds() {
+    for (files, hub, expected) in [
+        (at(3, 50_000), at(3, 50_000), Beginning::InTheFiles),
+        (at(3, 50_000), at(3, 50_001), Beginning::TwoEvents),
+        (at(3, 50_000), at(4, 50_001), Beginning::InTheFiles),
+        // A clock that went back is no other history.
+        (at(3, 50_000), at(4, 1), Beginning::InTheFiles),
+        (at(3, 50_000), at(2, 49_999), Beginning::InTheHub),
+        (at(3, 50_000), at(2, 60_000), Beginning::InTheHub),
+        (at(3, 50_000), at(2, 60_001), Beginning::TwoHistories),
+    ] {
+        assert_eq!(beginning(files, hub), expected, "{files:?}, {hub:?}");
+    }
+}
+
+#[test]
+fn the_stream_does_not_go_past_the_remembered_event_without_it() {
+    let remembered = at(5, 50);
+    for (events, expected) in [
+        (vec![at(4, 40), remembered, at(6, 60)], Ok(())),
+        (vec![at(4, 40), at(6, 60)], Err(remembered)),
+        // Another event under its number is not that event.
+        (vec![at(5, 51)], Err(remembered)),
+        (vec![at(4, 50)], Ok(())),
+    ] {
+        let mut rules = Remembered::new(remembered);
+        let outcome = events.iter().try_for_each(|event| rules.meets(*event));
+        assert_eq!(outcome, expected, "{events:?}");
+    }
+    assert_eq!(Remembered::default().meets(remembered), Ok(()));
+}
+
+/// The cases with files that no run plays yet, each with what the read lacks for it.
+const LEFT_OUT: [(&str, &str); 22] = [
+    ("a-file-comes-behind-the-remembered-event", NEW_FILES),
+    ("a-file-comes-with-the-remembered-event", NEW_FILES),
+    ("after-an-offset-that-the-hub-gives-to-another-event", START),
+    ("an-offset-that-neither-hub-nor-file-has", START),
+    ("at-a-number-before-files-and-hub", START),
+    ("at-a-number-before-hub-and-files", START),
+    ("at-a-number-behind-the-files", START),
+    ("at-a-number-in-a-hole-of-the-files", START),
+    ("at-a-number-in-the-files", START),
+    ("at-a-number-that-only-the-hub-holds", START),
+    (
+        "at-an-offset-and-the-file-lacks-the-hubs-other-event",
+        START,
+    ),
+    ("at-an-offset-and-the-hubs-other-event-is-unreadable", START),
+    ("at-an-offset-that-the-hub-gives-to-another-event", START),
+    ("at-an-offset-that-the-hub-has-removed", START),
+    ("caught-up-and-the-hub-has-another-event", NEW_FILES),
+    ("caught-up-and-the-hub-lacks-the-event", NEW_FILES),
+    ("live-first-and-both-hold-the-start", LIVE_FIRST),
+    ("live-first-and-the-hub-lacks-the-start", LIVE_FIRST),
+    ("newest-when-the-files-hold-events-too", START),
+    ("resume-in-the-files-and-caught-up", START),
+    (
+        "the-files-fall-silent-and-the-hub-has-another-event",
+        NEW_FILES,
+    ),
+    (
+        "the-files-fall-silent-and-the-hub-lacks-the-event",
+        NEW_FILES,
+    ),
+];
+const START: &str = "it begins at the earliest event alone";
+const NEW_FILES: &str =
+    "it does not stay in the files once they have run out, and looks for no new ones";
+const LIVE_FIRST: &str = "it knows no read that is live first";
+
+type Read<'f> = JoinedRead<'f, StandIn>;
+
+/// One call. `None` if it waits, and then it is dropped.
+fn call(read: &mut Read<'_>) -> Option<Option<Result<JoinedItem, JoinedReadError>>> {
+    match pin!(read.next()).poll(&mut Context::from_waker(Waker::noop())) {
+        Poll::Ready(next) => Some(next),
+        Poll::Pending => None,
+    }
+}
+
+fn error_name(error: &JoinedReadError) -> &'static str {
+    match error {
+        JoinedReadError::TwoEvents { .. } => "position-mismatch",
+        JoinedReadError::Files(_)
+        | JoinedReadError::Hub(_)
+        | JoinedReadError::NoAnswer(_)
+        | JoinedReadError::TwoHistories { .. }
+        | JoinedReadError::HubLacksTheLast { .. }
+        | JoinedReadError::WouldMiss { .. } => panic!("no case has this: {error}"),
+    }
+}
+
+/// What came until the read rests, or until its end. Whether it rests.
+fn takes(read: &mut Read<'_>, asked: &Value, lines: &mut Vec<Value>) -> bool {
+    while let Some(next) = call(read) {
+        match next {
+            None => return false,
+            Some(Ok(JoinedItem::Gap(gap))) => lines.push(written_gap(&gap)),
+            Some(Ok(JoinedItem::ModeChange(change))) => lines.push(json!({ "mode_change": {
+                "from": "files",
+                "to": "live",
+                "reason": "caught-up",
+                "reference": change.reference,
+            }})),
+            Some(Ok(JoinedItem::Events { origin, events })) => {
+                assert!(events.events().next().is_some(), "a batch is empty");
+                for event in events.events() {
+                    let mut line = written(event, asked["include_offset"].as_bool().unwrap());
+                    line["event"]["origin"] = json!(match origin {
+                        Origin::Files => "files",
+                        Origin::Live => "live",
+                    });
+                    lines.push(line);
+                }
+            }
+            Some(Err(error)) => {
+                if let JoinedReadError::TwoEvents { hub, .. } = &error {
+                    let other = crate::canonical_form::reference(&asked["other_event"]);
+                    assert_eq!(*hub, other);
+                }
+                lines.push(json!({ "end": { "error": error_name(&error) } }));
+            }
+        }
+    }
+    true
+}
+
+fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
+    let name = format!("{}, {hands_over:?}", folder.display());
+    let files = Files::of_case(folder, asked);
+    let listed = files.listed();
+    let mut hub = Hub::of_case(folder, asked, hands_over);
+    let limits = Limits::default();
+    let mut read = JoinedRead::new(
+        MemoryRead::from_the_earliest(&listed, limits),
+        hub.stand_in.clone(),
+        limits.max_map_entries,
+        ANSWER_TIME,
+    );
+    let (mut lines, mut at_rest) = (Vec::new(), Vec::new());
+    let mut rests = takes(&mut read, asked, &mut lines);
+    let mut steps = asked["steps"].as_array().unwrap().iter();
+    while rests {
+        at_rest.push(lines.len());
+        let Some(step) = steps.next() else {
+            break;
+        };
+        hub.does(step);
+        rests = takes(&mut read, asked, &mut lines);
+    }
+    assert!(steps.next().is_none(), "{name}: the read ended too early");
+    let expected = fs::read_to_string(folder.join("expected.jsonl")).unwrap();
+    let expected = expected
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap());
+    assert_eq!(lines, expected.collect::<Vec<Value>>(), "{name}");
+    assert_eq!(json!(at_rest), asked["lines_at_rest"], "{name}");
+    assert_eq!(hub.stand_in.still_open(), usize::from(rests), "{name}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_cases_with_files_from_the_earliest_event_give_their_streams() {
+    let left_out: BTreeSet<_> = LEFT_OUT.iter().map(|(name, _)| *name).collect();
+    let mut played = 0;
+    let mut not_met = left_out.clone();
+    for folder in cases("live") {
+        let asked = json_of(&folder.join("case.json"));
+        let name = folder.file_name().unwrap().to_str().unwrap();
+        if asked.get("files").is_none() || not_met.remove(name) {
+            continue;
+        }
+        for hands_over in BOTH_WAYS {
+            play(&folder, &asked, hands_over);
+        }
+        played += 1;
+    }
+    assert!(not_met.is_empty(), "there are no such cases: {not_met:?}");
+    // So that cases cannot get lost.
+    assert!(played >= 10, "{played}");
+}
+
+/// Files with one block each. The events have the times and the offsets of [`message`].
+fn files_with(blocks: &[&[i64]]) -> Files {
+    let events = |numbers: &[i64]| {
+        let events = numbers.iter();
+        json!(
+            events
+                .map(|number| json!([number, time_of(*number), number.to_string()]))
+                .collect::<Vec<_>>()
+        )
+    };
+    made(
+        blocks
+            .iter()
+            .map(|numbers| json!({ "blocks": [events(numbers)], "fault": null })),
+    )
+}
+
+fn made(files: impl IntoIterator<Item = Value>) -> Files {
+    let maker = FileMaker::new();
+    Files::with_states(files.into_iter().map(|file| maker.make(&file)))
+}
+
+fn hub_with(hands_over: HandsOver, numbers: impl IntoIterator<Item = i64>) -> StandIn {
+    let hub = StandIn::new(hands_over, 10);
+    gets(&hub, numbers);
+    hub
+}
+
+fn gets(hub: &StandIn, numbers: impl IntoIterator<Item = i64>) {
+    for number in numbers {
+        hub.gets(number, message(number));
+    }
+}
+
+/// All that comes until the read waits, or until its end. An event is its number with the first letter of its origin.
+fn all(read: &mut Read<'_>) -> (String, Option<JoinedReadError>) {
+    let mut words = String::new();
+    while let Some(Some(next)) = call(read) {
+        match next {
+            Ok(JoinedItem::Events { origin, events }) => {
+                for event in events.events() {
+                    let letter = match origin {
+                        Origin::Files => 'f',
+                        Origin::Live => 'l',
+                    };
+                    write!(words, "{}{letter} ", event.sequence_number()).unwrap();
+                }
+            }
+            Ok(JoinedItem::Gap(gap)) => write!(words, "{} ", gap.reason.word()).unwrap(),
+            Ok(JoinedItem::ModeChange(change)) => {
+                write!(words, "caught-up-at-{} ", change.reference).unwrap();
+            }
+            Err(error) => {
+                assert!(matches!(call(read), Some(None)), "the error is the last");
+                return (words, Some(error));
+            }
+        }
+    }
+    (words, None)
+}
+
+/// Runs the test with a read over these files and this hub.
+fn with<T>(files: &Files, hub: &StandIn, test: impl FnOnce(&mut Read<'_>) -> T) -> T {
+    let listed = files.listed();
+    test(&mut JoinedRead::new(
+        MemoryRead::from_the_earliest(&listed, Limits::default()),
+        hub.clone(),
+        10,
+        ANSWER_TIME,
+    ))
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_files_error_comes_before_the_look_at_the_hub() {
+    let hub = hub_with(HandsOver::All, 1..4);
+    let gone = made([json!({ "blocks": [], "fault": "file-gone" })]);
+    let (words, error) = with(&gone, &hub, all);
+    assert_eq!(words, "");
+    assert!(matches!(error, Some(JoinedReadError::Files(_))));
+    assert_eq!(hub.openings(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_files_error_does_not_lead_to_the_hub() {
+    let hub = hub_with(HandsOver::All, 1..4);
+    let events = json!([[1, time_of(1), "1"]]);
+    let files = made([
+        json!({ "blocks": [events], "fault": null }),
+        json!({ "blocks": [], "fault": "file-gone" }),
+    ]);
+    let (words, error) = with(&files, &hub, all);
+    assert_eq!(words, "1f ");
+    assert!(matches!(error, Some(JoinedReadError::Files(_))));
+    // That was the look at the beginning.
+    assert_eq!((hub.openings(), hub.still_open()), (1, 0));
+}
+
+/// A step in the numbers between two files gives its gap item here too.
+#[tokio::test(start_paused = true)]
+async fn the_receiver_of_the_look_closes_before_the_files_give_an_event() {
+    let hub = hub_with(HandsOver::All, [2, 5, 6]);
+    with(&files_with(&[&[1, 2], &[5]]), &hub, |read| {
+        let Some(Some(Ok(JoinedItem::Events { origin, events }))) = call(read) else {
+            panic!("the files' events come first");
+        };
+        let numbers = events.events().map(|event| event.sequence_number());
+        assert_eq!((origin, numbers.collect()), (Origin::Files, vec![1, 2]));
+        assert_eq!((hub.openings(), hub.still_open()), (1, 0));
+        let (words, error) = all(read);
+        assert_eq!(words, "files-continuity-unproven 5f caught-up-at-5 6l ");
+        assert!(error.is_none());
+        assert_eq!((hub.openings(), hub.still_open()), (2, 1));
+    });
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_silent_hub_ends_the_read_before_the_first_event() {
+    let hub = hub_with(HandsOver::All, []);
+    let files = files_with(&[&[1]]);
+    let listed = files.listed();
+    let files = MemoryRead::from_the_earliest(&listed, Limits::default());
+    let mut read = JoinedRead::new(files, hub.clone(), 10, ANSWER_TIME);
+    // The opening has a time of its own. The answer time begins with the open receiver.
+    hub.answers_no_opening();
+    assert!(call(&mut read).is_none());
+    time::advance(Duration::from_secs(20)).await;
+    hub.answers_openings();
+    assert!(call(&mut read).is_none());
+    time::advance(ANSWER_TIME - Duration::from_millis(1)).await;
+    assert!(call(&mut read).is_none());
+    time::advance(Duration::from_millis(1)).await;
+    let (words, error) = all(&mut read);
+    assert_eq!(words, "");
+    assert!(matches!(
+        error,
+        Some(JoinedReadError::NoAnswer(ANSWER_TIME))
+    ));
+    assert_eq!((hub.openings(), hub.still_open()), (1, 0));
+}
+
+/// The program was away for longer than the answer time, and the event came in between.
+#[tokio::test(start_paused = true)]
+async fn an_event_that_has_come_counts_however_late_the_program_looks() {
+    let hub = hub_with(HandsOver::All, []);
+    let files = files_with(&[&[1]]);
+    let listed = files.listed();
+    let files = MemoryRead::from_the_earliest(&listed, Limits::default());
+    let mut read = JoinedRead::new(files, hub.clone(), 10, ANSWER_TIME);
+    assert!(call(&mut read).is_none());
+    time::advance(ANSWER_TIME * 6).await;
+    gets(&hub, [1]);
+    let (words, error) = all(&mut read);
+    assert_eq!(words, "1f caught-up-at-1 ");
+    assert!(error.is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_opening_that_takes_too_long_is_no_silent_hub() {
+    let hub = hub_with(HandsOver::All, [1]);
+    hub.answers_no_opening();
+    let files = files_with(&[&[1]]);
+    let listed = files.listed();
+    let files = MemoryRead::from_the_earliest(&listed, Limits::default());
+    let mut read = JoinedRead::new(files, hub.clone(), 10, ANSWER_TIME);
+    assert!(call(&mut read).is_none());
+    time::advance(Duration::from_secs(30)).await;
+    let (words, error) = all(&mut read);
+    assert_eq!(words, "");
+    let error = error.unwrap();
+    assert!(
+        matches!(
+            error,
+            JoinedReadError::Hub(LiveReadError::OpeningTookTooLong)
+        ),
+        "{error}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_ending_in_the_look_ends_the_read() {
+    let hub = hub_with(HandsOver::All, []);
+    with(&files_with(&[&[1]]), &hub, |read| {
+        assert!(call(read).is_none());
+        hub.ends(EndingKind::TakenOver, Some(Condition::LinkStolen));
+        let (words, error) = all(read);
+        assert_eq!(words, "");
+        assert!(matches!(
+            error,
+            Some(JoinedReadError::Hub(LiveReadError::Ended { .. }))
+        ));
+    });
+}
+
+/// The hub was deleted and made again under its name. Without this, all events of the files would be passed over without a sign.
+#[tokio::test(start_paused = true)]
+async fn a_hub_with_another_history_ends_the_read() {
+    for (later, is_another) in [(10_000, false), (10_001, true)] {
+        let hub = StandIn::new(HandsOver::All, 10);
+        hub.gets(0, message_with(0, time_of(5) + later, "0"));
+        let (words, error) = with(&files_with(&[&[5]]), &hub, all);
+        assert_eq!(words, if is_another { "" } else { "0l " });
+        let seen = matches!(error, Some(JoinedReadError::TwoHistories { files, hub })
+            if files == at(5, time_of(5)) && hub == at(0, time_of(5) + later));
+        assert_eq!(seen, is_another);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_read_that_begins_in_the_hub_can_begin_with_an_event_that_cannot_be_read() {
+    let hub = StandIn::new(HandsOver::All, 10);
+    hub.gets(1, unreadable(1));
+    gets(&hub, [2, 3]);
+    let (words, error) = with(&files_with(&[&[2]]), &hub, all);
+    assert_eq!(words, "event-unreadable 2l 3l ");
+    assert!(error.is_none());
+}
+
+fn misses(error: Option<&JoinedReadError>, number: i64, last: Option<i64>) -> bool {
+    matches!(error, Some(JoinedReadError::WouldMiss { missing, last_sequence_number })
+        if *missing == at(number, time_of(number)) && *last_sequence_number == last)
+}
+
+/// The events before the missing one come out, also those of the same block.
+#[tokio::test(start_paused = true)]
+async fn the_files_do_not_go_past_an_event_that_the_hub_has_shown() {
+    let hub = hub_with(HandsOver::All, 4..8);
+    for blocks in [&[&[1, 2, 3, 5, 6][..]][..], &[&[1, 2, 3], &[5, 6]]] {
+        let (words, error) = with(&files_with(blocks), &hub, all);
+        let gap = if blocks.len() > 1 {
+            "files-continuity-unproven "
+        } else {
+            ""
+        };
+        assert_eq!(words, format!("1f 2f 3f {gap}"));
+        assert!(misses(error.as_ref(), 4, Some(3)));
+    }
+    let another = json!([[3, time_of(3), "3"], [4, time_of(9), "4"]]);
+    let files = made([json!({ "blocks": [another], "fault": null })]);
+    let (words, error) = with(&files, &hub, all);
+    assert_eq!(words, "3f ");
+    assert!(misses(error.as_ref(), 4, Some(3)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_hub_does_not_go_past_the_first_event_of_the_files() {
+    for hands_over in BOTH_WAYS {
+        let hub = hub_with(hands_over, [3, 4, 6]);
+        let (words, error) = with(&files_with(&[&[5, 6]]), &hub, all);
+        assert_eq!(words, "3l 4l ");
+        assert!(misses(error.as_ref(), 5, Some(4)));
+        assert_eq!(hub.still_open(), 0);
+
+        let hub = hub_with(hands_over, [3]);
+        hub.gets(6, unreadable(6));
+        let (words, error) = with(&files_with(&[&[5, 6]]), &hub, all);
+        assert_eq!(words, "3l ");
+        assert!(misses(error.as_ref(), 5, Some(3)));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_hub_that_lacks_the_last_event_ends_the_read() {
+    for hands_over in BOTH_WAYS {
+        let hub = hub_with(hands_over, [1, 2, 3, 6]);
+        with(&files_with(&[&[1, 2, 3]]), &hub, |read| {
+            assert!(matches!(call(read), Some(Some(Ok(_)))));
+            hub.removes_up_to(3);
+            let (words, error) = all(read);
+            assert_eq!(words, "");
+            assert!(
+                matches!(error, Some(JoinedReadError::HubLacksTheLast { last, next })
+                if last == at(3, time_of(3)) && next == Some(at(6, time_of(6))))
+            );
+        });
+        assert_eq!((hub.openings(), hub.still_open()), (2, 0));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_hub_with_another_event_at_the_end_of_the_files_ends_the_read() {
+    for hands_over in BOTH_WAYS {
+        let hub = hub_with(hands_over, [1]);
+        hub.gets(2, message_with(2, 7, "secret-1"));
+        gets(&hub, [3]);
+        let last = json!([[1, time_of(1), "1"], [2, time_of(2), "secret-2"]]);
+        let files = made([json!({ "blocks": [last], "fault": null })]);
+        let (words, error) = with(&files, &hub, all);
+        assert_eq!(words, "1f 2f position-mismatch ");
+        let error = error.unwrap();
+        two_events(&error, (time_of(2), "secret-2"), (7, "secret-1"));
+        assert_eq!(hub.still_open(), 0);
+    }
+}
+
+/// The error has all three fields of both events with the number 2, and shows no offset.
+#[track_caller]
+fn two_events(error: &JoinedReadError, files: (i64, &str), hub: (i64, &str)) {
+    let expected = [files, hub].map(|(time, offset)| Reference {
+        position: at(2, time),
+        offset: offset.to_owned(),
+    });
+    let JoinedReadError::TwoEvents { files, hub } = error else {
+        panic!("{error}");
+    };
+    assert!([files, hub] == [&expected[0], &expected[1]]);
+    assert!(!format!("{error} {error:?}").contains("secret"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_first_events_under_one_number_end_the_read_with_both() {
+    let readable = message_with(2, 7, "secret-1");
+    let unreadable = [&readable[..], &[0xff]].concat();
+    for message in [readable, unreadable] {
+        let hub = StandIn::new(HandsOver::All, 10);
+        hub.gets(2, message);
+        let first = json!([[2, time_of(2), "secret-2"]]);
+        let files = made([json!({ "blocks": [first], "fault": null })]);
+        let (words, error) = with(&files, &hub, all);
+        assert_eq!(words, "position-mismatch ");
+        two_events(&error.unwrap(), (time_of(2), "secret-2"), (7, "secret-1"));
+        assert_eq!(hub.still_open(), 0);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_hub_that_has_not_come_so_far_ends_the_read() {
+    let hub = hub_with(HandsOver::All, 1..3);
+    let (words, error) = with(&files_with(&[&[1, 2, 3]]), &hub, all);
+    assert_eq!(words, "1f 2f 3f ");
+    let error = error.unwrap();
+    assert!(
+        matches!(error, JoinedReadError::Hub(LiveReadError::NotOpened(_))),
+        "{error}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_silent_hub_ends_the_read_at_the_switch() {
+    let hub = hub_with(HandsOver::All, 1..4);
+    let files = files_with(&[&[1, 2, 3]]);
+    let listed = files.listed();
+    let files = MemoryRead::from_the_earliest(&listed, Limits::default());
+    let mut read = JoinedRead::new(files, hub.clone(), 10, ANSWER_TIME);
+    assert!(matches!(call(&mut read), Some(Some(Ok(_)))));
+    hub.removes_up_to(3);
+    assert!(call(&mut read).is_none());
+    time::advance(ANSWER_TIME).await;
+    let (words, error) = all(&mut read);
+    assert_eq!(words, "");
+    assert!(matches!(error, Some(JoinedReadError::NoAnswer(_))));
+    assert_eq!((hub.openings(), hub.still_open()), (2, 0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_merge_time_goes_on_over_the_switch() {
+    let hub = StandIn::new(HandsOver::All, 10);
+    let late = 9_000_000;
+    gets(&hub, [2, 3]);
+    let events = json!([[1, late, "1"], [2, time_of(2), "2"]]);
+    let files = made([json!({ "blocks": [events], "fault": null })]);
+    with(&files, &hub, |read| {
+        let mut found = Vec::new();
+        while let Some(Some(next)) = call(read) {
+            if let JoinedItem::Events { origin, events } = next.unwrap() {
+                let of = events.events();
+                found.extend(of.map(|event| (event.sequence_number(), origin, event.merge_time())));
+            }
+        }
+        let late = Timestamp::new(late);
+        assert_eq!(
+            found,
+            [
+                (1, Origin::Files, late),
+                (2, Origin::Files, late),
+                (3, Origin::Live, late)
+            ]
+        );
+    });
+}
+
+/// The program lets go of each wait, and time passes between them. One receiver opens for the look and one for the switch.
+#[tokio::test(start_paused = true)]
+async fn a_dropped_wait_loses_nothing_and_opens_nothing_again() {
+    for hands_over in BOTH_WAYS {
+        let hub = StandIn::new(hands_over, 2);
+        let files = files_with(&[&[1, 2]]);
+        let listed = files.listed();
+        let files = MemoryRead::from_the_earliest(&listed, Limits::default());
+        let mut read = JoinedRead::new(files, hub.clone(), 10, ANSWER_TIME);
+        // It waits for the opening of the look, and then for its event.
+        hub.answers_no_opening();
+        assert!(call(&mut read).is_none());
+        time::advance(Duration::from_secs(20)).await;
+        hub.answers_openings();
+        assert!(call(&mut read).is_none());
+        time::advance(Duration::from_secs(9)).await;
+        assert!(call(&mut read).is_none());
+        gets(&hub, [1, 2]);
+        // The same at the switch, where the hub has nothing behind the last event yet.
+        hub.answers_no_opening();
+        let mut words = all(&mut read).0;
+        time::advance(Duration::from_secs(20)).await;
+        assert!(call(&mut read).is_none());
+        hub.answers_openings();
+        words += &all(&mut read).0;
+        time::advance(Duration::from_secs(60)).await;
+        assert!(call(&mut read).is_none());
+        gets(&hub, [3]);
+        words += &all(&mut read).0;
+        assert_eq!(words, "1f 2f caught-up-at-2 3l ");
+        assert_eq!((hub.openings(), hub.still_open()), (2, 1));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_read_that_is_dropped_leaves_nothing_open() {
+    let hub = hub_with(HandsOver::All, []);
+    with(&files_with(&[&[1]]), &hub, |read| {
+        assert!(call(read).is_none());
+        assert_eq!(hub.still_open(), 1);
+    });
+    assert_eq!(hub.still_open(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_ending_behind_the_switch_names_the_last_event() {
+    // Also if that is still one of the files.
+    for (last, expected) in [
+        (3, "1f 2f caught-up-at-2 3l "),
+        (2, "1f 2f caught-up-at-2 "),
+    ] {
+        let hub = hub_with(HandsOver::All, 1..=last);
+        with(&files_with(&[&[1, 2]]), &hub, |read| {
+            assert_eq!(all(read).0, expected);
+            hub.ends(EndingKind::ConnectionFailed, None);
+            let error = all(read).1.unwrap();
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "the read ended behind the event with the sequence number {last}: the connection to the hub failed, while the receiver was open"
+                )
+            );
+        });
+    }
+}
+
+#[test]
+fn the_count_of_the_files_says_whether_the_list_had_any() {
+    for (blocks, count) in [(&[][..], 0), (&[&[1][..], &[2]], 2)] {
+        let hub = hub_with(HandsOver::All, []);
+        assert_eq!(
+            with(&files_with(blocks), &hub, |read| read.file_count()),
+            count
+        );
+    }
+}

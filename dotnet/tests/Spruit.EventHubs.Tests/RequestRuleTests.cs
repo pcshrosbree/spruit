@@ -192,10 +192,10 @@ public sealed partial class RequestRuleTests
     [Fact]
     public void OneTry_OfARequest_IsSentInOneFile() => FilesWith(IsOneTry).ShouldBe([Sending]);
 
-    /// <summary>One file makes it, and the other hands it to the library.</summary>
+    /// <summary>One file makes it for storage, and the other hands it to the library. The question to the hub sends by itself, in its one file.</summary>
     [Fact]
-    public void HttpClient_OfDotNet_IsInTwoFiles() =>
-        FilesWith(IsHttp).ShouldBe(["Storage/StorageConnection.cs", Sending]);
+    public void HttpClient_OfDotNet_IsInThreeFiles() =>
+        FilesWith(IsHttp).ShouldBe(["Questions/HttpsQuestion.cs", "Storage/StorageConnection.cs", Sending]);
 
     /// <summary>A call, also the one that blocks a thread. A credential that Spruit writes itself has these methods too, but does not call them.</summary>
     [GeneratedRegex(@"\.GetToken(?:Async)?\(", RegexOptions.None, matchTimeoutMilliseconds: 10_000)]
