@@ -1,0 +1,14 @@
+{
+  "about": "The second message cannot be read, and a gap item comes in its place. The third one can be read, but has the same number. The program has had only event 1, so a reader that compares with that alone would go on. The read ends with an error.",
+  "rules": ["ITEM-18", "ITEM-22"],
+  "wrong_reader": [
+    "Compares only with the last event that came out, and gives the third message as event 2"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "hub": {"holds": [1, 3], "last_given": 3},
+  "steps": [],
+  "lines_at_rest": []
+}

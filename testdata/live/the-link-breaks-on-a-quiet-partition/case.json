@@ -1,0 +1,20 @@
+{
+  "about": "The program has had events 43 and 44. The hub removes both by age, and nothing new comes. Then the link breaks. The new receiver brings nothing for the answer time, but the hub still names 44 as its newest event, so nothing is missing. The reader waits. Then 45 comes, right behind 44.",
+  "rules": ["ITEM-18", "ITEM-25"],
+  "wrong_reader": [
+    "Takes the silent receiver for a failed try, and ends the read in the end",
+    "Gives a gap item because event 44 has gone"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 43, "offset": "8912", "enqueued": "2026-12-17T09:00:43.301Z"}},
+  "hub": {"holds": [43, 44], "last_given": 44},
+  "steps": [
+    {"ages_out": 44},
+    {"link_breaks": 44},
+    {"time_runs_out": "answer-time"},
+    {"arrives": 45}
+  ],
+  "lines_at_rest": [2, 2, 2, 2, 3]
+}

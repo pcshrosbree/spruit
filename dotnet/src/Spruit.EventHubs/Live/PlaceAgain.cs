@@ -11,12 +11,15 @@ internal enum PlaceAgainStep
     /// <summary>The message was seen before the break, and with it all has come back. What comes next is new.</summary>
     Proven,
 
+    /// <summary>The message is new, though what was awaited has not come back: it may be missing (<see cref="PlaceAgain.NeedNotComeBack"/>).</summary>
+    New,
+
     /// <summary>The hub gives something else than before the break. The read can't go on here.</summary>
     Another,
 }
 
 /// <summary>
-/// Says whether the hub gives again what it had given before a break. Only then does the read go on. The number alone proves nothing: a hub that has moved to its other
+/// Says whether the hub gives again what it had given before a break. Only then does the read go on, unless <see cref="NeedNotComeBack"/> says otherwise. The number alone proves nothing: a hub that has moved to its other
 /// region can give a new event under an old number.
 /// </summary>
 /// <remarks>
@@ -30,13 +33,18 @@ internal sealed class PlaceAgain(Reference? last, Reference? unreadable)
     private bool _lastIsBack = last is null;
     private long? _before;
 
+    /// <summary>
+    /// What is awaited may have gone: the hub has confirmed the place, or a gap item covers what comes next (decision 0166). If it does come, it is still no new event.
+    /// </summary>
+    public bool NeedNotComeBack { get; set; }
+
     /// <summary>Nothing has to come back, so the place needs no proof.</summary>
     public bool NeedsNothing => last is null && unreadable is null;
 
     /// <summary>The event that has to come back next. Null if there is none.</summary>
     public Reference? Awaited => _lastIsBack ? unreadable : last;
 
-    /// <summary>Takes the hub's next message. Not after <see cref="PlaceAgainStep.Proven"/> or <see cref="PlaceAgainStep.Another"/>.</summary>
+    /// <summary>Takes the hub's next message. Only after <see cref="PlaceAgainStep.NotYet"/> is there another one.</summary>
     /// <param name="came">Its number, time and offset. A message without one of them ends the read before this is asked.</param>
     /// <param name="isReadable">
     /// Whether it can be read. For the last event that changes nothing: the program has had it, and its place is the same (decision 0113, point 8).
@@ -49,6 +57,14 @@ internal sealed class PlaceAgain(Reference? last, Reference? unreadable)
             return PlaceAgainStep.Another;
         }
         _before = number;
+        if (NeedNotComeBack && number > (unreadable ?? last)?.Position.SequenceNumber)
+        {
+            return PlaceAgainStep.New;
+        }
+        if (NeedNotComeBack && !_lastIsBack && unreadable is not null && number > last?.Position.SequenceNumber)
+        {
+            _lastIsBack = true;
+        }
         if (!_lastIsBack)
         {
             _lastIsBack = came == last;

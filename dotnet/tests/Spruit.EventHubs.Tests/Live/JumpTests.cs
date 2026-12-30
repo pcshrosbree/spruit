@@ -677,7 +677,7 @@ public sealed class JumpTests
         HubReader reader = Reader(After(4, offset: "another"));
         _hub.Give(Message(4), Message(9));
 
-        await ShouldReportAsync(reader, new Gap(GapReason.PositionUnproven, Position(4), Position(9)));
+        await ShouldReportAsync(reader, new Gap(GapReason.PositionUnproven, Position(4), NextFound: null));
         HubSays(oldest, newest: 9);
         if (isLost)
         {

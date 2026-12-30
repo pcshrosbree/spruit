@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Shouldly;
 using Spruit.EventHubs.Events;
 using Spruit.EventHubs.Live;
+using Spruit.EventHubs.Questions;
 using Spruit.EventHubs.Reading;
 using Spruit.EventHubs.Retries;
 using Spruit.EventHubs.Tests.Live;
@@ -90,13 +91,15 @@ public sealed class PartitionOpenAgainTests
         IHubConnector hub,
         Func<PartitionReader, Task> read,
         TimeSpan? limit = null,
-        CancellationToken? stop = null
+        CancellationToken? stop = null,
+        IHubQuestion? question = null
     ) =>
         StoredPartition.JoinAsync(
             entries,
             new PartitionRead
             {
                 HubStrategy = _strategy,
+                HubQuestion = question,
                 HubTimeout = limit ?? TimeSpan.FromMinutes(5),
                 Stop = stop,
             },
@@ -149,6 +152,45 @@ public sealed class PartitionOpenAgainTests
 
         hub.Openings.Select(static one => one.Place).ShouldBe([HubPlace.Beginning, HubPlace.At(2), HubPlace.At(2)]);
         hub.OpenReceivers.ShouldBe(1);
+    }
+
+    /// <summary>Events 4 and 5 come and go while the read waits in the hub, and nothing follows. It hears of that after its silence time, like a read from the hub alone (decision 0166).</summary>
+    [Fact]
+    public async Task ReadAsync_EverythingGoesBehindTheSwitch_IsReported()
+    {
+        HubStandIn hub = HubWith(Held(1), Held(2), Held(3));
+
+        await JoinAsync(
+            Files("1 2"),
+            hub,
+            async reader =>
+            {
+                (await NextAsync(reader)).ShouldBe("Files 1 2");
+                (await NextAsync(reader)).ShouldBe("ModeChange");
+                (await NextAsync(reader)).ShouldBe("Live 3");
+                Task<string> next = NextAsync(reader);
+                await WaitsAsync(openings: 2);
+                hub.Partition().ArriveAndAgeOut(5, Held(4), Held(5));
+                // The share on top of the silence is drawn by chance. So the clock goes to the end of the wait, whenever that is.
+                _clock.Advance(_clock.Next.ShouldNotBeNull());
+                await WaitsAsync(openings: 3);
+                hub.Questions.ShouldBe(1);
+                hub.Openings[^1].Place.ShouldBe(HubPlace.At(3));
+                _clock.Advance(_clock.Next.ShouldNotBeNull());
+
+                (await SignInStage.SoonAsync(next)).ShouldBe("LivePositionMissing");
+                reader.Gap.LastKnown.ShouldNotBeNull().SequenceNumber.ShouldBe(3);
+                hub.Partition().Arrive(Held(6));
+                (await NextAsync(reader)).ShouldBe("Live 6");
+            },
+            question: hub
+        );
+
+        // Its receiver is open, and nothing but its wait has a timer.
+        Task WaitsAsync(int openings) =>
+            SignInStage.UntilAsync(() =>
+                hub.Openings.Count == openings && hub.OpenCalls == 1 && _clock.Next is not null
+            );
     }
 
     /// <summary>The shared case, with a break between the switch and the next event. The hub's copy of the last event can't be read, and shows the place all the same.</summary>

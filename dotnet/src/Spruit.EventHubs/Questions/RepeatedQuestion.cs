@@ -3,7 +3,8 @@ using Spruit.EventHubs.Retries;
 namespace Spruit.EventHubs.Questions;
 
 /// <summary>
-/// Asks until an answer reaches a number, or until asking again can't help. A live read needs that at a jump in the numbers (decision 0163). For one caller at a time.
+/// Asks until an answer counts, or until asking again can't help. At a jump in the numbers of a live read, an answer has to reach a number (decision 0163). At a silent link, each
+/// one counts as it is (decision 0166). For one caller at a time.
 /// </summary>
 /// <param name="hub">Asks once.</param>
 /// <param name="clock">The clock.</param>
@@ -14,9 +15,10 @@ internal sealed class RepeatedQuestion(IHubQuestion hub, TimeProvider clock) : I
 
     /// <summary>
     /// The number that the newest event of an answer has to reach. An answer with a lower one is older than the event with this number, so it says nothing of what was removed
-    /// before that. The same goes for one that names less than an earlier answer did. To be set before the question begins.
+    /// before that. The same goes for one that names less than an earlier answer did. Null if each answer counts: at a silent link, one that names less is what shows another
+    /// history. To be set before the question begins.
     /// </summary>
-    public long Reach { get; set; }
+    public long? Reach { get; set; }
 
     /// <summary>What earlier answers have shown. An answer that doesn't reach the number comes to them. Not to be used while a question is under way.</summary>
     public ShownNumbers Shown { get; set; }
@@ -31,8 +33,7 @@ internal sealed class RepeatedQuestion(IHubQuestion hub, TimeProvider clock) : I
             {
                 long began = clock.GetTimestamp();
                 RangeReply reply = await hub.AskAsync(question, stop).ConfigureAwait(false);
-                long reach = Math.Max(Reach, Shown.Newest ?? Reach);
-                if (reply.Answer is { } answer ? answer.Range?.NewestNumber >= reach : !CanHelp(reply.Failure))
+                if (reply.Answer is { } answer ? Counts(answer.Range) : !CanHelp(reply.Failure))
                 {
                     return reply;
                 }
@@ -53,6 +54,9 @@ internal sealed class RepeatedQuestion(IHubQuestion hub, TimeProvider clock) : I
             return new RangeReply(QuestionWay.Https, QuestionFailure.NoMemory);
         }
     }
+
+    private bool Counts(PartitionRange? range) =>
+        Reach is not { } reach || range?.NewestNumber >= Math.Max(reach, Shown.Newest ?? reach);
 
     /// <summary>Whether another try can bring an answer after this failure.</summary>
     private static bool CanHelp(QuestionFailure? why) =>

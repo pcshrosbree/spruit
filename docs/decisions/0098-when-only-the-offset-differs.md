@@ -2,7 +2,7 @@
 
 > *Spruit knows an event again by its sequence number, its offset and its enqueued time. On a hub with a second region, a reader gets other offsets than those in Capture's files, so Spruit could never join the two. From now on, an event that differs in its offset alone counts as probably the same. The read goes on, and a gap item with a reason of its own says that this is unproven. That holds for a read of files only too. If the hub refuses an offset, Spruit looks for the event in the files.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0169](0169-a-probable-match-in-the-hub-names-no-next-event.md)
 - **Date:** 2026-12-26
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part,** wherever they take an event with another offset alone for another event: [0019](0019-event-fidelity-across-capture-and-the-hub.md) (points 13 and 14), [0029](0029-positions-are-opaque-and-both-seam-checks-compare-three-fields.md) (points 3 and 5), [0053](0053-which-source-a-read-uses.md) (point 7), [0054](0054-a-chosen-switch-needs-the-position-in-both-sources.md) (points 1 and 9), [0055](0055-where-a-read-can-start.md) (points 10 and 11), [0057](0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md) (points 2 and 11), [0062](0062-another-event-under-the-same-number.md) (points 1, 8 and 9), [0066](0066-a-checkpoint-can-hold-a-start.md) (point 2), [0076](0076-a-resume-when-the-checkpoints-file-cannot-be-read.md) (points 3 and 11) and [0097](0097-capture-files-can-hold-two-histories.md) (points 2 and 3)

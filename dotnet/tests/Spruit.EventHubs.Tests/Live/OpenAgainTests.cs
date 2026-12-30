@@ -1,6 +1,7 @@
 using Shouldly;
 using Spruit.EventHubs.Events;
 using Spruit.EventHubs.Live;
+using Spruit.EventHubs.Questions;
 using Spruit.EventHubs.Reading;
 using Spruit.EventHubs.Retries;
 using Spruit.EventHubs.Tests.Reading;
@@ -32,9 +33,9 @@ public sealed class OpenAgainTests
     private readonly NotedStrategy _strategy = new();
     private readonly ScriptedConnector _hub = new();
 
-    private HubReader Reader(Start? start = null) =>
+    private HubReader Reader(Start? start = null, IHubQuestion? question = null, TimeSpan? answerTime = null) =>
         new(
-            new HubAccess(_hub, _strategy, s_limit, new StorageMemory(), _clock, new NothingGone()),
+            new HubAccess(_hub, _strategy, s_limit, new StorageMemory(), _clock, question ?? new NothingConfirmed()),
             new ReceiverRequest(
                 "example.servicebus.windows.net",
                 "hub",
@@ -45,8 +46,10 @@ public sealed class OpenAgainTests
             ),
             start ?? new Start.Earliest(),
             LiveMessages.MostEntries,
-            answerTime: TimeSpan.FromSeconds(10)
+            answerTime: answerTime ?? s_halfAMinute
         );
+
+    private static RangeReply Says(PartitionRange? range) => new(QuestionWay.Https, new RangeAnswer(range));
 
     private static byte[] Annotations(long number, TimeSpan later, string offset)
     {
@@ -365,7 +368,8 @@ public sealed class OpenAgainTests
         for (int n = 1; n <= 10; n++)
         {
             reading.IsCompleted.ShouldBeFalse();
-            await UntilAsync(() => opens ? _hub.Calls == n + 2 : _hub.Openings == n + 1);
+            // The read takes what comes while it asks the hub, so each silent receiver before this one was called twice.
+            await UntilAsync(() => opens ? _hub.Calls == (2 * n) + 1 : _hub.Openings == n + 1);
             await GoToAsync(s_halfAMinute * n);
         }
 
@@ -463,13 +467,14 @@ public sealed class OpenAgainTests
     {
         HubReader reader = await BrokenBehindFiveAsync();
         Task<PartitionItem> reading = ReadAsync(reader);
+        // Each silent receiver is called twice: the read takes what comes while it asks the hub about the silence.
         await AskedAsync(3);
         await GoToAsync(s_halfAMinute);
-        await AskedAsync(4);
-        await GoToAsync(s_halfAMinute * 2);
         await AskedAsync(5);
+        await GoToAsync(s_halfAMinute * 2);
+        await AskedAsync(7);
         _hub.Give(Message(5));
-        await AskedAsync(6);
+        await AskedAsync(8);
         TimeSpan began = s_halfAMinute * 2;
         if (between is "event")
         {
@@ -670,8 +675,9 @@ public sealed class OpenAgainTests
         await GoToAsync(s_halfAMinute);
         await AskedAsync(2);
         _strategy.Heard.ShouldBe(["may I, 0 failed", "Answered"]);
-        _clock.Waiting.ShouldBe(0);
+        _clock.Waiting.ShouldBe(1, "the silence has an end");
         _clock.Advance(TimeSpan.FromHours(9));
+        await AskedAsync(4); // One more while the hub was asked, and the next wait. The hub names no event, so nothing has to be looked for.
         _hub.Openings.ShouldBe(1);
 
         _hub.End(s_broken);
@@ -739,7 +745,7 @@ public sealed class OpenAgainTests
         {
             await GoToAsync(s_halfAMinute);
         }
-        await AskedAsync(5);
+        await AskedAsync(breaks ? 5 : 6); // While the hub is asked about the silence, the read takes what comes.
         _hub.Openings.ShouldBe(3);
 
         _hub.Give(Message(5));
@@ -754,7 +760,7 @@ public sealed class OpenAgainTests
     [InlineData(false)]
     public async Task Read_TheEventOfTheStartWasUnreadable_HasToComeBackAsWell(bool comesBack)
     {
-        HubReader reader = Reader(new Start.AtOffset(Offset));
+        HubReader reader = Reader(new Start.AtOffset(Offset), new NothingGone());
         _hub.Give(Unreadable(5), Unreadable(7));
         await ShouldReportAsync(reader, 5);
         await ShouldReportAsync(reader, 7);
@@ -793,7 +799,10 @@ public sealed class OpenAgainTests
     [Fact]
     public async Task Read_TheNewestUnreadableEventDoesNotComeBack_IsAFailedTry()
     {
-        HubReader reader = Reader();
+        ScriptedQuestion question = new();
+        question.Answer(Says(new PartitionRange(0, 7, Offset, s_time))); // At the jump.
+        question.Answer(Says(range: null)); // After the break: it confirms no place.
+        HubReader reader = Reader(question: question);
         _strategy.Most = 1;
         _hub.Give(Message(5), Unreadable(7));
         await ShouldGiveAsync(reader, 5);
@@ -863,7 +872,7 @@ public sealed class OpenAgainTests
     )
     {
         TimeSpan later = TimeSpan.FromMilliseconds(laterMilliseconds);
-        HubReader reader = Reader();
+        HubReader reader = Reader(question: new NothingGone());
         _hub.Give(Message(5), Unreadable(7));
         _hub.End(s_broken);
         _hub.Give(
@@ -1021,7 +1030,7 @@ public sealed class OpenAgainTests
     [InlineData("no try yet")]
     public async Task Check_TheTimeOfASearchIsOver_SaysWhetherTheHubWasThere(string hub)
     {
-        HubReader reader = Reader(new Start.AtOffset(Offset));
+        HubReader reader = Reader(new Start.AtOffset(Offset), answerTime: TimeSpan.FromSeconds(10));
         _strategy.Wait = TimeSpan.FromSeconds(hub is "no try yet" ? 60 : 4);
         _hub.Refuses = hub is "busy" ? s_busy : null;
         _hub.IsSilent = hub is "no answer to the opening";

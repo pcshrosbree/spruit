@@ -92,11 +92,10 @@ internal static class LivePlace
     /// <summary>Compares the hub's first event with the one that the start names.</summary>
     /// <param name="start">The start.</param>
     /// <param name="first">The hub's first event. It counts also if the rest of its message can't be read.</param>
-    /// <param name="next">The position of the event behind it, if that is in hand.</param>
-    public static PlaceCheck Check(Start start, Reference first, EventPosition? next) =>
+    public static PlaceCheck Check(Start start, Reference first) =>
         start switch
         {
-            Start.Resume resume => Check(resume, first, next),
+            Start.Resume resume => Check(resume, first),
             Start.AtOffset(var offset, var number) => Check(offset, number, first),
             Start.AfterOffset(var offset, var number) => Check(offset, number, first),
             _ => new PlaceCheck(PlaceOutcome.Passed, first),
@@ -133,7 +132,7 @@ internal static class LivePlace
             );
     }
 
-    private static PlaceCheck Check(Start.Resume resume, Reference first, EventPosition? next)
+    private static PlaceCheck Check(Start.Resume resume, Reference first)
     {
         EventPosition wanted = resume.Event.Position;
         EventPosition found = first.Position;
@@ -161,14 +160,13 @@ internal static class LivePlace
                 LiveFailure.Of(new Mismatch(resume.Event, first))
             );
         }
-        // One that does not come behind it ends the read, and is no event to go on with.
-        EventPosition? behind = next?.SequenceNumber > found.SequenceNumber ? next : null;
         return string.Equals(first.Offset, resume.Event.Offset, StringComparison.Ordinal)
             ? new PlaceCheck(PlaceOutcome.Passed, first)
             : new PlaceCheck(
                 PlaceOutcome.ProbablyPassed,
                 first,
-                new Gap(GapReason.PositionUnproven, resume.LastKnown, resume.IsDue ? found : behind)
+                // A later event doesn't count for it. Else the item would hang on how the hub divides its deliveries.
+                new Gap(GapReason.PositionUnproven, resume.LastKnown, resume.IsDue ? found : null)
             );
     }
 }

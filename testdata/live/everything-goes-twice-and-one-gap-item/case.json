@@ -1,0 +1,22 @@
+{
+  "about": "Event 45 comes after 44, and the hub removes both before the receiver gives 45. After the silence time, a gap item says that events have gone. Then 46 comes and goes in the same way. The item covers everything up to the next event, so the second silence brings no other one. Then 47 comes, and needs none either.",
+  "rules": ["ITEM-14", "ITEM-16", "ITEM-18"],
+  "wrong_reader": [
+    "Gives a second gap item after the second silence",
+    "Gives a second gap item before event 47",
+    "Ends the read"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 43, "offset": "8912", "enqueued": "2026-12-17T09:00:43.301Z"}},
+  "hub": {"holds": [43, 44], "last_given": 44},
+  "steps": [
+    {"arrives": 45, "ages_out": 45},
+    {"time_runs_out": "silence-of-the-live-link"},
+    {"arrives": 46, "ages_out": 46},
+    {"time_runs_out": "silence-of-the-live-link"},
+    {"arrives": 47}
+  ],
+  "lines_at_rest": [2, 2, 3, 3, 3, 4]
+}

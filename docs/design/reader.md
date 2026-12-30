@@ -214,7 +214,7 @@ stalled live link, mode changes and the consumer group hold for live first too.
   to the blobs, it first delivers an event from them. If it would pass
   the remembered event by, it reports a gap, unless one already covers the break.
 - **A broken connection** ([decision 0110](../decisions/0110-when-a-live-reads-connection-to-the-hub-breaks.md)). The reader opens the hub again at the last event that it delivered, for five minutes by default. If no receiver is open after 30 seconds, and the files hold this event and a later one, it goes on there until it can go back. On a hub without Capture, it only tries the hub. [ITEM-25](../../spec/stream-items.md#the-connection-to-the-hub) has the rules.
-- **A stalled live link,** if the program names a Capture location. How the reader notices one without is open ([decision 0063](../decisions/0063-a-hub-without-capture.md)). AMQP receivers have been seen to get no events for 10 to 15 minutes
+- **A stalled live link.** The following is for a program that names a Capture location. Without one, and if the files show nothing, the reader asks the hub for its newest event after the silence time. If that isn't the last one that it has got, it opens a new receiver at its place ([decision 0166](../decisions/0166-when-a-live-read-hears-nothing.md)). AMQP receivers have been seen to get no events for 10 to 15 minutes
   while the partition went on receiving them
   ([Platform facts](platform-facts.md#observed-behaviour-not-in-the-documentation)). A quiet
   receiver alone cannot tell this from a partition with no new events. So when the live link
@@ -225,10 +225,8 @@ stalled live link, mode changes and the consumer group hold for live first too.
   reference. On a resume, it is enough if this returns the checkpoint's event within the answer time. If the reader has already delivered the
   reference, the new receiver must return both the reference and a later event within that time ([ITEM-18](../../spec/stream-items.md#gap-items)). Then the reader stays live, with no gap. If not, there is a gap
   ([decision 0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md)). From the files, the reader goes live
-  again under the rule above, with the usual overlap check ([invariant 4](invariants.md)). What follows there, and at the switch to the files, if only an event's offset differs, is open ("A probable match" in [ITEM-18](../../spec/stream-items.md#gap-items)). If Capture holds nothing newer, the reader keeps the
-  receiver, and the silence time begins anew. The hub's management requests, where they work, may show a later sequence number; whether that
-  alone is a reason to open a new receiver is open ([#40](https://github.com/pcshrosbree/spruit/issues/40)). If Capture stops writing during the stall too, the reader cannot tell a stall
-  from a quiet partition by the files; it can only wait, and the group's
+  again under the rule above, with the usual overlap check ([invariant 4](invariants.md)). What follows there, and at the switch to the files, if only an event's offset differs, is open ("A probable match" in [ITEM-18](../../spec/stream-items.md#gap-items)). If Capture holds nothing newer, the reader asks the hub, as above. If that
+  shows nothing newer either, or brings no useful answer, the reader keeps the receiver, and the silence time begins anew. Then it can only wait, and the group's
   [stall policy](groups-and-merge.md#stall-policy) decides what the merged stream does.
 - Emit a mode-change item on every switch, telling the consumer that the reader has switched
   source ([invariant 9](invariants.md)). Choosing where to begin, before the first event, is not a

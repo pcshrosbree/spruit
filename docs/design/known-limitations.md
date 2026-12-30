@@ -334,7 +334,12 @@ The old files and the new ones lay in the same folders. So two different events 
 from the retention setting how long the hub holds an event. A position the hub no longer holds is
 handled as in [A start at an expired position](#a-start-at-an-expired-position).
 If a live read falls further behind than the hub keeps its events, the reader is to say so when the next event comes
-([decision 0163](../decisions/0163-events-that-the-hub-removes-under-a-live-read.md)). If no event comes after those, a read without files says nothing: it looks like one of a quiet partition ([decision 0063](../decisions/0063-a-hub-without-capture.md)).
+([decision 0163](../decisions/0163-events-that-the-hub-removes-under-a-live-read.md)). If no event comes after those, the reader is to ask the hub after its silence time ([decision 0166](../decisions/0166-when-a-live-read-hears-nothing.md)). In three cases the read still looks like one of a quiet partition, and says nothing: before the first event of a start at the earliest one; at a start at a time, for which this isn't settled; and while no later event comes and the hub gives no useful answer, or an old one that still names the last event.
+
+Two parts of the design aren't built in .NET yet:
+
+- *The place is lost.* If the link stalls or breaks, the hub can have removed the read's last event by the time the reader looks, and still hold a later one. That can happen if events come more rarely than the hub keeps them. The reader then finds that later event first. The read ends with an error there, and does not go on with a gap item.
+- *The way back to the files.* Once a read has moved from the files to the hub, it stays there. If the hub has removed events that the program has not had, the reader does not look for them in the files, even if the files hold them.
 
 **Status.** Not reported to Microsoft. No fix is recorded. The readings do
 not show whether retention is a strict minimum: whether an event can go a little before the

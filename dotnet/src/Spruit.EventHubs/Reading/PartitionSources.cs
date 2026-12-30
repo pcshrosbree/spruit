@@ -36,7 +36,7 @@ internal sealed record PartitionToRead(string Host, NameFormat Format, string Co
 /// <param name="AnswerTime">
 /// So long the read waits for the hub's answer, the opening included: before it gives out the first event of the files, and at each look for their last one. Without an
 /// event by then, the read ends the first time. At the end of the files it stays there and asks again later, unless the silence time is over. At a jump in the numbers of the
-/// live read, the hub has so long to say how far the partition goes.
+/// live read, and when it hears nothing, the hub has so long to say how far the partition goes.
 /// </param>
 /// <param name="Wait">How long the read waits at the end of the files.</param>
 /// <param name="HubStrategy">Says when the hub is opened again, and when it is enough.</param>

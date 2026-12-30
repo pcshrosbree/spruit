@@ -324,10 +324,13 @@ public sealed class HubReaderTests
         await ShouldFailAsync(reader, NotRising(4));
     }
 
-    /// <summary>Only the offset differs, so it is probably the same event. The next one stands in the item if it is in hand.</summary>
+    /// <summary>
+    /// Only the offset differs, so it is probably the same event. The item names no later one, whether it is in hand already or not (decision 0169).
+    /// </summary>
     [Theory]
-    [InlineData(false, 2, 6L)]
+    [InlineData(false, 2, null)]
     [InlineData(false, 1, null)]
+    [InlineData(true, 2, 5L)]
     [InlineData(true, 1, 5L)]
     public async Task Check_OnlyTheOffsetDiffers_GoesOnWithAGapItem(bool isDue, int inHand, long? next)
     {
@@ -345,12 +348,18 @@ public sealed class HubReaderTests
         check.ShouldBe(new PlaceCheck(PlaceOutcome.ProbablyPassed, new Reference(Position(5), "100"), gap));
         await ShouldGiveAsync(reader, gap);
         _script.Give(messages.AsSpan(inHand));
-        await ShouldGiveAsync(reader, isDue ? 5 : 6);
+        List<long> came = [];
+        while (!came.Contains(6))
+        {
+            (await ReadAsync(reader)).ShouldBe(PartitionItem.Events, $"{reader.Failure}");
+            came.AddRange(reader.Events.Select(static one => one.SequenceNumber));
+        }
+        came.ShouldBe(isDue ? [5, 6] : [6]);
     }
 
-    /// <summary>What follows the event does not come behind it. So the item does not name it, and the read ends.</summary>
+    /// <summary>What follows the event does not come behind it. The item comes first, and then the read ends.</summary>
     [Fact]
-    public async Task Check_OnlyTheOffsetDiffersAndTheNextNumberFalls_NamesNoNextEvent()
+    public async Task Check_OnlyTheOffsetDiffersAndTheNextNumberFalls_EndsBehindTheItem()
     {
         HubReader reader = Reader(After(5, offset: "another"));
         _script.Give(Message(5), Unreadable(4));

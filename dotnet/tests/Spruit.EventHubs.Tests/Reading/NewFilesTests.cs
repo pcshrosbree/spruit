@@ -756,7 +756,8 @@ public sealed class NewFilesTests
         {
             (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.ModeChange);
             stage.ShouldBeStalledAt(3);
-            await stage.ShouldGiveGapAsync(GapReason.PositionUnproven, 3, 4);
+            (await stage.Reader.ReadAsync()).ShouldBe(PartitionItem.Gap);
+            stage.Reader.Gap.ShouldBe(new Gap(GapReason.PositionUnproven, Position(3), NextFound: null));
             await ShouldGiveAsync(stage.Reader, ReadOrigin.Live, 4);
         });
 

@@ -39,6 +39,10 @@ internal sealed class ScriptedConnector : IHubConnector, IHubReceiver
     /// <summary>Where each opening was to begin.</summary>
     public List<HubPlace> Places { get; } = [];
 
+    /// <summary>Which connection each opening was to avoid.</summary>
+    public List<long?> Avoided { get; } = [];
+
+    /// <summary>How many calls for messages have waited or brought something. A look that finds nothing and waits for nothing is none.</summary>
     public int Calls { get; private set; }
 
     /// <summary>How many receivers are open.</summary>
@@ -95,6 +99,7 @@ internal sealed class ScriptedConnector : IHubConnector, IHubReceiver
     {
         Stop = stop;
         Places.Add(request.Place);
+        Avoided.Add(request.AvoidConnection);
         if (Openings > 1_000)
         {
             throw new InvalidOperationException("It opens again and again.");
@@ -124,7 +129,11 @@ internal sealed class ScriptedConnector : IHubConnector, IHubReceiver
 
     public async ValueTask<HubDelivery> ReceiveAsync(CancellationToken stop)
     {
-        Calls++;
+        bool isLook = stop.IsCancellationRequested;
+        if (!isLook)
+        {
+            Calls++;
+        }
         if (CallFails.TryPop(out Exception? failure))
         {
             throw failure;
@@ -136,15 +145,17 @@ internal sealed class ScriptedConnector : IHubConnector, IHubReceiver
             {
                 if (_deliveries.TryDequeue(out HubDelivery delivery))
                 {
+                    Calls += isLook ? 1 : 0;
                     return delivery;
                 }
                 change = _change.Task;
             }
-            await change.WaitAsync(stop).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             if (stop.IsCancellationRequested)
             {
                 return default;
             }
+            // What comes together with the end of the wait is taken, as the hub's own receiver does it.
+            await change.WaitAsync(stop).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
     }
 

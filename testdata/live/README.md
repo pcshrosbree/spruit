@@ -40,7 +40,9 @@ Each folder is a case:
 | `arrives` and `ages_out` | Both happen before the open receiver gives any of the new events. First these come, up to the number of `arrives`. Then the hub removes its oldest events, up to the number of `ages_out`. So the receiver never gives those that came and went. The order of the two keys in the file doesn't count |
 | `link_breaks` | The open receiver ends, without a reason from the hub. While no receiver is open, the next events come to the hub, up to this number. It is never lower than the last number that the hub had given before, and the same if none come. The hub loses nothing. Then the test's clock moves over the reader's wait before its next try, until a receiver is open again, and no further. The first try to open succeeds |
 | `file_comes` | Capture has written this file. By now, the reader has checked the hub: it does that as soon as the files that it has listed have run out. The listing has the new file from now on, behind the others. Then the test's clock moves on until the reader has listed the files to the end once, and no further. No other time runs out meanwhile: the test sets the silence times and the answer time longer than the wait between two listings |
-| `time_runs_out` | Its value says which time, and so far that is always `silence-of-the-files`. That time runs while the reader waits at the end of the files, although the hub holds a later event than they do. No file comes, and nothing changes at the hub. The test moves its clock from one wait of the reader to the next, up to the end of this time, and each time it lets the reader finish what it does then. Before the end, the stream has no new line. The wait between two listings is shorter than this time. At the end, the reader checks the hub once more, and that answers at once. Whether the reader lists the files again before that is its own matter |
+| `time_runs_out`: `silence-of-the-live-link` | Nothing comes for that time, and nothing changes at the hub. The test moves its clock from one wait of the reader to the next, until the time is over and the reader has done what it does then. If the reader opens a new receiver, that includes the answer time. The hub answers each question at once |
+| `time_runs_out`: `answer-time` | After `link_breaks`, the new receiver brings nothing for that time. The test moves its clock as above. The hub answers each question at once |
+| `time_runs_out`: `silence-of-the-files` | That time runs while the reader waits at the end of the files, although the hub holds a later event than they do. No file comes, and nothing changes at the hub. The test moves its clock from one wait of the reader to the next, up to the end of this time, and each time it lets the reader finish what it does then. Before the end, the stream has no new line. The wait between two listings is shorter than this time. At the end, the reader checks the hub once more, and that answers at once. Whether the reader lists the files again before that is its own matter |
 
 ### `events.json`
 
@@ -51,13 +53,14 @@ Each folder is a case:
 
 If a number is missing between two events that the hub holds, or between two in a file, the hub has left it out. A number below them can also be one that the hub has removed.
 
-`message` has either a `damage` alone, or one or more of these:
+`message` has either a `damage`, alone or with a `number`, or one or more of these:
 
 | Key | Meaning |
 | --- | --- |
 | `annotations` | More annotations, behind the hub's own: a list of pairs, each a name and a value |
 | `properties` | The application properties, as such a list. `properties` beside `message` is then empty |
 | `fields` | The values of the properties section, in AMQP's order |
+| `number` | The sequence number in the message, if it isn't `seq`. `seq` then says only where the message stands: behind which one the hub gives it, and which number a step or `holds` means |
 
 A name or a value is an object with one key, its AMQP type: `string`, `symbol`, `long`, `null`, `binary` (hexadecimal digits), `boolean` (the byte, so 2 is neither true nor false) or `char` (the number). `string_hex` and `symbol_hex` give the bytes of a text, which can then be wrong. `raw` gives the whole encoded value.
 
@@ -97,7 +100,7 @@ Each message is whole: all its sections one after another, without the frames in
 5. If the library gives checkpoints, compare the one right before the first event with `first_checkpoint`, or the one at the end if no event comes. If the case has `other_event`, check the error too. If the read ends with `offset-not-found`, check the files in `unread` as in [a partition case](../partition/README.md#running-a-case). If the start has a number, also check `other_number`, and that the error gives nothing else of the event with that number.
 6. Check that no receiver is still open once the read has ended.
 
-**The reader rests** when the program's request for the next item is open, and the reader has at least one call open at a stand-in, and every such call can be answered only by a step: a receiver with nothing more to give, or a wait on the test's clock, such as the one before the reader lists the files again. Read this from the calls that are open, and not from what threads do. The hub, the storage and the clock of the test share one small counter for it. This is exact for a reader that does one thing at a time. If a reader has several tasks, one can be ready to go on while another waits at a stand-in. A test in Rust can run such a reader on a runtime with one thread, let it do all that it can, and look at the calls only then. .NET has no such means for this library: after each wait, it goes on in the thread pool. There, a reader with several tasks has to report each of them to the counter. If a test does take a step too early, `lines_at_rest` shows it, as long as the reader still had a line to give. Only the steps `file_comes`, `time_runs_out` and `link_breaks` move the clock, each as far as its row says. Without them, a reader that waits for the clock alone gets nothing more. If a reader never rests, the test fails by its own time limit.
+**The reader rests** when the program's request for the next item is open, and the reader has at least one call open at a stand-in, and every such call can be answered only by a step: a receiver with nothing more to give, or a wait on the test's clock, such as the one before the reader lists the files again. Read this from the calls that are open, and not from what threads do. The hub, the storage and the clock of the test share one small counter for it. This is exact for a reader that does one thing at a time. If a reader has several tasks, one can be ready to go on while another waits at a stand-in. A test in Rust can run such a reader on a runtime with one thread, let it do all that it can, and look at the calls only then. .NET has no such means for this library: after each wait, it goes on in the thread pool. There, a reader with several tasks has to report each of them to the counter. If a test does take a step too early, `lines_at_rest` shows it, as long as the reader still had a line to give. Only the steps `file_comes`, `time_runs_out` and `link_breaks` move the clock, each as far as its row says. Without them, a reader that waits for the clock alone gets nothing more. In a case without `time_runs_out`, the test sets the silence time of the live link and the answer time so long that neither runs out. If a reader never rests, the test fails by its own time limit.
 
 **Run each case twice:** once with a hub that hands over one event at a time, and once with one that hands over all it has. The stream has to be the same.
 
@@ -135,7 +138,6 @@ The answer over AMQP also says whether the partition is empty. In [another run](
 - **How each AMQP type is converted** ([EVENT-9](../../spec/event-model.md#property-values)), but for those that the cases on wrong values have.
 - **An unreadable message whose event the files give afterwards** ([ITEM-18](../../spec/stream-items.md#gap-items), "An unreadable event").
 - **An event that the reader remembers from a check at a switch,** and that it then reports from the hub as unreadable. An event that the search for an offset has found in the hub is in the cases.
-- **What *next found* is for a probable match if the hub holds later events.** In the case here, it holds none yet.
 - **Which event an error names,** when the number, the time or the offset cannot be used.
 - **A wrong value inside a body,** which stays as it is.
 - **What the log and the metrics say,** such as how often a dropped value is counted, and a program that stops at a gap item. Here every program goes on.

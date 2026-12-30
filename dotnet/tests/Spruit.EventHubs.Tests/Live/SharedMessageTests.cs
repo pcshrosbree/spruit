@@ -123,7 +123,8 @@ public sealed class SharedMessageTests
 
     private static void ShouldBeAsWritten(LiveReading found, JsonObject written, string name)
     {
-        long number = (long)written["seq"]!; // These three are in each event.
+        // These three are in each event. A message can have another number than its event, to show what the reader does then.
+        long number = (long?)written["message"]?["number"] ?? (long)written["seq"]!;
         string offset = (string)written["offset"]!;
         DateTimeOffset time = (DateTimeOffset)written["enqueued"]!;
         string? damage = (string?)written["message"]?["damage"];

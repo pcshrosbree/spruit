@@ -9,7 +9,7 @@ namespace Spruit.EventHubs.Live;
 /// Reads one partition from the hub, item after item, and opens the hub again after a break. For one caller at a time. The read from files and hub (<see cref="PartitionReader"/>) uses it, and no program can.
 /// </summary>
 /// <remarks>
-/// After a break it goes on only if the hub gives the last event again as it was. Otherwise the read ends with an error of its own, also where decision 0110 would look
+/// After a break it goes on only if the hub gives the last event again as it was, or names it as its newest one, or if a gap item covers what comes next. Otherwise the read ends with an error of its own, also where decision 0110 would look
 /// for another place. It reads nothing ahead beside what the receiver may hold and the one delivery that it goes through.
 /// </remarks>
 internal sealed class HubReader
@@ -27,6 +27,7 @@ internal sealed class HubReader
     private readonly LiveEventReader _look;
 
     private readonly LastingReceiver _receiver;
+    private readonly SilentLink _silence;
     private readonly int _maxMapEntries;
 
     /// <summary>Asks how far the partition goes. Null if the start doesn't need that.</summary>
@@ -43,9 +44,6 @@ internal sealed class HubReader
 
     /// <summary>The newest event as the hub has named it. If the read begins behind it and the hub gives it, it has to be the same one. Null if there never was one.</summary>
     private Reference? _newest;
-
-    /// <summary>The oldest number in the hub's first answer. Within one history it never goes back, so a later answer with a lower one lags behind.</summary>
-    private long _oldest;
 
     /// <summary>The first event at that number or behind it, while the hub is asked about the time before it. It is the next message.</summary>
     private (long Number, EventPosition? Position)? _first;
@@ -104,11 +102,17 @@ internal sealed class HubReader
         _maxMapEntries = maxMapEntries;
         _reader = new LiveEventReader(_resolver, maxMapEntries);
         _look = new LiveEventReader(new EventResolver(), maxMapEntries);
-        _receiver = new LastingReceiver(access, request with { Place = LivePlace.Of(start) }, maxMapEntries);
         _lastHad = LivePlace.LastHad(start);
         _behind = (start as Start.Resume)?.LastKnown;
         RangeQuestion range = new(request.Namespace, request.Hub, request.ConsumerGroup, request.Partition);
         _jumps = new JumpCheck(access, range, answerTime);
+        _silence = new SilentLink(access, range, answerTime, _jumps.Hear)
+        {
+            Start = start is Start.Resume { Event.Position: var place, IsDue: var isDue }
+                ? new SilentPlace(place, isDue, From: null, Newest: null)
+                : default,
+        };
+        _receiver = new LastingReceiver(access, request with { Place = LivePlace.Of(start) }, maxMapEntries, _silence);
         if (start is Start.Newest or Start.AtNumber)
         {
             _from = (start as Start.AtNumber)?.Number;
@@ -201,6 +205,11 @@ internal sealed class HubReader
                 ? default
                 : Settle(Failed(LastTrouble ?? LiveFailure.OffsetNotFound(otherNumber: null)));
         }
+        if (first.IsGone)
+        {
+            NoteGone();
+            return default;
+        }
         if (first.Messages is not { } messages)
         {
             return first.Failure is { } why ? Settle(Failed(why)) : default;
@@ -232,10 +241,11 @@ internal sealed class HubReader
             }
             _from = from;
             _receiver.Place = LivePlace.Of(from, answer.Range);
-            _oldest = answer.Range?.OldestNumber ?? 0;
             _newest = answer.Range is { } range
                 ? new Reference(new EventPosition(range.NewestNumber, range.NewestTime), range.NewestOffset)
                 : null;
+            _silence.Start = new SilentPlace(Last: null, IsDue: false, from, _newest?.Position);
+            _silence.NewestOffset = _newest?.Offset ?? "";
             _jumps.Hear(answer.Range);
             _knowsPlace = true;
         }
@@ -270,7 +280,8 @@ internal sealed class HubReader
         (long number, EventPosition? position) = _first.GetValueOrDefault();
         // If it can't be read, a break behind it opens here again. What was passed over would then come back too, and look like another event.
         _receiver.Place = HubPlace.At(number);
-        if (number > from)
+        // A gap item that has come out covers all up to this event.
+        if (number > from && !_silence.Steps.Covers)
         {
             if (await question.AskAsync(stop).ConfigureAwait(false) is not { } reply)
             {
@@ -287,10 +298,11 @@ internal sealed class HubReader
                 _due = LiveFailure.Of(QuestionFailure.InvalidAnswer, token: null);
                 return true;
             }
+            ShownNumbers earlier = _jumps.Shown;
             _jumps.Hear(range);
-            // The first answer has named an event of this read, and the receiver has gone past it. So that one is gone, whatever the second answer says.
-            bool hasLostOne = _newest?.Position.SequenceNumber is { } newest && newest >= from && newest < number;
-            if (hasLostOne || Math.Max(range.OldestNumber, _oldest) >= from)
+            // An earlier answer has named an event of this read, and the receiver has gone past it. So that one is gone, whatever this answer says.
+            bool hasLostOne = earlier.Newest is { } newest && newest >= from && newest < number;
+            if (hasLostOne || Math.Max(range.OldestNumber, earlier.Oldest) >= from)
             {
                 // At the start's own number too: the receiver has just gone past that one, so the hub doesn't have it any more.
                 _gaps.Enqueue(new Gap(GapReason.StartUnavailable, LastKnown: null, position, Requested: from));
@@ -390,14 +402,7 @@ internal sealed class HubReader
         }
         // The other two each say which event it is.
         (Reference first, _) = LastingReceiver.Which(reading);
-        return LivePlace.Check(_start, first, messages.Count > 1 ? Look(messages[1]) : null);
-    }
-
-    /// <summary>Which event a message is. Null if that can't be told.</summary>
-    private EventPosition? Look(ReadOnlyMemory<byte> message)
-    {
-        LiveReading reading = _look.Read(message.Span);
-        return reading.Event is { } found ? PositionOf(found) : reading.Unreadable?.Position;
+        return LivePlace.Check(_start, first);
     }
 
     private static EventPosition PositionOf(EventHubsEvent found) => new(found.SequenceNumber, found.EnqueuedTime);
@@ -419,16 +424,35 @@ internal sealed class HubReader
         else if (check.Outcome is PlaceOutcome.SomethingLater && _start is Start.Resume resume)
         {
             GoOnAfter(resume.Event);
-            // Its gap item says already that events can be missing before the first one.
-            _isSettled = true;
+            // Its gap item says already that events can be missing before the first one. If the hub has confirmed the place, there is none, and a jump is one like any other.
+            _isSettled = _silence.Steps.Covers || !_silence.IsConfirmed;
         }
-        if (check.Gap is { } gap)
+        if (check.Gap is { } gap && !IsCovered(check))
         {
             _gaps.Enqueue(gap);
         }
         _due = check.Failure;
         _check = check;
         return check;
+    }
+
+    /// <summary>
+    /// The hub begins behind the event of the checkpoint, and that needs no gap item: one has come out before, or the hub has named the event as its newest one, and nothing had come
+    /// behind it by then (decision 0166).
+    /// </summary>
+    private bool IsCovered(PlaceCheck check) =>
+        check is { Outcome: PlaceOutcome.SomethingLater, Failure: null }
+        && (_silence.Steps.Covers || _silence.IsConfirmed);
+
+    /// <summary>Everything that the hub had for this read has gone, and nothing has come since. The item covers all up to the next event.</summary>
+    private void NoteGone()
+    {
+        _gaps.Enqueue(
+            _from is { } from
+                ? new Gap(GapReason.StartUnavailable, LastKnown: null, NextFound: null, Requested: from)
+                : new Gap(GapReason.LivePositionMissing, _lastHad ?? _behind, NextFound: null)
+        );
+        _isSettled = true;
     }
 
     private void GoOnAfter(Reference? last)
@@ -490,8 +514,14 @@ internal sealed class HubReader
     private async ValueTask<PartitionItem> ReadOnAsync(CancellationToken stop)
     {
         Events.Clear();
+        _silence.Counts = true;
         if ((await CheckAsync(stop).ConfigureAwait(false)).Outcome is PlaceOutcome.NoAnswer)
         {
+            if (_gaps.TryDequeue(out Gap gone))
+            {
+                Gap = gone;
+                return PartitionItem.Gap;
+            }
             throw new OperationCanceledException(stop);
         }
         while (true)
@@ -642,6 +672,7 @@ internal sealed class HubReader
     private void Take(LiveReading reading, EventPosition position)
     {
         _isSettled = false;
+        _silence.Steps.Came();
         _lastSeen = position.SequenceNumber;
         if (reading.Event is { } sound)
         {
@@ -677,7 +708,16 @@ internal sealed class HubReader
         }
         else if (delivery.Failure is { } why)
         {
+            if (_from is not null && (why.Mismatch is not null || why.PlaceLost is not null))
+            {
+                // Before the first event, only the newest one at the start can be told from another (decision 0161, point 2).
+                _gaps.Enqueue(new Gap(GapReason.PositionMismatch, LastKnown: null, NextFound: null));
+            }
             _due = why;
+        }
+        else if (delivery.IsGone)
+        {
+            NoteGone();
         }
         else
         {

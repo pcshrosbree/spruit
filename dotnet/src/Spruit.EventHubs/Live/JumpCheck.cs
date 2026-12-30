@@ -55,6 +55,9 @@ internal sealed class JumpCheck
     /// <summary>Why the read can't go on: what the program's own strategy threw, or a lack of memory. Null otherwise.</summary>
     public LiveFailure? Failure { get; private set; }
 
+    /// <summary>What all answers have shown that the reader has remembered.</summary>
+    public ShownNumbers Shown => _repeated.Shown;
+
     /// <summary>Another delivery is in hand. What the hub said before it came can't clear a jump in it, but it can still show a loss.</summary>
     public void Begin()
     {
@@ -63,7 +66,7 @@ internal sealed class JumpCheck
     }
 
     /// <summary>Remembers what an answer has shown that came before the delivery in hand, or for the start of the read.</summary>
-    /// <param name="range">The answer. Null if it named no event.</param>
+    /// <param name="range">The answer, also one to the question at a silent link. Null if it named no event.</param>
     public void Hear(PartitionRange? range) => _repeated.Shown = _repeated.Shown.With(range);
 
     /// <summary>What is known of a jump in this delivery without another question.</summary>

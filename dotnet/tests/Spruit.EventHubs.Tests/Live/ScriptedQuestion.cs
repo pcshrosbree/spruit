@@ -57,6 +57,13 @@ internal sealed class ScriptedQuestion : IHubQuestion
     }
 }
 
+/// <summary>A hub that says that the partition never had an event. After a break, that confirms no place, so a silent receiver is a failed try.</summary>
+internal sealed class NothingConfirmed : IHubQuestion
+{
+    public Task<RangeReply> AskAsync(RangeQuestion question, CancellationToken stop) =>
+        Task.FromResult(new RangeReply(QuestionWay.Https, new RangeAnswer(Range: null)));
+}
+
 /// <summary>A hub that has never removed anything. So each jump in the numbers is a hole.</summary>
 internal sealed class NothingGone : IHubQuestion
 {

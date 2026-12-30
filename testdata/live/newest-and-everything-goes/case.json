@@ -1,0 +1,20 @@
+{
+  "about": "The read begins behind event 44, the newest one. Events up to 50 come, and the hub removes them all before the receiver gives any. After the silence time, the hub names 50, and a new receiver at 44 brings nothing. The gap item names 45 as the number at which the read was to begin. Then 51 comes.",
+  "rules": ["ITEM-16", "ITEM-17", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Waits and says nothing",
+    "Gives a second gap item before event 51",
+    "Names 44 as the last event known"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "newest",
+  "first_checkpoint": {"after_undelivered_event": {"seq": 44, "offset": "9024", "enqueued": "2026-12-17T09:00:44.308Z"}},
+  "hub": {"holds": [43, 44], "last_given": 44},
+  "steps": [
+    {"arrives": 50, "ages_out": 50},
+    {"time_runs_out": "silence-of-the-live-link"},
+    {"arrives": 51}
+  ],
+  "lines_at_rest": [0, 0, 1, 2]
+}

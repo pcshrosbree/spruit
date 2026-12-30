@@ -22,7 +22,7 @@ namespace Spruit.EventHubs.Tests.Live;
 public sealed class LiveCaseTests
 {
     /// <summary>So that cases cannot get lost. There can be more, and each is read.</summary>
-    private const int AtLeast = 73;
+    private const int AtLeast = 84;
 
     internal const int MostEntries = 16_384;
 
@@ -31,6 +31,12 @@ public sealed class LiveCaseTests
 
     /// <summary>Beside events that come: the hub has removed its oldest ones up to this number before the open receiver gives anything.</summary>
     private const string AgesOut = "ages_out";
+
+    /// <summary>The step in which nothing happens until one of the reader's set times is over.</summary>
+    private const string TimeRunsOut = "time_runs_out";
+
+    private static readonly TimeSpan s_answerTime = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan s_silence = TimeSpan.FromMinutes(1);
 
     internal static readonly string s_root = Path.Combine(AppContext.BaseDirectory, "testdata", "live");
 
@@ -227,12 +233,16 @@ public sealed class LiveCaseTests
             HubPlace.Beginning,
             new WaitingLimits(most, long.MaxValue)
         );
+        SetClock clock = new();
         HubReader reader = new(
-            new HubAccess(connector, OneMoreTry(), Limit: null, new StorageMemory(), new SetClock(), hub),
+            new HubAccess(connector, OneMoreTry(), Limit: null, new StorageMemory(), clock, hub)
+            {
+                Silence = new SilenceTime(s_silence, static () => 0),
+            },
             request,
             StartOf(question),
             MostEntries,
-            TimeSpan.FromSeconds(10)
+            s_answerTime
         );
         List<JsonNode> lines = [];
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(
@@ -245,8 +255,20 @@ public sealed class LiveCaseTests
         {
             int wanted = atRest.GetInt32();
             await SignInStage.UntilAsync(() => (CountOf(lines) >= wanted && isAtRest()) || reading.IsCompleted);
-            CountOf(lines).ShouldBe(wanted);
-            if (steps.TryDequeue(out JsonElement step))
+            CountOf(lines).ShouldBe(wanted, $"{reader.Failure}");
+            if (!steps.TryDequeue(out JsonElement step))
+            {
+                break;
+            }
+            if (step.TryGetProperty(TimeRunsOut, out JsonElement time))
+            {
+                await RunOutAsync(clock, hub, reader, $"{time}", reading);
+            }
+            else if (IsAgeing(step, out long aged))
+            {
+                hub.Partition().AgeOut(aged);
+            }
+            else
             {
                 bool isBreak = step.TryGetProperty(Breaks, out JsonElement last);
                 long upTo = (isBreak ? last : step.GetProperty("arrives")).GetInt64();
@@ -292,6 +314,58 @@ public sealed class LiveCaseTests
             JsonNode.DeepEquals(line, JsonNode.Parse(wanted)).ShouldBeTrue($"{line.ToJsonString()}\n{wanted}");
         }
         CheckFailure(reader.Failure, question, lines);
+    }
+
+    /// <summary>Moves the clock until the reader has asked the hub, and until a new receiver has had its time if the reader opens one.</summary>
+    private static async Task RunOutAsync(SetClock clock, HubStandIn hub, HubReader reader, string time, Task reading)
+    {
+        // An opening over a connection takes a while, and has a time of its own.
+        await SignInStage.UntilAsync(() => reader.LastTrouble is null || reading.IsCompleted);
+        (int asked, int opened) = (hub.Questions, hub.Openings.Count);
+        if (string.Equals(time, "answer-time", StringComparison.Ordinal))
+        {
+            await WaitsForAsync(s_answerTime);
+            clock.Advance(s_answerTime);
+            await SignInStage.UntilAsync(() => hub.Questions > asked || reading.IsCompleted);
+            // Less than the half minute after which the connection counts as repaired. By then, the answer has been heard.
+            await WaitsForAsync(LastingReceiver.RepairedAfter - s_answerTime);
+            return;
+        }
+        time.ShouldBe("silence-of-the-live-link");
+        TimeSpan latest = Now() + (2 * s_silence);
+        while (true)
+        {
+            // The question sets a timer too, just before it is asked. To move the clock for that one would cut into the next silence.
+            await SignInStage.UntilAsync(() =>
+                hub.Questions > asked || reading.IsCompleted || (clock.Next is { } next && next != s_answerTime)
+            );
+            if (hub.Questions > asked || reading.IsCompleted)
+            {
+                break;
+            }
+            clock.Advance(clock.Next.GetValueOrDefault());
+            Now().ShouldBeLessThanOrEqualTo(latest, "the reader has to ask after its silence");
+        }
+        await SignInStage.UntilAsync(() =>
+            hub.Openings.Count > opened || clock.WaitsFor(Now() + s_silence) || reading.IsCompleted
+        );
+        if (hub.Openings.Count > opened)
+        {
+            await WaitsForAsync(s_answerTime);
+            clock.Advance(s_answerTime);
+        }
+
+        TimeSpan Now() => TimeSpan.FromTicks(clock.GetTimestamp());
+        Task WaitsForAsync(TimeSpan left) =>
+            SignInStage.UntilAsync(() => clock.WaitsFor(Now() + left) || reading.IsCompleted);
+    }
+
+    /// <summary>The step names nothing but events that the hub removes.</summary>
+    private static bool IsAgeing(JsonElement step, out long upTo)
+    {
+        bool isOnly = !step.TryGetProperty(Breaks, out _) && !step.TryGetProperty("arrives", out _);
+        upTo = isOnly ? step.GetProperty(AgesOut).GetInt64() : -1;
+        return isOnly;
     }
 
     /// <summary>A break before anything new has come counts as a failed try, and the one behind it succeeds. It waits for no time, so no test has to move a clock for it.</summary>
