@@ -79,6 +79,9 @@ internal sealed class FakeHub : IAsyncDisposable
     /// <summary>Serves the links for tokens. Null if it only notes what comes.</summary>
     public FakeTokenDesk? Desk { get; init; }
 
+    /// <summary>Serves the receiver's session. Null if there is no partition.</summary>
+    public FakePartition? Partition { get; init; }
+
     /// <summary>Fires when the test is over.</summary>
     public CancellationToken IsOver => _stop.Token;
 
@@ -91,7 +94,11 @@ internal sealed class FakeHub : IAsyncDisposable
     /// <summary>Ends when the client has closed the connection over TCP.</summary>
     public Task Closed => _closed.Task;
 
-    public static async Task<FakeHub> StartAsync(FakeGreeting? greeting = null, FakeTokenDesk? desk = null)
+    public static async Task<FakeHub> StartAsync(
+        FakeGreeting? greeting = null,
+        FakeTokenDesk? desk = null,
+        FakePartition? partition = null
+    )
     {
         using TcpListener listener = new(IPAddress.Loopback, 0);
         listener.Start();
@@ -106,6 +113,7 @@ internal sealed class FakeHub : IAsyncDisposable
         )
         {
             Desk = desk,
+            Partition = partition,
         };
 #pragma warning restore CA2000, IDISP001, IDISP004
         hub._running = hub.RunAsync();
@@ -152,7 +160,10 @@ internal sealed class FakeHub : IAsyncDisposable
             _reached.TrySetResult();
             while (await ReadFrameAsync() is { } frame)
             {
-                if (Desk is not null && await Desk.ServesAsync(this, frame))
+                if (
+                    (Partition is not null && await Partition.ServesAsync(this, frame))
+                    || (Desk is not null && await Desk.ServesAsync(this, frame))
+                )
                 {
                     continue;
                 }

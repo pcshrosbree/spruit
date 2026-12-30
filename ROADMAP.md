@@ -204,9 +204,9 @@ This is what exists in each language today:
 | Open an AMQP connection on it, and notice when it breaks or falls silent | built, not yet exposed | no code yet |
 | Hand the hub a token on it, and hear whether the hub takes it | built, not yet exposed | no code yet |
 | Get the token for a hub from your credential, and renew it in time | built, not yet exposed | no code yet |
-| Receive events from a hub | no code yet | no code yet |
+| Receive the messages of one partition from a hub | built, not yet exposed | no code yet |
 
-**Built, not yet exposed** means: the code is in the libraries, with tests. No program can call it yet. The reader of a partition's files doesn't get them from storage yet, and nothing receives events from a hub.
+**Built, not yet exposed** means: the code is in the libraries, with tests. No program can call it yet. The reader of a partition's files doesn't get them from storage yet, and no reader is joined to the hub.
 
 **A program can read one Capture file,** in .NET and in Rust: from a local disk, one block at a time, or from
 its bytes.
@@ -221,7 +221,7 @@ the rules for trying a request again, those for file names, those for telling a 
 bytes of a live message, and reading the hub's answer to the question how far a partition goes. Nothing sends that question yet.
 .NET can also get the whole list of a partition's files, page after page, read one Capture file from storage, part by part, and open an encrypted connection to a hub. It checks the
 hub's certificate, speaks AMQP on that connection, gets a token from the program's credential, hands it to the hub there, and
-renews it in time. Receiving events is still missing.
+renews it in time. It opens a receiver for one partition at a given place, and gets the messages from there on. So far, this has met only the hub of our own tests, and no real one.
 
 **The next part is joining the read of a file from storage to this reader,** so that it no longer needs files whole. Rust needs that read first.
 
