@@ -11,6 +11,7 @@ use tokio::time;
 
 use super::asking::{Answer, Tries, page_with_one_file, question, request_of};
 use super::entry_tests::properties;
+use super::file_part_tests::{answer_with, listed};
 use super::machine::{
     is_waiting, machine, sets_the_machine_back, sets_the_machine_forward, starts_the_machine,
 };
@@ -25,9 +26,10 @@ use crate::retry::steps::{EndReason, WhyNoToken};
 use crate::retry::strategy::RetryStrategy;
 use crate::retry::{RequestKind, RetryContext, RetryFailure, TryResult};
 use crate::storage::Unusable;
-use crate::storage::container::{Container, KindSender, PageSender};
+use crate::storage::container::{Container, KindSender, PageSender, PartSender};
 use crate::storage::entry_address::EntryAddress;
 use crate::storage::entry_kind::EntryKind;
+use crate::storage::file_part::FilePart;
 use crate::storage::held_place::HeldPlace;
 use crate::storage::list_page::WhichPage;
 use crate::storage::lookup::Lookup;
@@ -276,6 +278,21 @@ async fn a_question_about_an_entry_has_its_one_more_chance_too() {
     let meanwhile = [Meanwhile::RunsOut, Meanwhile::Nothing];
     let (outcome, heard) = decided(&keeper, RequestKind::ReadFile, sender, &meanwhile).await;
     assert_eq!(outcome.unwrap(), Ok(EntryKind::File));
+    assert_eq!(heard, [FAILED, THEN_ANSWERED]);
+    assert_eq!(tokens(&server), ["Bearer x", "Bearer y"]);
+}
+
+/// So has the request for a file.
+#[tokio::test]
+async fn a_request_for_a_file_has_its_one_more_chance_too() {
+    let server = refusing_until(1, answer_with(b"file", "0x8D")).await;
+    let (keeper, _) = keeper(&[Way::Gives("x", 600), Way::Gives("y", 7_200)]);
+    ask(&keeper, 60).await.unwrap();
+    let part = FilePart::whole(&listed(Some(4))).unwrap();
+    let sender = PartSender::asking(container(&server, &keeper), part);
+    let meanwhile = [Meanwhile::RunsOut, Meanwhile::Nothing];
+    let (outcome, heard) = decided(&keeper, RequestKind::ReadFile, sender, &meanwhile).await;
+    assert_eq!(outcome.unwrap(), Ok(b"file".to_vec()));
     assert_eq!(heard, [FAILED, THEN_ANSWERED]);
     assert_eq!(tokens(&server), ["Bearer x", "Bearer y"]);
 }
