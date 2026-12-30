@@ -2,7 +2,7 @@
 
 mod amqp_library_tests;
 mod amqp_tests;
-mod bytes;
+pub(super) mod bytes;
 mod convert_tests;
 mod cursor_tests;
 mod hub_fields_tests;

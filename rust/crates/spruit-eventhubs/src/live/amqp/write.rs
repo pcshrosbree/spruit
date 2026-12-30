@@ -37,9 +37,7 @@ pub(crate) fn frame(
     most: usize,
     contents: impl Fn(&mut Values),
 ) -> Result<Vec<u8>, NotWritten> {
-    let mut counted = Values::that_count();
-    contents(&mut counted);
-    let size = counted.length.saturating_add(HEADER_LENGTH);
+    let size = length(&contents).saturating_add(HEADER_LENGTH);
     let size_there = u32::try_from(size)
         .ok()
         .filter(|_| size <= most)
@@ -58,6 +56,13 @@ pub(crate) fn frame(
     values.put(&channel.to_be_bytes());
     contents(&mut values);
     Ok(values.bytes.unwrap_or_default())
+}
+
+/// How many bytes these contents have.
+pub(crate) fn length(contents: impl Fn(&mut Values)) -> usize {
+    let mut counted = Values::that_count();
+    contents(&mut counted);
+    counted.length
 }
 
 /// Our sign of life.
@@ -174,6 +179,10 @@ impl Values {
 fn length_of(length: usize) -> [u8; 4] {
     u32::try_from(length).unwrap_or(u32::MAX).to_be_bytes()
 }
+
+/// The two ways to log in without saying who we are.
+pub(crate) const MSSBCBS: &str = "MSSBCBS";
+pub(crate) const ANONYMOUS: &str = "ANONYMOUS";
 
 /// Chooses a way to log in. Nothing goes out with it: the token comes later, over a link.
 pub(crate) fn sasl_init(to: &mut Values, way: &'static str) {
@@ -346,6 +355,47 @@ pub(crate) fn transfer(
         });
     });
     message(to);
+}
+
+/// The message that hands a token to the hub. It has no `Debug`.
+#[derive(Clone, Copy)]
+pub(crate) struct PutToken<'a> {
+    /// The hub's answer names it.
+    pub(crate) id: &'a str,
+    pub(crate) answer_to: &'a str,
+    /// The hub that the token is for.
+    pub(crate) audience: &'a str,
+    /// In milliseconds since 1970.
+    pub(crate) runs_out: i64,
+    pub(crate) token: &'a str,
+}
+
+impl PutToken<'_> {
+    pub(crate) fn write(&self, to: &mut Values) {
+        to.described(code::PROPERTIES, |to| {
+            to.list(|to| {
+                to.string(self.id);
+                // Who sends it, to whom, and about what.
+                for _ in 0..3 {
+                    to.null();
+                }
+                to.string(self.answer_to);
+            });
+        });
+        to.described(code::APPLICATION_PROPERTIES, |to| {
+            to.map(|to| {
+                to.string("operation");
+                to.string("put-token");
+                to.string("type");
+                to.string("jwt");
+                to.string("name");
+                to.string(self.audience);
+                to.string("expiration");
+                to.timestamp(self.runs_out);
+            });
+        });
+        to.described(code::VALUE, |to| to.string(self.token));
+    }
 }
 
 /// Accepts and settles the hub's deliveries from `first` to `last`.
