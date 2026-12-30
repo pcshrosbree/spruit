@@ -6,6 +6,7 @@ mod blocks;
 mod format_error;
 mod header;
 mod inflate;
+mod inflate_codes;
 mod json;
 mod map_blocks;
 mod pieces;
