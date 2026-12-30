@@ -1,0 +1,18 @@
+{
+  "about": "The files end with event 3, and the hub with event 4. A start at the newest event begins right after the hub's end, so the reader skips all the events in the files, and event 4 too.",
+  "rules": ["ITEM-13", "ITEM-19"],
+  "wrong_reader": [
+    "Begins with the files, since the read is files first",
+    "Begins right after the end of the files, with event 4",
+    "Gives a mode change before the first event",
+    "Has no checkpoint before the first event"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "newest",
+  "first_checkpoint": {"after_undelivered_event": {"seq": 4, "offset": "4544", "enqueued": "2026-12-17T09:00:04.028Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [2, 4], "last_given": 4},
+  "steps": [{"arrives": 5}],
+  "lines_at_rest": [0, 1]
+}

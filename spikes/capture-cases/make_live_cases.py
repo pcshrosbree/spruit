@@ -465,8 +465,11 @@ class Model:
 
     def read_files(self, kind, value):
         if self.least is not None:
-            behind = self.files and self.files[-1]["seq"] < self.least
-            need(behind and not self.gap, "the model has a rule only for a number behind those of the files")
+            self.files_from_a_number()
+            return
+        if kind == "newest":
+            # The end is the hub's, so nothing of the files comes out (ITEM-19).
+            need(self.files and self.files[-1]["seq"] <= self.last, "the files end no later than the hub")
             return
         need(kind in ("earliest", "after_event"), "the model has no rule for this start in the files")
         if kind == "earliest" and not self.files:
@@ -481,6 +484,32 @@ class Model:
         need(ahead, "the files hold an event")
         if kind == "earliest" and self.held and not self.files_begin(ahead[0]):
             return
+        self.give_files(ahead)
+
+    def files_from_a_number(self):
+        """A start at a number, if there are files: what each origin holds decides, and not the hub alone (ITEM-19)."""
+        need(self.files, "the model has a rule for a number only if the files hold an event")
+        ahead = [event for event in self.files if event["seq"] >= self.least]
+        if not ahead:
+            # The hub brings it, now or later.
+            need(
+                not self.gap,
+                "the model has no rule for a number between the end of the files and the hub's first event",
+            )
+            return
+        behind = [seq for seq in self.held if seq >= self.least]
+        need(behind, "the model has no rule for a number that only the files have reached")
+        kind, first = self.found(behind[0])
+        need(kind == "event", "the model has no rule for a first event of the hub that cannot be read")
+        earliest = min(self.files[0]["seq"], self.held[0])
+        self.gap = ("start-unavailable", None, self.least) if earliest > self.least else None
+        self.first = self.start if self.gap else None
+        if first["seq"] < ahead[0]["seq"]:
+            # As for the earliest event, below.
+            need(len(self.files) == 1, "the model has no rule for the way back to the files")
+            return
+        same = first["seq"] > ahead[0]["seq"] or self.named(first) == self.named(ahead[0])
+        need(same, "the model has no rule for two events under the number of the start")
         self.give_files(ahead)
 
     def files_begin(self, event):
