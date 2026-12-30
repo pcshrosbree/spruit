@@ -22,6 +22,7 @@ use futures_core::Stream;
 use super::Unusable;
 use super::answer_error::AnswerError;
 use super::answer_head::AnswerHead;
+use super::arrived::{Arrived, Missing};
 use super::entry_address::EntryAddress;
 use super::entry_kind::EntryKind;
 use super::file_part::FilePart;
@@ -125,9 +126,10 @@ impl Container {
         drop(answer.await);
     }
 
-    /// Asks for a part of a file with one request, on the condition that the file is still the listed one. The watch in the context gets the bytes, and what the
-    /// library says of them counts for nothing.
-    async fn ask_for_part(&self, part: &FilePart, context: Context<'static>) {
+    /// Asks for what is missing of a part of a file with one request, on the condition that the file is still the listed one. The bytes go to those that have
+    /// come before, and what the library says of them counts for nothing.
+    async fn ask_for(&self, missing: &Missing, context: Context<'static>) {
+        let part = &missing.part;
         // The library divides what is longer than this into several requests.
         let one_request = usize::try_from(part.length).ok().and_then(NonZero::new);
         if one_request.is_none() {
@@ -137,7 +139,7 @@ impl Container {
             // In quotes, also if it is a star: without them, that would mean any version.
             if_match: Some(Etag::from(format!("\"{}\"", part.etag))),
             method_options: ClientMethodOptions {
-                context: context.with_value(part.clone()),
+                context: context.with_value(missing.clone()),
             },
             parallel: Some(NonZero::<usize>::MIN),
             partition_size: one_request,
@@ -362,10 +364,11 @@ impl Sender for KindSender {
     }
 }
 
-/// Asks for a part of a file.
+/// Asks for a part of a file. Each further try asks only for the bytes that do not count yet.
 pub(crate) struct PartSender {
     container: Container,
     part: FilePart,
+    arrived: Arrived,
     attempt: Attempt,
 }
 
@@ -373,9 +376,16 @@ impl PartSender {
     pub(crate) fn asking(container: Container, part: FilePart) -> Self {
         Self {
             container,
+            arrived: Arrived::none_of(part.length),
             part,
             attempt: Attempt::default(),
         }
+    }
+
+    /// Where the bytes are that count if the request fails.
+    #[cfg(test)]
+    pub(super) fn arrived(&self) -> Arrived {
+        self.arrived.clone()
     }
 }
 
@@ -392,9 +402,12 @@ impl Sender for PartSender {
 
     async fn send(&mut self, hearing: Hearing) -> Result<Self::Answer, TryFailure> {
         let (context, watch) = self.attempt.begins(&self.container, hearing);
-        self.container.ask_for_part(&self.part, context).await;
-        // No bytes and no failure: the library has not sent the request.
-        let said = Attempt::ends(&watch, || watch.takes_bytes().ok_or(Unusable::NoRequest));
+        let missing = self.arrived.missing_of(&self.part);
+        self.container.ask_for(&missing, context).await;
+        // No whole part and no failure: the library has not sent the request.
+        let said = Attempt::ends(&watch, || {
+            self.arrived.takes_whole().ok_or(Unusable::NoRequest)
+        });
         self.attempt.has_one_more_chance(said)
     }
 

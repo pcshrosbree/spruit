@@ -21,6 +21,7 @@ use crate::retry::silence::Silence;
 use crate::retry::{RetryFailure, StorageMemory, TryResult};
 use crate::storage::Unusable;
 use crate::storage::answer_error::AnswerError;
+use crate::storage::arrived::Arrived;
 use crate::storage::container::PartSender;
 use crate::storage::file_part::{FilePart, LONGEST_FILE, NotAsked, room};
 use crate::storage::list_page::Entry;
@@ -210,36 +211,6 @@ async fn a_request_for_a_file_has_the_address_of_the_question_about_it() {
     }
 }
 
-/// The bytes of the first try count for nothing: the next one asks for the whole file again.
-#[tokio::test]
-async fn after_an_answer_that_broke_off_the_whole_file_is_asked_for_again() {
-    let whole = answer_with(b"file", "0x8D");
-    let server = Server::with(move |number| {
-        let sent = if number == 0 {
-            // The first two bytes, and they are others.
-            let head = whole.len() - 4;
-            [&whole[..head], b"xx"].concat()
-        } else {
-            whole.clone()
-        };
-        vec![Step::Send(sent), Step::Close]
-    })
-    .await;
-    let strategy = Tries::at_most(2);
-    let part = FilePart::whole(&listed(Some(4))).unwrap();
-    let outcome = question(asking(&server, part), &strategy).outcome().await;
-    assert_eq!(outcome.unwrap(), Ok(b"file".to_vec()));
-    assert_eq!(strategy.heard(), [TryResult::Failed, TryResult::Answered]);
-    let requests = server.requests();
-    let ranges: Vec<_> = requests
-        .iter()
-        .flat_map(|head| head.lines())
-        .filter(|line| line.to_lowercase().contains("range:"))
-        .map(|line| line.split_once(": ").unwrap().1)
-        .collect();
-    assert_eq!(ranges, ["bytes=0-3"; 2]);
-}
-
 /// An answer that is wrong for good ends the request without another try, and the strategy hears that the try was answered.
 #[tokio::test]
 async fn an_answer_that_is_wrong_is_not_asked_for_again() {
@@ -267,7 +238,7 @@ async fn nothing_that_the_server_wrote_comes_out_with_a_refused_file() {
     }
 }
 
-/// The library has a way of its own to ask once more. Whatever it does, a try is one request, and nothing prints the bytes that this one has brought.
+/// The library has a way of its own to ask once more. Whatever it does, a try is one request.
 #[tokio::test]
 async fn a_try_sends_one_request_even_if_the_library_sends_two() {
     let server = Server::always(answer_with(b"file", "0x8D")).await;
@@ -276,10 +247,12 @@ async fn a_try_sends_one_request_even_if_the_library_sends_two() {
     let watch = Watch::telling(Silence::of(ReadFile).hearing());
     let until = OffsetDateTime::UNIX_EPOCH + Duration::from_secs(1);
     let token = Token::of(&AccessToken::new("text", until)).unwrap();
+    let part = FilePart::whole(&listed(Some(4))).unwrap();
+    let arrived = Arrived::none_of(4);
     let context = Context::new()
         .with_value(watch.clone())
         .with_value(token)
-        .with_value(FilePart::whole(&listed(Some(4))).unwrap());
+        .with_value(arrived.missing_of(&part));
     let url: Url = format!("{}/a", server.container()).parse().unwrap();
     for _ in 0..2 {
         let mut request = Request::new(url.clone(), Method::Get);
@@ -290,7 +263,7 @@ async fn a_try_sends_one_request_even_if_the_library_sends_two() {
     assert_eq!(watch.fault(), None);
     let shown = format!("{watch:?}{watch:#?}");
     assert!(!shown.contains("102") && !shown.contains("file"), "{shown}");
-    assert_eq!(watch.takes_bytes(), Some(b"file".to_vec()));
+    assert_eq!(arrived.takes_whole(), Some(b"file".to_vec()));
 }
 
 #[tokio::test(start_paused = true)]

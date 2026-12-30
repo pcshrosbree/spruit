@@ -3,11 +3,10 @@
 //! The library's own one has time limits of its own and does not say which step has failed. This one sends each request once and has no
 //! time limit: the task around the request has them all.
 
-use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use azure_core::error::ErrorKind;
@@ -19,8 +18,8 @@ use reqwest::{Client, ClientBuilder, Response, redirect};
 
 use super::Unusable;
 use super::answer_head::{AnswerHead, only};
+use super::arrived::Missing;
 use super::entry_kind::EntryKind;
-use super::file_part::{self, FilePart};
 use super::lookup::{Lookup, NameNotFound};
 use super::page_bounds::{self, MOST_BYTES};
 use super::page_shape;
@@ -49,27 +48,8 @@ pub(super) struct Watch {
     fault: Arc<OnceLock<Fault>>,
     head: Arc<OnceLock<AnswerHead>>,
     kind: Arc<OnceLock<EntryKind>>,
-    brought: Brought,
     /// A try is one request. The library has a way of its own to send a second one.
     has_asked: Arc<AtomicBool>,
-}
-
-/// The bytes of a part of a file, once the whole part is there. They are the program's data, so nothing prints them.
-#[derive(Clone, Default)]
-struct Brought(Arc<Mutex<Option<Vec<u8>>>>);
-
-impl fmt::Debug for Brought {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Brought").finish_non_exhaustive()
-    }
-}
-
-impl Brought {
-    /// Nothing can panic while it is locked, so it is never poisoned.
-    fn put(&self, bytes: Option<Vec<u8>>) -> Option<Vec<u8>> {
-        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        std::mem::replace(&mut held, bytes)
-    }
 }
 
 impl Watch {
@@ -79,7 +59,6 @@ impl Watch {
             fault: Arc::default(),
             head: Arc::default(),
             kind: Arc::default(),
-            brought: Brought::default(),
             has_asked: Arc::default(),
         }
     }
@@ -96,11 +75,6 @@ impl Watch {
     /// `None` as long as no properties of an entry have come.
     pub(super) fn kind(&self) -> Option<EntryKind> {
         self.kind.get().copied()
-    }
-
-    /// The bytes of the part that was asked for, once. `None` as long as they have not all come.
-    pub(super) fn takes_bytes(&self) -> Option<Vec<u8>> {
-        self.brought.put(None)
     }
 }
 
@@ -152,12 +126,9 @@ impl Wire {
         if watch.has_asked.swap(true, Ordering::Relaxed) {
             return Err(ErrorKind::Other.into_error());
         }
-        if let Some(part) = context.value::<FilePart>() {
-            match self.part(part, request, watch, token).await {
-                Ok(bytes) => drop(watch.brought.put(Some(bytes))),
-                Err(fault) => {
-                    watch.fault.get_or_init(|| fault);
-                }
+        if let Some(missing) = context.value::<Missing>() {
+            if let Err(fault) = self.part(missing, request, watch, token).await {
+                watch.fault.get_or_init(|| fault);
             }
             // The library gets no byte of the file, and has nothing left to do: an answer would only make it look for more parts.
             return Err(ErrorKind::Io.into_error());
@@ -210,55 +181,52 @@ impl Wire {
         Ok(page)
     }
 
-    /// Sends the request once and takes the part in. The bytes belong to this try alone: they go with its future, which the library runs in no task of its own.
+    /// Sends the request once and takes in what is missing of the part. The library runs this in no task of its own, so nothing comes in any more once the try has
+    /// been given up.
     async fn part(
         &self,
-        part: &FilePart,
+        missing: &Missing,
         request: &Request,
         watch: &Watch,
         token: &Token,
-    ) -> Result<Vec<u8>, Fault> {
-        let bytes = self.bytes(part, request, watch, token).await;
+    ) -> Result<(), Fault> {
+        let is_there = self.bytes(missing, request, watch, token).await;
         watch.hearing.stands_still();
-        bytes
+        is_there
     }
 
     async fn bytes(
         &self,
-        part: &FilePart,
+        missing: &Missing,
         request: &Request,
         watch: &Watch,
         token: &Token,
-    ) -> Result<Vec<u8>, Fault> {
+    ) -> Result<(), Fault> {
         let (mut answer, head) = self.heard(request, watch, token).await?;
         if let Some(failure) = head.failure(answer.headers(), (self.since_1970)()) {
             return Err(Fault::Again(failure));
         }
+        let part = &missing.part;
         part.is_brought_by(head, answer.headers())
             .map_err(Fault::Final)?;
-        let no_memory = Fault::Final(Unusable::NoMemory);
-        let most = usize::try_from(part.length).map_err(|_| no_memory)?;
-        let mut bytes = Vec::new();
-        // The part is there only once the answer has ended, and not with its last byte (decision 0127, point 5).
-        while let Some(piece) = answer.chunk().await.map_err(|error| why(&error))? {
+        loop {
+            let piece = answer.chunk().await.map_err(|error| why(&error))?;
             watch.hearing.begins_anew();
-            if piece.len() > most.saturating_sub(bytes.len()) {
-                return Err(Fault::Final(Unusable::Unexpected));
+            // The try has failed by then, and what comes later changes nothing (decision 0127, point 6). Its task says why it has failed.
+            if watch.hearing.was_too_long() {
+                return Err(broken_off());
             }
-            let needed = bytes.len().saturating_add(piece.len());
-            if needed > bytes.capacity() {
-                // By what has come, and never by what the answer says of its length.
-                let room = file_part::room(needed, most);
-                bytes
-                    .try_reserve_exact(room.saturating_sub(bytes.len()))
-                    .map_err(|_| no_memory)?;
-            }
-            bytes.extend_from_slice(&piece);
+            let Some(piece) = piece else {
+                break;
+            };
+            missing.add(&piece).map_err(Fault::Final)?;
         }
-        if bytes.len() < most {
-            return Err(broken_off());
+        // The part is there only once the answer has ended, and not with its last byte (decision 0127, point 5).
+        if missing.answer_is_over() {
+            Ok(())
+        } else {
+            Err(broken_off())
         }
-        Ok(bytes)
     }
 
     /// Sends the request once. What comes back has the status 200, and nothing of its body has been read.
