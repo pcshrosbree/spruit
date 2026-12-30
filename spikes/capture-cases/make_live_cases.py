@@ -567,6 +567,32 @@ class Model:
         need(same, "the model has no rule for another event under the number of the remembered one")
         self.give_files(ahead)
 
+    def files_fall_silent(self):
+        """No file has come for the silence time of the files, although the hub has held a later event (ITEM-12, files-stalled)."""
+        need(self.stays, "the model has a rule only for a read that waits after a check that has not passed")
+        need(self.case["read"] == "files-first", "the model has no rule for silent files in a read that is live first")
+        known = self.reference
+        need(self.last > known["seq"], "without a later event in the hub, the files have not stalled")
+        self.stays = False
+        # The hub is checked once more. The files hold the last event, so it is compared with the hub's first one from there on.
+        place = next((seq for seq in self.held if seq >= known["seq"]), None)
+        need(place is not None, "the model has no rule for a check that gets no answer")
+        kind, first = self.found(place)
+        need(kind == "event", "the model has no rule for a forced switch that meets such a message")
+        if first["seq"] == known["seq"]:
+            need(first["enqueued"] != known["enqueued"], "the hub does not get back an event that it did not have")
+            # The gap item for this disagreement has come already (ITEM-18, "A mismatch").
+            self.other = self.named(first)
+            self.end("position-mismatch")
+            return
+        same = self.remembered and self.named(first) == self.named(self.remembered)
+        need(same, "the model has a rule only if the hub still begins with the event that the check has found")
+        self.lines.append(
+            {"mode_change": {"from": "files", "to": "live", "reason": "files-stalled", "reference": known["seq"]}}
+        )
+        self.gap = ("live-position-missing", known, None)
+        self.after = known["seq"]
+
     def goes_live(self, reason):
         """The check at a switch by choice, by the hub's first event from the reference on, and what follows (ITEM-18)."""
         known = self.reference
@@ -604,6 +630,8 @@ class Model:
                 self.last = step["arrives"]
             elif step and "file_comes" in step:
                 self.file_comes(step["file_comes"])
+            elif step and "time_runs_out" in step:
+                self.files_fall_silent()
             elif step:
                 self.held = [seq for seq in self.held if seq > step["ages_out"]]
             if not self.over and not self.stays:
@@ -691,8 +719,12 @@ def check_case(case, rules, events, files):
     need(last == -1 or last in events, "the last number given is that of an event of the case")
     for step in case["steps"]:
         need(
-            len(step) == 1 and set(step) <= {"arrives", "ages_out", "file_comes"}, "a step is one that the README names"
+            len(step) == 1 and set(step) <= {"arrives", "ages_out", "file_comes", "time_runs_out"},
+            "a step is one that the README names",
         )
+        if "time_runs_out" in step:
+            need(step["time_runs_out"] == "silence-of-the-files", "a time that runs out is one that the README names")
+            continue
         value = next(iter(step.values()))
         need("file_comes" in step or is_long(value) and value in events, "a step names an event of the case")
     given = {seq for blocks in files.values() for block in blocks for seq in block}
