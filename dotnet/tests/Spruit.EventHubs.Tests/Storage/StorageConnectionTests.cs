@@ -13,6 +13,7 @@ using Azure.Core.Pipeline;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using Shouldly;
+using Spruit.EventHubs.Connecting;
 using Spruit.EventHubs.Retries;
 using Spruit.EventHubs.Storage;
 using Xunit;
@@ -265,7 +266,7 @@ public sealed class StorageConnectionTests
         IPAddress[] addresses = [IPAddress.IPv6Loopback, IPAddress.IPv6Loopback, IPAddress.IPv6Loopback];
         addresses[place] = IPAddress.Loopback;
 
-        await using Stream connection = await StorageConnection.ConnectAsync(addresses, port, Cancel);
+        await using Stream connection = await TcpConnection.ConnectAsync(addresses, port, Cancel);
 
         using TcpClient accepted = await listener
             .AcceptTcpClientAsync(Cancel)
@@ -283,7 +284,7 @@ public sealed class StorageConnectionTests
         using TcpListener listener = new(IPAddress.IPv6Loopback, 0);
         listener.Start();
 
-        await using Stream connection = await StorageConnection.ConnectAsync(
+        await using Stream connection = await TcpConnection.ConnectAsync(
             [IPAddress.IPv6Loopback],
             ((IPEndPoint)listener.LocalEndpoint).Port,
             Cancel
