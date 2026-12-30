@@ -165,6 +165,7 @@ decisions/0143-two-rules-for-a-writer-the-second-60-and-spaces-in-a-content-type
 decisions/0144-the-token-that-spruit-holds-counts-as-a-request-goes-on.html
 decisions/0146-which-token-a-request-to-storage-goes-out-with.html
 decisions/0147-ending-a-batch-that-is-over-does-nothing.html
+decisions/0148-when-memory-runs-out-while-a-hubs-token-is-fetched.html
 decisions/0149-a-writer-keeps-two-rules-of-cloudevents-draft.html
 decisions/README.html
 guide/delivery.html

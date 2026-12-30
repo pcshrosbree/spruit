@@ -282,5 +282,7 @@
   href: ../../../decisions/0146-which-token-a-request-to-storage-goes-out-with.md
 - name: "0147. Ending a batch that is over does nothing"
   href: ../../../decisions/0147-ending-a-batch-that-is-over-does-nothing.md
+- name: "0148. When memory runs out in .NET while a hub's token is fetched"
+  href: ../../../decisions/0148-when-memory-runs-out-while-a-hubs-token-is-fetched.md
 - name: "0149. A writer keeps two rules of CloudEvents' draft"
   href: ../../../decisions/0149-a-writer-keeps-two-rules-of-cloudevents-draft.md
