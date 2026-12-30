@@ -337,21 +337,19 @@ fn without_time_limit(client: ClientBuilder) -> ClientBuilder {
 /// The most digits that a length can have (ITEM-24).
 const MOST_DIGITS: usize = 19;
 
-/// Whether the header `Content-Length` can be right (ITEM-24).
+/// Whether the header `Content-Length` can be right (ITEM-24). If it is there more than once, each has to be possible.
 pub(super) fn has_possible_length(headers: &HeaderMap) -> bool {
     // With it, the other header does not count.
     if headers.contains_key(TRANSFER_ENCODING) {
         return true;
     }
-    let mut lengths = headers.get_all(CONTENT_LENGTH).iter();
-    let (Some(length), None) = (lengths.next(), lengths.next()) else {
-        return true;
-    };
-    length.len() <= MOST_DIGITS
-        && length.as_bytes().iter().all(u8::is_ascii_digit)
-        && length
-            .to_str()
-            .is_ok_and(|length| length.parse::<i64>().is_ok())
+    headers.get_all(CONTENT_LENGTH).iter().all(|length| {
+        length.len() <= MOST_DIGITS
+            && length.as_bytes().iter().all(u8::is_ascii_digit)
+            && length
+                .to_str()
+                .is_ok_and(|length| length.parse::<i64>().is_ok())
+    })
 }
 
 const fn broken_off() -> Fault {

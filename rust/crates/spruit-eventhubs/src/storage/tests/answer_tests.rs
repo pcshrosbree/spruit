@@ -65,6 +65,19 @@ fn a_length_can_be_right_only_as_a_number_that_is_not_too_large() {
     assert!(can_be_right(&[]));
 }
 
+/// Such headers are made here by hand alone. No server of a test sends them.
+#[test]
+fn each_of_several_lengths_has_to_be_a_possible_one() {
+    let can_be_right = |of: &[(&str, &str)]| has_possible_length(&headers(of));
+    for lengths in [["ten", "x"], ["7", "ten"], ["ten", "7"]] {
+        let several = lengths.map(|length| ("content-length", length));
+        assert!(!can_be_right(&several), "{lengths:?}");
+        let [first, second] = several;
+        let chunked = [first, second, ("transfer-encoding", "chunked")];
+        assert!(can_be_right(&chunked), "{lengths:?}");
+    }
+}
+
 /// Storage was busy, but nobody has seen that. So the strategy does not hear of it, nor of the wait.
 #[tokio::test]
 async fn a_busy_answer_with_an_invalid_length_tells_of_no_status_and_no_wait() {
