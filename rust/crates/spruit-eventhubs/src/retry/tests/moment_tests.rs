@@ -4,16 +4,19 @@
 use std::future::{self, Future};
 use std::panic;
 use std::pin::pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, sync_channel};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tokio::sync::oneshot;
+use tokio::runtime::Builder;
+use tokio::sync::{Notify, oneshot};
 use tokio::task;
 use tokio::time::{self, Instant};
 
 use super::run_tests::{BUSY, Listening, MINUTE, Scripted, Way, begin, paused_runtime};
 use crate::retry::clock::TimeLimit;
+use crate::retry::programs_own::Shared;
 use crate::retry::run::{NotReady, Request, RequestError, Sender, SharedPanic, caught, start};
 use crate::retry::silence::{Hearing, Silence};
 use crate::retry::steps::{EndReason, TryFailure, WhyNoToken};
@@ -94,7 +97,13 @@ fn cancelled_as_it_passes(
             outcome,
         };
         let request = request(RequestKind::ReadFile, None);
-        let running = start(request, Arc::clone(&strategy) as _, Arc::default(), sender).unwrap();
+        let running = start(
+            request,
+            Shared::of(Arc::clone(&strategy) as _),
+            Arc::default(),
+            sender,
+        )
+        .unwrap();
         // Then the request waits at its place.
         time::sleep(SECOND).await;
         signal.send(()).unwrap();
@@ -201,10 +210,15 @@ fn a_failure_to_connect_counts_only_before_thirty_silent_seconds() {
             let request = request(RequestKind::ListFiles, limit);
             let strategy = Arc::new(Listening::default());
             let outcome = paused_runtime().block_on(async {
-                start(request, strategy, Arc::default(), FailsAfter(after, why))
-                    .unwrap()
-                    .outcome()
-                    .await
+                start(
+                    request,
+                    Shared::of(strategy),
+                    Arc::default(),
+                    FailsAfter(after, why),
+                )
+                .unwrap()
+                .outcome()
+                .await
             });
             let Err(RequestError::Ended { end, .. }) = outcome else {
                 panic!("{outcome:?}");
@@ -267,7 +281,7 @@ fn a_request_that_is_dropped_before_it_begins_prepares_nothing() {
         let request = request(RequestKind::ReadFile, None);
         let running = start(
             request,
-            Arc::new(Listening::default()),
+            Shared::of(Arc::new(Listening::default())),
             Arc::default(),
             sender,
         );
@@ -325,7 +339,7 @@ impl Sender for NoNewToken {
 }
 
 #[test]
-fn the_limit_goes_before_a_token_that_does_not_come_at_the_same_moment() {
+fn a_renewal_that_brings_no_token_goes_before_the_limit_at_the_same_moment() {
     let reason_with = |limit| {
         paused_runtime().block_on(async {
             let sender = NoNewToken {
@@ -334,7 +348,7 @@ fn the_limit_goes_before_a_token_that_does_not_come_at_the_same_moment() {
             };
             let strategy = Arc::new(Listening::granting(5 * SECOND));
             let request = request(RequestKind::ReadFile, Some(limit));
-            let mut running = start(request, strategy, Arc::default(), sender).unwrap();
+            let mut running = start(request, Shared::of(strategy), Arc::default(), sender).unwrap();
             match running.outcome().await {
                 Err(RequestError::Ended { end, .. }) => end.reason,
                 other => panic!("{other:?}"),
@@ -342,9 +356,9 @@ fn the_limit_goes_before_a_token_that_does_not_come_at_the_same_moment() {
         })
     };
 
-    assert_eq!(reason_with(10 * SECOND), EndReason::TimeIsUp);
+    assert_eq!(reason_with(9 * SECOND), EndReason::TimeIsUp);
     assert_eq!(
-        reason_with(11 * SECOND),
+        reason_with(10 * SECOND),
         EndReason::NoToken(WhyNoToken::Failed)
     );
 }
@@ -359,7 +373,7 @@ fn no_token_is_fetched_after_a_wait_that_ends_with_a_cancellation() {
         };
         let strategy = Arc::new(Listening::granting(5 * SECOND));
         let request = request(RequestKind::ReadFile, None);
-        let running = start(request, strategy, Arc::default(), sender).unwrap();
+        let running = start(request, Shared::of(strategy), Arc::default(), sender).unwrap();
         // Both timers fire in one turn. A runtime of the current thread then polls what it blocks on before any task, so the task sees
         // the end of its wait and the cancellation at once.
         time::sleep(5 * SECOND).await;
@@ -404,7 +418,13 @@ fn first_heard_of_busy(limit: Option<Duration>, at: Option<Duration>) -> Option<
         let busy = Busy {
             has_begun: Arc::clone(&has_begun),
         };
-        let running = start(request, Arc::clone(&strategy) as _, Arc::default(), busy).unwrap();
+        let running = start(
+            request,
+            Shared::of(Arc::clone(&strategy) as _),
+            Arc::default(),
+            busy,
+        )
+        .unwrap();
         for _ in 0..OFTEN {
             if has_begun.load(Ordering::Relaxed) {
                 break;
@@ -493,7 +513,7 @@ fn tries_that_fail_at_once_without_a_wait_let_other_tasks_run() {
         let request = request(RequestKind::ReadFile, None);
         let running = start(
             request,
-            Arc::new(Listening::default()),
+            Shared::of(Arc::new(Listening::default())),
             Arc::default(),
             sender,
         );
@@ -580,14 +600,14 @@ fn a_wait_and_a_limit_can_be_longer_than_a_sleep_of_tokio() {
     paused_runtime().block_on(async {
         let long_wait = start(
             request(RequestKind::GetToken, None),
-            Arc::clone(&waiting) as _,
+            Shared::of(Arc::clone(&waiting) as _),
             Arc::default(),
             Scripted::trying(&[Way::Hangs]),
         )
         .unwrap();
         let long_limit = start(
             request(RequestKind::GetToken, Some(Duration::MAX)),
-            Arc::clone(&trying) as _,
+            Shared::of(Arc::clone(&trying) as _),
             Arc::default(),
             Scripted::trying(&[Way::Hangs]),
         )
@@ -665,6 +685,52 @@ fn a_second_panic_that_brings_a_third_leaves_the_first_and_one_ended() {
     assert_eq!(strategy.heard.load(Ordering::Relaxed), 1);
 }
 
+/// The first panic reaches the program although the second one, in `ended`, blocks its thread as it is dropped.
+#[test]
+fn a_second_panic_that_blocks_as_it_goes_does_not_hold_up_the_first() {
+    struct BlocksWhenDropped(Receiver<()>);
+
+    impl Drop for BlocksWhenDropped {
+        fn drop(&mut self) {
+            // If the test has failed meanwhile, it ends by itself.
+            let (Ok(()) | Err(_)) = self.0.recv_timeout(MINUTE);
+        }
+    }
+
+    struct PanicsTwice(Mutex<Option<Receiver<()>>>);
+
+    impl RetryStrategy for PanicsTwice {
+        fn wait_before(&self, _next: &RetryContext) -> Option<Duration> {
+            Some(Duration::ZERO)
+        }
+
+        fn may_send(&self, _next: &RetryContext) -> bool {
+            panic::resume_unwind(Box::new("first"));
+        }
+
+        fn ended(&self, _what: &RetryContext, _result: TryResult) {
+            let goes_on = self.0.lock().unwrap().take().unwrap();
+            panic::resume_unwind(Box::new(BlocksWhenDropped(goes_on)));
+        }
+    }
+
+    let (lets_go, goes_on) = sync_channel(1);
+    let strategy = Arc::new(PanicsTwice(Mutex::new(Some(goes_on))));
+    let mut builder = Builder::new_multi_thread();
+    let runtime = builder.worker_threads(2).enable_time().build().unwrap();
+    let outcome = runtime.block_on(async {
+        let sender = Scripted::trying(&[Way::Works]);
+        let mut running = begin(strategy, None, sender).unwrap();
+        time::timeout(MINUTE / 3, running.outcome()).await
+    });
+    lets_go.send(()).unwrap();
+    let Ok(Err(RequestError::StrategyPanicked(panic))) = outcome else {
+        panic!("{outcome:?}");
+    };
+    let payload = panic.into_inner().unwrap();
+    assert_eq!(payload.downcast_ref::<&str>(), Some(&"first"));
+}
+
 #[test]
 fn a_panic_that_nobody_takes_does_no_harm_when_the_request_is_dropped() {
     struct PanicsAtOnce;
@@ -706,7 +772,7 @@ fn a_panic_that_brings_another_does_not_end_the_process_after_one_of_the_sender(
 
     let outcome = outcome_with(&strategy, Way::Panics);
 
-    assert!(matches!(outcome, Err(RequestError::TaskIsGone)));
+    assert!(matches!(outcome, Err(RequestError::SpruitIsAtFault)));
     assert_eq!(strategy.heard.load(Ordering::Relaxed), 1);
 }
 
@@ -718,7 +784,13 @@ fn a_request_for_a_token_has_no_silence() {
     paused_runtime().block_on(async {
         let sender = Scripted::trying(&[Way::Hangs]);
         let request = request(RequestKind::GetToken, None);
-        let running = start(request, Arc::clone(&strategy) as _, Arc::default(), sender).unwrap();
+        let running = start(
+            request,
+            Shared::of(Arc::clone(&strategy) as _),
+            Arc::default(),
+            sender,
+        )
+        .unwrap();
         time::sleep(MINUTE).await;
 
         assert_eq!(strategy.questions.load(Ordering::Relaxed), 2);
@@ -754,11 +826,52 @@ fn a_panic_about_the_token_goes_before_the_limit_at_the_same_moment() {
         let sender = PanicAboutTheToken(SharedPanic::of(panic));
         let request = request(RequestKind::ReadFile, Some(5 * SECOND));
         let strategy = Arc::new(Listening::default());
-        let mut running = start(request, strategy, Arc::default(), sender).unwrap();
+        let mut running = start(request, Shared::of(strategy), Arc::default(), sender).unwrap();
         let outcome = running.outcome().await;
         let is_the_panic = matches!(outcome, Err(RequestError::StrategyPanicked(_)));
         assert!(is_the_panic, "{outcome:?}");
     });
+}
+
+/// It hears at the end of its limit that no token has come.
+struct NoTokenAtTheLimit(WhyNoToken);
+
+impl Sender for NoTokenAtTheLimit {
+    type Answer = ();
+
+    async fn prepare(&mut self, _limit: TimeLimit) -> Result<(), NotReady> {
+        time::sleep(5 * SECOND).await;
+        Err(NotReady::NoToken(self.0))
+    }
+
+    async fn renew(&mut self, _limit: TimeLimit) -> Result<(), NotReady> {
+        Ok(())
+    }
+
+    async fn send(&mut self, _hearing: Hearing) -> Result<(), TryFailure> {
+        Ok(())
+    }
+}
+
+#[test]
+fn that_no_token_comes_goes_before_the_limit_at_the_same_moment() {
+    let ends = |why| {
+        paused_runtime().block_on(async {
+            let request = request(RequestKind::ReadFile, Some(5 * SECOND));
+            let strategy = Arc::new(Listening::default());
+            let sender = NoTokenAtTheLimit(why);
+            let mut running = start(request, Shared::of(strategy), Arc::default(), sender).unwrap();
+            match running.outcome().await {
+                Err(RequestError::Ended { end, .. }) => end.reason,
+                other => panic!("{other:?}"),
+            }
+        })
+    };
+    for why in [WhyNoToken::Refused, WhyNoToken::GivenUp, WhyNoToken::Failed] {
+        assert_eq!(ends(why), EndReason::NoToken(why));
+    }
+    // A mistake of Spruit's own doesn't (decision 0133, point 3).
+    assert_eq!(ends(WhyNoToken::SpruitIsAtFault), EndReason::TimeIsUp);
 }
 
 /// Both have waited for the token. The program drops the first one before it hears how that ended.
@@ -772,7 +885,7 @@ fn a_panic_that_one_program_never_hears_of_goes_to_the_other() {
             let request = request(RequestKind::ReadFile, None);
             start(
                 request,
-                Arc::new(Listening::default()),
+                Shared::of(Arc::new(Listening::default())),
                 Arc::default(),
                 sender,
             )
@@ -791,4 +904,95 @@ fn a_panic_that_one_program_never_hears_of_goes_to_the_other() {
         let reason = EndReason::NoToken(WhyNoToken::StrategyPanicked);
         assert_eq!((end.reason, end.tries), (reason, 0));
     });
+}
+
+/// Wakes another task of the program's as the last thing before the strategy is called.
+struct Wakes {
+    other: Arc<Notify>,
+    in_prepare: bool,
+}
+
+impl Sender for Wakes {
+    type Answer = ();
+
+    async fn prepare(&mut self, _limit: TimeLimit) -> Result<(), NotReady> {
+        if self.in_prepare {
+            self.other.notify_one();
+        }
+        Ok(())
+    }
+
+    async fn renew(&mut self, _limit: TimeLimit) -> Result<(), NotReady> {
+        Ok(())
+    }
+
+    async fn send(&mut self, _hearing: Hearing) -> Result<(), TryFailure> {
+        if !self.in_prepare {
+            self.other.notify_one();
+        }
+        Ok(())
+    }
+}
+
+/// The request wakes another task, such as the one that fetches a token for others, and then its strategy blocks the thread. The other thread is free, so the
+/// other task goes on.
+#[test]
+fn a_task_that_a_request_has_woken_goes_on_while_the_strategy_blocks() {
+    struct Blocks {
+        in_wait_before: bool,
+        goes_on: Mutex<Receiver<()>>,
+    }
+
+    impl Blocks {
+        fn blocks(&self) {
+            // If the test has failed meanwhile, it ends by itself.
+            let goes_on = self.goes_on.lock().unwrap();
+            let (Ok(()) | Err(_)) = goes_on.recv_timeout(MINUTE);
+        }
+    }
+
+    impl RetryStrategy for Blocks {
+        fn wait_before(&self, _next: &RetryContext) -> Option<Duration> {
+            if self.in_wait_before {
+                self.blocks();
+            }
+            Some(Duration::ZERO)
+        }
+
+        fn ended(&self, _what: &RetryContext, _result: TryResult) {
+            if !self.in_wait_before {
+                self.blocks();
+            }
+        }
+    }
+
+    for in_wait_before in [true, false] {
+        let mut builder = Builder::new_multi_thread();
+        let runtime = builder.worker_threads(2).enable_time().build().unwrap();
+        let other = Arc::<Notify>::default();
+        let waits = runtime.spawn({
+            let other = Arc::clone(&other);
+            async move { other.notified().await }
+        });
+        let (lets_go, goes_on) = sync_channel(1);
+        let strategy = Arc::new(Blocks {
+            in_wait_before,
+            goes_on: Mutex::new(goes_on),
+        });
+        let goes_on = runtime.block_on(async {
+            // The other task sleeps by then.
+            time::sleep(SECOND / 5).await;
+            let request = request(RequestKind::ReadFile, None);
+            let sender = Wakes {
+                other,
+                in_prepare: in_wait_before,
+            };
+            let running = start(request, Shared::of(strategy), Arc::default(), sender).unwrap();
+            let goes_on = time::timeout(MINUTE / 3, waits).await;
+            lets_go.send(()).unwrap();
+            drop(running);
+            goes_on
+        });
+        assert!(goes_on.is_ok(), "in `wait_before`: {in_wait_before}");
+    }
 }

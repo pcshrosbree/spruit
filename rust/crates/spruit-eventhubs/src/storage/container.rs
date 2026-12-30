@@ -14,19 +14,20 @@ use azure_storage_blob::models::{
 };
 use azure_storage_blob::{BlobContainerClient, BlobContainerClientOptions};
 use futures_core::Stream;
-use tokio::task::yield_now;
 
 use super::Unusable;
 use super::answer_error::AnswerError;
 use super::answer_head::AnswerHead;
 use super::entry_address::EntryAddress;
 use super::entry_kind::EntryKind;
+use super::held_place::HeldPlace;
 use super::list_page::{ListPage, WhichPage};
 use super::lookup::Lookup;
 use super::page_bounds::MOST_ENTRIES;
-use super::token::Token;
+use super::token_desk::{GoesOut, Need, Own};
 use super::token_keeper::TokenKeeper;
 use super::wire::{DateClock, Fault, NoClient, Watch, Wire, since_1970};
+use crate::retry::RetryFailure;
 use crate::retry::clock::TimeLimit;
 use crate::retry::run::{NotReady, Sender};
 use crate::retry::silence::Hearing;
@@ -120,68 +121,70 @@ impl Container {
     }
 }
 
+/// What came of a try: the library's answer, or why there can be another one.
+type Said<T> = Result<Result<T, AnswerError>, TryFailure>;
+
 /// What the present try of a request needs and sees.
 #[derive(Default)]
 struct Attempt {
-    token: Option<Token>,
-    /// It had run out already when it came, and so had the one before it. The try goes out with it, unless storage refuses it before that or
-    /// another one takes its place.
-    has_come_too_old: bool,
+    /// What it remembers of its last look at the token that is held.
+    own: Option<Own>,
+    place: HeldPlace,
     /// Of the last try.
     watch: Option<Watch>,
+    /// The last try went out with a token that had run out, or that storage had refused to another request.
+    went_out_with_a_bad_one: bool,
+    /// The request has had its one more try after such a token was refused.
+    has_had_its_chance: bool,
 }
 
 impl Attempt {
-    /// Looks for the token of the try: before the strategy is asked how long to wait, and once more after the wait, before it is asked whether
-    /// the try may go. After that, the try goes out with what it has.
+    /// Looks for the token of the try before the strategy is asked how long to wait.
     ///
-    /// A token that has already run out when it comes is fetched once more, and the next one is taken as it is (decision 0124, point 4). That
-    /// happens at once: a circuit breaker can hold the fetch back until a request is over that it has let through, so the strategy hears of
-    /// the request only when its token is there (decision 0090, point 5).
+    /// A circuit breaker can hold the fetch of a token back until a request is over that it has let through. So the strategy hears of the request
+    /// only when its token is there (decision 0090, point 5).
+    async fn prepares(&mut self, container: &Container, limit: TimeLimit) -> Result<(), NotReady> {
+        // If this try has been here before, the strategy has said no to it since then.
+        if let Some(own) = &mut self.own {
+            own.heard_a_no = true;
+        }
+        self.looks_for_a_token(container, Need::Fresh, limit).await
+    }
+
+    /// Looks once more after the wait, before the strategy is asked whether the try may go. After that, nothing is fetched for this try.
+    async fn renews(&mut self, container: &Container, limit: TimeLimit) -> Result<(), NotReady> {
+        self.looks_for_a_token(container, Need::Good, limit).await
+    }
+
     async fn looks_for_a_token(
         &mut self,
         container: &Container,
+        need: Need,
         limit: TimeLimit,
     ) -> Result<(), NotReady> {
         let keeper = &container.keeper;
-        if self.has_come_too_old && self.token.as_ref().is_some_and(|token| keeper.holds(token)) {
-            return Ok(());
-        }
-        for is_second in [false, true] {
-            if is_second {
-                // Whoever polls this sees now that the request is over, if it is. Then nobody hears of a second fetch (decision 0126, point 3).
-                yield_now().await;
-            }
-            let token = keeper.token(limit).await?;
-            // Not whether it is good: another request can hear at any moment that storage has refused it.
-            self.has_come_too_old = keeper.has_run_out(&token);
-            self.token = Some(token);
-            if !self.has_come_too_old {
-                break;
-            }
-        }
-        Ok(())
+        keeper.token(need, &mut self.own, limit, &self.place).await
     }
 
     /// What goes with the try, down to our own HTTP client. The library sees no token.
-    fn begins(&mut self, hearing: Hearing) -> (Context<'static>, Watch) {
-        // The next try looks for another one.
-        self.has_come_too_old = false;
+    ///
+    /// The strategy's `may_send` can have taken long. So the token is the one that is held now, and one look says whether it is still good (decision 0146).
+    fn begins(&mut self, container: &Container, hearing: Hearing) -> (Context<'static>, Watch) {
         let watch = Watch::telling(hearing);
         // Kept before the first wait: nothing after that runs if the try is given up.
         self.watch = Some(watch.clone());
         let mut context = Context::new().with_value(watch.clone());
-        if let Some(token) = &self.token {
-            context = context.with_value(token.clone());
+        // The next try looks afresh.
+        self.own = None;
+        if let Some(GoesOut { token, is_good }) = container.keeper.try_goes_out() {
+            self.went_out_with_a_bad_one = !is_good;
+            context = context.with_value(token);
         }
         (context, watch)
     }
 
     /// What came of the try. What the watch has seen goes before what the library made of the answer.
-    fn ends<T>(
-        watch: &Watch,
-        answer: impl FnOnce() -> Result<T, Unusable>,
-    ) -> Result<Result<T, AnswerError>, TryFailure> {
+    fn ends<T>(watch: &Watch, answer: impl FnOnce() -> Result<T, Unusable>) -> Said<T> {
         let answer = match watch.fault() {
             Some(Fault::Again(failure)) => return Err(failure),
             Some(Fault::Final(why)) => Err(why),
@@ -189,6 +192,25 @@ impl Attempt {
         };
         let head = watch.head();
         Ok(answer.map_err(|why| AnswerError { why, head }))
+    }
+
+    /// If storage refuses a token that was known to be bad as the try went out, a new one is all that the request needs. So the try has failed with "no
+    /// token", and there can be another one, once for each request (decision 0133, point 8, and decision 0146, point 3).
+    fn has_one_more_chance<T>(&mut self, said: Said<T>) -> Said<T> {
+        let is_refused = |error: &AnswerError| {
+            error.why == Unusable::Refused && error.head.is_some_and(|head| head.status == 401)
+        };
+        let is_refused = matches!(&said, Ok(Err(error)) if is_refused(error));
+        if !is_refused || !self.went_out_with_a_bad_one || self.has_had_its_chance {
+            return said;
+        }
+        self.has_had_its_chance = true;
+        // A wait that storage names with it doesn't count: the refusal is about the token.
+        Err(TryFailure {
+            why: RetryFailure::NoToken,
+            http_status: None,
+            requested_wait: None,
+        })
     }
 
     fn head(&self) -> Option<AnswerHead> {
@@ -223,25 +245,30 @@ impl Sender for PageSender {
     type Answer = Result<ListPage, AnswerError>;
 
     async fn prepare(&mut self, limit: TimeLimit) -> Result<(), NotReady> {
-        self.attempt.looks_for_a_token(&self.container, limit).await
+        self.attempt.prepares(&self.container, limit).await
     }
 
     async fn renew(&mut self, limit: TimeLimit) -> Result<(), NotReady> {
-        self.attempt.looks_for_a_token(&self.container, limit).await
+        self.attempt.renews(&self.container, limit).await
     }
 
     async fn send(&mut self, hearing: Hearing) -> Result<Self::Answer, TryFailure> {
-        let (context, watch) = self.attempt.begins(hearing);
+        let (context, watch) = self.attempt.begins(&self.container, hearing);
         let page = self.container.list(&self.which, context).await;
-        Attempt::ends(&watch, || {
+        let said = Attempt::ends(&watch, || {
             page.ok_or(Unusable::Unexpected)
                 .and_then(ListPage::try_from)
                 .and_then(|page| self.leads_on(page))
-        })
+        });
+        self.attempt.has_one_more_chance(said)
     }
 
     fn head(&self) -> Option<AnswerHead> {
         self.attempt.head()
+    }
+
+    fn place(&self) -> HeldPlace {
+        self.attempt.place.clone()
     }
 }
 
@@ -275,24 +302,29 @@ impl Sender for KindSender {
     type Answer = Result<EntryKind, AnswerError>;
 
     async fn prepare(&mut self, limit: TimeLimit) -> Result<(), NotReady> {
-        self.attempt.looks_for_a_token(&self.container, limit).await
+        self.attempt.prepares(&self.container, limit).await
     }
 
     async fn renew(&mut self, limit: TimeLimit) -> Result<(), NotReady> {
-        self.attempt.looks_for_a_token(&self.container, limit).await
+        self.attempt.renews(&self.container, limit).await
     }
 
     async fn send(&mut self, hearing: Hearing) -> Result<Self::Answer, TryFailure> {
-        let (context, watch) = self.attempt.begins(hearing);
+        let (context, watch) = self.attempt.begins(&self.container, hearing);
         self.container
             .ask_for_properties(&self.address, context)
             .await;
         // Nothing seen and no failure: the library has not sent the request.
-        let said = Attempt::ends(&watch, || watch.kind().ok_or(Unusable::NoRequest))?;
+        let said = Attempt::ends(&watch, || watch.kind().ok_or(Unusable::NoRequest));
+        let said = self.attempt.has_one_more_chance(said)?;
         Ok(said.map_err(gone_if_not_found))
     }
 
     fn head(&self) -> Option<AnswerHead> {
         self.attempt.head()
+    }
+
+    fn place(&self) -> HeldPlace {
+        self.attempt.place.clone()
     }
 }

@@ -1,93 +1,50 @@
-//! The token that all requests of a hub to storage share.
+//! The token that all requests of a hub to storage share: what a request does to get it.
 
 use std::future;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
-use std::task::{Context, Poll};
+use std::sync::Arc;
+use std::time::Duration;
 
 use azure_core::credentials::TokenCredential;
-use tokio::sync::OnceCell;
+use tokio::runtime::Handle;
+use tokio::task::yield_now;
+use tokio::time::Instant;
 
-use super::token::Token;
-use super::token_sender::TokenSender;
+use super::held_place::{AskedHere, HeldPlace};
+use super::shared_desk::SharedDesk;
+use super::token::Mark;
+use super::token_desk::{Answer, GoesOut, Need, Own, Taken};
+use super::token_run::{RunPromise, SharedRun, TokenRun};
 use super::wire::DateClock;
-use crate::retry::clock::{TimeLimit, Waiters, WaitingPlace};
-use crate::retry::run::{
-    NotReady, Request, RequestError, RunningRequest, SharedPanic, next_request_number, start_for,
-};
-use crate::retry::steps::{EndReason, WhyNoToken};
+use crate::retry::StorageMemory;
+use crate::retry::clock::TimeLimit;
+use crate::retry::outermost::Promised;
+use crate::retry::programs_own::Shared;
+use crate::retry::run::NotReady;
+use crate::retry::steps::WhyNoToken;
 use crate::retry::strategy::RetryStrategy;
-use crate::retry::{RequestKind, StorageMemory};
 
 /// One for each open hub.
 ///
 /// The program has to make its credential for the storage account's tenant. If storage names another one, nothing here can ask for a token
 /// of that tenant: Azure's interface for a credential has no place for it in Rust (decision 0124, points 1 and 3).
 pub(crate) struct TokenKeeper {
-    credential: Arc<dyn TokenCredential>,
-    strategy: Arc<dyn RetryStrategy>,
+    credential: Shared<dyn TokenCredential>,
+    strategy: Shared<dyn RetryStrategy>,
     hub: Arc<StorageMemory>,
-    since_1970: DateClock,
-    state: Mutex<State>,
+    desk: Arc<SharedDesk>,
 }
 
-#[derive(Default)]
-struct State {
-    /// The last one that came.
-    held: Option<Token>,
-    /// The fetch under way, as long as somebody waits for it.
-    fetch: Weak<Fetch>,
-}
-
-/// One fetch of a token, for all requests that wait for it. Each of them holds a share. When the last one is gone, it is dropped, and that
-/// cancels the request inside (decision 0093, point 1).
-struct Fetch {
-    waiters: Arc<Waiters>,
-    /// Locked only while it is polled, and never while anybody waits.
-    running: Mutex<RunningRequest<Token>>,
-    /// One of those that wait sees to it, and another goes on if that one leaves.
-    outcome: OnceCell<Result<Token, NoneCame>>,
-}
-
-/// Why a fetch brought no token.
-#[derive(Debug, Clone)]
-enum NoneCame {
-    Why(WhyNoToken),
-    /// Nobody who waited had any time left, or none of them enough for the wait that the strategy chose.
-    TooLate,
-    StrategyPanicked(SharedPanic),
-}
-
-impl From<RequestError> for NoneCame {
-    fn from(error: RequestError) -> Self {
-        let reason = match error {
-            RequestError::StrategyPanicked(panic) => {
-                return Self::StrategyPanicked(SharedPanic::of(panic));
-            }
-            RequestError::TaskIsGone => return Self::Why(WhyNoToken::Failed),
-            RequestError::Ended { end, .. } => end.reason,
-        };
-        match reason {
-            EndReason::TimeIsUp | EndReason::WaitTooLong => Self::TooLate,
-            EndReason::Refused => Self::Why(WhyNoToken::Refused),
-            EndReason::GivenUp => Self::Why(WhyNoToken::GivenUp),
-            EndReason::Failed
-            | EndReason::Answered
-            | EndReason::NoToken(_)
-            | EndReason::NotNeeded
-            | EndReason::StrategyPanicked
-            | EndReason::Cancelled => Self::Why(WhyNoToken::Failed),
-        }
-    }
-}
-
-impl From<NoneCame> for NotReady {
-    fn from(why: NoneCame) -> Self {
-        match why {
-            NoneCame::Why(why) => Self::NoToken(why),
-            NoneCame::TooLate => Self::TimeIsUp,
-            NoneCame::StrategyPanicked(panic) => Self::StrategyPanicked(panic),
-        }
-    }
+/// What a request does with the answer to its wait.
+#[derive(Debug)]
+pub(super) enum Then {
+    /// A good one is held.
+    Has(Mark),
+    /// A token had come, and this is what the desk says of the one that is held.
+    Takes(Taken),
+    /// The runtime that fetched has ended.
+    WasLost,
+    AsksAgain,
+    Ends(NotReady),
 }
 
 impl TokenKeeper {
@@ -98,12 +55,16 @@ impl TokenKeeper {
         since_1970: DateClock,
     ) -> Self {
         Self {
-            credential,
-            strategy,
+            credential: Shared::of(credential),
+            strategy: Shared::of(strategy),
             hub,
-            since_1970,
-            state: Mutex::default(),
+            desk: Arc::new(SharedDesk::new(since_1970)),
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn desk(&self) -> &SharedDesk {
+        &self.desk
     }
 
     /// The memory of the hub that this belongs to.
@@ -111,125 +72,189 @@ impl TokenKeeper {
         &self.hub
     }
 
-    pub(super) fn has_run_out(&self, token: &Token) -> bool {
-        token.has_run_out((self.since_1970)())
-    }
-
-    /// Whether this is still the one that all would get, but for its time.
-    pub(super) fn holds(&self, token: &Token) -> bool {
-        let state = self.state();
-        !token.is_refused() && state.held.as_ref().is_some_and(|held| held.is(token))
-    }
-
-    /// The token that is held, or a new one if it has run out or storage has refused it. What comes is taken, also if it looks as if it had run out too.
-    pub(super) async fn token(&self, limit: TimeLimit) -> Result<Token, NotReady> {
-        loop {
-            let waiting = match self.held_or_fetched(limit)? {
-                Ok(held) => return Ok(held),
-                Err(waiting) => waiting,
+    /// Sees to it that a token is held with which the present try can go on, and fetches one if need be. `own` is what the try remembers of its last look. It is
+    /// set anew here.
+    ///
+    /// A token that has already run out when it comes is fetched once more, and the next one is taken as it is (decision 0124, point 4). Once the
+    /// strategy has said no to the try, that happens only if it hasn't yet (decision 0133, point 7). A fetch that is lost with its runtime is made
+    /// once more too (decision 0132, point 3).
+    pub(super) async fn token(
+        &self,
+        need: Need,
+        own: &mut Option<Own>,
+        limit: TimeLimit,
+        place: &HeldPlace,
+    ) -> Result<(), NotReady> {
+        let before = own.as_ref();
+        let heard_a_no = before.is_some_and(|own| own.heard_a_no);
+        let had_fetched_anew = before.is_some_and(|own| own.has_fetched_anew);
+        let mut has_fetched_anew = heard_a_no && had_fetched_anew;
+        let mut has_lost_one = false;
+        let (mark, had_run_out) = loop {
+            let answer = match self.asks(need, own.as_ref(), limit, place).await {
+                Asked::Has { mark, had_run_out } => break (mark, had_run_out),
+                Asked::TimeIsUp => return Err(NotReady::TimeIsUp),
+                Asked::Waited(answer) => answer,
             };
-            let outcome = tokio::select! {
-                // One that is there counts.
-                biased;
-                outcome = self.outcome(&waiting.fetch) => outcome,
-                () = waiting.place.waits_too_long() => return Err(NotReady::TimeIsUp),
-            };
-            match outcome {
-                // Storage can have refused it meanwhile, if another request was quicker.
-                Ok(token) if token.is_refused() => {}
-                Ok(token) => return Ok(token),
-                // The fetch was over before this one joined, and only had not said so yet.
-                Err(_) if !waiting.place.was_counted() => {}
-                Err(why) => return Err(why.into()),
+            match self.takes(answer, limit, heard_a_no, has_fetched_anew) {
+                Then::Has(mark) => break (mark, false),
+                Then::Takes(Taken::Has { mark, had_run_out }) => break (mark, had_run_out),
+                Then::Takes(Taken::NeedsAnother(now)) => {
+                    has_fetched_anew = true;
+                    *own = Some(now);
+                }
+                Then::Takes(Taken::AsksAgain) => {}
+                Then::WasLost if has_lost_one => {
+                    return Err(NotReady::NoToken(WhyNoToken::Failed));
+                }
+                Then::WasLost => {
+                    has_lost_one = true;
+                    // It fetches anew, whatever its last look was about.
+                    *own = None;
+                }
+                Then::AsksAgain => {}
+                Then::Ends(why) => return Err(why),
             }
-        }
-    }
-
-    /// The token if it is good, or else a place at the fetch under way or at a new one.
-    fn held_or_fetched(&self, limit: TimeLimit) -> Result<Result<Token, Waiting>, NotReady> {
-        let mut state = self.state();
-        let now = (self.since_1970)();
-        if let Some(held) = state.held.as_ref().filter(|held| held.is_good(now)) {
-            return Ok(Ok(held.clone()));
-        }
-        // The old one stays until the next one is there. A try that is to go out with it would otherwise wait for this fetch, and a
-        // circuit breaker can hold that back until the try is over.
-        // One that has brought its outcome already is over, also if somebody still holds it.
-        let under_way = state
-            .fetch
-            .upgrade()
-            .filter(|fetch| !fetch.outcome.initialized());
-        if let Some(fetch) = under_way {
-            let place = fetch.waiters.join(limit);
-            return Ok(Err(Waiting { fetch, place }));
-        }
-        let waiters = Waiters::new();
-        // Before the fetch begins: it would see that nobody has any time.
-        let place = waiters.join(limit);
-        let fetch = Arc::new(self.start(waiters)?);
-        state.fetch = Arc::downgrade(&fetch);
-        Ok(Err(Waiting { fetch, place }))
-    }
-
-    fn start(&self, waiters: Arc<Waiters>) -> Result<Fetch, NotReady> {
-        let request = Request {
-            number: next_request_number(),
-            kind: RequestKind::GetToken,
-            limit: None,
+            // Whoever polls this sees now that the request is over, if it is. Then nobody hears of another fetch (decision 0126, point 3).
+            yield_now().await;
         };
-        let sender = TokenSender {
-            credential: Arc::clone(&self.credential),
-        };
-        let strategy = Arc::clone(&self.strategy);
-        // Whoever asks for a token runs in a runtime with timers already.
-        let running = start_for(&waiters, request, strategy, Arc::clone(&self.hub), sender)
-            .map_err(|_| NotReady::NoToken(WhyNoToken::Failed))?;
-        Ok(Fetch {
-            waiters,
-            running: Mutex::new(running),
-            outcome: OnceCell::new(),
-        })
-    }
-
-    async fn outcome(&self, fetch: &Fetch) -> Result<Token, NoneCame> {
-        let first = fetch.outcome.get_or_init(async || {
-            let token = future::poll_fn(|context| fetch.poll(context)).await?;
-            // One that comes when nobody waits any more is not used, so it does not count either. The hub remembers it before anybody sees the
-            // token: if the next fetch fails, another try is allowed.
-            self.hub.token_came();
-            let mut state = self.state();
-            // Both at once: from now on, nobody joins this fetch any more.
-            state.fetch = Weak::new();
-            // The machine's clock can have been set back meanwhile, and then the old one is good again (decision 0126, point 2).
-            let now = (self.since_1970)();
-            if token.has_run_out(now)
-                && let Some(good) = state.held.as_ref().filter(|held| held.is_good(now))
-            {
-                return Ok(good.clone());
-            }
-            state.held = Some(token.clone());
-            Ok(token)
+        *own = Some(Own {
+            mark,
+            had_run_out,
+            heard_a_no,
+            has_fetched_anew: had_fetched_anew || has_fetched_anew,
+            needs_a_newer_one: false,
         });
-        first.await.clone()
+        Ok(())
     }
 
-    /// Nothing can panic while it is held, so it is never poisoned.
-    fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    /// The same, and the token that is held then. That is no look.
+    #[cfg(test)]
+    pub(super) async fn gets(
+        &self,
+        need: Need,
+        own: &mut Option<Own>,
+        limit: TimeLimit,
+        place: &HeldPlace,
+    ) -> Result<super::token::Token, NotReady> {
+        self.token(need, own, limit, place).await?;
+        let held = self.desk.step_without_date(|desk, _| desk.held_token());
+        Ok(held.unwrap())
+    }
+
+    /// What a try goes out with, right before it does. `None` only if nobody has looked for a token before.
+    pub(super) fn try_goes_out(&self) -> Option<GoesOut> {
+        self.desk.step(|desk, look, _| desk.try_goes_out(look))
+    }
+
+    async fn asks(
+        &self,
+        need: Need,
+        own: Option<&Own>,
+        limit: TimeLimit,
+        place: &HeldPlace,
+    ) -> Asked {
+        let run = SharedRun::new(TokenRun::new(
+            Arc::clone(&self.desk),
+            Arc::clone(&self.hub),
+            self.strategy.clone(),
+            self.credential.clone(),
+        ));
+        // The promise is there before the fetch is. If no task gets it, those who wait hear that Spruit is at fault.
+        let promise = RunPromise::new(Arc::clone(&self.desk), Arc::clone(&run));
+        let promised = Promised::new(promise);
+        let (answer, begins, keeping) = match place.asks(&self.desk, need, own, limit, &run) {
+            // The program has dropped the request. Its task hears of it at its next step.
+            None => return future::pending().await,
+            Some(AskedHere::Has { mark, had_run_out }) => {
+                return Asked::Has { mark, had_run_out };
+            }
+            Some(AskedHere::TimeIsUp) => return Asked::TimeIsUp,
+            Some(AskedHere::Waits {
+                answer,
+                begins,
+                keeping,
+            }) => (answer, begins, keeping),
+        };
+        if begins {
+            // Whoever asks for a token runs in a runtime with timers already.
+            if let Ok(runtime) = Handle::try_current() {
+                runtime.spawn(promised.around(run.is_carried_out()));
+            } else {
+                drop(promised);
+            }
+        }
+        let answer = answer.await;
+        drop(keeping);
+        match answer {
+            Ok(answer) => Asked::Waited(answer),
+            // The place was given back: the program has dropped the request.
+            Err(_) => future::pending().await,
+        }
+    }
+
+    /// First of all, a request looks at its own limit. Only two answers go before that: a panic of the strategy that nobody else can take, and that no
+    /// token has come and none will, if no good one is held (decision 0133, point 3).
+    ///
+    /// Then a good token that is held now is used, however the fetch has ended, and also if only the strategy's wait was too long for this request (decision
+    /// 0144, point 1). Only a panic of the strategy goes before that. And one that joined after the end of a try has waited for nothing: it asks like every
+    /// other one.
+    pub(super) fn takes(
+        &self,
+        answer: Answer,
+        limit: TimeLimit,
+        heard_a_no: bool,
+        has_fetched_anew: bool,
+    ) -> Then {
+        if limit.left_at(Instant::now()) == Some(Duration::ZERO) {
+            return Then::Ends(match answer {
+                Answer::StrategyPanicked {
+                    panic,
+                    also_after_the_limit: true,
+                } => NotReady::StrategyPanicked(panic),
+                Answer::NoToken(why) if self.good_one().is_none() => NotReady::NoToken(why),
+                Answer::NoToken(_)
+                | Answer::StrategyPanicked { .. }
+                | Answer::TimeIsUp
+                | Answer::LookAtTheDesk
+                | Answer::Came(_)
+                | Answer::AskAgain
+                | Answer::Lost
+                | Answer::SpruitIsAtFault => NotReady::TimeIsUp,
+            });
+        }
+        let without_a_good_one = match answer {
+            Answer::StrategyPanicked { panic, .. } => {
+                return Then::Ends(NotReady::StrategyPanicked(panic));
+            }
+            Answer::Came(came) => {
+                return Then::Takes(self.desk.step(|desk, look, _| {
+                    desk.token_is_taken(came, heard_a_no, has_fetched_anew, look)
+                }));
+            }
+            Answer::AskAgain => return Then::AsksAgain,
+            Answer::TimeIsUp => Then::Ends(NotReady::TimeIsUp),
+            Answer::NoToken(why) => Then::Ends(NotReady::NoToken(why)),
+            Answer::LookAtTheDesk => Then::AsksAgain,
+            Answer::Lost => Then::WasLost,
+            Answer::SpruitIsAtFault => Then::Ends(NotReady::NoToken(WhyNoToken::SpruitIsAtFault)),
+        };
+        self.good_one().map_or(without_a_good_one, Then::Has)
+    }
+
+    /// The clock is asked only if there is something to ask it for: after a mistake, it can be what is broken.
+    fn good_one(&self) -> Option<Mark> {
+        let holds_one = self.desk.step_without_date(|desk, _| desk.holds_one());
+        if holds_one {
+            self.desk.step(|desk, look, _| desk.good_one(look))
+        } else {
+            None
+        }
     }
 }
 
-impl Fetch {
-    fn poll(&self, context: &mut Context<'_>) -> Poll<Result<Token, NoneCame>> {
-        let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
-        let outcome = running.poll_outcome(context);
-        outcome.map(|outcome| outcome.map_err(NoneCame::from))
-    }
-}
-
-/// One request that waits. Its share goes before its place: if it is the last one, the fetch hears of the cancellation, and not that
-/// nobody has any time left.
-struct Waiting {
-    fetch: Arc<Fetch>,
-    place: WaitingPlace,
+enum Asked {
+    Has { mark: Mark, had_run_out: bool },
+    TimeIsUp,
+    Waited(Answer),
 }

@@ -1,0 +1,115 @@
+[
+  {
+    "name": "run-out-twice-then-two-noes",
+    "description": "Both tokens have run out when they come. The strategy says no twice. That a token had run out when it came is no reason to fetch another one, so there is no third fetch, and the request goes out with the second token.",
+    "given": {"tokens": [0, 0], "wait": 0, "says_no": 2},
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "about": "fetch", "fetch": 1},
+        {"call": "may_send", "about": "fetch", "fetch": 1, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 1, "result": "answered"},
+        {"call": "wait_before", "about": "fetch", "fetch": 2},
+        {"call": "may_send", "about": "fetch", "fetch": 2, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 2, "result": "answered"},
+        {"call": "wait_before", "about": "request"},
+        {"call": "may_send", "about": "request", "says": false},
+        {"call": "ended", "about": "request", "result": "abandoned"},
+        {"call": "wait_before", "about": "request"},
+        {"call": "may_send", "about": "request", "says": false},
+        {"call": "ended", "about": "request", "result": "abandoned"},
+        {"call": "wait_before", "about": "request"},
+        {"call": "may_send", "about": "request", "says": true},
+        {"call": "ended", "about": "request", "result": "answered"}
+      ],
+      "sent": 2,
+      "end": "answered"
+    }
+  },
+  {
+    "name": "run-out-then-one-that-ends-after-a-no",
+    "description": "The first token has run out when it comes, so the request has had its second fetch. The next one is good, and runs out after the first no. Spruit fetches, since that token was good and has run out since. What comes has run out too, and there is no other fetch.",
+    "given": {"tokens": [0, 40, 90], "wait": 0, "says_no": 2},
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "about": "fetch", "fetch": 1},
+        {"call": "may_send", "about": "fetch", "fetch": 1, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 1, "result": "answered"},
+        {"call": "wait_before", "about": "fetch", "fetch": 2},
+        {"call": "may_send", "about": "fetch", "fetch": 2, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 2, "result": "answered"},
+        {"call": "wait_before", "about": "request"},
+        {"call": "may_send", "about": "request", "says": false},
+        {"call": "ended", "about": "request", "result": "abandoned"},
+        {"call": "wait_before", "about": "fetch", "fetch": 3},
+        {"call": "may_send", "about": "fetch", "fetch": 3, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 3, "result": "answered"},
+        {"call": "wait_before", "about": "request"},
+        {"call": "may_send", "about": "request", "says": false},
+        {"call": "ended", "about": "request", "result": "abandoned"},
+        {"call": "wait_before", "about": "request"},
+        {"call": "may_send", "about": "request", "says": true},
+        {"call": "ended", "about": "request", "result": "answered"}
+      ],
+      "sent": 3,
+      "end": "answered"
+    }
+  },
+  {
+    "name": "the-same-token-again-after-it-ran-out",
+    "description": "The token is good, and runs out after the first no. The credential then gives the very same token twice. It has run out when it comes now, although it was good the first time. So there is one second fetch, and none after the second no.",
+    "given": {"tokens": [50, 50, 50], "same_text": true, "wait": 0, "says_no": 2},
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "about": "fetch", "fetch": 1},
+        {"call": "may_send", "about": "fetch", "fetch": 1, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 1, "result": "answered"},
+        {"call": "wait_before", "about": "request"},
+        {"call": "may_send", "about": "request", "says": false},
+        {"call": "ended", "about": "request", "result": "abandoned"},
+        {"call": "wait_before", "about": "fetch", "fetch": 2},
+        {"call": "may_send", "about": "fetch", "fetch": 2, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 2, "result": "answered"},
+        {"call": "wait_before", "about": "fetch", "fetch": 3},
+        {"call": "may_send", "about": "fetch", "fetch": 3, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 3, "result": "answered"},
+        {"call": "wait_before", "about": "request"},
+        {"call": "may_send", "about": "request", "says": false},
+        {"call": "ended", "about": "request", "result": "abandoned"},
+        {"call": "wait_before", "about": "request"},
+        {"call": "may_send", "about": "request", "says": true},
+        {"call": "ended", "about": "request", "result": "answered"}
+      ],
+      "sent": 1,
+      "end": "answered"
+    }
+  },
+  {
+    "name": "refused-then-run-out-twice",
+    "description": "The token is good. After the first no, storage refuses it to another request, so Spruit no longer holds it and fetches. What comes has run out, and so has the token of the second fetch. After the second no, there is no other fetch.",
+    "given": {"tokens": [null, 0, 0], "wait": 0, "says_no": 2, "refused_at": 50},
+    "expected": {
+      "calls": [
+        {"call": "wait_before", "about": "fetch", "fetch": 1},
+        {"call": "may_send", "about": "fetch", "fetch": 1, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 1, "result": "answered"},
+        {"call": "wait_before", "about": "request"},
+        {"call": "may_send", "about": "request", "says": false},
+        {"call": "ended", "about": "request", "result": "abandoned"},
+        {"call": "wait_before", "about": "fetch", "fetch": 2},
+        {"call": "may_send", "about": "fetch", "fetch": 2, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 2, "result": "answered"},
+        {"call": "wait_before", "about": "fetch", "fetch": 3},
+        {"call": "may_send", "about": "fetch", "fetch": 3, "says": true},
+        {"call": "ended", "about": "fetch", "fetch": 3, "result": "answered"},
+        {"call": "wait_before", "about": "request"},
+        {"call": "may_send", "about": "request", "says": false},
+        {"call": "ended", "about": "request", "result": "abandoned"},
+        {"call": "wait_before", "about": "request"},
+        {"call": "may_send", "about": "request", "says": true},
+        {"call": "ended", "about": "request", "result": "answered"}
+      ],
+      "sent": 3,
+      "end": "answered"
+    }
+  }
+]

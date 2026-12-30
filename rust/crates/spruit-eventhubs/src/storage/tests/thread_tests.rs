@@ -11,6 +11,7 @@ use tokio::time::timeout;
 use super::asking::{Answer, REAL_MINUTE, container_of, page_with_one_file};
 use super::server::{Gate, Server, Step, answer, one_file};
 use super::shown::{FirstTry, Shown};
+use crate::retry::programs_own::Shared;
 use crate::retry::run::{Request, RunningRequest, start};
 use crate::retry::strategy::RetryStrategy;
 use crate::retry::{RequestKind, RetryContext, TryResult};
@@ -69,7 +70,7 @@ fn ask(number: u64, container: &Container) -> (RunningRequest<Answer>, Arc<Count
         first: Arc::clone(&hearing),
     };
     let strategy: Arc<dyn RetryStrategy> = Arc::<Counting>::clone(&counting);
-    let running = start(request, strategy, Arc::default(), sender).unwrap();
+    let running = start(request, Shared::of(strategy), Arc::default(), sender).unwrap();
     (running, counting, hearing)
 }
 

@@ -22,9 +22,7 @@ use crate::retry::{RequestKind, RetryContext, RetryFailure, StorageMemory, TryRe
 /// So that cases for Rust cannot get lost. There can be more, and each is read.
 const AT_LEAST: usize = 73;
 const NUMBER: u64 = 7;
-/// The same for a new token that is fetched while the old one is valid.
-const AT_LEAST_RENEWALS: usize = 38;
-/// So long nothing may come from storage. A new token has as long to come while the old one is valid.
+/// So long nothing may come from storage.
 const SILENCE: u64 = 30_000;
 
 fn text_of<'v>(value: &'v Value, key: &str) -> &'v str {
@@ -154,7 +152,6 @@ enum Happening {
 impl<'c> Player<'c> {
     fn new(given: &'c Value) -> Self {
         let kind = match given["kind"].as_str() {
-            None if given.get("old_token_until").is_some() => RequestKind::GetToken,
             None | Some("read_file") => RequestKind::ReadFile,
             Some("list_files") => RequestKind::ListFiles,
             Some("get_token") => RequestKind::GetToken,
@@ -193,35 +190,11 @@ impl<'c> Player<'c> {
         RequestTime {
             elapsed: Duration::from_millis(self.now - self.began),
             left: limit.map(|limit| Duration::from_millis(limit.saturating_sub(self.now))),
-            is_optional: self.old_token_is_good(),
         }
     }
 
-    fn old_token_is_good(&self) -> bool {
-        let until = self.given["old_token_until"].as_u64();
-        until.is_some_and(|until| self.now < until)
-    }
-
-    /// The part of the one that keeps the tokens: it looks at a new one after the strategy has heard of it (decision 0124, point 4).
     fn play(&mut self) -> RequestEnd {
-        let mut end = self.play_fetch();
-        while end.reason == EndReason::Answered
-            && self.new_token_until.is_some_and(|until| until <= self.now)
-        {
-            if self.old_token_is_good() {
-                end.reason = EndReason::NotNeeded;
-            } else if self.fetch > 1 {
-                break;
-            } else if self.is_cancelled() {
-                end.reason = EndReason::Cancelled;
-            } else {
-                (self.fetch, self.began, self.new_token_until) = (2, self.now, None);
-                self.steps = RequestSteps::new(NUMBER + 1, self.kind);
-                let tries = end.tries;
-                end = self.play_fetch();
-                end.tries += tries;
-            }
-        }
+        let end = self.play_to_the_end();
         assert!(self.answers.is_empty() && self.tries.is_empty());
         end
     }
@@ -231,7 +204,7 @@ impl<'c> Player<'c> {
         cancelled.is_some_and(|at| at <= self.now)
     }
 
-    fn play_fetch(&mut self) -> RequestEnd {
+    fn play_to_the_end(&mut self) -> RequestEnd {
         loop {
             match self.steps.step() {
                 RequestStep::Prepare => self.prepare(),
@@ -410,26 +383,16 @@ impl<'c> Player<'c> {
         self.new_token_until = script["new_token_until"].as_u64();
         let from = self.now;
         let is_for_token = self.kind == RequestKind::GetToken;
-        let mut silent_at = (!is_for_token || self.time().is_optional).then(|| from + SILENCE);
+        let mut silent_at = (!is_for_token).then(|| from + SILENCE);
         let mut coming = VecDeque::from(self.happenings(&script));
         let before_stop = is_true(&script, "before_stop");
         loop {
             let next = coming.front().map(|(after, _)| from + after);
             if let Some(silent) = silent_at
                 && next.is_none_or(|next| silent <= next)
-                && !(is_for_token && before_stop)
             {
                 if self.goes_on_until(Some(silent)) {
-                    if is_for_token && !self.time().is_optional {
-                        // The old token has run out meanwhile. So the try goes on.
-                        silent_at = None;
-                        continue;
-                    }
-                    let failure = failed(if is_for_token {
-                        RetryFailure::NoToken
-                    } else {
-                        RetryFailure::NoAnswer
-                    });
+                    let failure = failed(RetryFailure::NoAnswer);
                     self.steps.try_failed(failure, &self.hub, self.time());
                 }
                 break self.sent.push(written_try(from, self.now, true));
@@ -516,7 +479,6 @@ fn written_end(end: RequestEnd, player: &Player<'_>) -> String {
         EndReason::GivenUp => ("gave_up", failure_name(end.last_failure)),
         EndReason::TimeIsUp | EndReason::WaitTooLong => ("time_up", String::new()),
         EndReason::NoToken(_) => ("no_token", String::new()),
-        EndReason::NotNeeded => ("old_token", String::new()),
         EndReason::StrategyPanicked => ("threw", player.panic.clone().unwrap()),
         EndReason::Cancelled => ("cancelled", String::new()),
     };
@@ -526,22 +488,13 @@ fn written_end(end: RequestEnd, player: &Player<'_>) -> String {
 
 #[test]
 fn a_case_is_asked_told_sent_and_ended_as_written() {
-    play_all("cases.json", AT_LEAST);
-}
-
-#[test]
-fn a_renewal_is_asked_told_sent_and_ended_as_written() {
-    play_all("renewals.json", AT_LEAST_RENEWALS);
-}
-
-fn play_all(file: &str, at_least: usize) {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../testdata/retry");
-    let path = folder.join(file);
+    let path = folder.join("cases.json");
     let cases = json_of(&path);
     let cases = cases.as_array().unwrap();
     let is_for_rust = |case: &&Value| case.get("only").is_none_or(|only| only == "Rust");
     let cases: Vec<&Value> = cases.iter().filter(is_for_rust).collect();
-    assert!(cases.len() >= at_least);
+    assert!(cases.len() >= AT_LEAST);
     for case in cases {
         let about = text_of(case, "name");
         let mut player = Player::new(&case["given"]);

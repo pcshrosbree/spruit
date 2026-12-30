@@ -28,9 +28,6 @@ pub(crate) enum RequestStep {
 /// So that a strategy that always says no keeps no processor busy.
 pub(crate) const PAUSE_AFTER_NO: Duration = Duration::from_millis(100);
 
-/// So long a try can last while nobody needs the answer yet. A request with no more time than that does not begin one (decision 0107).
-pub(super) const LONGEST_OPTIONAL_TRY: Duration = Duration::from_secs(30);
-
 /// The time of a request at one moment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct RequestTime {
@@ -38,9 +35,6 @@ pub(crate) struct RequestTime {
     pub(crate) elapsed: Duration,
     /// Until its limit. `None` if it has none, and zero once it is over.
     pub(crate) left: Option<Duration>,
-    /// At this moment, it goes on without the answer if there is any trouble: a new token is fetched while the old one is still good. Once
-    /// that has run out, the same request is like any other.
-    pub(crate) is_optional: bool,
 }
 
 /// Why a request with all its tries is over.
@@ -60,9 +54,6 @@ pub(crate) enum EndReason {
     WaitTooLong,
     /// A token that the request needs before a try did not come.
     NoToken(WhyNoToken),
-    /// It goes on without what this request was to bring: a new token, while the old one is still good. One try has failed, the
-    /// strategy has held it back, or there was too little time for a try (decision 0107).
-    NotNeeded,
     /// The strategy panicked.
     StrategyPanicked,
     /// The program has dropped the stream.
@@ -80,6 +71,8 @@ pub(crate) enum WhyNoToken {
     Failed,
     /// The strategy panicked, and another request that waited for the same token passes the panic on.
     StrategyPanicked,
+    /// Code of Spruit's own has panicked as it fetched the token, and there was no good one.
+    SpruitIsAtFault,
 }
 
 /// How a request ended.
@@ -160,11 +153,6 @@ impl RequestSteps {
         self.step
     }
 
-    /// It is decided how the request ends. The strategy may still have to hear of it.
-    pub(crate) fn is_ending(&self) -> bool {
-        self.end.is_some() || matches!(self.step, RequestStep::Done(_))
-    }
-
     /// What the strategy is told with the next call.
     pub(crate) fn context(&self) -> &RetryContext {
         &self.context
@@ -173,11 +161,6 @@ impl RequestSteps {
     /// The room and the token that it needs are there.
     pub(crate) fn ready(&mut self, now: RequestTime) {
         debug_assert_eq!(self.step, RequestStep::Prepare);
-        let has_little_time = now.left.is_some_and(|left| left <= LONGEST_OPTIONAL_TRY);
-        if self.stop_at(now).is_none() && now.is_optional && has_little_time {
-            self.close(EndReason::NotNeeded, now);
-            return;
-        }
         self.ask(RequestStep::AskWaitBefore, now);
     }
 
@@ -195,9 +178,7 @@ impl RequestSteps {
         debug_assert_eq!(self.step, RequestStep::AskWaitBefore);
         let Some(wait) = wait else {
             // Nothing was granted, so nothing is owed. It counts also if the limit has passed meanwhile.
-            let gave_up = if now.is_optional {
-                EndReason::NotNeeded
-            } else if self.tries == 0 {
+            let gave_up = if self.tries == 0 {
                 EndReason::Refused
             } else {
                 EndReason::GivenUp
@@ -208,8 +189,6 @@ impl RequestSteps {
         self.step = RequestStep::Wait(wait);
         if let Some(stop) = self.stop_at(now) {
             self.finish(stop, now);
-        } else if now.is_optional && !wait.is_zero() {
-            self.finish(EndReason::NotNeeded, now);
         } else if now.left.is_some_and(|left| wait >= left) {
             self.finish(EndReason::WaitTooLong, now);
         }
@@ -229,8 +208,6 @@ impl RequestSteps {
         } else if yes {
             self.tries = self.tries.saturating_add(1);
             self.step = RequestStep::Send;
-        } else if now.is_optional {
-            self.finish(EndReason::NotNeeded, now);
         } else {
             self.step = RequestStep::TellEnded(TryResult::Abandoned);
         }
@@ -259,8 +236,6 @@ impl RequestSteps {
         } else if let Some(stop) = self.stop_at(now) {
             // Without any time left, the request has failed here, and not only once the strategy has been told.
             self.end = Some(self.end_of(stop, now));
-        } else if now.is_optional {
-            self.end = Some(self.end_of(EndReason::NotNeeded, now));
         }
         self.step = RequestStep::TellEnded(TryResult::Failed);
     }

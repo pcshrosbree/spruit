@@ -14,6 +14,7 @@ use super::server::{
 use super::shown::{hears_now, shown};
 use super::token_keeper_tests::keeper_with_the_secret;
 use crate::retry::clock::TimeLimit;
+use crate::retry::programs_own::Shared;
 use crate::retry::run::{RequestError, Sender};
 use crate::retry::silence::Silence;
 use crate::retry::strategy::RetryStrategy;
@@ -300,7 +301,7 @@ async fn a_busy_answer_is_tried_again_and_the_strategy_hears_of_the_wait() {
         );
         let sender = PageSender::asking(container.unwrap(), WhichPage::default());
         let strategy: Arc<dyn RetryStrategy> = Arc::<Told>::clone(&told);
-        let outcome = start(request, strategy, Arc::default(), sender)
+        let outcome = start(request, Shared::of(strategy), Arc::default(), sender)
             .unwrap()
             .outcome()
             .await;

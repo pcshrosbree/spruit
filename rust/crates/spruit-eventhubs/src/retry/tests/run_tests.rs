@@ -13,8 +13,10 @@ use tokio::time;
 
 use crate::retry::backoff::Backoff;
 use crate::retry::clock::TimeLimit;
+use crate::retry::programs_own::Shared;
 use crate::retry::run::{
-    NoRuntime, NotReady, Request, RequestError, RunningRequest, Sender, start,
+    NoRuntime, NotReady, Request, RequestError, RunningRequest, Sender, SharedPanic,
+    breaks_after_a_panic, caught, start,
 };
 use crate::retry::silence::Hearing;
 use crate::retry::steps::{EndReason, TryFailure, WhyNoToken};
@@ -156,7 +158,7 @@ pub(super) fn begin(
         kind: RequestKind::ReadFile,
         limit,
     };
-    start(request, strategy, Arc::default(), sender)
+    start(request, Shared::of(strategy), Arc::default(), sender)
 }
 
 /// Lets the request get to where it waits, and ends the runtime then. Whoever waits for the outcome hears that the task is gone.
@@ -373,7 +375,7 @@ fn a_panic_of_what_sends_a_try_still_tells_the_strategy() {
     });
 
     assert_eq!(strategy.heard(), [TryResult::Abandoned]);
-    assert!(matches!(outcome, Err(RequestError::TaskIsGone)));
+    assert!(matches!(outcome, Err(RequestError::SpruitIsAtFault)));
 }
 
 #[test]
@@ -391,7 +393,29 @@ fn a_panic_of_ended_after_a_panic_of_the_sender_does_not_end_the_process() {
     });
 
     assert_eq!(strategy.heard(), [TryResult::Abandoned]);
-    assert!(matches!(outcome, Err(RequestError::TaskIsGone)));
+    assert!(matches!(outcome, Err(RequestError::SpruitIsAtFault)));
+}
+
+/// What came first counts (decision 0093, point 22).
+#[test]
+fn a_panic_of_the_strategy_goes_before_a_mistake_of_spruits_that_follows_it() {
+    let panic = caught(|| panic::resume_unwind(Box::new("of the strategy"))).unwrap_err();
+    let request = Request {
+        number: 0,
+        kind: RequestKind::ListFiles,
+        limit: None,
+    };
+    let strategy = Arc::<Listening>::default();
+    let error = paused_runtime().block_on(breaks_after_a_panic(
+        request,
+        Shared::of(strategy),
+        Scripted::trying(&[]),
+        SharedPanic::of(panic),
+    ));
+    assert!(
+        matches!(error, RequestError::StrategyPanicked(_)),
+        "{error:?}"
+    );
 }
 
 #[test]
@@ -433,7 +457,8 @@ fn the_memory_of_the_hub_decides_about_another_try() {
                 wait: Duration::from_secs(25),
                 ..Listening::default()
             });
-            let mut running = start(request, strategy, Arc::new(hub), NotFound).unwrap();
+            let mut running =
+                start(request, Shared::of(strategy), Arc::new(hub), NotFound).unwrap();
             match running.outcome().await {
                 Err(RequestError::Ended { end, .. }) => end.tries,
                 other => panic!("{other:?}"),
