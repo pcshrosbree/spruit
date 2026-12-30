@@ -28,7 +28,7 @@ mode changes and gap items, the case's format says what may differ.
 | `hub-answers/` | all | all |
 | `envelopes/read.json` | all | all |
 | `envelopes/write.json` | all | all |
-| `envelopes/counting.jsonl` | all | not yet |
+| `envelopes/counting.jsonl` | all | all, but not those marked `misuse`, which Rust's compiler refuses |
 | `amqp/` | not meant for it | all |
 | `merge/` | not yet | not yet |
 

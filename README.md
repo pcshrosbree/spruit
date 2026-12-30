@@ -78,7 +78,7 @@ Standard. The receiver's speed varied widely in tuning, so neither figure is a p
 | --- | --- | --- |
 | `Spruit.Core` | `spruit-core` | Event type, stream items, groups, merge, interfaces |
 | `Spruit.EventHubs` | `spruit-eventhubs` | Hybrid reader for Event Hubs with Capture |
-| `Spruit.Envelopes` | `spruit-envelopes` | Reads the identifier and the number that a sender gave an event, in [Spruit's format](spec/envelopes.md). In .NET, it also numbers the events that your own program sends |
+| `Spruit.Envelopes` | `spruit-envelopes` | Reads the identifier and the number that a sender gave an event, in [Spruit's format](spec/envelopes.md), and numbers the events that your own program sends |
 
 More packages follow. Those that build on the reader wait until it passes its fidelity tests, which check that reading the
 same range from Capture and from the hub gives the same events, as
@@ -93,7 +93,7 @@ same range from Capture and from the hub gives the same events, as
 | [`spec/`](spec/README.md) | The specification, the source of truth for both languages: Capture files, event model, stream items, seam and merge rules, and the format of events that carry a number |
 | [`testdata/`](testdata/README.md) | Golden Capture files and expected outputs, shared by both languages, and AMQP messages, made-up ones and recorded ones that a hub sent |
 | `dotnet/` | .NET packages and their tests. A program can read one Capture file with `Spruit.EventHubs`, and the identifier and the number that a sender gave an event with `Spruit.Envelopes`. A program can also use `Spruit.Envelopes` to number the events that it sends with a client of its own. `Spruit.Core` has no public types yet. More is built inside, and [the roadmap lists it](ROADMAP.md#where-to-start). F# packages are planned |
-| `rust/` | Rust crates and their tests. A program can read one Capture file with `spruit-eventhubs`, and the identifier and the number that a sender gave an event with `spruit-envelopes`. `spruit-core` has no public types yet. More is built inside, and [the roadmap lists it](ROADMAP.md#where-to-start) |
+| `rust/` | Rust crates and their tests. A program can read one Capture file with `spruit-eventhubs`, and the identifier and the number that a sender gave an event with `spruit-envelopes`. A program can also use `spruit-envelopes` to number the events that it sends with a client of its own. `spruit-core` has no public types yet. More is built inside, and [the roadmap lists it](ROADMAP.md#where-to-start) |
 | [`tools/`](tools/README.md) | `tasks.cs`, the contributor tasks for .NET coverage and the docs build, and the brand-asset check. Planned: a Capture inspector, an event generator and a benchmark harness |
 | [`docs/contributing/`](docs/contributing/) | Coding, testing and workflow conventions; start with [CONTRIBUTING.md](CONTRIBUTING.md) |
 | [`docs/site/`](docs/site/README.md) | Source of the documentation site |
