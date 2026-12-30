@@ -280,3 +280,5 @@
   href: ../../../decisions/0144-the-token-that-spruit-holds-counts-as-a-request-goes-on.md
 - name: "0146. Which token a request to storage goes out with"
   href: ../../../decisions/0146-which-token-a-request-to-storage-goes-out-with.md
+- name: "0147. Ending a batch that is over does nothing"
+  href: ../../../decisions/0147-ending-a-batch-that-is-over-does-nothing.md

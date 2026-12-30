@@ -2,7 +2,7 @@
 
 > *A program can write numbered events with the package Envelopes alone, and then something has to count them. This record gives the counting to an object in Envelopes, one for each partition. The object calls the program's function that sends, so it learns by itself how each send ended. The package Continuity then only checks. Nothing of this is built.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0147](0147-ending-a-batch-that-is-over-does-nothing.md)
 - **Date:** 2026-12-29
 - **Deciders:** Peter Shrosbree
 - **Adds to:** [0125](0125-spruit-can-send-events-and-number-them.md) (points 7 and 9 to 13): who carries these rules when a program sends by itself
