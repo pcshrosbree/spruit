@@ -171,6 +171,9 @@ internal sealed class SignInStage : TokenCredential, IRetryStrategy, IOpeningTim
     /// <summary>Runs when a try's time begins to stand still.</summary>
     public Action? OnTryTime { get; set; }
 
+    /// <summary>Runs as the time of a try goes on again. It can throw.</summary>
+    public Action? OnTryGoesOn { get; set; }
+
     /// <summary>What a try's time does.</summary>
     public ConcurrentQueue<string> TryTime { get; } = new();
 
@@ -330,7 +333,11 @@ internal sealed class SignInStage : TokenCredential, IRetryStrategy, IOpeningTim
         OnTryTime?.Invoke();
     }
 
-    void IOpeningTime.GoOn() => TryTime.Enqueue("on");
+    void IOpeningTime.GoOn()
+    {
+        TryTime.Enqueue("on");
+        OnTryGoesOn?.Invoke();
+    }
 }
 
 /// <summary>A connection with an open receiver.</summary>

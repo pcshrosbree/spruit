@@ -719,17 +719,44 @@ public sealed class HubSignInTests
         next.IsCompleted.ShouldBeFalse();
     }
 
+    /// <summary>After an ordinary failure of the credential, one of the try's own time comes out. Only a lack of memory goes before it.</summary>
     [Fact]
-    public async Task SignInAsync_RefusedAndTheFetchLacksMemory_SaysSo()
+    public async Task SignInAsync_RefusedAndNoTokenAndTheTimeFails_SaysThatTheTimeFailed()
     {
+        InvalidOperationException ofTheTime = new("made up");
+        _stage.OnTryGoesOn = () => throw ofTheTime;
         await _stage.WithAFetchedOneAsync("one", 3600);
         (HubSeat seat, StageLine line) = _stage.Connection();
         Task<HubTokenResult> opening = _stage.OpenAsync(seat, await _stage.WithTheHeldOneAsync());
         (await line.NextAsync()).Refuse();
 
-        (await _stage.AskedAsync()).Fail(new OutOfMemoryException());
+        (await _stage.AskedAsync()).Fail();
+
+        (await Should.ThrowAsync<InvalidOperationException>(opening)).ShouldBeSameAs(ofTheTime);
+    }
+
+    /// <summary>It says so also if the time of the try can't go on again.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SignInAsync_RefusedAndTheFetchLacksMemory_SaysSo(bool doesTheTimeFailToo)
+    {
+        if (doesTheTimeFailToo)
+        {
+            _stage.OnTryGoesOn = static () => throw new InvalidOperationException("made up");
+        }
+        await _stage.WithAFetchedOneAsync("one", 3600);
+        (HubSeat seat, StageLine line) = _stage.Connection();
+        Task<HubTokenResult> opening = _stage.OpenAsync(seat, await _stage.WithTheHeldOneAsync());
+        (await line.NextAsync()).Refuse();
+
+        AskedForToken asked = await _stage.AskedAsync();
+        asked.Fail(new OutOfMemoryException());
 
         (await opening).ShouldBe(new HubTokenResult(null, LacksMemory: true));
+        _stage.TryTime.ShouldBe(["still", "on"]);
+        // Memory can have been lacking to wait for it. So it is told in any case.
+        asked.Stop.IsCancellationRequested.ShouldBeTrue();
     }
 
     /// <summary>What the credential gives for this try goes out, also if another opening has brought a token meanwhile. Then all others use it.</summary>
@@ -754,6 +781,8 @@ public sealed class HubSignInTests
         second.Token.ShouldBe("two");
         second.Take();
         (await opening).IsTaken.ShouldBeTrue();
+        // It has answered, so nobody tells it to stop.
+        asked.Stop.IsCancellationRequested.ShouldBeFalse();
         int before = _stage.Asked;
 
         // This one had chosen the refused token before.

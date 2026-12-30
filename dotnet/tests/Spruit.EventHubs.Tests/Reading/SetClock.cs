@@ -8,6 +8,7 @@ internal sealed class SetClock : TimeProvider
     private TimeSpan _now;
     private int _looks;
     private volatile string? _lookFailsIn;
+    private Exception? _nextLookFailsWith;
 
     /// <summary>How many timers wait for their time now.</summary>
     public int Waiting
@@ -80,12 +81,23 @@ internal sealed class SetClock : TimeProvider
         set => _lookFailsIn = value;
     }
 
+    /// <summary>The next look at the time of day fails with this, whoever looks. Null once it has happened, so a test can check that.</summary>
+    public Exception? NextLookFailsWith
+    {
+        get => _nextLookFailsWith;
+        set => _nextLookFailsWith = value;
+    }
+
     /// <summary>So often somebody has asked for the time of day.</summary>
     public int Looks => Volatile.Read(ref _looks);
 
     public override DateTimeOffset GetUtcNow()
     {
         Interlocked.Increment(ref _looks);
+        if (Interlocked.Exchange(ref _nextLookFailsWith, null) is { } failure)
+        {
+            throw failure;
+        }
         if (
             _lookFailsIn is { } method
             && IsIn(method)

@@ -87,6 +87,72 @@ public sealed class HubSignInOrdersTests
     }
 
     /// <summary>
+    /// Memory is lacking when the renewal's own thread looks whether the fetch is still needed. The reads end with that. The renewal's part in the fetch hears that nobody
+    /// waits for it: it could go on if memory had been lacking to wait for it. Nobody else tells it, since the renewal is over in the same step as the reads.
+    /// </summary>
+    [Fact]
+    public async Task Renewal_LacksMemoryBeforeItsFetch_TellsItsPartToStop()
+    {
+        TaskCompletionSource goesOn = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _threads.Holds = number => number == 2 ? goesOn.Task : Task.CompletedTask;
+        Reading[] all = await _stage.ReadingAsync(connections: 1);
+        await _stage.SleepsUntilAsync(60);
+        _stage.At(3300);
+        await _stage.SleepsUntilAsync(3360);
+        HubRenewal renewal = _stage.SignIn.Rules.Renewal.ShouldNotBeNull();
+#pragma warning disable CA2201, MA0012 // It stands in for the runtime's.
+        _stage.Clock.NextLookFailsWith = new OutOfMemoryException(MadeUp);
+#pragma warning restore CA2201, MA0012
+
+        goesOn.SetResult();
+        await _threads.DoneAsync(2);
+
+        _stage.Clock.NextLookFailsWith.ShouldBeNull();
+        (_stage.SignIn.Rules.Renewal, _stage.Asked).ShouldBe((null, 1));
+        renewal.Stop.Token.IsCancellationRequested.ShouldBeTrue();
+        await SignInStage.SoonAsync(all[0].Receiving.HasToEnd);
+    }
+
+    /// <summary>
+    /// The loop fails while a token is being handed over for the renewal alone, and then its timer can't be let go of. The call is given up all the same, and nothing
+    /// comes out of the loop.
+    /// </summary>
+    [Fact]
+    public async Task Renewal_FailsAndItsTimerToo_GivesTheCallUp()
+    {
+        await _stage.WithAFetchedOneAsync("one", 3600);
+        (HubSeat seat, StageLine line) = _stage.Connection();
+        // At once, so that this hand-over has told all before the opening goes on.
+        line.TakesAtOnce = true;
+        (await _stage.OpenAsync(seat, await _stage.WithTheHeldOneAsync())).IsTaken.ShouldBeTrue();
+        await line.NextAsync();
+        line.TakesAtOnce = false;
+        using HubReceiving receiving = seat.Receives();
+        await _stage.SleepsUntilAsync(60);
+        _stage.At(3300);
+        (await _stage.AskedAsync()).Give("two", 7200);
+        WentOut renewed = await line.NextAsync();
+        // The fetch's thread has told all that it tells, too. So nobody can give the call up in the loop's place.
+        await _threads.DoneAsync(2);
+        await _stage.SleepsUntilAsync(3330);
+        int fails = 0;
+        _stage.Clock.OnDispose = () =>
+        {
+            _stage.Clock.OnDispose = null;
+            fails++;
+            throw new InvalidOperationException(MadeUp);
+        };
+        _stage.Clock.FailsToSet = true;
+
+        _stage.SignIn.Wake();
+
+        await _threads.DoneAsync(1);
+        fails.ShouldBe(1);
+        renewed.Stop.IsCancellationRequested.ShouldBeTrue();
+        receiving.HasToEnd.IsCompleted.ShouldBeFalse();
+    }
+
+    /// <summary>
     /// The clock fails when the renewal's own thread looks whether the fetch is still needed, while the loop sleeps. Then a second mistake follows, when the next
     /// receiver opens. The renewal that never fetched is over all the same, or no other would ever begin.
     /// </summary>

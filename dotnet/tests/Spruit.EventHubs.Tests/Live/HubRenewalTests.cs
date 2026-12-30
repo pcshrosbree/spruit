@@ -1568,7 +1568,8 @@ public sealed class HubRenewalTests
         using CancellationTokenSource stop = new();
         Task<HubTokenResult> opening = _stage.OpenAsync(seat, await _stage.WithTheHeldOneAsync(), stop.Token);
         WentOut sent = await line.NextAsync();
-        _stage.Clock.LookFailsIn = nameof(HubSignIn.LeaveOpening);
+        // Its next look is the one as it leaves. The runtime can merge the methods below this one into it, and their names are gone from the stack then.
+        _stage.Clock.LookFailsIn = "JoinAsync";
 
         await stop.CancelAsync();
 

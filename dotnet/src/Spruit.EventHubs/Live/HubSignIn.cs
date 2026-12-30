@@ -120,7 +120,7 @@ internal sealed class HubSignIn
     public HubSeat On(HubConnection connection, HubTokenLink link)
     {
         HubSeat seat = new(this, (token, stop) => link.HandOverAsync(token, _hub, stop), connection.Number);
-        // First of all it hears of the connection's end. If that fails, or comes at once, it never counts.
+        // It hears of the connection's end through the thread pool, a moment later. If to ask for that fails, or it hears of the end before it is added, it never counts.
         // The connection can live on for other hubs. So when this one is closed, its token takes the callback off again, and nothing holds the hub.
         // And it keeps nothing of what the caller's thread carries along, such as the trace of one request.
         using AsyncFlowControl nothingAlong = ExecutionContext.SuppressFlow();
@@ -170,16 +170,57 @@ internal sealed class HubSignIn
     public async Task<TokenFetch> EnsureAsync(HubTokenUse use, TimeSpan? left, CancellationToken cancellationToken)
     {
         long began = _clock.GetTimestamp();
-        RequestEnd? end = null;
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken,
             _closing.ToHandToACallThatWaits()
         );
+        try
+        {
+            return await FindTokenAsync(use, left, began, stop.Token).ConfigureAwait(false);
+        }
+        catch (OutOfMemoryException)
+        {
+            // If memory is lacking just as this method begins to wait, the call goes on with nobody waiting for it, and the using may not let go of its stop.
+            StopAndLetGo(stop);
+            throw;
+        }
+    }
+
+    /// <summary>Tells the work that nobody waits for it any more, and lets go of the source then. To do it twice does no harm.</summary>
+    private static void StopAndLetGo(CancellationTokenSource stop)
+    {
+        try
+        {
+#pragma warning disable MA0045 // It has to be done when this returns: after that, the source is let go of.
+            stop.Cancel();
+#pragma warning restore MA0045
+        }
+#pragma warning disable CA1031 // A best effort. An exception here would take the place of the lack of memory.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            // Whoever could be told has been told.
+        }
+        finally
+        {
+#pragma warning disable IDISP007 // The one caller has made it.
+            stop.Dispose();
+#pragma warning restore IDISP007
+        }
+    }
+
+    /// <param name="use">The try's token.</param>
+    /// <param name="left">The time that was left for it at the beginning. Null for no limit.</param>
+    /// <param name="began">When that was.</param>
+    /// <param name="stop">Fires if the program gives up, or the hub is closed.</param>
+    private async Task<TokenFetch> FindTokenAsync(HubTokenUse use, TimeSpan? left, long began, CancellationToken stop)
+    {
+        RequestEnd? end = null;
         while (true)
         {
             bool isClosed = false;
             SharedEnd<HubTokenAnswer>? joined = await _fetch
-                .JoinAsync(() => Need(use, out isClosed), () => Rest(left, began), stop.Token)
+                .JoinAsync(() => Need(use, out isClosed), () => Rest(left, began), stop)
                 .ConfigureAwait(false);
             if (isClosed && joined is null)
             {
@@ -462,17 +503,19 @@ internal sealed class HubSignIn
         {
             TellIfItCan(renewal.Stop);
         }
+    }
 
-        static void TellIfItCan(WorkStop stop)
+    /// <summary>Tells a call that nobody waits for it any more. If memory is lacking for that, whoever tells it goes on: the try does not wait for this.</summary>
+    internal static void TellIfItCan(WorkStop stop)
+    {
+        try
         {
-            try
-            {
-                stop.Tell();
-            }
-            catch (OutOfMemoryException)
-            {
-                // To tell it once more would do nothing: .NET counts it as told by now, and calls nobody a second time.
-            }
+            stop.Tell();
+        }
+        catch (Exception exception) when (LackOfMemory.IsIn(exception))
+        {
+            // .NET puts it inside another exception if the work can't be queued. To tell it once more would do nothing: it counts as told by now, and nobody is called a
+            // second time.
         }
     }
 
@@ -608,9 +651,10 @@ internal sealed class HubSignIn
     /// <summary>Begins what is due, and sleeps until something else is, for as long as a receiver is open.</summary>
     private async Task RenewAsync(Loop loop)
     {
+        ITimer? timer = null;
         try
         {
-            using ITimer timer = TimerOf(loop);
+            timer = TimerOf(loop);
             while (BeginWhatIsDue(loop, timer) is { } sleeps)
             {
 #pragma warning disable VSTHRD003 // Whoever wakes it needs no thread of this one.
@@ -618,12 +662,32 @@ internal sealed class HubSignIn
 #pragma warning restore VSTHRD003
             }
             TellAll();
+            LetGo(timer);
         }
 #pragma warning disable CA1031 // The top of a task that belongs to nobody.
         catch (Exception exception)
 #pragma warning restore CA1031
         {
+            // It is here, and not in a using: if memory is lacking just as this method begins to wait, that may not let go of the timer.
+            LetGo(timer);
             CannotRenew(loop, exception);
+        }
+    }
+
+    /// <summary>Lets go of the timer of a run that is over. Why it is over is known, so nothing that goes wrong here counts.</summary>
+    private static void LetGo(ITimer? timer)
+    {
+        try
+        {
+#pragma warning disable IDISP007 // The run has made it.
+            timer?.Dispose();
+#pragma warning restore IDISP007
+        }
+#pragma warning disable CA1031 // A best effort. An exception here would keep the reads from hearing why the run has failed.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            // It has no period, so at most it wakes a later run once too often.
         }
     }
 
@@ -765,6 +829,11 @@ internal sealed class HubSignIn
         }
         // It had no part in any fetch, or its fetch has failed. In that case this was told already, and the next renewal can be under way by now.
         IsOver(renewal, failure);
+        if (failure is not null)
+        {
+            // If memory is lacking just as this method begins to wait, its part in the fetch goes on. Now that it is over, nobody else would tell it.
+            TellIfItCan(renewal.Stop);
+        }
     }
 
     /// <summary>It is asked under the fetch's lock.</summary>

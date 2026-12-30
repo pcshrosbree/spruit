@@ -75,6 +75,7 @@ internal sealed class HubSeat(
     {
         WorkStop forTheCredential = new();
         bool hasAnswered = false;
+        bool hasLeft = false;
         time.StandStill();
         try
         {
@@ -94,12 +95,16 @@ internal sealed class HubSeat(
                 return WhyItIsOver(stop) ?? Failed(HubEndingKind.GivenUp);
             }
             (HubToken? given, bool hadRunOut, bool lacksMemory) = await asking.ConfigureAwait(false);
+            if (lacksMemory)
+            {
+                // Memory can have been lacking just as the wait for the credential itself began, and then that is still running. So it is told in any case.
+                hasLeft = true;
+                return LeaveWithoutMemory(forTheCredential, hasAnswered: false, time);
+            }
             if (given is null)
             {
-                return lacksMemory
-                    ? new HubTokenResult(Ending: null, LacksMemory: true)
-                    // The try can have been over before the credential had failed. Then that is no matter any more.
-                    : WhyItIsOver(stop) ?? Failed(HubEndingKind.NoToken);
+                // The try can have been over before the credential had failed. Then that is no matter any more.
+                return WhyItIsOver(stop) ?? Failed(HubEndingKind.NoToken);
             }
             use.TakeFetched(given, hadRunOut);
             return null;
@@ -107,23 +112,43 @@ internal sealed class HubSeat(
         catch (Exception exception) when (LackOfMemory.IsIn(exception))
         {
             // Anything else is a mistake of Spruit's own by now, and comes out: the credential is not to blame for it.
-            return new HubTokenResult(Ending: null, LacksMemory: true);
+            // If memory is lacking just as this method begins to wait, the finally below may not run.
+            hasLeft = true;
+            return LeaveWithoutMemory(forTheCredential, hasAnswered, time);
         }
         finally
         {
-            try
+            if (!hasLeft)
             {
-                if (!hasAnswered)
-                {
-                    forTheCredential.Tell();
-                }
-            }
-            finally
-            {
-                // Memory can be lacking to tell it. The try's time goes on all the same.
-                time.GoOn();
+                LeaveCredential(forTheCredential, hasAnswered, time);
             }
         }
+    }
+
+    /// <summary>The same as <see cref="LeaveCredential"/> after a lack of memory. That is what the try ends with, whatever goes wrong here.</summary>
+    private static HubTokenResult LeaveWithoutMemory(WorkStop forTheCredential, bool hasAnswered, IOpeningTime time)
+    {
+        try
+        {
+            LeaveCredential(forTheCredential, hasAnswered, time);
+        }
+#pragma warning disable CA1031 // A best effort. An exception here would take the place of the lack of memory.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            // The try ends all the same.
+        }
+        return new HubTokenResult(Ending: null, LacksMemory: true);
+    }
+
+    /// <summary>The try waits for the credential no longer. If that has not answered, it hears so.</summary>
+    private static void LeaveCredential(WorkStop forTheCredential, bool hasAnswered, IOpeningTime time)
+    {
+        if (!hasAnswered)
+        {
+            HubSignIn.TellIfItCan(forTheCredential);
+        }
+        time.GoOn();
     }
 
     /// <summary>Hands the try's token over, or waits for a hand-over of the same one. If the hub has it already, nothing goes out.</summary>
@@ -179,22 +204,48 @@ internal sealed class HubSeat(
     /// <summary>Waits for a hand-over in which this opening is counted.</summary>
     private async Task<HubTokenResult> JoinAsync(HubHandOver handOver, CancellationToken stop)
     {
+        bool hasLeft = false;
         try
         {
             return await handOver.IsOverAsync(stop).ConfigureAwait(false)
                 ? handOver.Take()
                 : Failed(HubEndingKind.GivenUp);
         }
-        finally
+        catch (OutOfMemoryException)
         {
+            // If memory is lacking just as this method begins to wait, the finally below may not run, and this opening would stay counted.
+            hasLeft = true;
             try
             {
-                signIn.LeaveOpening(handOver);
+                Leave(handOver);
             }
-            finally
+#pragma warning disable CA1031 // A best effort. An exception here would take the place of the lack of memory.
+            catch (Exception)
+#pragma warning restore CA1031
             {
-                signIn.TellAll();
+                // It has left all the same: that is noted also if the clock fails.
             }
+            throw;
+        }
+        finally
+        {
+            if (!hasLeft)
+            {
+                Leave(handOver);
+            }
+        }
+    }
+
+    /// <summary>This opening is not counted at the hand-over any more. It is said once for each.</summary>
+    private void Leave(HubHandOver handOver)
+    {
+        try
+        {
+            signIn.LeaveOpening(handOver);
+        }
+        finally
+        {
+            signIn.TellAll();
         }
     }
 
@@ -338,7 +389,7 @@ internal static class Waiting
         {
             waits?.TrySetResult();
         }
-        catch (OutOfMemoryException)
+        catch (Exception exception) when (LackOfMemory.IsIn(exception))
         {
             // The wait is over all the same: whoever looks from now on finds that.
         }

@@ -691,6 +691,62 @@ public sealed class HubConnectionTests : IAsyncDisposable
         kept.ToString().Contains(Secret, StringComparison.Ordinal).ShouldBeFalse();
     }
 
+    /// <summary>The library ends the connection by itself, for each of these reasons, while the hub still answers its goodbye. The reason is the library's, and not that goodbye.</summary>
+    [Theory]
+    [InlineData(typeof(OutOfMemoryException), nameof(HubEndingKind.ConnectionLacksMemory))]
+    [InlineData(typeof(IOException), nameof(HubEndingKind.ConnectionFailed))]
+    [InlineData(typeof(InvalidOperationException), nameof(HubEndingKind.BadAnswer))]
+    public async Task Ended_LibraryEndsItAndTheHubAnswers_SaysWhyTheLibraryDid(Type reason, string expected)
+    {
+        await using FakeHub hub = await FakeHub.StartAsync();
+        hub.AnswersClose = false;
+        await using HubConnection connection = await OpenedAsync(hub);
+
+        connection.NewSession().Connection.SafeClose((Exception)Activator.CreateInstance(reason)!); // Each has a constructor without parameters.
+
+        Performative? said = await SoonAsync(hub.NextAsync(Cancel));
+        if (said is End)
+        {
+            // It ends its session first.
+            said = await SoonAsync(hub.NextAsync(Cancel));
+        }
+        said.ShouldBeOfType<Close>();
+        // The hub has not answered yet, and the reason is there.
+        connection.HowItEnded?.Kind.ShouldBe(Enum.Parse<HubEndingKind>(expected));
+        connection.Ended.IsCompleted.ShouldBeTrue();
+        await hub.CloseAsync(null);
+        await SoonAsync(hub.Closed);
+        (await SoonAsync(connection.Ended)).Kind.ShouldBe(Enum.Parse<HubEndingKind>(expected));
+    }
+
+    /// <summary>The hub has ended the connection, and then it is closed with another reason. That changes nothing.</summary>
+    [Fact]
+    public async Task Ended_HubEndsItBeforeTheLibrary_SaysWhatTheHubHasSaid()
+    {
+        await using FakeHub hub = await FakeHub.StartAsync();
+        await using HubConnection connection = await OpenedAsync(hub);
+        AmqpSession session = connection.NewSession();
+        await hub.CloseAsync("amqp:connection:forced");
+        HubConnectionEnd first = await SoonAsync(connection.Ended);
+
+        session.Connection.SafeClose(new IOException("made up"));
+
+        first.Condition.ShouldBe(HubCondition.ConnectionForced);
+        (await SoonAsync(connection.Ended)).ShouldBe(first);
+    }
+
+    /// <summary>The hub is told that the connection isn't needed any more. The library has no reason of its own then, so its goodbye doesn't look like a failure.</summary>
+    [Fact]
+    public async Task Ended_GoodbyeOfOurOwn_IsNoFailure()
+    {
+        await using FakeHub hub = await FakeHub.StartAsync();
+        HubConnection connection = await OpenedAsync(hub);
+
+        await SoonAsync(connection.DisposeAsync().AsTask());
+
+        (await SoonAsync(connection.Ended)).ShouldBe(new HubConnectionEnd(HubEndingKind.ClosedWithoutError));
+    }
+
     /// <summary>Memory is lacking as the wait for the hub's answer is set up. The stream closes all the same, its timer goes once, and the caller hears of it.</summary>
     [Fact]
     public async Task Dispose_WaitLacksMemory_ClosesOnceAndSaysSo()

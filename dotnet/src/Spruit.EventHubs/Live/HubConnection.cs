@@ -469,11 +469,38 @@ internal sealed class HubConnection : IAsyncDisposable
             }
         }
 
+        /// <summary>
+        /// The library begins to close. If it has a reason of its own, that comes before the hub's answer to its goodbye. After a goodbye of Spruit's own there is none.
+        /// </summary>
+        protected override bool CloseInternal()
+        {
+            bool isClosed;
+            try
+            {
+                if (TerminalException is { } reason)
+                {
+                    _owner.EndBy(reason);
+                }
+            }
+            finally
+            {
+                // Memory can be lacking to tell the end. The library does its part all the same.
+                isClosed = base.CloseInternal();
+            }
+            return isClosed;
+        }
+
         /// <summary>The library gives up. What it gives as the reason can change while it does.</summary>
         protected override void AbortInternal()
         {
-            _owner.EndBy(TerminalException);
-            base.AbortInternal();
+            try
+            {
+                _owner.EndBy(TerminalException);
+            }
+            finally
+            {
+                base.AbortInternal();
+            }
         }
 
         /// <summary>The library can't go on after this frame.</summary>

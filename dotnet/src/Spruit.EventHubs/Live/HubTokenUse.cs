@@ -59,9 +59,9 @@ internal readonly record struct HubTokenResult(HubEnding? Ending, bool LacksMemo
 /// <summary>The time that a try to open has. It belongs to whoever opens.</summary>
 internal interface IOpeningTime
 {
-    /// <summary>The credential is asked in the middle of the try. Its time does not count (decision 0110, point 4).</summary>
+    /// <summary>The credential is asked in the middle of the try. Its time does not count (decision 0110, point 4). If this fails, the try's time runs on.</summary>
     public void StandStill();
 
-    /// <summary>The credential has answered, and the rest of the time goes on.</summary>
+    /// <summary>The try waits for the credential no longer, and the rest of its time goes on.</summary>
     public void GoOn();
 }
