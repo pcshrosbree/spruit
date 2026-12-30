@@ -12,7 +12,7 @@ mod steps_tests;
 mod values_tests;
 
 /// So that cases cannot get lost. There can be more, and each is read.
-const CASES_AT_LEAST: usize = 163;
+const CASES_AT_LEAST: usize = 164;
 
 const PREFIXES: [&str; 3] = ["cloudEvents:", "cloudEvents_", "ce_"];
 

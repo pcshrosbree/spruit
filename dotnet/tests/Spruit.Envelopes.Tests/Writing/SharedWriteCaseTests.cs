@@ -18,7 +18,7 @@ public sealed class SharedWriteCaseTests
         [.. s_cases.Select(one => one.GetProperty("name").GetString().ShouldNotBeNull())];
 
     [Fact]
-    public void Names_OfTheSharedCases_AreAllThere() => Names().Count.ShouldBeGreaterThanOrEqualTo(142);
+    public void Names_OfTheSharedCases_AreAllThere() => Names().Count.ShouldBeGreaterThanOrEqualTo(143);
 
     [Theory]
     [MemberData(nameof(Names))]

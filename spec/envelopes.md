@@ -2,7 +2,7 @@
 
 > *A sender can give each event an identifier and a number that a reader can check. This page says how they stand in the event, how a reader finds out whether an event has them and whether they are undamaged, and what a sender has to refuse. Each event in this form is a valid CloudEvent.*
 
-> **Status:** specified. A reader of these fields is built, in .NET and in Rust. Spruit doesn't write them yet: in .NET, the code that makes them is built, but no program can use it. The rules rest on [decision 0125](../docs/decisions/0125-spruit-can-send-events-and-number-them.md), points 1 to 6 and 16, and on [decision 0150](../docs/decisions/0150-the-number-of-an-event-has-a-name-of-spruits-own.md). The shared cases are in [`testdata/envelopes/`](../testdata/envelopes/README.md). What a reader makes of the numbers, and how a writer sends, are pages still to come.
+> **Status:** specified. A reader of these fields is built, in .NET and in Rust. Spruit doesn't write them yet: in .NET, the code that makes them is built, but no program can use it. The rules rest on [decision 0125](../docs/decisions/0125-spruit-can-send-events-and-number-them.md), points 1 to 6 and 16, and on [decision 0150](../docs/decisions/0150-the-number-of-an-event-has-a-name-of-spruits-own.md). The shared cases are in [`testdata/envelopes/`](../testdata/envelopes/README.md). How a writer counts is on [the page on counting](counting.md). What a reader makes of the numbers is a page still to come.
 >
 > **Not shown yet:** that Capture keeps property names with a colon, and texts of every length, unchanged. A run on Azure has to show it.
 
@@ -45,7 +45,7 @@
 
 ## What a reader makes of an event
 
-- **ENV-3. Four results.** A reader takes these steps in this order, and the first result stands.
+- **ENV-3. Four results.** A reader takes these steps in this order, and the first result stands. It can look the fields up in any order, if the result is the same.
   1. **The structured mode.** If the message's content type begins with `application/cloudevents`, the event is **ordinary**, whatever fields it has. The same holds if a property named `content-type` does, as text by ENV-2. In the values of both, the capital and small letters of ASCII count as equal, and spaces and tabs in front are passed over. The property counts beside the content type, also if the two differ: a Kafka sender's header can arrive so.
   2. **Without our own fields.** If all six are absent, the event is **another CloudEvent** if each of `specversion`, `type`, `source` and `id` is there, is text and is not empty, `specversion` is `1.0`, and none of the first five fields of ENV-1 is there under two prefixes. Otherwise it is **ordinary**.
   3. **With one of our own fields or more,** the event is **ours** if none of the following applies. Otherwise it has **failed**, with the first reason that applies:
@@ -84,8 +84,8 @@
 - **ENV-6. What an event may cost.** These fields can come from anybody, so a reader bounds its work and its memory:
   - It looks up at most a fixed number of names, however many properties the event has.
   - It passes over a value at most a fixed number of times, whatever stands in it: to see whether it is text, to count its bytes, for the CRC, and for its form. It makes no copy of a whole value for that, and takes a long one piece by piece.
-  - A value of `spruitnumber`, `spruitrun`, `spruitconfirmed`, `spruitcheck` or `spruitclosing` has only one possible length, counted in bytes. With any other length, a reader doesn't take the value apart. The CRC is still taken over it, if ENV-5 covers the field, and `spruitcheck` is still looked at for `1-`. The reasons keep the order of ENV-3.
-  - `spruitended` with more than 5,708 bytes is a `wrong-form` too.
+  - A value of `spruitnumber`, `spruitrun`, `spruitconfirmed`, `spruitcheck` or `spruitclosing` has only one possible length, counted in bytes. With any other length, a reader doesn't take the value apart. The CRC is still taken over it, if ENV-5 covers the field, and `spruitcheck` is still looked at for `1-`. If `spruitcheck` itself has a wrong length, a reader can leave the CRC out, since none can be equal to it. The reasons keep the order of ENV-3.
+  - `spruitended` with more than 5,708 bytes is a `wrong-form` too. That limit changes no result, since no longer text has the form of ENV-4.
   - The other fields have no limit of their own. The message's size bounds them.
   - A range stays a pair of numbers. A reader never makes a list of the numbers in it, since one range can name nine quintillion.
   - Reading the fields never ends with an error, whatever they hold. Whether the read goes on after a finding is for the program to say. No error or log entry holds a field's value.
