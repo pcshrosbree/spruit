@@ -1,6 +1,6 @@
 # Samples
 
-> *Each sample is a small program, or a test, for one task, in C#, F# and Rust. You can run them now: they read a Capture file from a local disk, and three such files are in the repository. CI runs them all, and compares what a program prints with its page. A list at the end names the samples that are planned, and what each waits for.*
+> *Each sample is a small program, or a test, for one task, in C#, F# and Rust. You can run them now: they read a Capture file from a local disk, and the three files that they need are in the repository. CI runs them all, and compares what a program prints with its page. A list at the end names the samples that are planned, and what each waits for.*
 
 ## Samples that you can run
 
@@ -15,6 +15,8 @@
 | [Test your own handler](test-your-handler.md) | A test that gives your code the events of a small file, without Azure | |
 
 A Capture file is an [Avro](https://avro.apache.org/) file, so three pages also show the task without Spruit, with Apache's Avro library.
+
+Two more programs, one in C# and one in Rust, also read a Capture file. They print the sender's number of each event that has a valid one in [Spruit's format](../../../../spec/envelopes.md). They are in the READMEs of [`Spruit.Envelopes`](../../../../dotnet/src/Spruit.Envelopes/README.md) and [`spruit-envelopes`](../../../../rust/crates/spruit-envelopes/README.md). Both use a fourth file, `numbered.avro`.
 
 Each sample is kept short, and leaves out what a program needs when people rely on it. [From a sample to production](production.md) says what that is. [Act on events safely](act-safely.md) shows how to guard against a second payment, and how to say that a result may be incomplete.
 
