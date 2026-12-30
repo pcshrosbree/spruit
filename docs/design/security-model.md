@@ -110,7 +110,7 @@ Built:
 Design:
 
 - **A hub's settings have no place for a secret.** Spruit refuses connection strings and signed URLs there, and repeats a refused value in no error, log or trace. A key on its own can pass as ordinary text
-  ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md), points 4 and 5).
+  ([decision 0059](../decisions/0059-a-hubs-settings-are-plain-data.md), points 4 and 5). In Rust, the check of the container's address and of the hub's name is *built, not yet exposed*.
 - **The setting `ConnectTo` says only where the connection goes.** Spruit sends the token after it has checked the certificate against the namespace's name. So another host can't read it, unless it can show such a certificate that the machine trusts ([decision 0101](../decisions/0101-how-spruit-connects.md), points 12 and 13).
 - **The proxy's address holds no password.** Spruit refuses one there, and in a proxy variable of the environment that it would use (decision 0101, points 10 and 14).
 - **You choose the identity.** Spruit never looks for one. If you give a second credential, it is for storage alone, and the first is then never used for storage (decision 0059, points 7 and 10).

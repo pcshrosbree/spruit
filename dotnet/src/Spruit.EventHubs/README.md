@@ -98,7 +98,7 @@ errors, asynchronous programs and tests.
 - goes on from the files to the hub in one stream, if the hub still has the last event of the files, and looks for new files as long as it
   hasn't.
 
-No reader asks how far a partition goes yet. No program can read from storage or from a hub,
+No program can read from storage or from a hub,
 since no public call leads there.
 
 The [roadmap](https://github.com/pcshrosbree/spruit/blob/main/ROADMAP.md#where-to-start) shows how far each part is. What the reader will promise,

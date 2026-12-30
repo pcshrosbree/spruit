@@ -42,6 +42,8 @@
 - An internal part of its own opens the connection, over TCP or WebSockets, and gives the library a transport.
   Over TCP, it is built and not yet exposed. WebSockets are designed and not built (the same record, points 17 to 19).
 - A receiver for one partition is built and not yet exposed. It has read from a real hub in [one run on Azure](../../spikes/results/first-read-run.md). Each one has a connection of its own for now, and after a break the read tries to open another one. That has met only the hub of our own tests.
+- For a start at the newest event or at a number, the reader asks the hub over HTTPS how far the partition goes. That is built and not yet exposed. The other way, over AMQP, is designed and not built
+  ([decision 0077](../decisions/0077-how-the-reader-asks-the-hub.md)).
 
 ## Tokens
 

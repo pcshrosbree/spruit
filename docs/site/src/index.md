@@ -85,8 +85,8 @@ _layout: landing
 <div class="today-text">
 <h2 id="today-title">Where Spruit stands</h2>
 <ol class="road">
-<li class="done"><strong>Exists</strong> <span>Spruit reads the events of one Capture file: from a local disk, one block at a time, or from bytes that your program has, such as a download. If Spruit finds a fault in the file, the events that it could read before the fault come first, then an error that says what is wrong and which event came out last, if any did. Spruit can also read the identifier and the number that a sender gave an event, if it has them in <a href="../../../spec/envelopes.md">this format</a>. Spruit doesn't write them yet.</span></li>
-<li><strong>Built, not yet exposed</strong> <span>In .NET, a first version of the reader reads a partition's Capture files from storage and goes on to the live hub, in one stream. That passed <a href="../../../spikes/results/first-read-run.md">one run on Azure</a>, with one small hub. Since then, the reader also looks for new files, and tries to open the hub again if the connection breaks. These two parts have met only our own tests. In Rust, a first version reads the files of a small partition from storage. It has met only our own tests too. Both begin at the earliest event only, and neither is public yet.</span></li>
+<li class="done"><strong>Exists</strong> <span>Spruit reads the events of one Capture file: from a local disk, one block at a time, or from bytes that your program has, such as a download. If Spruit finds a fault in the file, the events that it could read before the fault come first, then an error that says what is wrong and which event came out last, if any did. Spruit can also read the identifier and the number that a sender gave an event, if it has them in <a href="../../../spec/envelopes.md">this format</a>. In .NET, it also numbers the events that your own program sends.</span></li>
+<li><strong>Built, not yet exposed</strong> <span>In .NET, a first version of the reader reads a partition's Capture files from storage and goes on to the live hub, in one stream. That passed <a href="../../../spikes/results/first-read-run.md">one run on Azure</a>, with one small hub. Since then, the reader also looks for new files, and tries to open the hub again if the connection breaks. These two parts have met only our own tests. In Rust, a first version reads the files of a small partition from storage. Other Rust code turns a hub's messages into events and gap items, by themselves or after files that are in memory, so far without a connection to a hub. All of the Rust code has met only our own tests. In both languages, a read that goes from the files on to the hub begins at the earliest event only, and none of this is public yet.</span></li>
 <li><strong>Next</strong> <span>In .NET, more places to start from. In Rust, connecting to a hub.</span></li>
 <li><strong>Later</strong> <span>A reader of a partition that programs can use, sending events, and merged partitions.</span></li>
 </ol>
@@ -127,7 +127,7 @@ _layout: landing
 <li><a href="../../design/README.md">Concepts</a><p>The design: goals, invariants, <a href="../../design/reader.md">the reader</a>, merge and coordination.</p></li>
 <li><a href="../../../spec/README.md">Specification</a><p>The exact rules for both implementations; being written.</p></li>
 <li><a href="../../decisions/README.md">Decisions</a><p>Each design decision, with its reasoning.</p></li>
-<li><a href="api/index.md">API reference</a><p>Built from <code>main</code>: so far, reading one Capture file, and the identifier and the number that a sender gave an event.</p></li>
+<li><a href="api/index.md">API reference</a><p>Built from <code>main</code>: so far, reading one Capture file, reading the identifier and the number that a sender gave an event, and in .NET numbering the events that a program sends.</p></li>
 </ul>
 </nav>
 
