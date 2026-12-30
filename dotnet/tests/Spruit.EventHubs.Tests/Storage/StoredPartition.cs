@@ -1,9 +1,12 @@
 using System.Globalization;
 using Shouldly;
 using Spruit.EventHubs.Capture;
+using Spruit.EventHubs.Live;
 using Spruit.EventHubs.Names;
+using Spruit.EventHubs.Reading;
 using Spruit.EventHubs.Retries;
 using Spruit.EventHubs.Storage;
+using Spruit.EventHubs.Tests.Live;
 using Xunit;
 
 namespace Spruit.EventHubs.Tests.Storage;
@@ -90,10 +93,17 @@ internal static class StoredPartition
     private const string Beginning = "contoso/orders/0/";
     private const string Tag = "0x8D";
 
+    /// <summary>So long a joined read waits for the hub's first event.</summary>
+    public static readonly TimeSpan AnswerTime = TimeSpan.FromSeconds(7);
+
     /// <summary>So few that most lists have several pages.</summary>
     private const int EntriesOfAPage = 2;
 
     private static readonly Uri s_address = new("https://account.example/files");
+
+    private static readonly NameFormat s_format = NameFormat
+        .Create(NameFormat.Default, "contoso", "orders", out _)
+        .ShouldNotBeNull();
 
     /// <summary>Of real time. What does not end fails the test, and does not hold it up for ever.</summary>
     private static readonly TimeSpan s_longEnough = TimeSpan.FromMinutes(2);
@@ -118,21 +128,10 @@ internal static class StoredPartition
         await using StorageServer server = new(request => AnswerTo(entries, how, request));
         using HttpClient connection = ToServer.Client(server.Port);
         StorageContainer container = await SignedIn.ContainerAsync(s_address, connection);
-        PartSource source = new(
-            container,
-            how.Strategy ?? new CountedTries(),
-            new StorageMemory(),
-            how.Limit,
-            TimeProvider.System
-        )
-        {
-            Around = how.Around,
-            AroundQuestion = how.AroundQuestion,
-        };
         StorageFilesReader reader = new(
             await ListAsync(container, how.Listed).WaitAsync(s_longEnough, Cancel),
             how.Limits,
-            source,
+            PartsOf(container, how),
             how.Stop ?? Cancel,
             how.Part
         );
@@ -149,21 +148,69 @@ internal static class StoredPartition
         return requests;
     }
 
+    /// <summary>The same partition, read from the files and then from a hub.</summary>
+    /// <param name="entries">The files.</param>
+    /// <param name="how">How they are read. The size of the parts and the look at the list don't count here.</param>
+    /// <param name="hub">The hub.</param>
+    /// <param name="most">So many live messages may wait.</param>
+    /// <param name="clock">For the hub.</param>
+    /// <param name="read">The test. It gets the reader, or why there is no list of the files.</param>
+    public static async Task JoinAsync(
+        IReadOnlyList<StoredEntry> entries,
+        PartitionRead how,
+        IHubConnector hub,
+        int most,
+        TimeProvider clock,
+        Func<PartitionReader?, ListingFailure?, Task> read
+    )
+    {
+        await using StorageServer server = new(request =>
+            request.Query("comp") is "list"
+                ? how.Answer?.Invoke("", request) ?? AnswerTo(entries, how, request)
+                : AnswerTo(entries, how, request)
+        );
+        using HttpClient connection = ToServer.Client(server.Port);
+        StorageContainer container = await SignedIn.ContainerAsync(s_address, connection);
+        PartitionToRead partition = new("contoso.servicebus.windows.net", s_format, "$Default", "0");
+        PartitionSources sources = new(
+            PagesOf(container),
+            ListBounds.Default,
+            PartsOf(container, how),
+            how.Limits,
+            hub,
+            new WaitingLimits(most, long.MaxValue),
+            LiveCaseTests.MostEntries,
+            AnswerTime,
+            clock
+        );
+        (PartitionReader? reader, ListingFailure? failure) = await PartitionReader
+            .OpenAsync(partition, sources, how.Stop ?? Cancel)
+            .WaitAsync(s_longEnough, Cancel);
+        // The reader isn't closed here, so that a test can see whether the reader does it by itself.
+        await read(reader, failure).WaitAsync(s_longEnough, Cancel);
+    }
+
+    private static PartSource PartsOf(StorageContainer container, PartitionRead how) =>
+        new(container, how.Strategy ?? new CountedTries(), new StorageMemory(), how.Limit, TimeProvider.System)
+        {
+            Around = how.Around,
+            AroundQuestion = how.AroundQuestion,
+        };
+
+    private static PageSource PagesOf(StorageContainer container) =>
+        new(container, new CountedTries(), new StorageMemory(), Limit: null, TimeProvider.System);
+
     /// <summary>The name of the entry that a request is about.</summary>
     public static string NameIn(ServerRequest request) =>
         Uri.UnescapeDataString(request.Target.Split('?')[0])["/files/".Length..];
 
     private static async Task<PartitionListing> ListAsync(StorageContainer container, Action<PartitionListing>? listed)
     {
-        PageSource pages = new(container, new CountedTries(), new StorageMemory(), Limit: null, TimeProvider.System);
-        PartitionNames names = new(
-            NameFormat.Create(NameFormat.Default, "contoso", "orders", out _).ShouldNotBeNull(),
-            "0"
-        );
+        PartitionNames names = new(s_format, "0");
         (PartitionListing? files, ListingFailure? failure) = await WholeListing.RunAsync(
             names,
             ListBounds.Default,
-            pages,
+            PagesOf(container),
             Cancel
         );
         failure.ShouldBeNull();

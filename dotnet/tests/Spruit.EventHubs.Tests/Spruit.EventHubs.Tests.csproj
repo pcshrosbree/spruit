@@ -34,7 +34,7 @@
       CopyToOutputDirectory="Always"
     />
     <None
-      Include="..\..\..\testdata\live\**\*.json;..\..\..\testdata\live\**\*.jsonl"
+      Include="..\..\..\testdata\live\**\*.avro;..\..\..\testdata\live\**\*.json;..\..\..\testdata\live\**\*.jsonl"
       LinkBase="testdata\live"
       CopyToOutputDirectory="Always"
     />

@@ -77,11 +77,28 @@ public sealed class StorageFilesReaderTests
             {
                 error = await Record.ExceptionAsync(() => LoopAsync(reader, lines, numbers));
                 failure = reader.Failure;
-                (await reader.ReadAsync()).ShouldBe(PartitionItem.End, "nothing comes after the end");
+                await ShouldStayAtItsEndAsync(reader, error);
                 reader.Events.ShouldBeEmpty();
             }
         );
         return new Came(lines, numbers, failure, error, requests);
+    }
+
+    /// <summary>A further call gives the same again, so that nobody can take an error for the end of the files.</summary>
+    private static async Task ShouldStayAtItsEndAsync(StorageFilesReader reader, Exception? error)
+    {
+        if (error is null)
+        {
+            PartitionItem again = await reader.ReadAsync();
+            again.ShouldBe(reader.Failure is null ? PartitionItem.End : PartitionItem.Failed);
+            return;
+        }
+        Exception? second = await Record.ExceptionAsync(async () => await reader.ReadAsync());
+        // For a cancellation, .NET makes a new one each time.
+        (
+            ReferenceEquals(second, error)
+            || (second, error) is (OperationCanceledException, OperationCanceledException)
+        ).ShouldBeTrue($"{second}");
     }
 
     private static async Task LoopAsync(StorageFilesReader reader, List<string> lines, List<long> numbers)

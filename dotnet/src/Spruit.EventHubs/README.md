@@ -94,9 +94,10 @@ errors, asynchronous programs and tests.
 - reads the hub's answer on how far a partition goes;
 - opens an encrypted connection to a hub, with AMQP on it;
 - gets a token for the hub from your credential, hands it to the hub on that connection, and renews it in time;
-- receives the messages of one partition from a hub.
+- receives the messages of one partition from a hub, and makes events of them;
+- goes on from the files to the hub in one stream, if the hub still has the last event of the files.
 
-The parts for storage and those for a hub don't work together yet, and nothing asks a hub how far a partition goes. No program can read from storage or from a hub,
+Nothing asks a hub how far a partition goes yet. No program can read from storage or from a hub,
 since no public call leads there.
 
 The [roadmap](https://github.com/pcshrosbree/spruit/blob/main/ROADMAP.md#where-to-start) shows how far each part is. What the reader will promise,

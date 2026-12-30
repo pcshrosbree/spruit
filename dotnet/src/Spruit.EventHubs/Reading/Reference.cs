@@ -17,4 +17,11 @@ internal sealed record Reference(EventPosition Position, string Offset)
 /// </summary>
 /// <param name="Expected">The event of the checkpoint.</param>
 /// <param name="Found">The one in the files, or the hub's.</param>
-internal sealed record Mismatch(Reference Expected, Reference Found);
+internal sealed record Mismatch(Reference Expected, Reference Found)
+{
+    /// <summary>
+    /// If an event has a lower number than another one, and a time that is later by more than this, the numbers seem to have begun again in between (decision 0097). In
+    /// ticks.
+    /// </summary>
+    public const long AnotherHistory = 10 * TimeSpan.TicksPerSecond;
+}

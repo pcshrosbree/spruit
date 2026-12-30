@@ -22,9 +22,9 @@ public sealed class LiveCaseTests
     /// <summary>So that cases cannot get lost. There can be more, and each is read.</summary>
     private const int AtLeast = 48;
 
-    private const int MostEntries = 16_384;
+    internal const int MostEntries = 16_384;
 
-    private static readonly string s_root = Path.Combine(AppContext.BaseDirectory, "testdata", "live");
+    internal static readonly string s_root = Path.Combine(AppContext.BaseDirectory, "testdata", "live");
 
     public static TheoryData<string> Cases() =>
         [
@@ -39,7 +39,7 @@ public sealed class LiveCaseTests
         !question.TryGetProperty("files", out _)
         && !(NameOfStart(question) is "newest" or "at_sequence_number" or "after_sequence_number");
 
-    private static string NameOfStart(JsonElement question)
+    internal static string NameOfStart(JsonElement question)
     {
         JsonElement start = question.GetProperty("start");
         return start.ValueKind is JsonValueKind.String ? $"{start}" : OnlyOneOf(start).Name;
@@ -51,10 +51,10 @@ public sealed class LiveCaseTests
         return properties.Single();
     }
 
-    private static IEnumerable<JsonElement> ItemsOf(JsonElement list) =>
+    internal static IEnumerable<JsonElement> ItemsOf(JsonElement list) =>
         Enumerable.Range(0, list.GetArrayLength()).Select(index => list[index]);
 
-    private static JsonElement JsonOf(string folder, string file)
+    internal static JsonElement JsonOf(string folder, string file)
     {
         using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, file)));
         return document.RootElement.Clone();
@@ -87,7 +87,7 @@ public sealed class LiveCaseTests
             ? new($"{value.GetProperty("offset")}", value.GetProperty("seq").GetInt64())
             : new($"{value}");
 
-    private static Reference ReferenceOf(JsonElement found) =>
+    internal static Reference ReferenceOf(JsonElement found) =>
         new(
             new EventPosition(found.GetProperty("seq").GetInt64(), TimeOf($"{found.GetProperty("enqueued")}")),
             $"{found.GetProperty("offset")}"
@@ -102,7 +102,7 @@ public sealed class LiveCaseTests
         );
 
     /// <summary>The events of the case as the hub has them, in order.</summary>
-    private static HeldEvent[] EventsOf(string folder)
+    internal static HeldEvent[] EventsOf(string folder)
     {
         JsonElement written = JsonOf(folder, "events.json");
         Dictionary<long, string> offsets = [];
@@ -229,7 +229,7 @@ public sealed class LiveCaseTests
         CheckFailure(reader.Failure, question, lines);
     }
 
-    private static int CountOf(List<JsonNode> lines)
+    internal static int CountOf(List<JsonNode> lines)
     {
         lock (lines)
         {
@@ -315,14 +315,14 @@ public sealed class LiveCaseTests
             _ => $"{failure.Ending}",
         };
 
-    private static JsonObject Written(EventHubsEvent found, bool includeOffset)
+    internal static JsonObject Written(EventHubsEvent found, bool includeOffset, string origin = "live")
     {
         JsonObject line = CanonicalForm.Written(found, includeOffset);
-        line["event"].ShouldNotBeNull()["origin"] = "live";
+        line["event"].ShouldNotBeNull()["origin"] = origin;
         return line;
     }
 
-    private static JsonObject Written(Gap gap)
+    internal static JsonObject Written(Gap gap)
     {
         JsonObject item = new()
         {

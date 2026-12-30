@@ -1,7 +1,7 @@
 # Test data
 
 Golden inputs and expected outputs for the .NET and Rust test suites. Both run the cases in `capture/`, `stream/`,
-`partition/`, `answers/`, `hub-answers/` and `message-limits/`, those in `names/` but for the warnings, and `lists.jsonl` in `partition-lists/`. Both read the files and the messages in `pairs/`, and the single messages in `live/`. In `retry/`, each runs the cases that are for it. Only Rust runs the tables in `token/` yet. .NET runs the live streams that need the hub alone, but for those that start at a number or at the newest event.
+`partition/`, `answers/`, `hub-answers/` and `message-limits/`, those in `names/` but for the warnings, and `lists.jsonl` in `partition-lists/`. Both read the files and the messages in `pairs/`, and the single messages in `live/`. In `retry/`, each runs the cases that are for it. Only Rust runs the tables in `token/` yet. .NET runs the live streams that need the hub alone, but for those that start at a number or at the newest event, and those that read files first from the earliest event, but for two.
 No library runs the other live streams, the cases in `merge/`, or `failed-requests.jsonl` in `partition-lists/`, yet. Of the cases in `envelopes/`, both run those for reading, and only .NET runs those
 for writing and the lists in `counting.jsonl` there. Given the same
 inputs, both implementations must produce the same stream items in the same order, wherever

@@ -39,6 +39,9 @@ internal sealed class StorageFilesReader(
     /// <summary>The number of the last event that the program has been given.</summary>
     private long? _lastGiven;
 
+    /// <summary>What has ended the read, if that was an exception.</summary>
+    private Exception? _error;
+
     /// <summary>
     /// How many names of files of the partition the list has, each counted once. A folder can be among them. With none, the format of the names can be the wrong one.
     /// </summary>
@@ -56,7 +59,10 @@ internal sealed class StorageFilesReader(
     /// <summary>Why the read ended, after <see cref="PartitionItem.Failed"/>.</summary>
     public StorageFilesFailure? Failure { get; private set; }
 
-    /// <summary>Goes on to the next item. After an exception or <see cref="PartitionItem.Failed"/>, the read is at its end.</summary>
+    /// <summary>
+    /// Goes on to the next item. After an exception or <see cref="PartitionItem.Failed"/> the read is over, and each further call gives the same again. So nobody can take
+    /// it for the end of the files.
+    /// </summary>
     /// <exception cref="CaptureFormatException">A file cannot be read, or not to its end. The good events before the fault have come out.</exception>
     /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
     /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
@@ -64,7 +70,11 @@ internal sealed class StorageFilesReader(
     {
         if (_files is not { } list)
         {
-            return PartitionItem.End;
+            if (_error is { } error)
+            {
+                ExceptionDispatchInfo.Throw(error);
+            }
+            return Failure is null ? PartitionItem.End : PartitionItem.Failed;
         }
         bool goesOn = false;
         // It stays so if an exception of any kind ends the read.
@@ -74,6 +84,11 @@ internal sealed class StorageFilesReader(
             PartitionItem item = await ReadOnAsync(list).ConfigureAwait(false);
             goesOn = item is PartitionItem.Events or PartitionItem.Gap;
             return item;
+        }
+        catch (Exception error) when (Keep(error))
+        {
+            // Never here: the line above only takes note.
+            throw;
         }
         finally
         {
@@ -95,6 +110,12 @@ internal sealed class StorageFilesReader(
         _files = null;
         _file = null;
         _state.Release();
+    }
+
+    private bool Keep(Exception error)
+    {
+        _error = error;
+        return false;
     }
 
     /// <summary>Does what the rules ask for, until there is an item.</summary>
