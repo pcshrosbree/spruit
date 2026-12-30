@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The second example in the README of Spruit.Envelopes: a program numbers its events and sends them with the client
+       that it has. ReadingSender.cs is that code and nothing else. A test in tests/Spruit.Samples.Tests compares the two and
+       runs the code with a stand-in for the client, so nothing here ever goes to a hub. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <!-- Whoever copies the code reads this name. -->
+    <RootNamespace>Readings</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Azure.Messaging.EventHubs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Spruit.Envelopes/Spruit.Envelopes.csproj" />
+    <InternalsVisibleTo Include="Spruit.Samples.Tests" />
+  </ItemGroup>
+</Project>
