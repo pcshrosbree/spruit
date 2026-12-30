@@ -1,0 +1,4 @@
+# What a run writes. There are no seeds: the target makes its events itself.
+/artifacts/
+/corpus/
+/coverage/

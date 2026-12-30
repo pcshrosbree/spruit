@@ -1,0 +1,25 @@
+# The fuzz target for spruit-envelopes. Outside the Rust workspace, never published, and run by hand.
+[package]
+name = "spruit-envelopes-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# Its own workspace, so that Cargo does not look for one in a parent folder.
+[workspace]
+
+[dependencies]
+# (MIT OR Apache-2.0) AND NCSA. It is part of the fuzz target only.
+libfuzzer-sys = "0.4"
+spruit-envelopes = { path = ".." }
+
+[[bin]]
+name = "fuzz_envelopes_read"
+path = "fuzz_targets/fuzz_envelopes_read.rs"
+test = false
+doc = false
+bench = false

@@ -23,7 +23,7 @@ as properties of the event. They have the form of [CloudEvents](https://cloudeve
   that has lost all of Spruit's own fields looks like one that never had a number. The check value doesn't cover the type or the body.
 - **Tell four kinds of event apart:** one with a number, another CloudEvent, one whose fields can't be trusted, with the reason, and an ordinary one.
 - **Use it with any library.** The package depends on nothing. You give it a small function that looks up a property by its name.
-- **Read events from strangers.** Reading never fails because of what an event holds. It looks up 34 names at most, and allocates nothing
+- **Read events from strangers.** Whatever an event holds, the read gives one of the four results and doesn't throw. It looks up 34 names at most, and allocates nothing
   for an event, beside what your function does.
 
 ## Try it

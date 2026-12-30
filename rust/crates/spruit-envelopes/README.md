@@ -32,7 +32,7 @@ is open, and any sender can write it. This crate finds these fields in an event 
 - **Use it with any reader of events.** It asks your program for a property by its name, and knows nothing of where the event came
   from. It has no dependencies.
 - **Read values that came through Kafka's endpoint.** They arrive as bytes, and with another prefix. Both are understood.
-- **Read events from strangers.** Malformed fields give `Envelope::Failed` with a reason, without causing a panic. It looks up 34 names at most, and
+- **Read events from strangers.** Whatever an event holds, the read gives one of the four results and doesn't panic. It looks up 34 names at most, and
   at most 19 for an event that has none of the fields. It makes no copy of a text.
 
 ## Try it
