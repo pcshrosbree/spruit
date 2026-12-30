@@ -219,6 +219,19 @@ public sealed class SendOutcomeTests
     public void Envelope_ThatNobodyMade_GivesNothingOut() =>
         Should.Throw<InvalidOperationException>(() => new Sent(default(ClosingEvent).Envelope));
 
+    /// <summary>In C#, anybody can make a struct without its values, in two ways that can differ.</summary>
+    [Fact]
+    public void Enumerator_ThatNobodyMade_HasNoProperty()
+    {
+        WrittenEnvelope.Enumerator[] empty = [default, new()];
+        foreach (WrittenEnvelope.Enumerator one in empty)
+        {
+            using WrittenEnvelope.Enumerator properties = one;
+
+            properties.MoveNext().ShouldBeFalse();
+        }
+    }
+
     [Fact]
     public void Refusal_OfAValue_NeverShowsIt()
     {
