@@ -1,0 +1,19 @@
+{
+  "about": "The read is live first. Its first event is 1, which only the files hold. The hub's first event is 4, and the reader remembers it. The read begins in the files. Once it has given event 4, it checks the hub again and goes live, although the files hold event 5 too.",
+  "rules": ["ITEM-9", "ITEM-12", "ITEM-13", "ITEM-18"],
+  "wrong_reader": [
+    "Begins with event 4, the first one of the hub",
+    "Gives event 5 from the files before it checks the hub again",
+    "Gives the reason caught-up",
+    "Gives a mode change before event 1",
+    "Gives a gap item for the check that failed"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "files": ["blobs/1.avro", "blobs/2.avro"],
+  "hub": {"holds": [4, 7], "last_given": 7},
+  "steps": [],
+  "lines_at_rest": [8]
+}

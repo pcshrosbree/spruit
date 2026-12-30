@@ -1,6 +1,6 @@
 # Live cases
 
-> *Reads of one partition from the hub, and reads that begin in Capture's files and go on in the hub. Each case says what the hub holds, what happens there, and which stream has to come out. The events are invented, and the expected streams are written by hand from the specification. The tests of both libraries read each message of these cases. No library runs the whole streams yet, since neither has a live reader.*
+> *Reads of one partition from the hub, and reads that can use both Capture's files and the hub. Each case says what the hub holds, what happens there, and which stream has to come out. The events are invented, and the expected streams are written by hand from the specification. The tests of both libraries read each message of these cases. No library runs the whole streams yet, since neither has a live reader.*
 
 The cases in [`testdata/partition/`](../partition/README.md) read files only. These need a hub, or something that stands in for one in a test. The cases need no Azure and no clock.
 
@@ -24,8 +24,8 @@ Each folder is a case:
 
 | Key | Meaning |
 | --- | --- |
-| `read` | `live-first`: the read begins in the hub, with no limit on how far it may lie behind. `files-first`: it begins in the files and goes live when they have run out, with a lag of zero ([decision 0053](../../docs/decisions/0053-which-source-a-read-uses.md)) |
-| `files` | The files that the listing gives, in their order. Without this key, the program has said that the hub has no Capture ([decision 0063](../../docs/decisions/0063-a-hub-without-capture.md)) |
+| `read` | `live-first`: the read goes live as early as it can, with no limit on how far it may lie behind. It begins in the files only if the hub lacks its first event. `files-first`: it begins in the files if they hold its first event, and otherwise in the hub. When the files run out, it tries to go live at once, since it accepts no lag ([decision 0053](../../docs/decisions/0053-which-source-a-read-uses.md)) |
+| `files` | The files that the listing gives, in their order. A read that is `files-first` always has it. Without this key, the program has said that the hub has no Capture ([decision 0063](../../docs/decisions/0063-a-hub-without-capture.md)) |
 | `hub` | What the hub holds at the beginning. `holds` has the numbers of the oldest and the newest event, or is `null` if none is left. `last_given` is the last number that the hub has given to an event of this partition, whether the event is still there or not, and −1 if there never was one |
 | `steps` | What happens, in order. Each step is an object with one key |
 | `lines_at_rest` | How many lines of `expected.jsonl` there are each time the reader rests: before the first step, and after each step. A read that has ended by itself rests no more |
@@ -93,7 +93,7 @@ Each message is whole: all its sections one after another, without the frames in
 5. If the library gives checkpoints, compare the one right before the first event with `first_checkpoint`, or the one at the end if no event comes. If the case has `other_event`, check the error too. If the read ends with `offset-not-found`, check the files in `unread` as in [a partition case](../partition/README.md#running-a-case). If the start has a number, also check `other_number`, and that the error gives nothing else of the event with that number.
 6. Check that no receiver is still open once the read has ended.
 
-**The reader rests** when the program's request for the next item is open, and the reader has at least one call open at a stand-in, and every such call can be answered only by a step: a receiver with nothing more to give, or a wait on the test's clock. Read this from the calls that are open, and not from what threads do. The hub, the storage and the clock of the test share one small counter for it. This is exact for a reader that does one thing at a time. If a reader has several tasks, one can be ready to go on while another waits at a stand-in. A test in Rust can run such a reader on a runtime with one thread, let it do all that it can, and look at the calls only then. .NET has no such means for this library: after each wait, it goes on in the thread pool. There, a reader with several tasks has to report each of them to the counter. If a test does take a step too early, `lines_at_rest` shows it, as long as the reader still had a line to give. No step here moves the clock, so a reader that waits for the clock alone gets nothing more. If a reader never rests, the test fails by its own time limit.
+**The reader rests** when the program's request for the next item is open, and the reader has at least one call open at a stand-in, and every such call can be answered only by a step: a receiver with nothing more to give, or a wait on the test's clock, such as the one before the reader lists the files again. Read this from the calls that are open, and not from what threads do. The hub, the storage and the clock of the test share one small counter for it. This is exact for a reader that does one thing at a time. If a reader has several tasks, one can be ready to go on while another waits at a stand-in. A test in Rust can run such a reader on a runtime with one thread, let it do all that it can, and look at the calls only then. .NET has no such means for this library: after each wait, it goes on in the thread pool. There, a reader with several tasks has to report each of them to the counter. If a test does take a step too early, `lines_at_rest` shows it, as long as the reader still had a line to give. No step here moves the clock, so a reader that waits for the clock alone gets nothing more. If a reader never rests, the test fails by its own time limit.
 
 **Run each case twice:** once with a hub that hands over one event at a time, and once with one that hands over all it has. The stream has to be the same.
 
@@ -130,15 +130,16 @@ The answer over AMQP also says whether the partition is empty. In [another run](
 
 - **How each AMQP type is converted** ([EVENT-9](../../spec/event-model.md#property-values)), but for those that the cases on wrong values have.
 - **An unreadable message that the reader meets twice,** after it has opened the hub again, and one whose event the files give afterwards ([ITEM-18](../../spec/stream-items.md#gap-items), "An unreadable event"). No step here ends a receiver.
-- **An event that the reader remembers from a check,** and passes, or finds to be unreadable. The model has no check that does not pass at a switch. One that the search for an offset has found in the hub is in the cases.
+- **An event that the reader remembers from a check at a switch,** and passes, or finds to be unreadable. No step here brings a new file, or moves the clock until Capture counts as stalled. An event that the search for an offset has found in the hub is in the cases.
+- **What *next found* is for a probable match if the hub holds later events.** In the case here, it holds none yet.
 - **Which event an error names,** when the number, the time or the offset cannot be used.
 - **A wrong value inside a body,** which stays as it is.
 - **What the log and the metrics say,** such as how often a dropped value is counted, and a program that stops at a gap item. Here every program goes on.
 - **The checkpoint after a gap item,** but for the one before the first event. An unreadable event changes none.
-- **A read that goes from live to files,** a lag other than zero, and a check that does not pass at a switch.
-- **Whether the reader makes the check at a switch at all.** Here it always passes, so a reader that opens right behind the last event of the files gives the same stream. A library's own test has to look at the place where the receiver opens ([ITEM-18](../../spec/stream-items.md#gap-items)).
+- **A read that goes from live to files,** a lag other than zero, a switch because Capture has stalled, and a check that gets no answer.
+- **Where the receiver opens at a switch.** Three cases fail for a reader that makes no check there: `caught-up-and-the-hub-lacks-the-event`, `caught-up-and-the-hub-has-another-event` and `caught-up-and-only-the-offset-differs`. In all others that go live after `caught-up`, a reader that opens right behind the last event of the files gives the same stream. So a library's own test should look at that place too ([ITEM-18](../../spec/stream-items.md#gap-items)).
 - **A receiver that breaks off,** and events that age out while a program reads.
 - **A slow program,** and how much may wait in memory.
 - **A wrong or late answer** about the newest event.
 - **A start at a time.**
-- **A probable match:** an event whose offset alone differs ([ITEM-18](../../spec/stream-items.md#gap-items)).
+- **A probable match at a start or a resume.** One at a switch is in the cases ([ITEM-18](../../spec/stream-items.md#gap-items)).

@@ -252,7 +252,9 @@ class Model:
         self.least, self.gap, self.over = None, None, False
         self.other, self.rests = None, []
         self.search = {}  # What the error for an offset that is not found has to say.
-        self.remembered = None  # An event that the search for an offset has found in the hub.
+        # An event that the search for an offset, or a check that failed, has found in the hub.
+        self.remembered = None
+        self.stays = False  # The files have run out, and the read waits for the next one.
         # What the reader makes of each message, and the last event that it has reported as unreadable.
         self.read = {seq: read_messages.read(message(event)) for seq, event in self.hub.items()}
         self.reported, self.had = None, None
@@ -413,6 +415,21 @@ class Model:
             self.first = self.start
         if self.case["read"] == "files-first":
             self.read_files(kind, value)
+        elif "files" in self.case:
+            self.try_the_hub_first(kind)
+
+    def try_the_hub_first(self, kind):
+        """The start of a read that is live first and has files (ITEM-18, "A start with live first")."""
+        need(
+            kind == "earliest" and self.files and self.held, "the model has a rule only for the earliest event of both"
+        )
+        selected, (what, first) = self.files[0], self.found(self.held[0])
+        need(what in ("event", "unreadable"), "the model has no rule for a check that meets such a fault")
+        if self.named(first) == self.named(selected):
+            return
+        need(first["seq"] > selected["seq"], "the model has no rule for a start that the files lack")
+        self.remembered = first
+        self.give_files(self.files)
 
     def first_from(self, offset):
         """The first event that a receiver gives from this offset on, by the table in the README."""
@@ -446,7 +463,13 @@ class Model:
         self.give_files(self.files[self.files.index(event) + (not at) :])
 
     def read_files(self, kind, value):
+        if self.least is not None:
+            behind = self.files and self.files[-1]["seq"] < self.least
+            need(behind and not self.gap, "the model has a rule only for a number behind those of the files")
+            return
         need(kind in ("earliest", "after_event"), "the model has no rule for this start in the files")
+        if kind == "earliest" and not self.files:
+            return
         ahead = self.files
         if kind == "after_event":
             numbers = [event["seq"] for event in self.files]
@@ -457,19 +480,43 @@ class Model:
         need(ahead, "the files hold an event")
         begins = kind != "earliest" or not self.held or ahead[0]["seq"] <= self.held[0]
         need(begins, "the model has no rule for an earliest event that only the hub holds")
+        both = kind == "earliest" and self.held and ahead[0]["seq"] == self.held[0]
+        same = not both or self.hub[self.held[0]]["enqueued"] == ahead[0]["enqueued"]
+        need(same, "the model has no rule for two events under the number of the start")
         self.give_files(ahead)
 
     def give_files(self, ahead):
-        """These events, and the way to the hub behind them."""
+        """These events, and the way to the hub: behind them all, or if the read is live first, as soon as a check is due."""
         need(ahead, "the files hold an event that comes out")
+        live_first = self.case["read"] == "live-first"
         for event in ahead:
             texts = {key: {"string": value} for key, value in event["properties"].items()}
             self.give({**event, "body": unhex(event["body"]), "properties": texts}, "files")
-        # The files have run out, and the program accepts no lag (ITEM-12, caught-up).
-        need(self.confirm(self.reference), "the model has no rule for a switch whose check does not pass")
-        change = {"from": "files", "to": "live", "reason": "caught-up", "reference": self.reference["seq"]}
-        self.lines.append({"mode_change": change})
-        self.after = self.reference["seq"]
+            if live_first and self.remembered is None and self.goes_live("live-available"):
+                return
+        # The files have run out, and a read that is files first accepts no lag (ITEM-12, caught-up).
+        self.stays = live_first or not self.goes_live("caught-up")
+
+    def goes_live(self, reason):
+        """The check at a switch by choice, by the hub's first event from the reference on, and what follows (ITEM-18)."""
+        known = self.reference
+        place = next((seq for seq in self.held if seq >= known["seq"]), None)
+        need(place is not None, "the model has no rule for a check that gets no answer")
+        kind, first = self.found(place)
+        need(kind in ("event", "unreadable"), "the model has no rule for a check that meets such a fault")
+        if first["seq"] > known["seq"]:
+            self.remembered = min(self.remembered or first, first, key=lambda event: event["seq"])
+            return False
+        if first["enqueued"] != known["enqueued"]:
+            need(reason == "caught-up", "the model has no rule for the check after a mismatch")
+            self.gap_item("position-mismatch", known, None)
+            return False
+        self.lines.append({"mode_change": {"from": "files", "to": "live", "reason": reason, "reference": known["seq"]}})
+        if first["offset"] != known["offset"]:
+            need(self.held[-1] == known["seq"], "the model has a rule only if the hub holds no later event")
+            self.gap_item("position-unproven", known, None)
+        self.after = known["seq"]
+        return True
 
     def read_live(self):
         """Everything that a receiver has to give now."""
@@ -487,7 +534,7 @@ class Model:
                 self.last = step["arrives"]
             elif step:
                 self.held = [seq for seq in self.held if seq > step["ages_out"]]
-            if not self.over:
+            if not self.over and not self.stays:
                 self.read_live()
             if not self.over:
                 self.rests.append(len(self.lines))
@@ -540,7 +587,7 @@ def check_case(case, rules, events, files):
         f"case.json has the keys {sorted(KEYS)}",
     )
     need(case["read"] in ("live-first", "files-first"), "read is live-first or files-first")
-    need(("files" in case) == (case["read"] == "files-first"), "a read that is files first has files, and no other")
+    need("files" in case or case["read"] == "live-first", "a read that is files first has files")
     need(case.get("files", []) == list(files), "events.json and case.json name the same files, in the same order")
     need(all(isinstance(r, str) and r in rules for r in case["rules"]) and case["rules"], "rules holds ids of spec/")
     need(case["wrong_reader"] and all(isinstance(t, str) and t for t in case["wrong_reader"]), "wrong_reader has text")

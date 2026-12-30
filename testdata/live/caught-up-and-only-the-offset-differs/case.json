@@ -1,0 +1,19 @@
+{
+  "about": "The files run out with event 3. The hub has it with the same time and another offset, so it is probably the same event. The read goes live, and a gap item says that the reader cannot prove it. The hub holds nothing later yet, so the item comes at once.",
+  "rules": ["ITEM-14", "ITEM-16", "ITEM-18"],
+  "wrong_reader": [
+    "Goes on in the hub behind event 3 without a check, and leaves out the gap item",
+    "Stays in the files",
+    "Gives the gap item before the mode change",
+    "Holds the gap item back until event 4 arrives",
+    "Gives event 3 again"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [2, 3], "last_given": 3},
+  "steps": [{"arrives": 4}],
+  "lines_at_rest": [5, 6]
+}

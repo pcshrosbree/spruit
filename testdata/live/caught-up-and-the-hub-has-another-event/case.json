@@ -1,0 +1,19 @@
+{
+  "about": "The files run out with event 3. The hub has another event under that number, with another time. One gap item says so, and the read stays in the files, which hold the event that the stream has given.",
+  "rules": ["ITEM-10", "ITEM-16", "ITEM-18"],
+  "wrong_reader": [
+    "Goes on in the hub behind event 3 without a check, and gives event 4",
+    "Compares the number alone",
+    "Gives the mode change although the reader does not leave the files",
+    "Names event 4 as the next one found",
+    "Ends with an error although the files hold event 3"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [2, 4], "last_given": 4},
+  "steps": [],
+  "lines_at_rest": [4]
+}
