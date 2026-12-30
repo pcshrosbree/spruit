@@ -27,6 +27,12 @@ internal sealed record PartSource(
     TimeProvider Clock
 )
 {
+    /// <summary>What the requests of a search for a start share. It says how long the next request has, in place of <see cref="Limit"/>. Null for a read without one.</summary>
+    public SearchTime? Search { get; init; }
+
+    /// <summary>For the request that goes out now.</summary>
+    private TimeSpan? LimitNow => Search is { } search ? search.Left : Limit;
+
     /// <summary>Puts a layer for faults around what sends for a part. Null for none.</summary>
     public Func<StorageWork<int>, IRequestWork<StorageAnswer<int>>>? Around { get; init; }
 
@@ -54,7 +60,7 @@ internal sealed record PartSource(
             into,
             Strategy,
             Hub,
-            Limit,
+            LimitNow,
             Clock,
             cancellationToken,
             Around
@@ -75,7 +81,7 @@ internal sealed record PartSource(
             AroundQuestion?.Invoke(sends) ?? sends,
             Strategy,
             Hub,
-            Limit,
+            LimitNow,
             Clock,
             stop
         );

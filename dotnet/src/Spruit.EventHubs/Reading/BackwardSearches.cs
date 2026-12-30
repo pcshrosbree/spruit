@@ -109,23 +109,15 @@ internal sealed class NewestSearch<TError>
     public FilesFault<TError>? Fault { get; private set; }
 
     /// <summary>The fault that decides is of the last group. The read can end without an error then, but the end of the files is not known.</summary>
-    public bool IsPastUnreadable => Fault is { } fault && GroupOf(fault.Kind) is FaultGroup.CannotBeRead;
+    public bool IsPastUnreadable => Fault is { } fault && FaultGroups.Of(fault.Kind) is FaultGroup.CannotBeRead;
 
     public void MeetEvent() => HasEvent = true;
 
     public void MeetFault(FilesFault<TError> fault)
     {
-        if (Fault is not { } known || GroupOf(fault.Kind) <= GroupOf(known.Kind))
+        if (Fault is not { } known || FaultGroups.Of(fault.Kind) <= FaultGroups.Of(known.Kind))
         {
             Fault = fault;
         }
     }
-
-    private static FaultGroup GroupOf(FailureKind kind) =>
-        kind switch
-        {
-            FailureKind.ChangedOrGone => FaultGroup.ChangedOrGone,
-            FailureKind.Damaged or FailureKind.InArchiveTier => FaultGroup.CannotBeRead,
-            _ => FaultGroup.Refused,
-        };
 }

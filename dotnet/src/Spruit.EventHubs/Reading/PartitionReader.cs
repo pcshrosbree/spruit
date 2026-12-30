@@ -87,7 +87,14 @@ internal sealed class PartitionReader
         _partition = partition;
         _sources = sources;
         _stop = stop;
-        _files = new StorageFilesReader(files, sources.FileLimits, sources.Parts, stop, alsoUsesHub: true);
+        _files = new StorageFilesReader(
+            files,
+            new Start.Earliest(),
+            sources.FileLimits,
+            sources.Parts,
+            stop,
+            alsoUsesHub: true
+        );
         _list = files;
         _wait = new WaitSteps(sources.Wait);
         _toldUntil = sources.Clock.GetTimestamp();
@@ -339,6 +346,7 @@ internal sealed class PartitionReader
         }
         _files = new StorageFilesReader(
             found.ToRead,
+            new Start.Earliest(),
             _sources.FileLimits,
             _sources.Parts,
             _stop,

@@ -63,6 +63,8 @@ internal sealed record PartitionRead
 
     public int Part { get; init; } = StorageFileReader.PartBytes;
 
+    public Start Start { get; init; } = new Start.Earliest();
+
     /// <summary>Where the read stands, if it goes on with these files.</summary>
     public ReadPlace? Behind { get; init; }
 
@@ -70,6 +72,9 @@ internal sealed record PartitionRead
 
     /// <summary>For each request about a file.</summary>
     public TimeSpan? Limit { get; init; }
+
+    /// <summary>For the requests about files.</summary>
+    public TimeProvider Clock { get; init; } = TimeProvider.System;
 
     public Func<StorageWork<int>, IRequestWork<StorageAnswer<int>>>? Around { get; init; }
 
@@ -156,6 +161,7 @@ internal static class StoredPartition
         StorageContainer container = await SignedIn.ContainerAsync(s_address, connection);
         StorageFilesReader reader = new(
             await ListAsync(container, how.Listed).WaitAsync(s_longEnough, Cancel),
+            how.Start,
             how.Limits,
             PartsOf(container, how),
             how.Stop ?? Cancel,
@@ -223,7 +229,7 @@ internal static class StoredPartition
     }
 
     private static PartSource PartsOf(StorageContainer container, PartitionRead how) =>
-        new(container, how.Strategy ?? new CountedTries(), new StorageMemory(), how.Limit, TimeProvider.System)
+        new(container, how.Strategy ?? new CountedTries(), new StorageMemory(), how.Limit, how.Clock)
         {
             Around = how.Around,
             AroundQuestion = how.AroundQuestion,

@@ -67,6 +67,19 @@ internal sealed record FilesFailure
         };
     }
 
+    /// <summary>For an offset that was not found.</summary>
+    /// <param name="search">What it has met.</param>
+    /// <param name="nameOf">The name of the file at a place of the list.</param>
+    public static FilesFailure OffsetNotFound(OffsetSearch search, Func<int, string> nameOf)
+    {
+        List<string> names = new(search.Unread.Length);
+        foreach (int place in search.Unread)
+        {
+            names.Add(nameOf(place));
+        }
+        return OffsetNotFound(names, search.UnreadCount, search.OtherNumber);
+    }
+
     /// <summary>For an offset that was not found. The names are made safe too.</summary>
     /// <param name="first">The first files that could not be read to their end, no more than <see cref="MostUnreadFiles"/>.</param>
     /// <param name="count">How many there were in all.</param>

@@ -6,22 +6,24 @@ using Spruit.EventHubs.Retries;
 namespace Spruit.EventHubs.Storage;
 
 /// <summary>
-/// Reads the files of one partition from storage, one after the other, to the end of the list: from the earliest event, or behind the last one of a read before. It does what
+/// Reads the files of one partition from storage, one after the other, to the end of the list: from its start, which can be a checkpoint, or behind the last event of a read before. It does what
 /// <see cref="FilesSteps{TError}"/> asks for, and nothing else. For one caller at a time. No program can call it yet.
 /// </summary>
 /// <remarks>
 /// One request is under way at a time, and none goes out while the program has an item. So a slow program holds the read up. Beside the list, it holds one decoded block and
-/// a window of the bytes of one file, each within the limits for a single file.
+/// a window of the bytes of one file, each within the limits for a single file, and what the search for the start keeps of each file.
 /// </remarks>
 /// <param name="files">The whole list, in its order. The reader lets go of it at the end.</param>
+/// <param name="start">Where the read starts. It doesn't count if <paramref name="behind"/> is there.</param>
 /// <param name="limits">The limits for each file.</param>
 /// <param name="source">Where the files are.</param>
 /// <param name="stop">The program's.</param>
-/// <param name="behind">Where the read stands, if these files go on with it. Null for the earliest event.</param>
+/// <param name="behind">Where the read stands, if it has started already and goes on with these files. Null if it begins with them.</param>
 /// <param name="alsoUsesHub">The read takes events from the hub too.</param>
 /// <param name="part">The size of a part. Only a test takes another one.</param>
 internal sealed class StorageFilesReader(
     PartitionListing files,
+    Start start,
     CaptureLimits limits,
     PartSource source,
     CancellationToken stop,
@@ -33,8 +35,12 @@ internal sealed class StorageFilesReader(
     /// <summary>Its errors are the exceptions of the decoder, a <see cref="FileFailure"/> or a <see cref="FileObstacle"/>.</summary>
     private readonly FilesSteps<object> _steps = behind is { } place
         ? new(files.Count, place) { AlsoUsesHub = alsoUsesHub }
-        : new(files.Count, new Start.Earliest()) { AlsoUsesHub = alsoUsesHub };
+        : new(files.Count, start) { AlsoUsesHub = alsoUsesHub };
     private readonly ReadState _state = new();
+    private readonly SearchTime _search = new(source.Limit, source.Clock);
+
+    /// <summary>Its requests share the time of a search.</summary>
+    private PartSource Source => field ??= source with { Search = _search };
 
     /// <summary>Null from the end on.</summary>
     private PartitionListing? _files = files;
@@ -199,6 +205,11 @@ internal sealed class StorageFilesReader(
         {
             _steps.Fails(FilesErrors.KindOf(fault), fault);
         }
+        if (!_steps.IsSearching)
+        {
+            // Each request has a limit of its own again (decision 0130, point 9).
+            _search.End();
+        }
     }
 
     /// <summary>Opens a file from its beginning. If its entry could be a folder, storage is asked first.</summary>
@@ -215,11 +226,11 @@ internal sealed class StorageFilesReader(
         }
         stop.ThrowIfCancellationRequested();
         ListedBlob blob = list[index];
-        EntryAddress? address = source.Container.AddressOf(blob.Name);
+        EntryAddress? address = Source.Container.AddressOf(blob.Name);
         EntryProperties? said = null;
         if (address is not null && list.CanBeAFolder(index))
         {
-            (RequestResult<StorageAnswer<EntryProperties>> request, TokenResult token) = await source
+            (RequestResult<StorageAnswer<EntryProperties>> request, TokenResult token) = await Source
                 .AskAsync(address, stop)
                 .ConfigureAwait(false);
             if (
@@ -245,13 +256,13 @@ internal sealed class StorageFilesReader(
                 return;
             }
         }
-        FileStart start = FileStart.Of(blob, address, said);
-        if (start.File is not { } stored)
+        FileStart begins = FileStart.Of(blob, address, said);
+        if (begins.File is not { } stored)
         {
-            Tell(start.Obstacle.GetValueOrDefault());
+            Tell(begins.Obstacle.GetValueOrDefault());
             return;
         }
-        StorageFileReader opened = new(source, stored, limits, _state, stop, part);
+        StorageFileReader opened = new(Source, stored, limits, _state, stop, part);
         if (!await opened.OpenAsync().ConfigureAwait(false))
         {
             Tell(opened.Failure);
@@ -288,18 +299,29 @@ internal sealed class StorageFilesReader(
 
     /// <summary>A request for the file has failed for good.</summary>
     /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
-    private void Tell(FileFailure? failure) =>
-        _steps.Fails(
-            failure?.Kind switch
-            {
-                FileFailureKind.Changed or FileFailureKind.Gone => FailureKind.ChangedOrGone,
-                FileFailureKind.SomebodyHasToAct => failure.Fault is AnswerFault.InArchiveTier
-                    ? FailureKind.InArchiveTier
-                    : FailureKind.SomebodyHasToAct,
-                _ => FailureKind.RequestFailed,
-            },
-            failure
-        );
+    private void Tell(FileFailure? failure)
+    {
+        FailureKind kind = failure?.Kind switch
+        {
+            FileFailureKind.Changed or FileFailureKind.Gone => FailureKind.ChangedOrGone,
+            FileFailureKind.SomebodyHasToAct => failure.Fault is AnswerFault.InArchiveTier
+                ? FailureKind.InArchiveTier
+                : FailureKind.SomebodyHasToAct,
+            _ => FailureKind.RequestFailed,
+        };
+        if (_search.IsUp)
+        {
+            // The error of the request that started the time counts, whatever has been met since (decision 0130, point 10).
+            _steps.SearchTimeIsOver();
+            return;
+        }
+        _steps.Fails(kind, failure);
+        if (kind is FailureKind.RequestFailed)
+        {
+            // If no search is under way, or this has ended it, the time ends again at once.
+            _search.Begin();
+        }
+    }
 
     /// <summary>No part of the file can be asked for.</summary>
     /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
@@ -321,6 +343,16 @@ internal sealed class StorageFilesReader(
     /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
     private PartitionItem Fail(PartitionListing list)
     {
+        if (_steps.NotFound is OffsetSearch search)
+        {
+            Failure = StorageFilesFailure.Of(FilesFailure.OffsetNotFound(search, place => list[place].Name));
+            return PartitionItem.Failed;
+        }
+        if (_steps.Mismatch is { } mismatch)
+        {
+            Failure = StorageFilesFailure.Of(FilesFailure.Of(mismatch));
+            return PartitionItem.Failed;
+        }
         FilesFault<object> fault = _steps.Failure.GetValueOrDefault();
         string name = list[fault.File].Name;
         if (

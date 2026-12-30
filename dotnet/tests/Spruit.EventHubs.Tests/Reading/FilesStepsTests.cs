@@ -14,7 +14,7 @@ namespace Spruit.EventHubs.Tests.Reading;
 public sealed class FilesStepsTests
 {
     [StructLayout(LayoutKind.Auto)]
-    private readonly struct Events(EventFields[] all) : IBlockEvents
+    internal readonly struct Events(EventFields[] all) : IBlockEvents
     {
         public int Count => all.Length;
 
@@ -37,7 +37,7 @@ public sealed class FilesStepsTests
     /// </param>
     /// <param name="failed">Gets the place of each file whose request fails before then.</param>
     /// <param name="given">The rules, if they aren't those for a start.</param>
-    private static string Play(
+    internal static string Play(
         string list,
         Start? start = null,
         List<int>? searched = null,
@@ -126,6 +126,7 @@ public sealed class FilesStepsTests
                         steps.Step is FilesStep.End ? "end"
                         : steps.NotFound is OffsetSearch search
                             ? $"not found, {search.UnreadCount} unread: {string.Join(' ', search.Unread.ToArray())}, other {search.OtherNumber}"
+                        : steps.Mismatch is Mismatch mismatch ? Written(mismatch)
                         : Written(steps.Failure.ShouldNotBeNull())
                     );
                     return string.Join(", ", seen);
@@ -147,6 +148,12 @@ public sealed class FilesStepsTests
         string name = gap.Reason is GapReason.FilesContinuityUnproven ? "gap" : $"{gap.Reason}";
         string start = gap.Requested is long number ? $" for {number}" : "";
         return $"{name} {gap.LastKnown?.SequenceNumber}..{gap.NextFound?.SequenceNumber}{start}";
+    }
+
+    private static string Written(Mismatch mismatch)
+    {
+        EventPosition found = mismatch.Found.Position;
+        return $"mismatch {found.SequenceNumber}@{(found.EnqueuedTime - FileSketch.Moment).TotalMilliseconds}";
     }
 
     private static string Written(FilesFault<string> fault)
@@ -1392,17 +1399,7 @@ public sealed class FilesStepsTests
     [Fact]
     public void FilesSteps_AStartThatTheyDoNotKnow_IsAnError() =>
         Should
-            .Throw<ArgumentException>(() =>
-                new FilesSteps<string>(
-                    files: 1,
-                    new Start.Resume(
-                        new Reference(new EventPosition(5, FileSketch.Moment), "a"),
-                        IsDue: false,
-                        MergeTime: null,
-                        PastUnreadable: false
-                    )
-                )
-            )
+            .Throw<ArgumentException>(() => new FilesSteps<string>(files: 1, null!)) // There is no other kind to try.
             .ParamName.ShouldBe("start");
 
     /// <summary>The greatest time so far goes on from block to block and from file to file.</summary>
@@ -1548,6 +1545,8 @@ public sealed class FilesStepsTests
     [InlineData("offset")]
     [InlineData("number")]
     [InlineData("newest")]
+    [InlineData("checkpoint")]
+    [InlineData("checkpoint in another history")]
     public void Block_WhileItSearches_AllocatesNothing(string searched)
     {
         EventFields[] events = FileSketch.Of("1 2 3 4 5 6 7 8").Blocks[0];
@@ -1558,6 +1557,18 @@ public sealed class FilesStepsTests
                 "time" => AtTime(1_000_000),
                 "offset" => AtOffset("at 9"),
                 "number" => new Start.AtNumber(long.MaxValue),
+                "checkpoint" or "checkpoint in another history" => new Start.Resume(
+                    new Reference(
+                        new EventPosition(
+                            long.MaxValue,
+                            FileSketch.Moment.AddSeconds(searched is "checkpoint" ? 8 : -60)
+                        ),
+                        "none"
+                    ),
+                    IsDue: true,
+                    MergeTime: null,
+                    PastUnreadable: false
+                ),
                 _ => new Start.Newest(),
             }
         );

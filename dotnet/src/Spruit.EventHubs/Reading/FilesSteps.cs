@@ -24,7 +24,7 @@ internal enum FilesStep
     /// <summary>Nothing. The read is at the end of the list.</summary>
     End,
 
-    /// <summary>Nothing. The read has ended with <see cref="FilesSteps{TError}.Failure"/>, or with <see cref="FilesSteps{TError}.NotFound"/>.</summary>
+    /// <summary>Nothing. The read has ended with <see cref="FilesSteps{TError}.Failure"/>, <see cref="FilesSteps{TError}.NotFound"/> or <see cref="FilesSteps{TError}.Mismatch"/>.</summary>
     Failed,
 }
 
@@ -82,7 +82,7 @@ internal readonly record struct FilesFault<TError>(int File, FailureKind Kind, T
 
 /// <summary>
 /// The rules by which a read goes from file to file (ITEM-18, ITEM-22). It says what it needs, and is told what has come. It waits for nothing,
-/// asks nobody and has no clock. It starts at the earliest or the newest event, at a number, at a time, or at or after an offset (ITEM-19).
+/// asks nobody and has no clock. It starts wherever a read can start (ITEM-19).
 /// </summary>
 /// <remarks>
 /// While something waits to be given, it asks for nothing. So no error overtakes an event, and whoever drives it can leave off whenever it
@@ -95,16 +95,20 @@ internal sealed class FilesSteps<TError>
     /// <summary>How many files the list has.</summary>
     private readonly int _files;
 
-    /// <summary>The search for a start that is under way. At most one of the four is there.</summary>
+    /// <summary>The search for a start that is under way. At most one of the five is there.</summary>
     private NumberSearch? _number;
     private NewestSearch<TError>? _newest;
     private TimeSearch? _time;
     private OffsetSearch? _offset;
+    private CheckpointSearch<TError>? _checkpoint;
+
+    /// <summary>What the search for a checkpoint ends with, while the block with that event isn't at hand.</summary>
+    private CheckpointDecision<TError>? _returnsTo;
 
     /// <summary>The search for a number still goes from the last file back, for the one at which it has to begin.</summary>
     private bool _goesBack;
 
-    /// <summary>The search for the newest event is over, and so is the read, but for what it still has to give and the search for a new start.</summary>
+    /// <summary>No further event comes out. The read is over, but for a gap item that it still has to give and the search for a new start.</summary>
     private bool _isOver;
 
     /// <summary>
@@ -146,9 +150,18 @@ internal sealed class FilesSteps<TError>
     private bool _isFirst;
     private Gap? _gap;
 
+    /// <summary>
+    /// The gap item for a probable match. It waits until the first event that comes out is known, or that none does (ITEM-18). Then it goes before all else.
+    /// </summary>
+    private Gap? _unproven;
+
+    /// <summary>The gap item that comes right behind that one.</summary>
+    private Gap? _gapBehind;
+
     /// <param name="files">How many files the list has.</param>
     /// <param name="start">Where the read starts.</param>
-    /// <exception cref="ArgumentException">These rules don't know this kind of start.</exception>
+    /// <exception cref="ArgumentException">There is no such kind of start.</exception>
+    /// <exception cref="OutOfMemoryException">There is not enough memory. A search for a checkpoint takes two bytes for each file, and more for some.</exception>
     public FilesSteps(int files, Start start)
     {
         _files = files;
@@ -175,8 +188,14 @@ internal sealed class FilesSteps<TError>
                 _offset = new OffsetSearch(offset, number);
                 _isAfter = true;
                 break;
+            case Start.Resume resume:
+                _checkpoint = new CheckpointSearch<TError>(files, resume);
+                // It is that of the checkpoint, and no event that the search passes over changes it.
+                _greatest = resume.MergeTime;
+                File = files - 1;
+                break;
             default:
-                throw new ArgumentException("This kind of start is not known here.", nameof(start));
+                throw new ArgumentException("There is no such kind of start.", nameof(start));
         }
         if (files == 0)
         {
@@ -211,7 +230,12 @@ internal sealed class FilesSteps<TError>
     /// </summary>
     public bool IsSearching => HasSearch && !_isKnown;
 
-    private bool HasSearch => _number is not null || _newest is not null || _time is not null || _offset is not null;
+    private bool HasSearch =>
+        _number is not null
+        || _newest is not null
+        || _time is not null
+        || _offset is not null
+        || _checkpoint is not null;
 
     /// <summary>The place in the list of the file that is open or is to be opened.</summary>
     public int File { get; private set; }
@@ -236,6 +260,9 @@ internal sealed class FilesSteps<TError>
     /// <summary>What a search has met that went through the whole list and has not found its offset. That ends the read too.</summary>
     public OffsetSearch? NotFound { get; private set; }
 
+    /// <summary>The event of the checkpoint, and the one in the files that doesn't fit it. That ends the read too, behind its gap item.</summary>
+    public Mismatch? Mismatch { get; private set; }
+
     /// <summary>The file is open: its header has been read.</summary>
     public void Opened()
     {
@@ -244,6 +271,7 @@ internal sealed class FilesSteps<TError>
             _isFirst = true;
             _number?.BeginFile();
             _time?.BeginFile();
+            _checkpoint?.BeginFile();
             Step = FilesStep.NextBlock;
         }
     }
@@ -269,6 +297,11 @@ internal sealed class FilesSteps<TError>
         {
             // The file is read to its end all the same: what fails behind this block counts.
             _newest.MeetEvent();
+            return;
+        }
+        if (_checkpoint is not null)
+        {
+            LookForCheckpoint(_checkpoint, events, block);
             return;
         }
         if (_goesBack)
@@ -338,6 +371,150 @@ internal sealed class FilesSteps<TError>
         Step = WhatWaits();
     }
 
+    /// <summary>A block has come while the checkpoint's event is looked for, or while the read goes back to an event that is known.</summary>
+    private void LookForCheckpoint<TEvents>(CheckpointSearch<TError> search, TEvents events, long block)
+        where TEvents : struct, IBlockEvents
+    {
+        if (_returnsTo is { } known)
+        {
+            // Nothing on the way there is judged: the search has done that.
+            if (known.Step is CheckpointStep.OtherHistory)
+            {
+                if (search.OtherHistoryIn(events) is { } other)
+                {
+                    EndAtMismatch(search.Checkpoint, other);
+                }
+            }
+            else if (
+                known.Block == block
+                && known.Place < events.Count
+                && events[known.Place].Position == known.FoundAt
+            )
+            {
+                GoOnFrom(search.Checkpoint, known, events);
+            }
+            return;
+        }
+        if (search.Look(File, events, block))
+        {
+            return;
+        }
+        CheckpointDecision<TError> next = search.Decide();
+        if (next.IsAtEvent && next.File == File)
+        {
+            // A look through a file ends at such an event, so it is in this block.
+            Debug.Assert(next.Block == block, "The search has gone on behind the event.");
+            GoOnFrom(search.Checkpoint, next, events);
+        }
+        else
+        {
+            Follow(search, next);
+        }
+    }
+
+    /// <summary>The read goes on in the block at hand: at the checkpoint's event, behind it, or at a later one.</summary>
+    private void GoOnFrom<TEvents>(Start.Resume checkpoint, in CheckpointDecision<TError> at, TEvents events)
+        where TEvents : struct, IBlockEvents
+    {
+        EndSearch();
+        EventFields found = events[at.Place];
+        // What the search has passed over is compared with nothing.
+        _isFirst = false;
+        if (at.Gap is GapReason.PositionUnproven)
+        {
+            _unproven = Unproven(checkpoint);
+        }
+        if (at.Step is CheckpointStep.AtCheckpoint && !checkpoint.IsDue)
+        {
+            _last = found.Position;
+            Judge(events, at.Block, at.Place + 1);
+        }
+        else
+        {
+            Judge(events, at.Block, at.Place);
+        }
+        if (at.Gap is GapReason reason and not GapReason.PositionUnproven)
+        {
+            _gap = new Gap(reason, checkpoint.LastKnown, found.Position);
+        }
+        Step = WhatWaits();
+    }
+
+    /// <summary>Does what the search for the checkpoint's event says, without a block at hand that it could use.</summary>
+    private void Follow(CheckpointSearch<TError> search, in CheckpointDecision<TError> next)
+    {
+        switch (next.Step)
+        {
+            case CheckpointStep.AskForFile:
+                search.Asks(next.File, next.Ask);
+                AskAgain(next.File);
+                return;
+            case CheckpointStep.Mismatch or CheckpointStep.OtherHistory when next.Found is { } found:
+                EndAtMismatch(search.Checkpoint, found);
+                return;
+            case CheckpointStep.AtCheckpoint or CheckpointStep.AtLaterEvent or CheckpointStep.OtherHistory:
+                OpenAnew(search.Checkpoint, next);
+                return;
+            case CheckpointStep.Failed when next.Fault is { } fault:
+                Failure = fault;
+                // A new start is looked for behind this file.
+                File = fault.File;
+                break;
+            default:
+                _isOver = true;
+                _gap = next.Gap is GapReason reason
+                    ? new Gap(reason, search.Checkpoint.LastKnown, NextFound: null)
+                    : null;
+                break;
+        }
+        EndSearch();
+        Step = WhatWaits();
+    }
+
+    /// <summary>
+    /// It is known where the read goes on or ends, but the block with that event isn't kept, so its file is opened anew. That can fail. So a gap item that is certain
+    /// comes out before (ITEM-22). The one behind a probable match names the event that follows. It waits for that, or for the end of the read.
+    /// </summary>
+    private void OpenAnew(Start.Resume checkpoint, in CheckpointDecision<TError> known)
+    {
+        if (known.Gap is GapReason.PositionUnproven)
+        {
+            _unproven = Unproven(checkpoint);
+        }
+        else if (known.Step is CheckpointStep.OtherHistory)
+        {
+            _gap = MismatchAt(checkpoint);
+        }
+        else if (known.Gap is GapReason reason)
+        {
+            _gap = new Gap(reason, checkpoint.LastKnown, known.FoundAt);
+        }
+        _returnsTo = known with { Gap = null };
+        _isKnown = true;
+        _firstFailed = null;
+        File = known.File;
+        _isToBeOpenedAnew = true;
+        Step = WhatWaits();
+    }
+
+    private static Gap Unproven(Start.Resume checkpoint) =>
+        new(GapReason.PositionUnproven, checkpoint.LastKnown, NextFound: null);
+
+    private static Gap MismatchAt(Start.Resume checkpoint) =>
+        new(GapReason.PositionMismatch, checkpoint.LastKnown, NextFound: null);
+
+    /// <summary>
+    /// The files don't fit the checkpoint. The gap item comes first, and then the error with both events. If the file was opened anew for the other event, the item
+    /// has come out already.
+    /// </summary>
+    private void EndAtMismatch(Start.Resume checkpoint, Reference found)
+    {
+        _gap = _returnsTo is null ? MismatchAt(checkpoint) : null;
+        EndSearch();
+        Mismatch = new Mismatch(checkpoint.Event, found);
+        Step = WhatWaits();
+    }
+
     /// <summary>A file is asked for again, since it can rule out what has been met before it. Until then, neither a fault nor a gap item comes out.</summary>
     private bool IsAskingAgain => _undecided is not null || _foundIn is not null;
 
@@ -394,6 +571,8 @@ internal sealed class FilesSteps<TError>
         _goesBack = false;
         _time = null;
         _offset = null;
+        _checkpoint = null;
+        _returnsTo = null;
         _undecided = null;
         _foundIn = null;
         _firstFailed = null;
@@ -404,6 +583,18 @@ internal sealed class FilesSteps<TError>
     {
         if (!IsAsked(Step is FilesStep.NextBlock))
         {
+            return;
+        }
+        if (_returnsTo is not null)
+        {
+            // The event was there before, in its place, so this is another file by now.
+            Settle(new FilesFault<TError>(File, FailureKind.ChangedOrGone, Error: null, Event: null));
+            return;
+        }
+        if (_checkpoint is not null)
+        {
+            _checkpoint.EndOfFile(File);
+            Follow(_checkpoint, _checkpoint.Decide());
             return;
         }
         if (IsAskingAgain)
@@ -480,8 +671,9 @@ internal sealed class FilesSteps<TError>
     private void EndList()
     {
         NotFound = _offset;
-        Step = _offset is null ? FilesStep.End : FilesStep.Failed;
         EndSearch();
+        _isOver = true;
+        Step = NotFound is null ? WhatWaits() : FilesStep.Failed;
     }
 
     /// <summary>The file cannot be opened, or its next block cannot be read.</summary>
@@ -527,6 +719,12 @@ internal sealed class FilesSteps<TError>
             GoBack();
             return;
         }
+        if (_checkpoint is not null && _returnsTo is null)
+        {
+            _checkpoint.Fails(fault);
+            Follow(_checkpoint, _checkpoint.Decide());
+            return;
+        }
         if (_offset is not null && kind is not FailureKind.RequestFailed)
         {
             // The event can be in a later file (decision 0093, point 14).
@@ -566,7 +764,8 @@ internal sealed class FilesSteps<TError>
         }
         if (_gap is not null)
         {
-            _gap = null;
+            _gap = _gapBehind;
+            _gapBehind = null;
         }
         else
         {
@@ -597,6 +796,15 @@ internal sealed class FilesSteps<TError>
         _gap = before is null ? null : GapBetween(before, events[first]);
         GreatestBefore = _greatest;
         First = first;
+        if (_unproven is { } unproven && first < events.Count)
+        {
+            EventFields next = events[first];
+            // It names only an event that comes out.
+            _unproven = unproven with
+            {
+                NextFound = next.FaultBehind(_last?.SequenceNumber) is null ? next.Position : null,
+            };
+        }
         for (int place = first; place < events.Count; place++)
         {
             EventFields found = events[place];
@@ -639,6 +847,12 @@ internal sealed class FilesSteps<TError>
     /// <summary>What comes next, in this order: a gap item, events, the failure, and only then the next block.</summary>
     private FilesStep WhatWaits()
     {
+        if (_unproven is not null && (_gap is not null || Count > 0 || Failure is not null || _isOver))
+        {
+            _gapBehind = _gap;
+            _gap = _unproven;
+            _unproven = null;
+        }
         if (_gap is not null)
         {
             return FilesStep.GiveGap;
@@ -651,6 +865,10 @@ internal sealed class FilesSteps<TError>
         {
             _isToBeOpenedAnew = false;
             return FilesStep.OpenFile;
+        }
+        if (Mismatch is not null)
+        {
+            return FilesStep.Failed;
         }
         if (Failure is not { } failure)
         {

@@ -19,6 +19,15 @@ internal enum FaultGroup
 /// <summary>Tells the groups apart.</summary>
 internal static class FaultGroups
 {
+    /// <summary>The group of a file with such a fault. A lack of memory is no fault of a file, and ends each search before anybody asks this.</summary>
+    public static FaultGroup Of(FailureKind kind) =>
+        kind switch
+        {
+            FailureKind.ChangedOrGone => FaultGroup.ChangedOrGone,
+            FailureKind.Damaged or FailureKind.InArchiveTier => FaultGroup.CannotBeRead,
+            _ => FaultGroup.Refused,
+        };
+
     /// <summary>The group of a file that cannot be had.</summary>
     public static FaultGroup Of(Unavailable? why) =>
         why is Unavailable.InArchiveTier ? FaultGroup.CannotBeRead : FaultGroup.ChangedOrGone;
