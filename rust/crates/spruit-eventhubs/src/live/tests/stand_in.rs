@@ -1,0 +1,304 @@
+//! A hub in memory with one partition. It does what the table in `testdata/live/README.md` says, and the test tells it what happens.
+//!
+//! It needs no runtime and no clock. Whatever can happen has happened when a call of the test's comes back.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::future::poll_fn;
+use std::num::NonZeroUsize;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::task::{Poll, Waker};
+
+use crate::live::hub::{
+    Condition, ConnectionNumber, Ending, EndingKind, HubPartition, HubReceiver, Message, Place,
+    Room, Step,
+};
+
+/// How many messages a call gets, if several are there.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::live) enum HandsOver {
+    One,
+    All,
+}
+
+/// The hub. A clone is the same hub.
+#[derive(Debug, Clone)]
+pub(in crate::live) struct StandIn(Arc<Mutex<World>>);
+
+#[derive(Debug)]
+struct World {
+    hands_over: HandsOver,
+    room: Room,
+    held: BTreeMap<i64, Vec<u8>>,
+    /// The last number that the hub has given to an event. -1 if there never was one.
+    last_given: i64,
+    answers_openings: bool,
+    /// Of all who wait for an answer to an opening.
+    openings_wait: Vec<Waker>,
+    /// So many openings have begun.
+    openings: u64,
+    openings_under_way: usize,
+    /// So many messages have gone out to all receivers together.
+    sent: usize,
+    /// The open receivers, by the numbers of their connections.
+    links: BTreeMap<u64, Link>,
+}
+
+/// The way from the hub to one receiver.
+#[derive(Debug)]
+struct Link {
+    /// The hub goes on with the first event that has this number or a greater one.
+    next: i64,
+    /// So many messages the hub may still send.
+    allowed: usize,
+    waiting: VecDeque<Message>,
+    is_silent: bool,
+    ending: Option<Ending>,
+    receiver_waits: Option<Waker>,
+}
+
+/// A receiver of the stand-in's.
+#[derive(Debug)]
+pub(in crate::live) struct StandInReceiver {
+    hub: StandIn,
+    connection: u64,
+}
+
+/// Counts an opening for as long as it is under way.
+struct UnderWay(StandIn);
+
+impl StandIn {
+    /// A hub that never had an event. There is room for so many messages, whatever their size.
+    pub(in crate::live) fn new(hands_over: HandsOver, messages: usize) -> Self {
+        Self(Arc::new(Mutex::new(World {
+            hands_over,
+            room: Room {
+                messages: NonZeroUsize::new(messages).unwrap(),
+                bytes: usize::MAX,
+            },
+            held: BTreeMap::new(),
+            last_given: -1,
+            answers_openings: true,
+            openings_wait: Vec::new(),
+            openings: 0,
+            openings_under_way: 0,
+            sent: 0,
+            links: BTreeMap::new(),
+        })))
+    }
+
+    /// The hub gets an event with this number and this message.
+    pub(in crate::live) fn gets(&self, number: i64, message: Vec<u8>) {
+        let mut world = self.world();
+        assert!(number > world.last_given, "the hub gives rising numbers");
+        world.last_given = number;
+        world.held.insert(number, message);
+        world.sends();
+    }
+
+    /// The hub removes its events up to this number.
+    pub(in crate::live) fn removes_up_to(&self, number: i64) {
+        self.world().held.retain(|&held, _| held > number);
+    }
+
+    /// Nothing gets through any more on the connections that are open now.
+    pub(in crate::live) fn falls_silent(&self) {
+        for link in self.world().links.values_mut() {
+            link.is_silent = true;
+        }
+    }
+
+    /// What the silence has held up comes through.
+    pub(in crate::live) fn goes_on(&self) {
+        let mut world = self.world();
+        for link in world.links.values_mut() {
+            link.is_silent = false;
+        }
+        world.sends();
+    }
+
+    /// Every open receiver ends with this. What a silence has held up is lost.
+    pub(in crate::live) fn ends(&self, kind: EndingKind, condition: Option<Condition>) {
+        for (&connection, link) in &mut self.world().links {
+            link.ends(Ending {
+                kind,
+                step: Step::Receiving,
+                condition,
+                connection: Some(ConnectionNumber(connection)),
+            });
+        }
+    }
+
+    /// From now on, no opening gets an answer.
+    pub(in crate::live) fn answers_no_opening(&self) {
+        self.world().answers_openings = false;
+    }
+
+    /// From now on, every opening gets its answer, also one that waits.
+    pub(in crate::live) fn answers_openings(&self) {
+        let mut world = self.world();
+        world.answers_openings = true;
+        for waker in std::mem::take(&mut world.openings_wait) {
+            waker.wake();
+        }
+    }
+
+    pub(in crate::live) fn openings(&self) -> u64 {
+        self.world().openings
+    }
+
+    /// So many receivers are open, or about to be.
+    pub(in crate::live) fn still_open(&self) -> usize {
+        let world = self.world();
+        world.links.len() + world.openings_under_way
+    }
+
+    pub(in crate::live) fn sent(&self) -> usize {
+        self.world().sent
+    }
+
+    fn world(&self) -> MutexGuard<'_, World> {
+        // A test that fails while it is held still drops its receivers, and its own message has to be the one that is seen.
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl World {
+    /// Sends all that may go out.
+    fn sends(&mut self) {
+        for (&connection, link) in &mut self.links {
+            while link.allowed > 0 && !link.is_silent && link.ending.is_none() {
+                let Some((&number, bytes)) = self.held.range(link.next..).next() else {
+                    break;
+                };
+                link.next = number + 1;
+                link.allowed -= 1;
+                self.sent += 1;
+                match Message::of(bytes.clone()) {
+                    Ok(message) => {
+                        link.waiting.push_back(message);
+                        link.wakes();
+                    }
+                    Err(kind) => link.ends(Ending {
+                        kind,
+                        step: Step::Receiving,
+                        condition: None,
+                        connection: Some(ConnectionNumber(connection)),
+                    }),
+                }
+            }
+        }
+    }
+
+    /// The first number that a receiver at this place gets, by the table in `testdata/live/README.md`.
+    fn begins_at(&self, place: Place) -> Option<i64> {
+        match place {
+            Place::Beginning => Some(0),
+            Place::AtNumber(number) => {
+                assert!(number >= 0, "the table does not have this place");
+                (number <= self.last_given).then_some(number)
+            }
+        }
+    }
+}
+
+impl Link {
+    fn ends(&mut self, ending: Ending) {
+        self.ending.get_or_insert(ending);
+        self.wakes();
+    }
+
+    fn wakes(&mut self) {
+        if let Some(waker) = self.receiver_waits.take() {
+            waker.wake();
+        }
+    }
+}
+
+impl HubPartition for StandIn {
+    type Receiver = StandInReceiver;
+
+    fn open(
+        &self,
+        place: Place,
+    ) -> impl Future<Output = Result<Self::Receiver, Ending>> + Send + 'static {
+        let hub = self.clone();
+        async move {
+            let connection = {
+                let mut world = hub.world();
+                world.openings += 1;
+                world.openings_under_way += 1;
+                world.openings
+            };
+            let _under_way = UnderWay(hub.clone());
+            poll_fn(|context| {
+                let mut world = hub.world();
+                if !world.answers_openings {
+                    world.openings_wait.push(context.waker().clone());
+                    return Poll::Pending;
+                }
+                let Some(next) = world.begins_at(place) else {
+                    return Poll::Ready(Err(Ending {
+                        kind: EndingKind::PlaceRefused,
+                        step: Step::OpeningTheReceiver,
+                        condition: Some(Condition::ArgumentError),
+                        connection: Some(ConnectionNumber(connection)),
+                    }));
+                };
+                let link = Link {
+                    next,
+                    allowed: 0,
+                    waiting: VecDeque::new(),
+                    is_silent: false,
+                    ending: None,
+                    receiver_waits: None,
+                };
+                world.links.insert(connection, link);
+                Poll::Ready(Ok(StandInReceiver {
+                    hub: hub.clone(),
+                    connection,
+                }))
+            })
+            .await
+        }
+    }
+}
+
+impl HubReceiver for StandInReceiver {
+    async fn receive(&mut self, into: &mut VecDeque<Message>) -> Result<(), Ending> {
+        poll_fn(|context| {
+            let mut world = self.hub.world();
+            let most = world.room.most_messages();
+            let hands_over = world.hands_over;
+            let link = world.links.get_mut(&self.connection).unwrap();
+            link.allowed = most - link.waiting.len();
+            world.sends();
+            let link = world.links.get_mut(&self.connection).unwrap();
+            let count = match hands_over {
+                HandsOver::One => link.waiting.len().min(1),
+                HandsOver::All => link.waiting.len(),
+            };
+            if count > 0 {
+                into.extend(link.waiting.drain(..count));
+                return Poll::Ready(Ok(()));
+            }
+            if let Some(ending) = link.ending {
+                return Poll::Ready(Err(ending));
+            }
+            link.receiver_waits = Some(context.waker().clone());
+            Poll::Pending
+        })
+        .await
+    }
+}
+
+impl Drop for StandInReceiver {
+    fn drop(&mut self) {
+        self.hub.world().links.remove(&self.connection);
+    }
+}
+
+impl Drop for UnderWay {
+    fn drop(&mut self) {
+        self.0.world().openings_under_way -= 1;
+    }
+}

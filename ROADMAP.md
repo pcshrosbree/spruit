@@ -238,7 +238,7 @@ bytes of a live message, and reading the hub's answer to the question how far a 
 hub's certificate, speaks AMQP on that connection, gets a token from the program's credential, hands it to the hub there, and
 renews it in time. It opens a receiver for one partition at a given place, and gives the events from there on, with a gap item where one is due. A read can begin at the earliest event, at an event or an offset, or behind one. If the connection breaks, the read ends with an error: trying again comes later. So far, this has met only the hub of our own tests, and no real one.
 
-**The next part in .NET is the other starts** for a read from storage and the hub. In Rust, it is reading a file in parts, so that a partition's files no longer have to be in memory together.
+**The next part in .NET is the other starts** for a read from storage and the hub. In Rust, it is reading one partition from the hub.
 
 What the partition cases leave out is listed on their page. The AMQP messages in `testdata/live/` are made up. The first
 59 recorded ones are in [`testdata/pairs/`](testdata/pairs/README.md), and more are to come ([#19](https://github.com/pcshrosbree/spruit/issues/19)).
