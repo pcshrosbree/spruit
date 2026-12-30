@@ -1,9 +1,19 @@
 using Spruit.EventHubs.Live;
+using Spruit.EventHubs.Questions;
 
 namespace Spruit.EventHubs.Tests.Live;
 
 /// <summary>One event in a partition of the stand-in.</summary>
-internal sealed record HeldEvent(long Number, string Offset, ReadOnlyMemory<byte> Message);
+/// <param name="Number">Its sequence number.</param>
+/// <param name="Offset">Its offset.</param>
+/// <param name="Message">The message that a receiver gets.</param>
+/// <param name="Time">When the hub took it. Only the answer how far the partition goes needs that.</param>
+internal sealed record HeldEvent(
+    long Number,
+    string Offset,
+    ReadOnlyMemory<byte> Message,
+    DateTimeOffset Time = default
+);
 
 /// <summary>
 /// Stands in for one hub and one consumer group of it. A test says what the partitions hold and what happens. What a receiver gets follows
@@ -11,7 +21,7 @@ internal sealed record HeldEvent(long Number, string Offset, ReadOnlyMemory<byte
 /// documents. It has no clock, and nothing in it is left to chance.
 /// </summary>
 /// <remarks>It fails the test if it is asked for something that it does not know, instead of guessing.</remarks>
-internal sealed class HubStandIn : IHubConnector
+internal sealed class HubStandIn : IHubConnector, IHubQuestion
 {
     /// <summary>Numbers of connections are never used again in a process, whichever hub they go to.</summary>
     private static long s_lastConnection;
@@ -123,6 +133,30 @@ internal sealed class HubStandIn : IHubConnector
         }
     }
 
+    /// <summary>How often somebody has asked how far a partition goes.</summary>
+    public int Questions { get; private set; }
+
+    /// <summary>Says how far the partition goes at this moment.</summary>
+    public Task<RangeReply> AskAsync(RangeQuestion question, CancellationToken stop)
+    {
+        StandInPartition partition = Partition(question.Partition);
+        lock (Sync)
+        {
+            Questions++;
+            return Task.FromResult(new RangeReply(QuestionWay.Https, new RangeAnswer(partition.Range)));
+        }
+    }
+
+    /// <summary>The connection breaks, and this happens before anybody can open the next receiver.</summary>
+    public void BreakAnd(Action meanwhile)
+    {
+        lock (Sync)
+        {
+            Current.Break();
+            meanwhile();
+        }
+    }
+
     /// <summary>A call has begun to wait, or a wait is over.</summary>
     internal void NoteCall(int change) => _openCalls += change;
 
@@ -207,8 +241,27 @@ internal sealed class StandInPartition(HubStandIn hub)
     /// <summary>The last number that the hub has given, or -1.</summary>
     private long LastGiven => _events.Count == 0 ? -1 : _events[^1].Number;
 
+    /// <summary>How far it goes. Null if it never had an event. Once all have gone, only the newest one is still named.</summary>
+    internal PartitionRange? Range =>
+        _events.Count == 0
+            ? null
+            : new PartitionRange(
+                _events[Math.Min(_oldest, _events.Count - 1)].Number,
+                LastGiven,
+                _events[^1].Offset,
+                _events[^1].Time
+            );
+
     /// <summary>Events come to the hub.</summary>
-    public void Arrive(params ReadOnlySpan<HeldEvent> events)
+    public void Arrive(params ReadOnlySpan<HeldEvent> events) => Arrive(gone: -1, events);
+
+    /// <summary>
+    /// Events come to the hub, and it removes its oldest ones up to a number, before an open receiver gives anything. The receiver then goes on with the oldest one that is
+    /// left. No run has shown that: the shared cases say so.
+    /// </summary>
+    public void ArriveAndAgeOut(long gone, params ReadOnlySpan<HeldEvent> events) => Arrive(gone, events);
+
+    private void Arrive(long gone, ReadOnlySpan<HeldEvent> events)
     {
         lock (hub.Sync)
         {
@@ -220,6 +273,11 @@ internal sealed class StandInPartition(HubStandIn hub)
                 }
                 // The test can go on writing to its own memory.
                 _events.Add(one with { Message = one.Message.ToArray() });
+            }
+            if (gone >= 0)
+            {
+                AgeOut(gone);
+                Receivers.ForEach(receiver => receiver.PassOver(_oldest));
             }
             foreach (StandInReceiver receiver in Receivers)
             {
@@ -422,6 +480,9 @@ internal sealed class StandInReceiver(
         partition.Receivers.Remove(this);
         Move();
     }
+
+    /// <summary>The events before this index have gone.</summary>
+    internal void PassOver(int oldest) => _next = Math.Max(_next, oldest);
 
     /// <summary>Takes in what the hub has and the limits allow, and answers a caller that waits.</summary>
     internal void Move()

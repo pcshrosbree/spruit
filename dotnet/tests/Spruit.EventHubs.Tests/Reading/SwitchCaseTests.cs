@@ -20,45 +20,29 @@ namespace Spruit.EventHubs.Tests.Reading;
 public sealed class SwitchCaseTests
 {
     /// <summary>So that cases cannot get lost. There can be more.</summary>
-    private const int AtLeast = 95;
+    private const int AtLeast = 103;
 
-    private const string NeedsTheNewestOrANumber = "a start at a sequence number, or at the newest event";
     private const string NeedsAnotherStart = "a start other than the earliest event, in a read with files";
     private const string NeedsLiveFirst = "a read that prefers the hub";
 
     private static readonly Dictionary<string, string> s_notPlayed = new(StringComparer.Ordinal)
     {
-        ["a-start-that-has-gone-before-a-missing-time"] = NeedsTheNewestOrANumber,
-        ["a-start-that-has-gone-before-a-wrong-offset"] = NeedsTheNewestOrANumber,
-        ["a-start-that-has-gone-before-an-unreadable-message"] = NeedsTheNewestOrANumber,
-        ["after-a-number"] = NeedsTheNewestOrANumber,
-        ["after-a-number-that-has-gone"] = NeedsTheNewestOrANumber,
         ["after-an-offset-that-the-hub-gives-to-another-event"] = NeedsAnotherStart,
         ["an-offset-that-neither-hub-nor-file-has"] = NeedsAnotherStart,
-        ["an-unreadable-message-while-the-read-waits"] = NeedsTheNewestOrANumber,
-        ["at-a-number"] = NeedsTheNewestOrANumber,
         ["at-a-number-before-files-and-hub"] = NeedsAnotherStart,
         ["at-a-number-before-hub-and-files"] = NeedsAnotherStart,
         ["at-a-number-behind-the-files"] = NeedsAnotherStart,
-        ["at-a-number-further-ahead"] = NeedsTheNewestOrANumber,
         ["at-a-number-in-a-hole-of-the-files"] = NeedsAnotherStart,
         ["at-a-number-in-the-files"] = NeedsAnotherStart,
-        ["at-a-number-that-cannot-be-read"] = NeedsTheNewestOrANumber,
-        ["at-a-number-that-has-gone"] = NeedsTheNewestOrANumber,
         ["at-a-number-that-only-the-hub-holds"] = NeedsAnotherStart,
         ["at-an-offset-and-the-file-lacks-the-hubs-other-event"] = NeedsAnotherStart,
         ["at-an-offset-and-the-hubs-other-event-is-unreadable"] = NeedsAnotherStart,
         ["at-an-offset-that-the-hub-gives-to-another-event"] = NeedsAnotherStart,
         ["at-an-offset-that-the-hub-has-removed"] = NeedsAnotherStart,
-        ["at-the-next-number"] = NeedsTheNewestOrANumber,
         ["live-first-and-both-hold-the-start"] = NeedsLiveFirst,
         ["live-first-and-the-hub-lacks-the-start"] = NeedsLiveFirst,
-        ["newest"] = NeedsTheNewestOrANumber,
-        ["newest-on-a-partition-without-events"] = NeedsTheNewestOrANumber,
-        ["newest-when-every-event-has-gone"] = NeedsTheNewestOrANumber,
-        ["newest-when-the-files-hold-events-too"] = NeedsTheNewestOrANumber,
+        ["newest-when-the-files-hold-events-too"] = NeedsAnotherStart,
         ["resume-in-the-files-and-caught-up"] = NeedsAnotherStart,
-        ["right-after-a-number-that-has-gone"] = NeedsTheNewestOrANumber,
     };
 
     public static TheoryData<string> Cases() =>
@@ -172,7 +156,7 @@ public sealed class SwitchCaseTests
             TestContext.Current.CancellationToken
         );
 
-        PartitionRead how = new() { Stop = stop.Token };
+        PartitionRead how = new() { Stop = stop.Token, HubStrategy = LiveCaseTests.OneMoreTry() };
         SetClock clock = new();
         List<StoredEntry> files = [.. FilesOf(folder)];
         await StoredPartition.JoinAsync(files, how, hub, most, clock, async (found, _) =>
@@ -211,9 +195,21 @@ public sealed class SwitchCaseTests
                     }
                     else
                     {
-                        long upTo = step.GetProperty("arrives").GetInt64();
-                        hub.Partition().Arrive([.. events.Where(one => one.Number > newest && one.Number <= upTo)]);
+                        bool isBreak = step.TryGetProperty(LiveCaseTests.Breaks, out JsonElement last);
+                        long upTo = (isBreak ? last : step.GetProperty("arrives")).GetInt64();
+                        HeldEvent[] next = [.. events.Where(one => one.Number > newest && one.Number <= upTo)];
                         newest = upTo;
+                        if (isBreak)
+                        {
+                            int openings = hub.Openings.Count;
+                            hub.BreakAnd(() => hub.Partition().Arrive(next));
+                            // The stream would be the same without a break. So the reader has to ask for another receiver.
+                            await SignInStage.UntilAsync(() => hub.Openings.Count > openings || reading.IsCompleted);
+                        }
+                        else
+                        {
+                            hub.Partition().Arrive(next);
+                        }
                     }
                 }
             }

@@ -300,3 +300,5 @@
   href: ../../../decisions/0157-a-lack-of-memory-while-spruit-ends-a-request-to-storage.md
 - name: "0158. How a send in .NET tells a program what became of its events"
   href: ../../../decisions/0158-how-a-send-in-dotnet-tells-what-became-of-its-events.md
+- name: "0161. A second question to the hub at a start at a number"
+  href: ../../../decisions/0161-a-second-question-to-the-hub-at-a-start-at-a-number.md

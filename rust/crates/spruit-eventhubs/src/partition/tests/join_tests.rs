@@ -69,7 +69,7 @@ fn the_stream_does_not_go_past_the_remembered_event_without_it() {
 }
 
 /// The cases with files that no run plays yet, each with what the read lacks for it.
-const LEFT_OUT: [(&str, &str); 22] = [
+const LEFT_OUT: [(&str, &str); 23] = [
     ("a-file-comes-behind-the-remembered-event", NEW_FILES),
     ("a-file-comes-with-the-remembered-event", NEW_FILES),
     ("after-an-offset-that-the-hub-gives-to-another-event", START),
@@ -101,11 +101,16 @@ const LEFT_OUT: [(&str, &str); 22] = [
         "the-files-fall-silent-and-the-hub-lacks-the-event",
         NEW_FILES,
     ),
+    (
+        "the-link-breaks-after-caught-up-at-an-unreadable-message",
+        OPENS_AGAIN,
+    ),
 ];
 const START: &str = "it begins at the earliest event alone";
 const NEW_FILES: &str =
     "it does not stay in the files once they have run out, and looks for no new ones";
 const LIVE_FIRST: &str = "it knows no read that is live first";
+const OPENS_AGAIN: &str = "it does not open the hub again once a receiver has ended";
 
 type Read<'f> = JoinedRead<'f, StandIn>;
 

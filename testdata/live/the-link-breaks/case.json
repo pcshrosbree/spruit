@@ -1,0 +1,17 @@
+{
+  "about": "The read has given events 1 to 3 when the link breaks. Events 4 and 5 come to the hub before the reader has opened it again. The hub still has event 3, so the read goes on behind it. The stream shows nothing of the break.",
+  "rules": ["ITEM-18", "ITEM-25"],
+  "wrong_reader": [
+    "Ends the read at the break",
+    "Gives event 3 again",
+    "Goes on behind the hub's newest event, and leaves out events 4 and 5",
+    "Gives a gap item although nothing is missing"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "hub": {"holds": [1, 3], "last_given": 3},
+  "steps": [{"link_breaks": 5}],
+  "lines_at_rest": [3, 5]
+}

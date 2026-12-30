@@ -20,35 +20,11 @@ public sealed class AmqpOpenAgainTests : IAsyncDisposable
     private readonly HubStandIn _hub = new();
     private readonly SetClock _clock = new();
     private readonly NotedStrategy _strategy = new();
-    private readonly Line _line;
+    private readonly AmqpLine _line;
 
-    public AmqpOpenAgainTests() => _line = new Line(_hub);
+    public AmqpOpenAgainTests() => _line = new AmqpLine(_hub);
 
     public ValueTask DisposeAsync() => _line.DisposeAsync();
-
-    /// <summary>Puts a new connection in front of the hub for each receiver.</summary>
-    private sealed class Line(HubStandIn hub) : IHubConnector, IAsyncDisposable
-    {
-        private readonly List<AmqpHub> _all = [];
-
-        public int Openings => _all.Count;
-
-        public AmqpHub Last => _all[^1];
-
-        public Task<HubOpening> OpenAsync(ReceiverRequest request, CancellationToken stop)
-        {
-            _all.Add(new AmqpHub(hub));
-            return Last.OpenAsync(request, stop);
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            foreach (AmqpHub one in _all)
-            {
-                await one.DisposeAsync();
-            }
-        }
-    }
 
     private HubReader Reader() =>
         new(

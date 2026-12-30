@@ -1,0 +1,15 @@
+{
+  "about": "The partition never had an event, so the read begins at the number 0. Events 0 to 3 come, and the hub removes 0 and 1 before the receiver gives any. The first event is 2, and a gap item says that 0 has gone. Until then, the checkpoint is a start at the earliest event.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Begins with event 2 without a gap item",
+    "Has a checkpoint that names event 2 while the gap item stands before it"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "newest",
+  "first_checkpoint": "earliest",
+  "hub": {"holds": null, "last_given": -1},
+  "steps": [{"arrives": 3, "ages_out": 1}],
+  "lines_at_rest": [0, 3]
+}
