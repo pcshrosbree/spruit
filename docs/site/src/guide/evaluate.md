@@ -2,12 +2,12 @@
 
 > *Spruit is a library for .NET and Rust that is to read each partition of an Azure event hub as one stream, from old events to live ones. The old ones come from Capture, the Azure feature that saves a hub's events to files in storage. This page is for people who decide whether a company can use it.*
 
-> **In short:** there is no release yet, and no program can read from Azure with Spruit. Today you can judge the design, the specification and the first code, and read a Capture file. You can't run Spruit in production.
+> **In short:** there is no release yet, and Spruit has no public way yet to read from Azure. Today you can judge the design, the specification and the first code, and read a Capture file. You can't run Spruit in production.
 
 The marks mean:
 
 - **Built:** a program can use the feature today. For tests, dependencies and limits, the statement marked *Built* is true today.
-- **Built, not yet exposed:** the code is in the libraries, with tests. No program can call it yet.
+- **Built, not yet exposed:** the code is in the libraries, with tests. There is no public API for it yet.
 - **Designed:** a decision or a design page settles it. The code doesn't exist or isn't finished.
 - **Open:** not decided yet.
 - **In force:** a rule of the project, which holds now or from the first release on.

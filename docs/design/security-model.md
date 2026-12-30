@@ -4,7 +4,7 @@
 > local disk or from bytes that the program has. What is marked "built" is in place, and what is marked "design" is decided, and no program can use it yet. "Planned" is work for
 > the first release. The last section lists questions that are still open.*
 
-> **Status:** as of 28 December 2026. No release has been made. No program can read from Azure with Spruit yet.
+> **Status:** as of 28 December 2026. No release has been made. Spruit has no public way yet to read from Azure.
 
 This page is for somebody who assesses the security of a system that uses Spruit, and for a reviewer who checks Spruit's code. To report
 a vulnerability, see the [security policy](../../SECURITY.md).
@@ -25,7 +25,7 @@ Some words that the page needs:
 
 ## At a glance
 
-No release has been made, and no program can read from Azure with Spruit yet. If you copy a row, copy its marks too: only what is marked "built" protects you today. Code that is built and not yet exposed protects nobody yet.
+No release has been made, and Spruit has no public way yet to read from Azure. If you copy a row, copy its marks too: only what is marked "built" protects you today. Code that is built and not yet exposed protects nobody yet.
 
 | Area | What Spruit trusts | What it promises | What it does not cover | What you do |
 | --- | --- | --- | --- | --- |
