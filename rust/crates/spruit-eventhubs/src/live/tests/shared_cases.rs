@@ -1,5 +1,5 @@
 //! The recorded messages in `testdata/pairs/`, and those of the shared live cases in `testdata/live/`, each read by itself. A program made them from a form for people,
-//! and the expected streams are written by hand. The streams as a whole are for the live reader, which is not written yet.
+//! and the expected streams are written by hand. `live_case_tests` reads the streams as a whole.
 
 use std::collections::BTreeMap;
 use std::fs;

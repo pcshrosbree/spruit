@@ -7,7 +7,7 @@
 pub(crate) mod files_error;
 pub(crate) mod listed_file;
 pub(crate) mod memory_read;
-mod resume;
+pub(crate) mod resume;
 mod search;
 mod steps;
 
@@ -53,12 +53,32 @@ pub(crate) enum GapReason {
     FileUnreadable,
     /// `files-position-missing`: the files have gone past the event of a checkpoint and do not hold it.
     FilesPositionMissing,
-    /// `position-unproven`: the files hold an event with the number and time of a checkpoint's and another offset. It is probably the
+    /// `live-position-missing`: the hub has gone past the event of a checkpoint and does not hold it.
+    LivePositionMissing,
+    /// `position-unproven`: a source holds an event with the number and time of a checkpoint's and another offset. It is probably the
     /// same one, and the read goes on by it (decision 0098).
     PositionUnproven,
-    /// `position-mismatch`: the files hold another event under the number of a checkpoint's, or another history of the partition
+    /// `position-mismatch`: a source holds another event under the number of a checkpoint's, or the files another history of the partition
     /// (decision 0097). The error for it follows.
     PositionMismatch,
+    /// `event-unreadable`: the hub holds this event, and its message cannot be read (decision 0113).
+    EventUnreadable { event: EventPosition },
+}
+
+impl GapReason {
+    /// The word of the specification (ITEM-16).
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Self::StartUnavailable { .. } => "start-unavailable",
+            Self::FilesContinuityUnproven => "files-continuity-unproven",
+            Self::FileUnreadable => "file-unreadable",
+            Self::FilesPositionMissing => "files-position-missing",
+            Self::LivePositionMissing => "live-position-missing",
+            Self::PositionUnproven => "position-unproven",
+            Self::PositionMismatch => "position-mismatch",
+            Self::EventUnreadable { .. } => "event-unreadable",
+        }
+    }
 }
 
 /// Goes over the files of a list, in its order. After an error it is at its end.
