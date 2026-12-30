@@ -17,25 +17,34 @@ internal static class Program
     {
         Sent? sent = null;
         batch
-            .TryAdd(
-                details,
-                ownProperties: null,
-                0,
-                (_, envelope) =>
-                {
-                    sent = new Sent(envelope);
-                    return true;
-                },
-                out _
-            )
+            .TryAdd(details, ownProperties: null, 0, (_, envelope) =>
+            {
+                sent = new Sent(envelope);
+                return true;
+            })
             .ShouldBeTrue();
         return sent.ShouldNotBeNull();
     }
 
     /// <summary>Sends the batch with a function that gives this task.</summary>
 #pragma warning disable VSTHRD003 // The test ends the task. No thread has to come back for it.
-    internal static Task<SendEnd> SendAsync(this NumberedBatch batch, Task end) =>
+    internal static Task<SendOutcome> SendAsync(this NumberedBatch batch, Task end) =>
         batch.SendAsync(end, static (end, _) => end, CancellationToken.None);
+#pragma warning restore VSTHRD003
+
+    /// <summary>Which of the ends the program is told.</summary>
+#pragma warning disable VSTHRD003 // The test ends the task. No thread has to come back for it.
+    internal static async Task<SendEnd> ToldAsync(this Task<SendOutcome> call)
+    {
+        try
+        {
+            return await call is SendOutcome.Confirmed ? SendEnd.Confirmed : SendEnd.NothingSent;
+        }
+        catch (SendOutcomeUnknownException)
+        {
+            return SendEnd.NotKnown;
+        }
+    }
 #pragma warning restore VSTHRD003
 
     /// <summary>Sends a batch with one event, and the hub confirms it.</summary>
@@ -43,7 +52,7 @@ internal static class Program
     {
         using NumberedBatch batch = numbering.BeginBatch();
         Sent sent = batch.Add();
-        (await batch.SendAsync(Task.CompletedTask)).ShouldBe(SendEnd.Confirmed);
+        (await batch.SendAsync(Task.CompletedTask)).ShouldBe(SendOutcome.Confirmed);
         return sent;
     }
 

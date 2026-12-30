@@ -2,7 +2,7 @@
 
 > *A program that sends numbered events by itself lets an object do the counting. This page says which number each event gets, what each end of a send does to the numbers, and what the first event of a new run says about the runs before it.*
 
-> **Status:** specified. In .NET, an internal part follows these rules, and no program can use it yet. In Rust, nothing is built. The rules rest on [decision 0140](../docs/decisions/0140-envelopes-counts-the-events-that-it-writes.md), points 1 to 8, and on [decision 0125](../docs/decisions/0125-spruit-can-send-events-and-number-them.md), points 7 and 9 to 13. How a number stands in an event is on [the page on the format](envelopes.md). The shared lists of steps are in [`testdata/envelopes/counting.jsonl`](../testdata/envelopes/counting.md). What a reader makes of the numbers is a page still to come.
+> **Status:** specified, and built in .NET. In Rust, nothing is built. The rules rest on [decision 0140](../docs/decisions/0140-envelopes-counts-the-events-that-it-writes.md), points 1 to 8, and on [decision 0125](../docs/decisions/0125-spruit-can-send-events-and-number-them.md), points 7 and 9 to 13. How a number stands in an event is on [the page on the format](envelopes.md). The shared lists of steps are in [`testdata/envelopes/counting.jsonl`](../testdata/envelopes/counting.md). What a reader makes of the numbers is a page still to come.
 
 ## Terms
 
@@ -55,7 +55,7 @@
 
   - **Whichever comes first decides,** the end of the send or the end of the batch. What the send function says after the batch was ended doesn't count, also if the next batch is already being sent.
   - **A request to cancel decides nothing by itself** after the call. If the function ends well before the batch is ended, the batch is confirmed all the same.
-  - **If the program waits for the send to finish, it learns which it was:** nothing went out (COUNT-5), *confirmed* or *not known*. So a program can tell a cancellation before the call from one after it. If the batch was ended while its send was pending, the answer is *not known*, also if the send function ends well after that. In which form the call says it is for each language.
+  - **If the program waits for the send to finish, it learns which it was:** nothing went out (COUNT-5), *confirmed* or *not known*. So a program can tell a cancellation before the call from one after it. If the batch was ended while its send was pending, the answer is *not known*, also if the send function ends well after that. In which form the call says it is for each language: for .NET, [decision 0158](../docs/decisions/0158-how-a-send-in-dotnet-tells-what-became-of-its-events.md) has it.
   - **A program tries again inside the send function,** as often as it likes. After *not known*, it doesn't send the client's batch once more: the run has ended.
   - **In Rust, dropping the send's future before the function is called changes no numbers.** Dropping it while the function is pending means *not known*. Both rules apply to closing events too.
 - **COUNT-7. If the add function throws or panics,** the object can't know whether the event is in the client's batch. The batch is then over without a send: it takes no more events and can't be sent, COUNT-5 holds, and the next batch can begin at once. The program throws the client's batch away too. It doesn't have to end the object's batch first. In Rust, its mutable borrow has to end, as with every batch.

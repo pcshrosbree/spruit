@@ -26,12 +26,13 @@ use super::token_keeper_tests::keeper_with_the_secret;
 use crate::retry::silence::Silence;
 use crate::retry::{RequestKind, RetryFailure, TryResult};
 use crate::storage::Unusable;
-use crate::storage::container::Container;
+use crate::storage::container::{Container, NoContainer};
 use crate::storage::list_page::WhichPage;
 use crate::storage::lookup::Lookup;
 use crate::storage::page_bounds::{MOST_BYTES, MOST_ENTRIES};
+use crate::storage::setting::SettingFault;
 use crate::storage::token::Token;
-use crate::storage::wire::{Fault, NoClient, Watch, Wire, since_1970, why};
+use crate::storage::wire::{Fault, Watch, Wire, since_1970, why};
 
 #[tokio::test]
 async fn a_kept_connection_that_closes_without_an_answer_brings_one_request() {
@@ -301,19 +302,20 @@ fn a_request_that_cannot_be_written_is_not_tried_again() {
 fn only_an_encrypted_address_without_a_secret_gets_a_container() {
     let container = |address: &str| {
         let keeper = keeper_with_the_secret(Arc::default());
-        Container::at(address.parse().unwrap(), keeper).err()
+        Container::at(address, keeper).err()
     };
     assert_eq!(container("https://127.0.0.1/files"), None);
-    for refused in [
-        "http://127.0.0.1/files",
-        "ftp://127.0.0.1/files",
-        "https://user@127.0.0.1/files",
-        "https://:password@127.0.0.1/files",
-        "https://127.0.0.1/files?sig=secret",
-        "https://127.0.0.1/files?",
-        "https://127.0.0.1/files#part",
+    for (refused, fault) in [
+        ("http://127.0.0.1/files", SettingFault::Scheme),
+        ("ftp://127.0.0.1/files", SettingFault::Scheme),
+        ("https://user@127.0.0.1/files", SettingFault::Host),
+        ("https://:password@127.0.0.1/files", SettingFault::Host),
+        ("https://127.0.0.1/files?sig=secret", SettingFault::Path),
+        ("https://127.0.0.1/files?", SettingFault::Path),
+        ("https://127.0.0.1/files#part", SettingFault::Path),
     ] {
-        assert_eq!(container(refused), Some(NoClient), "{refused}");
+        let expected = NoContainer::Address(fault);
+        assert_eq!(container(refused), Some(expected), "{refused}");
     }
 }
 

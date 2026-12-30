@@ -30,6 +30,7 @@ use super::held_place::HeldPlace;
 use super::list_page::{ListPage, WhichPage};
 use super::lookup::Lookup;
 use super::page_bounds::MOST_ENTRIES;
+use super::setting::{SettingFault, check_address};
 use super::token_desk::{GoesOut, Need, Own};
 use super::token_keeper::TokenKeeper;
 use super::wire::{DateClock, Fault, NoClient, Watch, Wire, since_1970};
@@ -39,6 +40,15 @@ use crate::retry::run::{NotReady, Sender};
 use crate::retry::silence::Hearing;
 use crate::retry::steps::TryFailure;
 
+/// Why there is no container at an address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NoContainer {
+    /// Spruit does not take the address.
+    Address(SettingFault),
+    /// The address is right, and no client could be made for it.
+    Client,
+}
+
 /// A container of a storage account. All requests to it share its connections.
 #[derive(Clone)]
 pub(crate) struct Container {
@@ -47,19 +57,23 @@ pub(crate) struct Container {
 }
 
 impl Container {
-    /// Nothing is sent yet. A token goes with each request, so the address has to be one of `https`. It names no user, and has no query and
-    /// no fragment: a signature would stand there (decision 0059, point 4).
-    pub(crate) fn at(address: Url, keeper: Arc<TokenKeeper>) -> Result<Self, NoClient> {
+    /// Takes the address as the program gave it. Nothing is sent yet. A token goes with each request, so the address has to be one of `https`.
+    /// It has nothing in it where a signature could stand (decision 0059, points 4 and 5).
+    pub(crate) fn at(address: &str, keeper: Arc<TokenKeeper>) -> Result<Self, NoContainer> {
+        check_address(address).map_err(NoContainer::Address)?;
+        // The characters are right by now. A host of numbers can still be one that no address has.
+        let address = Url::parse(address).map_err(|_| NoContainer::Address(SettingFault::Host))?;
+        // The text has shown all this. It is looked at once more in what the requests go to.
         let names_a_user = !address.username().is_empty() || address.password().is_some();
         let has_more = address.query().is_some() || address.fragment().is_some();
         if address.scheme() != "https" || names_a_user || has_more {
-            return Err(NoClient);
+            return Err(NoContainer::Client);
         }
         let lookup = Lookup::of_the_system(Arc::clone(keeper.hub()));
-        Self::with(address, keeper, lookup, since_1970)
+        Self::with(address, keeper, lookup, since_1970).map_err(|NoClient| NoContainer::Client)
     }
 
-    /// Takes `http` too: a server in a test has no certificate.
+    /// Checks nothing of the address, and takes `http` too: a server in a test has no certificate. Beside the tests, only `at` calls this.
     pub(super) fn with(
         address: Url,
         keeper: Arc<TokenKeeper>,
@@ -90,8 +104,13 @@ impl Container {
         which: &WhichPage,
         context: Context<'static>,
     ) -> Option<ListBlobsResponse> {
+        let context = match &which.marker {
+            Some(marker) => context.with_value(marker.clone()),
+            None => context,
+        };
         let options = BlobContainerClientListBlobsOptions {
-            marker: which.marker.clone(),
+            // The library would log it. Our own HTTP client adds it to the address.
+            marker: None,
             maxresults: i32::try_from(MOST_ENTRIES).ok(),
             method_options: PagerOptions {
                 context,

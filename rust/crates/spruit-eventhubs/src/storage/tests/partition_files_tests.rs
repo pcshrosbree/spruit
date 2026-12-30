@@ -6,7 +6,6 @@ use super::asking::{Tries, container_of};
 use super::entry_tests::properties;
 use super::file_part_tests::answer_with;
 use super::server::{SECRET, Server, Step, answer, entry, page};
-use super::token_keeper_tests::Scripted;
 use crate::capture::limits::Limits;
 use crate::names::format::DEFAULT;
 use crate::partition::Item;
@@ -17,7 +16,7 @@ use crate::retry::programs_own::Shared;
 use crate::storage::Unusable;
 use crate::storage::file_part::{LONGEST_FILE, NotAsked};
 use crate::storage::first_read::{
-    FirstReadCounts, FirstReadError, FirstReadItem, FirstReadSource, first_read, reads,
+    FirstReadCounts, FirstReadError, FirstReadItem, FirstReadSource, reads,
 };
 use crate::storage::partition_files::{
     MOST_BYTES, MOST_FILES, MOST_PAGES, MOST_TEXT, NotFetched, PartitionFiles, Storage, WhichFiles,
@@ -534,12 +533,12 @@ async fn the_trial_run_takes_no_partition_that_is_not_written_as_a_number() {
 }
 
 #[test]
-fn what_the_trial_run_takes_and_gives_shows_no_address_and_no_offset() {
+fn what_the_trial_run_takes_and_gives_shows_no_setting_and_no_offset() {
     let source = FirstReadSource {
         container: SECRET,
-        namespace: WHICH.namespace,
-        hub: WHICH.hub,
-        partition: WHICH.partition,
+        namespace: SECRET,
+        hub: SECRET,
+        partition: SECRET,
     };
     let shown = format!("{source:?}{source:#?}");
     assert!(!shown.contains(SECRET), "{shown}");
@@ -559,21 +558,4 @@ fn what_the_trial_run_takes_and_gives_shows_no_address_and_no_offset() {
     // Only what the event shows of itself, which has no offset either.
     assert_eq!(format!("{item:?}"), format!("Event({event:?})"));
     assert!(!format!("{item:#?}").contains(SECRET));
-}
-
-/// A token goes with each request, so it takes no other address than one of `https`.
-#[tokio::test]
-async fn the_trial_run_takes_no_address_without_encryption() {
-    for container in ["http://127.0.0.1:9/files", "files"] {
-        let source = FirstReadSource {
-            container,
-            namespace: WHICH.namespace,
-            hub: WHICH.hub,
-            partition: WHICH.partition,
-        };
-        let credential = Scripted::doing(&[]);
-        let calls = Arc::clone(&credential);
-        let error = first_read(source, credential, |_| {}).await.unwrap_err();
-        assert_eq!((error.kind.as_str(), calls.calls()), ("address", 0));
-    }
 }

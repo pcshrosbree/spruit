@@ -2,7 +2,7 @@
 
 > *How a program would use Spruit, in .NET and in Rust side by side. There are two layers. In the first, the program loops over a partition or a group itself, as batches of events or as every kind of item. In the second, it describes the job in a plan, and Spruit runs it and stops it in order. **No name on this page is final, except where a decision record settles it.***
 
-> **Status:** a sketch for discussion, and no specification. Two parts exist so far. The first is [the calls that give the events of one Capture file](#read-a-file-that-is-in-memory), with their event and their errors: the plain ones, from a local disk or from its bytes, and in .NET an asynchronous one for a local disk. The second is [the read of an event's own number](#read-an-events-number). The [decision records](../decisions/README.md) and the
+> **Status:** a sketch for discussion, and no specification. Three parts exist so far. The first is [the calls that give the events of one Capture file](#read-a-file-that-is-in-memory), with their event and their errors: the plain ones, from a local disk or from its bytes, and in .NET an asynchronous one for a local disk. The second is [the read of an event's own number](#read-an-events-number). The third, in .NET, is [the numbering of the events that a program sends by itself](#number-the-events-that-you-send). The [decision records](../decisions/README.md) and the
 > [specification](../../spec/README.md) win over it. The names follow the rules of [decision 0023](../decisions/0023-naming-rules-for-the-public-interface.md).
 > The names for opening a hub and reading it are those of [decision 0092](../decisions/0092-names-for-opening-a-hub-and-reading-it.md), and those for retries of [decision 0094](../decisions/0094-names-for-retries-and-the-waits-that-spruit-brings-along.md). They can still change until the first release. Where the page says ***record to come***, the shape is agreed and its decision record is still missing. [A list](#what-waits-for-a-record) is near the end.
 
@@ -925,7 +925,22 @@ if let Envelope::Numbered(numbered) = read(event.fields().content_type(), |name|
 | What the program's function gives, and the function's type | `EnvelopeProperty`, `PropertyFinder` | `Property`, and a closure |
 | The lookup on Spruit's own event, and its answer | `FindProperty`, `PropertyPresence` | `find_property`, `FoundProperty` |
 
-The names for sending such events come here with the code that sends them.
+The names for sending with Spruit itself come here with the code that sends.
+
+## Number the events that you send
+
+A program that sends with a client of its own can let `Spruit.Envelopes` number its events. So far, this is in .NET only. The program hands over two functions: one adds an event to its client's batch, and one sends that batch. [The package's README](../../dotnet/src/Spruit.Envelopes/README.md#number-your-events) has the steps, and [the page on counting](../../spec/counting.md) the rules.
+
+| What it names | .NET |
+| --- | --- |
+| The object that counts for one partition, and one batch of it | `EventNumbering`, `BeginBatch`, `NumberedBatch` |
+| What the program says of an event | `EnvelopeDetails` |
+| To give an event its number, and the properties to set | `TryAdd`, `EnvelopeTaker`, `WrittenEnvelope` |
+| An event that can't get a number, and why | `EnvelopeRefusedException`, `RefusalReason` |
+| To send, and what became of it ([decision 0158](../decisions/0158-how-a-send-in-dotnet-tells-what-became-of-its-events.md)) | `SendAsync`, `SendOutcome`, `SendOutcomeUnknownException` |
+| To end a run, and the event for it | `EndRunAsync`, `ClosingEvent` |
+
+These names, too, can change until the first release.
 
 ## Several workers
 

@@ -45,6 +45,7 @@ spikes-cases-check:
     {{ spikes_python }} spikes/capture-cases/check_block_lists.py
     {{ spikes_python }} spikes/capture-cases/check_name_cases.py
     {{ spikes_python }} spikes/capture-cases/check_proxy_cases.py
+    {{ spikes_python }} spikes/capture-cases/check_setting_cases.py
     {{ spikes_python }} spikes/capture-cases/check_retry_cases.py
     {{ spikes_python }} spikes/capture-cases/check_answer_cases.py
     {{ spikes_python }} spikes/capture-cases/check_hub_answer_cases.py

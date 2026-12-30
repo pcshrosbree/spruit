@@ -254,11 +254,12 @@ async fn a_try_sends_one_request_even_if_the_library_sends_two() {
         .with_value(token)
         .with_value(arrived.missing_of(&part));
     let url: Url = format!("{}/a", server.container()).parse().unwrap();
-    for _ in 0..2 {
-        let mut request = Request::new(url.clone(), Method::Get);
-        // The library hears of no success, so it looks for no more parts.
-        wire.send(&context, &mut request, &[]).await.unwrap_err();
-    }
+    let mut request = Request::new(url, Method::Get);
+    // The library hears that the part is there. It gets no byte of it, and no range that would lead it to more parts.
+    let answer = wire.send(&context, &mut request, &[]).await.unwrap();
+    assert_eq!(answer.headers().iter().count(), 0);
+    assert!(answer.into_body().collect().await.unwrap().is_empty());
+    wire.send(&context, &mut request, &[]).await.unwrap_err();
     assert_eq!(server.requests().len(), 1);
     assert_eq!(watch.fault(), None);
     let shown = format!("{watch:?}{watch:#?}");

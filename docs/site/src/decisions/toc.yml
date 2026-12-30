@@ -298,3 +298,5 @@
   href: ../../../decisions/0154-an-etag-in-quotes-in-the-list-of-files.md
 - name: "0157. A lack of memory while Spruit ends a request to storage"
   href: ../../../decisions/0157-a-lack-of-memory-while-spruit-ends-a-request-to-storage.md
+- name: "0158. How a send in .NET tells a program what became of its events"
+  href: ../../../decisions/0158-how-a-send-in-dotnet-tells-what-became-of-its-events.md

@@ -58,7 +58,12 @@ public sealed class NumberingPropertyTests
                         }
                     }
                     catch (Exception expected)
-                        when (expected is InvalidOperationException or ProgramException or OperationCanceledException)
+                        when (expected
+                                is InvalidOperationException
+                                    or ProgramException
+                                    or OperationCanceledException
+                                    or SendOutcomeUnknownException
+                        )
                     {
                         // A call that is refused, or a function that failed as it was told to. What went out has to be right all the same.
                     }
@@ -72,20 +77,14 @@ public sealed class NumberingPropertyTests
         switch (step)
         {
             case Does.Add or Does.AddWithoutRoom or Does.AddThatThrows:
-                batch.TryAdd(
-                    Program.Details,
-                    ownProperties: null,
-                    0,
-                    (_, envelope) =>
+                batch.TryAdd(Program.Details, ownProperties: null, 0, (_, envelope) =>
+                {
+                    if (step is Does.Add)
                     {
-                        if (step is Does.Add)
-                        {
-                            inBatch.Add(new Sent(envelope));
-                        }
-                        return step is Does.AddThatThrows ? throw new ProgramException() : step is Does.Add;
-                    },
-                    out _
-                );
+                        inBatch.Add(new Sent(envelope));
+                    }
+                    return step is Does.AddThatThrows ? throw new ProgramException() : step is Does.Add;
+                });
                 break;
             case Does.End:
 #pragma warning disable IDISP007 // To end the batch is this step.
@@ -110,7 +109,7 @@ public sealed class NumberingPropertyTests
         }
     }
 
-    private static Task<SendEnd> CloseAsync(EventNumbering numbering, List<Sent> sent, bool isWell) =>
+    private static Task<SendOutcome> CloseAsync(EventNumbering numbering, List<Sent> sent, bool isWell) =>
         numbering.EndRunAsync(
             0,
             (_, closing, _) =>

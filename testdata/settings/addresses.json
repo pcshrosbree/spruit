@@ -1,0 +1,127 @@
+[
+  {
+    "description": "One container of an account.",
+    "value": "https://example.blob.core.windows.net/orders-capture",
+    "refused": false
+  },
+  {
+    "description": "A name of storage's own begins with a $.",
+    "value": "https://example.blob.core.windows.net/$web",
+    "refused": false
+  },
+  {
+    "description": "The path can have several parts, such as an account and a container.",
+    "value": "https://storage.example/account/container",
+    "refused": false
+  },
+  {
+    "description": "Without encryption, the token could be read on its way.",
+    "value": "http://example.blob.core.windows.net/files",
+    "refused": true
+  },
+  {
+    "description": "One slash is missing behind the scheme. Much that reads addresses puts it there by itself.",
+    "value": "https:/example.blob.core.windows.net/files",
+    "refused": true
+  },
+  {
+    "description": "There is no host. Much that reads addresses takes the first part of the path for it.",
+    "value": "https:///files/more",
+    "refused": true
+  },
+  {
+    "description": "There is a port and no host.",
+    "value": "https://:9/files",
+    "refused": true
+  },
+  {
+    "description": "There is no path, so it names no container.",
+    "value": "https://example.blob.core.windows.net",
+    "refused": true
+  },
+  {
+    "description": "The path is empty, so it names no container.",
+    "value": "https://example.blob.core.windows.net/",
+    "refused": true
+  },
+  {
+    "description": "A slash at the end leaves an empty part. Decision 0059 does not name it: each part holds something.",
+    "value": "https://example.blob.core.windows.net/files/",
+    "refused": true
+  },
+  {
+    "description": "A part in the middle is empty.",
+    "value": "https://example.blob.core.windows.net/account//files",
+    "refused": true
+  },
+  {
+    "description": "A query is refused, also an empty one.",
+    "value": "https://example.blob.core.windows.net/files?",
+    "refused": true
+  },
+  {
+    "description": "A fragment is refused, also an empty one.",
+    "value": "https://example.blob.core.windows.net/files#",
+    "refused": true
+  },
+  {
+    "description": "A user stands before the host.",
+    "value": "https://user@127.0.0.1/files",
+    "refused": true
+  },
+  {
+    "description": "The path has a question mark in its encoded form.",
+    "value": "https://example.blob.core.windows.net/files%3Fmade-up",
+    "refused": true
+  },
+  {
+    "description": "The text counts, and not what is left once .. is resolved.",
+    "value": "https://example.blob.core.windows.net/x/../files",
+    "refused": true
+  },
+  {
+    "description": "Much that reads addresses drops a tab. The text has one.",
+    "value": "https://example.blob.core.windows.net/fi\tles",
+    "refused": true
+  },
+  {
+    "description": "Much that reads addresses drops a line break at the end. The text has one.",
+    "value": "https://example.blob.core.windows.net/files\n",
+    "refused": true
+  },
+  {
+    "description": "Much that reads addresses takes a backslash for a slash.",
+    "value": "https://example.blob.core.windows.net/account\\files",
+    "refused": true
+  },
+  {
+    "description": "An underscore is in no name of an account or a container.",
+    "value": "https://example.blob.core.windows.net/my_files",
+    "refused": true
+  },
+  {
+    "description": "A $ stands only at the start of a part.",
+    "value": "https://example.blob.core.windows.net/my$files",
+    "refused": true
+  },
+  {
+    "description": "A $ alone is no name.",
+    "value": "https://example.blob.core.windows.net/$",
+    "refused": true
+  },
+  {
+    "description": "Only the letters from a to z count, in both cases.",
+    "value": "https://example.blob.core.windows.net/filés",
+    "refused": true
+  },
+  {
+    "description": "The host has a letter in its encoded form.",
+    "value": "https://ex%61mple.blob.core.windows.net/files",
+    "refused": true
+  },
+  {
+    "description": "The host has a space.",
+    "value": "https://exa mple.blob.core.windows.net/files",
+    "refused": true
+  }
+]

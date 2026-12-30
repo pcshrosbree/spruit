@@ -1,0 +1,42 @@
+[
+  {
+    "description": "Letters alone.",
+    "value": "orders",
+    "refused": false
+  },
+  {
+    "description": "Everything that a name can have.",
+    "value": "Orders.eu-1_b",
+    "refused": false
+  },
+  {
+    "description": "An empty name.",
+    "value": "",
+    "refused": true
+  },
+  {
+    "description": "A slash would add a part to the names of the files.",
+    "value": "orders/eu",
+    "refused": true
+  },
+  {
+    "description": "A space.",
+    "value": "orders eu",
+    "refused": true
+  },
+  {
+    "description": "A semicolon stands between the parts of a connection string.",
+    "value": "orders;eu",
+    "refused": true
+  },
+  {
+    "description": "An equals sign stands in each part of a connection string.",
+    "value": "orders=eu",
+    "refused": true
+  },
+  {
+    "description": "Only the letters from a to z count, in both cases.",
+    "value": "ordérs",
+    "refused": true
+  }
+]
