@@ -2,9 +2,10 @@
 # Which parts of the repository a list of paths touches. Shared by the git hooks and
 # the CI workflow, so local checks and CI agree on what a change needs.
 #
+#   set -eu
 #   . .githooks/lib/areas.sh
 #   PATHS=$(git_paths diff -z --name-only --no-renames HEAD^1 HEAD)
-#   printf '%s\n' "$PATHS" | touches "$RUST_CODE"
+#   rust=$(printf '%s\n' "$PATHS" | touched "$RUST_CODE")  # true, false, or stop on an error
 #
 # Paths are relative to the repository root, one per line. git_paths takes them from git's -z
 # output, which no quoting changes, so a name with a double quote, a backslash or a character
