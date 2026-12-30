@@ -77,9 +77,6 @@ internal sealed class RequestFaultLayer<T>(
         inner.PrepareAfterWaitAsync(left, stop);
 
     /// <inheritdoc/>
-    public bool KeepsTime => inner.KeepsTime;
-
-    /// <inheritdoc/>
     public RequestEnd? NotPrepared => inner.NotPrepared;
 
     /// <inheritdoc/>

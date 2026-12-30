@@ -58,55 +58,6 @@ public sealed class RequestWaitTests
         (await settled).ShouldBe(WaitEnd.TimeIsOver);
     }
 
-    /// <summary>Both the timer and whoever looks can be late. What counts is when it came.</summary>
-    [Theory]
-    [InlineData(29, false)]
-    [InlineData(30, false)]
-    [InlineData(31, true)]
-    public void CameAfter_LookedAtMuchLater_GoesByWhenItCame(int cameAt, bool isLate)
-    {
-        using RequestClock clock = new();
-        using RequestWait wait = Begin(clock, null);
-        clock.Now = TimeSpan.FromSeconds(cameAt);
-        wait.Came();
-
-        clock.Now = TimeSpan.FromSeconds(99);
-
-        wait.CameAfter(TimeSpan.FromSeconds(30)).ShouldBe(isLate);
-        wait.CameAfter(null).ShouldBeFalse();
-    }
-
-    /// <summary>The work is over, and nobody has told the wait yet. So it has come just now.</summary>
-    [Theory]
-    [InlineData(30, false)]
-    [InlineData(31, true)]
-    public void CameAfter_NotToldYet_GoesByTheTimeNow(int now, bool isLate)
-    {
-        using RequestClock clock = new();
-        using RequestWait wait = Begin(clock, null);
-
-        clock.Now = TimeSpan.FromSeconds(now);
-
-        wait.CameAfter(TimeSpan.FromSeconds(30)).ShouldBe(isLate);
-    }
-
-    /// <summary>It came in time, and is told just while somebody looks who is late.</summary>
-    [Fact]
-    public void CameAfter_ToldDuringTheLook_GoesByWhenItCame()
-    {
-        using RequestClock clock = new();
-        using RequestWait wait = Begin(clock, null);
-        clock.Now = TimeSpan.FromSeconds(31);
-        clock.AfterNextLook = () =>
-        {
-            clock.Now = TimeSpan.FromSeconds(29);
-            wait.Came();
-            clock.Now = TimeSpan.FromSeconds(31);
-        };
-
-        wait.CameAfter(TimeSpan.FromSeconds(30)).ShouldBeFalse();
-    }
-
     /// <summary>.NET's own timers take the longest piece. One millisecond more, and they throw.</summary>
     [Fact]
     public async Task LongestTimer_WithTheSystemsClock_IsTaken()

@@ -77,23 +77,47 @@ public sealed class RetryCaseTests
             return Show(result.End, result.HasAnswer(out int? answer) ? answer : null);
         }
 
-        /// <summary>Room and a token at the beginning, or a new token after a wait.</summary>
-        public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop)
+        /// <summary>Room and a token at the beginning, or a new token after a wait. It ends by itself at the limit and at a cancellation, and says which it was.</summary>
+        public async Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop)
         {
+            NotPrepared = null;
             if (_isReady && HasToken)
             {
-                return Task.FromResult(true);
+                return true;
             }
-            TaskCompletionSource<bool> ready = new();
-            Begin(ready.Task, stop);
+            TaskCompletionSource<Prepared> over = new();
             lock (Turn)
             {
-                Come(ready);
+                Come(over);
             }
-            return ready.Task;
+            using CancellationTokenRegistration cancelled = stop.Register(() =>
+                over.TrySetResult(new(IsToken: false, RequestEndReason.Cancelled))
+            );
+            // The timer comes last: it tells the player that the request waits.
+            using ITimer timer = Clock.CreateTimer(
+                _ => over.TrySetResult(new(IsToken: false, RequestEndReason.TimeIsUp)),
+                state: null,
+                left ?? Timeout.InfiniteTimeSpan,
+                Timeout.InfiniteTimeSpan
+            );
+            // What comes first settles it. All else is too late, and leaves nothing behind.
+            Prepared first = await over.Task;
+            if (first.Why is { } why)
+            {
+                NotPrepared = new RequestEnd(why, Clock.Now, Tries.Count, null, null);
+                return false;
+            }
+            _isReady = true;
+            _runsOut = first.IsToken ? null : _runsOut;
+            return first.IsToken;
         }
 
-        private void Come(TaskCompletionSource<bool> ready)
+        /// <summary>What has ended a preparation.</summary>
+        /// <param name="IsToken">A token has come.</param>
+        /// <param name="Why">The limit or a cancellation. Null if the credential has answered.</param>
+        private readonly record struct Prepared(bool IsToken, RequestEndReason? Why = null);
+
+        private void Come(TaskCompletionSource<Prepared> over)
         {
             TimeSpan? at;
             bool isToken = true;
@@ -109,20 +133,13 @@ public sealed class RetryCaseTests
             }
             if (at is { } then)
             {
-                Come(then, () =>
-                {
-                    _isReady = true;
-                    _runsOut = isToken ? null : _runsOut;
-                    return ready.TrySetResult(isToken);
-                });
+                Come(then, () => over.TrySetResult(new(isToken)));
             }
         }
 
         public Task<bool> PrepareAfterWaitAsync(TimeSpan? left, CancellationToken stop) => PrepareAsync(left, stop);
 
-        public bool KeepsTime => false;
-
-        public RequestEnd? NotPrepared => null;
+        public RequestEnd? NotPrepared { get; private set; }
 
         public void TryIsOver(bool counts) { }
 

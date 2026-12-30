@@ -524,8 +524,6 @@ public sealed class WholeListingTests
     {
         public bool HasToken => inner.HasToken;
 
-        public bool KeepsTime => inner.KeepsTime;
-
         public RequestEnd? NotPrepared => inner.NotPrepared;
 
         public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop) => inner.PrepareAsync(left, stop);

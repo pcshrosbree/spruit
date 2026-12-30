@@ -1344,19 +1344,25 @@ public sealed class StorageSignInTests
     }
 
     /// <summary>
-    /// The exception counts, also if the strategy has blocked beyond the request's limit before it throws (decision 0104, point 2). It is the
+    /// The exception counts, also if the strategy has blocked beyond the request's limit or has cancelled before it throws (decision 0104, points 1 and 2). It is the
     /// program's own, and not "no token".
     /// </summary>
     [Theory]
-    [InlineData(0)]
-    [InlineData(2)]
-    public async Task RunAsync_StrategyThrowsBeforeTheToken_EndsWithThatException(int minutes)
+    [InlineData(0, false)]
+    [InlineData(2, false)]
+    [InlineData(0, true)]
+    public async Task RunAsync_StrategyThrowsBeforeTheToken_EndsWithThatException(int minutes, bool cancels)
     {
         using RequestClock clock = new();
+        using CancellationTokenSource program = new();
         InvalidOperationException failure = new("made up");
         BeforeThe strategy = new(RequestKind.GetToken, () =>
         {
             clock.Now += TimeSpan.FromMinutes(minutes);
+            if (cancels)
+            {
+                program.Cancel();
+            }
             throw failure;
         });
         StorageMemory hub = new();
@@ -1373,7 +1379,7 @@ public sealed class StorageSignInTests
             hub,
             TimeSpan.FromMinutes(1),
             clock,
-            Cancel
+            program.Token
         );
 
         await run.RunAsync().WaitAsync(s_longEnough, Cancel);

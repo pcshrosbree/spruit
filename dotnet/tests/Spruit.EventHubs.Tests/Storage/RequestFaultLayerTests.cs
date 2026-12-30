@@ -392,8 +392,6 @@ public sealed class RequestFaultLayerTests
 
         public bool HasToken => true;
 
-        public bool KeepsTime => false;
-
         public RequestEnd? NotPrepared => null;
 
         public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop) => Task.FromResult(true);

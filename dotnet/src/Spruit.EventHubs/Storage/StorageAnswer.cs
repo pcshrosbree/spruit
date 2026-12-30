@@ -194,9 +194,6 @@ internal sealed class StorageWork<T>(
         signIn.IsFresh || (_isPrepared && (signIn.IsValid || (Token.HasRunOut && signIn.Holds(Token.RunOut))));
 
     /// <inheritdoc/>
-    public bool KeepsTime => true;
-
-    /// <inheritdoc/>
     public RequestEnd? NotPrepared =>
         Token is { Fault: AnswerFault.NoMemory, End: { } lack } ? lack with { Reason = RequestEndReason.LacksMemory }
         : Token.End
