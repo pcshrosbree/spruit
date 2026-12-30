@@ -33,13 +33,14 @@ internal sealed class PartBody(FilePart part, PartProgress.Try one, ITryReport r
     private const string Frame = "x-ms-structured-body";
 
     /// <summary>
-    /// Whether the header Content-Length can be right (ITEM-24). Whether it is the length that was asked for is not looked at here.
+    /// Whether the header Content-Length can be right (ITEM-24). If it is there more than once, each value has to be a number that a length can have. Whether it is the length
+    /// that was asked for is not looked at here.
     /// </summary>
     public static bool HasPossibleLength(ResponseHeaders headers) =>
         // With it, the other header does not count.
         headers.Contains("Transfer-Encoding")
-        || AnswerHeaders.Only(headers, "Content-Length") is not { } length
-        || AnswerHeaders.LengthOf(length) is not null;
+        || !headers.TryGetValues("Content-Length", out IEnumerable<string>? lengths)
+        || lengths.All(static length => AnswerHeaders.LengthOf(length) is not null);
 
     /// <summary>Takes an answer that says that all went well.</summary>
     /// <param name="response">It. Its body is read only if all headers are right.</param>
