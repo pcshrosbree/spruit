@@ -1,0 +1,18 @@
+{
+  "about": "The files end with event 3, and the hub begins with event 5. So the check fails, and the read waits for the next file. That begins with event 6. The reader knows from the check that there is an event 5, and it can no longer give that event before event 6. So a gap item says that a known event is missing. It is the only one, although the numbers have a hole between the two files too.",
+  "rules": ["ITEM-12", "ITEM-15", "ITEM-16", "ITEM-17", "ITEM-18"],
+  "wrong_reader": [
+    "Gives the reason files-continuity-unproven",
+    "Gives two gap items",
+    "Leaves out the gap item",
+    "Names event 5 as the next one found"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [5, 7], "last_given": 7},
+  "steps": [{"file_comes": "blobs/2.avro"}],
+  "lines_at_rest": [3, 7]
+}

@@ -19,17 +19,19 @@ namespace Spruit.EventHubs.Tests.Reading;
 public sealed class SwitchCaseTests
 {
     /// <summary>So that cases cannot get lost. There can be more.</summary>
-    private const int AtLeast = 91;
+    private const int AtLeast = 93;
 
     private const string NeedsTheNewestOrANumber = "a start at a sequence number, or at the newest event";
     private const string NeedsAnotherStart = "a start other than the earliest event, in a read with files";
     private const string NeedsLiveFirst = "a read that prefers the hub";
 
-    /// <summary>Played by <see cref="PartitionReaderTests"/> up to the error that ends the read there.</summary>
+    /// <summary><see cref="PartitionReaderTests"/> plays the two <c>caught-up</c> cases up to the error that ends the read there.</summary>
     private const string NeedsNewFiles = "the wait for new files, after a check that has not passed";
 
     private static readonly Dictionary<string, string> s_notPlayed = new(StringComparer.Ordinal)
     {
+        ["a-file-comes-behind-the-remembered-event"] = NeedsNewFiles,
+        ["a-file-comes-with-the-remembered-event"] = NeedsNewFiles,
         ["a-start-that-has-gone-before-a-missing-time"] = NeedsTheNewestOrANumber,
         ["a-start-that-has-gone-before-a-wrong-offset"] = NeedsTheNewestOrANumber,
         ["a-start-that-has-gone-before-an-unreadable-message"] = NeedsTheNewestOrANumber,
