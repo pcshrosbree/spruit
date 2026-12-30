@@ -2,7 +2,7 @@
 
 > *Three rare moments of a read. A try is given up, and only then does its memory run out: that no longer counts. In .NET, a mistake of Spruit's own stops a request to storage: the program hears of it, and Spruit doesn't try again. And in .NET, memory is lacking to tell the hub that a connection or a receiver is closed: Spruit goes on without that.*
 
-- **Status:** Superseded in part by [0148](0148-when-memory-runs-out-while-a-hubs-token-is-fetched.md)
+- **Status:** Superseded in part by [0148](0148-when-memory-runs-out-while-a-hubs-token-is-fetched.md) and [0157](0157-a-lack-of-memory-while-spruit-ends-a-request-to-storage.md)
 - **Date:** 2026-12-29
 - **Deciders:** Peter Shrosbree
 - **Adds to:**

@@ -2,7 +2,7 @@
 
 > *Several reads can share one fetch of a sign-in token, and the program's retry strategy hears of it. This record says who waits for the strategy, how often Spruit fetches while the strategy holds a request back, and what follows if a token is refused that had already run out.*
 
-- **Status:** Superseded in part by [0144](0144-the-token-that-spruit-holds-counts-as-a-request-goes-on.md), [0146](0146-which-token-a-request-to-storage-goes-out-with.md) and [0148](0148-when-memory-runs-out-while-a-hubs-token-is-fetched.md)
+- **Status:** Superseded in part by [0144](0144-the-token-that-spruit-holds-counts-as-a-request-goes-on.md), [0146](0146-which-token-a-request-to-storage-goes-out-with.md), [0148](0148-when-memory-runs-out-while-a-hubs-token-is-fetched.md) and [0157](0157-a-lack-of-memory-while-spruit-ends-a-request-to-storage.md)
 - **Date:** 2026-12-29
 - **Deciders:** Peter Shrosbree
 - **Adds to, and makes clearer:**
