@@ -46,35 +46,35 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
     private bool _eventsWait;
     private bool _ended;
 
-    /// <summary>The events, after <see cref="FilesItem.Events"/>. The next call of <see cref="Read"/> changes the list.</summary>
+    /// <summary>The events, after <see cref="PartitionItem.Events"/>. The next call of <see cref="Read"/> changes the list.</summary>
     public List<EventHubsEvent> Events => _state.Events;
 
-    /// <summary>The gap, after <see cref="FilesItem.Gap"/>.</summary>
+    /// <summary>The gap, after <see cref="PartitionItem.Gap"/>.</summary>
     public Gap Gap { get; private set; }
 
-    /// <summary>Why the read ended, after <see cref="FilesItem.Failed"/>. It can be there before the gap items that come first.</summary>
+    /// <summary>Why the read ended, after <see cref="PartitionItem.Failed"/>. It can be there before the gap items that come first.</summary>
     public FilesFailure? Failure { get; private set; }
 
     /// <summary>
-    /// Goes on to the next item. After an exception or <see cref="FilesItem.Failed"/>, the read is at its end.
+    /// Goes on to the next item. After an exception or <see cref="PartitionItem.Failed"/>, the read is at its end.
     /// </summary>
     /// <exception cref="CaptureFormatException">
     /// A file cannot be read, or not to its end. The good events before the fault have come out.
     /// </exception>
-    public FilesItem Read()
+    public PartitionItem Read()
     {
         if (_ended)
         {
-            return FilesItem.End;
+            return PartitionItem.End;
         }
         // It stays so if an exception of any kind ends the read.
         _ended = true;
         try
         {
-            FilesItem item = _eventsWait ? FilesItem.Events : GiveHeld() ?? ReadOnBehindUnproven();
-            _eventsWait = item is FilesItem.Gap && _held is null && Events.Count > 0;
+            PartitionItem item = _eventsWait ? PartitionItem.Events : GiveHeld() ?? ReadOnBehindUnproven();
+            _eventsWait = item is PartitionItem.Gap && _held is null && Events.Count > 0;
             // The end is final, also if the list grows later.
-            _ended = item is FilesItem.End or FilesItem.Failed;
+            _ended = item is PartitionItem.End or PartitionItem.Failed;
             return item;
         }
         finally
@@ -93,9 +93,9 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
     /// what ends the read.
     /// </summary>
     /// <exception cref="CaptureFormatException">A file cannot be read, or not to its end. It says which one.</exception>
-    private FilesItem ReadOnBehindUnproven()
+    private PartitionItem ReadOnBehindUnproven()
     {
-        FilesItem item = FilesItem.Failed;
+        PartitionItem item = PartitionItem.Failed;
         ExceptionDispatchInfo? fault = null;
         try
         {
@@ -112,17 +112,17 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
         _unproven = null;
         _held = new Held(item, Gap, fault);
         // At the end of the read, the list can have events that do not come out.
-        bool hasEvents = item is FilesItem.Events or FilesItem.Gap && Events.Count > 0;
+        bool hasEvents = item is PartitionItem.Events or PartitionItem.Gap && Events.Count > 0;
         Gap = unproven with
         {
             NextFound = hasEvents ? new EventPosition(Events[0].SequenceNumber, Events[0].EnqueuedTime) : null,
         };
-        return FilesItem.Gap;
+        return PartitionItem.Gap;
     }
 
     /// <summary>What has waited for the gap item before it. Null if nothing has.</summary>
     /// <exception cref="CaptureFormatException">That is what has waited.</exception>
-    private FilesItem? GiveHeld()
+    private PartitionItem? GiveHeld()
     {
         if (_held is not Held held)
         {
@@ -136,16 +136,16 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
 
     /// <summary>Reads up to the next gap, or to the next block with events, in this file or in a later one.</summary>
     /// <exception cref="CaptureFormatException">A file cannot be read, or not to its end. It says which one.</exception>
-    private FilesItem ReadOn()
+    private PartitionItem ReadOn()
     {
         try
         {
             if (Failure is not null)
             {
                 // The gap item before it has come out.
-                return FilesItem.Failed;
+                return PartitionItem.Failed;
             }
-            if (Begin() is FilesItem item)
+            if (Begin() is PartitionItem item)
             {
                 return item;
             }
@@ -166,16 +166,16 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
                     if (compare && GapBetween(last, first.Number, first.Position) is Gap gap)
                     {
                         Gap = gap;
-                        return FilesItem.Gap;
+                        return PartitionItem.Gap;
                     }
                     if (Events.Count > 0)
                     {
-                        return FilesItem.Events;
+                        return PartitionItem.Events;
                     }
                     file.ThrowIfAtFault();
                 }
             }
-            return _unavailable is Unavailable why ? Fail(why) : FilesItem.End;
+            return _unavailable is Unavailable why ? Fail(why) : PartitionItem.End;
         }
         catch (CaptureFormatException fault)
         {
@@ -188,12 +188,12 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
     }
 
     /// <summary>Ends the read at the file that was to be opened last.</summary>
-    private FilesItem Fail(Unavailable why)
+    private PartitionItem Fail(Unavailable why)
     {
         // Before the search, which changes the last event.
         FilesFailure failure = FilesFailure.OfFile(files[_next - 1].Name, why, _state.Resolver.LastGiven);
         Failure = failure with { NewStart = FindNewStart(isUseless: why is not Unavailable.InArchiveTier) };
-        return FilesItem.Failed;
+        return PartitionItem.Failed;
     }
 
     /// <summary>
@@ -201,7 +201,7 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
     /// one of the list.
     /// </summary>
     /// <exception cref="CaptureFormatException">A file that the start needs cannot be read.</exception>
-    private FilesItem? Begin()
+    private PartitionItem? Begin()
     {
         if (_start is not Start start)
         {
@@ -225,7 +225,7 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
         if (search.Unread is List<string> unread)
         {
             Failure = FilesFailure.OffsetNotFound(unread, search.UnreadCount, search.OtherNumber);
-            return FilesItem.Failed;
+            return PartitionItem.Failed;
         }
         if (search.Mismatch is Mismatch mismatch)
         {
@@ -240,9 +240,9 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
         if (search.Gap is Gap gap)
         {
             Gap = gap;
-            return FilesItem.Gap;
+            return PartitionItem.Gap;
         }
-        return Events.Count > 0 ? FilesItem.Events : null;
+        return Events.Count > 0 ? PartitionItem.Events : null;
     }
 
     /// <summary>
@@ -331,5 +331,5 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
     /// <param name="Item">Its kind.</param>
     /// <param name="Gap">The gap, if it is one.</param>
     /// <param name="Fault">What the read ends with in its place, if it does.</param>
-    private sealed record Held(FilesItem Item, Gap Gap, ExceptionDispatchInfo? Fault);
+    private sealed record Held(PartitionItem Item, Gap Gap, ExceptionDispatchInfo? Fault);
 }

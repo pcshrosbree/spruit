@@ -70,7 +70,7 @@ public sealed class HubReaderTests
             PastUnreadable: false
         );
 
-    private static async Task<FilesItem> ReadAsync(HubReader reader) =>
+    private static async Task<PartitionItem> ReadAsync(HubReader reader) =>
         await SoonAsync(reader.ReadAsync(Cancel).AsTask());
 
     private static async Task<PlaceCheck> CheckAsync(HubReader reader) =>
@@ -78,22 +78,22 @@ public sealed class HubReaderTests
 
     private static async Task ShouldGiveAsync(HubReader reader, params long[] numbers)
     {
-        (await ReadAsync(reader)).ShouldBe(FilesItem.Events, $"{reader.Failure}");
+        (await ReadAsync(reader)).ShouldBe(PartitionItem.Events, $"{reader.Failure}");
         reader.Events.Select(static one => one.SequenceNumber).ShouldBe(numbers);
     }
 
     private static async Task ShouldGiveAsync(HubReader reader, Gap gap)
     {
-        (await ReadAsync(reader)).ShouldBe(FilesItem.Gap, $"{reader.Failure}");
+        (await ReadAsync(reader)).ShouldBe(PartitionItem.Gap, $"{reader.Failure}");
         reader.Gap.ShouldBe(gap);
     }
 
     /// <summary>The read ends with an error, closes its receiver, and gives nothing more.</summary>
     private async Task ShouldFailAsync(HubReader reader, LiveFailure failure)
     {
-        (await ReadAsync(reader)).ShouldBe(FilesItem.Failed);
+        (await ReadAsync(reader)).ShouldBe(PartitionItem.Failed);
         reader.Failure.ShouldBe(failure);
-        (await ReadAsync(reader)).ShouldBe(FilesItem.End);
+        (await ReadAsync(reader)).ShouldBe(PartitionItem.End);
         _script.Open.ShouldBe(0);
     }
 
@@ -181,7 +181,7 @@ public sealed class HubReaderTests
         HubReader reader = Reader(After(5, later: later) with { MergeTime = null });
         _script.Give(Message(5, later), Unreadable(6, later), Message(7));
 
-        (await ReadAsync(reader)).ShouldBe(FilesItem.Gap);
+        (await ReadAsync(reader)).ShouldBe(PartitionItem.Gap);
         await ShouldGiveAsync(reader, 7);
 
         reader.Events[0].MergeTime.ShouldBe(s_time);
@@ -456,13 +456,13 @@ public sealed class HubReaderTests
     {
         _script.IsSilent = true;
         HubReader reader = Reader();
-        Task<FilesItem> reading = ReadAsync(reader);
+        Task<PartitionItem> reading = ReadAsync(reader);
         _clock.Advance(TimeSpan.FromSeconds(30) - TimeSpan.FromTicks(1)); // Decision 0110, point 4.
         _script.Stop.IsCancellationRequested.ShouldBeFalse();
 
         _clock.Advance(TimeSpan.FromTicks(1));
 
-        (await reading).ShouldBe(FilesItem.Failed);
+        (await reading).ShouldBe(PartitionItem.Failed);
         reader.Failure.ShouldBe(LiveFailure.Of(Script.GivenUp));
         _clock.Waiting.ShouldBe(0);
     }
@@ -477,7 +477,7 @@ public sealed class HubReaderTests
 
         await ShouldGiveAsync(reader, 1);
         _script.Calls.ShouldBe(1);
-        (await ReadAsync(reader)).ShouldBe(FilesItem.Gap);
+        (await ReadAsync(reader)).ShouldBe(PartitionItem.Gap);
         await ShouldGiveAsync(reader, 3);
         _script.Calls.ShouldBe(1);
         await ShouldGiveAsync(reader, 4);
@@ -495,7 +495,7 @@ public sealed class HubReaderTests
         reader.Close();
 
         _script.Open.ShouldBe(0);
-        (await ReadAsync(reader)).ShouldBe(FilesItem.End);
+        (await ReadAsync(reader)).ShouldBe(PartitionItem.End);
     }
 
     /// <summary>It comes out as it is, and leaves no receiver open.</summary>
@@ -512,7 +512,7 @@ public sealed class HubReaderTests
 
         (await Should.ThrowAsync<OutOfMemoryException>(() => ReadAsync(reader))).ShouldBeSameAs(lack);
 
-        (await ReadAsync(reader)).ShouldBe(FilesItem.End);
+        (await ReadAsync(reader)).ShouldBe(PartitionItem.End);
         _script.Open.ShouldBe(0);
         _clock.Waiting.ShouldBe(0);
     }
@@ -534,7 +534,7 @@ public sealed class HubReaderTests
 
         _script.Open.ShouldBe(0);
         (await CheckAsync(reader)).ShouldBe(default);
-        (await ReadAsync(reader)).ShouldBe(FilesItem.End);
+        (await ReadAsync(reader)).ShouldBe(PartitionItem.End);
         _script.Openings.ShouldBe(1);
     }
 

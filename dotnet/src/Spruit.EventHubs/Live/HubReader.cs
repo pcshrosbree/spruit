@@ -83,13 +83,13 @@ internal sealed class HubReader
         }
     }
 
-    /// <summary>The events, after <see cref="FilesItem.Events"/>. The next call of <see cref="ReadAsync"/> changes the list.</summary>
+    /// <summary>The events, after <see cref="PartitionItem.Events"/>. The next call of <see cref="ReadAsync"/> changes the list.</summary>
     public List<EventHubsEvent> Events { get; } = [];
 
-    /// <summary>The gap, after <see cref="FilesItem.Gap"/>.</summary>
+    /// <summary>The gap, after <see cref="PartitionItem.Gap"/>.</summary>
     public Gap Gap { get; private set; }
 
-    /// <summary>Why the read ended, after <see cref="FilesItem.Failed"/>.</summary>
+    /// <summary>Why the read ended, after <see cref="PartitionItem.Failed"/>.</summary>
     public LiveFailure? Failure { get; private set; }
 
     /// <summary>
@@ -304,20 +304,20 @@ internal sealed class HubReader
                 }
             });
 
-    /// <summary>Goes on to the next item. After <see cref="FilesItem.Failed"/> or an exception other than the first one here, the read is at its end.</summary>
+    /// <summary>Goes on to the next item. After <see cref="PartitionItem.Failed"/> or an exception other than the first one here, the read is at its end.</summary>
     /// <param name="stop">Fires when the program gives the wait up. That loses nothing: the next call goes on.</param>
     /// <exception cref="OperationCanceledException">The program gave the wait up.</exception>
     /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
-    public async ValueTask<FilesItem> ReadAsync(CancellationToken stop)
+    public async ValueTask<PartitionItem> ReadAsync(CancellationToken stop)
     {
         if (_ended)
         {
-            return FilesItem.End;
+            return PartitionItem.End;
         }
         try
         {
-            FilesItem item = await ReadOnAsync(stop).ConfigureAwait(false);
-            if (item is FilesItem.Failed)
+            PartitionItem item = await ReadOnAsync(stop).ConfigureAwait(false);
+            if (item is PartitionItem.Failed)
             {
                 Close();
             }
@@ -332,7 +332,7 @@ internal sealed class HubReader
 
     /// <exception cref="OperationCanceledException">The program gave the wait up.</exception>
     /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
-    private async ValueTask<FilesItem> ReadOnAsync(CancellationToken stop)
+    private async ValueTask<PartitionItem> ReadOnAsync(CancellationToken stop)
     {
         Events.Clear();
         if ((await CheckAsync(stop).ConfigureAwait(false)).Outcome is PlaceOutcome.NoAnswer)
@@ -355,17 +355,17 @@ internal sealed class HubReader
             {
                 _lastHad = PositionOf(Events[^1]);
                 _lastGiven = Events[^1].SequenceNumber;
-                return FilesItem.Events;
+                return PartitionItem.Events;
             }
             if (_gaps.TryDequeue(out Gap gap))
             {
                 Gap = gap;
-                return FilesItem.Gap;
+                return PartitionItem.Gap;
             }
             if (_due is { } why)
             {
                 Failure = why with { LastSequenceNumber = _lastGiven };
-                return FilesItem.Failed;
+                return PartitionItem.Failed;
             }
             await ReceiveAsync(stop).ConfigureAwait(false);
         }

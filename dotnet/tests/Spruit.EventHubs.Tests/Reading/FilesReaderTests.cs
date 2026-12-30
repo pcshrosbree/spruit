@@ -41,7 +41,7 @@ public sealed class FilesReaderTests
     /// <summary>Reads to the end of the list.</summary>
     private static void ReadAll(FilesReader reader)
     {
-        while (reader.Read() is not FilesItem.End) { }
+        while (reader.Read() is not PartitionItem.End) { }
     }
 
     private static CaptureFormatException ErrorOf(CaptureLimits limits, params ReadOnlyMemory<byte>[] files) =>
@@ -85,7 +85,7 @@ public sealed class FilesReaderTests
     {
         FilesReader reader = new(Listed(s_goodThenBad, s_nine), new Start.Earliest(), CaptureLimits.Default);
 
-        reader.Read().ShouldBe(FilesItem.Events);
+        reader.Read().ShouldBe(PartitionItem.Events);
         reader.Events.ShouldHaveSingleItem().SequenceNumber.ShouldBe(1);
         CaptureFormatException error = Should.Throw<CaptureFormatException>(() => reader.Read());
 
@@ -109,12 +109,12 @@ public sealed class FilesReaderTests
             CaptureLimits.Default
         );
 
-        reader.Read().ShouldBe(FilesItem.Events);
+        reader.Read().ShouldBe(PartitionItem.Events);
         reader.Events.ShouldHaveSingleItem().SequenceNumber.ShouldBe(1);
-        reader.Read().ShouldBe(FilesItem.Gap);
+        reader.Read().ShouldBe(PartitionItem.Gap);
         reader.Gap.LastKnown.ShouldNotBeNull().SequenceNumber.ShouldBe(1);
         reader.Gap.NextFound.ShouldNotBeNull().SequenceNumber.ShouldBe(5);
-        reader.Read().ShouldBe(FilesItem.Events);
+        reader.Read().ShouldBe(PartitionItem.Events);
         reader.Events.ShouldHaveSingleItem().SequenceNumber.ShouldBe(5);
         CaptureFormatException error = Should.Throw<CaptureFormatException>(() => reader.Read());
 
@@ -122,7 +122,7 @@ public sealed class FilesReaderTests
         error.FileName.ShouldBe("namespace/hub/0/01.avro");
         (error.SequenceNumber, error.Record).ShouldBe((6, 1));
         (error.LastSequenceNumber, error.NewStart).ShouldBe((5, 9));
-        reader.Read().ShouldBe(FilesItem.End);
+        reader.Read().ShouldBe(PartitionItem.End);
     }
 
     /// <summary>No number comes after the greatest, so there is no gap before the error.</summary>
@@ -131,7 +131,7 @@ public sealed class FilesReaderTests
     {
         byte[] greatest = FileOfCase("greatest-number-then-least", "1.avro");
         FilesReader reader = new(Listed(greatest, s_one), new Start.Earliest(), CaptureLimits.Default);
-        reader.Read().ShouldBe(FilesItem.Events);
+        reader.Read().ShouldBe(PartitionItem.Events);
 
         CaptureFormatException error = Should.Throw<CaptureFormatException>(() => reader.Read());
 
@@ -181,12 +181,12 @@ public sealed class FilesReaderTests
     {
         List<ListedFile> files = [.. Listed(s_one)];
         FilesReader reader = new(files, new Start.Earliest(), CaptureLimits.Default);
-        reader.Read().ShouldBe(FilesItem.Events);
-        reader.Read().ShouldBe(FilesItem.End);
+        reader.Read().ShouldBe(PartitionItem.Events);
+        reader.Read().ShouldBe(PartitionItem.End);
 
         files.Add(new ListedFile("namespace/hub/0/01.avro", s_nine));
 
-        reader.Read().ShouldBe(FilesItem.End);
+        reader.Read().ShouldBe(PartitionItem.End);
     }
 
     /// <summary>No array can be that long, so the runtime itself throws the exception, at once.</summary>
@@ -197,11 +197,11 @@ public sealed class FilesReaderTests
     {
         using CaptureFileTests.WatchedMemory<byte> lack = new(s_nine, RunOutOfMemory);
         FilesReader reader = new(Listed(s_one, lack.Memory, s_nine), new Start.Earliest(), CaptureLimits.Default);
-        reader.Read().ShouldBe(FilesItem.Events);
+        reader.Read().ShouldBe(PartitionItem.Events);
 
         Should.Throw<OutOfMemoryException>(() => reader.Read());
 
-        reader.Read().ShouldBe(FilesItem.End);
+        reader.Read().ShouldBe(PartitionItem.End);
     }
 
     /// <summary>The error is still that of the file that the read needed.</summary>
@@ -226,7 +226,7 @@ public sealed class FilesReaderTests
             room ??= reader.ShouldNotBeNull().Events.EnsureCapacity(0)
         );
         reader = new FilesReader(Listed(s_one, s_noFile, behind.Memory), new Start.Earliest(), CaptureLimits.Default);
-        reader.Read().ShouldBe(FilesItem.Events);
+        reader.Read().ShouldBe(PartitionItem.Events);
         reader.Events.EnsureCapacity(0).ShouldBeGreaterThan(0);
 
         Should.Throw<CaptureFormatException>(() => reader.Read()).NewStart.ShouldBe(9);
@@ -242,7 +242,7 @@ public sealed class FilesReaderTests
         using CaptureFileTests.WatchedMemory<byte> behind = new(s_nine, () => asked++);
         FilesReader reader = new(Listed(s_goodThenBad, behind.Memory), new Start.Earliest(), CaptureLimits.Default);
 
-        reader.Read().ShouldBe(FilesItem.Events);
+        reader.Read().ShouldBe(PartitionItem.Events);
         asked.ShouldBe(0);
 
         Should.Throw<CaptureFormatException>(() => reader.Read()).NewStart.ShouldBe(9);
@@ -274,8 +274,8 @@ public sealed class FilesReaderTests
         FilesReader one = new(Listed(blocks), new Start.Earliest(), CaptureLimits.Default);
         bool more = true;
 
-        long inFiles = Allocations.InRounds(1, () => more &= many.Read() is FilesItem.Events);
-        long inOneFile = Allocations.InRounds(1, () => more &= one.Read() is FilesItem.Events);
+        long inFiles = Allocations.InRounds(1, () => more &= many.Read() is PartitionItem.Events);
+        long inOneFile = Allocations.InRounds(1, () => more &= one.Read() is PartitionItem.Events);
 
         more.ShouldBeTrue();
         return inFiles - inOneFile;
@@ -292,7 +292,7 @@ public sealed class FilesReaderTests
         bool more = true;
 
         long byBlock = Allocations.InRounds(Rounds, () => more &= blocks.ReadBlock());
-        long allocated = Allocations.InRounds(Rounds, () => more &= reader.Read() is FilesItem.Events);
+        long allocated = Allocations.InRounds(Rounds, () => more &= reader.Read() is PartitionItem.Events);
 
         more.ShouldBeTrue();
         allocated.ShouldBe(byBlock);
@@ -302,7 +302,7 @@ public sealed class FilesReaderTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference FirstEvent(FilesReader reader)
     {
-        reader.Read().ShouldBe(FilesItem.Events);
+        reader.Read().ShouldBe(PartitionItem.Events);
         return new WeakReference(reader.Events[0]);
     }
 
@@ -326,7 +326,7 @@ public sealed class FilesReaderTests
         FilesReader reader = new(Listed(files), new Start.Earliest(), CaptureLimits.Default);
         WeakReference first = FirstEvent(reader);
 
-        Exception? error = Record.Exception(() => reader.Read().ShouldBe(FilesItem.End));
+        Exception? error = Record.Exception(() => reader.Read().ShouldBe(PartitionItem.End));
 
         (error?.GetType()).ShouldBe(
             how switch
@@ -356,10 +356,10 @@ public sealed class FilesReaderTests
         FilesReader reader = new(files, start, limits);
         try
         {
-            FilesItem item;
-            while ((item = reader.Read()) is FilesItem.Events or FilesItem.Gap)
+            PartitionItem item;
+            while ((item = reader.Read()) is PartitionItem.Events or PartitionItem.Gap)
             {
-                if (item is FilesItem.Gap)
+                if (item is PartitionItem.Gap)
                 {
                     gaps.Add(reader.Gap);
                 }
@@ -368,7 +368,7 @@ public sealed class FilesReaderTests
                     numbers.AddRange(reader.Events.Select(found => found.SequenceNumber));
                 }
             }
-            item.ShouldBe(reader.Failure is null ? FilesItem.End : FilesItem.Failed);
+            item.ShouldBe(reader.Failure is null ? PartitionItem.End : PartitionItem.Failed);
         }
         catch (CaptureFormatException error)
         {
@@ -455,7 +455,7 @@ public sealed class FilesReaderTests
     public void Read_ABadFileBehindTheEventOfAnOffset_DoesNotCountThatEventAsGiven()
     {
         FilesReader reader = new(Listed(s_one), new Start.Earliest(), CaptureLimits.Default);
-        reader.Read().ShouldBe(FilesItem.Events);
+        reader.Read().ShouldBe(PartitionItem.Events);
         string offset = reader.Events.ShouldHaveSingleItem().Offset;
 
         Seen seen = ReadFrom(new Start.AfterOffset(offset), CaptureLimits.Default, Listed(s_one, s_noFile, s_one));
@@ -530,10 +530,10 @@ public sealed class FilesReaderTests
         ];
         foreach (Start start in starts)
         {
-            new FilesReader([], start, CaptureLimits.Default).Read().ShouldBe(FilesItem.End);
+            new FilesReader([], start, CaptureLimits.Default).Read().ShouldBe(PartitionItem.End);
         }
 
-        new FilesReader([], new Start.AtOffset("1"), CaptureLimits.Default).Read().ShouldBe(FilesItem.Failed);
+        new FilesReader([], new Start.AtOffset("1"), CaptureLimits.Default).Read().ShouldBe(PartitionItem.Failed);
     }
 
     [Fact]
@@ -567,7 +567,7 @@ public sealed class FilesReaderTests
 
         Should.Throw<OutOfMemoryException>(() => reader.Read());
 
-        reader.Read().ShouldBe(FilesItem.End);
+        reader.Read().ShouldBe(PartitionItem.End);
     }
 
     /// <summary>What a search looks at is let go of, and so is the file.</summary>
@@ -576,7 +576,7 @@ public sealed class FilesReaderTests
     {
         FilesReader reader = new(Listed(s_two), new Start.Newest(), CaptureLimits.Default);
 
-        reader.Read().ShouldBe(FilesItem.End);
+        reader.Read().ShouldBe(PartitionItem.End);
 
         reader.Events.ShouldBeEmpty();
     }
@@ -616,7 +616,7 @@ public sealed class FilesReaderTests
             new Start.Earliest(),
             CaptureLimits.Default
         );
-        reader.Read().ShouldBe(FilesItem.Events);
+        reader.Read().ShouldBe(PartitionItem.Events);
         EventHubsEvent found = reader.Events.ShouldHaveSingleItem();
         Reference reference = new(new EventPosition(found.SequenceNumber, found.EnqueuedTime), found.Offset);
         return new Start.Resume(reference, IsDue: false, MergeTime: null, pastUnreadable);

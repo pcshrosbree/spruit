@@ -47,32 +47,32 @@ internal sealed class StorageFilesReader(
     /// <summary>How many entries of the listing have a name that almost fits. They are not in the list.</summary>
     public long AlmostFitting { get; } = files.AlmostFitting;
 
-    /// <summary>The events, after <see cref="FilesItem.Events"/>. The next call of <see cref="ReadAsync"/> changes the list.</summary>
+    /// <summary>The events, after <see cref="PartitionItem.Events"/>. The next call of <see cref="ReadAsync"/> changes the list.</summary>
     public List<EventHubsEvent> Events => _state.Events;
 
-    /// <summary>The gap, after <see cref="FilesItem.Gap"/>.</summary>
+    /// <summary>The gap, after <see cref="PartitionItem.Gap"/>.</summary>
     public Gap Gap { get; private set; }
 
-    /// <summary>Why the read ended, after <see cref="FilesItem.Failed"/>.</summary>
+    /// <summary>Why the read ended, after <see cref="PartitionItem.Failed"/>.</summary>
     public StorageFilesFailure? Failure { get; private set; }
 
-    /// <summary>Goes on to the next item. After an exception or <see cref="FilesItem.Failed"/>, the read is at its end.</summary>
+    /// <summary>Goes on to the next item. After an exception or <see cref="PartitionItem.Failed"/>, the read is at its end.</summary>
     /// <exception cref="CaptureFormatException">A file cannot be read, or not to its end. The good events before the fault have come out.</exception>
     /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
     /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
-    public async ValueTask<FilesItem> ReadAsync()
+    public async ValueTask<PartitionItem> ReadAsync()
     {
         if (_files is not { } list)
         {
-            return FilesItem.End;
+            return PartitionItem.End;
         }
         bool goesOn = false;
         // It stays so if an exception of any kind ends the read.
         _files = null;
         try
         {
-            FilesItem item = await ReadOnAsync(list).ConfigureAwait(false);
-            goesOn = item is FilesItem.Events or FilesItem.Gap;
+            PartitionItem item = await ReadOnAsync(list).ConfigureAwait(false);
+            goesOn = item is PartitionItem.Events or PartitionItem.Gap;
             return item;
         }
         finally
@@ -101,7 +101,7 @@ internal sealed class StorageFilesReader(
     /// <exception cref="CaptureFormatException">A file cannot be read, or not to its end.</exception>
     /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
     /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
-    private async ValueTask<FilesItem> ReadOnAsync(PartitionListing list)
+    private async ValueTask<PartitionItem> ReadOnAsync(PartitionListing list)
     {
         if (_steps.Step is FilesStep.GiveGap or FilesStep.GiveEvents)
         {
@@ -117,7 +117,7 @@ internal sealed class StorageFilesReader(
                     break;
                 case FilesStep.GiveGap:
                     Gap = _steps.Gap;
-                    return FilesItem.Gap;
+                    return PartitionItem.Gap;
                 case FilesStep.GiveEvents:
                     _state.Resolver.MakeEvents(
                         _state.Stored.Events,
@@ -127,9 +127,9 @@ internal sealed class StorageFilesReader(
                         _steps.First
                     );
                     _lastGiven = Events[^1].SequenceNumber;
-                    return FilesItem.Events;
+                    return PartitionItem.Events;
                 case FilesStep.End:
-                    return FilesItem.End;
+                    return PartitionItem.End;
                 default:
                     return Fail(list);
             }
@@ -282,7 +282,7 @@ internal sealed class StorageFilesReader(
     /// <summary>Ends the read with what the rules say, and with the last event that the program has had.</summary>
     /// <exception cref="CaptureFormatException">A file that is there cannot be read.</exception>
     /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
-    private FilesItem Fail(PartitionListing list)
+    private PartitionItem Fail(PartitionListing list)
     {
         FilesFault<object> fault = _steps.Failure.GetValueOrDefault();
         string name = list[fault.File].Name;
@@ -308,6 +308,6 @@ internal sealed class StorageFilesReader(
             _lastGiven,
             FilesErrors.NewStartOf(fault, _lastGiven)
         );
-        return FilesItem.Failed;
+        return PartitionItem.Failed;
     }
 }

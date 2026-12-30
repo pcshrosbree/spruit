@@ -371,10 +371,10 @@ public sealed class PartitionCaseTests
         CaptureFormatException? error = null;
         try
         {
-            FilesItem item;
-            while ((item = reader.Read()) is FilesItem.Events or FilesItem.Gap)
+            PartitionItem item;
+            while ((item = reader.Read()) is PartitionItem.Events or PartitionItem.Gap)
             {
-                if (item is FilesItem.Gap)
+                if (item is PartitionItem.Gap)
                 {
                     lines.Add(Written(reader.Gap));
                     continue;
@@ -387,7 +387,7 @@ public sealed class PartitionCaseTests
                     offsets.Add(found.Offset);
                 }
             }
-            item.ShouldBe(reader.Failure is null ? FilesItem.End : FilesItem.Failed);
+            item.ShouldBe(reader.Failure is null ? PartitionItem.End : PartitionItem.Failed);
         }
         catch (CaptureFormatException refusal)
         {
@@ -398,7 +398,7 @@ public sealed class PartitionCaseTests
         {
             failure.LastSequenceNumber.ShouldBe(numbers.Count > 0 ? numbers[^1] : null);
         }
-        reader.Read().ShouldBe(FilesItem.End, "nothing comes after the end");
+        reader.Read().ShouldBe(PartitionItem.End, "nothing comes after the end");
         string? ended = error is null ? NameOf(reader.Failure) : CanonicalForm.ErrorName(error.Error);
         lines.Add(CanonicalForm.End(ended));
         return new Seen(lines, numbers, offsets, batches, error, reader.Failure);

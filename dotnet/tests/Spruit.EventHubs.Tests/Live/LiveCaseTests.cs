@@ -246,7 +246,7 @@ public sealed class LiveCaseTests
     {
         while (true)
         {
-            FilesItem item;
+            PartitionItem item;
             try
             {
                 item = await reader.ReadAsync(stop);
@@ -259,22 +259,22 @@ public sealed class LiveCaseTests
             {
                 switch (item)
                 {
-                    case FilesItem.Events:
+                    case PartitionItem.Events:
                         reader.Events.ShouldNotBeEmpty();
                         lines.AddRange(reader.Events.Select(one => Written(one, includeOffset)));
                         break;
-                    case FilesItem.Gap:
+                    case PartitionItem.Gap:
                         lines.Add(Written(reader.Gap));
                         break;
                     default:
-                        item.ShouldBe(FilesItem.Failed);
+                        item.ShouldBe(PartitionItem.Failed);
                         lines.Add(CanonicalForm.End(NameOf(reader.Failure.ShouldNotBeNull())));
                         break;
                 }
             }
-            if (item is FilesItem.Failed)
+            if (item is PartitionItem.Failed)
             {
-                (await reader.ReadAsync(stop)).ShouldBe(FilesItem.End, "nothing comes after the end");
+                (await reader.ReadAsync(stop)).ShouldBe(PartitionItem.End, "nothing comes after the end");
                 return;
             }
         }
