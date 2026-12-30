@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using Shouldly;
 using Spruit.EventHubs.Capture;
@@ -109,6 +110,40 @@ internal sealed class CountedTries(int most = 1) : IRetryStrategy
     public void Ended(RetryContext what, TryResult result) => InEnded?.Invoke(Interlocked.Increment(ref _heard));
 }
 
+/// <summary>
+/// Our own server and a client for it, for many partitions, read one after another. Each connection takes a port of the machine, which stays taken for a while
+/// after the connection is closed. A test that reads thousands of partitions with a server for each can use up all of them.
+/// </summary>
+internal sealed class PartitionServer : IAsyncDisposable
+{
+    private readonly StorageServer _server;
+    private readonly HttpClient _client;
+    private Func<ServerRequest, ServerAnswer?> _answer = static _ => null;
+
+    public PartitionServer()
+    {
+        _server = new StorageServer(request => Volatile.Read(ref _answer)(request));
+        _client = ToServer.Client(_server.Port);
+    }
+
+    /// <summary>How many connections have been opened so far.</summary>
+    public int Connections => _server.Connections;
+
+    /// <summary>From now on, the server gives these answers.</summary>
+    /// <returns>The client.</returns>
+    public HttpClient Begin(Func<ServerRequest, ServerAnswer?> answer)
+    {
+        Volatile.Write(ref _answer, answer);
+        return _client;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _client.Dispose();
+        await _server.DisposeAsync();
+    }
+}
+
 /// <summary>Partition 0 of a hub in a container of our own server, listed and read as Spruit does it.</summary>
 internal static class StoredPartition
 {
@@ -156,8 +191,24 @@ internal static class StoredPartition
         Func<StorageFilesReader, Task> read
     )
     {
-        await using StorageServer server = new(request => AnswerTo(entries, how, request));
-        using HttpClient connection = ToServer.Client(server.Port);
+        await using PartitionServer server = new();
+        return await ReadAsync(server, entries, how, read);
+    }
+
+    /// <summary>The same from a server that other partitions are read from too. The read before this one is over.</summary>
+    public static async Task<IReadOnlyList<ServerRequest>> ReadAsync(
+        PartitionServer server,
+        IReadOnlyList<StoredEntry> entries,
+        PartitionRead how,
+        Func<StorageFilesReader, Task> read
+    )
+    {
+        ConcurrentQueue<ServerRequest> asked = new();
+        HttpClient connection = server.Begin(request =>
+        {
+            asked.Enqueue(request);
+            return AnswerTo(entries, how, request);
+        });
         StorageContainer container = await SignedIn.ContainerAsync(s_address, connection);
         StorageFilesReader reader = new(
             await ListAsync(container, how.Listed).WaitAsync(s_longEnough, Cancel),
@@ -174,7 +225,7 @@ internal static class StoredPartition
         await Task.Yield();
         await read(reader).WaitAsync(s_longEnough, Cancel);
 
-        ServerRequest[] requests = [.. server.Requests.Where(request => request.Query("comp") is not "list")];
+        ServerRequest[] requests = [.. asked.Where(request => request.Query("comp") is not "list")];
         // Each of them: another version's bytes must not come.
         requests
             .Where(request => request.Method is "GET")
@@ -276,9 +327,12 @@ internal static class StoredPartition
             : PartOf(entry.Bytes, request, entry.Tag);
     }
 
-    /// <summary>An answer without what was asked for.</summary>
+    /// <summary>An answer without what was asked for. The connection stays open for the next request.</summary>
     public static ServerAnswer Refusal(int status, string code) =>
-        ServerAnswer.Of(status, headers: $"x-ms-error-code: {code}\r\n");
+        ServerAnswer.Of(status, headers: $"x-ms-error-code: {code}\r\n") with
+        {
+            KeepsOpen = true,
+        };
 
     private static ServerAnswer PageOf(IReadOnlyList<StoredEntry> entries, string? marker)
     {

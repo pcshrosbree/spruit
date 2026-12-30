@@ -16,6 +16,9 @@ public sealed class StorageListTests
     /// <summary>So many lists that differ are shown.</summary>
     private const int Shown = 5;
 
+    /// <summary>A row stays below so many connections. It has thousands of lists, and one for each request can use up the ports that Windows has for this.</summary>
+    private const int MostConnections = 1_000;
+
     /// <summary>The limit of one request, and so the time that a search shares after a failure. The clock stands still, but for where a list says that the time is over.</summary>
     private static readonly TimeSpan s_limit = TimeSpan.FromSeconds(60);
 
@@ -28,12 +31,13 @@ public sealed class StorageListTests
     {
         int read = 0;
         List<string> differ = [];
+        await using PartitionServer server = new();
         string path = Path.Combine(AppContext.BaseDirectory, "testdata", "partition-lists", file);
         await foreach (string line in File.ReadLinesAsync(path, Cancel))
         {
             JsonObject list = JsonNode.Parse(line).ShouldNotBeNull().AsObject();
             read++;
-            JsonObject given = await PlayAsync(list);
+            JsonObject given = await PlayAsync(server, list);
             if (
                 !JsonNode.DeepEquals(given["items"], SmallListTests.Of(list, "items"))
                 || !JsonNode.DeepEquals(given["end"], SmallListTests.Of(list, "end"))
@@ -44,6 +48,7 @@ public sealed class StorageListTests
         }
         differ.Count.ShouldBe(0, string.Join('\n', differ.Take(Shown)));
         read.ShouldBeGreaterThanOrEqualTo(atLeast);
+        server.Connections.ShouldBeLessThan(MostConnections);
     }
 
     /// <summary>What storage does with each request for one file. Null for a file that answers at once.</summary>
@@ -64,7 +69,7 @@ public sealed class StorageListTests
         }
     }
 
-    private static async Task<JsonObject> PlayAsync(JsonObject list)
+    private static async Task<JsonObject> PlayAsync(PartitionServer server, JsonObject list)
     {
         JsonNode[] files = [.. SmallListTests.Of(list, "files").AsArray().Select(one => one.ShouldNotBeNull())];
         StoredEntry[] entries = [.. files.Select((one, index) => EntryOf(SmallListTests.FileOf(one), index))];
@@ -104,6 +109,7 @@ public sealed class StorageListTests
         }
 
         await StoredPartition.ReadAsync(
+            server,
             listed,
             new PartitionRead
             {
