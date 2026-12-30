@@ -37,8 +37,9 @@ function githubUrl(model, href) {
   return git.repo + '/' + kind + '/' + git.branch + '/' + target + (path.slice(-1) === '/' ? '/' : '') + fragment;
 }
 
-// A link's address, in either quote form, since HTML allows both. LinkTests reads this line.
-var linkAddress = /(<a\b[^>]*?\shref\s*=\s*(["']))([\s\S]*?)\2/gi;
+// A link's address, in either quote form, since HTML allows both. The values of the attributes before it are passed
+// over whole, because a title can hold the text of a link. LinkTests reads this line.
+var linkAddress = /(<a\b(?:[^>"']|"[^"]*"|'[^']*')*?\shref\s*=\s*(["']))([\s\S]*?)\2/gi;
 
 // A relative link left as written: not "~/", not a fragment, not rooted, and with no scheme.
 function leftAsWritten(href) {
