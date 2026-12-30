@@ -1,6 +1,6 @@
 //! When Spruit sends a request to storage, and when it sends it again.
 
-mod backoff;
+pub(crate) mod backoff;
 #[cfg(feature = "storage")]
 pub(crate) mod clock;
 #[cfg(feature = "storage")]

@@ -3,7 +3,7 @@
 /// One file of a partition, with what the reader gets when it asks for its bytes.
 #[derive(Clone, Copy)]
 pub(crate) struct ListedFile<'f> {
-    /// The blob's name, cleared of secrets.
+    /// The blob's name, as the list has it. The reader clears it of secrets before an error gets it.
     pub(crate) name: &'f str,
     pub(crate) content: Content<'f>,
 }

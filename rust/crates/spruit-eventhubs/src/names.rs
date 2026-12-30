@@ -2,10 +2,10 @@
 //! opened for it, and a name from storage can be anything.
 
 mod characters;
-mod format;
-mod listing;
+pub(crate) mod format;
+pub(crate) mod listing;
 mod machine;
-mod partition_names;
+pub(crate) mod partition_names;
 #[cfg(test)]
 #[allow(
     clippy::unwrap_used,

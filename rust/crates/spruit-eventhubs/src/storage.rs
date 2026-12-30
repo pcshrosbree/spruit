@@ -10,11 +10,14 @@ mod container;
 mod entry_address;
 mod entry_kind;
 mod file_part;
+#[cfg(any(test, spruit_first_read))]
+pub(crate) mod first_read;
 pub(crate) mod held_place;
 mod list_page;
 mod lookup;
 mod page_bounds;
 mod page_shape;
+pub(crate) mod partition_files;
 mod shared_desk;
 #[cfg(test)]
 #[allow(

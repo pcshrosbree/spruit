@@ -30,7 +30,7 @@ apache-avro = { version = "0.23.0", default-features = false }
 # The rules of ../../Cargo.toml, which a crate outside that workspace cannot inherit. The reasons are there. A test
 # compares the two (tests/output.rs).
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)', 'cfg(fuzzing)', 'cfg(kani)'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)', 'cfg(fuzzing)', 'cfg(kani)', 'cfg(spruit_first_read)'] }
 missing_docs = "warn"
 missing_debug_implementations = "warn"
 unsafe_code = "deny"

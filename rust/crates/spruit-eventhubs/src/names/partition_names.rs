@@ -5,7 +5,7 @@ use super::machine::{BehindSecond, Ending, Machine};
 
 /// What a name in a listing is for a partition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum NameKind<'n> {
+pub(crate) enum NameKind<'n> {
     /// That of a file of the partition.
     File(FileName<'n>),
     /// It almost fits, so the reader passes it over and warns.
@@ -16,7 +16,7 @@ pub(super) enum NameKind<'n> {
 
 /// The name of a file of a partition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct FileName<'n> {
+pub(crate) struct FileName<'n> {
     pub(super) name: &'n str,
     /// The date and time in it as one number, from the year down to the second.
     time: u64,
@@ -33,7 +33,7 @@ impl<'n> FileName<'n> {
 }
 
 /// The names of one partition.
-pub(super) struct PartitionNames {
+pub(crate) struct PartitionNames {
     format: NameFormat,
     partition: String,
     /// The names of all partitions of this hub.
@@ -46,7 +46,7 @@ pub(super) struct PartitionNames {
 
 impl PartitionNames {
     /// For a partition, by its number without a leading zero.
-    pub(super) fn new(format: NameFormat, partition: &str) -> Self {
+    pub(crate) fn new(format: NameFormat, partition: &str) -> Self {
         let hub = Some(format.hub());
         let nothing = BehindSecond::Nothing;
         Self {
@@ -64,7 +64,7 @@ impl PartitionNames {
         }
     }
 
-    pub(super) fn judge<'n>(&self, name: &'n str) -> NameKind<'n> {
+    pub(crate) fn judge<'n>(&self, name: &'n str) -> NameKind<'n> {
         let begun = self.begin(name);
         if let Some(without) = name.strip_suffix(".avro") {
             // What the whole name has behind the format has to end with `.avro`, too.

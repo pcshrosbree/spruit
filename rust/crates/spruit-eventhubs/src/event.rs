@@ -68,7 +68,10 @@ impl<'b> EventHubsEvent<'b> {
     }
 
     /// The offset, never empty. The reader needs it for its checks. A program gets it only if it asks for it (EVENT-5).
-    #[cfg_attr(not(test), expect(dead_code, reason = "no read can ask for it yet"))]
+    #[cfg_attr(
+        not(any(test, all(feature = "storage", spruit_first_read))),
+        expect(dead_code, reason = "no read can ask for it yet")
+    )]
     pub(crate) fn offset(&self) -> &'b str {
         self.stored.offset()
     }

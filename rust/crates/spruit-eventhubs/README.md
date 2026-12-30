@@ -94,11 +94,11 @@ damaged files, errors, asynchronous programs and tests.
 **Built, not yet exposed:** some parts of the reader are in this crate already, with tests, and no program can call them yet. There is code that
 
 - reads a partition's files one after the other from memory;
-- signs in to Azure Storage and renews the token in time, gets one page of the list of files, and fetches one whole file of at most 64 MiB;
+- signs in to Azure Storage, renews the token in time, and gets the files of a small partition from there, at most 64 MiB each and 256 MiB together;
 - makes an event from the bytes of a live message;
 - reads the hub's answer on how far a partition goes.
 
-These parts don't work together yet, and nothing connects to a hub.
+Nothing connects to a hub yet, and the parts for Azure Storage have met only servers of our own tests.
 
 The [roadmap](https://github.com/pcshrosbree/spruit/blob/main/ROADMAP.md#where-to-start) shows how far each part is. What the reader will promise, and
 what it can't, is in [What Spruit promises about delivery](https://pcshrosbree.github.io/spruit/guide/delivery.html).
