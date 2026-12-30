@@ -34,7 +34,7 @@ const LIMIT: Duration = Duration::from_secs(300);
 /// Which files to read.
 #[derive(Clone, Copy)]
 pub struct FirstReadSource<'s> {
-    /// The address of the container, with `https`. Its path has letters, digits and hyphens, and perhaps a `$` in front of a part. No
+    /// The address of the container, with `https`. Its host is a name, or an IPv4 address. Its path has letters, digits and hyphens, and perhaps a `$` in front of a part. No
     /// slash stands at its end.
     pub container: &'s str,
     /// The name of the Event Hubs namespace, as it stands in the names of the files: letters, digits and hyphens. It is not the

@@ -2,7 +2,7 @@
 
 > *Which addresses of a container and which names of a hub Spruit refuses. The cases hold texts alone, so a test needs no network and sends nothing. All names are invented. Only the tests of Rust run them yet, since .NET has no settings so far.*
 
-They show [decision 0059](../../docs/decisions/0059-a-hubs-settings-are-plain-data.md), points 4 and 5. [`check_setting_cases.py`](../../spikes/capture-cases/check_setting_cases.py) checks them against the rules, and `just spikes-cases-check` runs it.
+They show [decision 0059](../../docs/decisions/0059-a-hubs-settings-are-plain-data.md), points 4 and 5. [`check_setting_cases.py`](../../spikes/capture-cases/check_setting_cases.py) checks them against the rules for the characters of a setting, and `just spikes-cases-check` runs it.
 
 `addresses.json` has addresses of a container, and `hubs.json` has names of a hub. Each is a list of cases:
 

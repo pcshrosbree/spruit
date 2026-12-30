@@ -1,5 +1,6 @@
 """Check the cases in testdata/settings/ against decision 0059, points 4 and 5: which addresses of a container and which
-names of a hub Spruit refuses, by the text as the program gave it.
+names of a hub Spruit refuses, by the characters of the text as the program gave it. A host of numbers that no address
+can have is not noticed here.
 
 Usage: python3 spikes/capture-cases/check_setting_cases.py [FOLDER]
 
@@ -23,7 +24,7 @@ RULES = {"addresses.json": (ADDRESS, LEFT_OPEN), "hubs.json": (HUB, HUB)}
 
 def fault(case, rule, left_open):
     """What is wrong with a case."""
-    if set(case) != KEYS:
+    if not isinstance(case, dict) or set(case) != KEYS:
         return "its keys are not the ones that the README names"
     if [type(case[key]) for key in ("description", "value", "refused")] != [str, str, bool]:
         return "a key has a value of another kind than the README says"
@@ -33,21 +34,26 @@ def fault(case, rule, left_open):
     return None if case["refused"] is not is_right else f"refused should be {not is_right}"
 
 
+def faults(cases, rule, left_open):
+    """What is wrong with the cases of a file."""
+    found = [f"{case}: {why}" for case in cases if (why := fault(case, rule, left_open))]
+    if found:
+        return found
+    if {case["refused"] for case in cases} != {True, False}:
+        found.append("it needs cases that are refused and cases that are not")
+    if len({case["value"] for case in cases}) != len(cases):
+        found.append("two cases have the same value")
+    return found
+
+
 def main():
     folder = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else FOLDER
     wrong = 0
     for name, (rule, left_open) in RULES.items():
         cases = json.loads((folder / name).read_text(encoding="utf-8"))
-        if {case.get("refused") for case in cases} != {True, False}:
+        for why in faults(cases, rule, left_open):
             wrong += 1
-            print(f"{name}: it needs cases that are refused and cases that are not")
-        if len({case.get("value") for case in cases}) != len(cases):
-            wrong += 1
-            print(f"{name}: two cases have the same value")
-        for case in cases:
-            if why := fault(case, rule, left_open):
-                wrong += 1
-                print(f"{name}: {case.get('description')}: {why}")
+            print(f"{name}: {why}")
         print(f"{len(cases)} cases in {name}")
     print(f"{wrong} wrong")
     return 1 if wrong else 0

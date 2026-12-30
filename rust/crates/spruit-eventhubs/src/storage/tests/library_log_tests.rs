@@ -14,13 +14,13 @@ use tracing::field::{self, Field, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Metadata, Subscriber, subscriber};
 
-use super::asking::{Tries, started};
+use super::asking::{Tries, last_failure, question, started};
 use super::entry_tests::properties;
 use super::file_part_tests::{answer_with, listed};
-use super::server::{Server, answer, one_file, page};
+use super::server::{Server, Step, answer, one_file, page};
 use super::token_keeper_tests::{Scripted, Way, keeper};
-use crate::retry::RequestKind;
 use crate::retry::run::Sender;
+use crate::retry::{RequestKind, RetryFailure};
 use crate::storage::Unusable;
 use crate::storage::answer_error::AnswerError;
 use crate::storage::container::{Container, KindSender, PageSender, PartSender};
@@ -293,13 +293,29 @@ async fn the_marker_of_a_page_is_in_no_log() {
 }
 
 #[tokio::test]
-async fn the_library_logs_a_failure_only_if_a_request_has_failed() {
+async fn the_library_logs_a_failure_only_if_a_try_has_failed() {
     for asks in ALL {
         for is_refused in [false, true] {
             let (caught, _) = round(asks, is_refused).await;
             assert_eq!(caught.has_failure(), is_refused, "{asks:?}");
         }
     }
+}
+
+/// Its status and its headers are right, and two of its four bytes are missing.
+#[tokio::test]
+async fn a_part_that_has_not_come_whole_is_a_failure_in_the_library_too() {
+    let whole = answer_with(b"file", "0x8D");
+    let cut = whole[..whole.len() - 2].to_vec();
+    let server = Server::with(move |_| vec![Step::Send(cut.clone()), Step::Close]).await;
+    let part = FilePart::whole(&listed(Some(4))).unwrap();
+    let sender = PartSender::asking(container_at(&server), part);
+    let caught = Collector::default();
+    let catching = subscriber::set_default(caught.clone());
+    let outcome = question(sender, &Tries::at_most(1)).outcome().await;
+    drop(catching);
+    assert_eq!(last_failure(&outcome), Some(RetryFailure::BrokenOff));
+    assert!(caught.has_failure());
 }
 
 #[test]
