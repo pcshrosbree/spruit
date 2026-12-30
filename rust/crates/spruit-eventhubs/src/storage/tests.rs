@@ -19,6 +19,7 @@ mod part_case_tests;
 mod partition_files_tests;
 mod renewal_case_tests;
 mod server;
+mod setting_tests;
 mod shown;
 mod silence_tests;
 mod thread_tests;

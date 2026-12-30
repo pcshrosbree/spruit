@@ -3,6 +3,7 @@
 use azure_storage_blob::models::{AccessTier, BlobItem, ListBlobsResponse};
 
 use super::Unusable;
+use super::marker::Marker;
 
 /// Which page of a listing.
 #[derive(Debug, Clone, Default)]
@@ -12,7 +13,7 @@ pub(crate) struct WhichPage {
     /// The listing begins at this name.
     pub(crate) start_name: Option<String>,
     /// Where the page before this one said that it begins. `None` for the first one.
-    pub(crate) marker: Option<String>,
+    pub(crate) marker: Option<Marker>,
 }
 
 /// One page of a listing. Folders are among its entries.
@@ -20,7 +21,7 @@ pub(crate) struct WhichPage {
 pub(crate) struct ListPage {
     pub(crate) entries: Vec<Entry>,
     /// The marker of the next page. `None` if this is the last one.
-    pub(crate) next: Option<String>,
+    pub(crate) next: Option<Marker>,
 }
 
 /// What a listing says of a file, or of a folder.
@@ -45,7 +46,7 @@ impl TryFrom<ListBlobsResponse> for ListPage {
                 .into_iter()
                 .map(Entry::try_from)
                 .collect::<Result<_, _>>()?,
-            next: page.next_marker.filter(|marker| !marker.is_empty()),
+            next: page.next_marker.and_then(Marker::of),
         })
     }
 }

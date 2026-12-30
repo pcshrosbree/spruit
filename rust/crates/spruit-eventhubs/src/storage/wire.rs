@@ -21,6 +21,7 @@ use super::answer_head::{AnswerHead, only};
 use super::arrived::Missing;
 use super::entry_kind::EntryKind;
 use super::lookup::{Lookup, NameNotFound};
+use super::marker::Marker;
 use super::page_bounds::{self, MOST_BYTES};
 use super::page_shape;
 use super::token::Token;
@@ -28,7 +29,7 @@ use crate::retry::RetryFailure;
 use crate::retry::silence::Hearing;
 use crate::retry::steps::TryFailure;
 
-/// The container's address is not one that Spruit takes, or the HTTP client cannot be made, as when the system's encryption is not there.
+/// The HTTP client or the library's cannot be made, as when the system's encryption is not there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct NoClient;
 
@@ -126,21 +127,19 @@ impl Wire {
         if watch.has_asked.swap(true, Ordering::Relaxed) {
             return Err(ErrorKind::Other.into_error());
         }
-        if let Some(missing) = context.value::<Missing>() {
-            if let Err(fault) = self.part(missing, request, watch, token).await {
-                watch.fault.get_or_init(|| fault);
-            }
-            // The library gets no byte of the file, and has nothing left to do: an answer would only make it look for more parts.
-            return Err(ErrorKind::Io.into_error());
-        }
-        let body = if request.method() == Method::Head {
+        let body = if let Some(missing) = context.value::<Missing>() {
+            // The library gets no byte of the file. It hears that the part is there: after an error, it would log a failure.
+            let is_there = self.part(missing, request, watch, token).await;
+            is_there.map(|()| Vec::new())
+        } else if request.method() == Method::Head {
             // Such an answer has headers alone.
             self.kind(request, watch, token).await.map(|()| Vec::new())
         } else {
-            self.page(request, watch, token).await
+            let marker = context.value::<Marker>();
+            self.page(marker, request, watch, token).await
         };
         match body {
-            // The library needs none of the headers.
+            // The library needs none of the headers. Without the range that a part's answer names, it looks for no more parts.
             Ok(body) => Ok(AsyncRawResponse::from_bytes(
                 StatusCode::Ok,
                 Headers::new(),
@@ -156,7 +155,7 @@ impl Wire {
 
     /// Sends the request for an entry's properties once, and tells the watch what the entry is.
     async fn kind(&self, request: &Request, watch: &Watch, token: &Token) -> Result<(), Fault> {
-        let answer = self.sent(request, watch, token).await;
+        let answer = self.sent(None, request, watch, token).await;
         watch.hearing.stands_still();
         let kind = EntryKind::of(only(answer?.headers(), "x-ms-resource-type"));
         watch.kind.get_or_init(|| kind);
@@ -166,12 +165,13 @@ impl Wire {
     /// Sends the request once and reads its page. It asks for the page as XML, whatever the library asks for: Spruit reads no other form.
     async fn page(
         &self,
+        marker: Option<&Marker>,
         request: &mut Request,
         watch: &Watch,
         token: &Token,
     ) -> Result<Vec<u8>, Fault> {
         request.insert_header(ACCEPT.as_str(), "application/xml");
-        let body = self.body(request, watch, token).await;
+        let body = self.body(marker, request, watch, token).await;
         // It is known what came of the try. What is done with that is no silence of storage, however long it takes.
         watch.hearing.stands_still();
         let page = body?;
@@ -202,7 +202,7 @@ impl Wire {
         watch: &Watch,
         token: &Token,
     ) -> Result<(), Fault> {
-        let (mut answer, head) = self.heard(request, watch, token).await?;
+        let (mut answer, head) = self.heard(None, request, watch, token).await?;
         if let Some(failure) = head.failure(answer.headers(), (self.since_1970)()) {
             return Err(Fault::Again(failure));
         }
@@ -232,11 +232,12 @@ impl Wire {
     /// Sends the request once. What comes back has the status 200, and nothing of its body has been read.
     async fn sent(
         &self,
+        marker: Option<&Marker>,
         request: &Request,
         watch: &Watch,
         token: &Token,
     ) -> Result<Response, Fault> {
-        let (answer, head) = self.heard(request, watch, token).await?;
+        let (answer, head) = self.heard(marker, request, watch, token).await?;
         // Nobody reads the text of a failure, or waits for it.
         if head.status != 200 {
             let failure = head.failure(answer.headers(), (self.since_1970)());
@@ -255,13 +256,18 @@ impl Wire {
     /// HTTP client, which is the same for each request.
     async fn heard(
         &self,
+        marker: Option<&Marker>,
         request: &Request,
         watch: &Watch,
         token: &Token,
     ) -> Result<(Response, AnswerHead), Fault> {
-        let url = request.url().clone();
+        let mut url = request.url().clone();
         if url.origin().ascii_serialization() != self.origin {
             return Err(Fault::Final(Unusable::NoRequest));
+        }
+        // Never into the request itself: the library logs the address of that one again.
+        if let Some(marker) = marker {
+            marker.goes_into(&mut url);
         }
         let mut to_send = if request.method() == Method::Head {
             self.client.head(url)
@@ -291,11 +297,12 @@ impl Wire {
 
     async fn body(
         &self,
+        marker: Option<&Marker>,
         request: &Request,
         watch: &Watch,
         token: &Token,
     ) -> Result<Vec<u8>, Fault> {
-        let mut answer = self.sent(request, watch, token).await?;
+        let mut answer = self.sent(marker, request, watch, token).await?;
         let mut page = Vec::new();
         while let Some(piece) = answer.chunk().await.map_err(|error| why(&error))? {
             watch.hearing.begins_anew();
@@ -337,21 +344,19 @@ fn without_time_limit(client: ClientBuilder) -> ClientBuilder {
 /// The most digits that a length can have (ITEM-24).
 const MOST_DIGITS: usize = 19;
 
-/// Whether the header `Content-Length` can be right (ITEM-24).
+/// Whether the header `Content-Length` can be right (ITEM-24). If it is there more than once, each has to be possible.
 pub(super) fn has_possible_length(headers: &HeaderMap) -> bool {
     // With it, the other header does not count.
     if headers.contains_key(TRANSFER_ENCODING) {
         return true;
     }
-    let mut lengths = headers.get_all(CONTENT_LENGTH).iter();
-    let (Some(length), None) = (lengths.next(), lengths.next()) else {
-        return true;
-    };
-    length.len() <= MOST_DIGITS
-        && length.as_bytes().iter().all(u8::is_ascii_digit)
-        && length
-            .to_str()
-            .is_ok_and(|length| length.parse::<i64>().is_ok())
+    headers.get_all(CONTENT_LENGTH).iter().all(|length| {
+        length.len() <= MOST_DIGITS
+            && length.as_bytes().iter().all(u8::is_ascii_digit)
+            && length
+                .to_str()
+                .is_ok_and(|length| length.parse::<i64>().is_ok())
+    })
 }
 
 const fn broken_off() -> Fault {

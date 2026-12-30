@@ -16,9 +16,11 @@ pub(crate) mod first_read;
 pub(crate) mod held_place;
 mod list_page;
 mod lookup;
+mod marker;
 mod page_bounds;
 mod page_shape;
 pub(crate) mod partition_files;
+mod setting;
 mod shared_desk;
 #[cfg(test)]
 #[allow(

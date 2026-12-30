@@ -5,6 +5,7 @@ use super::server::{Server, Step, answer, entry, one_file, page};
 use crate::retry::TryResult;
 use crate::storage::Unusable;
 use crate::storage::list_page::{Entry, WhichPage};
+use crate::storage::marker::Marker;
 
 /// The entries of a page with these ones.
 async fn entries(entries: &str) -> Vec<Entry> {
@@ -18,7 +19,7 @@ async fn it_asks_for_a_page_and_reads_it() {
     let which = WhichPage {
         prefix: "a/b c".to_owned(),
         start_name: Some("a/b c/1".to_owned()),
-        marker: Some("2!8&x=y".to_owned()),
+        marker: Marker::of("2!8&x=y".to_owned()),
     };
     let strategy = Tries::at_most(1);
     let outcome = request(sender(server.container(), which), &strategy)
@@ -75,7 +76,7 @@ async fn a_page_says_where_the_next_one_begins() {
     let container = asking.container.clone();
     let first = request(asking, &Tries::at_most(1)).outcome().await;
     let next = first.unwrap().unwrap().next;
-    assert_eq!(next.as_deref(), Some("second"));
+    assert_eq!(next.as_ref().map(Marker::text), Some("second"));
     // The next one comes only if it is asked for.
     assert_eq!(server.requests().len(), 1);
 
