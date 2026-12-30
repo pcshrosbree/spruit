@@ -239,83 +239,153 @@ public sealed class LinkEndTests : IDisposable
         }
     }
 
+    /// <summary>What the cases have been so far. The trees are looked at side by side.</summary>
+    private sealed class Counts
+    {
+        private readonly int[] _opened = new int[Enum.GetValues<Found>().Length];
+        private int _telling;
+
+        /// <summary>The telling cases are those in which a search by the text would refuse a file, or would not tell that there is a pipe.</summary>
+        public int Telling => _telling;
+
+        /// <summary>How often the system opened what it opened least.</summary>
+        public int Fewest => _opened.Min();
+
+        public void Add(Found opened, Found byText)
+        {
+            Interlocked.Increment(ref _opened[(int)opened]);
+            if ((opened, byText) is (Found.File, Found.Pipe) or (Found.Pipe, not Found.Pipe))
+            {
+                Interlocked.Increment(ref _telling);
+            }
+        }
+
+        public override string ToString() => $"{string.Join(", ", _opened)}, telling {_telling}";
+    }
+
+    /// <summary>Makes a tree of the entries, and looks at each of its links, and at each name behind it as if it led to a folder.</summary>
+    private void Check(Entry[] entries, Counts counts)
+    {
+        string root = Path.Join(_folder.FullName, $"{Interlocked.Increment(ref _trees)}", "in", "it");
+        Directory.CreateDirectory(root);
+        Tree tree = new(root);
+        tree.AddLinkedFolder();
+        foreach (Entry entry in entries)
+        {
+            tree.Add(entry);
+        }
+        foreach (string link in tree.Links)
+        {
+            foreach (string path in s_names.Select(name => $"{link}/{name}").Prepend(link))
+            {
+                Found expected = OpenedBySystem(path);
+                counts.Add(expected, FoundByText(path));
+
+                Exception error = Loop.Run(CaptureFile.ReadEventsFromFile(path), Loop.AllOf).Error.ShouldNotBeNull();
+
+                switch (expected)
+                {
+                    case Found.File:
+                        error.ShouldBeOfType<CaptureFormatException>(path);
+                        break;
+                    case Found.Folder or Found.Pipe:
+                        error.ShouldBeOfType<IOException>(path).Message.ShouldBe("The path leads to no regular file.");
+                        break;
+                    default:
+                        (error is IOException or UnauthorizedAccessException).ShouldBeTrue($"{path}: {error}");
+                        break;
+                }
+            }
+        }
+    }
+
+    /// <summary>Another thread does it, and the test has a limit: a pipe that is not refused makes the call wait.</summary>
+    private static Task InTimeAsync(Action check) =>
+        Task.Run(check, TestContext.Current.CancellationToken)
+            .WaitAsync(TimeSpan.FromMinutes(2), TestContext.Current.CancellationToken);
+
+    private static void SkipOnWindows()
+    {
+#pragma warning disable RS0030 // A precondition of the test: the kind of system.
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows finds the end of a link by itself.");
+#pragma warning restore RS0030
+    }
+
+    /// <summary>
+    /// A small tree with one telling case. The link <c>spruit-a/spruit-c</c> leads through <c>spruit-a/spruit-b</c>, which is a link
+    /// to the folder <c>spruit-b/spruit-c</c>, and out of that folder again. So the system opens <c>spruit-b/spruit-a</c>, and by the
+    /// text alone it would be <c>spruit-a/spruit-a</c>. One of the two is a file and the other a pipe.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task ReadEventsFromFile_ALinkThroughALinkedFolder_GoesByWhatTheSystemOpens(
+        bool opensFile,
+        bool isAbsolute
+    )
+    {
+        SkipOnWindows();
+        // The places in the lists of the tree: its folders are the root, "spruit-a", "spruit-b" and "spruit-b/spruit-c".
+        const int A = 1;
+        const int B = 2;
+        // Beside the linked folder's target stand the target itself and then the first entry.
+        Aim aim = new(Text.ThroughALink, Path: 0, Beside: 1, Parts: [], isAbsolute);
+        Entry[] entries =
+        [
+            new(B, "spruit-a", opensFile ? Kind.File : Kind.Pipe, aim),
+            new(A, "spruit-a", opensFile ? Kind.Pipe : Kind.File, aim),
+            new(A, "spruit-c", Kind.Link, aim),
+        ];
+        Counts counts = new();
+
+        await InTimeAsync(() => Check(entries, counts));
+
+        counts.Telling.ShouldBe(1, $"{counts}");
+    }
+
     /// <summary>A file that the system opens is never refused, and a pipe or a folder always is.</summary>
     /// <remarks>
     /// <para>
     /// <b>What this checks:</b> for each link of a tree, and for each name behind it, as if it led to a folder: if the system opens
     /// a file, <see cref="CaptureFile.ReadEventsFromFile(string)"/> reads its bytes, which are no Capture file. If it opens a
-    /// pipe, the call says that this is no regular file, and does not wait. If it opens nothing, the call gives the system's error.
+    /// pipe, the call says that this is no regular file, and does not wait. If it opens nothing, the call
+    /// ends with an error of the system.
     /// </para>
     /// <para>
     /// <b>Why random inputs matter:</b> a link can lead through others, out of a folder that was itself reached by a link, or
     /// back to itself. An order of steps that is right for one of them can be wrong for another.
     /// </para>
     /// <para>
-    /// <b>Parameters:</b> 6 to 20 folders, files, pipes and links with one of three names, in any folder of the tree. Most links
+    /// <b>Parameters:</b> 6 to 20 folders, files, pipes and links with one of three names, in any folder of the tree. One whose name
+    /// is taken there is left out. Most links
     /// lead to something that is there. Many of them go into a folder by another link, and out of it again to something beside
-    /// it. Some have any text. The texts are relative or absolute.
+    /// it. Some have any text. The texts are relative or absolute. How many telling cases they have is up to chance, so there are
+    /// further rounds until there are enough. By a count of 24,000 trees, five rounds have too few less than once in 10 to the power of
+    /// 25 runs.
     /// </para>
     /// </remarks>
     [Fact]
     public async Task ReadEventsFromFile_AnyTreeOfLinks_ReadsFilesAndRefusesPipes()
     {
-#pragma warning disable RS0030 // A precondition of the test: the kind of system.
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows finds the end of a link by itself.");
-#pragma warning restore RS0030
-        TimeSpan longEnough = TimeSpan.FromMinutes(2);
-        int[] seen = new int[4];
-        int telling = 0;
-        void Check(Entry[] entries)
-        {
-            string root = Path.Join(_folder.FullName, $"{Interlocked.Increment(ref _trees)}", "in", "it");
-            Directory.CreateDirectory(root);
-            Tree tree = new(root);
-            tree.AddLinkedFolder();
-            foreach (Entry entry in entries)
-            {
-                tree.Add(entry);
-            }
-            foreach (string link in tree.Links)
-            {
-                foreach (string path in s_names.Select(name => $"{link}/{name}").Prepend(link))
-                {
-                    Found expected = OpenedBySystem(path);
-                    Interlocked.Increment(ref seen[(int)expected]);
-                    Found byText = FoundByText(path);
-                    if ((expected, byText) is (Found.File, Found.Pipe) or (Found.Pipe, not Found.Pipe))
-                    {
-                        Interlocked.Increment(ref telling);
-                    }
-
-                    Exception error = Loop.Run(CaptureFile.ReadEventsFromFile(path), Loop.AllOf)
-                        .Error.ShouldNotBeNull();
-
-                    switch (expected)
-                    {
-                        case Found.File:
-                            error.ShouldBeOfType<CaptureFormatException>(path);
-                            break;
-                        case Found.Folder or Found.Pipe:
-                            error
-                                .ShouldBeOfType<IOException>(path)
-                                .Message.ShouldBe("The path leads to no regular file.");
-                            break;
-                        default:
-                            (error is IOException or UnauthorizedAccessException).ShouldBeTrue($"{path}: {error}");
-                            break;
-                    }
-                }
-            }
-        }
-
-        // A pipe that is not refused makes the call wait.
-        await Task.Run(() => s_entry.Array[6, 20].Sample(Check, iter: 400), TestContext.Current.CancellationToken)
-            .WaitAsync(longEnough, TestContext.Current.CancellationToken);
-
-        // Otherwise the trees would say nothing. The telling cases are those in which a search by the text would go wrong.
+        SkipOnWindows();
+        // Otherwise the trees would say nothing.
         const int AtLeast = 20;
         const int FewestTelling = 10;
-        seen.Min().ShouldBeGreaterThan(AtLeast, string.Join(", ", seen));
-        telling.ShouldBeGreaterThan(FewestTelling, string.Join(", ", seen));
+        const int MostRounds = 5;
+        Counts counts = new();
+        bool isEnough = false;
+
+        await InTimeAsync(() =>
+        {
+            for (int round = 0; round < MostRounds && !isEnough; round++)
+            {
+                s_entry.Array[6, 20].Sample(entries => Check(entries, counts), iter: 400);
+                isEnough = counts.Fewest > AtLeast && counts.Telling > FewestTelling;
+            }
+        });
+
+        isEnough.ShouldBeTrue($"{counts}");
     }
 }
