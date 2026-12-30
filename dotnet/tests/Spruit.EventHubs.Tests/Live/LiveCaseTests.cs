@@ -1,0 +1,352 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Shouldly;
+using Spruit.EventHubs.Events;
+using Spruit.EventHubs.Live;
+using Spruit.EventHubs.Reading;
+using Spruit.EventHubs.Tests.Events;
+using Spruit.EventHubs.Tests.Reading;
+using Xunit;
+
+#pragma warning disable VSTHRD003 // The tests start the read, do something else meanwhile, and wait for it only then.
+
+namespace Spruit.EventHubs.Tests.Live;
+
+/// <summary>
+/// The shared live cases (<c>testdata/live</c>) that need the hub alone, as whole streams: from the stand-in, and once more over AMQP through the real
+/// receiver. Those that start at a number or at the newest event need a question to the hub that nothing sends yet.
+/// </summary>
+public sealed class LiveCaseTests
+{
+    /// <summary>So that cases cannot get lost. There can be more, and each is read.</summary>
+    private const int AtLeast = 48;
+
+    private const int MostEntries = 16_384;
+
+    private static readonly string s_root = Path.Combine(AppContext.BaseDirectory, "testdata", "live");
+
+    public static TheoryData<string> Cases() =>
+        [
+            .. Directory
+                .EnumerateDirectories(s_root)
+                .Where(static folder => IsForTheHubAlone(JsonOf(folder, "case.json")))
+                .Select(static folder => Path.GetFileName(folder))
+                .Order(StringComparer.Ordinal),
+        ];
+
+    private static bool IsForTheHubAlone(JsonElement question) =>
+        !question.TryGetProperty("files", out _)
+        && !(NameOfStart(question) is "newest" or "at_sequence_number" or "after_sequence_number");
+
+    private static string NameOfStart(JsonElement question)
+    {
+        JsonElement start = question.GetProperty("start");
+        return start.ValueKind is JsonValueKind.String ? $"{start}" : OnlyOneOf(start).Name;
+    }
+
+    private static JsonProperty OnlyOneOf(JsonElement start)
+    {
+        using JsonElement.ObjectEnumerator properties = start.EnumerateObject();
+        return properties.Single();
+    }
+
+    private static IEnumerable<JsonElement> ItemsOf(JsonElement list) =>
+        Enumerable.Range(0, list.GetArrayLength()).Select(index => list[index]);
+
+    private static JsonElement JsonOf(string folder, string file)
+    {
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, file)));
+        return document.RootElement.Clone();
+    }
+
+    private static Start StartOf(JsonElement question)
+    {
+        JsonElement start = question.GetProperty("start");
+        JsonElement value = start.ValueKind is JsonValueKind.String ? default : OnlyOneOf(start).Value;
+        return NameOfStart(question) switch
+        {
+            "earliest" => new Start.Earliest(),
+            "at_offset" => AtOffsetOf(value),
+            "after_offset" when AtOffsetOf(value) is var (offset, number) => new Start.AfterOffset(offset, number),
+            // Only an event that the program has had gives a merge time.
+            "after_event" => new Start.Resume(
+                ReferenceOf(value),
+                false,
+                TimeOf($"{value.GetProperty("merge_time")}"),
+                false
+            ),
+            "after_undelivered_event" => new Start.Resume(ReferenceOf(value), false, null, false),
+            "at_event" => new Start.Resume(ReferenceOf(value), true, null, false),
+            string other => throw new InvalidDataException(other),
+        };
+    }
+
+    private static Start.AtOffset AtOffsetOf(JsonElement value) =>
+        value.ValueKind is JsonValueKind.Object
+            ? new($"{value.GetProperty("offset")}", value.GetProperty("seq").GetInt64())
+            : new($"{value}");
+
+    private static Reference ReferenceOf(JsonElement found) =>
+        new(
+            new EventPosition(found.GetProperty("seq").GetInt64(), TimeOf($"{found.GetProperty("enqueued")}")),
+            $"{found.GetProperty("offset")}"
+        );
+
+    private static DateTimeOffset TimeOf(string text) =>
+        DateTimeOffset.ParseExact(
+            text,
+            "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'",
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal
+        );
+
+    /// <summary>The events of the case as the hub has them, in order.</summary>
+    private static HeldEvent[] EventsOf(string folder)
+    {
+        JsonElement written = JsonOf(folder, "events.json");
+        Dictionary<long, string> offsets = [];
+        foreach (string list in new[] { "events", "other_events" })
+        {
+            if (written.TryGetProperty(list, out JsonElement events))
+            {
+                foreach (JsonElement one in ItemsOf(events))
+                {
+                    offsets[one.GetProperty("seq").GetInt64()] = $"{one.GetProperty("offset")}";
+                }
+            }
+        }
+        return
+        [
+            .. File.ReadLines(Path.Combine(folder, "messages.jsonl"))
+                .Select(static line => JsonNode.Parse(line).ShouldNotBeNull())
+                .Select(line => ((long)line["seq"]!, (string)line["hex"]!)) // Each line has both.
+                .OrderBy(static one => one.Item1)
+                .Select(one => new HeldEvent(one.Item1, offsets[one.Item1], Convert.FromHexString(one.Item2))),
+        ];
+    }
+
+    [Fact]
+    public void Cases_Shared_AreNotFewerThanExpected() => Cases().Count.ShouldBeGreaterThanOrEqualTo(AtLeast);
+
+    /// <summary>Once with a hub that gives one event at a time, and once with one that gives all it has.</summary>
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public async Task Read_LiveCase_GivesItsExpectedStream(string name)
+    {
+        foreach (int most in new[] { 1, 100 })
+        {
+            HubStandIn hub = new();
+            // The reader waits, and nothing is there for it.
+            await RunAsync(name, hub, hub, static () => Task.CompletedTask, () => hub.OpenCalls == 1, most);
+            hub.OpenReceivers.ShouldBe(0);
+        }
+    }
+
+    /// <summary>
+    /// The same from the frames on. How the events are divided, the connection decides. That the reader rests can't be seen from here: the run above does that.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public async Task Read_LiveCaseOverAmqp_GivesItsExpectedStream(string name)
+    {
+        HubStandIn hub = new();
+        await using AmqpHub overAmqp = new(hub);
+        await RunAsync(name, hub, overAmqp, overAmqp.SendAsync, static () => true, most: 100);
+    }
+
+    private static async Task RunAsync(
+        string name,
+        HubStandIn hub,
+        IHubConnector connector,
+        Func<Task> hasArrived,
+        Func<bool> isAtRest,
+        int most
+    )
+    {
+        string folder = Path.Combine(s_root, name);
+        JsonElement question = JsonOf(folder, "case.json");
+        HeldEvent[] events = EventsOf(folder);
+        JsonElement holds = question.GetProperty("hub").GetProperty("holds");
+        long newest = question.GetProperty("hub").GetProperty("last_given").GetInt64();
+        hub.Partition().Arrive([.. events.Where(one => one.Number <= newest)]);
+        hub.Partition().AgeOut(holds.ValueKind is JsonValueKind.Null ? newest : holds[0].GetInt64() - 1);
+        ReceiverRequest request = new(
+            "example.servicebus.windows.net",
+            "hub",
+            "$Default",
+            "0",
+            HubPlace.Beginning,
+            new WaitingLimits(most, long.MaxValue)
+        );
+        HubReader reader = new(
+            connector,
+            request,
+            StartOf(question),
+            MostEntries,
+            TimeSpan.FromSeconds(10),
+            new SetClock()
+        );
+        List<JsonNode> lines = [];
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(
+            TestContext.Current.CancellationToken
+        );
+        Task reading = ReadAllAsync(reader, lines, question.GetProperty("include_offset").GetBoolean(), stop.Token);
+
+        Queue<JsonElement> steps = new(ItemsOf(question.GetProperty("steps")));
+        foreach (JsonElement atRest in ItemsOf(question.GetProperty("lines_at_rest")))
+        {
+            int wanted = atRest.GetInt32();
+            await SignInStage.UntilAsync(() => (CountOf(lines) >= wanted && isAtRest()) || reading.IsCompleted);
+            CountOf(lines).ShouldBe(wanted);
+            if (steps.TryDequeue(out JsonElement step))
+            {
+                long upTo = step.GetProperty("arrives").GetInt64();
+                hub.Partition().Arrive([.. events.Where(one => one.Number > newest && one.Number <= upTo)]);
+                newest = upTo;
+                await hasArrived();
+            }
+        }
+        string[] expected = await File.ReadAllLinesAsync(Path.Combine(folder, "expected.jsonl"), stop.Token);
+        if (JsonNode.Parse(expected[^1])?["end"] is null)
+        {
+            // It waits for more, and nothing but the program ends it.
+            reading.IsCompleted.ShouldBeFalse();
+            await stop.CancelAsync();
+        }
+        await SignInStage.SoonAsync(reading);
+        if (reader.Failure is null)
+        {
+            // After a failure, it has closed its receiver by itself.
+            reader.Close();
+        }
+
+        lines.Count.ShouldBe(expected.Length, string.Join('\n', lines));
+        foreach ((JsonNode line, string wanted) in lines.Zip(expected))
+        {
+            JsonNode.DeepEquals(line, JsonNode.Parse(wanted)).ShouldBeTrue($"{line.ToJsonString()}\n{wanted}");
+        }
+        CheckFailure(reader.Failure, question, lines);
+    }
+
+    private static int CountOf(List<JsonNode> lines)
+    {
+        lock (lines)
+        {
+            return lines.Count;
+        }
+    }
+
+    private static async Task ReadAllAsync(
+        HubReader reader,
+        List<JsonNode> lines,
+        bool includeOffset,
+        CancellationToken stop
+    )
+    {
+        while (true)
+        {
+            FilesItem item;
+            try
+            {
+                item = await reader.ReadAsync(stop);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            lock (lines)
+            {
+                switch (item)
+                {
+                    case FilesItem.Events:
+                        reader.Events.ShouldNotBeEmpty();
+                        lines.AddRange(reader.Events.Select(one => Written(one, includeOffset)));
+                        break;
+                    case FilesItem.Gap:
+                        lines.Add(Written(reader.Gap));
+                        break;
+                    default:
+                        item.ShouldBe(FilesItem.Failed);
+                        lines.Add(CanonicalForm.End(NameOf(reader.Failure.ShouldNotBeNull())));
+                        break;
+                }
+            }
+            if (item is FilesItem.Failed)
+            {
+                (await reader.ReadAsync(stop)).ShouldBe(FilesItem.End, "nothing comes after the end");
+                return;
+            }
+        }
+    }
+
+    /// <summary>What the error of a case says beside its name.</summary>
+    private static void CheckFailure(LiveFailure? failure, JsonElement question, List<JsonNode> lines)
+    {
+        if (failure is null)
+        {
+            return;
+        }
+        failure.LastSequenceNumber.ShouldBe(
+            lines.Select(line => (long?)line["event"]?["seq"]).LastOrDefault(n => n is not null)
+        );
+        if (failure.Mismatch is { } mismatch)
+        {
+            mismatch.Expected.ShouldBe(StartOf(question).ShouldBeOfType<Start.Resume>().Event);
+            mismatch.Found.ShouldBe(ReferenceOf(question.GetProperty("other_event")));
+        }
+        if (failure.IsOffsetNotFound)
+        {
+            question.GetProperty("unread").GetArrayLength().ShouldBe(0);
+            JsonElement other = question.TryGetProperty("other_number", out JsonElement number) ? number : default;
+            failure.OtherNumber.ShouldBe(other.ValueKind is JsonValueKind.Number ? other.GetInt64() : null);
+        }
+    }
+
+    private static string NameOf(LiveFailure failure) =>
+        failure switch
+        {
+            { Mismatch: not null } => "position-mismatch",
+            { IsOffsetNotFound: true } => "offset-not-found",
+            { Error.Fault: LiveFault.SequenceNumberUnusable } => "sequence-number-unusable",
+            { Error.Fault: LiveFault.EnqueuedTimeUnusable } => "enqueued-time-unusable",
+            { Error.Fault: LiveFault.OffsetUnusable } => "offset-unusable",
+            { Error.Fault: LiveFault.SequenceNumberNotRising } => "sequence-number-not-rising",
+            _ => $"{failure.Ending}",
+        };
+
+    private static JsonObject Written(EventHubsEvent found, bool includeOffset)
+    {
+        JsonObject line = CanonicalForm.Written(found, includeOffset);
+        line["event"].ShouldNotBeNull()["origin"] = "live";
+        return line;
+    }
+
+    private static JsonObject Written(Gap gap)
+    {
+        JsonObject item = new()
+        {
+            ["last_known"] = Written(gap.LastKnown),
+            ["next_found"] = Written(gap.NextFound),
+            ["reason"] = gap.Reason switch
+            {
+                GapReason.LivePositionMissing => "live-position-missing",
+                GapReason.EventUnreadable => "event-unreadable",
+                GapReason.PositionUnproven => "position-unproven",
+                GapReason.PositionMismatch => "position-mismatch",
+                _ => throw new InvalidDataException($"{gap.Reason}"),
+            },
+            ["requested"] = gap.Requested,
+        };
+        if (gap.UnreadableEvent is not null)
+        {
+            item["unreadable_event"] = Written(gap.UnreadableEvent);
+        }
+        return new JsonObject { ["gap"] = item };
+    }
+
+    private static JsonObject? Written(EventPosition? position) =>
+        position is { } known
+            ? new() { ["seq"] = known.SequenceNumber, ["enqueued"] = CanonicalForm.WrittenTime(known.EnqueuedTime) }
+            : null;
+}

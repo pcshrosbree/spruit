@@ -206,8 +206,9 @@ This is what exists in each language today:
 | Hand the hub a token on it, and hear whether the hub takes it | built, not yet exposed | no code yet |
 | Get the token for a hub from your credential, and renew it in time | built, not yet exposed | no code yet |
 | Receive the messages of one partition from a hub | built, not yet exposed | no code yet |
+| Read one partition from a hub, as events and gap items, up to the first failure | built, not yet exposed | no code yet |
 
-**Built, not yet exposed** means: the code is in the libraries, with tests. No program can call it yet. Only .NET reads a partition's files from storage, and only from the earliest event on. No reader is joined to the hub.
+**Built, not yet exposed** means: the code is in the libraries, with tests. No program can call it yet. Only .NET reads a partition's files from storage, and only from the earliest event on. Nothing goes on from the files to the hub.
 
 **A program can read one Capture file,** in .NET and in Rust: from a local disk, one block at a time, or from
 its bytes.
@@ -226,9 +227,9 @@ the rules for trying a request again, those for file names, those for telling a 
 bytes of a live message, and reading the hub's answer to the question how far a partition goes. Nothing sends that question yet.
 .NET can also open an encrypted connection to a hub. It checks the
 hub's certificate, speaks AMQP on that connection, gets a token from the program's credential, hands it to the hub there, and
-renews it in time. It opens a receiver for one partition at a given place, and gets the messages from there on. So far, this has met only the hub of our own tests, and no real one.
+renews it in time. It opens a receiver for one partition at a given place, and gives the events from there on, with a gap item where one is due. A read can begin at the earliest event, at an event or an offset, or behind one. If the connection breaks, the read ends with an error: trying again comes later. So far, this has met only the hub of our own tests, and no real one.
 
-**The next part in .NET is going on from the files to the hub,** and then the other starts. Rust first needs the read of one file from storage.
+**The next part in .NET is going on from the files to the hub,** and then the other starts for a read from storage. Rust first needs the read of one file from storage.
 
 What the partition cases leave out is listed on their page. The AMQP messages in `testdata/live/` are made up. The first
 59 recorded ones are in [`testdata/pairs/`](testdata/pairs/README.md), and more are to come ([#19](https://github.com/pcshrosbree/spruit/issues/19)).
