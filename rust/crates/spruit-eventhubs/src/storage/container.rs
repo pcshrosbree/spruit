@@ -29,6 +29,7 @@ use super::file_part::FilePart;
 use super::held_place::HeldPlace;
 use super::list_page::{ListPage, WhichPage};
 use super::lookup::Lookup;
+use super::marker::Marker;
 use super::page_bounds::MOST_ENTRIES;
 use super::setting::{SettingFault, check_address};
 use super::token_desk::{GoesOut, Need, Own};
@@ -104,8 +105,13 @@ impl Container {
         which: &WhichPage,
         context: Context<'static>,
     ) -> Option<ListBlobsResponse> {
+        let context = match &which.marker {
+            Some(marker) => context.with_value(Marker::of(marker.clone())),
+            None => context,
+        };
         let options = BlobContainerClientListBlobsOptions {
-            marker: which.marker.clone(),
+            // The library would log it. Our own HTTP client adds it to the address.
+            marker: None,
             maxresults: i32::try_from(MOST_ENTRIES).ok(),
             method_options: PagerOptions {
                 context,

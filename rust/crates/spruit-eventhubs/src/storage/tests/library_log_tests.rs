@@ -1,7 +1,7 @@
 //! What the storage library writes to the program's log (decision 0099, point 6). `just rust-storage-log` runs this with that library's Cargo
 //! feature `debug`, which takes away what hides a token there.
 //!
-//! Nothing of the log is kept: only whether two made-up words of this test stood in it.
+//! Nothing of the log is kept: only whether three made-up words of this test stood in it, and whether the library wrote of a failure.
 
 use std::error::Error;
 use std::fmt::Debug;
@@ -14,22 +14,31 @@ use tracing::field::{self, Field, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Metadata, Subscriber, subscriber};
 
-use super::asking::{Tries, question, request};
+use super::asking::{Tries, started};
 use super::entry_tests::properties;
+use super::file_part_tests::{answer_with, listed};
 use super::server::{Server, answer, one_file};
 use super::token_keeper_tests::{Scripted, Way, keeper};
+use crate::retry::RequestKind;
+use crate::retry::run::Sender;
 use crate::storage::Unusable;
 use crate::storage::answer_error::AnswerError;
-use crate::storage::container::{Container, KindSender, PageSender};
+use crate::storage::container::{Container, KindSender, PageSender, PartSender};
 use crate::storage::entry_address::EntryAddress;
+use crate::storage::file_part::FilePart;
 use crate::storage::list_page::WhichPage;
 use crate::storage::lookup::Lookup;
+use crate::storage::marker::Marker;
 use crate::storage::wire::since_1970;
 
 /// In no answer of the server, so that it can only come from the request.
 const TOKEN: &str = "made-up-token-4712";
 /// The library writes the address of a request. So this shows that its entries were caught.
 const HOST: &str = "made-up-account.invalid";
+/// Letters and digits alone, so that it looks the same in an address.
+const MARKER: &str = "madeupmarker4713";
+/// How the library begins its entry about a request that has failed.
+const FAILURE: &str = "Failed response";
 /// Where the library's entries come from, as decision 0099 names them.
 const LIBRARY: [&str; 2] = ["azure_core", "typespec_client_core"];
 
@@ -40,8 +49,11 @@ struct Collector(Arc<Found>);
 #[derive(Default)]
 struct Found {
     token: AtomicBool,
+    marker: AtomicBool,
     /// In an entry or a span of the library's own.
     host: AtomicBool,
+    /// The same.
+    failure: AtomicBool,
 }
 
 impl Collector {
@@ -49,8 +61,16 @@ impl Collector {
         self.0.token.load(Ordering::SeqCst)
     }
 
+    fn has_marker(&self) -> bool {
+        self.0.marker.load(Ordering::SeqCst)
+    }
+
     fn has_host(&self) -> bool {
         self.0.host.load(Ordering::SeqCst)
+    }
+
+    fn has_failure(&self) -> bool {
+        self.0.failure.load(Ordering::SeqCst)
     }
 
     fn fields_of(&self, writer: &Metadata<'_>) -> Fields<'_> {
@@ -75,8 +95,14 @@ impl Fields<'_> {
         if text.contains(TOKEN) {
             self.found.token.store(true, Ordering::SeqCst);
         }
+        if text.contains(MARKER) {
+            self.found.marker.store(true, Ordering::SeqCst);
+        }
         if self.is_its_own && text.contains(HOST) {
             self.found.host.store(true, Ordering::SeqCst);
+        }
+        if self.is_its_own && text.contains(FAILURE) {
+            self.found.failure.store(true, Ordering::SeqCst);
         }
     }
 }
@@ -137,50 +163,112 @@ fn container_at(server: &Server) -> Container {
     Container::with(address, keeper, lookup, since_1970).unwrap()
 }
 
-/// Both kinds of request, each with an answer and with a refusal.
+/// What a round asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asks {
+    Page,
+    PageByMarker,
+    Question,
+    Part,
+}
+
+const ALL: [Asks; 4] = [Asks::Page, Asks::PageByMarker, Asks::Question, Asks::Part];
+
+/// Why a request has brought nothing. What it has brought is of no interest here.
+async fn end_of<T>(
+    sender: impl Sender<Answer = Result<T, AnswerError>>,
+    kind: RequestKind,
+) -> Result<(), (Unusable, Option<u16>)> {
+    let strategy = Tries::at_most(1);
+    let mut request = started(kind, None, &Arc::default(), sender, &strategy);
+    let answer = request.outcome().await.unwrap();
+    answer
+        .map(drop)
+        .map_err(|error| (error.why, error.head.map(|head| head.status)))
+}
+
+/// Sends one request, which storage answers or refuses, and gives what was caught of the log and the request as it came.
+async fn round(asks: Asks, is_refused: bool) -> (Collector, String) {
+    let said = match (asks, is_refused) {
+        (_, true) => answer("403 Forbidden", b""),
+        (Asks::Question, false) => properties("200 OK", ""),
+        (Asks::Part, false) => answer_with(b"file", "0x8D"),
+        (Asks::Page | Asks::PageByMarker, false) => answer("200 OK", &one_file()),
+    };
+    let server = Server::always(said).await;
+    let container = container_at(&server);
+    let caught = Collector::default();
+    // The request's own task runs in this thread too.
+    let catching = subscriber::set_default(caught.clone());
+    let outcome = match asks {
+        Asks::Page | Asks::PageByMarker => {
+            let which = WhichPage {
+                marker: (asks == Asks::PageByMarker).then(|| MARKER.to_owned()),
+                ..WhichPage::default()
+            };
+            end_of(PageSender::asking(container, which), RequestKind::ListFiles).await
+        }
+        Asks::Question => {
+            let entry = EntryAddress::of("a/0.avro").unwrap();
+            end_of(KindSender::asking(container, entry), RequestKind::ReadFile).await
+        }
+        Asks::Part => {
+            let part = FilePart::whole(&listed(Some(4))).unwrap();
+            end_of(PartSender::asking(container, part), RequestKind::ReadFile).await
+        }
+    };
+    drop(catching);
+
+    let expected = if is_refused {
+        Err((Unusable::Refused, Some(403)))
+    } else {
+        Ok(())
+    };
+    assert_eq!(outcome, expected, "{asks:?}");
+    let mut requests = server.requests();
+    assert_eq!(requests.len(), 1, "{asks:?}");
+    assert!(caught.has_host(), "{asks:?}: no entry was caught");
+    (caught, requests.pop().unwrap())
+}
+
+/// Each kind of request, with an answer and with a refusal.
 #[tokio::test]
 async fn what_the_library_logs_never_has_the_token() {
-    for (round, status, is_a_question) in [
-        ("a page", "200 OK", false),
-        ("a page that is refused", "403 Forbidden", false),
-        ("a question", "200 OK", true),
-        ("a question that is refused", "403 Forbidden", true),
-    ] {
-        let said = if is_a_question {
-            properties(status, "")
-        } else {
-            answer(status, &one_file())
-        };
-        let server = Server::always(said).await;
-        let container = container_at(&server);
-        let strategy = Tries::at_most(1);
-        let why = |error: AnswerError| (error.why, error.head.map(|head| head.status));
-        let caught = Collector::default();
-        // The request's own task runs in this thread too.
-        let catching = subscriber::set_default(caught.clone());
-        let outcome = if is_a_question {
-            let sender = KindSender::asking(container, EntryAddress::of("a/0.avro").unwrap());
-            let outcome = question(sender, &strategy).outcome().await.unwrap();
-            outcome.map(drop).map_err(why)
-        } else {
-            let sender = PageSender::asking(container, WhichPage::default());
-            let outcome = request(sender, &strategy).outcome().await.unwrap();
-            outcome.map(drop).map_err(why)
-        };
-        drop(catching);
-
-        let expected = if status == "200 OK" {
-            Ok(())
-        } else {
-            Err((Unusable::Refused, Some(403)))
-        };
-        assert_eq!(outcome, expected, "{round}");
-        let requests = server.requests();
-        assert_eq!(requests.len(), 1, "{round}");
-        assert!(requests[0].contains(TOKEN), "{round}: it had no token");
-        assert!(caught.has_host(), "{round}: no entry was caught");
-        assert!(!caught.has_token(), "{round}: the token is in the log");
+    for asks in ALL {
+        for is_refused in [false, true] {
+            let (caught, request) = round(asks, is_refused).await;
+            let about = format!("{asks:?}, refused: {is_refused}");
+            assert!(request.contains(TOKEN), "{about}: it had no token");
+            assert!(!caught.has_token(), "{about}: the token is in the log");
+        }
     }
+}
+
+/// Nobody's entries have it, those of the HTTP client below the library included (decision 0135, point 3).
+#[tokio::test]
+async fn the_marker_of_a_page_is_in_no_log() {
+    for is_refused in [false, true] {
+        let (caught, request) = round(Asks::PageByMarker, is_refused).await;
+        let (line, _) = request.split_once("\r\n").unwrap();
+        assert!(line.contains(MARKER), "it was not asked for");
+        assert!(!caught.has_marker(), "refused: {is_refused}");
+    }
+}
+
+#[tokio::test]
+async fn the_library_logs_a_failure_only_if_a_request_has_failed() {
+    for asks in ALL {
+        for is_refused in [false, true] {
+            let (caught, _) = round(asks, is_refused).await;
+            assert_eq!(caught.has_failure(), is_refused, "{asks:?}");
+        }
+    }
+}
+
+#[test]
+fn a_marker_does_not_show_itself() {
+    let marker = Marker::of(MARKER.to_owned());
+    assert_eq!(format!("{marker:?}{marker:#?}"), "MarkerMarker");
 }
 
 fn caught_from(writes: impl FnOnce()) -> Collector {
@@ -213,6 +301,13 @@ fn a_token_in_the_log_is_found() {
     });
     assert!(below.has_token());
     assert!(!caught_from(|| tracing::debug!("nothing")).has_token());
+}
+
+/// Whoever wrote it.
+#[test]
+fn a_marker_in_the_log_is_found() {
+    assert!(caught_from(|| tracing::trace!(target: "hyper", "?marker={MARKER}")).has_marker());
+    assert!(!caught_from(|| tracing::debug!("nothing")).has_marker());
 }
 
 /// The HTTP client below the library writes to the log too, and it can name the host.
