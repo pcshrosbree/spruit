@@ -90,9 +90,6 @@ internal static class PartRequest
         /// <inheritdoc/>
         public bool HasToken => inner.HasToken;
 
-        /// <summary>The wait for a piece ends by itself at the limit and at a cancellation too.</summary>
-        public bool KeepsTime => true;
-
         /// <inheritdoc/>
         public RequestEnd? NotPrepared => _hasNoPiece ?? inner.NotPrepared;
 

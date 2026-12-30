@@ -10,18 +10,22 @@ internal readonly record struct TryAnswer<T>(TryOutcome Outcome, T? Answer = def
 
 /// <summary>What one kind of request does, apart from when.</summary>
 /// <remarks>
-/// The methods with a task come back at once with it, since no time counts before that. Neither task fails: each failure is a value. If <c>stop</c> fires, nobody waits for the task any more, nor for what <c>stop</c>
-/// calls. The task comes to an end by itself, with whatever memory it still writes to.
+/// The methods with a task come back with it at once, but for a call of the program's strategy that comes first. Neither task fails: each failure is a value. A preparation is always
+/// waited for. A try isn't once its <c>stop</c> fires, nor is what <c>stop</c> calls: it comes to an end by itself, with whatever memory it still writes to.
 /// </remarks>
 internal interface IRequestWork<T>
 {
     /// <summary>The token is there and good. True if this request needs none.</summary>
     public bool HasToken { get; }
 
-    /// <summary>Gets room and a token, as far as they are missing.</summary>
+    /// <summary>
+    /// Gets room and a token, as far as they are missing. Each of its waits ends by itself at the request's limit and at a cancellation, and <see cref="NotPrepared"/> says
+    /// which it was. Nobody else keeps the time for it: two that do could each find another one first. The wait for room in memory counts to the limit too (decision 0093,
+    /// point 11). Only a call of the program's strategy that is under way is waited for, however long it takes (decision 0126, point 10).
+    /// </summary>
     /// <param name="left">The time until the request's limit. Null if it has none.</param>
-    /// <param name="stop">Fires when nobody waits for it any more.</param>
-    /// <returns>False if no token came.</returns>
+    /// <param name="stop">The program's own cancellation.</param>
+    /// <returns>False if no room or no token came. <see cref="NotPrepared"/> says why, if it was not for want of a token.</returns>
     public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop);
 
     /// <summary>
@@ -31,15 +35,8 @@ internal interface IRequestWork<T>
     public Task<bool> PrepareAfterWaitAsync(TimeSpan? left, CancellationToken stop);
 
     /// <summary>
-    /// The preparation ends by itself at the request's limit and at a cancellation. Then nobody else keeps the time for it: two that do could each
-    /// find another one first. It gets the program's own cancellation then. Work that waits for room in memory does not keep the time: that wait counts to
-    /// the request's limit (decision 0093, point 11).
-    /// </summary>
-    public bool KeepsTime { get; }
-
-    /// <summary>
-    /// Why the last preparation brought nothing, if it was not for want of a token: the limit, a cancellation, what the strategy threw, or a lack of memory. Null
-    /// otherwise.
+    /// Why the last preparation brought nothing, if it was not for want of a token: the limit, a wait for the token that would last beyond it, a cancellation, what the
+    /// strategy threw, or a lack of memory. Null otherwise.
     /// </summary>
     public RequestEnd? NotPrepared { get; }
 

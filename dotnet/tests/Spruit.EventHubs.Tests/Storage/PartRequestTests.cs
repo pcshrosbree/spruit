@@ -1039,8 +1039,6 @@ public sealed class PartRequestTests
 
         public bool HasToken => inner.HasToken;
 
-        public bool KeepsTime => inner.KeepsTime;
-
         public RequestEnd? NotPrepared => inner.NotPrepared;
 
         public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop) => inner.PrepareAsync(left, stop);
@@ -1202,8 +1200,6 @@ public sealed class PartRequestTests
 
         public bool HasToken => inner.HasToken;
 
-        public bool KeepsTime => inner.KeepsTime;
-
         public RequestEnd? NotPrepared => inner.NotPrepared;
 
         public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop) => inner.PrepareAsync(left, stop);
@@ -1292,8 +1288,6 @@ public sealed class PartRequestTests
         private Task<TryAnswer<StorageAnswer<int>>>? _first;
 
         public bool HasToken => inner.HasToken;
-
-        public bool KeepsTime => inner.KeepsTime;
 
         public RequestEnd? NotPrepared => inner.NotPrepared;
 
@@ -1395,8 +1389,6 @@ public sealed class PartRequestTests
 
         public bool HasToken => inner.HasToken;
 
-        public bool KeepsTime => inner.KeepsTime;
-
         public RequestEnd? NotPrepared => inner.NotPrepared;
 
         public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop) => inner.PrepareAsync(left, stop);
@@ -1443,8 +1435,6 @@ public sealed class PartRequestTests
         private int _sent;
 
         public bool HasToken { get; init; } = true;
-
-        public bool KeepsTime => true;
 
         public RequestEnd? NotPrepared => null;
 
@@ -1591,8 +1581,6 @@ public sealed class PartRequestTests
     private sealed class Watches(StorageWork<int> inner, List<double?> seen) : IRequestWork<StorageAnswer<int>>
     {
         public bool HasToken => inner.HasToken;
-
-        public bool KeepsTime => inner.KeepsTime;
 
         public RequestEnd? NotPrepared => inner.NotPrepared;
 

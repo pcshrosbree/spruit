@@ -42,9 +42,6 @@ internal sealed class RequestWait : ITryReport, IDisposable, IAsyncDisposable
     private TimeSpan? _silentUntil;
     private bool _isDisposed;
 
-    /// <summary>When what was waited for came, in ticks since the request began. Negative until then.</summary>
-    private long _cameAt = -1;
-
     /// <summary>A silence begins here.</summary>
     /// <param name="clock">The clock.</param>
     /// <param name="began">When the request began. All times count from there, so that its limit stays the same moment for each wait.</param>
@@ -87,23 +84,6 @@ internal sealed class RequestWait : ITryReport, IDisposable, IAsyncDisposable
 #pragma warning restore VSTHRD003
     }
 
-    /// <summary>
-    /// Whether what was waited for came after this moment. The timer can be late, and so can whoever looks at this. Only for something that
-    /// is there: if it has not been told here yet, it has come just now.
-    /// </summary>
-    /// <param name="moment">Counted as the end of the wait. Null for one that never comes.</param>
-    public bool CameAfter(TimeSpan? moment)
-    {
-        if (moment is not { } last)
-        {
-            return false;
-        }
-        // The clock goes first. If the other way round it is told in between, it would seem to have come later than it did.
-        long now = Now.Ticks;
-        long at = Interlocked.Read(ref _cameAt);
-        return (at < 0 ? now : at) > last.Ticks;
-    }
-
     /// <summary>Waits for this work. It counts as there when it is over, in whichever way.</summary>
     public void ComesWith(Task work)
     {
@@ -118,11 +98,7 @@ internal sealed class RequestWait : ITryReport, IDisposable, IAsyncDisposable
     }
 
     /// <summary>What was waited for is there. This is told once, and can come after the wait has ended.</summary>
-    public void Came()
-    {
-        Interlocked.Exchange(ref _cameAt, Now.Ticks);
-        _settled.TrySetResult(WaitEnd.Came);
-    }
+    public void Came() => _settled.TrySetResult(WaitEnd.Came);
 
     /// <inheritdoc/>
     public void BeginAnew() => CountSilence(_countsSilence);

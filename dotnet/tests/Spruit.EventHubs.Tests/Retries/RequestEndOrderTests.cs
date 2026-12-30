@@ -47,8 +47,6 @@ public sealed class RequestEndOrderTests
     {
         public bool HasToken => hasToken;
 
-        public bool KeepsTime { get; init; } = true;
-
         public RequestEnd? NotPrepared => notPrepared;
 
         public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop) => Task.FromResult(true);
@@ -212,24 +210,17 @@ public sealed class RequestEndOrderTests
         CancellationToken program
     ) => new(RequestKind.ReadFile, work, strategy, new StorageMemory(), s_limit, clock, program);
 
-    /// <summary>The look for a token has brought none and says why. That counts, whoever keeps the time for it.</summary>
+    /// <summary>The look for a token has brought none and says why. That counts.</summary>
     [Theory]
-    [InlineData(RequestEndReason.LacksMemory, true)]
-    [InlineData(RequestEndReason.LacksMemory, false)]
-    [InlineData(RequestEndReason.StrategyThrew, true)]
-    [InlineData(RequestEndReason.StrategyThrew, false)]
-    [InlineData(RequestEndReason.TimeIsUp, true)]
-    [InlineData(RequestEndReason.TimeIsUp, false)]
-    [InlineData(null, true)]
-    [InlineData(null, false)]
-    internal async Task RunAsync_NoTokenAndAReason_ThatIsTheEnd(RequestEndReason? why, bool keepsTime)
+    [InlineData(RequestEndReason.LacksMemory)]
+    [InlineData(RequestEndReason.StrategyThrew)]
+    [InlineData(RequestEndReason.TimeIsUp)]
+    [InlineData(null)]
+    internal async Task RunAsync_NoTokenAndAReason_ThatIsTheEnd(RequestEndReason? why)
     {
         using RequestClock clock = new();
         InvalidOperationException? thrown = why is RequestEndReason.StrategyThrew ? new("made up") : null;
-        Work work = new(new TryOutcome(null), why is { } said ? EndOf(said, thrown) : null, hasToken: false)
-        {
-            KeepsTime = keepsTime,
-        };
+        Work work = new(new TryOutcome(null), why is { } said ? EndOf(said, thrown) : null, hasToken: false);
         RequestRun<string> request = Request(work, new NoWait(), clock, CancellationToken.None);
 
         await request.RunAsync().WaitAsync(s_longEnough, TestContext.Current.CancellationToken);
@@ -238,28 +229,17 @@ public sealed class RequestEndOrderTests
         (end.Reason, end.Exception).ShouldBe((why ?? RequestEndReason.NoToken, thrown));
     }
 
-    /// <summary>A try or a look for a token that ends when the test says so.</summary>
-    private sealed class Slow(Task<TryAnswer<string>> answer, bool isForToken = false) : IRequestWork<string>
+    /// <summary>A try that ends when the test says so.</summary>
+    private sealed class Slow(Task<TryAnswer<string>> answer) : IRequestWork<string>
     {
         /// <summary>Runs when the request has decided about the try.</summary>
         public Action? InTryIsOver { get; init; }
 
         public bool HasToken => true;
 
-        public bool KeepsTime => false;
-
         public RequestEnd? NotPrepared => null;
 
-        public async Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop)
-        {
-            if (isForToken)
-            {
-#pragma warning disable VSTHRD003 // The test ends it, and needs no thread for that.
-                _ = await answer;
-#pragma warning restore VSTHRD003
-            }
-            return true;
-        }
+        public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop) => Task.FromResult(true);
 
         public Task<bool> PrepareAfterWaitAsync(TimeSpan? left, CancellationToken stop) => PrepareAsync(left, stop);
 
@@ -335,16 +315,14 @@ public sealed class RequestEndOrderTests
     /// The program cancels a wait, and memory is lacking right then. Letting go of the wait's timer fails too, by a mistake. That comes later, so the lack of memory
     /// stays.
     /// </summary>
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task RunAsync_LackOfMemoryInAWaitThatCannotBeLetGoOf_Stays(bool isForToken)
+    [Fact]
+    public async Task RunAsync_LackOfMemoryInAWaitThatCannotBeLetGoOf_Stays()
     {
         using RequestClock clock = new();
         using CancellationTokenSource program = new();
         TaskCompletionSource<TryAnswer<string>> never = new();
         OneSecond strategy = new();
-        RequestRun<string> request = Request(new Slow(never.Task, isForToken), strategy, clock, program.Token);
+        RequestRun<string> request = Request(new Slow(never.Task), strategy, clock, program.Token);
         Task run = request.RunAsync();
         clock.AfterNextLook = static () => throw Lack(isInside: false);
         clock.OnTimerOver = static () => throw new InvalidOperationException("the timer");

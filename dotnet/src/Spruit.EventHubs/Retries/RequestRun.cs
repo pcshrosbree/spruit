@@ -48,12 +48,12 @@ internal sealed class RequestRun<T>(
     /// <summary>What the one look at that has found. If memory was lacking and nothing was thrown, it is a lack too.</summary>
     private LackLook _lack;
 
-    /// <summary>What the request waits for now. Null between two waits, and while work waits that keeps the time itself.</summary>
+    /// <summary>What the request waits for now. Null between two waits, and while the work prepares, which keeps the time itself.</summary>
 #pragma warning disable IDISP006 // As above.
     private RequestWait? _wait;
 #pragma warning restore IDISP006
 
-    /// <summary>Stops the work that is under way. Null if there is none, or if it hears of the end by itself.</summary>
+    /// <summary>Stops the try that is under way. Null if there is none.</summary>
     private WorkStop? _stop;
 
     /// <summary>A try has gone out, and the request has not decided about it yet.</summary>
@@ -144,12 +144,7 @@ internal sealed class RequestRun<T>(
                     case RequestStep.Prepare:
                         if (MayPrepare())
                         {
-                            Task<bool> prepared = BeginToPrepareAsync();
-                            // Without a wait, the work keeps the time itself, and is waited for alone.
-                            WaitEnd end = _wait is { } look
-                                ? await look.SettledAsync().ConfigureAwait(false)
-                                : WaitEnd.Came;
-                            HearPrepared(end, end is WaitEnd.Came && await prepared.ConfigureAwait(false));
+                            HearPrepared(await PrepareAsync().ConfigureAwait(false));
                         }
                         break;
                     case RequestStep.Send:
@@ -399,55 +394,26 @@ internal sealed class RequestRun<T>(
         return false;
     }
 
-    /// <summary>Begins to get room and a token, before a question for a wait or after one.</summary>
-    private Task<bool> BeginToPrepareAsync()
-    {
-        if (work.KeepsTime)
-        {
-            return PrepareAsync(cancellationToken);
-        }
-        RequestWait wait = BeginToWait(limit, countsSilence: false);
-        _stop = new WorkStop();
-        Task<bool> prepared = PrepareAsync(_stop.Token);
-        wait.ComesWith(prepared);
-        return prepared;
-    }
-
-    private Task<bool> PrepareAsync(CancellationToken stop) =>
+    /// <summary>Gets room and a token, before a question for a wait or after one.</summary>
+    private Task<bool> PrepareAsync() =>
         _steps.Step is RequestStep.Wait
-            ? work.PrepareAfterWaitAsync(Now.Left, stop)
-            : work.PrepareAsync(Now.Left, stop);
+            ? work.PrepareAfterWaitAsync(Now.Left, cancellationToken)
+            : work.PrepareAsync(Now.Left, cancellationToken);
 
-    /// <summary>The preparation is over, or the limit or a cancellation has ended the wait for it.</summary>
-    private void HearPrepared(WaitEnd end, bool isThere)
+    /// <summary>The preparation is over.</summary>
+    private void HearPrepared(bool isThere)
     {
-        if (end is WaitEnd.Came)
-        {
-            // Nobody has to tell it to stop any more, whatever fails from here on.
-            _stop = null;
-            if (!isThere)
-            {
-                HearWhyNot();
-            }
-        }
-        else
-        {
-            _steps.Stop(end is WaitEnd.Cancelled, Now);
-            _stop?.Tell();
-            _stop = null;
-        }
-        LetGoOfTheWait();
-        // Only now: if the lines above fail, the strategy hears of its wait with the values of the last question that it was asked.
         if (isThere)
         {
             GoOn(_steps.Step is RequestStep.Wait ? _steps.WaitIsOver : _steps.Ready);
         }
+        else
+        {
+            HearWhyNot();
+        }
     }
 
-    /// <summary>
-    /// The preparation has brought nothing, and says why. What the strategy threw and a lack of memory count without a look at the clock. Anything else gives way to the
-    /// limit, if the preparation came after that: the strategy can block this thread beyond it while a token is looked for.
-    /// </summary>
+    /// <summary>The preparation has brought nothing, and says why. What the strategy threw and a lack of memory count without a look at the clock.</summary>
     private void HearWhyNot()
     {
         switch (work.NotPrepared)
@@ -457,9 +423,6 @@ internal sealed class RequestRun<T>(
                 break;
             case { Reason: RequestEndReason.LacksMemory }:
                 NoteLack();
-                break;
-            case var _ when _wait?.CameAfter(limit) is true:
-                _steps.Stop(isCancelled: false, Now);
                 break;
             case { Reason: var reason }:
                 _steps.Stop(reason is RequestEndReason.Cancelled, Now);
