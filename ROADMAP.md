@@ -158,8 +158,8 @@ one arrives.
 
 [The format](spec/envelopes.md) and [the counting](spec/counting.md) are specified, with [shared test
 data](testdata/envelopes/README.md).
-Envelopes reads the fields, in .NET and in Rust. Spruit doesn't write them yet, and the check isn't
-built.
+Envelopes reads the fields, in .NET and in Rust. Spruit doesn't write them yet: in .NET, the code that
+counts the events and makes the fields is built, not yet exposed. The check isn't built.
 
 **Done when** Envelopes and the check pass the same tests with the same data in .NET and in Rust, the
 writer in .NET passes its own, and a run in Azure has shown that the fields come through Capture
@@ -189,6 +189,7 @@ This is what exists in each language today:
 | Read one Capture file | a program can use it | a program can use it |
 | Read the identifier and the number that a sender gave an event | a program can use it | a program can use it |
 | Make these fields for an event, or refuse it | built, not yet exposed | no code yet |
+| Count the events that a program sends to one partition | built, not yet exposed | no code yet |
 | Read a partition's Capture files one after the other, from memory | built, not yet exposed | built, not yet exposed |
 | Ask storage for one page of the list of files | built, not yet exposed | built, not yet exposed |
 | Ask storage for the whole list, page after page | built, not yet exposed | no code yet |
