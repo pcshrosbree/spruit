@@ -30,7 +30,7 @@ mod shared_desk;
     clippy::arithmetic_side_effects,
     reason = "a test reports failure by panicking"
 )]
-mod tests;
+pub(crate) mod tests;
 mod token;
 mod token_desk;
 mod token_keeper;

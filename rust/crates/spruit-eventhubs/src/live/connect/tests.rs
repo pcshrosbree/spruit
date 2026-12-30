@@ -12,7 +12,7 @@ use rcgen::{
 };
 use rustls::pki_types::PrivatePkcs8KeyDer;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpSocket, TcpStream};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tokio_rustls::TlsAcceptor;
@@ -20,6 +20,7 @@ use tokio_rustls::TlsAcceptor;
 use super::lookup::Lookup;
 use super::{Connector, Host};
 use crate::live::hub::{Ending, EndingKind, Step};
+use crate::storage::tests::server::RefusingPort;
 
 const NAMESPACE: &str = "namespace.example";
 const GATEWAY: &str = "gateway.example";
@@ -166,13 +167,6 @@ fn asking(
         lookup: Lookup::asking(ask),
         ..Connector::new()
     }
-}
-
-/// A port where nobody listens. No other program gets it as long as the socket is held.
-fn nobody_listens() -> (SocketAddr, TcpSocket) {
-    let socket = TcpSocket::new_v4().unwrap();
-    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
-    (socket.local_addr().unwrap(), socket)
 }
 
 fn namespace() -> Host {
@@ -337,7 +331,8 @@ async fn each_failure_has_its_own_step() {
     let not_asked = (EndingKind::ConnectionFailed, Step::FindingTheName, false);
     assert_eq!(refused(&panics, &namespace()).await, not_asked);
 
-    let (address, _held) = nobody_listens();
+    let refuses = RefusingPort::new().await;
+    let address = SocketAddr::from(([127, 0, 0, 1], refuses.port));
     let nobody = (EndingKind::ConnectionFailed, Step::Connecting, false);
     let found = refused(&connector(address, None), &namespace()).await;
     assert_eq!(found, nobody);
@@ -368,7 +363,8 @@ async fn each_failure_has_its_own_step() {
 async fn the_addresses_are_tried_in_their_order_until_one_connects() {
     let root = Root::new();
     let acceptor = root.server(NAMESPACE, -1, 48);
-    let (nobody, _held) = nobody_listens();
+    let refuses = RefusingPort::new().await;
+    let nobody = SocketAddr::from(([127, 0, 0, 1], refuses.port));
     let (first, seen_first) = serves(acceptor.clone()).await;
     let (second, seen_second) = serves(acceptor).await;
     for (addresses, seen) in [
