@@ -166,6 +166,33 @@ fn a_distance_before_the_start_of_the_data_is_corrupt() {
     assert_eq!(inflater.inflate(&near_enough, 100), Ok(&b"aaaa"[..]));
 }
 
+/// The same fault in the decompressor's faster loop, which has a check of its own. That loop needs 14 more bytes of input
+/// and room for 259 bytes. So forty more literals `a` follow the copy, and the limit is far off. The third byte has the bit
+/// in which the two streams differ. Each of the repeated bytes ends one literal and begins the next.
+#[test]
+fn a_distance_before_the_start_of_the_data_is_corrupt_in_a_longer_stream_too() {
+    const LIMIT: usize = 1000;
+    const LITERALS: usize = 40;
+    let stream = |third: u8| {
+        [
+            &[0x4b, 0x04, third][..],
+            &[0xc4; LITERALS - 1],
+            &[0x44, 0x00],
+        ]
+        .concat()
+    };
+    let mut inflater = Inflater::new();
+    assert!(inflater.inflate(&deflate(b"hello"), LIMIT).is_ok());
+    let (too_far, near_enough) = (stream(0xc2), stream(0x82));
+    assert_eq!(
+        inflater.inflate(&too_far, LIMIT),
+        Err(InflateError::Corrupt)
+    );
+    // The first literal, the copy of three, and the others.
+    let whole = [b'a'; 1 + 3 + LITERALS];
+    assert_eq!(inflater.inflate(&near_enough, LIMIT), Ok(&whole[..]));
+}
+
 /// How a stream's first block gives its codes: bits 1 and 2 of the first byte.
 fn first_block_type(stream: &[u8]) -> u8 {
     stream[0] >> 1 & 3
