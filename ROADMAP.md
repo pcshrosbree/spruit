@@ -156,7 +156,8 @@ settles the format, and what a sender has to do:
 missing event and can't bring it back. If the newest event is missing, that shows only when a later
 one arrives.
 
-[The format](spec/envelopes.md) is specified, with [shared test data](testdata/envelopes/README.md).
+[The format](spec/envelopes.md) and [the counting](spec/counting.md) are specified, with [shared test
+data](testdata/envelopes/README.md).
 Envelopes reads the fields, in .NET and in Rust. Spruit doesn't write them yet, and the check isn't
 built.
 

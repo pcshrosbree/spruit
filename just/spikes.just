@@ -30,7 +30,7 @@ spikes-setup-check:
 # those in testdata/proxy/ decisions 0101 and 0109,
 # those in testdata/retry/ and testdata/answers/ ITEM-24,
 # those in testdata/hub-answers/ ITEM-26,
-# those in testdata/envelopes/ ENV-1 to ENV-8,
+# those in testdata/envelopes/ ENV-1 to ENV-8 and COUNT-1 to COUNT-12,
 # that a function that follows the rules gives the streams in testdata/partition-lists/ and testdata/partition/ (but not their first checkpoints),
 # and that the recorded pairs in testdata/pairs/ are the recorded ones and fit together.
 [group('spikes')]
@@ -49,6 +49,7 @@ spikes-cases-check:
     {{ spikes_python }} spikes/capture-cases/check_answer_cases.py
     {{ spikes_python }} spikes/capture-cases/check_hub_answer_cases.py
     {{ spikes_python }} spikes/capture-cases/check_envelope_cases.py
+    {{ spikes_python }} spikes/capture-cases/check_counting_lists.py
     {{ spikes_python }} spikes/capture-cases/check_pairs.py
     {{ spikes_python }} spikes/capture-cases/check_page_cases.py
 

@@ -17,7 +17,7 @@ public sealed class SharedCaseTests
     public static TheoryData<string> Names() => [.. s_cases.Select(one => Text(one, "name"))];
 
     [Fact]
-    public void Names_OfTheSharedCases_AreAllThere() => Names().Count.ShouldBeGreaterThanOrEqualTo(163);
+    public void Names_OfTheSharedCases_AreAllThere() => Names().Count.ShouldBeGreaterThanOrEqualTo(164);
 
     [Theory]
     [MemberData(nameof(Names))]
