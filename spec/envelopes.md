@@ -2,7 +2,7 @@
 
 > *A sender can give each event an identifier and a number that a reader can check. This page says how they stand in the event, how a reader finds out whether an event has them and whether they are undamaged, and what a sender has to refuse. Each event in this form is a valid CloudEvent.*
 
-> **Status:** specified. A reader of these fields is built, in .NET and in Rust. Spruit doesn't write them yet: in .NET, the code that makes them is built, but no program can use it. The rules rest on [decision 0125](../docs/decisions/0125-spruit-can-send-events-and-number-them.md), points 1 to 6 and 16, and on [decision 0150](../docs/decisions/0150-the-number-of-an-event-has-a-name-of-spruits-own.md). The shared cases are in [`testdata/envelopes/`](../testdata/envelopes/README.md). How a writer counts is on [the page on counting](counting.md). What a reader makes of the numbers is a page still to come.
+> **Status:** specified. A reader of these fields is built, in .NET and in Rust. In .NET, a program that sends events by itself can have them made. Spruit sends no events yet. The rules rest on [decision 0125](../docs/decisions/0125-spruit-can-send-events-and-number-them.md), points 1 to 6 and 16, and on [decision 0150](../docs/decisions/0150-the-number-of-an-event-has-a-name-of-spruits-own.md). The shared cases are in [`testdata/envelopes/`](../testdata/envelopes/README.md). How a writer counts is on [the page on counting](counting.md). What a reader makes of the numbers is a page still to come.
 >
 > **Not shown yet:** that Capture keeps property names with a colon, and texts of every length, unchanged. A run on Azure has to show it.
 

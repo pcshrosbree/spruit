@@ -1,7 +1,7 @@
-namespace Spruit.Envelopes.Writing;
+namespace Spruit.Envelopes;
 
-/// <summary>Why a writer refuses an event (ENV-8). They stand in the order in which they count: the smallest that applies is the reason.</summary>
-internal enum RefusalReason
+/// <summary>Why an event can't get a number (ENV-8). The reasons stand in the order in which they count: the smallest that applies is the reason.</summary>
+public enum RefusalReason
 {
     /// <summary>A field is empty that must not be, or a required one is missing.</summary>
     Empty,

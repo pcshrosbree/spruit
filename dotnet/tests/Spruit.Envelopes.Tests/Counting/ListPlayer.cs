@@ -41,7 +41,7 @@ internal sealed class ListPlayer(long limit)
     private int _addCalls;
     private int _sendCalls;
 
-    private sealed record Pending(TaskCompletionSource Function, Task<SendEnd> Call, NumberedBatch Batch);
+    private sealed record Pending(TaskCompletionSource Function, Task<SendOutcome> Call, NumberedBatch Batch);
 
     private NumberedBatch Newest => _newest.ShouldNotBeNull();
 
@@ -108,26 +108,17 @@ internal sealed class ListPlayer(long limit)
     {
         Sent? sent = null;
         EnvelopeDetails details = new() { Type = answer is "refused" ? "" : "com.example.reading", Source = source };
-        Refusal? refusal = null;
 
-        bool TryAdd() =>
-            Newest.TryAdd(
-                details,
-                ownProperties: null,
-                answer,
-                (answer, envelope) =>
-                {
-                    _addCalls++;
-                    sent = new Sent(envelope);
-                    return answer is "throws" ? throw new ProgramException() : answer is "fits";
-                },
-                out refusal
-            );
+        bool TryAdd() => Newest.TryAdd(details, ownProperties: null, answer, (answer, envelope) =>
+            {
+                _addCalls++;
+                sent = new Sent(envelope);
+                return answer is "throws" ? throw new ProgramException() : answer is "fits";
+            });
 
         if (gives.ValueKind is JsonValueKind.Object)
         {
             TryAdd().ShouldBeTrue();
-            refusal.ShouldBeNull();
             _addCalls.ShouldBe(1);
             _inBatch++;
             Check(sent, gives, source);
@@ -136,13 +127,12 @@ internal sealed class ListPlayer(long limit)
         switch (gives.GetString())
         {
             case "refused":
-                TryAdd().ShouldBeFalse();
-                refusal.ShouldBe(new Refusal(RefusalReason.Empty, "type"));
+                EnvelopeRefusedException refused = Should.Throw<EnvelopeRefusedException>(() => TryAdd());
+                (refused.Reason, refused.Name).ShouldBe((RefusalReason.Empty, "type"));
                 _addCalls.ShouldBe(0);
                 break;
             case "no-room":
                 TryAdd().ShouldBeFalse();
-                refusal.ShouldBeNull();
                 // The function is asked only if a number is left.
                 _addCalls.ShouldBe(_confirmed + _inBatch < limit ? 1 : 0);
                 break;
@@ -164,7 +154,7 @@ internal sealed class ListPlayer(long limit)
     {
         SendEnd before = Newest.End;
         TaskCompletionSource function = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task<SendEnd> CallAsync() =>
+        Task<SendOutcome> CallAsync() =>
             Newest.SendAsync(function, Called(answer), new CancellationToken(answer is "cancelled-before"));
 
         switch (gives.GetString())
@@ -182,7 +172,7 @@ internal sealed class ListPlayer(long limit)
                 Newest.End.ShouldBe(SendEnd.NothingSent);
                 return;
             case "confirmed":
-                (await CallAsync()).ShouldBe(SendEnd.Confirmed);
+                (await CallAsync()).ShouldBe(SendOutcome.Confirmed);
                 Newest.End.ShouldBe(SendEnd.Confirmed);
                 break;
             default:
@@ -206,7 +196,7 @@ internal sealed class ListPlayer(long limit)
         if (answer is "ok")
         {
             pending.Function.SetResult();
-            (await pending.Call).ShouldBe(wanted);
+            (await pending.Call.ToldAsync()).ShouldBe(wanted);
         }
         else
         {
@@ -243,7 +233,7 @@ internal sealed class ListPlayer(long limit)
             case "add":
                 EnvelopeDetails details = new() { Type = "com.example.reading", Source = "a" };
                 Should.Throw<InvalidOperationException>(() =>
-                    old.TryAdd(details, ownProperties: null, 0, (_, _) => ++_addCalls > 0, out _)
+                    old.TryAdd(details, ownProperties: null, 0, (_, _) => ++_addCalls > 0)
                 );
                 break;
             default:
@@ -258,7 +248,7 @@ internal sealed class ListPlayer(long limit)
     {
         Sent? sent = null;
         Func<TaskCompletionSource, CancellationToken, Task> called = Called(answer);
-        Task<SendEnd> CallAsync() =>
+        Task<SendOutcome> CallAsync() =>
             _numbering.EndRunAsync(
                 new TaskCompletionSource(),
                 (function, closing, cancellation) =>
@@ -284,7 +274,7 @@ internal sealed class ListPlayer(long limit)
         _drawn = null;
         if (gives.GetProperty("batch").GetString() is "confirmed")
         {
-            (await CallAsync()).ShouldBe(SendEnd.Confirmed);
+            (await CallAsync()).ShouldBe(SendOutcome.Confirmed);
         }
         else
         {
@@ -297,7 +287,7 @@ internal sealed class ListPlayer(long limit)
         _confirmed = 0;
     }
 
-    private async Task CheckNotCalledAsync(Task<SendEnd> call, string? answer)
+    private async Task CheckNotCalledAsync(Task<SendOutcome> call, string? answer)
     {
         // Before the wait: a function that was called all the same can be one that never ends.
         _sendCalls.ShouldBe(0);
@@ -307,7 +297,7 @@ internal sealed class ListPlayer(long limit)
         }
         else
         {
-            (await call).ShouldBe(SendEnd.NothingSent);
+            (await call).ShouldBe(SendOutcome.NothingSent);
         }
     }
 
@@ -331,17 +321,17 @@ internal sealed class ListPlayer(long limit)
         };
 
     /// <summary>The call fails at once, and not only when somebody waits for it.</summary>
-    private static void ShouldBeRefused(Func<Task<SendEnd>> call)
+    private static void ShouldBeRefused(Func<Task<SendOutcome>> call)
     {
-        Task<SendEnd>? started = null;
+        Task<SendOutcome>? started = null;
         Should.Throw<InvalidOperationException>(void () => started = call());
         started.ShouldBeNull();
     }
 
     private static async Task ShouldFailAsync(Task call)
     {
-        Exception thrown = await Should.ThrowAsync<Exception>(call);
-        (thrown is ProgramException or OperationCanceledException or NullReferenceException).ShouldBeTrue(
+        SendOutcomeUnknownException thrown = await Should.ThrowAsync<SendOutcomeUnknownException>(call);
+        (thrown.InnerException is null or ProgramException or OperationCanceledException).ShouldBeTrue(
             thrown.ToString()
         );
     }

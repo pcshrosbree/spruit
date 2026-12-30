@@ -20,11 +20,11 @@ public sealed class NumberingThreadTests
             using NumberedBatch batch = numbering.BeginBatch();
             Sent sent = batch.Add();
             TaskCompletionSource end = new();
-            Task<SendEnd> send = batch.SendAsync(end.Task);
+            Task<SendOutcome> send = batch.SendAsync(end.Task);
 
             await TogetherAsync(both, end.SetResult, batch.Dispose);
 
-            SendEnd known = await send;
+            SendEnd known = await send.ToldAsync();
             known.ShouldBe(batch.End);
             confirmed += known is SendEnd.Confirmed ? 1 : 0;
             CheckNext(numbering, sent, known);
@@ -44,7 +44,7 @@ public sealed class NumberingThreadTests
             using NumberedBatch batch = numbering.BeginBatch();
             batch.Add();
             TaskCompletionSource end = new();
-            Task<SendEnd> send = batch.SendAsync(end.Task);
+            Task<SendOutcome> send = batch.SendAsync(end.Task);
 
             void BeginNext() => numbering.BeginBatch().Dispose();
             await TogetherAsync(
@@ -69,7 +69,7 @@ public sealed class NumberingThreadTests
                 }
             );
 
-            (await send).ShouldBe(batch.End);
+            (await send.ToldAsync()).ShouldBe(batch.End);
         }
     }
 
@@ -84,7 +84,7 @@ public sealed class NumberingThreadTests
             using NumberedBatch batch = numbering.BeginBatch();
             Sent sent = batch.Add();
             int calls = 0;
-            Task<SendEnd>? send = null;
+            Task<SendOutcome>? send = null;
 
             await TogetherAsync(
                 both,
@@ -110,7 +110,7 @@ public sealed class NumberingThreadTests
                 batch.Dispose
             );
 
-            SendEnd known = send is null ? SendEnd.NothingSent : await send;
+            SendEnd known = send is null ? SendEnd.NothingSent : await send.ToldAsync();
             known.ShouldBe(batch.End);
             calls.ShouldBe(known is SendEnd.NothingSent ? 0 : 1);
             CheckNext(numbering, sent, known);
