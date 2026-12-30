@@ -1,0 +1,579 @@
+//! From the list in storage to the events of a partition's files.
+
+use std::sync::Arc;
+
+use super::asking::{Tries, container_of};
+use super::entry_tests::properties;
+use super::file_part_tests::answer_with;
+use super::server::{SECRET, Server, Step, answer, entry, page};
+use super::token_keeper_tests::Scripted;
+use crate::capture::limits::Limits;
+use crate::names::format::DEFAULT;
+use crate::partition::Item;
+use crate::partition::listed_file::{Content, ListedFile, Unavailable};
+use crate::partition::memory_read::MemoryRead;
+use crate::partition::tests::numbered;
+use crate::retry::programs_own::Shared;
+use crate::storage::Unusable;
+use crate::storage::file_part::{LONGEST_FILE, NotAsked};
+use crate::storage::first_read::{
+    FirstReadCounts, FirstReadError, FirstReadItem, FirstReadSource, first_read, reads,
+};
+use crate::storage::partition_files::{
+    MOST_BYTES, MOST_FILES, MOST_PAGES, MOST_TEXT, NotFetched, PartitionFiles, Storage, WhichFiles,
+};
+
+const WHICH: WhichFiles<'_> = WhichFiles {
+    format: DEFAULT,
+    namespace: "contoso",
+    hub: "readings",
+    partition: "3",
+};
+
+/// The name of the file of this second.
+fn name(second: usize) -> String {
+    format!("contoso/readings/3/2026/12/30/01/00/{second:02}.avro")
+}
+
+/// An entry for a file with so many bytes, as version `0x` and the number.
+fn listed(name: &str, length: u64, version: usize) -> String {
+    let properties = format!("<Content-Length>{length}</Content-Length><Etag>0x{version}</Etag>");
+    entry(name, &properties)
+}
+
+fn of(name: &str, file: &[u8], version: usize) -> String {
+    listed(name, u64::try_from(file.len()).unwrap(), version)
+}
+
+/// Gives these answers, one for each request, and refuses every further one.
+async fn answering(answers: Vec<Vec<u8>>) -> Server {
+    Server::with(move |number| {
+        let answer = answers.get(number).cloned();
+        vec![Step::Send(answer.unwrap_or_else(|| refused(403)))]
+    })
+    .await
+}
+
+fn refused(status: u16) -> Vec<u8> {
+    answer(&format!("{status} {SECRET}"), SECRET.as_bytes())
+}
+
+fn storage_at(server: &Server) -> Storage {
+    let hub = Arc::default();
+    Storage {
+        container: container_of(server.container(), Arc::clone(&hub)),
+        hub,
+        strategy: Shared::of(Tries::at_most(1)),
+        limit: None,
+    }
+}
+
+async fn files_of(server: &Server) -> Result<PartitionFiles, NotFetched> {
+    storage_at(server).files_of(WHICH).await
+}
+
+/// The error, without what the server wrote.
+async fn error_of(server: &Server) -> NotFetched {
+    let error = files_of(server).await.err().unwrap();
+    let shown = format!("{error}{error:?}{error:#?}");
+    assert!(!shown.contains(SECRET), "{shown}");
+    error
+}
+
+/// What comes out of a read of these files, from the first event on.
+fn stream(files: &[ListedFile<'_>]) -> Vec<String> {
+    let written = |item| match item {
+        Ok(Item::Events(events)) => {
+            let events = events.events();
+            let written = events.map(|event| format!("{} {event:?}", event.sequence_number()));
+            written.collect::<Vec<_>>().join("\n")
+        }
+        Ok(Item::Gap(gap)) => format!("{gap:?}"),
+        Err(error) => format!("{error:?}"),
+    };
+    let read = MemoryRead::from_the_earliest(files, Limits::default());
+    read.map(written).collect()
+}
+
+/// Two pages, in another order than that of the files. Among them are a folder with the name of a file, another partition's file, a name that almost fits, and a
+/// file that comes twice: its last entry counts.
+#[tokio::test]
+async fn the_events_of_the_listed_files_are_those_of_the_same_files_in_memory() {
+    let files = [
+        numbered(&[&[1, 2], &[3]]),
+        numbered(&[&[4]]),
+        // Number 5 is missing.
+        numbered(&[&[6], &[7]]),
+    ];
+    let first = [
+        of(&name(2), &files[2], 2),
+        listed(&name(0), 9, 9),
+        listed(&name(7), 0, 7),
+        of("contoso/readings/4/2026/12/30/01/00/00.avro", &files[0], 4),
+        of("contoso/readings/3/2026/12/30/01/00/00.txt", &files[0], 5),
+    ];
+    let second = [of(&name(1), &files[1], 1), of(&name(0), &files[0], 0)];
+    let server = answering(vec![
+        answer("200 OK", &page(&first.concat(), "next")),
+        answer("200 OK", &page(&second.concat(), "")),
+        properties("200 OK", "x-ms-resource-type: directory\r\n"),
+        answer_with(&files[0], "0x0"),
+        answer_with(&files[1], "0x1"),
+        answer_with(&files[2], "0x2"),
+    ])
+    .await;
+    let fetched = files_of(&server).await.unwrap();
+    assert_eq!((fetched.pages, fetched.almost_fit), (2, 1));
+    let names = [0, 1, 2].map(name);
+    let in_memory: Vec<_> = (names.iter().zip(&files))
+        .map(|(name, bytes)| ListedFile {
+            name,
+            content: Content::Bytes(bytes),
+        })
+        .collect();
+    // The bytes themselves too, since the stream below shows no contents of an event.
+    let listed = fetched.listed();
+    assert_eq!(listed.len(), 3);
+    for (file, same) in listed.iter().zip(&in_memory) {
+        let (Content::Bytes(bytes), Content::Bytes(expected)) = (file.content, same.content) else {
+            panic!("no bytes")
+        };
+        assert_eq!((file.name, bytes), (same.name, expected));
+    }
+    let read = stream(&fetched.listed());
+    assert_eq!(read, stream(&in_memory));
+    // Five blocks, and the gap before number 6.
+    assert_eq!(read.len(), 6, "{read:#?}");
+    assert!(read[3].starts_with("Gap"), "{read:#?}");
+    let requests = server.requests();
+    assert_eq!(requests.len(), 6);
+    assert!(!requests[0].contains("marker=") && requests[1].contains("marker=next"));
+    assert!(requests[2].starts_with("HEAD ") && requests[2].contains("07.avro"));
+    for (request, second) in requests[3..].iter().zip(0..) {
+        assert!(request.contains(&format!("{second:02}.avro")), "{request}");
+    }
+}
+
+/// The reader gives the events before such a file, and then the error for it.
+#[tokio::test]
+async fn a_file_whose_bytes_cannot_be_had_is_told_to_the_reader() {
+    let (before, behind) = (numbered(&[&[1]]), numbered(&[&[3]]));
+    let archived =
+        "<Content-Length>9</Content-Length><Etag>0x1</Etag><AccessTier>Archive</AccessTier>";
+    let gone = "x-ms-error-code: BlobNotFound\r\n";
+    let another = "x-ms-error-code: BlobArchived\r\n";
+    let refusal = |status: &str, headers: &str| {
+        format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\n{headers}\r\n").into_bytes()
+    };
+    let between = listed(&name(1), 9, 1);
+    for (entry_between, its_answer, why) in [
+        (
+            between.clone(),
+            Some(refusal("412 No", "")),
+            Unavailable::Changed,
+        ),
+        (
+            between.clone(),
+            Some(refusal("404 No", gone)),
+            Unavailable::Gone,
+        ),
+        (
+            between,
+            Some(refusal("409 No", another)),
+            Unavailable::InArchiveTier,
+        ),
+        // Nobody asks for it.
+        (entry(&name(1), archived), None, Unavailable::InArchiveTier),
+    ] {
+        let entries = [
+            of(&name(0), &before, 0),
+            entry_between,
+            of(&name(2), &behind, 2),
+        ];
+        let mut answers = vec![
+            answer("200 OK", &page(&entries.concat(), "")),
+            answer_with(&before, "0x0"),
+        ];
+        answers.extend(its_answer);
+        answers.push(answer_with(&behind, "0x2"));
+        let count = answers.len();
+        let server = answering(answers).await;
+        let fetched = files_of(&server).await.unwrap();
+        let files = fetched.listed();
+        assert_eq!(files.len(), 3);
+        assert!(matches!(files[1].content, Content::Unavailable(this) if this == why));
+        let read = stream(&files);
+        assert_eq!(read.len(), 2, "{read:#?}");
+        assert!(read[0].starts_with("1 ") && read[1].contains(&format!("{why:?}")));
+        assert_eq!(server.requests().len(), count);
+    }
+}
+
+/// Storage lists it like a folder, and by the time of the question it is gone.
+#[tokio::test]
+async fn a_name_in_doubt_that_is_gone_is_told_to_the_reader() {
+    let entries = listed(&name(0), 0, 0);
+    let server = answering(vec![
+        answer("200 OK", &page(&entries, "")),
+        properties("404 No", ""),
+    ])
+    .await;
+    let fetched = files_of(&server).await.unwrap();
+    let files = fetched.listed();
+    assert!(matches!(
+        files.as_slice(),
+        [ListedFile {
+            content: Content::Unavailable(Unavailable::Gone),
+            ..
+        }]
+    ));
+}
+
+/// No event comes out then, also not of the file before it.
+#[tokio::test]
+async fn any_other_refusal_ends_it_with_an_error() {
+    let file = numbered(&[&[1]]);
+    let entries = [of(&name(0), &file, 0), of(&name(1), &file, 1)].concat();
+    let list = answer("200 OK", &page(&entries, ""));
+    let doubtful = answer("200 OK", &page(&listed(&name(0), 0, 0), ""));
+    for (answers, count) in [
+        (vec![refused(403)], 1),
+        (vec![list.clone(), refused(403)], 2),
+        (vec![list, answer_with(&file, "0x0"), refused(403)], 3),
+        // The question whether it is a folder.
+        (vec![doubtful, properties("403 No", "")], 2),
+    ] {
+        let server = answering(answers).await;
+        let error = error_of(&server).await;
+        let NotFetched::Answer(answer) = error else {
+            panic!("{error:?}")
+        };
+        assert_eq!(answer.why, Unusable::Refused);
+        assert_eq!(server.requests().len(), count);
+    }
+    // Another try could help, but the strategy allows none.
+    let server = Server::always(refused(503)).await;
+    assert!(matches!(error_of(&server).await, NotFetched::Request(_)));
+}
+
+/// It is a file, and what follows then isn't built yet. It must not be left out in silence.
+#[tokio::test]
+async fn a_file_that_is_listed_without_a_length_ends_it_with_an_error() {
+    let without = entry(&name(0), "<Etag>0x0</Etag>");
+    for one in [listed(&name(0), 0, 0), without] {
+        let server = answering(vec![
+            answer("200 OK", &page(&one, "")),
+            properties("200 OK", ""),
+        ])
+        .await;
+        let error = error_of(&server).await;
+        assert!(
+            matches!(error, NotFetched::NotAsked(NotAsked::NoLength)),
+            "{error:?}"
+        );
+        // It is asked whether that is a folder.
+        let requests = server.requests();
+        assert!(
+            requests.len() == 2
+                && requests[1].starts_with("HEAD ")
+                && requests[1].contains("00.avro"),
+            "{requests:?}"
+        );
+    }
+}
+
+/// The lengths in the list decide, before the first byte of a file is asked for.
+#[tokio::test]
+async fn too_many_bytes_together_are_not_asked_for() {
+    let entries = |last: u64| {
+        let full = (0..4).map(|second| listed(&name(second), LONGEST_FILE, second));
+        let last = (last > 0).then(|| listed(&name(9), last, 9));
+        full.chain(last).collect::<String>()
+    };
+    let server = answering(vec![answer("200 OK", &page(&entries(1), ""))]).await;
+    let error = error_of(&server).await;
+    assert_eq!(server.requests().len(), 1);
+    let NotFetched::TooManyBytes { bytes, most } = error else {
+        panic!("{error:?}")
+    };
+    assert_eq!((bytes, most), (MOST_BYTES + 1, MOST_BYTES));
+    let shown = error.to_string();
+    assert!(
+        shown.contains("268435457") && shown.contains("268435456"),
+        "{shown}"
+    );
+    // Exactly as many as there may be: the first one is asked for, and refused.
+    let server = answering(vec![answer("200 OK", &page(&entries(0), ""))]).await;
+    assert!(matches!(error_of(&server).await, NotFetched::Answer(_)));
+    assert_eq!(server.requests().len(), 2);
+}
+
+/// The bound is for the partition's files. Any number of others can be beside them.
+#[tokio::test]
+async fn too_many_files_end_it_with_an_error() {
+    let entries = |of_a_page: usize, on_it: usize| {
+        let one = |number: usize| {
+            let all = of_a_page * 1_000 + number;
+            let (minute, second) = (all / 60, all % 60);
+            let (hour, minute) = (minute / 60, minute % 60);
+            let name = format!("contoso/readings/3/2026/12/30/{hour:02}/{minute:02}/{second:02}");
+            listed(&format!("{name}.avro"), 1, all)
+        };
+        (0..on_it).map(one).collect::<String>()
+    };
+    let others: String = (0..1_000)
+        .map(|number| listed(&format!("other/{number}"), 1, number))
+        .collect();
+    for (behind, is_too_many) in [(1, true), (0, false)] {
+        let last = [entries(MOST_FILES / 1_000, behind), others.clone()];
+        let last = if behind > 0 { &last[0] } else { &last[1] };
+        let mut answers: Vec<_> = (0..MOST_FILES / 1_000)
+            .map(|number| {
+                answer(
+                    "200 OK",
+                    &page(&entries(number, 1_000), &format!("m{number}")),
+                )
+            })
+            .collect();
+        answers.push(answer("200 OK", &page(last, "")));
+        let pages = answers.len();
+        let server = answering(answers).await;
+        let error = error_of(&server).await;
+        if is_too_many {
+            assert!(matches!(error, NotFetched::TooManyFiles { most } if most == MOST_FILES));
+            assert_eq!(server.requests().len(), pages);
+        } else {
+            // The first file is asked for, and refused.
+            assert!(matches!(error, NotFetched::Answer(_)), "{error:?}");
+            assert_eq!(server.requests().len(), pages + 1);
+        }
+    }
+}
+
+#[tokio::test]
+async fn too_many_pages_end_it_with_an_error() {
+    // The page behind the last one that may come would be the end.
+    let server = Server::with(|number| {
+        let marker = (number < MOST_PAGES).then(|| format!("m{number}"));
+        let page = page("", &marker.unwrap_or_default());
+        vec![Step::Send(answer("200 OK", &page))]
+    })
+    .await;
+    let error = error_of(&server).await;
+    assert!(matches!(error, NotFetched::TooManyPages { most } if most == MOST_PAGES));
+    assert_eq!(server.requests().len(), MOST_PAGES);
+}
+
+/// A server can put millions of characters into one ETag.
+#[tokio::test]
+async fn too_much_text_in_the_list_ends_it_with_an_error() {
+    let with_an_etag = |second: usize, of: usize| {
+        let etag = "a".repeat(of);
+        let properties = format!("<Content-Length>1</Content-Length><Etag>{etag}</Etag>");
+        entry(&name(second), &properties)
+    };
+    let a_third = MOST_TEXT / 3;
+    for (more, is_too_much) in [(1, true), (0, false)] {
+        let rest = MOST_TEXT - 2 * a_third - 4 * name(0).len() - 1 + more;
+        let pages = [
+            [with_an_etag(0, 1), with_an_etag(1, a_third)].concat(),
+            with_an_etag(2, a_third),
+            with_an_etag(3, rest),
+        ];
+        let next = ["a", "b", ""];
+        let answers = pages.iter().zip(next);
+        let answers = answers.map(|(entries, next)| answer("200 OK", &page(entries, next)));
+        let server = answering(answers.collect()).await;
+        let error = error_of(&server).await;
+        if is_too_much {
+            assert!(matches!(error, NotFetched::TooMuchText { most } if most == MOST_TEXT));
+            assert_eq!(server.requests().len(), 3);
+        } else {
+            // The first file is asked for, and refused.
+            assert!(matches!(error, NotFetched::Answer(answer) if answer.why == Unusable::Refused));
+            let requests = server.requests();
+            assert!(requests.len() == 4 && requests[3].contains("00.avro"));
+        }
+    }
+}
+
+/// The list would end after that. What should have come behind the marker is missing then.
+#[tokio::test]
+async fn a_marker_that_comes_again_ends_it_with_an_error() {
+    let next = ["a", "b", "a", ""];
+    let answers = next.map(|marker| answer("200 OK", &page("", marker)));
+    let server = answering(answers.to_vec()).await;
+    let error = error_of(&server).await;
+    assert!(matches!(error, NotFetched::Circle), "{error:?}");
+    assert_eq!(server.requests().len(), 3);
+}
+
+/// Nothing is asked for then.
+#[tokio::test]
+async fn a_name_format_that_is_refused_ends_it_at_once() {
+    let server = answering(Vec::new()).await;
+    let which = WhichFiles {
+        format: "{Namespace}",
+        ..WHICH
+    };
+    let error = storage_at(&server).files_of(which).await.err().unwrap();
+    assert!(matches!(error, NotFetched::Format(_)), "{error:?}");
+    assert!(server.requests().is_empty());
+}
+
+/// What the trial run hears: each event, the gap item, and at the end the counts or the error with those before it.
+async fn first_run(server: &Server) -> (Vec<String>, Result<FirstReadCounts, FirstReadError>) {
+    let source = FirstReadSource {
+        container: "",
+        namespace: WHICH.namespace,
+        hub: WHICH.hub,
+        partition: WHICH.partition,
+    };
+    let mut heard = Vec::new();
+    let storage = storage_at(server);
+    let end = reads(&storage, source, |item| {
+        heard.push(match item {
+            FirstReadItem::Event { event, offset } => {
+                format!("{} at {offset}", event.sequence_number())
+            }
+            FirstReadItem::Gap(reason) => reason.to_owned(),
+        });
+    });
+    let end = end.await;
+    (heard, end)
+}
+
+#[tokio::test]
+async fn the_trial_run_hears_of_each_event_and_gap_and_what_the_list_had() {
+    let files = [numbered(&[&[1, 2]]), numbered(&[&[4]])];
+    let entries = [
+        of(&name(0), &files[0], 0),
+        of(&name(1), &files[1], 1),
+        of("contoso/readings/3/2026/12/30/01/00/00.txt", &files[0], 5),
+    ];
+    let server = answering(vec![
+        answer("200 OK", &page(&entries.concat(), "")),
+        answer_with(&files[0], "0x0"),
+        answer_with(&files[1], "0x1"),
+    ])
+    .await;
+    let (heard, end) = first_run(&server).await;
+    assert_eq!(
+        heard,
+        [
+            "1 at 100",
+            "2 at 200",
+            "files-continuity-unproven",
+            "4 at 400"
+        ]
+    );
+    let counts = FirstReadCounts {
+        events: 3,
+        gaps: 1,
+        files: 2,
+        almost_fit: 1,
+        pages: 1,
+    };
+    assert_eq!(end, Ok(counts));
+}
+
+#[tokio::test]
+async fn the_trial_run_hears_the_kind_of_an_error_and_nothing_that_storage_wrote() {
+    let file = numbered(&[&[1]]);
+    let entries = [of(&name(0), &file, 0), of(&name(1), &file, 1)].concat();
+    let list = answer("200 OK", &page(&entries, ""));
+    let refusal =
+        "HTTP/1.1 403 No\r\nContent-Length: 0\r\nx-ms-error-code: AuthorizationFailure\r\n\r\n";
+    let server = answering(vec![list.clone(), refusal.as_bytes().to_vec()]).await;
+    let (heard, end) = first_run(&server).await;
+    assert!(heard.is_empty());
+    let error = end.unwrap_err();
+    assert_eq!(error.kind, "answer: Refused");
+    assert_eq!(
+        (error.status, error.code.as_deref()),
+        (Some(403), Some("AuthorizationFailure"))
+    );
+    // An unknown code is a text of the server's.
+    let server = answering(vec![list.clone()]).await;
+    let (_, end) = first_run(&server).await;
+    let shown = format!("{end:?}");
+    assert!(end.is_err() && !shown.contains(SECRET), "{shown}");
+    // The second file is damaged. The event before it has come out, and the counts say so.
+    let damaged = vec![0; file.len()];
+    let server = answering(vec![
+        list,
+        answer_with(&file, "0x0"),
+        answer_with(&damaged, "0x1"),
+    ])
+    .await;
+    let (heard, end) = first_run(&server).await;
+    assert_eq!(heard, ["1 at 100"]);
+    let error = end.unwrap_err();
+    assert_eq!(
+        (error.kind.as_str(), error.counts.events),
+        ("capture: BadMagic", 1)
+    );
+}
+
+/// Capture writes no such text, and the read would look like that of an empty partition.
+#[tokio::test]
+async fn the_trial_run_takes_no_partition_that_is_not_written_as_a_number() {
+    let server = answering(Vec::new()).await;
+    let storage = storage_at(&server);
+    for partition in ["", "03", "+3", "3 ", "x"] {
+        let source = FirstReadSource {
+            container: "",
+            namespace: WHICH.namespace,
+            hub: WHICH.hub,
+            partition,
+        };
+        let error = reads(&storage, source, |_| {}).await.unwrap_err();
+        assert_eq!(error.kind, "partition");
+    }
+    assert!(server.requests().is_empty());
+}
+
+#[test]
+fn what_the_trial_run_takes_and_gives_shows_no_address_and_no_offset() {
+    let source = FirstReadSource {
+        container: SECRET,
+        namespace: WHICH.namespace,
+        hub: WHICH.hub,
+        partition: WHICH.partition,
+    };
+    let shown = format!("{source:?}{source:#?}");
+    assert!(!shown.contains(SECRET), "{shown}");
+    let file = numbered(&[&[1]]);
+    let name = name(0);
+    let files = [ListedFile {
+        name: &name,
+        content: Content::Bytes(&file),
+    }];
+    let mut read = MemoryRead::from_the_earliest(&files, Limits::default());
+    let Some(Ok(Item::Events(events))) = read.next() else {
+        panic!("no event")
+    };
+    let event = events.events().next().unwrap();
+    let offset = SECRET;
+    let item = FirstReadItem::Event { event, offset };
+    // Only what the event shows of itself, which has no offset either.
+    assert_eq!(format!("{item:?}"), format!("Event({event:?})"));
+    assert!(!format!("{item:#?}").contains(SECRET));
+}
+
+/// A token goes with each request, so it takes no other address than one of `https`.
+#[tokio::test]
+async fn the_trial_run_takes_no_address_without_encryption() {
+    for container in ["http://127.0.0.1:9/files", "files"] {
+        let source = FirstReadSource {
+            container,
+            namespace: WHICH.namespace,
+            hub: WHICH.hub,
+            partition: WHICH.partition,
+        };
+        let credential = Scripted::doing(&[]);
+        let calls = Arc::clone(&credential);
+        let error = first_read(source, credential, |_| {}).await.unwrap_err();
+        assert_eq!((error.kind.as_str(), calls.calls()), ("address", 0));
+    }
+}

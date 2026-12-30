@@ -5,7 +5,7 @@ use std::mem;
 use super::machine::{BehindSecond, Ending, Machine, Others};
 
 /// Capture's own.
-pub(super) const DEFAULT: &str =
+pub(crate) const DEFAULT: &str =
     "{Namespace}/{EventHub}/{PartitionId}/{Year}/{Month}/{Day}/{Hour}/{Minute}/{Second}";
 
 /// Shared access signatures and connection strings need them (decision 0059).
@@ -69,7 +69,7 @@ pub(super) enum Part {
 
 /// Why a name format is refused. No text repeats the format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub(super) enum FormatFault {
+pub(crate) enum FormatFault {
     #[error("the name format has one of the characters `?`, `&`, `;` and `%`")]
     ForbiddenCharacter,
     #[error("the name format has a control character, such as a line break")]
@@ -92,7 +92,7 @@ pub(super) enum FormatFault {
 /// The format for one hub (ITEM-23). It is one by which no other source of the namespace can have a file with the name of one of
 /// this hub's.
 #[derive(Debug)]
-pub(super) struct NameFormat {
+pub(crate) struct NameFormat {
     parts: Vec<Part>,
     namespace: String,
     hub: String,
@@ -100,7 +100,7 @@ pub(super) struct NameFormat {
 
 impl NameFormat {
     /// The format for this hub, from Azure's own text for it. The names of the namespace and the hub are not checked here.
-    pub(super) fn new(format: &str, namespace: &str, hub: &str) -> Result<Self, FormatFault> {
+    pub(crate) fn new(format: &str, namespace: &str, hub: &str) -> Result<Self, FormatFault> {
         if format.contains(char::is_control) {
             return Err(FormatFault::ControlCharacter);
         }

@@ -1116,7 +1116,7 @@ fn an_empty_first_block_does_not_hide_the_number_that_a_file_begins_with() {
 
 /// A file with these blocks of events, each given as its number, from 1 to 9. The offset of 4 is `400`, and all have the same
 /// time.
-fn numbered(blocks: &[&[u8]]) -> Vec<u8> {
+pub(crate) fn numbered(blocks: &[&[u8]]) -> Vec<u8> {
     const MARKER: &[u8] = b"spruit-test-sync";
     let of_one = file("no-new-start-at-a-damaged-file", "1.avro");
     let after = |from: usize| {

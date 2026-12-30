@@ -9,7 +9,7 @@
 
 > **Status:** specified, with open points ([#17](https://github.com/pcshrosbree/spruit/issues/17)).
 > Both libraries have an internal reader of a partition's Capture files, for files that are in memory
-> and a read that ends with them. .NET also has one for a partition's files in storage, so far only from the earliest event on, and one for a read from the live hub alone, up to the first failure.
+> and a read that ends with them. Both also have one for a partition's files in storage, so far only from the earliest event on, and in Rust only for a small partition. .NET has one for a read from the live hub alone, up to the first failure.
 > No program can call them yet. Golden data for a read of files only is in
 > [`testdata/stream/`](../testdata/stream/README.md) and [`testdata/partition/`](../testdata/partition/README.md).
 > [`testdata/names/`](../testdata/names/README.md) has cases for file names. The tests of both libraries run those, but not yet the ones for a warning.

@@ -77,8 +77,8 @@ mod event;
 mod live;
 mod local_capture_file;
 #[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "nothing lists the files in storage yet")
+    not(any(test, all(feature = "storage", spruit_first_read))),
+    expect(dead_code, reason = "no public read lists the files in storage yet")
 )]
 mod names;
 #[cfg_attr(
@@ -114,6 +114,13 @@ pub use event::{
 pub use local_capture_file::LocalCaptureFile;
 pub use read_error::ReadError;
 pub use timestamp::Timestamp;
+
+/// For the project's own trial runs against a real account. Only a build with `--cfg spruit_first_read` has it.
+#[cfg(all(feature = "storage", spruit_first_read))]
+#[doc(hidden)]
+pub use storage::first_read::{
+    FirstReadCounts, FirstReadError, FirstReadItem, FirstReadSource, first_read,
+};
 
 #[cfg(fuzzing)]
 #[doc(hidden)]

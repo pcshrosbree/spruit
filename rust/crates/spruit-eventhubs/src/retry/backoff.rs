@@ -21,7 +21,7 @@ const MOST_STEPS: u64 = 150;
 ///
 /// It keeps nothing of a request, so any number of threads can use one at once.
 #[derive(Debug)]
-pub(super) struct Backoff {
+pub(crate) struct Backoff {
     ceiling: Ceiling,
     /// No ceiling is longer.
     longest: Duration,

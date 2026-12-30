@@ -58,7 +58,7 @@ tokio = { version = "1.55.0", default-features = false, features = ["rt"] }
 # docs/contributing/rust.md explains each setting. Add a lint to these tables;
 # never replace a table, and never weaken a lint crate-wide to quiet one site.
 [workspace.lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)', 'cfg(fuzzing)', 'cfg(kani)'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)', 'cfg(fuzzing)', 'cfg(kani)', 'cfg(spruit_first_read)'] }
 missing_docs = "warn"
 missing_debug_implementations = "warn"
 # The crates are safe Rust. Each crate root also sets `#![forbid(unsafe_code)]`,

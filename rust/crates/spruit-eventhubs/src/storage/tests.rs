@@ -15,6 +15,7 @@ mod page_bounds_tests;
 mod page_case_tests;
 mod page_shape_tests;
 mod part_case_tests;
+mod partition_files_tests;
 mod renewal_case_tests;
 mod server;
 mod shown;

@@ -4,9 +4,9 @@
 //! the next file with events is compared (ITEM-18, "From blob to blob"). That is the last event given, or before the first
 //! one the event after which the read starts. The decoder's limits start anew with each file.
 
-mod files_error;
-mod listed_file;
-mod memory_read;
+pub(crate) mod files_error;
+pub(crate) mod listed_file;
+pub(crate) mod memory_read;
 mod resume;
 mod search;
 mod steps;
@@ -294,4 +294,4 @@ impl Ready {
     clippy::arithmetic_side_effects,
     reason = "a test reports failure by panicking"
 )]
-mod tests;
+pub(crate) mod tests;

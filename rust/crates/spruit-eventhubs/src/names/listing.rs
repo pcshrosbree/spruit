@@ -6,7 +6,7 @@ use super::partition_names::{FileName, NameKind, PartitionNames};
 
 /// The entries of one listing, over all its pages. A listing shows a folder like a file without a byte, so whoever uses this asks storage
 /// about each name in doubt, and says here which ones are folders.
-pub(super) struct Listing<'n> {
+pub(crate) struct Listing<'n> {
     names: PartitionNames,
     entries: Vec<Entry<'n>>,
     /// How many entries have come, also those with other names.
@@ -23,7 +23,7 @@ struct Entry<'n> {
 }
 
 impl<'n> Listing<'n> {
-    pub(super) const fn new(names: PartitionNames) -> Self {
+    pub(crate) const fn new(names: PartitionNames) -> Self {
         Self {
             names,
             entries: Vec::new(),
@@ -35,7 +35,7 @@ impl<'n> Listing<'n> {
 
     /// Takes the next entry, and says what its name is. With `true`, storage has to be asked whether the name is a folder. That comes once
     /// for each name: the answer holds for all of its entries that could be one.
-    pub(super) fn add(&mut self, name: &'n str, length: Option<u64>) -> (NameKind<'n>, bool) {
+    pub(crate) fn add(&mut self, name: &'n str, length: Option<u64>) -> (NameKind<'n>, bool) {
         let place = self.count;
         self.count = self.count.saturating_add(1);
         let kind = self.names.judge(name);
@@ -53,13 +53,13 @@ impl<'n> Listing<'n> {
     }
 
     /// Storage has said that this name is a folder.
-    pub(super) fn is_a_folder(&mut self, name: &'n str) {
+    pub(crate) fn is_a_folder(&mut self, name: &'n str) {
         self.folders.insert(name);
     }
 
     /// The partition's files in the order in which they are read, each name once, with the place of its entry in the listing, counted from
     /// zero.
-    pub(super) fn files(&self) -> Vec<(&'n str, usize)> {
+    pub(crate) fn files(&self) -> Vec<(&'n str, usize)> {
         // Folders go out first. Otherwise one that is listed last would take the place of a file.
         let files = self
             .entries
