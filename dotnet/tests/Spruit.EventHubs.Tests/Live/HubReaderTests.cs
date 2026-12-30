@@ -1,9 +1,10 @@
-using System.Runtime.CompilerServices;
 using Shouldly;
 using Spruit.EventHubs.Events;
 using Spruit.EventHubs.Live;
 using Spruit.EventHubs.Reading;
+using Spruit.EventHubs.Retries;
 using Spruit.EventHubs.Tests.Reading;
+using Spruit.EventHubs.Tests.Storage;
 using Xunit;
 using static Spruit.EventHubs.Tests.Live.AmqpBytes;
 using static Spruit.EventHubs.Tests.Live.SignInStage;
@@ -20,15 +21,21 @@ public sealed class HubReaderTests
 {
     private static readonly DateTimeOffset s_time = DateTimeOffset.FromUnixTimeMilliseconds(LiveMessages.Time);
     private static readonly HubEnding s_broken = new(HubEndingKind.ConnectionFailed, HubStep.Receiving, Connection: 3);
+    private static readonly HubEnding s_taken = new(
+        HubEndingKind.AnotherReader,
+        HubStep.Receiving,
+        HubCondition.LinkStolen,
+        Connection: 3
+    );
     private static readonly TimeSpan s_answerTime = TimeSpan.FromSeconds(10);
     private static readonly CancellationToken s_fired = new(canceled: true);
 
     private readonly SetClock _clock = new();
-    private readonly Script _script = new();
+    private readonly ScriptedConnector _script = new();
 
     private HubReader Reader(Start? start = null) =>
         new(
-            _script,
+            new HubAccess(_script, new CountedTries(), Limit: null, new StorageMemory(), _clock),
             new ReceiverRequest(
                 "example.servicebus.windows.net",
                 "hub",
@@ -39,8 +46,7 @@ public sealed class HubReaderTests
             ),
             start ?? new Start.Earliest(),
             LiveMessages.MostEntries,
-            s_answerTime,
-            _clock
+            s_answerTime
         );
 
     /// <summary>The message of the event with this number. Every one here has the offset 100, and the same time but for what is added.</summary>
@@ -113,10 +119,10 @@ public sealed class HubReaderTests
     {
         HubReader reader = Reader();
         _script.Give(Message(1), Message(2));
-        _script.End(s_broken);
+        _script.End(s_taken);
 
         await ShouldGiveAsync(reader, 1, 2);
-        await ShouldFailAsync(reader, LiveFailure.Of(s_broken) with { LastSequenceNumber = 2 });
+        await ShouldFailAsync(reader, LiveFailure.Of(s_taken) with { LastSequenceNumber = 2 });
 
         _script.Openings.ShouldBe(1);
     }
@@ -265,10 +271,15 @@ public sealed class HubReaderTests
     {
         HubReader reader = Reader(After(5));
         _script.End(s_broken);
+        LiveFailure failure = LiveFailure.Of(
+            s_broken,
+            new RequestEnd(RequestEndReason.GivenUp, TimeSpan.Zero, Tries: 1, RetryFailure.BrokenOff)
+        );
 
-        (await CheckAsync(reader)).ShouldBe(new PlaceCheck(PlaceOutcome.Failed, Failure: LiveFailure.Of(s_broken)));
+        (await CheckAsync(reader)).ShouldBe(new PlaceCheck(PlaceOutcome.Failed, Failure: failure));
 
-        await ShouldFailAsync(reader, LiveFailure.Of(s_broken));
+        await ShouldFailAsync(reader, failure);
+        _script.Openings.ShouldBe(1);
     }
 
     [Fact]
@@ -434,7 +445,7 @@ public sealed class HubReaderTests
     }
 
     [Fact]
-    public async Task Check_ACallerThatWaitsNoLongerForTheOpening_OpensAgainWithTheNextCall()
+    public async Task Check_ACallerThatWaitsNoLongerForTheOpening_WaitsForTheSameOneWithTheNextCall()
     {
         _script.IsSilent = true;
         HubReader reader = Reader(After(5));
@@ -443,11 +454,12 @@ public sealed class HubReaderTests
         await stop.CancelAsync();
         (await SoonAsync(waiting)).ShouldBe(default);
 
-        _script.IsSilent = false;
+        _script.Stop.IsCancellationRequested.ShouldBeFalse();
+        _script.Speak();
         _script.Give(Message(5));
 
         (await CheckAsync(reader)).Outcome.ShouldBe(PlaceOutcome.Passed);
-        _script.Openings.ShouldBe(2);
+        _script.Openings.ShouldBe(1);
     }
 
     /// <summary>A hub can leave an opening without an answer. Nobody else ends it.</summary>
@@ -463,7 +475,12 @@ public sealed class HubReaderTests
         _clock.Advance(TimeSpan.FromTicks(1));
 
         (await reading).ShouldBe(PartitionItem.Failed);
-        reader.Failure.ShouldBe(LiveFailure.Of(Script.GivenUp));
+        reader.Failure.ShouldBe(
+            LiveFailure.Of(
+                ScriptedConnector.GivenUp,
+                new RequestEnd(RequestEndReason.GivenUp, LastingReceiver.OpeningLimit, Tries: 1, RetryFailure.NoAnswer)
+            )
+        );
         _clock.Waiting.ShouldBe(0);
     }
 
@@ -598,119 +615,5 @@ public sealed class HubReaderTests
             Should.Throw<NotSupportedException>(() => Reader(start));
         }
         _script.Openings.ShouldBe(0);
-    }
-
-    /// <summary>A connector with one receiver, which gives what the test has put there.</summary>
-    private sealed class Script : IHubConnector, IHubReceiver
-    {
-        public static readonly HubEnding GivenUp = new(HubEndingKind.GivenUp, HubStep.Tcp);
-
-        private readonly Queue<HubDelivery> _deliveries = new();
-        private TaskCompletionSource _change = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        /// <summary>Openings end with this. Null if they don't.</summary>
-        public HubEnding? Refuses { get; set; }
-
-        /// <summary>Openings get no answer.</summary>
-        public bool IsSilent { get; set; }
-
-        public Stack<Exception> OpeningFails { get; } = new();
-
-        public Stack<Exception> CallFails { get; } = new();
-
-        /// <summary>The token of the last opening.</summary>
-        public CancellationToken Stop { get; private set; }
-
-        public int Openings { get; private set; }
-
-        public int Calls { get; private set; }
-
-        /// <summary>How many receivers are open.</summary>
-        public int Open { get; private set; }
-
-        public HubPlace Asked { get; private set; }
-
-        public long Connection => 3;
-
-        public void Give(params ReadOnlySpan<ReadOnlyMemory<byte>> messages)
-        {
-            if (messages.Length > 0)
-            {
-                Add(new HubDelivery(messages.ToArray()));
-            }
-        }
-
-        /// <summary>Gives one delivery, and keeps only a weak hold on it.</summary>
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        public WeakReference GiveAndForget(params ReadOnlySpan<ReadOnlyMemory<byte>> messages)
-        {
-            ReadOnlyMemory<byte>[] own = messages.ToArray();
-            Add(new HubDelivery(own));
-            return new WeakReference(own);
-        }
-
-        public void End(HubEnding ending) => Add(new HubDelivery(ending));
-
-        private void Add(HubDelivery delivery)
-        {
-            TaskCompletionSource change;
-            lock (_deliveries)
-            {
-                _deliveries.Enqueue(delivery);
-                (change, _change) = (_change, new(TaskCreationOptions.RunContinuationsAsynchronously));
-            }
-            change.SetResult();
-        }
-
-        public async Task<HubOpening> OpenAsync(ReceiverRequest request, CancellationToken stop)
-        {
-            Openings++;
-            Asked = request.Place;
-            Stop = stop;
-            if (OpeningFails.TryPop(out Exception? failure))
-            {
-                throw failure;
-            }
-            if (IsSilent)
-            {
-                TaskCompletionSource never = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                await never.Task.WaitAsync(stop).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                return new HubOpening(GivenUp);
-            }
-            if (Refuses is { } ending)
-            {
-                return new HubOpening(ending);
-            }
-            Open++;
-            return new HubOpening(this);
-        }
-
-        public async ValueTask<HubDelivery> ReceiveAsync(CancellationToken stop)
-        {
-            Calls++;
-            if (CallFails.TryPop(out Exception? failure))
-            {
-                throw failure;
-            }
-            while (true)
-            {
-                Task change;
-                lock (_deliveries)
-                {
-                    if (_deliveries.TryDequeue(out HubDelivery delivery))
-                    {
-                        return delivery;
-                    }
-                    change = _change.Task;
-                }
-                await change.WaitAsync(stop).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                if (stop.IsCancellationRequested)
-                {
-                    return default;
-                }
-            }
-        }
-
-        public void Close() => Open = 0;
     }
 }

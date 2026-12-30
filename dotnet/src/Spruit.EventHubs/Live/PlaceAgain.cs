@@ -1,0 +1,68 @@
+using Spruit.EventHubs.Reading;
+
+namespace Spruit.EventHubs.Live;
+
+/// <summary>What one message says of the place, after the hub was opened again.</summary>
+internal enum PlaceAgainStep
+{
+    /// <summary>The message was seen before the break. More has to come back.</summary>
+    NotYet,
+
+    /// <summary>The message was seen before the break, and with it all has come back. What comes next is new.</summary>
+    Proven,
+
+    /// <summary>The hub gives something else than before the break. The read can't go on here.</summary>
+    Another,
+}
+
+/// <summary>
+/// Says whether the hub gives again what it had given before a break. Only then does the read go on. The number alone proves nothing: a hub that has moved to its other
+/// region can give a new event under an old number.
+/// </summary>
+/// <remarks>
+/// It remembers two events at most: the last one that the read has given, and the newest one behind it that could not be read. Those between the two need not be
+/// remembered, since the newest one has to come back as it was. It waits for nothing and asks nobody. For one opening.
+/// </remarks>
+/// <param name="last">The last event as the hub gave it, or the one at which the read began. Null if there is none.</param>
+/// <param name="unreadable">The newest event behind it that was reported as unreadable. Null if there is none.</param>
+internal sealed class PlaceAgain(Reference? last, Reference? unreadable)
+{
+    private bool _lastIsBack = last is null;
+    private long? _before;
+
+    /// <summary>Nothing has to come back, so the place needs no proof.</summary>
+    public bool NeedsNothing => last is null && unreadable is null;
+
+    /// <summary>The event that has to come back next. Null if there is none.</summary>
+    public Reference? Awaited => _lastIsBack ? unreadable : last;
+
+    /// <summary>Takes the hub's next message. Not after <see cref="PlaceAgainStep.Proven"/> or <see cref="PlaceAgainStep.Another"/>.</summary>
+    /// <param name="came">Its number, time and offset. A message without one of them ends the read before this is asked.</param>
+    /// <param name="isReadable">
+    /// Whether it can be read. For the last event that changes nothing: the program has had it, and its place is the same (decision 0113, point 8).
+    /// </param>
+    public PlaceAgainStep Take(Reference came, bool isReadable)
+    {
+        long number = came.Position.SequenceNumber;
+        if (number <= _before)
+        {
+            return PlaceAgainStep.Another;
+        }
+        _before = number;
+        if (!_lastIsBack)
+        {
+            _lastIsBack = came == last;
+            return !_lastIsBack ? PlaceAgainStep.Another
+                : unreadable is null ? PlaceAgainStep.Proven
+                : PlaceAgainStep.NotYet;
+        }
+        if (unreadable is not { } newest || isReadable)
+        {
+            return PlaceAgainStep.Another;
+        }
+        // The lower ones were reported too. The newest one says whether they are the same.
+        return number < newest.Position.SequenceNumber ? PlaceAgainStep.NotYet
+            : came == newest ? PlaceAgainStep.Proven
+            : PlaceAgainStep.Another;
+    }
+}

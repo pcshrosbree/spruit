@@ -1,10 +1,18 @@
 using Spruit.EventHubs.Reading;
+using Spruit.EventHubs.Retries;
 
 namespace Spruit.EventHubs.Live;
 
 /// <summary>
-/// Why a live read ended. It has one of the reasons, in Spruit's own values. The only text of the hub's is the offset in <see cref="Mismatch"/>: whoever puts
-/// that into a message cuts and escapes it.
+/// After a break, the hub does not give again what it had given before. So nobody can tell whether events are missing in between (decision 0110).
+/// </summary>
+/// <param name="Expected">The event that had to come again, as the hub had given it.</param>
+/// <param name="Found">What the hub gives instead. Null if it refuses the place.</param>
+internal sealed record PlaceLost(Reference Expected, Reference? Found);
+
+/// <summary>
+/// Why a live read ended. It has one of the reasons, in Spruit's own values. The only texts of the hub's are the offsets in <see cref="Mismatch"/> and
+/// <see cref="PlaceLost"/>: whoever puts one into a message cuts and escapes it. <see cref="Tries"/> can hold an exception of the program's own strategy.
 /// </summary>
 internal sealed record LiveFailure
 {
@@ -12,6 +20,12 @@ internal sealed record LiveFailure
 
     /// <summary>The receiver did not open, or has ended. Null for the other reasons.</summary>
     public HubEnding? Ending { get; private init; }
+
+    /// <summary>How long and how often Spruit had tried, and why it stopped. <see cref="Ending"/> says what had failed last. Null for the other reasons.</summary>
+    public RequestEnd? Tries { get; private init; }
+
+    /// <summary>After a break, the hub gives something else than before. Null for the other reasons.</summary>
+    public PlaceLost? PlaceLost { get; private init; }
 
     /// <summary>A message says no usable number, time or offset, or its number does not rise. Null for the other reasons.</summary>
     public LiveError? Error { get; private init; }
@@ -29,6 +43,13 @@ internal sealed record LiveFailure
     public long? LastSequenceNumber { get; init; }
 
     public static LiveFailure Of(HubEnding ending) => new() { Ending = ending };
+
+    /// <summary>There is no other try.</summary>
+    /// <param name="ending">What had failed last. Null if nothing has: the strategy can give up before the first try.</param>
+    /// <param name="tries">How the tries ended.</param>
+    public static LiveFailure Of(HubEnding? ending, RequestEnd tries) => new() { Ending = ending, Tries = tries };
+
+    public static LiveFailure Of(PlaceLost place) => new() { PlaceLost = place };
 
     public static LiveFailure Of(LiveError error) => new() { Error = error };
 

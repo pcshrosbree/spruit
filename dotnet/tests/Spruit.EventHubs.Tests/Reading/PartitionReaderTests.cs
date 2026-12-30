@@ -19,8 +19,6 @@ namespace Spruit.EventHubs.Tests.Reading;
 /// </summary>
 public sealed class PartitionReaderTests
 {
-    private static readonly HubEnding s_broken = new(HubEndingKind.ConnectionFailed, HubStep.Receiving);
-
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
     /// <summary>Stands before the hub, and can do something else as a receiver opens.</summary>
@@ -723,9 +721,9 @@ public sealed class PartitionReaderTests
             {
                 await ShouldGiveAsync(reader, ReadOrigin.Live, 3);
             }
-            hub.Partition().EndReceivers(s_broken.Kind);
+            hub.Partition().EndReceivers(HubEndingKind.AnotherReader);
             PartitionFailure failure = await ShouldFailAsync(reader);
-            failure.Hub.ShouldNotBeNull().Ending.ShouldNotBeNull().Kind.ShouldBe(s_broken.Kind);
+            failure.Hub.ShouldNotBeNull().Ending.ShouldNotBeNull().Kind.ShouldBe(HubEndingKind.AnotherReader);
             (failure.Files, failure.LastSequenceNumber).ShouldBe((null, last));
         });
 
