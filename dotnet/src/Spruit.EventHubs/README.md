@@ -88,15 +88,15 @@ errors, asynchronous programs and tests.
 
 **Built, not yet exposed:** some parts of the reader are in this package already, with tests, and no program can call them yet. There is code that
 
-- reads a partition's files one after the other from memory;
-- signs in to Azure Storage, lists a partition's files, and reads them one after the other, so far only from the earliest event on;
+- reads a partition's files one after the other from memory, from each kind of start and from a checkpoint;
+- signs in to Azure Storage, lists a partition's files, and reads them one after the other, from the same places;
 - makes an event from the bytes of a live message;
 - asks a hub over HTTPS how far a partition goes, and reads the answer;
 - opens an encrypted connection to a hub, with AMQP on it;
 - gets a token for the hub from your credential, hands it to the hub on that connection, and renews it in time;
 - receives the messages of one partition from a hub, makes events of them, and tries to open the hub again after a break;
-- goes on from the files to the hub in one stream, if the hub still has the last event of the files, and looks for new files as long as it
-  hasn't.
+- goes on from the files to the hub in one stream, so far only in a read from the earliest event. Before it does, it looks in the hub for the last event of the files,
+  and it can look for new files if the hub doesn't have it.
 
 No program can read from storage or from a hub,
 since no public call leads there.

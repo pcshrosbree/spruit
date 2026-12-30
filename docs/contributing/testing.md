@@ -110,7 +110,7 @@ In C# and F#, put the same three paragraphs in the test's XML doc comment, insid
 > [`testdata/stream/`](../../testdata/stream/README.md) and
 > [`testdata/partition/`](../../testdata/partition/README.md). Their tests compare the results
 > with what those files expect. Almost all of these files are made up. Both also run the small lists in
-> [`testdata/partition-lists/`](../../testdata/partition-lists/README.md), whose streams a function works out from the rules, but for those in which a request or a block fails: no library runs these yet. The first cases for the live hub are in
+> [`testdata/partition-lists/`](../../testdata/partition-lists/README.md), whose streams a function works out from the rules. Both run `lists.jsonl`, and only .NET runs `failed-requests.jsonl`. No library runs `failed-blocks.jsonl` yet. The first cases for the live hub are in
 > [`testdata/live/`](../../testdata/live/README.md). The tests of both libraries read each message of these cases. In both, tests with a stand-in for the hub also run whole streams.
 > .NET runs all the cases that need the hub alone. Rust leaves out those that start at or after a sequence number or an offset, or at the newest event, and those in which the connection breaks.
 > Of the cases that read files first, both run those that start at the earliest event, Rust without those in which the reader has to stay in the files once they have run out, or in which the connection breaks.

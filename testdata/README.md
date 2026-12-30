@@ -12,7 +12,7 @@ mode changes and gap items, the case's format says what may differ.
 | `capture/`, `stream/` | all | all |
 | `partition/` | all, but not `first_checkpoint` | all, but not `first_checkpoint` |
 | `partition-lists/lists.jsonl` | all | all |
-| `partition-lists/failed-requests.jsonl` | not yet | not yet |
+| `partition-lists/failed-requests.jsonl` | all | not yet |
 | `partition-lists/failed-blocks.jsonl` | not yet | not yet |
 | `live/`: each message by itself | all | all |
 | `live/`: whole streams that need the hub alone | all | not those that start at or after a sequence number or an offset, or at the newest event, and not those in which the connection breaks |

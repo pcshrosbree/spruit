@@ -196,6 +196,7 @@ This is what exists in each language today:
 | Ask storage for one part of a file | built, not yet exposed | built, not yet exposed |
 | Read one Capture file from storage | built, not yet exposed: part by part | built, not yet exposed: whole files of up to 64 MiB |
 | Read a partition's Capture files from storage, one after the other, from the earliest event | built, not yet exposed | built, not yet exposed: small partitions, whose files are all in memory together |
+| Begin a read of a partition's files from storage at a sequence number, at a time, at or behind an offset, behind the newest event in the files, or at a checkpoint | built, not yet exposed | no code yet |
 | Sign in to storage before a request | built, not yet exposed | built, not yet exposed |
 | Get a new token for storage before the old one runs out | built, not yet exposed | built, not yet exposed |
 | Try a request to storage again, with waits and a time limit | built, not yet exposed | built, not yet exposed |
@@ -204,8 +205,8 @@ This is what exists in each language today:
 | Make an event from the bytes of a live message | built, not yet exposed | built, not yet exposed |
 | Read the hub's answer on how far a partition goes | built, not yet exposed | built, not yet exposed |
 | Ask the hub that question, over HTTPS | built, not yet exposed | no code yet |
-| Open an encrypted connection to a hub | built, not yet exposed | no code yet |
-| Open an AMQP connection on it, and notice when it breaks or falls silent | built, not yet exposed | no connection yet; the code for the frames and commands that a receiver needs is built, not yet exposed |
+| Open an encrypted connection to a hub | built, not yet exposed | built, not yet exposed |
+| Open an AMQP connection on it, and notice when it breaks or falls silent | built, not yet exposed | not yet. The code for the frames and commands that a receiver needs is built, not yet exposed |
 | Hand the hub a token on it, and hear whether the hub takes it | built, not yet exposed | no code yet |
 | Get the token for a hub from your credential, and renew it in time | built, not yet exposed | no code yet |
 | Receive the messages of one partition from a hub | built, not yet exposed | no code yet |
@@ -214,7 +215,7 @@ This is what exists in each language today:
 | Go on from the files to the hub in one stream, once the files have run out | built, not yet exposed | built, not yet exposed: without the connection to a hub |
 | Look for new files as long as the hub can't take over | built, not yet exposed | no code yet |
 
-**Built, not yet exposed** means: the code is in the libraries, with tests. There is no public API for it yet. A partition's files are read from storage only from the earliest event on.
+**Built, not yet exposed** means: the code is in the libraries, with tests. There is no public API for it yet. In Rust, a partition's files are read from storage only from the earliest event on.
 
 **A program can read one Capture file,** in .NET and in Rust: from a local disk, one block at a time, or from
 its bytes.
@@ -224,9 +225,9 @@ shared [partition cases](testdata/partition/README.md), which cover each kind of
 program can call it yet. It gets a list of files, each either whole in memory or marked as changed,
 gone or archived, and the read ends with that list. By itself, it asks no storage for files.
 
-**In .NET, the same rules also read a partition's files from storage,** from the earliest event to the end of the list. It lists the files, and then gets
+**In .NET, the same rules also read a partition's files from storage,** to the end of the list. The read can begin at the earliest event, at a sequence number, at a time, at or behind an offset, behind the newest event in the files, or at a checkpoint. If a checkpoint names an event, it says whether to resume at that event or right behind it. The readers don't give checkpoints with their items yet. Spruit lists the files, and then gets
 one part of one file at a time. Our tests read the same files with it, from a server of our own, and with the reader from memory, and compare the two. In [one run on Azure](spikes/results/first-read-run.md), with one small hub, it gave the events of two partitions' files, each once and in order.
-The other starts and reading ahead are still missing.
+Reading ahead is still missing.
 
 **A second reader in .NET goes on from the files to the hub, in one stream.** When the files have run out, it lists them again, and reads the new ones that come after the last file with an event. If they bring no event, it looks in the hub for the last event of the files. Once the hub has it, the read goes live. Until then, it stays in the files and lists them again from time to time. If the hub has a different event under the same sequence number, a gap item reports it, and the read stays in the files too.
 
@@ -253,7 +254,7 @@ renews it in time. It opens a receiver for one partition at a given place, and g
 
 **Rust has a reader of one partition from a hub, and one that goes on from the files to the hub, but not the receiver under them.** In our tests, a hub in memory gives them the messages. The first can begin at the earliest event, or at or behind a given event. The second begins at the earliest event only, takes files that are whole in memory, and looks for no new ones. If the hub no longer has the last event of the files, that read ends with an error. So it does if the hub gives no event in time, at the first comparison of the two sources or at the switch. If the receiver fails, either read ends with an error too, and doesn't open the hub again. At a jump in the numbers, both normally ask the hub what it still holds, as .NET's do. If no answer helps and the read goes on, a gap item comes first. In our tests, the hub in memory answers. Nothing sends that question to a real hub yet.
 
-**The next part in .NET is the other starts** for a read from storage, and then for one that goes on to the hub. In Rust, the next part is the receiver that connects to a hub, with Spruit's own code for AMQP ([decision 0160](docs/decisions/0160-rust-speaks-amqp-itself.md)).
+**The next part in .NET is the other starts** for a read that goes from the files on to the hub. In Rust, the next part is the receiver that connects to a hub, with Spruit's own code for AMQP ([decision 0160](docs/decisions/0160-rust-speaks-amqp-itself.md)).
 
 What the partition cases leave out is listed on their page. The AMQP messages in `testdata/live/` are made up. The first
 59 recorded ones are in [`testdata/pairs/`](testdata/pairs/README.md), and more are to come ([#19](https://github.com/pcshrosbree/spruit/issues/19)).
