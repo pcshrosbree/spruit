@@ -70,7 +70,7 @@ internal sealed class RequestWait : ITryReport, IDisposable, IAsyncDisposable
     private TimeSpan Now => _clock.GetElapsedTime(_began);
 
     /// <summary>Begins to wait, with a timer if nothing has settled it so far. To be called once.</summary>
-    /// <returns>What ended it. It never fails.</returns>
+    /// <returns>What ended it. The task never fails. The call itself can: it needs the clock and a timer.</returns>
     public Task<WaitEnd> SettledAsync()
     {
         lock (_gate)

@@ -1,5 +1,3 @@
-using System.Runtime.CompilerServices;
-
 namespace Spruit.EventHubs.Retries;
 
 /// <summary>
@@ -13,6 +11,7 @@ namespace Spruit.EventHubs.Retries;
 /// <param name="limit">For all tries, the waits, room and the token. Null for none.</param>
 /// <param name="clock">The clock.</param>
 /// <param name="cancellationToken">The program's.</param>
+#pragma warning disable CA1001 // The wait and the way to stop its work are let go of at the end of each wait, and by RunAsync if anything fails.
 internal sealed class RequestRun<T>(
     RequestKind kind,
     IRequestWork<T> work,
@@ -22,6 +21,7 @@ internal sealed class RequestRun<T>(
     TimeProvider clock,
     CancellationToken cancellationToken
 )
+#pragma warning restore CA1001
 {
     /// <summary>The limit runs from here: the request is made when the page or the part is needed.</summary>
     private readonly long _began = clock.GetTimestamp();
@@ -47,6 +47,17 @@ internal sealed class RequestRun<T>(
 
     /// <summary>What the one look at that has found. If memory was lacking and nothing was thrown, it is a lack too.</summary>
     private LackLook _lack;
+
+    /// <summary>What the request waits for now. Null between two waits, and while work waits that keeps the time itself.</summary>
+#pragma warning disable IDISP006 // As above.
+    private RequestWait? _wait;
+#pragma warning restore IDISP006
+
+    /// <summary>Stops the work that is under way. Null if there is none, or if it hears of the end by itself.</summary>
+    private WorkStop? _stop;
+
+    /// <summary>A try has gone out, and the request has not decided about it yet.</summary>
+    private bool _tryIsOut;
 
     private RequestTime Now
     {
@@ -100,37 +111,55 @@ internal sealed class RequestRun<T>(
     /// </summary>
     public async Task RunAsync()
     {
-        // The loop stands here, and not in an async method of its own: if this one can't begin to wait, the loop has ended too. Otherwise it could go on, and call the
-        // strategy beside what follows.
+        // Every wait of the request stands here, and what comes before it and behind it is in plain methods. So if a wait can't begin, no other method of the request is
+        // left that could go on beside what follows.
         try
         {
             while (_first is null && _steps.Step is not RequestStep.Done)
             {
                 switch (_steps.Step)
                 {
-                    case RequestStep.Prepare:
-                        if (await PrepareAsync(isAfterWait: false).ConfigureAwait(false))
-                        {
-                            GoOn(_steps.Ready);
-                        }
-                        break;
-                    case RequestStep.Wait:
-                        if (
-                            await WaitAsync(_steps.Wait).ConfigureAwait(false)
-                            && (work.HasToken || await PrepareAsync(isAfterWait: true).ConfigureAwait(false))
-                        )
-                        {
-                            GoOn(_steps.WaitIsOver);
-                        }
-                        break;
-                    case RequestStep.Send:
-                        await SendAsync().ConfigureAwait(false);
-                        break;
                     case RequestStep.Pause:
-                        if (await WaitAsync(RequestSteps.PauseAfterNo).ConfigureAwait(false))
+                        RequestWait pause = BeginToWait(RequestSteps.PauseAfterNo);
+                        if (TimeHasPassed(await pause.SettledAsync().ConfigureAwait(false)))
                         {
                             GoOn(_steps.PauseIsOver);
                         }
+                        break;
+                    case RequestStep.Wait:
+                        if (_steps.Wait > TimeSpan.Zero)
+                        {
+                            RequestWait granted = BeginToWait(_steps.Wait);
+                            if (!TimeHasPassed(await granted.SettledAsync().ConfigureAwait(false)))
+                            {
+                                break;
+                            }
+                        }
+                        if (work.HasToken)
+                        {
+                            GoOn(_steps.WaitIsOver);
+                            break;
+                        }
+                        goto case RequestStep.Prepare;
+                    case RequestStep.Prepare:
+                        if (MayPrepare())
+                        {
+                            Task<bool> prepared = BeginToPrepareAsync();
+                            // Without a wait, the work keeps the time itself, and is waited for alone.
+                            WaitEnd end = _wait is { } look
+                                ? await look.SettledAsync().ConfigureAwait(false)
+                                : WaitEnd.Came;
+                            HearPrepared(end, end is WaitEnd.Came && await prepared.ConfigureAwait(false));
+                        }
+                        break;
+                    case RequestStep.Send:
+                        RequestWait answer = BeginToWait(limit, countsSilence: true);
+                        Task<TryAnswer<T>> sent = BeginToSendAsync(answer);
+                        WaitEnd ended = await answer.SettledAsync().ConfigureAwait(false);
+                        // An outcome that is there goes before the limit and a cancellation, also if the wait has heard of those first. It does not go before the
+                        // silence: the first byte of an answer that comes in time would have ended that. This is the one look whether the try is over.
+                        bool isOver = ended is not WaitEnd.Silence && sent.IsCompleted;
+                        HearTry(ended, isOver ? await sent.ConfigureAwait(false) : null);
                         break;
                     default:
                         Ask();
@@ -141,6 +170,7 @@ internal sealed class RequestRun<T>(
         catch (Exception failure)
         {
             NoteIfLack(failure);
+            GiveUp();
             EndAsNoted();
             if (_first is null)
             {
@@ -152,6 +182,51 @@ internal sealed class RequestRun<T>(
         {
             EndAsNoted();
         }
+    }
+
+    /// <summary>Something has failed. Nobody waits any more for what is under way, and nobody else would tell it.</summary>
+    private void GiveUp()
+    {
+        // Each step has its turn, whatever the one before it does.
+        try
+        {
+            if (_tryIsOut)
+            {
+                TryIsOver(counts: false);
+            }
+        }
+#pragma warning disable CA1031 // What failed first counts, and a mistake of Spruit's own does not hide a lack of memory.
+        catch (Exception another)
+#pragma warning restore CA1031
+        {
+            NoteIfLack(another);
+        }
+        WorkStop? stop = _stop;
+        _stop = null;
+        try
+        {
+            try
+            {
+                stop?.Tell();
+            }
+            finally
+            {
+                LetGoOfTheWait();
+            }
+        }
+#pragma warning disable CA1031 // The same.
+        catch (Exception another)
+#pragma warning restore CA1031
+        {
+            NoteIfLack(another);
+        }
+    }
+
+    private void LetGoOfTheWait()
+    {
+        RequestWait? wait = _wait;
+        _wait = null;
+        wait?.Dispose();
     }
 
     /// <summary>The strategy hears of the end, and what was noted ends the request, by then or by what the strategy does now.</summary>
@@ -312,66 +387,68 @@ internal sealed class RequestRun<T>(
         }
     }
 
-    /// <summary>Gets room and a token, before a question for a wait or after one.</summary>
-    /// <returns>False if the request does not go on from here.</returns>
-    private async Task<bool> PrepareAsync(bool isAfterWait)
+    /// <summary>Whether the request goes on from here at all.</summary>
+    private bool MayPrepare()
     {
         bool isCancelled = cancellationToken.IsCancellationRequested;
-        if (isCancelled || Now.IsUp)
-        {
-            _steps.Stop(isCancelled, Now);
-            return false;
-        }
-        if (work.KeepsTime)
-        {
-            return await PrepareAsync(isAfterWait, cancellationToken).ConfigureAwait(false) || HearWhyNot();
-        }
-        RequestWait wait = new(clock, _began, limit, countsSilence: false, cancellationToken);
-        await using ConfiguredAsyncDisposable letsGo = wait.ConfigureAwait(false);
-        try
-        {
-            return await PrepareWithinAsync(wait, isAfterWait).ConfigureAwait(false);
-        }
-        catch (Exception failure)
-        {
-            // Before the wait is let go of, since that can fail too.
-            NoteIfLack(failure);
-            throw;
-        }
-    }
-
-    /// <summary>The same with a wait that ends it at the limit or with a cancellation.</summary>
-    private async Task<bool> PrepareWithinAsync(RequestWait wait, bool isAfterWait)
-    {
-        WorkStop stop = new();
-        Task<bool> prepared = PrepareAsync(isAfterWait, stop.Token);
-        wait.ComesWith(prepared);
-        WaitEnd end = await wait.SettledAsync().ConfigureAwait(false);
-        if (end is not WaitEnd.Came)
-        {
-            _steps.Stop(end is WaitEnd.Cancelled, Now);
-            stop.Tell();
-            return false;
-        }
-        if (await prepared.ConfigureAwait(false))
+        if (!isCancelled && !Now.IsUp)
         {
             return true;
         }
-        if (wait.CameAfter(limit))
-        {
-            // The strategy can block this thread beyond the limit while a token is looked for. What was over first counts.
-            _steps.Stop(isCancelled: false, Now);
-            return false;
-        }
-        return HearWhyNot();
+        _steps.Stop(isCancelled, Now);
+        return false;
     }
 
-    private Task<bool> PrepareAsync(bool isAfterWait, CancellationToken stop) =>
-        isAfterWait ? work.PrepareAfterWaitAsync(Now.Left, stop) : work.PrepareAsync(Now.Left, stop);
+    /// <summary>Begins to get room and a token, before a question for a wait or after one.</summary>
+    private Task<bool> BeginToPrepareAsync()
+    {
+        if (work.KeepsTime)
+        {
+            return PrepareAsync(cancellationToken);
+        }
+        RequestWait wait = BeginToWait(limit, countsSilence: false);
+        _stop = new WorkStop();
+        Task<bool> prepared = PrepareAsync(_stop.Token);
+        wait.ComesWith(prepared);
+        return prepared;
+    }
 
-    /// <summary>The preparation has brought nothing, and says why. That was decided once, so nobody looks at the time again.</summary>
-    /// <returns>False: the request does not go on from here.</returns>
-    private bool HearWhyNot()
+    private Task<bool> PrepareAsync(CancellationToken stop) =>
+        _steps.Step is RequestStep.Wait
+            ? work.PrepareAfterWaitAsync(Now.Left, stop)
+            : work.PrepareAsync(Now.Left, stop);
+
+    /// <summary>The preparation is over, or the limit or a cancellation has ended the wait for it.</summary>
+    private void HearPrepared(WaitEnd end, bool isThere)
+    {
+        if (end is WaitEnd.Came)
+        {
+            // Nobody has to tell it to stop any more, whatever fails from here on.
+            _stop = null;
+            if (!isThere)
+            {
+                HearWhyNot();
+            }
+        }
+        else
+        {
+            _steps.Stop(end is WaitEnd.Cancelled, Now);
+            _stop?.Tell();
+            _stop = null;
+        }
+        LetGoOfTheWait();
+        // Only now: if the lines above fail, the strategy hears of its wait with the values of the last question that it was asked.
+        if (isThere)
+        {
+            GoOn(_steps.Step is RequestStep.Wait ? _steps.WaitIsOver : _steps.Ready);
+        }
+    }
+
+    /// <summary>
+    /// The preparation has brought nothing, and says why. What the strategy threw and a lack of memory count without a look at the clock. Anything else gives way to the
+    /// limit, if the preparation came after that: the strategy can block this thread beyond it while a token is looked for.
+    /// </summary>
+    private void HearWhyNot()
     {
         switch (work.NotPrepared)
         {
@@ -381,6 +458,9 @@ internal sealed class RequestRun<T>(
             case { Reason: RequestEndReason.LacksMemory }:
                 NoteLack();
                 break;
+            case var _ when _wait?.CameAfter(limit) is true:
+                _steps.Stop(isCancelled: false, Now);
+                break;
             case { Reason: var reason }:
                 _steps.Stop(reason is RequestEndReason.Cancelled, Now);
                 break;
@@ -388,7 +468,6 @@ internal sealed class RequestRun<T>(
                 _steps.HasNoToken(Now);
                 break;
         }
-        return false;
     }
 
     /// <summary>The moment when this time has passed from now on, counted from the request's beginning. It cannot overflow.</summary>
@@ -398,92 +477,91 @@ internal sealed class RequestRun<T>(
         return TimeSpan.FromTicks(now > long.MaxValue - time.Ticks ? long.MaxValue : now + time.Ticks);
     }
 
-    /// <summary>Lets the time pass.</summary>
-    /// <returns>False if the request does not go on from here.</returns>
-    private async Task<bool> WaitAsync(TimeSpan time)
+    /// <summary>Begins to let the time pass.</summary>
+    private RequestWait BeginToWait(TimeSpan time)
     {
-        if (time == TimeSpan.Zero)
-        {
-            return true;
-        }
         TimeSpan until = After(time);
-        RequestWait wait = new(clock, _began, limit < until ? limit : until, countsSilence: false, cancellationToken);
-        await using ConfiguredAsyncDisposable letsGo = wait.ConfigureAwait(false);
-        try
+        return BeginToWait(limit < until ? limit : until, countsSilence: false);
+    }
+
+    /// <summary>The one place that makes a wait. There is one at a time.</summary>
+    /// <param name="until">When it is over at the latest. Null for never.</param>
+    /// <param name="countsSilence">Whether silence from storage ends it too.</param>
+    private RequestWait BeginToWait(TimeSpan? until, bool countsSilence)
+    {
+#pragma warning disable IDISP003 // The one before is let go of already.
+        return _wait = new RequestWait(clock, _began, until, countsSilence, cancellationToken);
+#pragma warning restore IDISP003
+    }
+
+    /// <summary>A wait for time alone is over. If the limit is over too, the steps see that by the time.</summary>
+    /// <returns>False if the program has cancelled.</returns>
+    private bool TimeHasPassed(WaitEnd end)
+    {
+        if (end is not WaitEnd.TimeIsOver)
         {
-            if (await wait.SettledAsync().ConfigureAwait(false) is WaitEnd.TimeIsOver)
-            {
-                // If the limit is over too, the steps see that by the time.
-                return true;
-            }
             _steps.Stop(isCancelled: true, Now);
-            return false;
         }
-        catch (Exception failure)
-        {
-            // Before the wait is let go of, since that can fail too.
-            NoteIfLack(failure);
-            throw;
-        }
+        LetGoOfTheWait();
+        return end is WaitEnd.TimeIsOver;
     }
 
     /// <summary>
-    /// Sends one try, and gives it up when the time is up, the program cancels or storage is silent. An answer that comes
+    /// Sends one try. It is given up when storage is silent, and when the time is up or the program cancels, unless it is over by the one look that follows. What comes
     /// later is dropped.
     /// </summary>
-    private async Task SendAsync()
+    /// <param name="wait">Hears of the try's bytes and of its end.</param>
+    private Task<TryAnswer<T>> BeginToSendAsync(RequestWait wait)
     {
-        WorkStop stop = new();
-        RequestWait wait = new(clock, _began, limit, countsSilence: true, cancellationToken);
-        await using ConfiguredAsyncDisposable letsGo = wait.ConfigureAwait(false);
-        TryAnswer<T>? came = null;
-        WaitEnd end;
-        try
-        {
-            Task<TryAnswer<T>> sent = work.SendAsync(wait, stop.Token);
-            wait.ComesWith(sent);
-            end = await wait.SettledAsync().ConfigureAwait(false);
-            // An outcome that is there goes before the limit and a cancellation, also if the wait has heard of those first. It does not go before
-            // the silence: the first byte of an answer that comes in time would have ended that.
-            if (end is not WaitEnd.Silence && sent.IsCompleted)
-            {
-                came = await sent.ConfigureAwait(false);
-            }
-        }
-        catch (Exception failure)
-        {
-            // Memory can be lacking for a timer, or for the try itself. The wait is let go of behind this, and that can fail too.
-            NoteIfLack(failure);
-            // Nobody would wait for the try any more, and nobody would tell it.
-            work.TryIsOver(counts: false);
-            stop.Tell();
-            throw;
-        }
+        _stop = new WorkStop();
+        _tryIsOut = true;
+        Task<TryAnswer<T>> sent = work.SendAsync(wait, _stop.Token);
+        wait.ComesWith(sent);
+        return sent;
+    }
+
+    private void TryIsOver(bool counts)
+    {
+        _tryIsOut = false;
+        work.TryIsOver(counts);
+    }
+
+    /// <summary>The wait for a try is over.</summary>
+    /// <param name="end">What has ended it.</param>
+    /// <param name="came">What the try has brought. Null if it was not over, and is given up.</param>
+    private void HearTry(WaitEnd end, TryAnswer<T>? came)
+    {
         if (came is { } answer)
         {
+            // It has ended by itself.
+            _stop = null;
             _brought = answer.Answer;
             _isAnswer = answer.Outcome is { Failure: null, LacksMemory: false };
             if (answer.Outcome.LacksMemory)
             {
                 NoteLack();
             }
-            work.TryIsOver(counts: true);
+            TryIsOver(counts: true);
             if (_first is null)
             {
                 _steps.TryIsOver(answer.Outcome, Now);
             }
-            return;
-        }
-        work.TryIsOver(counts: false);
-        if (end is WaitEnd.Silence)
-        {
-            FailsWithNothing(RetryFailure.NoAnswer);
         }
         else
         {
-            _steps.Stop(end is WaitEnd.Cancelled, Now);
+            TryIsOver(counts: false);
+            if (end is WaitEnd.Silence)
+            {
+                FailsWithNothing(RetryFailure.NoAnswer);
+            }
+            else
+            {
+                _steps.Stop(end is WaitEnd.Cancelled, Now);
+            }
+            _stop?.Tell();
+            _stop = null;
         }
-        stop.Tell();
+        LetGoOfTheWait();
     }
 
     /// <summary>The try has failed and has left nothing. What an earlier one has left does not belong to this failure.</summary>
