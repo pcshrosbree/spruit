@@ -1,9 +1,9 @@
 //! Numbers as texts. Each form is compared byte by byte (ENV-2), so that one value has one text.
 
-/// How many digits a number has in `sequence` and `spruitconfirmed`.
+/// How many digits a number has in `spruitnumber` and `spruitconfirmed`.
 const PADDED: usize = 20;
 
-/// A number in the form of `sequence`: 20 digits with leading zeros. `None` also for a number above [`i64::MAX`].
+/// A number in the form of `spruitnumber`: 20 digits with leading zeros. `None` also for a number above [`i64::MAX`].
 pub(crate) fn padded(text: &str) -> Option<i64> {
     if text.len() != PADDED {
         return None;

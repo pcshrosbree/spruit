@@ -4,7 +4,7 @@ use crate::EnvelopeFailure;
 use crate::crc32c::Crc32c;
 use crate::digits;
 use crate::field::{
-    CLOSING, CONFIRMED, ENDED, Field, ID, PARTITION_KEY, RUN, SEQUENCE, SOURCE, Texts,
+    CLOSING, CONFIRMED, ENDED, Field, ID, NUMBER, PARTITION_KEY, RUN, SOURCE, Texts,
 };
 
 /// What a check value of this version of the format begins with.
@@ -32,7 +32,7 @@ fn checksum(texts: &Texts<'_>) -> u32 {
     let lines = [
         (SOURCE, Some(texts.source)),
         (ID, Some(texts.id)),
-        (SEQUENCE, Some(texts.sequence)),
+        (NUMBER, Some(texts.number)),
         (PARTITION_KEY, texts.partition_key),
         (RUN, Some(texts.run)),
         (CONFIRMED, Some(texts.confirmed)),

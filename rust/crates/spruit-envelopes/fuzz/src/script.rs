@@ -75,7 +75,7 @@ impl<'i> Script<'i> {
         Some(names[self.below(names.len())].clone())
     }
 
-    /// A number of the format, or one just outside it.
+    /// A number inside or outside the format.
     fn number(&mut self) -> i128 {
         let small = i128::from(self.byte());
         match self.below(4) {
@@ -98,22 +98,22 @@ impl<'i> Script<'i> {
         event
     }
 
-    /// An event with a right check value, one without Spruit's own fields, or an empty one.
+    /// An event with a right check value, one with none of Spruit's own fields or with the number alone, or an empty one.
     fn sound_event(&mut self) -> Event {
         let kind = self.below(8);
         if kind == 7 {
             return Event::default();
         }
         let prefix = PREFIXES[self.below(PREFIXES.len())];
-        if kind == 6 {
-            other_cloud_event(prefix)
-        } else {
-            sound_event(prefix)
+        match kind {
+            5 => event_with_the_number_alone(prefix),
+            6 => other_cloud_event(prefix),
+            _ => sound_event(prefix),
         }
     }
 
     fn change(&mut self, event: &mut Event) {
-        match self.below(12) {
+        match self.below(13) {
             0 => {
                 let (name, value) = (self.name(), self.value());
                 event.set(&name, value);
@@ -124,7 +124,7 @@ impl<'i> Script<'i> {
             }
             2 => self.edit(event),
             3 => self.move_to_another_name(event),
-            4 => self.set_number(event, "sequence"),
+            4 => self.set_number(event, "spruitnumber"),
             5 => self.set_number(event, "spruitconfirmed"),
             6 => {
                 // The script can have changed it by now.
@@ -133,7 +133,7 @@ impl<'i> Script<'i> {
                 let ended = self.ended(own);
                 // Only the first event of a run can have this field.
                 if !self.is_one_in(8) {
-                    set(event, "sequence", padded(1));
+                    set(event, "spruitnumber", padded(1));
                     set(event, "spruitconfirmed", padded(0));
                 }
                 set(event, "spruitended", ended);
@@ -145,6 +145,7 @@ impl<'i> Script<'i> {
             }
             9 => event.content_type = self.content_type(),
             10 => self.set_content_type_property(event),
+            11 => self.set_no_field(event),
             _ => {
                 let (name, value) = (self.text(), self.value());
                 event.set(&name, value);
@@ -215,6 +216,20 @@ impl<'i> Script<'i> {
     fn set_number(&mut self, event: &mut Event, field: &str) {
         let number = self.number();
         set(event, field, padded(number));
+    }
+
+    /// Gives the event an attribute of CloudEvents that is no field of the format, under one prefix or two.
+    fn set_no_field(&mut self, event: &mut Event) {
+        let name = ["sequence", "sequence", "sequencetype"][self.below(3)];
+        for _ in 0..=self.below(2) {
+            let prefix = PREFIXES[self.below(PREFIXES.len())];
+            let value = if self.is_one_in(4) {
+                self.value()
+            } else {
+                Value::Text(padded(self.number()))
+            };
+            event.set(&format!("{prefix}{name}"), value);
+        }
     }
 
     fn content_type(&mut self) -> Option<String> {
@@ -388,7 +403,7 @@ pub fn sound_event(prefix: &str) -> Event {
         ("type", "com.example.reading"),
         ("source", "/plant-7/line-2"),
         ("id", "a-7"),
-        ("sequence", "00000000000000000007"),
+        ("spruitnumber", "00000000000000000007"),
         ("spruitrun", RUN),
         ("spruitconfirmed", "00000000000000000006"),
         // So that `seal` finds it under this prefix.
@@ -406,6 +421,14 @@ pub fn other_cloud_event(prefix: &str) -> Event {
     for field in OWN {
         event.remove(&format!("{prefix}{field}"));
     }
+    event
+}
+
+/// The same event with the number as the only field of Spruit's own.
+pub fn event_with_the_number_alone(prefix: &str) -> Event {
+    let mut event = other_cloud_event(prefix);
+    let number = Value::Text(padded(7));
+    event.set(&format!("{prefix}spruitnumber"), number);
     event
 }
 

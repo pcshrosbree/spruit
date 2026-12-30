@@ -18,14 +18,14 @@ LONGEST_ENDED = 5708
 PREFIXES = ("cloudEvents:", "cloudEvents_", "ce_")
 # The order of ENV-1.
 FIELDS = (
-    "specversion type source id sequence partitionkey spruitrun spruitconfirmed spruitcheck spruitended spruitclosing"
+    "specversion type source id partitionkey spruitnumber spruitrun spruitconfirmed spruitcheck spruitended spruitclosing"
 ).split()
 OURS = [name for name in FIELDS if name.startswith("spruit")]
 MAY_BE_ABSENT = {"partitionkey", "spruitended", "spruitclosing"}
 # The order of ENV-5.
-COVERED = "source id sequence partitionkey spruitrun spruitconfirmed spruitended spruitclosing".split()
+COVERED = "source id spruitnumber partitionkey spruitrun spruitconfirmed spruitended spruitclosing".split()
 READ_KEYS = {"name", "rules", "about", "contentType", "properties", "result", "reason", "closing"}
-WRITE_KEYS = {"name", "rules", "about", "given", "run", "sequence", "confirmed", "properties", "refused"}
+WRITE_KEYS = {"name", "rules", "about", "given", "run", "number", "confirmed", "properties", "refused"}
 GIVEN_KEYS = {"type", "source", "id", "partitionkey", "contentType", "attributes", "properties"}
 VALUES = {"text": str, "bytes": str, "long": int, "boolean": bool, "timestamp": int, "null": bool, "dropped": bool}
 
@@ -120,14 +120,14 @@ def forms_fit(values):
         return False
     if not all(values.get(name, b"x") for name in ("type", "source", "id", "partitionkey")):
         return False
-    if not all(re.fullmatch(rb"[0-9]{20}", values[name]) for name in ("sequence", "spruitconfirmed")):
+    if not all(re.fullmatch(rb"[0-9]{20}", values[name]) for name in ("spruitnumber", "spruitconfirmed")):
         return False
-    sequence = int(values["sequence"])
-    if not 1 <= sequence <= GREATEST or int(values["spruitconfirmed"]) >= sequence:
+    own = int(values["spruitnumber"])
+    if not 1 <= own <= GREATEST or int(values["spruitconfirmed"]) >= own:
         return False
     if values.get("spruitclosing", b"true") != b"true":
         return False
-    return "spruitended" not in values or (sequence == 1 and ended_fits(values["spruitended"], values["spruitrun"]))
+    return "spruitended" not in values or (own == 1 and ended_fits(values["spruitended"], values["spruitrun"]))
 
 
 def read(case):
@@ -145,7 +145,7 @@ def read(case):
     twice = [name for name in FIELDS if len(found.get(name, [])) > 1]
     if not found.keys() & set(OURS):
         sound = all(values.get(name) for name in ("type", "source", "id")) and values.get("specversion") == b"1.0"
-        return "another-cloud-event" if sound and not set(twice) & set(FIELDS[:6]) else "ordinary", None
+        return "another-cloud-event" if sound and not set(twice) & set(FIELDS[:5]) else "ordinary", None
     if twice:
         return "failed", "two-prefixes"
     if set(FIELDS) - MAY_BE_ABSENT - values.keys():
@@ -227,7 +227,7 @@ FORMATS = {
 
 def is_no_name(name):
     """Whether an attribute can't have this name (ENV-7)."""
-    taken = name in FIELDS or name in ("data", "sequencetype", "datacontenttype") or name.startswith("spruit")
+    taken = name in FIELDS or name in ("data", "datacontenttype") or name.startswith("spruit")
     return taken or not re.fullmatch("[a-z0-9]+", name)
 
 
@@ -263,8 +263,8 @@ def by_bytes(item):
 
 def write(case):
     """The properties that the writer makes, by ENV-7."""
-    given, sequence = case["given"], f"{case['sequence']:020}"
-    fields = {"specversion": "1.0", "sequence": sequence, "id": f"{case['run']}-{sequence}", "spruitrun": case["run"]}
+    given, own = case["given"], f"{case['number']:020}"
+    fields = {"specversion": "1.0", "spruitnumber": own, "id": f"{case['run']}-{own}", "spruitrun": case["run"]}
     fields["spruitconfirmed"] = f"{case['confirmed']:020}"
     fields |= {name: given[name] for name in FIELDS if name in given}
     fields["spruitcheck"] = check_value({name: text.encode() for name, text in fields.items()}).decode()
@@ -317,7 +317,7 @@ def write_fault(case):
         return why
     if not set(case["given"]) <= GIVEN_KEYS or ("properties" in case) == ("refused" in case):
         return "it gives something that the README doesn't name, or has both results or none"
-    numbers = case["confirmed"], case["sequence"]
+    numbers = case["confirmed"], case["number"]
     if not all(type(each) is int for each in numbers) or not 0 <= numbers[0] < numbers[1] <= GREATEST:
         return "its numbers can't be"
     if not is_run(case["run"].encode()):

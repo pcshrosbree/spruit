@@ -40,7 +40,7 @@ public readonly struct Envelope
     /// <remarks>
     /// It never fails because of what the event holds. It allocates nothing for an event, and calls <paramref name="find"/> 34 times at most,
     /// however many properties the event has. For most events, those without the fields of CloudEvents, that is
-    /// 18 times. If <paramref name="contentType"/> says that the CloudEvent is in the body, it asks for nothing: the event is then an ordinary one.
+    /// 21 times. If <paramref name="contentType"/> says that the CloudEvent is in the body, it asks for nothing: the event is then an ordinary one.
     /// </remarks>
     /// <typeparam name="TEvent">The type of the event.</typeparam>
     /// <param name="source">The event. It is only handed to <paramref name="find"/>.</param>

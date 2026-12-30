@@ -18,7 +18,7 @@
 | Member | Meaning |
 | --- | --- |
 | `given` | What the program gives: fields, `contentType`, other attributes in `attributes`, and properties of its own in `properties` |
-| `run`, `sequence`, `confirmed` | The place in the run at which the writer stands |
+| `run`, `number`, `confirmed` | The place in the run at which the writer stands |
 | `properties` | What the writer makes, as in `read.json`. Their order doesn't matter |
 | `refused` | In place of `properties`: the field and the reason (ENV-8) |
 

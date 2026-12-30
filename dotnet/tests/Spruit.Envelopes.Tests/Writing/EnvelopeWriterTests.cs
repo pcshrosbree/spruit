@@ -37,11 +37,11 @@ public sealed class EnvelopeWriterTests
                 KeyValuePair.Create("cloudEvents:type", "com.example.reading"),
                 KeyValuePair.Create("cloudEvents:source", "/plant-7/line-2"),
                 KeyValuePair.Create("cloudEvents:id", $"{Properties.Run}-00000000000000000001"),
-                KeyValuePair.Create("cloudEvents:sequence", "00000000000000000001"),
                 KeyValuePair.Create("cloudEvents:partitionkey", "pump-\u00e9"),
+                KeyValuePair.Create("cloudEvents:spruitnumber", "00000000000000000001"),
                 KeyValuePair.Create("cloudEvents:spruitrun", Properties.Run),
                 KeyValuePair.Create("cloudEvents:spruitconfirmed", "00000000000000000000"),
-                KeyValuePair.Create("cloudEvents:spruitcheck", "1-f364c307"),
+                KeyValuePair.Create("cloudEvents:spruitcheck", "1-ad17421c"),
                 KeyValuePair.Create("cloudEvents:spruitended", Ended),
             ]);
     }

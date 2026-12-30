@@ -167,6 +167,7 @@ decisions/0146-which-token-a-request-to-storage-goes-out-with.html
 decisions/0147-ending-a-batch-that-is-over-does-nothing.html
 decisions/0148-when-memory-runs-out-while-a-hubs-token-is-fetched.html
 decisions/0149-a-writer-keeps-two-rules-of-cloudevents-draft.html
+decisions/0150-the-number-of-an-event-has-a-name-of-spruits-own.html
 decisions/README.html
 guide/delivery.html
 guide/evaluate.html

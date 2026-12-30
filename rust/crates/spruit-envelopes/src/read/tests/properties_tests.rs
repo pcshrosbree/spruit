@@ -2,22 +2,8 @@
 
 use proptest::prelude::*;
 
-use super::{Event, Kept, PREFIXES};
+use super::{Event, FIELDS, Kept, PREFIXES};
 use crate::{Envelope, EnvelopeFailure};
-
-const FIELDS: [&str; 11] = [
-    "specversion",
-    "type",
-    "source",
-    "id",
-    "sequence",
-    "partitionkey",
-    "spruitrun",
-    "spruitconfirmed",
-    "spruitcheck",
-    "spruitended",
-    "spruitclosing",
-];
 
 /// A text that is good in some field, or nearly so, or anything.
 fn texts() -> impl Strategy<Value = String> {
@@ -29,7 +15,7 @@ fn texts() -> impl Strategy<Value = String> {
             "application/cloudevents",
             "00000000000000000001",
             "0f8c1b6e5d2a47939e10c4b7a6f3d852",
-            "1-f364c307",
+            "1-ad17421c",
             "all;b7e4419d02c85f6aa3317c0e9bd64f28,41,44,42-42,44-44",
         ])
         .prop_map(str::to_owned),
@@ -132,7 +118,7 @@ proptest! {
             ("type", &event_type),
             ("source", &source),
             ("id", &id),
-            ("sequence", &format!("{number:020}")),
+            ("spruitnumber", &format!("{number:020}")),
             ("spruitrun", &run),
             ("spruitconfirmed", &format!("{confirmed:020}")),
         ]);

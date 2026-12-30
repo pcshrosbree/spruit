@@ -10,13 +10,13 @@ namespace Spruit.Envelopes.Writing;
 /// <param name="details">What the program says of the event.</param>
 /// <param name="place">Where in its run the event stands.</param>
 /// <param name="id">The event's identifier.</param>
-/// <param name="sequence">The event's number, with leading zeros.</param>
+/// <param name="number">The event's number, with leading zeros.</param>
 /// <param name="check">The check value.</param>
 internal readonly struct WrittenEnvelope(
     EnvelopeDetails details,
     RunPlace place,
     string id,
-    string sequence,
+    string number,
     string check
 )
 {
@@ -31,8 +31,8 @@ internal readonly struct WrittenEnvelope(
             Field.Type => details.Type,
             Field.Source => details.Source,
             Field.Id => id,
-            Field.Sequence => sequence,
             Field.PartitionKey => details.PartitionKey,
+            Field.Number => number,
             Field.Run => place.Run,
             Field.Confirmed => place.Confirmed,
             Field.Check => check,
