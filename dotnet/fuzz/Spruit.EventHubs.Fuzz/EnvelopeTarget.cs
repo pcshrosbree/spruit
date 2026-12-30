@@ -13,7 +13,8 @@ namespace Spruit.EventHubs.Fuzz;
 /// <remarks>
 /// <para>
 /// The input is the message's content type and then the properties, each as its name, "=" and its value. A byte that no UTF-8 text holds
-/// stands between them. A name that comes twice has a value that is no text. So a name can't hold "=", and a value can't hold that byte.
+/// stands between them. In a value, two of that byte stand for one. A name that comes twice has a value that is no text. A name can't
+/// hold "=".
 /// </para>
 /// <para>
 /// <b>What has to hold:</b> no input ends the read with an exception. It looks up no more than 34 names, and leaves the event's bytes as they are. Values given as texts have
@@ -60,7 +61,7 @@ internal static class EnvelopeTarget
         [.. "more;"u8],
     ];
 
-    /// <summary>The shared cases for reading as inputs.</summary>
+    /// <summary>The shared cases for reading as inputs. Each is taken apart again, and has to be the same case.</summary>
     public static byte[][] SeedsOf(string testData)
     {
         using JsonDocument cases = JsonDocument.Parse(
@@ -70,9 +71,32 @@ internal static class EnvelopeTarget
         using JsonElement.ArrayEnumerator all = cases.RootElement.EnumerateArray();
         foreach (JsonElement one in all)
         {
-            seeds.Add(Seed(one));
+            byte[] seed = Seed(one);
+            ShouldBeTheCase(seed, one);
+            seeds.Add(seed);
         }
         return [.. seeds];
+    }
+
+    private static void ShouldBeTheCase(byte[] seed, JsonElement one)
+    {
+        string? name = one.GetProperty("name").GetString();
+        string? contentType = Split(seed, out Dictionary<string, byte[]?> properties);
+
+        contentType.ShouldBe(one.TryGetProperty("contentType", out JsonElement type) ? type.GetString() : null, name);
+        using JsonElement.ArrayEnumerator all = one.GetProperty("properties").EnumerateArray();
+        JsonElement[] given = [.. all.Where(property => !property.TryGetProperty("null", out _))];
+        properties.Count.ShouldBe(given.Length, name);
+        foreach (JsonElement property in given)
+        {
+            byte[]? value =
+                property.TryGetProperty("text", out JsonElement text)
+                    ? Encoding.UTF8.GetBytes(text.GetString().ShouldNotBeNull())
+                : property.TryGetProperty("bytes", out JsonElement bytes)
+                    ? Convert.FromHexString(bytes.GetString().ShouldNotBeNull())
+                : null;
+            properties[property.GetProperty("name").GetString().ShouldNotBeNull()].ShouldBe(value, name);
+        }
     }
 
     public static void Run(byte[] input)
@@ -123,7 +147,10 @@ internal static class EnvelopeTarget
             }
             else if (property.TryGetProperty("bytes", out JsonElement bytes))
             {
-                seed.AddRange(Convert.FromHexString(bytes.GetString().ShouldNotBeNull()));
+                foreach (byte value in Convert.FromHexString(bytes.GetString().ShouldNotBeNull()))
+                {
+                    seed.AddRange(value == Separator ? [value, value] : [value]);
+                }
             }
             else
             {
@@ -137,12 +164,11 @@ internal static class EnvelopeTarget
     private static string? Split(byte[] input, out Dictionary<string, byte[]?> properties)
     {
         properties = new Dictionary<string, byte[]?>(StringComparer.Ordinal);
-        ReadOnlySpan<byte> bytes = input;
         string? contentType = null;
         bool isFirst = true;
-        foreach (Range range in bytes.Split(Separator))
+        foreach (byte[] whole in Parts(input))
         {
-            ReadOnlySpan<byte> part = bytes[range];
+            ReadOnlySpan<byte> part = whole;
             int equals = part.IndexOf((byte)'=');
             if (isFirst)
             {
@@ -155,6 +181,32 @@ internal static class EnvelopeTarget
             }
         }
         return contentType;
+    }
+
+    /// <summary>What stands between the separators. Two of them in a row are one byte of a part.</summary>
+    private static List<byte[]> Parts(byte[] input)
+    {
+        List<byte[]> parts = [];
+        List<byte> part = [];
+        for (int i = 0; i < input.Length; i++)
+        {
+            if (input[i] != Separator)
+            {
+                part.Add(input[i]);
+            }
+            else if (i + 1 < input.Length && input[i + 1] == Separator)
+            {
+                part.Add(Separator);
+                i++;
+            }
+            else
+            {
+                parts.Add([.. part]);
+                part.Clear();
+            }
+        }
+        parts.Add([.. part]);
+        return parts;
     }
 
     /// <summary>The fields whose values are texts, by their names without a prefix.</summary>
