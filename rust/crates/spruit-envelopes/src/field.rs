@@ -10,6 +10,14 @@ pub(crate) struct Field {
     properties: [&'static str; 3],
 }
 
+impl Field {
+    /// The name under which a writer gives the field: with the first prefix (ENV-7).
+    pub(crate) const fn written(&self) -> &'static str {
+        let [name, ..] = self.properties;
+        name
+    }
+}
+
 /// A macro, since only one can put the prefixes before a name while the crate is compiled.
 macro_rules! field {
     ($name:literal) => {
@@ -23,6 +31,12 @@ macro_rules! field {
         }
     };
 }
+
+/// The three prefixes. They are the names that a field without a name of its own would have.
+pub(crate) const PREFIXES: [&str; 3] = field!("").properties;
+
+/// The prefix that a writer uses.
+pub(crate) const WRITTEN_PREFIX: &str = field!("").written();
 
 pub(crate) const SPEC_VERSION: Field = field!("specversion");
 pub(crate) const TYPE: Field = field!("type");
@@ -84,17 +98,28 @@ pub(crate) fn look_for<'e>(
     }
 }
 
+/// The version of CloudEvents, which is the one value of `specversion`.
+pub(crate) const CLOUD_EVENTS_VERSION: &str = "1.0";
+
+/// The one value of `spruitclosing`.
+pub(crate) const IS_CLOSING: &str = "true";
+
 /// The fields of an event with one of our own. Each that must be there is there, and each that is there is a text.
 pub(crate) struct Texts<'e> {
     pub(crate) spec_version: &'e str,
     pub(crate) event_type: &'e str,
+    pub(crate) check: &'e str,
+    pub(crate) covered: Covered<'e>,
+}
+
+/// The fields that the check value covers (ENV-5).
+pub(crate) struct Covered<'e> {
     pub(crate) source: &'e str,
     pub(crate) id: &'e str,
     pub(crate) partition_key: Option<&'e str>,
     pub(crate) number: &'e str,
     pub(crate) run: &'e str,
     pub(crate) confirmed: &'e str,
-    pub(crate) check: &'e str,
     pub(crate) ended: Option<&'e str>,
     pub(crate) closing: Option<&'e str>,
 }

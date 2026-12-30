@@ -1,25 +1,14 @@
 //! The steps of ENV-3.
 
+use crate::content_type::{self, CONTENT_TYPE};
 use crate::field::{
-    self, CHECK, CLOSING, CONFIRMED, ENDED, Found, ID, NUMBER, PARTITION_KEY, RUN, SOURCE,
-    SPEC_VERSION, TYPE, Texts,
+    self, CHECK, CLOSING, CLOUD_EVENTS_VERSION, CONFIRMED, Covered, ENDED, Found, ID, IS_CLOSING,
+    NUMBER, PARTITION_KEY, RUN, SOURCE, SPEC_VERSION, TYPE, Texts,
 };
 use crate::{
     CloudEventFields, Envelope, EnvelopeFailure, NumberedEvent, Property, RunName, check_value,
     digits, ended,
 };
-
-/// How a content type of the structured mode begins, in any mixture of capital and small letters.
-const STRUCTURED: &[u8] = b"application/cloudevents";
-
-/// The property in which a Kafka sender's content type can arrive.
-const CONTENT_TYPE: &str = "content-type";
-
-/// The version of CloudEvents.
-const CLOUD_EVENTS_VERSION: &str = "1.0";
-
-/// The one value of `spruitclosing`.
-const IS_CLOSING: &str = "true";
 
 /// Reads what the sender of an event says about it: its identifier, its run and its number.
 ///
@@ -53,8 +42,8 @@ pub fn read<'e>(
     content_type: Option<&str>,
     mut find: impl FnMut(&str) -> Property<'e>,
 ) -> Envelope<'e> {
-    let is_structured = content_type.is_some_and(|text| begins_as_structured(text.as_bytes()))
-        || says_structured(find(CONTENT_TYPE));
+    let is_structured = content_type.is_some_and(content_type::begins_as_structured)
+        || content_type::says_structured(find(CONTENT_TYPE));
     if is_structured {
         return Envelope::Ordinary;
     }
@@ -65,25 +54,6 @@ pub fn read<'e>(
     texts(&own, &mut find)
         .and_then(|texts| numbered(&texts))
         .map_or_else(Envelope::Failed, Envelope::Numbered)
-}
-
-fn begins_as_structured(content_type: &[u8]) -> bool {
-    let blanks = |byte: &&u8| matches!(byte, b' ' | b'\t');
-    let mut bytes = content_type.iter().skip_while(blanks);
-    STRUCTURED.iter().all(|wanted| {
-        bytes
-            .next()
-            .is_some_and(|byte| byte.eq_ignore_ascii_case(wanted))
-    })
-}
-
-/// Bytes count only if all of them are text (ENV-2).
-fn says_structured(property: Property<'_>) -> bool {
-    match property {
-        Property::Text(text) => begins_as_structured(text.as_bytes()),
-        Property::Bytes(bytes) => begins_as_structured(bytes) && str::from_utf8(bytes).is_ok(),
-        Property::Absent | Property::NotText => false,
-    }
 }
 
 /// The six fields that only this format has.
@@ -180,15 +150,17 @@ fn texts<'e>(
     Ok(Texts {
         spec_version,
         event_type,
-        source,
-        id,
-        partition_key: text_if_there(partition_key)?,
-        number,
-        run,
-        confirmed,
         check,
-        ended: text_if_there(own.ended)?,
-        closing: text_if_there(own.closing)?,
+        covered: Covered {
+            source,
+            id,
+            partition_key: text_if_there(partition_key)?,
+            number,
+            run,
+            confirmed,
+            ended: text_if_there(own.ended)?,
+            closing: text_if_there(own.closing)?,
+        },
     })
 }
 
@@ -210,23 +182,24 @@ fn numbered<'e>(texts: &Texts<'e>) -> Result<NumberedEvent<'e>, EnvelopeFailure>
 
 /// The event, if each field has its form in ENV-1.
 fn in_its_form<'e>(texts: &Texts<'e>) -> Option<NumberedEvent<'e>> {
-    let number = digits::padded(texts.number)?;
-    let confirmed = digits::padded(texts.confirmed)?;
-    let run = RunName::from_text(texts.run)?;
+    let covered = &texts.covered;
+    let number = digits::padded(covered.number)?;
+    let confirmed = digits::padded(covered.confirmed)?;
+    let run = RunName::from_text(covered.run)?;
     let has_empty = texts.event_type.is_empty()
-        || texts.source.is_empty()
-        || texts.id.is_empty()
-        || texts.partition_key.is_some_and(str::is_empty);
+        || covered.source.is_empty()
+        || covered.id.is_empty()
+        || covered.partition_key.is_some_and(str::is_empty);
     // No number is negative. So this also refuses the number 0, which has none below it.
     let has_wrong_number = confirmed >= number;
     if texts.spec_version != CLOUD_EVENTS_VERSION || has_empty || has_wrong_number {
         return None;
     }
-    if texts.closing.is_some_and(|text| text != IS_CLOSING) {
+    if covered.closing.is_some_and(|text| text != IS_CLOSING) {
         return None;
     }
     // Only the first event of a run says how earlier ones ended.
-    if texts
+    if covered
         .ended
         .is_some_and(|text| number != 1 || !ended::has_its_form(text, run))
     {
@@ -235,13 +208,13 @@ fn in_its_form<'e>(texts: &Texts<'e>) -> Option<NumberedEvent<'e>> {
     Some(NumberedEvent {
         fields: CloudEventFields {
             event_type: texts.event_type,
-            source: texts.source,
-            id: texts.id,
+            source: covered.source,
+            id: covered.id,
         },
         run,
         number,
-        partition_key: texts.partition_key,
-        is_closing: texts.closing.is_some(),
+        partition_key: covered.partition_key,
+        is_closing: covered.closing.is_some(),
     })
 }
 

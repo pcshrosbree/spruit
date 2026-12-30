@@ -3,9 +3,10 @@
 use std::fmt;
 
 use crate::digits;
+use crate::short_text::ShortText;
 
 /// How many digits a name has as a text.
-const DIGITS: usize = 32;
+pub(crate) const DIGITS: usize = 32;
 
 /// The name of a run, which is one stretch of numbers from 1 on. It has 128 bits.
 ///
@@ -26,6 +27,11 @@ impl RunName {
             return None;
         }
         digits::small_hexadecimal(text).map(Self)
+    }
+
+    /// The text that stands in the event, made without the heap.
+    pub(crate) fn to_text(self) -> ShortText<DIGITS> {
+        digits::to_small_hexadecimal(self.0)
     }
 }
 

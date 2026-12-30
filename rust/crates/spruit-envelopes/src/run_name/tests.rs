@@ -15,6 +15,7 @@ fn it_prints_as_it_stands_in_the_event() {
     ] {
         let run = RunName::from_text(text).unwrap();
         assert_eq!(run.to_string(), text);
+        assert_eq!(run.to_text().as_str(), text);
         assert_eq!(format!("{run:?}"), format!("RunName({text})"));
     }
 }

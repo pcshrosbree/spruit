@@ -6,8 +6,14 @@ use crate::digits;
 /// The length in bytes of the longest text in this form. The other rules refuse a longer one too. This only saves the work.
 const LONGEST: usize = 5_708;
 
+/// The first part, if every run that ended is named.
+pub(crate) const ALL: &str = "all";
+
+/// The first part, if more runs ended than are named.
+pub(crate) const MORE: &str = "more";
+
 /// How many runs it can name.
-const RUNS: usize = 8;
+pub(crate) const RUNS: usize = 8;
 
 /// How many ranges a run can have.
 const RANGES: usize = 16;
@@ -18,7 +24,7 @@ pub(crate) fn has_its_form(text: &str, own: RunName) -> bool {
         return false;
     };
     let mut parts = text.split(';');
-    if !matches!(parts.next(), Some("all" | "more")) {
+    if !matches!(parts.next(), Some(ALL | MORE)) {
         return false;
     }
     let mut named = [None; RUNS];

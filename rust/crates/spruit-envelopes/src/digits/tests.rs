@@ -56,3 +56,36 @@ fn hexadecimal_digits_are_small() {
         assert_eq!(digits::small_hexadecimal(text), None, "{text:?}");
     }
 }
+
+#[test]
+fn a_written_number_has_twenty_digits() {
+    for (number, text) in [
+        (0, "00000000000000000000"),
+        (42, "00000000000000000042"),
+        (i64::MAX, "09223372036854775807"),
+    ] {
+        assert_eq!(digits::to_padded(number).as_str(), text);
+        assert_eq!(digits::padded(text), Some(number));
+    }
+}
+
+#[test]
+fn written_hexadecimal_digits_are_small_and_the_lowest_ones() {
+    let value = 0x0123_4567_89ab_cdef;
+    assert_eq!(
+        digits::to_small_hexadecimal::<16>(value).as_str(),
+        "0123456789abcdef"
+    );
+    assert_eq!(
+        digits::to_small_hexadecimal::<8>(value).as_str(),
+        "89abcdef"
+    );
+    assert_eq!(
+        digits::to_small_hexadecimal::<18>(value).as_str(),
+        "000123456789abcdef"
+    );
+    assert_eq!(
+        digits::to_small_hexadecimal::<32>(u128::MAX).as_str(),
+        "f".repeat(32)
+    );
+}
