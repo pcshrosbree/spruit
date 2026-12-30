@@ -31,6 +31,10 @@ const FILES: [&str; 19] = [
     "storage/page_shape.rs",
 ];
 
+/// It holds rules too, and is told the time in the types of the clocks. So it may name these, but not look at a clock itself.
+const TOLD_THE_TIME: (&str, [&str; 3]) =
+    ("storage/token_desk.rs", ["tokio", "Instant", "since_1970"]);
+
 /// What none of them may name, and why.
 const NAMES: [(&str, &str); 19] = [
     ("tokio", "brings a clock, tasks and the network"),
@@ -87,6 +91,24 @@ fn forbidden(code: &str) -> Vec<(usize, &str)> {
     found
 }
 
+/// The lines that look at a clock. That a line of code goes over two of the text is what this doesn't see.
+fn looks_at_a_clock(code: &str) -> Vec<&str> {
+    let mut lines: Vec<_> = code.lines().map(str::trim_start).collect();
+    lines.retain(|line| !line.starts_with("//"));
+    lines.retain(|line| {
+        [
+            "::now",
+            ".elapsed(",
+            "SystemTime",
+            "since_1970(",
+            "since_1970)(",
+        ]
+        .iter()
+        .any(|look| line.contains(look))
+    });
+    lines
+}
+
 /// The library's clients, such as `BlobClient`. Whoever has none can send nothing with it.
 fn clients(code: &str) -> Vec<(usize, &str)> {
     let mut found = words(code);
@@ -126,6 +148,31 @@ fn the_rules_use_no_clock_and_send_nothing() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn the_rules_that_are_told_the_time_look_at_no_clock() {
+    let (file, may_name) = TOLD_THE_TIME;
+    let code = fs::read_to_string(sources().join(file)).unwrap();
+    let mut named = forbidden(&code);
+    named.retain(|(_, name)| !may_name.contains(name));
+    assert_eq!(named, []);
+    assert_eq!(looks_at_a_clock(&code), Vec::<&str>::new());
+}
+
+#[test]
+fn a_look_at_a_clock_is_found() {
+    for look in [
+        "let now = Instant::now();",
+        "let late = began.elapsed();",
+        "let now = SystemTime::UNIX_EPOCH;",
+        "let now = since_1970();",
+        "let now = (self.since_1970)();",
+    ] {
+        assert_eq!(looks_at_a_clock(look).len(), 1, "{look}");
+    }
+    let told = "// Instant::now()\nlet late = look.now.saturating_duration_since(began);";
+    assert_eq!(looks_at_a_clock(told), Vec::<&str>::new());
 }
 
 #[test]

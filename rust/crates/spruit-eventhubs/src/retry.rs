@@ -4,6 +4,12 @@ mod backoff;
 #[cfg(feature = "storage")]
 pub(crate) mod clock;
 #[cfg(feature = "storage")]
+pub(crate) mod outermost;
+#[cfg(feature = "storage")]
+pub(crate) mod owed;
+#[cfg(feature = "storage")]
+pub(crate) mod programs_own;
+#[cfg(feature = "storage")]
 pub(crate) mod run;
 #[cfg(feature = "storage")]
 pub(crate) mod silence;
@@ -105,7 +111,7 @@ impl StorageMemory {
     }
 
     /// Without a token or the account's name, there is another try only if the hub has had it once.
-    fn allows_another_try(&self, after: RetryFailure) -> bool {
+    pub(crate) fn allows_another_try(&self, after: RetryFailure) -> bool {
         match after {
             RetryFailure::NoToken => self.has_had_token.load(Ordering::Relaxed),
             RetryFailure::HostNotFound => self.has_found_name.load(Ordering::Relaxed),

@@ -6,20 +6,22 @@
 
 use std::any::Any;
 use std::future::{self, Future};
-use std::mem;
 use std::panic::{self, AssertUnwindSafe};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::task::{Context, Poll};
+use std::sync::{Arc, Mutex as Lock, PoisonError};
+use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
 use tokio::runtime::Handle;
-use tokio::sync::oneshot;
+use tokio::sync::{Mutex, oneshot};
 use tokio::task;
 use tokio::time::{self, Instant};
 
-use super::clock::{RequestClock, TimeLimit, Waiters, passes};
+use super::clock::{TimeLimit, passes};
+use super::outermost::{Promise, Promised, may_block};
+use super::owed::OwedEnd;
+use super::programs_own::{Shared, goes_elsewhere};
 use super::silence::{Hearing, Silence};
 use super::steps::{
     EndReason, PAUSE_AFTER_NO, RequestEnd, RequestStep, RequestSteps, RequestTime, Stop,
@@ -28,6 +30,7 @@ use super::steps::{
 use super::strategy::RetryStrategy;
 use super::{RequestKind, RetryContext, RetryFailure, StorageMemory, TryResult};
 use crate::storage::answer_head::AnswerHead;
+use crate::storage::held_place::HeldPlace;
 
 /// What a request needs from the outside. The tests play it from a script, and what talks to storage is the other one.
 ///
@@ -52,6 +55,12 @@ pub(crate) trait Sender: Send + 'static {
     /// What the last try has seen of its answer. It is asked right after that try has failed, also if it was given up in a silence.
     fn head(&self) -> Option<AnswerHead> {
         None
+    }
+
+    /// Where the request keeps its place while it waits for a token, so that the program's drop gives it back. One that never waits for a
+    /// token gives a new one.
+    fn place(&self) -> HeldPlace {
+        HeldPlace::default()
     }
 }
 
@@ -94,8 +103,10 @@ pub(crate) enum RequestError {
     },
     /// The strategy panicked, and this is what it panicked with.
     StrategyPanicked(PanicPayload),
-    /// The runtime has ended, or the code that sends the request has panicked.
+    /// The runtime in which the request ran has ended.
     TaskIsGone,
+    /// Code of Spruit's own has panicked: that of this request, or that which fetched its token.
+    SpruitIsAtFault,
 }
 
 /// The program polls the stream outside tokio, or in a runtime without timers.
@@ -107,6 +118,27 @@ pub(crate) struct NoRuntime;
 #[derive(Debug)]
 pub(crate) struct RunningRequest<A> {
     outcome: oneshot::Receiver<Result<A, Failure>>,
+    /// Comes only if the outcome does not.
+    gone: oneshot::Receiver<HowGone>,
+    place: HeldPlace,
+}
+
+/// Why the task of a request is gone without an outcome.
+#[derive(Debug)]
+enum HowGone {
+    Lost,
+    SpruitIsAtFault,
+    /// The strategy had panicked before that, and it counts.
+    StrategyPanicked(SharedPanic),
+}
+
+impl<A> Drop for RunningRequest<A> {
+    /// From here on, the request counts nowhere. Its task hears of it by the closed channel, when it runs next. That comes second: a task that
+    /// is woken before could take the place away itself, and stand still with it.
+    fn drop(&mut self) {
+        self.place.request_is_dropped();
+        self.outcome.close();
+    }
 }
 
 impl<A> RunningRequest<A> {
@@ -121,15 +153,18 @@ impl<A> RunningRequest<A> {
         &mut self,
         context: &mut Context<'_>,
     ) -> Poll<Result<A, RequestError>> {
-        if self.outcome.is_terminated() {
+        if !self.outcome.is_terminated()
+            && let Ok(outcome) = ready!(Pin::new(&mut self.outcome).poll(context))
+        {
+            return Poll::Ready(outcome.map_err(RequestError::from));
+        }
+        if self.gone.is_terminated() {
             return Poll::Ready(Err(RequestError::TaskIsGone));
         }
-        Pin::new(&mut self.outcome)
-            .poll(context)
-            .map(|outcome| match outcome {
-                Ok(outcome) => outcome.map_err(RequestError::from),
-                Err(_) => Err(RequestError::TaskIsGone),
-            })
+        let gone = ready!(Pin::new(&mut self.gone).poll(context));
+        Poll::Ready(Err(
+            gone.map_or(RequestError::TaskIsGone, RequestError::from)
+        ))
     }
 }
 
@@ -158,8 +193,24 @@ impl From<Failure> for RequestError {
             }
             end.reason = EndReason::NoToken(WhyNoToken::StrategyPanicked);
         }
+        if end.reason == EndReason::NoToken(WhyNoToken::SpruitIsAtFault) {
+            return Self::SpruitIsAtFault;
+        }
         // What ended the request came before a panic, if there is one.
         Self::Ended { end, head }
+    }
+}
+
+impl From<HowGone> for RequestError {
+    fn from(gone: HowGone) -> Self {
+        match gone {
+            HowGone::Lost => Self::TaskIsGone,
+            HowGone::SpruitIsAtFault => Self::SpruitIsAtFault,
+            // Another one that waited for the same token can have taken it.
+            HowGone::StrategyPanicked(panic) => panic
+                .take()
+                .map_or(Self::SpruitIsAtFault, Self::StrategyPanicked),
+        }
     }
 }
 
@@ -169,30 +220,7 @@ impl From<Failure> for RequestError {
 /// somebody blocks on it.
 pub(crate) fn start<S: Sender>(
     request: Request,
-    strategy: Arc<dyn RetryStrategy>,
-    hub: Arc<StorageMemory>,
-    sender: S,
-) -> Result<RunningRequest<S::Answer>, NoRuntime> {
-    let clock = |limit| RequestClock::with_own_limit(limit);
-    start_with(request, clock, strategy, hub, sender)
-}
-
-/// The same for a request that has the time of all those that wait for it, and no limit of its own.
-pub(crate) fn start_for<S: Sender>(
-    waiters: &Arc<Waiters>,
-    request: Request,
-    strategy: Arc<dyn RetryStrategy>,
-    hub: Arc<StorageMemory>,
-    sender: S,
-) -> Result<RunningRequest<S::Answer>, NoRuntime> {
-    let clock = |_| RequestClock::with_that_of(Arc::clone(waiters));
-    start_with(request, clock, strategy, hub, sender)
-}
-
-fn start_with<S: Sender>(
-    request: Request,
-    clock: impl FnOnce(Option<Duration>) -> RequestClock,
-    strategy: Arc<dyn RetryStrategy>,
+    strategy: Shared<dyn RetryStrategy>,
     hub: Arc<StorageMemory>,
     sender: S,
 ) -> Result<RunningRequest<S::Answer>, NoRuntime> {
@@ -200,34 +228,85 @@ fn start_with<S: Sender>(
     // Tokio does not say whether a runtime has timers. Without them, this panics.
     caught(|| drop(time::sleep(Duration::ZERO))).map_err(|_| NoRuntime)?;
     let (reply, outcome) = oneshot::channel();
-    let clock = clock(request.limit);
-    let run = RequestRun {
-        kind: request.kind,
-        steps: RequestSteps::new(request.number, request.kind),
-        clock,
-        strategy,
-        hub,
-        sender,
-        answer: None,
-        head: None,
-        panic: None,
+    let (tell, gone) = oneshot::channel();
+    let place = sender.place();
+    let run = RequestRun::new(request, strategy, hub, sender);
+    let run = Arc::new(Mutex::new(run));
+    let promise = RequestPromise {
+        run: Arc::clone(&run),
+        tell: Some(tell),
     };
-    runtime.spawn(run.go_to_the_end(reply));
-    Ok(RunningRequest { outcome })
+    runtime.spawn(Promised::new(promise).around(goes_to_the_end(run, reply)));
+    Ok(RunningRequest {
+        outcome,
+        gone,
+        place,
+    })
+}
+
+/// The task of the request and its promise share the run: if the task's own code panics, only its hold on the run goes, and what can block as
+/// it is dropped stays until the program has its error.
+type SharedRun<S> = Arc<Mutex<RequestRun<S>>>;
+
+async fn goes_to_the_end<S: Sender>(run: SharedRun<S>, reply: Reply<S::Answer>) {
+    run.lock().await.go_to_the_end(reply).await;
+}
+
+struct RequestPromise<S: Sender> {
+    run: SharedRun<S>,
+    tell: Option<oneshot::Sender<HowGone>>,
+}
+
+impl<S: Sender> RequestPromise<S> {
+    fn tells(&mut self, how: HowGone) {
+        if let Some(tell) = self.tell.take() {
+            // If this fails, the program has dropped the request.
+            drop(tell.send(how));
+        }
+    }
+}
+
+impl<S: Sender> Promise for RequestPromise<S> {
+    fn was_lost(&mut self) {
+        self.tells(HowGone::Lost);
+    }
+
+    fn was_at_fault(&mut self) {
+        let in_hand = self.run.try_lock().ok().and_then(|run| run.panic.clone());
+        // If the request is over by a panic of the strategy already, that came first (decision 0093, point 22).
+        self.tells(in_hand.map_or(HowGone::SpruitIsAtFault, HowGone::StrategyPanicked));
+    }
+}
+
+/// What the program hears if the strategy has panicked and Spruit's own code breaks before that is passed on. No other way leads there in a test.
+#[cfg(test)]
+pub(super) async fn breaks_after_a_panic<S: Sender>(
+    request: Request,
+    strategy: Shared<dyn RetryStrategy>,
+    sender: S,
+    panic: SharedPanic,
+) -> RequestError {
+    let mut run = RequestRun::new(request, strategy, Arc::default(), sender);
+    run.panic = Some(panic);
+    let (tell, gone) = oneshot::channel();
+    let run = Arc::new(Mutex::new(run));
+    let tell = Some(tell);
+    RequestPromise { run, tell }.was_at_fault();
+    gone.await.unwrap().into()
 }
 
 /// Does the work until it is done or the request has to stop. Work that is done goes first: the outcome of a try counts, as long as
 /// Spruit has not acted on a stop (decision 0093, point 8). A cancellation goes before the limit (point 9).
 async fn unless_stopped<T, A>(
     work: impl Future<Output = T>,
-    clock: &RequestClock,
+    clock: &TimeLimit,
     reply: &mut Reply<A>,
 ) -> Result<T, Stop> {
     let stopped = async {
         tokio::select! {
             biased;
             () = reply.closed() => Stop::Cancelled,
-            () = clock.limit_is_over() => Stop::Limit,
+            () = clock.is_over() => Stop::Limit,
         }
     };
     tokio::select! {
@@ -240,25 +319,30 @@ async fn unless_stopped<T, A>(
 
 /// The same for getting what a try needs. If the request has to stop already, the work does not begin. If it has to stop by the time when the work
 /// is done, that counts, also if the work has failed. But the end of the limit does not hide a panic of the strategy: all that wait for
-/// the token can have the same limit, and then nobody would pass it on.
+/// the token can have the same limit, and then nobody would pass it on. Nor does it hide that no token has come and none will (decision 0133,
+/// point 3). It does hide a mistake of Spruit's own.
 async fn unless_over<A, W: Future<Output = Result<(), NotReady>>>(
     work: impl FnOnce() -> W,
-    clock: &RequestClock,
+    clock: &TimeLimit,
     reply: &mut Reply<A>,
 ) -> Result<Result<(), NotReady>, Stop> {
     if let Some(stop) = stop_by_now(clock, reply) {
         return Err(stop);
     }
     let ready = unless_stopped(work(), clock, reply).await?;
-    let is_a_panic = matches!(ready, Err(NotReady::StrategyPanicked(_)));
+    let goes_before_the_limit = matches!(
+        ready,
+        Err(NotReady::StrategyPanicked(_)
+            | NotReady::NoToken(WhyNoToken::Refused | WhyNoToken::GivenUp | WhyNoToken::Failed))
+    );
     match stop_by_now(clock, reply) {
-        Some(Stop::Limit) if is_a_panic => Ok(ready),
+        Some(Stop::Limit) if goes_before_the_limit => Ok(ready),
         Some(stop) => Err(stop),
         None => Ok(ready),
     }
 }
 
-fn stop_by_now<A>(clock: &RequestClock, reply: &Reply<A>) -> Option<Stop> {
+fn stop_by_now<A>(clock: &TimeLimit, reply: &Reply<A>) -> Option<Stop> {
     if reply.is_closed() {
         Some(Stop::Cancelled)
     } else {
@@ -277,26 +361,46 @@ const NO_ANSWER: TryFailure = TryFailure {
 type Reply<A> = oneshot::Sender<Result<A, Failure>>;
 
 struct RequestRun<S: Sender> {
+    /// First, so that the strategy hears of its last wait before anything of the program's goes. Each wait that it has granted gets its one
+    /// `ended`, also if the task is dropped in the middle (decision 0090, point 8).
+    owed: Option<OwedEnd>,
+    /// What the strategy panicked with, the first time.
+    panic: Option<SharedPanic>,
     kind: RequestKind,
     steps: RequestSteps,
-    clock: RequestClock,
-    strategy: Arc<dyn RetryStrategy>,
+    clock: TimeLimit,
+    strategy: Shared<dyn RetryStrategy>,
     hub: Arc<StorageMemory>,
     sender: S,
     /// A whole answer that the strategy has still to hear of.
     answer: Option<S::Answer>,
     /// Of the last try that failed.
     head: Option<AnswerHead>,
-    /// What the strategy panicked with, the first time.
-    panic: Option<SharedPanic>,
 }
 
 impl<S: Sender> RequestRun<S> {
-    async fn go_to_the_end(mut self, mut reply: Reply<S::Answer>) {
+    fn new(
+        request: Request,
+        strategy: Shared<dyn RetryStrategy>,
+        hub: Arc<StorageMemory>,
+        sender: S,
+    ) -> Self {
+        Self {
+            owed: None,
+            panic: None,
+            kind: request.kind,
+            steps: RequestSteps::new(request.number, request.kind),
+            clock: TimeLimit::starting_now(request.limit),
+            strategy,
+            hub,
+            sender,
+            answer: None,
+            head: None,
+        }
+    }
+
+    async fn go_to_the_end(&mut self, mut reply: Reply<S::Answer>) {
         let end = loop {
-            if self.steps.is_ending() {
-                self.clock.stops();
-            }
             match self.steps.step() {
                 RequestStep::Prepare => self.prepare(&mut reply).await,
                 RequestStep::AskWaitBefore => self.ask_wait_before(&reply),
@@ -310,13 +414,9 @@ impl<S: Sender> RequestRun<S> {
         };
         let answer = self.answer.take();
         let is_answered = end.reason == EndReason::Answered;
-        // A panic that is not the end goes no further. To drop it can take its time, so the outcome is sent first.
+        // A panic that is not the end goes no further.
         let panicked = end.reason == EndReason::StrategyPanicked;
-        let (panic, hidden) = if panicked {
-            (self.panic.take(), None)
-        } else {
-            (None, self.panic.take())
-        };
+        let panic = self.panic.take_if(|_| panicked);
         let outcome = answer.filter(|_| is_answered).ok_or(Failure {
             end,
             head: self.head,
@@ -324,13 +424,18 @@ impl<S: Sender> RequestRun<S> {
         });
         // If this fails, the program has dropped the request, and nobody wants the outcome.
         drop(reply.send(outcome));
-        drop(hidden);
+    }
+
+    /// The first panic of the strategy counts. Nobody hears of a later one.
+    fn has_panicked(&mut self, panic: SharedPanic, now: RequestTime) {
+        self.panic.get_or_insert(panic);
+        self.steps.panicked(now);
     }
 
     async fn prepare(&mut self, reply: &mut Reply<S::Answer>) {
         // If each try fails at once and no wait is granted, nothing else here would let the program's other tasks run.
         task::consume_budget().await;
-        let limit = self.clock.limit();
+        let limit = self.clock;
         let ready = unless_over(|| self.sender.prepare(limit), &self.clock, reply).await;
         let now = self.clock.now();
         match ready {
@@ -343,20 +448,15 @@ impl<S: Sender> RequestRun<S> {
     fn is_not_ready(&mut self, why: NotReady, now: RequestTime) {
         match why {
             NotReady::NoToken(why) => self.steps.has_no_token(why, now),
-            NotReady::StrategyPanicked(panic) => {
-                self.panic.get_or_insert(panic);
-                self.steps.panicked(now);
-            }
+            NotReady::StrategyPanicked(panic) => self.has_panicked(panic, now),
             NotReady::TimeIsUp => self.steps.stop(Stop::Limit, now),
         }
     }
 
     async fn wait(&mut self, wait: Duration, reply: &mut Reply<S::Answer>) {
         let since = Instant::now();
-        self.clock.begins_to_wait(since, wait);
         let passed = unless_stopped(passes(since, wait), &self.clock, reply).await;
-        self.clock.waits_no_more();
-        let limit = self.clock.limit();
+        let limit = self.clock;
         let over = match passed {
             Ok(()) => unless_over(|| self.sender.renew(limit), &self.clock, reply).await,
             Err(stop) => Err(stop),
@@ -410,13 +510,20 @@ impl<S: Sender> RequestRun<S> {
     }
 
     fn ask_wait_before(&mut self, reply: &Reply<S::Answer>) {
+        let words = *self.steps.context();
         let asked = self.ask(reply, |strategy, next| strategy.wait_before(next));
         if let Some(wait) = asked {
+            if wait.is_some() {
+                self.owed = Some(OwedEnd::for_a_wait(self.strategy.clone(), words));
+            }
             self.steps.granted(wait, self.clock.now());
         }
     }
 
     fn ask_may_send(&mut self, reply: &Reply<S::Answer>) {
+        if let Some(owed) = &mut self.owed {
+            owed.was_asked(*self.steps.context());
+        }
         let asked = self.ask(reply, |strategy, next| strategy.may_send(next));
         if let Some(yes) = asked {
             self.steps.may_go(yes, self.clock.now());
@@ -424,8 +531,11 @@ impl<S: Sender> RequestRun<S> {
     }
 
     fn tell_ended(&mut self, result: TryResult, reply: &Reply<S::Answer>) {
-        let told = self.ask(reply, |strategy, what| strategy.ended(what, result));
-        if told.is_some() {
+        let told = self.owed.take().map_or(Ok(()), |mut owed| {
+            owed.came_to(result);
+            may_block(|| owed.tell())
+        });
+        if self.has_said(reply, told).is_some() {
             self.steps.told(self.clock.now());
         }
     }
@@ -437,7 +547,15 @@ impl<S: Sender> RequestRun<S> {
         reply: &Reply<S::Answer>,
         call: impl FnOnce(&dyn RetryStrategy, &RetryContext) -> T,
     ) -> Option<T> {
-        let answer = caught(|| call(&*self.strategy, self.steps.context()));
+        let answer = caught(|| may_block(|| call(&*self.strategy, self.steps.context())));
+        self.has_said(reply, answer)
+    }
+
+    fn has_said<T>(
+        &mut self,
+        reply: &Reply<S::Answer>,
+        answer: Result<T, PanicPayload>,
+    ) -> Option<T> {
         let now = self.clock.now();
         if reply.is_closed() {
             self.steps.stop(Stop::Cancelled, now);
@@ -445,34 +563,9 @@ impl<S: Sender> RequestRun<S> {
         match answer {
             Ok(answer) => Some(answer),
             Err(panic) => {
-                self.panic.get_or_insert(SharedPanic::of(panic));
-                self.steps.panicked(now);
+                self.has_panicked(SharedPanic::of(panic), now);
                 None
             }
-        }
-    }
-}
-
-impl<S: Sender> Drop for RequestRun<S> {
-    /// If the runtime ends, or the code that sends a try panics, the task is dropped in the middle of the request. Each wait that the
-    /// strategy has granted still gets its one `ended` (decision 0090, point 8).
-    fn drop(&mut self) {
-        let is_owed = match self.steps.step() {
-            RequestStep::Wait(_)
-            | RequestStep::AskMaySend
-            | RequestStep::Send
-            | RequestStep::TellEnded(_) => true,
-            RequestStep::Prepare
-            | RequestStep::AskWaitBefore
-            | RequestStep::Pause
-            | RequestStep::Done(_) => false,
-        };
-        if is_owed {
-            // Nobody is left who could hear of a panic.
-            drop(caught(|| {
-                self.strategy
-                    .ended(self.steps.context(), TryResult::Abandoned);
-            }));
         }
     }
 }
@@ -482,18 +575,17 @@ pub(crate) fn caught<T>(call: impl FnOnce() -> T) -> Result<T, PanicPayload> {
     panic::catch_unwind(AssertUnwindSafe(call)).map_err(|payload| PanicPayload(Some(payload)))
 }
 
-/// What the program's own code has panicked with. That can panic again when it is dropped, and here it does so without harm, wherever
-/// nobody takes it.
+/// What the program's own code has panicked with. To drop it can block, or panic again. So if nobody takes it, it goes elsewhere.
 #[derive(Debug)]
 pub(crate) struct PanicPayload(Option<Box<dyn Any + Send>>);
 
 /// The same for several requests, of which one passes it on.
 #[derive(Debug, Clone)]
-pub(crate) struct SharedPanic(Arc<Mutex<Option<PanicPayload>>>);
+pub(crate) struct SharedPanic(Arc<Lock<Option<PanicPayload>>>);
 
 impl SharedPanic {
     pub(crate) fn of(panic: PanicPayload) -> Self {
-        Self(Arc::new(Mutex::new(Some(panic))))
+        Self(Arc::new(Lock::new(Some(panic))))
     }
 
     /// `None` if another one has it.
@@ -513,9 +605,8 @@ impl PanicPayload {
 
 impl Drop for PanicPayload {
     fn drop(&mut self) {
-        let payload = self.0.take();
-        if let Err(another) = panic::catch_unwind(AssertUnwindSafe(|| drop(payload))) {
-            mem::forget(another);
+        if let Some(payload) = self.0.take() {
+            goes_elsewhere(payload);
         }
     }
 }

@@ -1,0 +1,75 @@
+{"end": "token-stored", "limit_over": false, "held": "good", "then": "uses-held", "by": ["0146.1", "0144.3"]}
+{"end": "token-stored", "limit_over": false, "after_no": false, "second_used": false, "held": "run-out", "held_is": "what-came", "then": "fetches-as-second", "by": ["0124.4", "0126.1", "0142.3"]}
+{"end": "token-stored", "limit_over": false, "after_no": false, "second_used": false, "held": "run-out", "held_is": "newer", "came_refused": false, "then": "fetches-as-second", "by": ["0152.1", "0124.4", "0126.1"]}
+{"end": "token-stored", "limit_over": false, "after_no": false, "second_used": false, "held": "run-out", "came_refused": true, "then": "fetches", "by": ["0144.3", "0124.5"], "note": "A fetch that follows a refusal isn't the second fetch."}
+{"end": "token-stored", "limit_over": false, "after_no": false, "second_used": false, "held": "run-out-was-good", "held_is": "what-came", "then": "fetches-as-second", "by": ["0124.4", "0126.1", "0142.3"]}
+{"end": "token-stored", "limit_over": false, "after_no": false, "second_used": false, "held": "run-out-was-good", "held_is": "newer", "came_refused": false, "then": "fetches-as-second", "by": ["0152.1", "0124.4", "0126.1"]}
+{"end": "token-stored", "limit_over": false, "after_no": false, "second_used": false, "held": "run-out-was-good", "came_refused": true, "then": "fetches", "by": ["0144.3", "0124.5"], "note": "A fetch that follows a refusal isn't the second fetch."}
+{"end": "token-stored", "limit_over": false, "held": "none", "then": "fetches", "by": ["0124.5", "0146.1", "0144.3"]}
+{"end": "token-stored", "limit_over": false, "after_no": false, "second_used": true, "held": "run-out", "held_is": "what-came", "then": "uses-held", "by": ["0124.4", "0126.1", "0142.3", "0144.3"]}
+{"end": "token-stored", "limit_over": false, "after_no": false, "second_used": true, "held": "run-out", "held_is": "newer", "came_refused": false, "then": "uses-held", "by": ["0152.1", "0144.3"]}
+{"end": "token-stored", "limit_over": false, "after_no": false, "second_used": true, "held": "run-out", "came_refused": true, "then": "uses-held", "by": ["0144.3"]}
+{"end": "token-stored", "limit_over": false, "after_no": false, "second_used": true, "held": "run-out-was-good", "held_is": "what-came", "then": "uses-held", "by": ["0124.4", "0126.1", "0142.3", "0144.3"], "note": "Another request found it good before this one looked. This request goes by its own first look. At its next look after a \"no\", the token counts as one that was good (0142, point 1)."}
+{"end": "token-stored", "limit_over": false, "after_no": false, "second_used": true, "held": "run-out-was-good", "held_is": "newer", "came_refused": false, "then": "uses-held", "by": ["0152.1", "0144.3"]}
+{"end": "token-stored", "limit_over": false, "after_no": false, "second_used": true, "held": "run-out-was-good", "came_refused": true, "then": "uses-held", "by": ["0144.3"]}
+{"end": "token-stored", "limit_over": false, "after_no": true, "second_used": false, "held": "run-out", "held_is": "what-came", "then": "fetches-as-second", "by": ["0124.4", "0126.1", "0142.3", "0133.7"]}
+{"end": "token-stored", "limit_over": false, "after_no": true, "held": "run-out", "held_is": "newer", "came_refused": false, "then": "uses-held", "by": ["0152.1", "0133.7"]}
+{"end": "token-stored", "limit_over": false, "after_no": true, "held": "run-out", "came_refused": true, "then": "uses-held", "by": ["0152.1", "0133.7", "0142.2"]}
+{"end": "token-stored", "limit_over": false, "after_no": true, "second_used": false, "held": "run-out-was-good", "held_is": "what-came", "then": "fetches-as-second", "by": ["0124.4", "0126.1", "0142.3", "0133.7"]}
+{"end": "token-stored", "limit_over": false, "after_no": true, "second_used": false, "held": "run-out-was-good", "held_is": "newer", "came_refused": false, "then": "fetches-as-second", "by": ["0152.1", "0133.7", "0142.1"]}
+{"end": "token-stored", "limit_over": false, "after_no": true, "held": "run-out-was-good", "came_refused": true, "then": "fetches", "by": ["0152.1", "0133.7", "0142.1"]}
+{"end": "token-stored", "limit_over": false, "after_no": true, "second_used": true, "held": "run-out", "held_is": "what-came", "then": "uses-held", "by": ["0124.4", "0126.1", "0142.3", "0133.7", "0144.3"]}
+{"end": "token-stored", "limit_over": false, "after_no": true, "second_used": true, "held": "run-out-was-good", "held_is": "newer", "then": "fetches", "by": ["0152.1", "0133.7", "0142.1"]}
+{"end": "token-stored", "limit_over": true, "then": "time-is-up", "by": ["0144.1", "0126.7"]}
+{"end": "token-not-stored", "limit_over": false, "held": "good", "then": "uses-held", "by": ["0133.9", "0146.1"]}
+{"end": "token-not-stored", "limit_over": false, "after_no": false, "second_used": false, "held": "run-out", "then": "fetches-as-second", "by": ["0152.1", "0124.4", "0126.1"]}
+{"end": "token-not-stored", "limit_over": false, "after_no": false, "second_used": false, "held": "run-out-was-good", "then": "fetches-as-second", "by": ["0152.1", "0124.4", "0126.1"]}
+{"end": "token-not-stored", "limit_over": false, "held": "none", "then": "fetches", "by": ["0124.5", "0146.1", "0144.3"]}
+{"end": "token-not-stored", "limit_over": false, "after_no": false, "second_used": true, "held": "run-out", "then": "uses-held", "by": ["0152.1", "0144.3"]}
+{"end": "token-not-stored", "limit_over": false, "after_no": false, "second_used": true, "held": "run-out-was-good", "then": "uses-held", "by": ["0152.1", "0144.3"]}
+{"end": "token-not-stored", "limit_over": false, "after_no": true, "held": "run-out", "then": "uses-held", "by": ["0152.1", "0133.7", "0142.2"]}
+{"end": "token-not-stored", "limit_over": false, "after_no": true, "second_used": false, "held": "run-out-was-good", "then": "fetches-as-second", "by": ["0152.1", "0133.7", "0142.1"]}
+{"end": "token-not-stored", "limit_over": false, "after_no": true, "second_used": true, "held": "run-out-was-good", "then": "fetches", "by": ["0152.1", "0133.7", "0142.1"], "note": "It was good and has run out since: a reason for a fetch, also if the request has had its second one."}
+{"end": "token-not-stored", "limit_over": true, "then": "time-is-up", "by": ["0144.1", "0126.7"]}
+{"end": "early-without-token", "limit_over": false, "held": "good", "then": "uses-held", "by": ["0107.2", "0144.1"]}
+{"end": "early-without-token", "limit_over": false, "after_no": false, "held": "run-out", "then": "fetches", "by": ["0144.1", "0107.1"]}
+{"end": "early-without-token", "limit_over": false, "after_no": false, "held": "run-out-was-good", "then": "fetches", "by": ["0144.1", "0107.1"]}
+{"end": "early-without-token", "limit_over": false, "held": "none", "then": "fetches", "by": ["0124.5", "0146.1", "0144.1"]}
+{"end": "early-without-token", "limit_over": false, "after_no": true, "held": "run-out", "then": "uses-held", "by": ["0144.1", "0133.7", "0142.2"]}
+{"end": "early-without-token", "limit_over": false, "after_no": true, "held": "run-out-was-good", "then": "fetches", "by": ["0144.1", "0133.7", "0142.1"]}
+{"end": "early-without-token", "limit_over": true, "then": "time-is-up", "by": ["0144.1", "0126.7"]}
+{"end": "no-token", "limit_over": false, "held": "good", "then": "uses-held", "by": ["0144.1"]}
+{"end": "no-token", "held": "run-out", "then": "no-token", "by": ["0133.3", "0144.1", "0093.20"]}
+{"end": "no-token", "held": "run-out-was-good", "then": "no-token", "by": ["0133.3", "0144.1", "0093.20"]}
+{"end": "no-token", "held": "none", "then": "no-token", "by": ["0133.3", "0144.1", "0093.20"]}
+{"end": "no-token", "limit_over": true, "held": "good", "then": "time-is-up", "by": ["0144.1", "0133.4"]}
+{"end": "wait-too-long", "limit_over": false, "held": "good", "then": "uses-held", "by": ["0144.1"]}
+{"end": "wait-too-long", "limit_over": false, "held": "run-out", "then": "time-is-up", "by": ["0144.1", "0093.1"]}
+{"end": "wait-too-long", "limit_over": false, "held": "run-out-was-good", "then": "time-is-up", "by": ["0144.1", "0093.1"]}
+{"end": "wait-too-long", "limit_over": false, "held": "none", "then": "time-is-up", "by": ["0144.1", "0093.1"]}
+{"end": "wait-too-long", "limit_over": true, "then": "time-is-up", "by": ["0144.1", "0126.7"]}
+{"end": "strategy-failed", "limit_over": false, "then": "strategy-failure", "by": ["0133.4", "0093.21", "0093.22", "0126.9"]}
+{"end": "strategy-failed", "limit_over": true, "language": "dotnet", "then": "strategy-failure", "by": ["0126.10", "0104.2"], "note": "In .NET the request waits until the strategy returns, and hears of its failure."}
+{"end": "strategy-failed", "limit_over": true, "language": "rust", "then": "time-is-up", "by": ["0126.10", "0129.1"], "note": "In Rust the request ends on time. 0129, point 1, allows the panic or \"no token\" instead, if it hears of the panic only after its limit, or if nobody has any time left."}
+{"end": "strategy-failed-for-another", "limit_over": false, "then": "no-token", "by": ["0093.22", "0126.9", "0133.4"]}
+{"end": "strategy-failed-for-another", "limit_over": true, "then": "time-is-up", "by": ["0126.10", "0129.1"], "note": "0129, point 1, allows \"no token\" instead, if nobody has any time left when the fetch ends."}
+{"end": "runtime-ended", "limit_over": false, "held": "good", "then": "uses-held", "by": ["0144.1", "0132.3"]}
+{"end": "runtime-ended", "limit_over": false, "runtime_lost_before": false, "held": "run-out", "then": "fetches", "by": ["0132.3", "0144.1"]}
+{"end": "runtime-ended", "limit_over": false, "runtime_lost_before": false, "held": "run-out-was-good", "then": "fetches", "by": ["0132.3", "0144.1"]}
+{"end": "runtime-ended", "limit_over": false, "runtime_lost_before": false, "held": "none", "then": "fetches", "by": ["0132.3", "0144.1"]}
+{"end": "runtime-ended", "limit_over": false, "runtime_lost_before": true, "held": "run-out", "then": "no-token", "by": ["0132.3"]}
+{"end": "runtime-ended", "limit_over": false, "runtime_lost_before": true, "held": "run-out-was-good", "then": "no-token", "by": ["0132.3"]}
+{"end": "runtime-ended", "limit_over": false, "runtime_lost_before": true, "held": "none", "then": "no-token", "by": ["0132.3"]}
+{"end": "runtime-ended", "limit_over": true, "then": "time-is-up", "by": ["0144.1", "0126.7"]}
+{"end": "mistake", "limit_over": false, "held": "good", "then": "uses-held", "by": ["0144.1", "0132.4"]}
+{"end": "mistake", "limit_over": false, "held": "run-out", "then": "at-fault", "by": ["0132.6", "0133.3"]}
+{"end": "mistake", "limit_over": false, "held": "run-out-was-good", "then": "at-fault", "by": ["0132.6", "0133.3"]}
+{"end": "mistake", "limit_over": false, "held": "none", "then": "at-fault", "by": ["0132.6", "0133.3"]}
+{"end": "mistake", "limit_over": true, "then": "time-is-up", "by": ["0144.1", "0126.7"]}
+{"end": "joined-after-the-try", "limit_over": false, "held": "good", "then": "looks-anew", "by": ["0107.4", "0126.7"], "note": "It hasn't waited for the attempt, which gets at most 30 seconds. No pause follows one that was given up."}
+{"end": "joined-after-the-try", "limit_over": false, "after_no": false, "held": "run-out", "then": "fetches", "by": ["0144.1", "0107.1"]}
+{"end": "joined-after-the-try", "limit_over": false, "after_no": false, "held": "run-out-was-good", "then": "fetches", "by": ["0144.1", "0107.1"]}
+{"end": "joined-after-the-try", "limit_over": false, "held": "none", "then": "fetches", "by": ["0124.5", "0146.1", "0144.1"]}
+{"end": "joined-after-the-try", "limit_over": false, "after_no": true, "held": "run-out", "then": "uses-held", "by": ["0144.1", "0133.7", "0142.2"]}
+{"end": "joined-after-the-try", "limit_over": false, "after_no": true, "held": "run-out-was-good", "then": "fetches", "by": ["0144.1", "0133.7", "0142.1"]}
+{"end": "joined-after-the-try", "limit_over": true, "then": "time-is-up", "by": ["0144.1", "0126.7"]}

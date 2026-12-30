@@ -28,6 +28,8 @@ enum Trouble {
     CutOff(Arc<[Gate; 2]>),
     /// The credential gives a token, and nobody hears of it.
     ReplyLost,
+    /// The call itself panics, before there is a future.
+    Panics,
 }
 
 #[derive(Debug)]
@@ -69,6 +71,7 @@ impl TokenCredential for Troubled {
     {
         self.asked_for.lock().unwrap().push(scopes.concat());
         let trouble = std::mem::replace(&mut *self.next.lock().unwrap(), Trouble::None);
+        assert!(!matches!(trouble, Trouble::Panics), "planned");
         let failed = || azure_core::Error::with_message(ErrorKind::Credential, "planned");
         Box::pin(async move {
             match trouble {
@@ -77,7 +80,7 @@ impl TokenCredential for Troubled {
                     time::sleep(DELAY).await;
                     self.credential.get_token(scopes, options).await
                 }
-                Trouble::Refused => Err(failed()),
+                Trouble::Refused | Trouble::Panics => Err(failed()),
                 Trouble::CutOff(gates) => tokio::select! {
                     token = self.credential.get_token(scopes, options) => token,
                     () = gates[0].is_open() => Err(failed()),
@@ -129,9 +132,28 @@ async fn a_token_can_be_refused_or_cut_off_or_lost_on_its_way() {
     }
 }
 
+/// It counts like an error of the credential, and the next request asks it again.
+#[tokio::test(start_paused = true)]
+async fn a_credential_that_panics_as_it_is_called_has_failed() {
+    let credential = Scripted::doing(&[Way::Gives("one", 60)]);
+    let layer = Troubled::around(&credential);
+    let keeper = keeper_asking(&layer, Arc::<TenSeconds>::default());
+    layer.has(Trouble::Panics);
+    let failed = Err(EndReason::NoToken(WhyNoToken::Failed));
+    let begun = Instant::now();
+    assert_eq!(ask(&keeper, 30).await, failed);
+    assert_eq!((begun.elapsed(), credential.calls()), (Duration::ZERO, 0));
+    assert_eq!(ask(&keeper, 30).await.unwrap(), "Bearer one");
+}
+
 #[tokio::test(start_paused = true)]
 async fn after_a_planned_failure_the_strategy_goes_on() {
-    let credential = Scripted::doing(&[Way::Gives("old", 0), Way::Gives("new", 60)]);
+    let ways = [
+        Way::Gives("old", 0),
+        Way::Gives("old", 0),
+        Way::Gives("new", 60),
+    ];
+    let credential = Scripted::doing(&ways);
     let layer = Troubled::around(&credential);
     let keeper = keeper_asking(&layer, Arc::<TenSeconds>::default());
     ask(&keeper, 60).await.unwrap();
@@ -139,5 +161,5 @@ async fn after_a_planned_failure_the_strategy_goes_on() {
     let begun = Instant::now();
     assert_eq!(ask(&keeper, 60).await.unwrap(), "Bearer new");
     assert_eq!(begun.elapsed(), Duration::from_secs(10));
-    assert_eq!(layer.asked_for.lock().unwrap().len(), 3);
+    assert_eq!(layer.asked_for.lock().unwrap().len(), 4);
 }

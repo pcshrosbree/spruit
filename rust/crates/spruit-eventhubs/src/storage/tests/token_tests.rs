@@ -9,8 +9,9 @@ use super::asking::{
 };
 use super::entry_tests::properties;
 use super::server::{Gate, SECRET, Server, Step, answer, answer_with, one_file};
-use super::token_keeper_tests::{Odd, Scripted, Way, keeper, keeper_asking};
+use super::token_keeper_tests::{Odd, Scripted, Way, keeper, keeper_asking, token_from};
 use crate::retry::clock::TimeLimit;
+use crate::retry::programs_own::Shared;
 use crate::retry::run::{Request, RequestError, RunningRequest, Sender, start};
 use crate::retry::silence::Silence;
 use crate::retry::steps::{EndReason, WhyNoToken};
@@ -209,7 +210,7 @@ async fn a_token_that_comes_too_old_after_a_wait_is_fetched_once_more() {
         let limit = TimeLimit::starting_now(None);
         let mut sender = PageSender::asking(container, WhichPage::default());
         sender.prepare(limit).await.unwrap();
-        keeper.token(limit).await.unwrap().was_refused();
+        token_from(&keeper, limit).await.unwrap().was_refused();
         sender.renew(limit).await.unwrap();
         let hearing = Silence::of(RequestKind::ListFiles).hearing();
         let page = sender.send(hearing).await.unwrap();
@@ -231,7 +232,7 @@ async fn a_refused_token_counts_before_each_question_and_not_after_the_last_one(
         Container::with(server.container(), Arc::clone(&keeper), lookup, since_1970).unwrap();
     let limit = TimeLimit::starting_now(None);
     let mut sender = PageSender::asking(container, WhichPage::default());
-    let refuse = async || keeper.token(limit).await.unwrap().was_refused();
+    let refuse = async || token_from(&keeper, limit).await.unwrap().was_refused();
     sender.prepare(limit).await.unwrap();
     refuse().await;
     sender.renew(limit).await.unwrap();
@@ -308,8 +309,13 @@ async fn a_refused_token_is_dropped_whatever_ends_the_request() {
             kind: RequestKind::ListFiles,
             limit: None,
         };
-        let mut running =
-            start(request, Arc::clone(&strategy) as _, Arc::default(), sender).unwrap();
+        let mut running = start(
+            request,
+            Shared::of(Arc::clone(&strategy) as _),
+            Arc::default(),
+            sender,
+        )
+        .unwrap();
         match &*strategy {
             AtTheEnd::Panics => {
                 let outcome = running.outcome().await;
@@ -361,7 +367,7 @@ async fn a_401_that_nobody_waits_for_drops_no_token() {
 async fn a_401_that_comes_too_late_drops_no_token() {
     let _still = StillClock::new();
     let server = Server::always(answer("401 Unauthorized", b"")).await;
-    let credential = Scripted::doing(&[Way::Gives("one", 60), Way::Gives("two", 60)]);
+    let credential = Scripted::doing(&[Way::Gives("one", 3_600), Way::Gives("two", 60)]);
     let (keeper, _) = keeper(&credential);
     let lookup = Lookup::of_the_system(Arc::default());
     let container =
@@ -377,7 +383,7 @@ async fn a_401_that_comes_too_late_drops_no_token() {
     assert_eq!(tokens(&server), ["Bearer one"]);
     assert!(silence.was_too_long());
     assert_eq!(sender.head(), None);
-    let next = keeper.token(limit).await.unwrap();
+    let next = token_from(&keeper, limit).await.unwrap();
     assert_eq!(next.header().to_str().unwrap(), "Bearer one");
 }
 
@@ -450,7 +456,7 @@ async fn a_token_goes_to_the_containers_own_host_and_port_alone() {
         let watch = Watch::telling(Silence::of(RequestKind::ListFiles).hearing());
         let credential = Scripted::doing(&[Way::Gives("one", 60)]);
         let limit = TimeLimit::starting_now(None);
-        let token: Token = keeper(&credential).0.token(limit).await.unwrap();
+        let token: Token = token_from(&keeper(&credential).0, limit).await.unwrap();
         let context = Context::new().with_value(watch.clone()).with_value(token);
         let mut request = HttpRequest::new(address.parse().unwrap(), Method::Get);
         drop(wire.send(&context, &mut request, &[]).await);

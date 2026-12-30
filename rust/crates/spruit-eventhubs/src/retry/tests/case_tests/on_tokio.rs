@@ -14,6 +14,7 @@ use tokio::time::{self, Instant};
 
 use super::*;
 use crate::retry::clock::TimeLimit;
+use crate::retry::programs_own::Shared;
 use crate::retry::run::{NotReady, Request, RequestError, RunningRequest, Sender, start};
 use crate::retry::silence::Hearing;
 use crate::retry::steps::WhyNoToken;
@@ -289,7 +290,9 @@ fn written_outcome(outcome: Result<Option<u64>, RequestError>, stage: &Stage) ->
             let name = payload.downcast_ref::<String>().unwrap();
             format!("threw at {at} after {tries}: {name}")
         }
-        Err(RequestError::TaskIsGone) => panic!("the task is gone"),
+        Err(other @ (RequestError::TaskIsGone | RequestError::SpruitIsAtFault)) => {
+            panic!("{other:?}")
+        }
     }
 }
 
@@ -314,7 +317,13 @@ async fn play(given: &Value) -> (Arc<Stage>, Option<String>) {
         limit: given["limit"].as_u64().map(Duration::from_millis),
     };
     let strategy = Arc::new(Strategy(Arc::clone(&stage)));
-    let running = start(request, strategy, hub, Storage(Arc::clone(&stage))).unwrap();
+    let running = start(
+        request,
+        Shared::of(strategy),
+        hub,
+        Storage(Arc::clone(&stage)),
+    )
+    .unwrap();
     stage.act(|acts| acts.running = Some(running));
     let outcome = program(&stage).await;
     let written = outcome.map(|outcome| written_outcome(outcome, &stage));

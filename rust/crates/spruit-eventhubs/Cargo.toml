@@ -31,7 +31,8 @@ azure_storage_blob = { workspace = true, optional = true, features = ["tokio"] }
 futures-core = { workspace = true, optional = true }
 quick-xml = { workspace = true, optional = true }
 thiserror.workspace = true
-tokio = { workspace = true, optional = true, features = ["macros", "sync", "time"] }
+# "rt-multi-thread" alone lets Spruit tell a runtime that a call of the program's can block. Microsoft's library for storage has it switched on too.
+tokio = { workspace = true, optional = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
 
 # What Windows brings, so that nobody needs a C compiler there (decision 0099, point 3).
 [target.'cfg(windows)'.dependencies]

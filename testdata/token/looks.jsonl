@@ -1,0 +1,46 @@
+{"token_left": "five-minutes-or-more", "then": "uses-held", "by": ["0107.1", "0146.1"]}
+{"look": "first", "after_no": false, "token_left": "less", "own_time": "more-than-30s", "pause": false, "fetch": "none", "second_due": false, "then": "begins", "by": ["0107.1"]}
+{"token_left": "less", "second_due": true, "then": "uses-held", "by": ["0124.4", "0107.5"], "note": "A second fetch comes only if no valid token is held. The look for the five minutes was made before."}
+{"look": "first", "after_no": false, "token_left": "less", "own_time": "more-than-30s", "pause": false, "fetch": "under-way", "second_due": false, "then": "joins", "by": ["0107.1"]}
+{"look": "first", "token_left": "less", "own_time": "more-than-30s", "pause": false, "fetch": "token-came-not-stored", "second_due": false, "then": "uses-held", "by": ["0133.1"]}
+{"look": "first", "token_left": "less", "own_time": "more-than-30s", "pause": false, "fetch": "waits-longer-than-request-has", "second_due": false, "then": "uses-held", "by": ["0144.1", "0107.3"]}
+{"look": "first", "token_left": "less", "pause": true, "second_due": false, "then": "uses-held", "by": ["0107.4", "0133.5"]}
+{"look": "first", "token_left": "less", "own_time": "30s-or-less", "pause": false, "second_due": false, "then": "uses-held", "by": ["0107.4"]}
+{"look": "first", "after_no": false, "token_left": "run-out", "fetch": "none", "second_due": false, "then": "begins", "by": ["0107.1"]}
+{"after_no": false, "token_left": "run-out", "fetch": "none", "held_is_last_look": false, "second_due": true, "then": "begins", "by": ["0124.4", "0146.1"]}
+{"token_left": "run-out", "fetch": "none", "held_is_last_look": true, "second_due": true, "then": "begins", "by": ["0124.4", "0126.1"]}
+{"look": "first", "after_no": false, "token_left": "run-out", "fetch": "under-way", "second_due": false, "then": "joins", "by": ["0107.1", "0093.1"]}
+{"after_no": false, "token_left": "run-out", "fetch": "under-way", "held_is_last_look": false, "second_due": true, "then": "joins", "by": ["0124.4", "0146.1", "0093.1"]}
+{"token_left": "run-out", "fetch": "under-way", "held_is_last_look": true, "second_due": true, "then": "joins", "by": ["0124.4", "0126.1", "0093.1"]}
+{"look": "first", "after_no": false, "token_left": "run-out", "fetch": "token-came-not-stored", "second_due": false, "then": "joins", "by": ["0107.1", "0093.1"]}
+{"after_no": false, "token_left": "run-out", "fetch": "token-came-not-stored", "held_is_last_look": false, "second_due": true, "then": "joins", "by": ["0124.4", "0146.1", "0093.1"]}
+{"token_left": "run-out", "fetch": "token-came-not-stored", "held_is_last_look": true, "second_due": true, "then": "joins", "by": ["0124.4", "0126.1", "0093.1"]}
+{"look": "first", "after_no": false, "token_left": "run-out", "fetch": "waits-longer-than-request-has", "second_due": false, "then": "time-is-up", "by": ["0107.1", "0093.1", "0144.1"], "note": "The rest of the wait is too long for this request, and no good token is held."}
+{"after_no": false, "token_left": "run-out", "fetch": "waits-longer-than-request-has", "held_is_last_look": false, "second_due": true, "then": "time-is-up", "by": ["0124.4", "0146.1", "0093.1", "0144.1"], "note": "The rest of the wait is too long for this request, and no good token is held."}
+{"token_left": "run-out", "fetch": "waits-longer-than-request-has", "held_is_last_look": true, "second_due": true, "then": "time-is-up", "by": ["0124.4", "0126.1", "0093.1", "0144.1"], "note": "The rest of the wait is too long for this request, and no good token is held."}
+{"token_left": "none", "fetch": "none", "then": "begins", "by": ["0124.5", "0146.1"]}
+{"token_left": "none", "fetch": "under-way", "then": "joins", "by": ["0124.5", "0146.1", "0093.1"]}
+{"token_left": "none", "fetch": "token-came-not-stored", "then": "joins", "by": ["0124.5", "0146.1", "0093.1"]}
+{"token_left": "none", "fetch": "waits-longer-than-request-has", "then": "time-is-up", "by": ["0124.5", "0146.1", "0093.1", "0144.1"], "note": "The rest of the wait is too long for this request, and no good token is held."}
+{"look": "first", "after_no": true, "token_left": "less", "own_time": "more-than-30s", "pause": false, "fetch": "none", "second_due": false, "then": "begins", "by": ["0107.1", "0133.7"]}
+{"look": "first", "after_no": true, "token_left": "less", "own_time": "more-than-30s", "pause": false, "fetch": "under-way", "second_due": false, "then": "joins", "by": ["0107.1", "0133.7"]}
+{"after_no": true, "token_left": "run-out", "ever_found_good": false, "second_due": false, "then": "uses-held", "by": ["0133.7", "0142.2"]}
+{"after_no": true, "token_left": "run-out", "fetch": "none", "ever_found_good": true, "second_due": false, "then": "begins", "by": ["0133.7", "0142.1"]}
+{"after_no": true, "token_left": "run-out", "held_is_last_look": false, "ever_found_good": false, "second_due": true, "then": "uses-held", "by": ["0133.7"], "note": "After a \"no\", a newer token of another request is taken over, and is no reason for a fetch."}
+{"after_no": true, "token_left": "run-out", "fetch": "none", "held_is_last_look": false, "ever_found_good": true, "then": "begins", "by": ["0133.7", "0142.1"]}
+{"after_no": true, "token_left": "run-out", "fetch": "under-way", "ever_found_good": true, "second_due": false, "then": "joins", "by": ["0133.7", "0142.1", "0093.1"]}
+{"after_no": true, "token_left": "run-out", "fetch": "under-way", "held_is_last_look": false, "ever_found_good": true, "then": "joins", "by": ["0133.7", "0142.1", "0093.1"]}
+{"after_no": true, "token_left": "run-out", "fetch": "token-came-not-stored", "ever_found_good": true, "second_due": false, "then": "joins", "by": ["0133.7", "0142.1", "0093.1"]}
+{"after_no": true, "token_left": "run-out", "fetch": "token-came-not-stored", "held_is_last_look": false, "ever_found_good": true, "then": "joins", "by": ["0133.7", "0142.1", "0093.1"]}
+{"after_no": true, "token_left": "run-out", "fetch": "waits-longer-than-request-has", "ever_found_good": true, "second_due": false, "then": "time-is-up", "by": ["0133.7", "0142.1", "0093.1", "0144.1"], "note": "The rest of the wait is too long for this request, and no good token is held."}
+{"after_no": true, "token_left": "run-out", "fetch": "waits-longer-than-request-has", "held_is_last_look": false, "ever_found_good": true, "then": "time-is-up", "by": ["0133.7", "0142.1", "0093.1", "0144.1"], "note": "The rest of the wait is too long for this request, and no good token is held."}
+{"look": "after-wait", "token_left": "less", "second_due": false, "then": "uses-held", "by": ["0107.6"]}
+{"after_no": false, "token_left": "run-out", "held_is_last_look": true, "ever_found_good": false, "second_due": false, "then": "uses-held", "by": ["0090.5", "0124.4"], "note": "It didn't run out during the wait. Otherwise no request could go out with a token that has run out, since a granted wait comes before every try (0090, point 2)."}
+{"after_no": false, "token_left": "run-out", "fetch": "none", "held_is_last_look": false, "ever_found_good": true, "second_due": false, "then": "begins", "by": ["0090.5", "0107.6"]}
+{"after_no": false, "token_left": "run-out", "fetch": "none", "ran_out_then": false, "then": "begins", "by": ["0090.5", "0107.6"]}
+{"after_no": false, "token_left": "run-out", "fetch": "under-way", "held_is_last_look": false, "ever_found_good": true, "second_due": false, "then": "joins", "by": ["0090.5", "0107.6", "0093.1"]}
+{"after_no": false, "token_left": "run-out", "fetch": "under-way", "ran_out_then": false, "then": "joins", "by": ["0090.5", "0107.6", "0093.1"]}
+{"after_no": false, "token_left": "run-out", "fetch": "token-came-not-stored", "held_is_last_look": false, "ever_found_good": true, "second_due": false, "then": "joins", "by": ["0090.5", "0107.6", "0093.1"]}
+{"after_no": false, "token_left": "run-out", "fetch": "token-came-not-stored", "ran_out_then": false, "then": "joins", "by": ["0090.5", "0107.6", "0093.1"]}
+{"after_no": false, "token_left": "run-out", "fetch": "waits-longer-than-request-has", "held_is_last_look": false, "ever_found_good": true, "second_due": false, "then": "time-is-up", "by": ["0090.5", "0107.6", "0093.1", "0144.1"], "note": "The rest of the wait is too long for this request, and no good token is held."}
+{"after_no": false, "token_left": "run-out", "fetch": "waits-longer-than-request-has", "ran_out_then": false, "then": "time-is-up", "by": ["0090.5", "0107.6", "0093.1", "0144.1"], "note": "The rest of the wait is too long for this request, and no good token is held."}

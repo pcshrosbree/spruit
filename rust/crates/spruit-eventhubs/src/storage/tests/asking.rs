@@ -8,6 +8,7 @@ use azure_core::http::Url;
 use tokio::task::{self, JoinHandle};
 
 use super::token_keeper_tests::keeper_with_the_secret;
+use crate::retry::programs_own::Shared;
 use crate::retry::run::{Request, RequestError, RunningRequest, Sender, start};
 use crate::retry::steps::EndReason;
 use crate::retry::strategy::RetryStrategy;
@@ -128,7 +129,7 @@ fn started<S: Sender>(
         limit,
     };
     let strategy: Arc<dyn RetryStrategy> = Arc::<Tries>::clone(strategy);
-    start(request, strategy, Arc::clone(hub), sender).unwrap()
+    start(request, Shared::of(strategy), Arc::clone(hub), sender).unwrap()
 }
 
 /// Asks for the first page with one try.

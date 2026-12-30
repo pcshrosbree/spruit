@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::future::{self, Future};
 use std::path::Path;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::Poll;
 use std::time::Duration;
@@ -21,11 +22,12 @@ use super::server::{Server, Step, answer, one_file};
 use super::token_tests::tokens;
 use crate::canonical_form::json_of;
 use crate::retry::clock::TimeLimit;
+use crate::retry::programs_own::Shared;
 use crate::retry::run::{Request, RequestError, Sender, next_request_number, start};
 use crate::retry::silence::{Hearing, Silence};
 use crate::retry::steps::{EndReason, WhyNoToken};
 use crate::retry::strategy::RetryStrategy;
-use crate::retry::{RequestKind, RetryContext, TryResult};
+use crate::retry::{RequestKind, RetryContext, RetryFailure, TryResult};
 use crate::storage::Unusable;
 use crate::storage::container::{Container, PageSender};
 use crate::storage::list_page::WhichPage;
@@ -62,9 +64,10 @@ enum Call {
     Hangs,
 }
 
-/// The text of a token is its number.
+/// The text of a token is its number, or that of the first one each time.
 #[derive(Debug)]
 struct Counting {
+    has_one_text: AtomicBool,
     calls: Mutex<VecDeque<Call>>,
     made: Mutex<u32>,
 }
@@ -98,7 +101,12 @@ impl TokenCredential for Counting {
             Call::Fails | Call::Hangs => None,
         };
         let failed = || azure_core::Error::with_message(ErrorKind::Credential, "no token");
-        let token = until.map(|until| AccessToken::new(number.to_string(), until));
+        let text = if self.has_one_text.load(Ordering::Relaxed) {
+            1
+        } else {
+            number
+        };
+        let token = until.map(|until| AccessToken::new(text.to_string(), until));
         Box::pin(async move {
             // The others that need a token come to wait for this one meanwhile.
             for _ in 0..10 {
@@ -261,9 +269,19 @@ fn container(
     calls: &[Call],
     strategy: &Arc<Listening>,
 ) -> (Container, Arc<Counting>) {
+    let (container, credential, _) = with_its_keeper(server, calls, strategy);
+    (container, credential)
+}
+
+fn with_its_keeper(
+    server: &Server,
+    calls: &[Call],
+    strategy: &Arc<Listening>,
+) -> (Container, Arc<Counting>, Arc<TokenKeeper>) {
     BEGUN.set(Some(Instant::now()));
     SET_BACK.set(Duration::ZERO);
     let credential = Arc::new(Counting {
+        has_one_text: AtomicBool::default(),
         calls: Mutex::new(calls.iter().copied().collect()),
         made: Mutex::default(),
     });
@@ -273,9 +291,19 @@ fn container(
         Arc::default(),
         machine_clock,
     );
+    let keeper = Arc::new(keeper);
     let lookup = Lookup::of_the_system(Arc::default());
-    let container = Container::with(server.container(), Arc::new(keeper), lookup, since_1970);
-    (container.unwrap(), credential)
+    let shared = Arc::clone(&keeper);
+    let container = Container::with(server.container(), shared, lookup, since_1970);
+    (container.unwrap(), credential, keeper)
+}
+
+/// Storage refuses the token that is held then, to a request that nobody sees here.
+async fn refuses_at(keeper: &TokenKeeper, moment: Option<Duration>) {
+    let Some(moment) = moment else { return };
+    time::sleep(moment).await;
+    let held = keeper.desk().step(|desk, look, _| desk.good_token(look));
+    held.unwrap().was_refused();
 }
 
 async fn asks(container: Container, strategy: &Arc<Listening>) -> Result<Answer, RequestError> {
@@ -285,7 +313,13 @@ async fn asks(container: Container, strategy: &Arc<Listening>) -> Result<Answer,
         limit: Some(LIMIT),
     };
     let sender = PageSender::asking(container, WhichPage::default());
-    let mut running = start(request, Arc::clone(strategy) as _, Arc::default(), sender).unwrap();
+    let mut running = start(
+        request,
+        Shared::of(Arc::clone(strategy) as _),
+        Arc::default(),
+        sender,
+    )
+    .unwrap();
     running.outcome().await
 }
 
@@ -304,15 +338,21 @@ async fn plays(case: &Value) {
     let calls: Vec<_> = calls
         .map(|until| until.as_i64().map_or(Call::Good, Call::Until))
         .collect();
-    let strategy = Listening::with(
+    let noes = given.get("says_no").map_or(0, |n| n.as_u64().unwrap());
+    let strategy = Listening::saying_no(
+        u32::try_from(noes).unwrap(),
         breaker,
         Duration::from_millis(given["wait"].as_u64().unwrap()),
     );
+    let refused_at = given.get("refused_at");
+    let refused_at = refused_at.map(|at| Duration::from_millis(at.as_u64().unwrap()));
     *strategy.gives_up_on.lock().unwrap() = given.get("gives_up_on").map(|n| n.as_u64().unwrap());
     let server = Server::always(answer("200 OK", &one_file())).await;
-    let (container, credential) = container(&server, &calls, &strategy);
+    let (container, credential, keeper) = with_its_keeper(&server, &calls, &strategy);
+    let same_text = given.get("same_text").is_some_and(|is| is == true);
+    credential.has_one_text.store(same_text, Ordering::Relaxed);
 
-    let outcome = asks(container, &strategy).await;
+    let (outcome, ()) = tokio::join!(asks(container, &strategy), refuses_at(&keeper, refused_at));
 
     let name = &case["name"];
     let expected = &case["expected"];
@@ -350,6 +390,18 @@ async fn the_shared_cases_on_when_a_request_looks_for_its_token() {
         plays(case).await;
     }
     assert!(cases.len() >= 9, "{} cases", cases.len());
+}
+
+/// The strategy says no to a try, and the request looks for a token again (decision 0133, point 7). The form is that of the shared cases.
+#[tokio::test(start_paused = true)]
+async fn after_a_no_the_token_that_is_held_decides_whether_a_request_fetches() {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/storage/tests/looks_after_a_no.json");
+    let cases = json_of(&path);
+    for case in cases.as_array().unwrap() {
+        plays(case).await;
+    }
+    assert_eq!(cases.as_array().unwrap().len(), 4);
 }
 
 /// The wait was granted, so the strategy hears what became of it.
@@ -400,14 +452,32 @@ async fn the_next_try_looks_for_another_token() {
     assert_eq!(tokens(&server), ["Bearer 2", "Bearer 3"]);
 }
 
+/// Before the first question, a token with less than five minutes is renewed. After the wait, a good one is enough.
+#[tokio::test(start_paused = true)]
+async fn after_its_wait_a_request_goes_on_with_a_token_that_has_little_time() {
+    let server = Server::always(answer("200 OK", &one_file())).await;
+    let strategy = Listening::with(Breaker::None, Duration::ZERO);
+    let calls = [Call::Until(230_000), Call::Good];
+    let (container, credential) = container(&server, &calls, &strategy);
+    let limit = TimeLimit::starting_now(None);
+    let [mut waits, mut begins] = two_requests(&container);
+    waits.prepare(limit).await.unwrap();
+    // The pause after a token with little time is over then.
+    time::advance(Duration::from_secs(30)).await;
+    waits.renew(limit).await.unwrap();
+    assert_eq!(*credential.made.lock().unwrap(), 1);
+    begins.prepare(limit).await.unwrap();
+    assert_eq!(*credential.made.lock().unwrap(), 2);
+}
+
 /// A credential can give the same token again, for example from a store of its own. For Spruit, that is another one: storage has refused only
 /// the first.
 #[test]
 fn a_token_is_the_same_only_as_its_copies() {
     let until = OffsetDateTime::from_unix_timestamp(START).unwrap();
     let [one, other] = [(); 2].map(|()| Token::of(&AccessToken::new("text", until)).unwrap());
-    assert!(one.is(&one.clone()));
-    assert!(!one.is(&other));
+    assert!(one.is(&one.clone().mark()));
+    assert!(!one.is(&other.mark()));
 }
 
 /// Two requests whose tokens had run out twice. Neither has gone out yet.
@@ -447,8 +517,9 @@ async fn a_token_that_had_run_out_is_not_kept_after_storage_has_refused_it() {
     ready.1.unwrap();
     assert_eq!(*credential.made.lock().unwrap(), 2);
 
-    let page = second.send(hearing()).await.unwrap();
-    assert_eq!(page.unwrap_err().why, Unusable::Refused);
+    // It had run out as the try went out, so there can be another one.
+    let failure = second.send(hearing()).await.unwrap_err();
+    assert_eq!(failure.why, RetryFailure::NoToken);
     first.renew(limit).await.unwrap();
     let page = first.send(hearing()).await.unwrap();
     assert_eq!(page, Ok(page_with_one_file()));
