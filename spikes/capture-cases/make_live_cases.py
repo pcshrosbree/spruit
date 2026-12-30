@@ -2,8 +2,9 @@
 Both also check the form of each case, and work out its stream again.
 
 What a case expects is written by hand from the specification. The model of a reader here knows the rules of these
-cases alone, and says so if a case needs another one. It gets each event from the finished message, through
-read_messages.py, and not from events.json. testdata/live/README.md describes the cases.
+cases alone, and says so if a case needs another one. It gets each event of the hub from the finished message, through
+read_messages.py, and not from events.json. The files' events come from events.json.
+testdata/live/README.md describes the cases.
 
 Usage: python3 make_live_cases.py [--check]
 """
@@ -478,12 +479,27 @@ class Model:
             need(self.named(self.files[place]) == self.named(value), "the files hold the checkpoint's own event")
             ahead = self.files[place + 1 :]
         need(ahead, "the files hold an event")
-        begins = kind != "earliest" or not self.held or ahead[0]["seq"] <= self.held[0]
-        need(begins, "the model has no rule for an earliest event that only the hub holds")
-        both = kind == "earliest" and self.held and ahead[0]["seq"] == self.held[0]
-        same = not both or self.hub[self.held[0]]["enqueued"] == ahead[0]["enqueued"]
-        need(same, "the model has no rule for two events under the number of the start")
+        if kind == "earliest" and self.held and not self.files_begin(ahead[0]):
+            return
         self.give_files(ahead)
+
+    def files_begin(self, event):
+        """Whether a start at the earliest event of both begins with this one, the first of the files (ITEM-19)."""
+        kind, first = self.found(self.held[0])
+        need(kind in ("event", "unreadable"), "the model has no rule for a first event of the hub with such a fault")
+        if first["seq"] > event["seq"]:
+            return True
+        if first["seq"] < event["seq"]:
+            # With two events in the files, a reader that is far enough behind could go back to them (ITEM-12, fell-behind).
+            need(len(self.files) == 1, "the model has no rule for the way back to the files")
+            return False
+        if first["enqueued"] == event["enqueued"]:
+            return True
+        # Two events under one number, and no reference to tell which is right (ITEM-18, "A mismatch").
+        self.gap_item("position-mismatch", None, None)
+        self.first, self.other = self.start, self.named(first)
+        self.end("position-mismatch")
+        return False
 
     def give_files(self, ahead):
         """These events, and the way to the hub: behind them all, or if the read is live first, as soon as a check is due."""

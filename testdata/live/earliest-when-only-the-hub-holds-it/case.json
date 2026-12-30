@@ -1,0 +1,18 @@
+{
+  "about": "Capture was switched on late, so its only file begins with event 3. The hub still holds events 1 and 2. The earliest event is the lowest one that either holds, so the stream begins in the hub, although the read is files first.",
+  "rules": ["ITEM-13", "ITEM-19"],
+  "wrong_reader": [
+    "Begins with event 3, the first one of the files, and never gives events 1 and 2",
+    "Gives a gap item for the start",
+    "Gives a mode change before the first event",
+    "Gives event 3 twice"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [1, 5], "last_given": 5},
+  "steps": [],
+  "lines_at_rest": [5]
+}
