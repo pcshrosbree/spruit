@@ -157,8 +157,8 @@ missing event and can't bring it back. If the newest event is missing, that show
 one arrives.
 
 [The format](spec/envelopes.md) is specified, with [shared test data](testdata/envelopes/README.md).
-In .NET, Envelopes reads the fields. Reading them in Rust comes next. Spruit doesn't write them yet,
-and the check isn't built.
+Envelopes reads the fields, in .NET and in Rust. Spruit doesn't write them yet, and the check isn't
+built.
 
 **Done when** Envelopes and the check pass the same tests with the same data in .NET and in Rust, the
 writer in .NET passes its own, and a run in Azure has shown that the fields come through Capture
@@ -186,7 +186,7 @@ This is what exists in each language today:
 | Part | .NET | Rust |
 | --- | --- | --- |
 | Read one Capture file | a program can use it | a program can use it |
-| Read the identifier and the number that a sender gave an event | a program can use it | no code yet |
+| Read the identifier and the number that a sender gave an event | a program can use it | a program can use it |
 | Read a partition's Capture files one after the other, from memory | built, not yet exposed | built, not yet exposed |
 | Ask storage for one page of the list of files | built, not yet exposed | built, not yet exposed |
 | Ask storage for the whole list, page after page | built, not yet exposed | no code yet |

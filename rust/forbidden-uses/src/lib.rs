@@ -58,8 +58,8 @@ pub fn in_every_crate() {
         |x: &std::collections::HashSet<u8>, y: &std::collections::HashSet<u8>| x.union(y).count();
 }
 
-/// Additional calls forbidden in `spruit-eventhubs`.
-pub fn in_spruit_eventhubs() {
+/// Additional calls forbidden in `spruit-envelopes` and `spruit-eventhubs`. They panic on a wrong place, range, length or size.
+pub fn in_crates_that_read_outside_bytes() {
     // slice::split_at
     let _ = |x: &[u8]| x.split_at(1).0.len();
     // slice::split_at_mut
@@ -114,6 +114,10 @@ pub fn in_spruit_eventhubs() {
     let _ = |x: &mut Vec<u8>| x.remove(1);
     // std::vec::Vec::swap_remove
     let _ = |x: &mut Vec<u8>| x.swap_remove(1);
+}
+
+/// Additional calls forbidden in `spruit-eventhubs` alone.
+pub fn in_spruit_eventhubs() {
     // azure_storage_blob::clients::BlobContainerClient::list_blobs
     let _ = |x: &BlobContainerClient| x.list_blobs(None).is_ok();
     // azure_storage_blob::clients::BlobContainerClient::get_properties

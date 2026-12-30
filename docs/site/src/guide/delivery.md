@@ -132,9 +132,9 @@ When a hub has a second region, Spruit does its best to match events by the sequ
 - **Is this event in a file the same as that one from the hub?** If only the offsets differ, Spruit takes the two for [probably the same](#a-gap-item-with-nothing-known-to-be-missing). When it goes on by such a match, it says so with a gap item.
 - **Can two different events have the same number and the same time?** After a forced promotion, a new event can have the number of a lost one. In our run, the times of two such events always differed. We found no page on which Microsoft promises that.
 
-If your program has to be sure, let the sender write an identifier of its own into each event, and keep it the same when it sends that event again. Your program can then compare the identifiers. In [CloudEvents](https://cloudevents.io/), an open format for events, the fields `source` and `id` together are such an identifier. For the first release, we plan that Spruit writes an identifier and a counter into each event that it sends, and checks both when it reads. The format is that of CloudEvents ([decision 0125](../../../decisions/0125-spruit-can-send-events-and-number-them.md)). So far, only the reading of these fields is built, and only in .NET. You can write an identifier of your own today.
+If your program has to be sure, let the sender write an identifier of its own into each event, and keep it the same when it sends that event again. Your program can then compare the identifiers. In [CloudEvents](https://cloudevents.io/), an open format for events, the fields `source` and `id` together are such an identifier. For the first release, we plan that Spruit writes an identifier and a counter into each event that it sends, and checks both when it reads. The format is that of CloudEvents ([decision 0125](../../../decisions/0125-spruit-can-send-events-and-number-them.md)). So far, only the reading of these fields is built. You can write an identifier of your own today.
 
-The promise on this page doesn't rest on such an identifier. Spruit doesn't use one yet.
+The promise on this page doesn't rest on such an identifier. Spruit can read one, but doesn't yet use it to match events.
 
 ## What the promise rests on
 

@@ -1595,6 +1595,15 @@ name = "spruit-core"
 version = "0.1.0"
 
 [[package]]
+name = "spruit-envelopes"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "serde_json",
+ "spruit-eventhubs",
+]
+
+[[package]]
 name = "spruit-eventhubs"
 version = "0.1.0"
 dependencies = [

@@ -6,5 +6,7 @@
   items:
   - name: "spruit-core"
     href: ../../obj/cargo/doc/spruit_core/index.html
+  - name: "spruit-envelopes"
+    href: ../../obj/cargo/doc/spruit_envelopes/index.html
   - name: "spruit-eventhubs"
     href: ../../obj/cargo/doc/spruit_eventhubs/index.html

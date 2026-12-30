@@ -76,7 +76,7 @@ Standard. The receiver's speed varied widely in tuning, so neither figure is a p
 | --- | --- | --- |
 | `Spruit.Core` | `spruit-core` | Event type, stream items, groups, merge, interfaces |
 | `Spruit.EventHubs` | `spruit-eventhubs` | Hybrid reader for Event Hubs with Capture |
-| `Spruit.Envelopes` | `spruit-envelopes` | Reads the identifier and the number that a sender gave an event, in [Spruit's format](spec/envelopes.md). So far, it exists in .NET alone. Writing them is planned |
+| `Spruit.Envelopes` | `spruit-envelopes` | Reads the identifier and the number that a sender gave an event, in [Spruit's format](spec/envelopes.md). Writing them is planned |
 
 More packages follow. Those that build on the reader wait until it passes its fidelity tests, which check that reading the
 same range from Capture and from the hub gives the same events, as
@@ -91,7 +91,7 @@ same range from Capture and from the hub gives the same events, as
 | [`spec/`](spec/README.md) | The specification, the source of truth for both languages: Capture files, event model, stream items, seam and merge rules, and the format of events that carry a number |
 | [`testdata/`](testdata/README.md) | Golden Capture files and expected outputs, shared by both languages, and AMQP messages, made-up ones and recorded ones that a hub sent |
 | `dotnet/` | .NET packages and their tests; for now, a skeleton of `Spruit.Core`, in `Spruit.EventHubs` the read of one Capture file, and in `Spruit.Envelopes` the read of the number that a sender gave an event. Separate internal parts read a partition's Capture files from memory, sign in to storage and ask it for the whole list of a partition's files, read one Capture file from storage part by part, make an event from the bytes of a live message, read the hub's answer on how far a partition goes, open an encrypted connection to a hub, with AMQP on it, and get the hub's token, hand it over there and renew it. Nothing receives events from a hub yet, and no program can read from one. F# packages are planned |
-| `rust/` | Rust crates and their tests; for now, a skeleton of `spruit-core`, and in `spruit-eventhubs` the read of one Capture file. Separate internal parts read a partition's Capture files from memory, sign in to storage and ask it for one page of the list of files, make an event from the bytes of a live message, and read the hub's answer on how far a partition goes |
+| `rust/` | Rust crates and their tests; for now, a skeleton of `spruit-core`, in `spruit-eventhubs` the read of one Capture file, and in `spruit-envelopes` the read of the number that a sender gave an event. Separate internal parts read a partition's Capture files from memory, sign in to storage and ask it for one page of the list of files, make an event from the bytes of a live message, and read the hub's answer on how far a partition goes |
 | [`tools/`](tools/README.md) | `tasks.cs`, the contributor tasks for .NET coverage and the docs build, and the brand-asset check. Planned: a Capture inspector, an event generator and a benchmark harness |
 | [`docs/contributing/`](docs/contributing/) | Coding, testing and workflow conventions; start with [CONTRIBUTING.md](CONTRIBUTING.md) |
 | [`docs/site/`](docs/site/README.md) | Source of the documentation site |

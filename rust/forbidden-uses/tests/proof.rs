@@ -20,6 +20,10 @@ fn event_hubs() -> PathBuf {
     Path::new(HERE).join("../crates/spruit-eventhubs/clippy.toml")
 }
 
+fn envelopes() -> PathBuf {
+    Path::new(HERE).join("../crates/spruit-envelopes/clippy.toml")
+}
+
 /// The calls in a clippy.toml, sorted. Each stands on a line of its own, in one form, so that none is passed over.
 fn forbidden(settings: &Path) -> Vec<String> {
     let text = read(settings);
@@ -51,22 +55,35 @@ fn forbidden(settings: &Path) -> Vec<String> {
     calls
 }
 
-/// A use in `src/lib.rs`: the call that its comment names, the comment's line, and whether it is one for every crate.
+/// Which crates forbid a call. Each of these groups is a function in `src/lib.rs`, and they stand there in this order. A crate that
+/// forbids one group also forbids those before it.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Group {
+    EveryCrate,
+    CratesThatReadOutsideBytes,
+    EventHubs,
+}
+
+/// A use in `src/lib.rs`: the call that its comment names, the comment's line, and its group.
 struct Use {
     call: String,
     line: usize,
-    shared: bool,
+    group: Group,
 }
 
 fn uses() -> Vec<Use> {
     let text = read(&Path::new(HERE).join("src/lib.rs"));
-    let mut shared = true;
+    let mut group = Group::EveryCrate;
     let mut uses = Vec::new();
     for (line, text) in (1..).zip(text.lines()) {
-        shared &= !text.starts_with("pub fn in_spruit_eventhubs");
+        if text.starts_with("pub fn in_crates_that_read_outside_bytes") {
+            group = Group::CratesThatReadOutsideBytes;
+        } else if text.starts_with("pub fn in_spruit_eventhubs") {
+            group = Group::EventHubs;
+        }
         if let Some(call) = text.strip_prefix("    // ") {
             let call = call.to_owned();
-            uses.push(Use { call, line, shared });
+            uses.push(Use { call, line, group });
         }
     }
     uses
@@ -128,12 +145,12 @@ fn reported(settings: &Path, name: &str) -> Vec<(String, usize)> {
 }
 
 /// Checks that the list and the uses name the same calls, and that Clippy reports each call at its own use.
-fn check(settings: &Path, name: &str, only_shared: bool) {
+fn check(settings: &Path, name: &str, last_group: Group) {
     let uses = uses();
     let forbidden = forbidden(settings);
     let mut used: Vec<_> = uses
         .iter()
-        .filter(|x| x.shared || !only_shared)
+        .filter(|x| x.group <= last_group)
         .map(|x| x.call.clone())
         .collect();
     used.sort();
@@ -173,12 +190,18 @@ fn the_storage_library_is_the_one_of_the_product() {
 
 #[test]
 fn each_call_forbidden_in_every_crate_is_reported() {
-    check(&shared(), "shared", true);
+    check(&shared(), "shared", Group::EveryCrate);
 }
 
 #[test]
 fn each_call_forbidden_in_spruit_eventhubs_is_reported() {
-    check(&event_hubs(), "eventhubs", false);
+    check(&event_hubs(), "eventhubs", Group::EventHubs);
+}
+
+#[test]
+fn each_call_forbidden_in_spruit_envelopes_is_reported() {
+    let last_group = Group::CratesThatReadOutsideBytes;
+    check(&envelopes(), "envelopes", last_group);
 }
 
 /// The lines of a clippy.toml without its comments: the settings, and the entries of the list.
@@ -196,16 +219,16 @@ fn lines(settings: &Path) -> (Vec<String>, Vec<String>) {
 #[test]
 fn a_crate_with_its_own_settings_repeats_the_shared_ones() {
     let (shared_settings, shared_entries) = lines(&shared());
-    let (own_settings, own_entries) = lines(&event_hubs());
-    assert_eq!(
-        own_settings, shared_settings,
-        "the settings of spruit-eventhubs, and the shared ones"
-    );
-    for entry in shared_entries {
-        assert!(
-            own_entries.contains(&entry),
-            "spruit-eventhubs lacks {entry}"
+    for own in [envelopes(), event_hubs()] {
+        let (own_settings, own_entries) = lines(&own);
+        let own = own.display();
+        assert_eq!(
+            own_settings, shared_settings,
+            "the settings in {own}, and the shared ones"
         );
+        for entry in &shared_entries {
+            assert!(own_entries.contains(entry), "{own} lacks {entry}");
+        }
     }
 }
 
@@ -232,5 +255,5 @@ fn there_is_no_other_settings_file() {
     let mut found = Vec::new();
     find_settings(&Path::new(HERE).join(".."), &mut found);
     found.sort();
-    assert_eq!(found, [shared(), event_hubs()]);
+    assert_eq!(found, [shared(), envelopes(), event_hubs()]);
 }

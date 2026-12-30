@@ -2,7 +2,7 @@
 #
 # Bumping the pin is a deliberate, reviewed change of its own: update `channel`
 # here and `rust-version` in rust/Cargo.toml together. When the minor version
-# changes, also update `MINIMUM_RUST` in both crates' smoke tests
+# changes, also update `MINIMUM_RUST` in every crate's smoke tests
 # (rust/crates/*/tests/smoke.rs), which expect `rust-version`. Run
 # `just rust-check`, and read the release notes for new lints that
 # `-D warnings` will turn into errors.

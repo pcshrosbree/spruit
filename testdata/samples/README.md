@@ -1,6 +1,6 @@
 # Files of the samples
 
-> *The samples on the documentation site read three of these Capture files, and the example in the README of `Spruit.Envelopes` the fourth. The events are invented. The tests compare what each program prints with what its page shows: for the site a file in `expected/`, and for the package its README.*
+> *The samples on the documentation site read three of these Capture files, and the examples in the READMEs of `Spruit.Envelopes` and `spruit-envelopes` the fourth. The events are invented. The tests compare what each program prints with what its page shows: for the site a file in `expected/`, and for the package and the crate their READMEs.*
 
 The files come from [`make_sample_files.py`](../../spikes/capture-cases/make_sample_files.py). To change them, change the script and run it. `just spikes-cases-check` fails if a file is not what the script makes.
 

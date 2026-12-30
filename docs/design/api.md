@@ -2,7 +2,7 @@
 
 > *How a program would use Spruit, in .NET and in Rust side by side. There are two layers. In the first, the program loops over a partition or a group itself, as batches of events or as every kind of item. In the second, it describes the job in a plan, and Spruit runs it and stops it in order. **No name on this page is final, except where a decision record settles it.***
 
-> **Status:** a sketch for discussion, and no specification. Two parts exist so far. The first is [the calls that give the events of one Capture file](#read-a-file-that-is-in-memory), with their event and their errors: the plain ones, from a local disk or from its bytes, and in .NET an asynchronous one for a local disk. The second, in .NET alone, is [the read of an event's own number](#read-an-events-number). The [decision records](../decisions/README.md) and the
+> **Status:** a sketch for discussion, and no specification. Two parts exist so far. The first is [the calls that give the events of one Capture file](#read-a-file-that-is-in-memory), with their event and their errors: the plain ones, from a local disk or from its bytes, and in .NET an asynchronous one for a local disk. The second is [the read of an event's own number](#read-an-events-number). The [decision records](../decisions/README.md) and the
 > [specification](../../spec/README.md) win over it. The names follow the rules of [decision 0023](../decisions/0023-naming-rules-for-the-public-interface.md).
 > The names for opening a hub and reading it are those of [decision 0092](../decisions/0092-names-for-opening-a-hub-and-reading-it.md), and those for retries of [decision 0094](../decisions/0094-names-for-retries-and-the-waits-that-spruit-brings-along.md). They can still change until the first release. Where the page says ***record to come***, the shape is agreed and its decision record is still missing. [A list](#what-waits-for-a-record) is near the end.
 
@@ -892,7 +892,7 @@ Nothing can stop a plain call.
 
 ## Read an event's number
 
-A sender can give each event an identifier and a number of its own, in [this format](../../spec/envelopes.md). The package for that depends on nothing and works with the events of any library: the program hands it a function that looks up a property by its name. In .NET, reading exists, as `Spruit.Envelopes`. [Its README](../../dotnet/src/Spruit.Envelopes/README.md) has a whole program with that function, here called `Find`:
+A sender can give each event an identifier and a number of its own, in [this format](../../spec/envelopes.md). The package for that depends on nothing and works with the events of any library: the program hands it a function that looks up a property by its name. Reading exists in both languages. In .NET it is `Spruit.Envelopes`. [Its README](../../dotnet/src/Spruit.Envelopes/README.md) has a whole program with that function, here called `Find`:
 
 ```csharp
 Envelope envelope = Envelope.Read(found, found.Fields.ContentType, Find);
@@ -903,9 +903,15 @@ if (envelope.TryGetNumbered(out NumberedEvent numbered))
 }
 ```
 
-In Rust it isn't built yet. There, `Envelope` is an enum, and a program uses `match`.
+In Rust it is the crate `spruit-envelopes`. There, `Envelope` is an enum. A program uses `if let` for numbered events alone, as here, or `match` for all four results. [Its README](../../rust/crates/spruit-envelopes/README.md) has a whole program too, whose function is called `look_up`:
 
-**These names are chosen, for both languages.** In .NET all of them exist. In Rust, only those in the last row do. Like all others, they can change until the first release.
+```rust
+if let Envelope::Numbered(numbered) = read(event.fields().content_type(), |name| look_up(&event, name)) {
+    println!("number {} of run {}", numbered.number(), numbered.run());
+}
+```
+
+**All of these names exist, in both languages.** Like all others, they can change until the first release.
 
 | What it names | .NET | Rust |
 | --- | --- | --- |

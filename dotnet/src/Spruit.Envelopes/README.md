@@ -119,6 +119,7 @@ The [roadmap](https://github.com/pcshrosbree/spruit/blob/main/ROADMAP.md#6-an-id
 - [Questions and faults](https://github.com/pcshrosbree/spruit/issues), and [how to contribute](https://github.com/pcshrosbree/spruit/blob/main/CONTRIBUTING.md)
 - [Report a vulnerability in private](https://github.com/pcshrosbree/spruit/blob/main/SECURITY.md)
 - [Changes](https://github.com/pcshrosbree/spruit/blob/main/dotnet/CHANGELOG.md)
+- For Rust, there is [spruit-envelopes](https://github.com/pcshrosbree/spruit/tree/main/rust/crates/spruit-envelopes).
 
 ## Licence
 

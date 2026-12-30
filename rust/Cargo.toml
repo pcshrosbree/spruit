@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/spruit-core",
+    "crates/spruit-envelopes",
     "crates/spruit-eventhubs",
 ]
 # Built with cargo-fuzz, by hand (docs/contributing/rust.md, "Fuzzing").
@@ -78,7 +79,7 @@ allow_attributes_without_reason = "warn"
 # each with its own `// SAFETY:` comment.
 undocumented_unsafe_blocks = "warn"
 multiple_unsafe_ops_per_block = "warn"
-# Escape hatches. `expect` is allowed when its message states the invariant (spruit-eventhubs denies it);
+# Escape hatches. `expect` is allowed when its message states the invariant (spruit-envelopes and spruit-eventhubs deny it);
 # `unwrap` is not (tests are exempt through rust/clippy.toml).
 unwrap_used = "warn"
 # Ownership and copying.

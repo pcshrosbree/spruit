@@ -182,7 +182,8 @@ markers, not page headings; DocFX turns them into tabs:
   checks the exit code and what was printed.
 - **The examples in the READMEs of `Spruit.EventHubs` and `Spruit.Envelopes`** are the programs `Spruit.Samples.Readme` and
   `Spruit.Samples.Envelopes` in `dotnet/samples/`. `Spruit.Samples.Tests` compares the code and the output of each with its README, so change
-  both together. The example in the README of a crate is compiled by the doctests.
+  both together. The example in the README of a crate is compiled by the doctests. That of `spruit-envelopes` is the program `read_numbers` in its `examples/`,
+  and a test of the crate compares the code and the output with the README.
 - **A sample that is a test** runs as itself, with the other tests: `Spruit.Samples.Handler.Tests` and `Spruit.Samples.FSharp.Handler.Tests`
   in `dotnet/samples/`, and `tests/test_your_handler.rs` in Rust.
 - **Comparisons without Spruit** have projects of their own, so that no package of Spruit depends on what they use:

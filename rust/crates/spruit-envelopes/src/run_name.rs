@@ -1,0 +1,50 @@
+//! The name of a run.
+
+use std::fmt;
+
+use crate::digits;
+
+/// How many digits a name has as a text.
+const DIGITS: usize = 32;
+
+/// The name of a run, which is one stretch of numbers from 1 on. It has 128 bits.
+///
+/// It prints as 32 hexadecimal digits in small letters, as it stands in the event.
+///
+/// # As a key
+///
+/// An honest sender takes a name at random, but a stranger can choose the names, and can invent as many as it likes. If a name is the
+/// key of a [`HashMap`](std::collections::HashMap), keep the map's standard hasher. With a hasher that has no secret, a stranger can choose names that all land in the same
+/// place and make the map slow. And set a limit for the number of runs that your program remembers.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RunName(u128);
+
+impl RunName {
+    /// The name that a text gives, if it has the form of one.
+    pub(crate) fn from_text(text: &str) -> Option<Self> {
+        if text.len() != DIGITS {
+            return None;
+        }
+        digits::small_hexadecimal(text).map(Self)
+    }
+}
+
+impl fmt::Display for RunName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:0DIGITS$x}", self.0)
+    }
+}
+
+impl fmt::Debug for RunName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "RunName({self})")
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::string_slice,
+    reason = "a test reports failure by panicking"
+)]
+mod tests;

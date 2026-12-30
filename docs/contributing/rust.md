@@ -122,7 +122,7 @@ Split by cohesion: a helper should do one nameable thing. A split that only shor
 
 A panic is for a programming bug or a broken internal invariant. Never panic on untrusted or external input; return an error.
 
-- **No new `unwrap`** in product code (`clippy::unwrap_used` is on). Refactor so the panic is not needed, or write `.expect("<invariant>")`, where the message says why the value cannot be absent or the call cannot fail. In `spruit-eventhubs`, an `expect` also needs an exemption ([Untrusted input](#untrusted-input)). Tests may unwrap.
+- **No new `unwrap`** in product code (`clippy::unwrap_used` is on). Refactor so the panic is not needed, or write `.expect("<invariant>")`, where the message says why the value cannot be absent or the call cannot fail. In `spruit-eventhubs` and `spruit-envelopes`, an `expect` also needs an exemption ([Untrusted input](#untrusted-input)). Tests may unwrap.
 - **`unreachable!` and `panic!` stand-ins count as `expect`,** including `panic!` in a `let ... else`. They need the same stated invariant.
 - **Discarding a `Result` on purpose** (`let _ = ...` or `.ok();`) needs an `#[expect]` whose reason says why. Clippy reports both.
 - **A `debug_assert!` is not a safety check.** An invariant that matters must hold in release builds.
@@ -138,7 +138,7 @@ Capture blobs, AMQP frames, management responses and anything read from storage 
 - **Charge allocation and decompression to a budget,** cumulative across stages, and cap what compressed data may expand to, for each block and for a whole file. Bounding recursion and iteration does not prevent memory exhaustion.
 - **Bound recursion and loops explicitly,** so corrupt input ends in an error, not a stack overflow or an endless loop.
 
-A crate that decodes untrusted bytes carries this lint profile at its root, so that a new module has it from its first line. `spruit-eventhubs` does:
+A crate that decodes untrusted bytes carries this lint profile at its root, so that a new module has it from its first line. `spruit-eventhubs` and `spruit-envelopes` do:
 
 ```rust
 #![deny(
@@ -156,7 +156,7 @@ A crate that decodes untrusted bytes carries this lint profile at its root, so t
 )]
 ```
 
-Give each exemption a narrow reason, and re-allow these lints in tests where needed. A module that handles neither outside bytes nor sizes taken from them may allow a lint for itself, with that as its reason. **The profile does not see** a shift by too many bits, `.pow()`, `.sum()`, `abs()` of the smallest number, `map[&key]`, an `assert!` in a function that returns no `Result`, or a size that goes straight to `with_capacity` or `vec![0; n]`: look for these in review. The common calls that panic on a wrong place, range, length or size, such as `split_at` and `copy_from_slice`, are [forbidden](#forbidden-calls) in `spruit-eventhubs`. `clippy::panic_in_result_fn` belongs in this profile only, never workspace-wide, because it also flags `assert!` in ordinary functions that return `Result`. A lint profile supplements validation and tests; it does not prove the decoder free of panics.
+Give each exemption a narrow reason, and re-allow these lints in tests where needed. A module that handles neither outside bytes nor sizes taken from them may allow a lint for itself, with that as its reason. **The profile does not see** a shift by too many bits, `.pow()`, `.sum()`, `abs()` of the smallest number, `map[&key]`, an `assert!` in a function that returns no `Result`, or a size that goes straight to `with_capacity` or `vec![0; n]`: look for these in review. The common calls that panic on a wrong place, range, length or size, such as `split_at` and `copy_from_slice`, are [forbidden](#forbidden-calls) in both. `clippy::panic_in_result_fn` belongs in this profile only, never workspace-wide, because it also flags `assert!` in ordinary functions that return `Result`. A lint profile supplements validation and tests; it does not prove the decoder free of panics.
 
 ## Time and buffers
 
@@ -290,7 +290,7 @@ The lint tables are in `rust/Cargo.toml`; each crate opts in with `[lints] works
 | `rustdoc::private_intra_doc_links` | warn | Public docs must not link to private items |
 | `clippy::allow_attributes_without_reason` | warn | Every `allow` and `expect` carries `reason = "..."` |
 | `clippy::unwrap_used` | warn | No `unwrap` in product code; tests are exempt (`rust/clippy.toml`) |
-| `clippy::expect_used` | off; denied in `spruit-eventhubs` | An `expect` that states its invariant is allowed |
+| `clippy::expect_used` | off; denied in `spruit-eventhubs` and `spruit-envelopes` | An `expect` that states its invariant is allowed |
 | `clippy::undocumented_unsafe_blocks`, `clippy::multiple_unsafe_ops_per_block` | warn | One operation and one proof per `unsafe` block |
 | `clippy::redundant_clone`, `implicit_clone`, `clone_on_ref_ptr`, `assigning_clones`, `needless_pass_by_value`, `large_types_passed_by_value`, `unnecessary_to_owned`, `inefficient_to_string` | warn | Ownership and copying ([Efficiency](#efficiency)) |
 | `clippy::redundant_allocation`, `box_collection`, `vec_box`, `rc_buffer` | warn | Needless indirection |
@@ -309,9 +309,9 @@ The lint tables are in `rust/Cargo.toml`; each crate opts in with `[lints] works
 
 ### Forbidden calls
 
-`rust/clippy.toml` lists calls that no crate in the workspace may use, each with its reason (`clippy::disallowed_methods`). `spruit-eventhubs` has a list of its own.
+`rust/clippy.toml` lists calls that no crate in the workspace may use, each with its reason (`clippy::disallowed_methods`). `spruit-eventhubs` and `spruit-envelopes` have lists of their own.
 
-- **A crate's clippy.toml replaces the shared one:** Clippy reads only the nearest. So the crate's file repeats all of `rust/clippy.toml`, and a new shared entry goes into both.
+- **A crate's clippy.toml replaces the shared one:** Clippy reads only the nearest. So the crate's file repeats all of `rust/clippy.toml`, and a new shared entry goes into every one.
 - **An approved exception** is an `#[expect(clippy::disallowed_methods, reason = "...")]` on the statement or the arm with the call.
 - **A misspelt entry only warns, and then forbids nothing.** So each entry has one use in `rust/forbidden-uses/src/lib.rs`, under a comment that names it. `just rust-forbidden-uses` fails if Clippy does not report it there, if an entry or a use is missing, if the crate's file lacks something of the shared one, or if there is another settings file. It also fails if the storage library there has another version than in the workspace: raise both together.
 - **Two of the three rules on [requests](#requests) are checked.** The calls of the storage library that a reader needs are on the list of `spruit-eventhubs`, and only `storage/container.rs` has an exception. The senders are in the same file. `rust/forbidden-uses/tests/rules.rs` fails if another file names a client of that library. It also lists the files with the reader's rules, and fails if one of them names a clock or something that sends. A new file with rules belongs in that list. It looks for names, so it finds a slip and not every way round. Both checks are about requests, and not meant for code that runs for each event.

@@ -85,7 +85,7 @@ _layout: landing
 <div class="today-text">
 <h2 id="today-title">Where Spruit stands</h2>
 <ol class="road">
-<li class="done"><strong>Exists</strong> <span>Spruit reads the events of one Capture file: from a local disk, one block at a time, or from bytes that your program has, such as a download. If Spruit finds a fault in the file, the events that it could read before the fault come first, then an error that says what is wrong and which event came out last, if any did. In .NET, Spruit can also read the identifier and the number that a sender gave an event, if it has them in <a href="../../../spec/envelopes.md">this format</a>. Spruit doesn't write them yet.</span></li>
+<li class="done"><strong>Exists</strong> <span>Spruit reads the events of one Capture file: from a local disk, one block at a time, or from bytes that your program has, such as a download. If Spruit finds a fault in the file, the events that it could read before the fault come first, then an error that says what is wrong and which event came out last, if any did. Spruit can also read the identifier and the number that a sender gave an event, if it has them in <a href="../../../spec/envelopes.md">this format</a>. Spruit doesn't write them yet.</span></li>
 <li><strong>Built, not yet exposed</strong> <span>Both libraries have code that reads several files of a partition, code that signs in to storage and asks it for a page of the list of files, code that makes an event from a live message, and code that reads the hub's answer on how far a partition goes. In .NET there is also code that gets the whole list of a partition's files, and code that reads one Capture file from storage, part by part. Other .NET code opens an encrypted connection to a hub and signs in there. No program can use these parts yet, and nothing receives events from a hub.</span></li>
 <li><strong>Next</strong> <span>Reading a partition from its Capture files alone.</span></li>
 <li><strong>Later</strong> <span>The live hub, the switch, merged partitions, and sending events.</span></li>
@@ -127,7 +127,7 @@ _layout: landing
 <li><a href="../../design/README.md">Concepts</a><p>The design: goals, invariants, <a href="../../design/reader.md">the reader</a>, merge and coordination.</p></li>
 <li><a href="../../../spec/README.md">Specification</a><p>The exact rules for both implementations; being written.</p></li>
 <li><a href="../../decisions/README.md">Decisions</a><p>Each design decision, with its reasoning.</p></li>
-<li><a href="api/index.md">API reference</a><p>Built from <code>main</code>: so far, reading one Capture file, and in .NET also the identifier and the number that a sender gave an event.</p></li>
+<li><a href="api/index.md">API reference</a><p>Built from <code>main</code>: so far, reading one Capture file, and the identifier and the number that a sender gave an event.</p></li>
 </ul>
 </nav>
 
