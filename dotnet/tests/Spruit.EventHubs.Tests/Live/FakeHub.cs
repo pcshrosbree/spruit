@@ -58,7 +58,11 @@ internal sealed class FakeHub : IAsyncDisposable
     private readonly Channel<Performative?> _frames = Channel.CreateUnbounded<Performative?>();
     private readonly TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly SemaphoreSlim _writes = new(1);
     private Task _running = Task.CompletedTask;
+
+    /// <summary>What it would have sent during a silence. Null if it is not silent.</summary>
+    private List<byte[]>? _heldBack;
 
     private FakeHub(FakeGreeting greeting, NetworkStream client, NetworkStream served)
     {
@@ -130,13 +134,58 @@ internal sealed class FakeHub : IAsyncDisposable
             new Close { Error = condition is null ? null : new Error { Condition = condition, Description = "a text" } }
         );
 
+    /// <summary>Hangs up without a word, but goes on reading. So <see cref="Closed"/> shows when the client has hung up too.</summary>
+    public void StopSending() => _served.Socket.Shutdown(SocketShutdown.Send);
+
     /// <summary>Hangs up without a word.</summary>
     public void HangUp() => _served.Socket.Shutdown(SocketShutdown.Both);
 
     /// <summary>Sends a frame on the first channel.</summary>
     public Task SendAsync(Performative command) => SendAsync(FrameType.Amqp, command);
 
-    public Task SendAsync(byte[] bytes) => _served.WriteAsync(bytes, _stop.Token).AsTask();
+    public async Task SendAsync(byte[] bytes)
+    {
+        await _writes.WaitAsync(_stop.Token);
+        try
+        {
+            if (_heldBack is not null)
+            {
+                _heldBack.Add(bytes);
+                return;
+            }
+            await _served.WriteAsync(bytes, _stop.Token);
+        }
+        finally
+        {
+            _writes.Release();
+        }
+    }
+
+    /// <summary>From now on it holds back what it would send. It goes on reading.</summary>
+    public async Task FallSilentAsync()
+    {
+        await _writes.WaitAsync(_stop.Token);
+        _heldBack ??= [];
+        _writes.Release();
+    }
+
+    /// <summary>Sends what it has held back, in order, and is silent no more.</summary>
+    public async Task ResumeAsync()
+    {
+        await _writes.WaitAsync(_stop.Token);
+        try
+        {
+            foreach (byte[] bytes in _heldBack ?? [])
+            {
+                await _served.WriteAsync(bytes, _stop.Token);
+            }
+            _heldBack = null;
+        }
+        finally
+        {
+            _writes.Release();
+        }
+    }
 
     /// <summary>Sends a frame on a channel, with a part of a message behind it.</summary>
     public Task SendAsync(ushort channel, Performative command, byte[]? payload = null) =>
@@ -264,6 +313,7 @@ internal sealed class FakeHub : IAsyncDisposable
         await _running;
         await Client.DisposeAsync();
         await _served.DisposeAsync();
+        _writes.Dispose();
         _stop.Dispose();
     }
 }
