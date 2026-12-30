@@ -1,7 +1,7 @@
 # Roadmap
 
-> *Spruit has a design, and can read one Capture file, from a local disk or from bytes that a program supplies. No
-> program can read a partition with it yet. The work comes in six stages: spikes
+> *Spruit has a design, and can read one Capture file, from a local disk or from bytes that a program supplies. It has
+> no public way yet to read a partition. The work comes in six stages: spikes
 > against real Capture files and a real hub, a written specification with golden test data, the
 > per-partition reader in .NET and Rust, then groups, merging and coordination, then the
 > adapters. The sixth is sending events, with an identifier and a counter in each. It comes before
@@ -212,7 +212,7 @@ This is what exists in each language today:
 | Go on from the files to the hub in one stream, once the files have run out | built, not yet exposed | no code yet |
 | Look for new files as long as the hub can't take over | built, not yet exposed | no code yet |
 
-**Built, not yet exposed** means: the code is in the libraries, with tests. No program can call it yet. A partition's files are read from storage only from the earliest event on.
+**Built, not yet exposed** means: the code is in the libraries, with tests. There is no public API for it yet. A partition's files are read from storage only from the earliest event on.
 
 **A program can read one Capture file,** in .NET and in Rust: from a local disk, one block at a time, or from
 its bytes.
@@ -223,25 +223,27 @@ program can call it yet. It gets a list of files, each either whole in memory or
 gone or archived, and the read ends with that list. By itself, it asks no storage for files.
 
 **In .NET, the same rules also read a partition's files from storage,** from the earliest event to the end of the list. It lists the files, and then gets
-one part of one file at a time. Our tests read the same files with it, from a server of our own, and with the reader from memory, and compare the two. It hasn't read from Azure yet.
+one part of one file at a time. Our tests read the same files with it, from a server of our own, and with the reader from memory, and compare the two. In [one run on Azure](spikes/results/first-read-run.md), with one small hub, it gave the events of two partitions' files, each once and in order.
 The other starts and reading ahead are still missing.
 
 **A second reader in .NET goes on from the files to the hub, in one stream.** When the files have run out, it lists them again, and reads the new ones that come after the last file with an event. If they bring no event, it looks in the hub for the last event of the files. Once the hub has it, the read goes live. Until then, it stays in the files and lists them again from time to time. If the hub has a different event under the same sequence number, a gap item reports it, and the read stays in the files too.
 
 If the hub is ahead and no file with an event comes for a set time, the read goes live all the same, with a gap item if the hub lacks that last event. But if the hub gives no answer then, or a disagreement over an event is unresolved, the read ends with an error.
 
-If no file has an event, the read begins in the hub. Otherwise, the reader compares the first events of both sources before its first item. If the hub begins with an older event than the files, the read is live from the start. If the two don't fit together, or the hub gives no event in time, the read ends with an error. A hub that can't be read ends the read at any time. Going back from the hub to the files is still missing. So far, all this has met only our own tests.
+If no file has an event, the read begins in the hub. Otherwise, the reader compares the first events of both sources before its first item. If the hub begins with an older event than the files, the read is live from the start. If the two don't fit together, or the hub gives no event in time, the read ends with an error. A hub that can't be read ends the read at any time. Going back from the hub to the files is still missing.
+
+In the same run, this reader went from 30 files into the hub without a reported error, and gave 12,432 events, each once and in order. At that commit, it listed the files only once. Looking for new files, and what follows if the check at the switch fails, have met only our own tests.
 
 **In Rust, the reader from memory can get its files from storage,** so far only for a small partition, only from the earliest event to the end of the list, and without going on to the hub. Spruit lists the files, fetches each one whole and then reads them, so all of them are in memory together. If an answer with a file breaks off, the next try goes on at the first byte that does not count yet. The read ends
-with an error before it asks for a file if the list has more than 1,000 pages, if more than 10,000 of its entries have the name of a file of the partition, if those names and their ETags have more than 16 MiB,
-if one file that it would fetch has more than 64 MiB, or if those files together have more than 256 MiB. Only a build with a special compiler flag, for the project's own trial runs, has a way in to it. It hasn't read from Azure yet either.
+with an error before it asks for the bytes of a file if the list has more than 1,000 pages, if more than 10,000 of its entries have the name of a file of the partition, if those names and their ETags have more than 16 MiB,
+if one file that it would fetch has more than 64 MiB, or if those files together have more than 256 MiB. Only a build with a special compiler flag, for the project's own trial runs, has a way in to it. It hasn't read from Azure yet.
 
 **Both libraries have these parts too:** signing in to storage, asking it for one page of the list of files,
 the rules for trying a request again, those for file names, those for telling a folder from a file, making an event from the
 bytes of a live message, and reading the hub's answer to the question how far a partition goes. Nothing sends that question yet.
 .NET can also open an encrypted connection to a hub. It checks the
 hub's certificate, speaks AMQP on that connection, gets a token from the program's credential, hands it to the hub there, and
-renews it in time. It opens a receiver for one partition at a given place, and gives the events from there on, with a gap item where one is due. A read can begin at the earliest event, at an event or an offset, or behind one. If the connection breaks, the read ends with an error: trying again comes later. So far, this has met only the hub of our own tests, and no real one.
+renews it in time. It opens a receiver for one partition at a given place, and gives the events from there on, with a gap item where one is due. A read can begin at the earliest event, at an event or an offset, or behind one. If the connection breaks, the read ends with an error: trying again comes later. In the same run, it read a partition from the beginning, and again from behind a given event.
 
 **The next part in .NET is opening the hub again after a break.** The other starts for a read from storage and the hub come after it. In Rust, the next part is reading one partition from the hub.
 

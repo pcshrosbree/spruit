@@ -2,7 +2,7 @@
 
 > *This page lists the Event Hubs and Capture behaviours that the project's experiments against the real service observed, and that limit what Spruit can deliver, with what Spruit's design proposes for each. The first is the Capture stall: in the experiments, one value of each of three AMQP types stopped Capture for its partition, although the hub had accepted the event that held it. The page offers no workaround.*
 
-> **Status:** as of 27 December 2026. No program can read a partition with Spruit yet, so "What Spruit
+> **Status:** as of 27 December 2026. Spruit has no public way yet to read a partition, so "What Spruit
 > does" describes the design. Where that rule is in a decision record that is still Proposed,
 > the entry says so.
 
