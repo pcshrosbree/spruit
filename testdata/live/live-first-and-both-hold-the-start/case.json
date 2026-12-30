@@ -1,0 +1,17 @@
+{
+  "about": "The read is live first. The files and the hub both hold event 1, with which it starts. So it begins in the hub, and gives no event from the files.",
+  "rules": ["ITEM-13", "ITEM-18"],
+  "wrong_reader": [
+    "Begins in the files",
+    "Gives a mode change before the first event",
+    "Gives event 1 twice"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [1, 4], "last_given": 4},
+  "steps": [],
+  "lines_at_rest": [4]
+}

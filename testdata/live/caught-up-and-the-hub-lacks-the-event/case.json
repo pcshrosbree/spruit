@@ -1,0 +1,18 @@
+{
+  "about": "The files run out with event 3. The hub has removed it, and its first event is 5. So the check at the switch fails, and the read stays in the files. Nothing in the stream says so.",
+  "rules": ["ITEM-10", "ITEM-12", "ITEM-18"],
+  "wrong_reader": [
+    "Goes on in the hub behind event 3 without a check, and gives event 5",
+    "Gives the mode change although the check has failed",
+    "Gives a gap item for the check",
+    "Checks again when event 8 arrives, and goes live"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [5, 7], "last_given": 7},
+  "steps": [{"arrives": 8}],
+  "lines_at_rest": [3, 3]
+}
