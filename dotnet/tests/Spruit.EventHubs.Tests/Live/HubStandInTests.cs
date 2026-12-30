@@ -23,6 +23,21 @@ public sealed class HubStandInTests : HubContractTests
         receiver.Close();
     }
 
+    /// <summary>It counts the bytes of each message as they are. A tighter bound than the shared list has.</summary>
+    [Theory]
+    [InlineData(4, long.MaxValue, 4)]
+    [InlineData(100, 4, 2)]
+    [InlineData(100, 1, 1)]
+    public async Task Receive_ACallerThatDoesNotTake_LeavesExactlySoManyWaiting(int most, long bytes, int waiting)
+    {
+        IHubReceiver receiver = await OpenAsync(Request(most: most, bytes: bytes));
+        await ShouldHaveNothingAsync(receiver);
+        Hub.Partition().Arrive(Events(1, 50));
+        Hub.Sent.ShouldBe(waiting);
+        (await TakeAsync(receiver, 50)).ShouldBe(Enumerable.Range(1, 50));
+        Hub.MostWaiting.ShouldBe(waiting);
+    }
+
     [Fact]
     public async Task Receive_WhileAnotherCallWaits_IsAnErrorOfTheCaller()
     {

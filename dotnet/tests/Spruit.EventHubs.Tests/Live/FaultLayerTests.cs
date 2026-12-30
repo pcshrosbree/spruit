@@ -88,8 +88,10 @@ public sealed class FaultLayerTests : HubContractTests
     [Fact]
     public async Task Receive_OnAConnectionThatIsCut_GivesWhatHadArrivedAndThenTheEnding()
     {
-        Hub.Partition().Arrive(Events(1, 3));
         IHubReceiver[] together = [await OpenAsync(Request()), await OpenAsync(Request(partition: "1"))];
+        await ShouldHaveNothingAsync(together[0]);
+        Hub.Partition().Arrive(Events(1, 3));
+        Hub.Sent.ShouldBe(3);
         Task<HubDelivery> wait = TakeAsync(together[1]);
         await SoonAsync(_layer.CutAsync(together[0].Connection));
         HubEnding cut = new(HubEndingKind.ConnectionFailed, HubStep.Receiving, Connection: together[0].Connection);
@@ -105,8 +107,10 @@ public sealed class FaultLayerTests : HubContractTests
     [InlineData(100, 4)]
     public async Task Receive_OnAConnectionThatIsCut_GivesNoMoreThanHadArrived(int most, long bytes)
     {
-        Hub.Partition().Arrive(Events(1, 10));
         IHubReceiver receiver = await OpenAsync(Request(most: most, bytes: bytes));
+        await ShouldHaveNothingAsync(receiver);
+        Hub.Partition().Arrive(Events(1, 10));
+        Hub.Sent.ShouldBe(2);
         await SoonAsync(_layer.CutAsync(receiver.Connection));
         (await TakeAsync(receiver, 2)).ShouldBe([1, 2]);
         (await TakeAsync(receiver)).Ending.ShouldNotBeNull().Kind.ShouldBe(HubEndingKind.ConnectionFailed);
@@ -136,6 +140,8 @@ public sealed class FaultLayerTests : HubContractTests
     public async Task Receive_OnAConnectionThatIsCutInASilence_GivesWhatWaitedAndEnds(int most, int waited)
     {
         IHubReceiver receiver = await OpenAsync(Request(most: most));
+        // Only what somebody has asked for can wait.
+        await ShouldHaveNothingAsync(receiver);
         await SoonAsync(_layer.SilenceAsync(receiver.Connection));
         Hub.Partition().Arrive(Events(1, 4));
         await ShouldHaveNothingAsync(receiver);
@@ -151,8 +157,9 @@ public sealed class FaultLayerTests : HubContractTests
     [InlineData(100, 1)]
     public async Task Receive_OnAConnectionThatIsCut_FindsARealEndingBehindAFullReceiver(int most, long bytes)
     {
-        Hub.Partition().Arrive(Events(1, 1));
         IHubReceiver receiver = await OpenAsync(Request(most: most, bytes: bytes));
+        await ShouldHaveNothingAsync(receiver);
+        Hub.Partition().Arrive(Events(1, 1));
         Hub.Partition().EndReceivers(HubEndingKind.AnotherReader, HubCondition.LinkStolen);
         await SoonAsync(_layer.CutAsync(receiver.Connection));
         (await TakeAsync(receiver, 1)).ShouldBe([1]);

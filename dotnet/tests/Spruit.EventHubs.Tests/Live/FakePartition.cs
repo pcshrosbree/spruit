@@ -29,6 +29,7 @@ internal sealed class FakePartition : IDisposable
 
     /// <summary>So many frames with parts of messages it has sent in the session, and so many it may send in all.</summary>
     private uint _frames;
+    private uint _framesBeforeTheEcho;
     private uint _mayInTheSession;
 
     /// <summary>What the client has asked for when it opened the link.</summary>
@@ -108,7 +109,7 @@ internal sealed class FakePartition : IDisposable
                     MostOpen = Math.Max(MostOpen, _may - _sent);
                     Allowed.Enqueue(_may);
                 }
-                else
+                else if ((flow.NextIncomingId ?? 0) >= _framesBeforeTheEcho)
                 {
                     _echo?.TrySetResult();
                 }
@@ -221,17 +222,22 @@ internal sealed class FakePartition : IDisposable
         _sent++;
     }
 
-    /// <summary>Ends when the client has read all that was sent before. The library reads one frame after the other, and answers this one.</summary>
+    /// <summary>
+    /// Ends when the client has read all that was sent before. The library reads one frame after the other, and answers this one. Its answer says how many parts of
+    /// messages it has read.
+    /// </summary>
     public async Task HasReadAllAsync()
     {
         TaskCompletionSource echo = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _echo = echo;
+        await _one.WaitAsync();
+        (uint before, _framesBeforeTheEcho, _echo) = (_frames, _frames, echo);
+        _one.Release();
         await SendAsync(
             new Flow
             {
                 NextIncomingId = 0,
                 IncomingWindow = 1_000,
-                NextOutgoingId = _frames,
+                NextOutgoingId = before,
                 OutgoingWindow = 1_000,
                 Echo = true,
             }

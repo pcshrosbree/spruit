@@ -357,6 +357,9 @@ internal sealed class StandInReceiver(
     private long _waitingBytes;
     private int _next = next;
 
+    /// <summary>Somebody has asked for messages. Before that, the hub sends none.</summary>
+    private bool _hasAsked;
+
     /// <summary>The hub has ended it.</summary>
     private HubEnding? _ending;
 
@@ -377,6 +380,11 @@ internal sealed class StandInReceiver(
             if (_caller is not null)
             {
                 throw new InvalidOperationException("Somebody waits for this receiver already.");
+            }
+            if (!_hasAsked)
+            {
+                _hasAsked = true;
+                TakeIn();
             }
             if (TryTake(out HubDelivery there) || _isClosed)
             {
@@ -425,7 +433,8 @@ internal sealed class StandInReceiver(
     private void TakeIn()
     {
         while (
-            !connection.IsSilent
+            _hasAsked
+            && !connection.IsSilent
             && _ending is null
             && !_isClosed
             && _waiting.Count < request.Limits.Messages
