@@ -16,7 +16,7 @@ Each folder is a case:
 | `blobs/` | The Capture files, if the case has any |
 | `expected.jsonl` | The stream that the reader has to give, written as in [the stream cases](../stream/README.md#a-case). Written by hand |
 
-[`make_live_cases.py`](../../spikes/capture-cases/make_live_cases.py) makes `messages.jsonl` and `blobs/` from `events.json`. It also works the stream out again, with a small model of a hub and a reader, and compares it with `expected.jsonl`. The model gets each event from the finished message, through [`read_messages.py`](../../spikes/capture-cases/read_messages.py). After a change to an `events.json`, run it and commit what it makes. With `--check` it changes nothing, and reports what is out of date.
+[`make_live_cases.py`](../../spikes/capture-cases/make_live_cases.py) makes `messages.jsonl` and `blobs/` from `events.json`. It also works the stream out again, with a small model of a hub and a reader, and compares it with `expected.jsonl`. The model gets each event of the hub from the finished message, through [`read_messages.py`](../../spikes/capture-cases/read_messages.py), and those of the files from `events.json`. After a change to an `events.json`, run it and commit what it makes. With `--check` it changes nothing, and reports what is out of date.
 
 ### `case.json`
 
@@ -31,7 +31,7 @@ Each folder is a case:
 | `lines_at_rest` | How many lines of `expected.jsonl` there are each time the reader rests: before the first step, and after each step. A read that has ended by itself rests no more |
 | `unread` | Present when the error is `offset-not-found`, as in [a partition case](../partition/README.md#a-case) |
 | `other_number` | Present when the error is `offset-not-found` and the start has a number: the number of the first event that the reader met with that offset and another number, which the error has to give, or `null` if it met none. It can be an event of the hub |
-| `other_event` | Present when the read ends with `position-mismatch`: the `seq`, `offset` and `enqueued` of the hub's event under the checkpoint's number. The error has to give it, the checkpoint's event, and `live` as the origin, and nothing of their contents |
+| `other_event` | Present when the read ends with `position-mismatch`: the `seq`, `offset` and `enqueued` of the hub's event under the checkpoint's number. The error has to give it, the checkpoint's event, and `live` as the origin, and nothing of their contents. At a start at the earliest event, it is the hub's first event, if the files' first one has the same number and another time. The error then gives the sequence number, offset, enqueued time and origin of each of the two |
 
 | Step | What happens |
 | --- | --- |
@@ -97,7 +97,7 @@ Each message is whole: all its sections one after another, without the frames in
 
 **Run each case twice:** once with a hub that hands over one event at a time, and once with one that hands over all it has. The stream has to be the same.
 
-A case does not say by which place the reader opens a receiver, nor how often. In the cases that begin at the newest event, the reader has to learn which event that is, so it asks the hub. In `at-the-next-number` and `at-a-number-further-ahead`, a reader that opens a receiver right at the wanted number is refused, and has to ask too. One that opens at an earlier place and passes events over is not refused. Both are right.
+A case does not say by which place the reader opens a receiver, nor how often. In the cases that begin at the newest event, the reader has to learn which event that is, so it asks the hub. At the earliest event, if there are files, it has to learn whether the hub holds an event with a lower number. If the first events of both have the same number, it compares their times. In `at-the-next-number` and `at-a-number-further-ahead`, a reader that opens a receiver right at the wanted number is refused, and has to ask too. One that opens at an earlier place and passes events over is not refused. Both are right.
 
 ## What the hub does
 

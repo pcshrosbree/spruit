@@ -1,0 +1,16 @@
+{
+  "about": "The files and the hub both begin with event 1. The read is files first, so it begins in the files, and goes live when they have run out.",
+  "rules": ["ITEM-9", "ITEM-12", "ITEM-19"],
+  "wrong_reader": [
+    "Begins in the hub, since that holds event 1 too",
+    "Gives event 1 twice"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [1, 4], "last_given": 4},
+  "steps": [],
+  "lines_at_rest": [5]
+}
