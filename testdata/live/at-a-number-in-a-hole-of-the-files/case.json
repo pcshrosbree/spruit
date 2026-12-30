@@ -1,0 +1,17 @@
+{
+  "about": "The read starts at the number 3. The file holds events 1, 2 and 5, and the hub begins with event 5. The number lies in a hole, and holes are normal. So the stream begins with event 5, and there is no gap item.",
+  "rules": ["ITEM-12", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Gives a gap item for the start, since neither origin holds an event 3",
+    "Begins with event 2, the last one before the number",
+    "Ends with an error"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_sequence_number": 3},
+  "first_checkpoint": {"at_event": {"seq": 5, "offset": "4656", "enqueued": "2026-12-17T09:00:05.035Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [5, 6], "last_given": 6},
+  "steps": [],
+  "lines_at_rest": [3]
+}

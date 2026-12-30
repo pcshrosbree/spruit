@@ -97,7 +97,7 @@ Each message is whole: all its sections one after another, without the frames in
 
 **Run each case twice:** once with a hub that hands over one event at a time, and once with one that hands over all it has. The stream has to be the same.
 
-A case does not say by which place the reader opens a receiver, nor how often. In the cases that begin at the newest event, the reader has to learn which event that is, so it asks the hub. At the earliest event, if there are files, it has to learn whether the hub holds an event with a lower number. If the first events of both have the same number, it compares their times. In `at-the-next-number` and `at-a-number-further-ahead`, a reader that opens a receiver right at the wanted number is refused, and has to ask too. One that opens at an earlier place and passes events over is not refused. Both are right.
+A case does not say by which place the reader opens a receiver, nor how often. In the cases that begin at the newest event, the reader has to learn which event that is, so it asks the hub. At the earliest event, if there are files, it has to learn whether the hub holds an event with a lower number. If the first events of both have the same number, it compares their times. At a sequence number, if there are files, it compares the number with the first event of each origin that holds one. A gap item comes only if the number is lower than all of these. In `at-the-next-number` and `at-a-number-further-ahead`, a reader that opens a receiver right at the wanted number is refused, and has to ask too. One that opens at an earlier place and passes events over is not refused. Both are right.
 
 ## What the hub does
 
@@ -124,7 +124,7 @@ A receiver stays open from step to step, and goes on right behind the last event
 
 The answer over AMQP also says whether the partition is empty. In [another run](../../spikes/results/renewal-run.md#isempty-was-true-while-events-were-left) that was true while events could still be read, so no case rests on it.
 
-**No case needs** a start at or after a number that the hub left out between two events, which no run shows. Nor does one need a start at an offset that never belonged to an event of the hub. The run has some of those.
+**No case needs a receiver to open** at or after a number that is missing between two events that the hub still holds, which no run shows. Nor does one need a start at an offset that never belonged to an event of the hub. The run has some of those.
 
 ## What the cases do not cover
 
@@ -142,4 +142,5 @@ The answer over AMQP also says whether the partition is empty. In [another run](
 - **A slow program,** and how much may wait in memory.
 - **A wrong or late answer** about the newest event.
 - **A start at a time.**
+- **A start at a number** that is greater than the last one in the files and lower than the hub's first one.
 - **A probable match at a start or a resume.** One at a switch is in the cases ([ITEM-18](../../spec/stream-items.md#gap-items)).

@@ -1,0 +1,18 @@
+{
+  "about": "The read starts at the number 1. The hub begins with event 2, and the only file with event 4. So a gap item comes first, and then the stream begins in the hub.",
+  "rules": ["ITEM-13", "ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Leaves out the gap item",
+    "Names event 4, the first one of the files, as the next one found",
+    "Begins with event 4, and never gives events 2 and 3",
+    "Gives a mode change before the first event"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_sequence_number": 1},
+  "first_checkpoint": {"at_sequence_number": 1},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [2, 5], "last_given": 5},
+  "steps": [],
+  "lines_at_rest": [5]
+}
