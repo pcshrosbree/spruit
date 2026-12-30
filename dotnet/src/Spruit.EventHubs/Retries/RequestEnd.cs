@@ -71,7 +71,7 @@ internal readonly record struct TryOutcome(
 );
 
 /// <summary>
-/// What an open hub remembers of storage, for all its reads (decision 0087, point 6). Each of the two only ever becomes true, as soon
+/// What an open hub remembers of storage, for all its reads (decision 0087, point 6), and in one of its own of the live hub (decision 0110, point 9). Each of the two only ever becomes true, as soon
 /// as it has happened, also in a try that fails afterwards.
 /// </summary>
 internal sealed class StorageMemory

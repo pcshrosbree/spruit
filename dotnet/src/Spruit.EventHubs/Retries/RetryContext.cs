@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace Spruit.EventHubs.Retries;
 
-/// <summary>What a request to storage is for.</summary>
+/// <summary>What a request is for: to storage, but for the last one.</summary>
 internal enum RequestKind
 {
     /// <summary>A page of the list of files.</summary>
@@ -13,6 +13,9 @@ internal enum RequestKind
 
     /// <summary>The token that the others need.</summary>
     GetToken,
+
+    /// <summary>A receiver at the hub, from the first need of one until its connection counts as repaired (decision 0110, point 15).</summary>
+    OpenReceiver,
 }
 
 /// <summary>The failures after which Spruit can try again (decision 0094, point 2).</summary>
@@ -27,17 +30,23 @@ internal enum RetryFailure
     /// <summary>The credential gives no token.</summary>
     NoToken,
 
-    /// <summary>No byte has come for 30 seconds.</summary>
+    /// <summary>No byte has come for 30 seconds. At a hub, no receiver opened in that time, or the hub took too long to repeat the events that are needed after a break.</summary>
     NoAnswer,
 
     /// <summary>The connection broke, or the answer is cut short or is not HTTP.</summary>
     BrokenOff,
 
-    /// <summary>HTTP 429 or 503.</summary>
+    /// <summary>HTTP 429 or 503, or a hub that says it is too busy.</summary>
     Busy,
 
-    /// <summary>HTTP 408, 500, 502 or 504.</summary>
+    /// <summary>HTTP 408, 500, 502 or 504, or a fault of its own that a hub reports.</summary>
     ServerError,
+
+    /// <summary>The consumer group has as many readers of this partition as the hub allows.</summary>
+    TooManyReaders,
+
+    /// <summary>The hub gave a reason that Spruit does not know, or none when a receiver was to open.</summary>
+    Unknown,
 }
 
 /// <summary>What a strategy is told with each call.</summary>

@@ -382,11 +382,11 @@ internal sealed class PartitionReader
         hub.Close();
         _hub = null;
         _stop.ThrowIfCancellationRequested();
-        return AfterCheck(check, isStalled);
+        return AfterCheck(check, isStalled, hub.LastTrouble);
     }
 
     /// <summary>What follows if the read doesn't go live. By choice, there is neither a mode change nor a gap item then (ITEM-18, "A switch by choice").</summary>
-    private PartitionItem? AfterCheck(PlaceCheck check, bool isStalled)
+    private PartitionItem? AfterCheck(PlaceCheck check, bool isStalled, LiveFailure? trouble)
     {
         switch (check.Outcome)
         {
@@ -401,9 +401,10 @@ internal sealed class PartitionReader
                 _wait.FoundAnother();
                 return PartitionItem.Gap;
             case var _ when isStalled:
-                Failure = _mismatch is null
-                    ? new PartitionFailure { IsHubSilent = true, LastSequenceNumber = _last?.SequenceNumber }
-                    : OfHub(_mismatch);
+                // A hub that could not be reached was not silent.
+                Failure = (_mismatch ?? trouble) is { } why
+                    ? OfHub(why)
+                    : new PartitionFailure { IsHubSilent = true, LastSequenceNumber = _last?.SequenceNumber };
                 return PartitionItem.Failed;
             case PlaceOutcome.AnotherEvent:
                 _wait.FoundAnother();
@@ -431,7 +432,7 @@ internal sealed class PartitionReader
         _hub = hub;
         if (await FirstOfHubAsync(hub).ConfigureAwait(false) is not { } item)
         {
-            Failure = new PartitionFailure { IsHubSilent = true };
+            Failure = hub.LastTrouble is { } trouble ? OfHub(trouble) : new PartitionFailure { IsHubSilent = true };
             return PartitionItem.Failed;
         }
         EventPosition? found = item switch
@@ -677,14 +678,13 @@ internal sealed class PartitionReader
     /// <exception cref="NotSupportedException">Never: it can start at both places.</exception>
     private HubReader OpenHub() =>
         new(
-            _sources.Hub,
+            new HubAccess(_sources.Hub, _sources.HubStrategy, _sources.HubTimeout, _sources.HubMemory, _sources.Clock),
             _partition.LiveRequest(_sources.Waiting),
             _last is { } last
                 ? new Start.Resume(new Reference(last, _offset), IsDue: false, _mergeTime, PastUnreadable: false)
                 : new Start.Earliest(),
             _sources.MostMapEntries,
             // Only the search for an offset has one yet.
-            answerTime: TimeSpan.Zero,
-            _sources.Clock
+            answerTime: TimeSpan.Zero
         );
 }

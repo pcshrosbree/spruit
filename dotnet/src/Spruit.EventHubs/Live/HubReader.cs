@@ -5,19 +5,14 @@ using Spruit.EventHubs.Reading;
 namespace Spruit.EventHubs.Live;
 
 /// <summary>
-/// Reads one partition from the hub, item after item, with one receiver. For one caller at a time. The read from files and hub (<see cref="PartitionReader"/>) uses it, and no program can.
+/// Reads one partition from the hub, item after item, and opens the hub again after a break. For one caller at a time. The read from files and hub (<see cref="PartitionReader"/>) uses it, and no program can.
 /// </summary>
 /// <remarks>
-/// It never tries again: if the receiver does not open or ends, the read ends with that (decision 0110 asks for more). It reads nothing ahead beside what the
-/// receiver may hold and the one delivery that it goes through.
+/// After a break it goes on only if the hub gives the last event again as it was. Otherwise the read ends with an error of its own, also where decision 0110 would look
+/// for another place. It reads nothing ahead beside what the receiver may hold and the one delivery that it goes through.
 /// </remarks>
 internal sealed class HubReader
 {
-    /// <summary>So long one opening may take (decision 0110, point 4). The wait for the program's credential counts too, unlike there.</summary>
-    public static readonly TimeSpan OpeningLimit = TimeSpan.FromSeconds(30);
-
-    private readonly IHubConnector _connector;
-    private readonly ReceiverRequest _request;
     private readonly Start _start;
     private readonly TimeSpan _answerTime;
     private readonly TimeProvider _clock;
@@ -30,7 +25,7 @@ internal sealed class HubReader
     /// <summary>Only looks at a message. What it finds counts for nothing in the read.</summary>
     private readonly LiveEventReader _look;
 
-    private IHubReceiver? _receiver;
+    private readonly LastingReceiver _receiver;
 
     /// <summary>What came of the look for the place. Null before that.</summary>
     private PlaceCheck? _check;
@@ -53,29 +48,20 @@ internal sealed class HubReader
     private LiveFailure? _due;
     private bool _ended;
 
-    /// <param name="connector">Opens the receiver.</param>
+    /// <param name="access">How to open the hub, and how long to try.</param>
     /// <param name="request">What to read, and how much may wait. Its place is not used: the start says it.</param>
     /// <param name="start">Where to begin. After files, that is behind their last event, with its merge time.</param>
     /// <param name="maxMapEntries">The most application properties that a message may have, and the most annotations.</param>
     /// <param name="answerTime">So long the search for an offset waits for the hub's first event, the opening included (decision 0067).</param>
-    /// <param name="clock">The clock.</param>
     /// <exception cref="NotSupportedException">The read can't start there yet.</exception>
-    public HubReader(
-        IHubConnector connector,
-        ReceiverRequest request,
-        Start start,
-        int maxMapEntries,
-        TimeSpan answerTime,
-        TimeProvider clock
-    )
+    public HubReader(HubAccess access, ReceiverRequest request, Start start, int maxMapEntries, TimeSpan answerTime)
     {
-        _connector = connector;
-        _request = request with { Place = LivePlace.Of(start) };
         _start = start;
         _answerTime = answerTime;
-        _clock = clock;
+        _clock = access.Clock;
         _reader = new LiveEventReader(_resolver, maxMapEntries);
         _look = new LiveEventReader(new EventResolver(), maxMapEntries);
+        _receiver = new LastingReceiver(access, request with { Place = LivePlace.Of(start) }, maxMapEntries);
         _lastHad = LivePlace.LastHad(start);
         if (start is Start.Resume { MergeTime: DateTimeOffset mergeTime })
         {
@@ -91,6 +77,12 @@ internal sealed class HubReader
 
     /// <summary>Why the read ended, after <see cref="PartitionItem.Failed"/>.</summary>
     public LiveFailure? Failure { get; private set; }
+
+    /// <summary>
+    /// Why the hub could not be reached, for a caller that has waited long enough. Null if a receiver is open: then the hub is silent. It stays after
+    /// <see cref="Close"/>.
+    /// </summary>
+    public LiveFailure? LastTrouble => _receiver.LastTrouble;
 
     /// <summary>
     /// Opens the receiver and looks for the place, once. Nothing has been given out by then, so whoever asks can still go on elsewhere. The first
@@ -128,46 +120,43 @@ internal sealed class HubReader
     private async ValueTask<PlaceCheck> FindPlaceAsync(CancellationToken stop)
     {
         _began ??= _clock.GetTimestamp();
-        if (_receiver is null)
-        {
-            HubOpening opening = await OpenAsync(stop).ConfigureAwait(false);
-            if (!opening.IsOpen)
-            {
-                HubEnding ending = opening.Ending ?? new HubEnding(HubEndingKind.Other, HubStep.OpeningLink);
-                // What the hub has said counts, also if the caller has given up at the same moment.
-                return ending.Kind is HubEndingKind.GivenUp && stop.IsCancellationRequested
-                    ? default
-                    : Settle(Failed(LiveFailure.Of(ending)));
-            }
-            _receiver = opening.Receiver;
-        }
         if (_start is Start.Earliest)
         {
-            // It names no event, so there is nothing to wait for.
-            return Settle(new PlaceCheck(PlaceOutcome.Passed));
+            // It names no event, so there is nothing to wait for once the hub is open.
+            return await _receiver.OpenAsync(stop).ConfigureAwait(false) is not { } end
+                    ? Settle(new PlaceCheck(PlaceOutcome.Passed))
+                : end.Failure is { } why ? Settle(Failed(why))
+                : default;
         }
         bool isSearch = _start is Start.AtOffset or Start.AfterOffset;
-        HubDelivery first = isSearch
-            ? await SearchAsync(_receiver, _began.GetValueOrDefault(), stop).ConfigureAwait(false)
-            : await _receiver.ReceiveAsync(stop).ConfigureAwait(false);
+        LastingDelivery first = isSearch
+            ? await SearchAsync(_began.GetValueOrDefault(), stop).ConfigureAwait(false)
+            : await _receiver.LookAsync(stop).ConfigureAwait(false);
         if (first.IsGivenUp)
         {
-            // The hub can hold nothing from the offset on, and then it says nothing. A search ends all the same.
+            // The hub can hold nothing from the offset on, and then it says nothing. A search ends all the same. If the hub could not be reached, that is why.
             return stop.IsCancellationRequested || !isSearch
                 ? default
-                : Settle(Failed(LiveFailure.OffsetNotFound(otherNumber: null)));
+                : Settle(Failed(LastTrouble ?? LiveFailure.OffsetNotFound(otherNumber: null)));
         }
         if (first.Messages is not { } messages)
         {
-            return Settle(Failed(LiveFailure.Of(first.Ending.GetValueOrDefault())));
+            return first.Failure is { } why ? Settle(Failed(why)) : default;
         }
         (_messages, _at) = (messages, 0);
-        return Settle(Compare(messages));
+        PlaceCheck check = Compare(messages);
+        // An event that the program has had already is no sign of a repair (decision 0110, point 3).
+        bool hasNew = messages.Count > 1 || !IsPassedOver(check);
+        return Settle(hasNew && _receiver.Repaired() is { Failure: { } thrown } ? Failed(thrown) : check);
     }
+
+    /// <summary>The hub's first event is the one of the start, and stays out of the stream.</summary>
+    private bool IsPassedOver(PlaceCheck check) =>
+        check.Outcome is PlaceOutcome.Passed or PlaceOutcome.ProbablyPassed && LivePlace.IsBehind(_start);
 
     /// <summary>Waits for the first event for what is left of the answer time. An event that is there by its end counts.</summary>
     /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
-    private async Task<HubDelivery> SearchAsync(IHubReceiver receiver, long began, CancellationToken stop)
+    private async Task<LastingDelivery> SearchAsync(long began, CancellationToken stop)
     {
         long left = Math.Max(0, _answerTime.Ticks - _clock.GetElapsedTime(began).Ticks);
 #pragma warning disable CA2000, IDISP001 // Each way out of here disposes of it.
@@ -176,7 +165,7 @@ internal sealed class HubReader
         bool hasLeft = false;
         try
         {
-            return await receiver.ReceiveAsync(time.Token).ConfigureAwait(false);
+            return await _receiver.LookAsync(time.Token).ConfigureAwait(false);
         }
         catch (OutOfMemoryException)
         {
@@ -204,12 +193,7 @@ internal sealed class HubReader
             return LivePlace.CheckFaulty(_start, error);
         }
         // The other two each say which event it is.
-        Reference first = reading.Event is { } found
-            ? new Reference(PositionOf(found), found.Offset)
-            : new Reference(
-                reading.Unreadable.GetValueOrDefault().Position,
-                reading.Unreadable.GetValueOrDefault().Offset
-            );
+        (Reference first, _) = LastingReceiver.Which(reading);
         return LivePlace.Check(_start, first, messages.Count > 1 ? Look(messages[1]) : null);
     }
 
@@ -225,7 +209,12 @@ internal sealed class HubReader
     /// <summary>Notes what follows from the look.</summary>
     private PlaceCheck Settle(PlaceCheck check)
     {
-        if (check.Outcome is PlaceOutcome.Passed or PlaceOutcome.ProbablyPassed && LivePlace.IsBehind(_start))
+        if (check.Outcome is PlaceOutcome.Passed or PlaceOutcome.ProbablyPassed && check.Found is { } found)
+        {
+            // As the hub gave it: in a file, the same event can have another offset.
+            _receiver.Last = (found.Position, found.Offset);
+        }
+        if (IsPassedOver(check))
         {
             _at++;
             GoOnAfter(check.Found);
@@ -252,43 +241,10 @@ internal sealed class HubReader
         }
     }
 
-    /// <summary>
-    /// Opens a receiver within the time that one opening has. If memory is lacking just as the wait for it begins, the opening can go on, and what comes of it is
-    /// closed then.
-    /// </summary>
-    /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
-    private async Task<HubOpening> OpenAsync(CancellationToken stop)
-    {
-#pragma warning disable CA2000, IDISP001 // Each way out of here disposes of it.
-        LimitedTime time = new(OpeningLimit, _clock, stop);
-#pragma warning restore CA2000, IDISP001
-        Task<HubOpening>? opening = null;
-        bool hasLeft = false;
-        try
-        {
-            opening = _connector.OpenAsync(_request, time.Token);
-            return await opening.ConfigureAwait(false);
-        }
-        catch (OutOfMemoryException)
-        {
-            hasLeft = true;
-            // Nobody waits for the opening any more, and without its limit it might never end.
-            time.GiveUp();
-            CloseOnceThere(opening);
-            throw;
-        }
-        finally
-        {
-            if (!hasLeft)
-            {
-                time.Dispose();
-            }
-        }
-    }
-
-    private static void CloseOnceThere(Task<HubOpening>? opening) =>
+    /// <summary>Closes a receiver that nobody waits for any more, once it is there.</summary>
+    internal static void CloseOnceThere(Task<HubOpening> opening) =>
         opening
-            ?.ConfigureAwait(false)
+            .ConfigureAwait(false)
             .GetAwaiter()
             .UnsafeOnCompleted(() =>
             {
@@ -396,27 +352,35 @@ internal sealed class HubReader
         if (reading.Event is { } sound)
         {
             Events.Add(sound);
+            _receiver.Last = (position, sound.Offset);
+            _receiver.Unreadable = null;
         }
         else
         {
             EventPosition? lastKnown = Events.Count > 0 ? PositionOf(Events[^1]) : _lastHad;
+            if (position != _receiver.Last?.Position)
+            {
+                // The event at which the read began has to come back anyway.
+                _receiver.Unreadable = (position, reading.Unreadable.GetValueOrDefault().Offset);
+            }
             _gaps.Enqueue(new Gap(GapReason.EventUnreadable, lastKnown, NextFound: null, UnreadableEvent: position));
         }
     }
 
     /// <summary>Waits for the next delivery, or for the end.</summary>
     /// <exception cref="OperationCanceledException">The program gave the wait up.</exception>
+    /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
     private async ValueTask ReceiveAsync(CancellationToken stop)
     {
-        // The look for the place has opened it.
-        HubDelivery delivery = _receiver is null ? default : await _receiver.ReceiveAsync(stop).ConfigureAwait(false);
+        // All that had come is read by now. So the receiver knows what has to come again after a break.
+        LastingDelivery delivery = await _receiver.ReceiveAsync(stop).ConfigureAwait(false);
         if (delivery.Messages is { } messages)
         {
             _messages = messages;
         }
-        else if (delivery.Ending is { } ending)
+        else if (delivery.Failure is { } why)
         {
-            _due = LiveFailure.Of(ending);
+            _due = why;
         }
         else
         {
@@ -429,6 +393,6 @@ internal sealed class HubReader
     {
         _ended = true;
         _messages = [];
-        _receiver?.Close();
+        _receiver.Close();
     }
 }

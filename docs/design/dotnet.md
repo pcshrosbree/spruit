@@ -41,7 +41,7 @@
   multiplexed over that connection ([decision 0101](../decisions/0101-how-spruit-connects.md), point 16).
 - An internal part of its own opens the connection, over TCP or WebSockets, and gives the library a transport.
   Over TCP, it is built and not yet exposed. WebSockets are designed and not built (the same record, points 17 to 19).
-- A receiver for one partition is built and not yet exposed. Each one has a connection of its own for now. It has met only the hub of our own tests so far.
+- A receiver for one partition is built and not yet exposed. It has met only the hub of our own tests so far. Each one has a connection of its own for now, and after a break the read opens another one.
 
 ## Tokens
 

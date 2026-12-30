@@ -1,6 +1,7 @@
 using Spruit.EventHubs.Capture;
 using Spruit.EventHubs.Live;
 using Spruit.EventHubs.Names;
+using Spruit.EventHubs.Retries;
 using Spruit.EventHubs.Storage;
 
 namespace Spruit.EventHubs.Reading;
@@ -36,6 +37,9 @@ internal sealed record PartitionToRead(string Host, NameFormat Format, string Co
 /// event by then, the read ends the first time. At the end of the files it stays there and asks again later, unless the silence time is over.
 /// </param>
 /// <param name="Wait">How long the read waits at the end of the files.</param>
+/// <param name="HubStrategy">Says when the hub is opened again, and when it is enough.</param>
+/// <param name="HubTimeout">So long Spruit tries to open the hub. Null for no limit.</param>
+/// <param name="HubMemory">Whether a name and a token have ever worked for the live hub. All its reads share it.</param>
 /// <param name="Clock">The clock.</param>
 internal sealed record PartitionSources(
     PageSource Pages,
@@ -47,5 +51,8 @@ internal sealed record PartitionSources(
     int MostMapEntries,
     TimeSpan AnswerTime,
     WaitTimes Wait,
+    IRetryStrategy HubStrategy,
+    TimeSpan? HubTimeout,
+    StorageMemory HubMemory,
     TimeProvider Clock
 );

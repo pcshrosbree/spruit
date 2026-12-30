@@ -98,7 +98,7 @@ public sealed class SwitchCaseTests
     }
 
     /// <summary>The files of a case, in the order of its list.</summary>
-    private static StoredEntry[] FilesOf(string folder) =>
+    internal static StoredEntry[] FilesOf(string folder) =>
         [
             .. LiveCaseTests
                 .ItemsOf(LiveCaseTests.JsonOf(folder, "case.json").GetProperty("files"))
@@ -121,7 +121,7 @@ public sealed class SwitchCaseTests
     }
 
     /// <summary>What an item is as lines of the canonical form.</summary>
-    private static IEnumerable<JsonNode> LinesOf(PartitionReader reader, PartitionItem item, bool includeOffset) =>
+    internal static IEnumerable<JsonNode> LinesOf(PartitionReader reader, PartitionItem item, bool includeOffset) =>
         item switch
         {
             PartitionItem.Events => reader.Events.Select(one =>
@@ -150,7 +150,7 @@ public sealed class SwitchCaseTests
         };
 
     /// <summary>The lines have to be those of the case, one by one.</summary>
-    private static void ShouldBe(List<JsonNode> lines, string folder)
+    internal static void ShouldBe(List<JsonNode> lines, string folder)
     {
         string[] expected = File.ReadAllLines(Path.Combine(folder, "expected.jsonl"));
         lines.Count.ShouldBe(expected.Length, string.Join('\n', lines));

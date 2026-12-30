@@ -5,8 +5,10 @@ using Shouldly;
 using Spruit.EventHubs.Events;
 using Spruit.EventHubs.Live;
 using Spruit.EventHubs.Reading;
+using Spruit.EventHubs.Retries;
 using Spruit.EventHubs.Tests.Events;
 using Spruit.EventHubs.Tests.Reading;
+using Spruit.EventHubs.Tests.Storage;
 using Xunit;
 
 #pragma warning disable VSTHRD003 // The tests start the read, do something else meanwhile, and wait for it only then.
@@ -180,12 +182,11 @@ public sealed class LiveCaseTests
             new WaitingLimits(most, long.MaxValue)
         );
         HubReader reader = new(
-            connector,
+            new HubAccess(connector, new CountedTries(), Limit: null, new StorageMemory(), new SetClock()),
             request,
             StartOf(question),
             MostEntries,
-            TimeSpan.FromSeconds(10),
-            new SetClock()
+            TimeSpan.FromSeconds(10)
         );
         List<JsonNode> lines = [];
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(
