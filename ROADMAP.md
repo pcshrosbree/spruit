@@ -44,10 +44,9 @@ a Premium namespace for a few hours.
   within a partition ([Groups and merge](docs/design/groups-and-merge.md)).
 - **D. The AMQP libraries.** For .NET, the checks in [decision
   0018](docs/decisions/0018-dotnet-amqp-transport-microsoft-azure-amqp.md), which must be cleared
-  before a release contains the .NET live reader. For Rust, a short receive loop on `fe2o3-amqp`
-  that renews its CBS token against the real hub, to settle how mature that library's CBS support is
-  ([decision 0010](docs/decisions/0010-amqp-transport.md)) before the specification and stage 3
-  depend on it.
+  before a release contains the .NET live reader. For Rust, the question was how mature
+  `fe2o3-amqp` is. Since [decision 0160](docs/decisions/0160-rust-speaks-amqp-itself.md), Spruit has code of its own for
+  AMQP there. That code still needs a run against a real hub.
 
 The behaviour of the seam check after a forced geo-replication promotion needs a Premium
 namespace with geo-replication; it will be tracked as its own issue rather than as part of
@@ -159,7 +158,8 @@ one arrives.
 [The format](spec/envelopes.md) and [the counting](spec/counting.md) are specified, with [shared test
 data](testdata/envelopes/README.md).
 Envelopes reads the fields, in .NET and in Rust. In .NET, it also numbers the events that a program
-sends by itself, and makes the fields for them. Spruit sends no events yet, and the check isn't built.
+sends by itself, and makes the fields for them. In Rust, the code that makes the fields is built, but no
+program can use it yet, and the counting is still missing. Spruit sends no events yet, and the check isn't built.
 
 **Done when** Envelopes and the check pass the same tests with the same data in .NET and in Rust, the
 writer in .NET passes its own, and a run in Azure has shown that the fields come through Capture
@@ -188,7 +188,7 @@ This is what exists in each language today:
 | --- | --- | --- |
 | Read one Capture file | a program can use it | a program can use it |
 | Read the identifier and the number that a sender gave an event | a program can use it | a program can use it |
-| Make these fields for an event, or refuse it | a program can use it | no code yet |
+| Make these fields for an event, or refuse it | a program can use it | built, not yet exposed |
 | Count the events that a program sends to one partition | a program can use it | no code yet |
 | Read a partition's Capture files one after the other, from memory | built, not yet exposed | built, not yet exposed |
 | Ask storage for one page of the list of files | built, not yet exposed | built, not yet exposed |
@@ -205,7 +205,7 @@ This is what exists in each language today:
 | Read the hub's answer on how far a partition goes | built, not yet exposed | built, not yet exposed |
 | Ask the hub that question, over HTTPS | built, not yet exposed | no code yet |
 | Open an encrypted connection to a hub | built, not yet exposed | no code yet |
-| Open an AMQP connection on it, and notice when it breaks or falls silent | built, not yet exposed | no code yet |
+| Open an AMQP connection on it, and notice when it breaks or falls silent | built, not yet exposed | no connection yet; the code for the frames and commands that a receiver needs is built, not yet exposed |
 | Hand the hub a token on it, and hear whether the hub takes it | built, not yet exposed | no code yet |
 | Get the token for a hub from your credential, and renew it in time | built, not yet exposed | no code yet |
 | Receive the messages of one partition from a hub | built, not yet exposed | no code yet |
@@ -242,16 +242,18 @@ if one file that it would fetch has more than 64 MiB, or if those files together
 
 **Both libraries have these parts too:** signing in to storage, asking it for one page of the list of files,
 the rules for trying a request again, those for file names, those for telling a folder from a file, making an event from the
-bytes of a live message, and reading the hub's answer to the question how far a partition goes. .NET can also send that question, over HTTPS. Its read from the hub asks it for a start at a sequence number or behind the newest event.
+bytes of a live message, and reading the hub's answer to the question how far a partition goes. .NET can also send that question, over HTTPS. Its read from the hub asks it for a start at a sequence number or behind the newest event, and at a jump in the numbers.
 .NET can also open an encrypted connection to a hub. It checks the
 hub's certificate, speaks AMQP on that connection, gets a token from the program's credential, hands it to the hub there, and
 renews it in time. It opens a receiver for one partition at a given place, and gives events and gap items from there on. A read can begin at the earliest event, behind the newest one, or at or behind a sequence number, an event or an offset. A start at a time is still missing. In the same run, it read a partition from the beginning, and again from behind a given event.
 
 **If the connection breaks, .NET tries to open the hub again.** Before the read has its first event, it keeps the place of its start, also if it began at the newest event. Once it has one, or has found the event that it resumes behind (a checkpoint's, an offset's, or the last one of the files), it goes on only if the hub proves to be at the same place: what it gives again there has to match by number, time and offset. If it doesn't match, or the hub refuses the place, the read ends with an error. So it does if the tries bring nothing in their time, or at once if only a person can mend the failure. Later, a read whose last event the hub has removed is to look for its place instead. All this came after the run on Azure, and has met only the hub of our own tests.
 
-**Rust has a reader of one partition from a hub, and one that goes on from the files to the hub, but not the receiver under them.** In our tests, a hub in memory gives them the messages. The first can begin at the earliest event, or at or behind a given event. The second begins at the earliest event only, takes files that are whole in memory, and looks for no new ones. If the hub no longer has the last event of the files, that read ends with an error. So it does if the hub gives no event in time, at the first comparison of the two sources or at the switch. The first failure ends either read with an error too.
+**If the numbers jump in a live read, .NET normally asks the hub whether it has removed events there,** before the next event comes out. If the hub no longer has the reader's place, or no answer helps, and the read goes on, a gap item comes first. As long as no later event comes, the reader doesn't notice such a loss. Going back to the files after one is still missing ([decision 0163](docs/decisions/0163-events-that-the-hub-removes-under-a-live-read.md)).
 
-**The next part in .NET is the other starts** for a read from storage, and then for one that goes on to the hub. In Rust, the next part is the receiver that connects to a hub.
+**Rust has a reader of one partition from a hub, and one that goes on from the files to the hub, but not the receiver under them.** In our tests, a hub in memory gives them the messages. The first can begin at the earliest event, or at or behind a given event. The second begins at the earliest event only, takes files that are whole in memory, and looks for no new ones. If the hub no longer has the last event of the files, that read ends with an error. So it does if the hub gives no event in time, at the first comparison of the two sources or at the switch. If the receiver fails, either read ends with an error too, and doesn't open the hub again. At a jump in the numbers, both normally ask the hub what it still holds, as .NET's do. If no answer helps and the read goes on, a gap item comes first. In our tests, the hub in memory answers. Nothing sends that question to a real hub yet.
+
+**The next part in .NET is the other starts** for a read from storage, and then for one that goes on to the hub. In Rust, the next part is the receiver that connects to a hub, with Spruit's own code for AMQP ([decision 0160](docs/decisions/0160-rust-speaks-amqp-itself.md)).
 
 What the partition cases leave out is listed on their page. The AMQP messages in `testdata/live/` are made up. The first
 59 recorded ones are in [`testdata/pairs/`](testdata/pairs/README.md), and more are to come ([#19](https://github.com/pcshrosbree/spruit/issues/19)).

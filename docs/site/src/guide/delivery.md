@@ -19,6 +19,8 @@ These are the words of [decision 0105](../../../decisions/0105-what-spruit-promi
 7. **Your part, saving:** let a checkpoint be saved only when the work for every event up to it is safe. Otherwise a restart can pass over events without a report.
 8. **Your part, repeats and gaps:** make your work safe to repeat. Don't recognise a repeat by the number alone: a sender can store an event twice, under two numbers. Deal with a gap before you save a later checkpoint.
 
+**Since then,** [decision 0163](../../../decisions/0163-events-that-the-hub-removes-under-a-live-read.md) adds to point 5: at a jump in the numbers of a live read, the reader normally asks the hub what it still holds. If the hub has lost the reader's place, the reader goes back to the files if it may use them and they hold that place. If it goes on in the hub without knowing that nothing is missing, a gap item says that events may be missing. Without a later event there is no jump, and the reader doesn't ask.
+
 ## At least once, at most once, exactly once
 
 | | What it means | Do you get it? |
@@ -55,7 +57,8 @@ The calls for this aren't built yet. The design shows [a handler and a loop](../
 | Before the place where a first read starts | No. But if you ask for a sequence number that is older than all that is left, there is a gap item, or the read ends with an error |
 | Behind the last file, in a read of files only that waits for more | Only if it may ask the hub, and the hub names a later event |
 | Behind the last file, in a read that ends when it has caught up | No. It ends normally, also if Capture has stopped |
-| Inside a file, or between two live events | A jump in the numbers alone gives no gap item |
+| Inside a file | A jump in the numbers alone gives no gap item. But Spruit tells you if it passes over an event that it remembers from the hub |
+| Between two live events | Not before a later event comes. At a jump in the numbers, Spruit normally asks the hub. If the hub has lost the reader's place, there is a gap item, unless the read can go on from that place in the files. If no answer helps, there is a gap item, and the read goes on live |
 
 **A read without a gap item doesn't prove that all is there.** If you need to be sure, find out from elsewhere which events there should be.
 
