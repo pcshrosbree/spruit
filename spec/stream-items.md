@@ -9,8 +9,9 @@
 
 > **Status:** specified, with open points ([#17](https://github.com/pcshrosbree/spruit/issues/17)).
 > Both libraries have an internal reader of a partition's Capture files, for files that are in memory
-> and a read that ends with them. Both also have one for a partition's files in storage, so far only from the earliest event on, and in Rust only for a small partition. Both have one for a read from the live hub alone, and one that goes from the files on to the hub. .NET's read from the hub alone can begin at every start except one at a given time. Rust's two end at the first failure, and have no connection to a hub yet.
+> and a read that ends with them. Both also have one for a partition's files in storage, so far only from the earliest event on, and in Rust only for a small partition. Both have one for a read from the live hub alone, and one that goes from the files on to the hub. .NET's read from the hub alone can begin at every start except one at a given time. Rust's two end if the receiver fails, and have no connection to a hub yet.
 > If the connection breaks once the read has its first event from the hub, or has found there the event that it resumes behind (a checkpoint's, an offset's, or the last one of the files), .NET's two go on only if what the hub gives again at the place of the read matches by number, time and offset. Otherwise they end the read with an error, also where ITEM-18 and ITEM-25 have a gap item or look for another place.
+> At a jump in the numbers, the readers of both libraries normally ask the hub, as ITEM-18 has it, but they don't go back to the files after a loss. In Rust, only tests answer that question so far: nothing sends it to a real hub yet.
 > No program can call them yet. Golden data for a read of files only is in
 > [`testdata/stream/`](../testdata/stream/README.md) and [`testdata/partition/`](../testdata/partition/README.md).
 > [`testdata/names/`](../testdata/names/README.md) has cases for file names. The tests of both libraries run those, but not yet the ones for a warning.

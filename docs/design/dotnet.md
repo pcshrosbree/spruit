@@ -44,6 +44,8 @@
 - A receiver for one partition is built and not yet exposed. It has read from a real hub in [one run on Azure](../../spikes/results/first-read-run.md). Each one has a connection of its own for now, and after a break the read tries to open another one. That has met only the hub of our own tests.
 - For a start at the newest event or at a number, the reader asks the hub over HTTPS how far the partition goes. That is built and not yet exposed. The other way, over AMQP, is designed and not built
   ([decision 0077](../decisions/0077-how-the-reader-asks-the-hub.md)).
+- At a jump in the numbers of a live read, the reader normally asks the hub whether it has removed events there, before the next event comes out. That is built and not yet exposed. Going back to the files after such a loss is designed and not built
+  ([decision 0163](../decisions/0163-events-that-the-hub-removes-under-a-live-read.md)).
 
 ## Tokens
 
