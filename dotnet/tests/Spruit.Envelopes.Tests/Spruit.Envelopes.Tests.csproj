@@ -15,6 +15,10 @@
 
   <!-- Copied beside the tests. A path taken from the source file would not do: in CI the build replaces such paths. -->
   <ItemGroup>
-    <None Include="..\..\..\testdata\envelopes\*.json" LinkBase="testdata\envelopes" CopyToOutputDirectory="Always" />
+    <None
+      Include="..\..\..\testdata\envelopes\*.json;..\..\..\testdata\envelopes\*.jsonl"
+      LinkBase="testdata\envelopes"
+      CopyToOutputDirectory="Always"
+    />
   </ItemGroup>
 </Project>
