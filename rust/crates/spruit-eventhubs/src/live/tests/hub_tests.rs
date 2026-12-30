@@ -342,10 +342,15 @@ fn a_receiver_begins_at_its_place() {
         assert_eq!(all(&mut receiver).0[0], first, "{place:?}");
     }
     hub.removes_up_to(7);
-    let mut receiver = now(hub.open(Place::AtNumber(3))).unwrap();
-    assert_eq!(call(&mut receiver), None);
-    gets(&hub, [8]);
-    assert_eq!(all(&mut receiver), (vec![8], None));
+    // The hub knows the numbers of events that it no longer holds.
+    hub.has_given(8);
+    for place in [Place::Beginning, Place::AtNumber(3), Place::AtNumber(8)] {
+        let mut receiver = now(hub.open(place)).unwrap();
+        assert_eq!(call(&mut receiver), None);
+    }
+    let mut receiver = now(hub.open(Place::AtNumber(8))).unwrap();
+    gets(&hub, [9]);
+    assert_eq!(all(&mut receiver), (vec![9], None));
 }
 
 #[test]

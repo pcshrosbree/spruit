@@ -95,6 +95,12 @@ impl StandIn {
         world.sends();
     }
 
+    /// The hub has given this number to an event, and holds it no longer.
+    pub(in crate::live) fn has_given(&self, number: i64) {
+        let mut world = self.world();
+        world.last_given = world.last_given.max(number);
+    }
+
     /// The hub removes its events up to this number.
     pub(in crate::live) fn removes_up_to(&self, number: i64) {
         self.world().held.retain(|&held, _| held > number);

@@ -6,6 +6,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
+use crate::event::position::EventPosition;
+use crate::event::time;
+use crate::partition::resume::Reference;
+use crate::partition::{Gap, GapReason};
 use crate::{
     CaptureErrorKind, DroppedPlace, EventHubsEvent, EventProperties, MessageFields, PropertyValue,
     Timestamp,
@@ -181,6 +185,51 @@ pub(crate) fn written(event: EventHubsEvent<'_>, include_offset: bool) -> Value 
         "fields": written_fields(event.fields()),
         "dropped": dropped.collect::<Vec<_>>(),
     }})
+}
+
+fn bound(position: EventPosition) -> Value {
+    json!({ "seq": position.sequence_number, "enqueued": written_time(position.enqueued_time) })
+}
+
+/// The name of the check that failed, and the number that a start asked for.
+pub(crate) fn reason_of(gap: &Gap) -> (&'static str, Option<i64>) {
+    let requested = if let GapReason::StartUnavailable { requested } = gap.reason {
+        Some(requested)
+    } else {
+        None
+    };
+    (gap.reason.word(), requested)
+}
+
+pub(crate) fn written_gap(gap: &Gap) -> Value {
+    let (reason, requested) = reason_of(gap);
+    let mut form = json!({
+        "last_known": gap.last_known.map(bound),
+        "next_found": gap.next_found.map(bound),
+        "reason": reason,
+        "requested": requested,
+    });
+    if let GapReason::EventUnreadable { event } = gap.reason {
+        form["unreadable_event"] = bound(event);
+    }
+    json!({ "gap": form })
+}
+
+/// A time of an event, with three digits after the second.
+pub(crate) fn milliseconds(text: &Value) -> i64 {
+    let text = text.as_str().unwrap().replace('Z', "0000Z");
+    time::parse(&text).unwrap()
+}
+
+/// The event that a case gives with all three fields.
+pub(crate) fn reference(event: &Value) -> Reference {
+    Reference {
+        position: EventPosition {
+            sequence_number: event["seq"].as_i64().unwrap(),
+            enqueued_time: Timestamp::new(milliseconds(&event["enqueued"])),
+        },
+        offset: event["offset"].as_str().unwrap().to_owned(),
+    }
 }
 
 /// The name that the specification gives an error: `BadMagic` is `bad-magic`.
