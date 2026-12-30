@@ -293,7 +293,7 @@ async fn the_marker_of_a_page_is_in_no_log() {
 }
 
 #[tokio::test]
-async fn the_library_logs_a_failure_only_if_a_try_brings_nothing() {
+async fn the_library_logs_no_failure_for_a_good_answer_and_one_for_a_refusal() {
     for asks in ALL {
         for is_refused in [false, true] {
             let (caught, _) = round(asks, is_refused).await;

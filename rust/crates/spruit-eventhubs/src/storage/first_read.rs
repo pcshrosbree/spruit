@@ -34,7 +34,7 @@ const LIMIT: Duration = Duration::from_secs(300);
 /// Which files to read.
 #[derive(Clone, Copy)]
 pub struct FirstReadSource<'s> {
-    /// The address of the container, with `https`. Its host is a name, or an IPv4 address.
+    /// The address of the container, with `https`. Its host is a name, or an IPv4 address, and can have a port.
     ///
     /// Its path has letters, digits and hyphens, and perhaps a `$` in front of a part. No slash stands at its end.
     pub container: &'s str,
