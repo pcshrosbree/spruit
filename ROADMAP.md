@@ -81,7 +81,7 @@ The first parts, in this order:
 The live reader and the switches between the two sources, in both directions, have rules in
 [Stream items](spec/stream-items.md). Some points of these are still open. The [golden data](testdata/live/README.md)
 covers live reads, switches from files to live, and checks that fail there. It doesn't cover everything yet: switches back to
-the files, checks that get no answer and a connection that breaks, for example, still need cases.
+the files, checks that get no answer, and a break after which the hub no longer has the last event, for example, still need cases.
 
 Rules and golden data for behaviour that neither language has yet may land before the code. When
 a rule or a golden case changes, every implementation that already has the behaviour gets the
@@ -242,16 +242,16 @@ if one file that it would fetch has more than 64 MiB, or if those files together
 
 **Both libraries have these parts too:** signing in to storage, asking it for one page of the list of files,
 the rules for trying a request again, those for file names, those for telling a folder from a file, making an event from the
-bytes of a live message, and reading the hub's answer to the question how far a partition goes. .NET can also send that question, over HTTPS, but no reader asks it yet.
+bytes of a live message, and reading the hub's answer to the question how far a partition goes. .NET can also send that question, over HTTPS. Its read from the hub asks it for a start at a sequence number or behind the newest event.
 .NET can also open an encrypted connection to a hub. It checks the
 hub's certificate, speaks AMQP on that connection, gets a token from the program's credential, hands it to the hub there, and
-renews it in time. It opens a receiver for one partition at a given place, and gives events and gap items from there on. A read can begin at the earliest event, at an event or an offset, or behind one. In the same run, it read a partition from the beginning, and again from behind a given event.
+renews it in time. It opens a receiver for one partition at a given place, and gives events and gap items from there on. A read can begin at the earliest event, behind the newest one, or at or behind a sequence number, an event or an offset. A start at a time is still missing. In the same run, it read a partition from the beginning, and again from behind a given event.
 
-**If the connection breaks, .NET tries to open the hub again.** Before the hub has given an event, the read makes its start again. After that, it goes on only if the hub proves to be at the same place: what it gives again there has to match by number, time and offset. If it doesn't match, or the hub refuses the place, the read ends with an error. So it does if the tries bring nothing in their time, or at once if only a person can mend the failure. Later, a read whose last event the hub has removed is to look for its place instead. All this came after the run on Azure, and has met only the hub of our own tests.
+**If the connection breaks, .NET tries to open the hub again.** Before the read has its first event, it keeps the place of its start, also if it began at the newest event. Once it has one, or has found the event that it resumes behind (a checkpoint's, an offset's, or the last one of the files), it goes on only if the hub proves to be at the same place: what it gives again there has to match by number, time and offset. If it doesn't match, or the hub refuses the place, the read ends with an error. So it does if the tries bring nothing in their time, or at once if only a person can mend the failure. Later, a read whose last event the hub has removed is to look for its place instead. All this came after the run on Azure, and has met only the hub of our own tests.
 
 **Rust has a reader of one partition from a hub, and one that goes on from the files to the hub, but not the receiver under them.** In our tests, a hub in memory gives them the messages. The first can begin at the earliest event, or at or behind a given event. The second begins at the earliest event only, takes files that are whole in memory, and looks for no new ones. If the hub no longer has the last event of the files, that read ends with an error. So it does if the hub gives no event in time, at the first comparison of the two sources or at the switch. The first failure ends either read with an error too.
 
-**The next part in .NET is the other starts** for a read from storage and the hub. In Rust, the next part is the receiver that connects to a hub.
+**The next part in .NET is the other starts** for a read from storage, and then for one that goes on to the hub. In Rust, the next part is the receiver that connects to a hub.
 
 What the partition cases leave out is listed on their page. The AMQP messages in `testdata/live/` are made up. The first
 59 recorded ones are in [`testdata/pairs/`](testdata/pairs/README.md), and more are to come ([#19](https://github.com/pcshrosbree/spruit/issues/19)).
