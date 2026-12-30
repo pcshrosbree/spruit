@@ -192,6 +192,12 @@ public sealed class FormTests
         );
     }
 
+    [Theory]
+    [InlineData("2026-04-30T10:00:00Z", true)]
+    [InlineData("2026-04-30t10:00:00Z", false)]
+    [InlineData("2026-04-30T10:00:00z", false)]
+    public void IsRight_ASmallLetter_IsRefused(string text, bool isRight) => TimeForm.IsRight(text).ShouldBe(isRight);
+
     /// <summary>Every day from the year 0 on that a leap rule could get wrong.</summary>
     [Fact]
     public void IsRight_The29thOfFebruary_OnlyInLeapYears()

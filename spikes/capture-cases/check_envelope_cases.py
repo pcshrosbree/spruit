@@ -186,10 +186,10 @@ ABSOLUTE_URI = re.compile(rf"{SCHEME}(?:\?{QUERY})?")
 TOKEN = r"[!#$%&'*+.0-9A-Z^_`a-z{|}~-]+"
 QUOTED = r'"(?:[^"\\\r\x80-\U0010ffff]|\\[\x00-\x7f])*"'
 MEDIA_TYPE = re.compile(f"{TOKEN}/{TOKEN}(?: *; *{TOKEN}=(?:{TOKEN}|{QUOTED}))*")
-# RFC 3339, section 5.6.
+# RFC 3339, section 5.6, with ENV-8's capital letters.
 TIME = re.compile(
-    r"([0-9]{4})-([0-9]{2})-([0-9]{2})[Tt]([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.[0-9]+)?"
-    r"(?:[Zz]|[+-]([0-9]{2}):([0-9]{2}))"
+    r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.[0-9]+)?"
+    r"(?:Z|[+-]([0-9]{2}):([0-9]{2}))"
 )
 
 
@@ -227,7 +227,7 @@ FORMATS = {
 
 def is_no_name(name):
     """Whether an attribute can't have this name (ENV-7)."""
-    taken = name in FIELDS or name in ("sequencetype", "datacontenttype") or name.startswith("spruit")
+    taken = name in FIELDS or name in ("data", "sequencetype", "datacontenttype") or name.startswith("spruit")
     return taken or not re.fullmatch("[a-z0-9]+", name)
 
 

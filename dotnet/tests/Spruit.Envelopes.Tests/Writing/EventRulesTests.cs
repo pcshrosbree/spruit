@@ -67,6 +67,7 @@ public sealed class EventRulesTests
         "source",
         "id",
         "specversion",
+        "data",
         "sequencetype",
         "datacontenttype",
         "spruitrun",

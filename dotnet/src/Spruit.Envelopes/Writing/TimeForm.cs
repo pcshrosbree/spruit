@@ -6,12 +6,12 @@ namespace Spruit.Envelopes.Writing;
 /// </summary>
 internal static class TimeForm
 {
-    /// <summary>The digits stand as zeros here, and the letter <c>T</c> in capitals.</summary>
+    /// <summary>The digits stand as zeros here.</summary>
     private const string Shape = "0000-00-00T00:00:00";
 
     private const string OffsetShape = "+00:00";
 
-    /// <summary>Whether a text is such a time. The second 60 is refused (decision 0143).</summary>
+    /// <summary>Whether a text is such a time. The second 60 (decision 0143) and small letters (decision 0149) are refused.</summary>
     internal static bool IsRight(ReadOnlySpan<char> text)
     {
         if (text.Length <= Shape.Length || !HasShape(text[..Shape.Length], Shape))
@@ -49,7 +49,7 @@ internal static class TimeForm
     }
 
     private static bool IsOffset(ReadOnlySpan<char> text) =>
-        text is "Z" or "z"
+        text is "Z"
         || (
             text.Length == OffsetShape.Length
             && text[0] is '+' or '-'
@@ -66,7 +66,6 @@ internal static class TimeForm
             bool fits = shape[i] switch
             {
                 '0' => char.IsAsciiDigit(text[i]),
-                'T' => text[i] is 'T' or 't',
                 char other => text[i] == other,
             };
             if (!fits)

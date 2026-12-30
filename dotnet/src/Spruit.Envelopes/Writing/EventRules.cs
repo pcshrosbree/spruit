@@ -142,7 +142,7 @@ internal static class EventRules
                 return false;
             }
         }
-        return name is not ("" or "sequencetype" or "datacontenttype")
+        return name is not ("" or "data" or "sequencetype" or "datacontenttype")
             && !name.StartsWith("spruit", StringComparison.Ordinal)
             && !FieldNames.IsField(name);
     }
