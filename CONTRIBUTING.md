@@ -100,6 +100,7 @@ your machine, and nothing else. CI also runs:
 - the Rust unit and integration tests in an optimised build with overflow checks too
   (`just rust-test-release`), on Linux;
 - the check that the log of Microsoft's library for storage has no token (`just rust-storage-log`), on Linux;
+- the fuzz targets over fixed inputs (`just rust-fuzz-seeds` and `just dotnet-fuzz-seeds`), on Linux;
 - the dependencies of the samples that the documentation compares with Apache's Avro library
   (`just rust-samples-deny`), when a change touches Rust, `spec/` or `testdata/`;
 - the Rust and .NET jobs, the repository checks with `just links`, and the documentation site's

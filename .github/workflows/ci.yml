@@ -16,6 +16,9 @@
 #                 own, on Linux only
 #   dotnet        format, build, the proof of the forbidden uses, tests (net10.0 and net11.0) on
 #                 Linux; build, tasks build and tests through the coverage task on Windows and macOS
+#   fuzz-seeds    runs the fuzz targets over fixed inputs, on Linux only: Rust's if Rust changed, .NET's if .NET
+#                 did. It searches for no new inputs: this log is public, and one could show a fault that is
+#                 not mended yet
 #   spikes        what `just spikes-check` runs: the spikes' C# format check and build, the checks of
 #                 their two Rust packages, their tests, and the set-up templates' offline checks, on
 #                 Linux only (spikes/README.md)
@@ -476,6 +479,33 @@ jobs:
           path: ~/.nuget/packages
           key: ${{ steps.nuget-cache.outputs.cache-primary-key }}
 
+  fuzz-seeds:
+    name: Fuzz seeds
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.dotnet == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        with:
+          tool: just@1.59.0
+      - name: Install the Rust toolchain from rust-toolchain.toml
+        if: needs.changes.outputs.rust == 'true'
+        run: rustup toolchain install
+      - name: Rust
+        if: needs.changes.outputs.rust == 'true'
+        run: just rust-fuzz-seeds
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: ${{ !cancelled() && needs.changes.outputs.dotnet == 'true' }}
+        with:
+          global-json-file: global.json
+      - name: .NET
+        if: ${{ !cancelled() && needs.changes.outputs.dotnet == 'true' }}
+        run: just dotnet-fuzz-seeds
+
   # Spike code is exempt from the Windows and macOS legs (spikes/README.md), so this runs on
   # Linux only. Its Python is checked in the lint job.
   spikes:
@@ -584,7 +614,7 @@ jobs:
   ci-ok:
     name: CI result
     if: always()
-    needs: [changes, lint, lint-windows, lint-macos, rust, rust-samples, dotnet, spikes, supply-chain, coverage]
+    needs: [changes, lint, lint-windows, lint-macos, rust, rust-samples, dotnet, fuzz-seeds, spikes, supply-chain, coverage]
     runs-on: ubuntu-latest
     # It reads only the other jobs' results.
     permissions: {}

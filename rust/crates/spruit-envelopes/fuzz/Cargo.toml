@@ -1,4 +1,4 @@
-# The fuzz target for spruit-envelopes. Outside the Rust workspace, never published, and run by hand.
+# The fuzz target for spruit-envelopes. Outside the Rust workspace, never published. Fuzzing is done by hand; CI only runs fixed inputs.
 [package]
 name = "spruit-envelopes-fuzz"
 version = "0.0.0"

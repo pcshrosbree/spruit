@@ -1,5 +1,5 @@
 # Rust recipes. The root justfile imports this file. The recipes run in
-# rust/, the Cargo workspace root, but for rust-forbidden-uses and those of the samples.
+# rust/, the Cargo workspace root, but for rust-forbidden-uses and those of the samples and of the fuzz targets.
 #
 # Tools: rustup (reads rust-toolchain.toml), cargo-nextest, cargo-deny and
 # cargo-llvm-cov.
@@ -123,8 +123,38 @@ rust-samples-check:
 rust-samples-deny *args:
     cargo deny --locked --config ../../deny.toml check {{ args }}
 
-# The Rust checks of CI, but for coverage, the optimised tests and the storage library's log: format, lint, forbidden calls, tests, docs and dependencies. The
+# Build the Rust fuzz targets and run each once over fixed files: the shared cases in testdata/, or the few in the package's seeds/. A
+# target runs the files that it is given and searches for no new inputs, so the result is the same each time. If a pattern matches no file,
+# the target fails. It needs a C++ compiler, for libFuzzer, but not cargo-fuzz. As cargo-fuzz does, it sets `cfg(fuzzing)` and debug assertions.
+fuzz_options := '''--config "build.rustflags=['--cfg', 'fuzzing']" --config "profile.release.debug-assertions=true"'''
+fuzz_cases := "../../../../testdata"
+
+[doc('Build the Rust fuzz targets and run each over its fixed inputs')]
+[group('rust')]
+[unix]
+rust-fuzz-seeds: rust-fuzz-seeds-eventhubs rust-fuzz-seeds-envelopes
+
+[private]
+[unix]
+[working-directory('rust/crates/spruit-eventhubs/fuzz')]
+rust-fuzz-seeds-eventhubs:
+    cargo {{ fuzz_options }} build --release --locked --target-dir target
+    target/release/fuzz_capture_file -runs=1 {{ fuzz_cases }}/capture/valid/*.avro {{ fuzz_cases }}/capture/malformed/*.avro {{ fuzz_cases }}/capture/departures/*.avro
+    target/release/fuzz_capture_header -runs=1 {{ fuzz_cases }}/capture/valid/*.avro {{ fuzz_cases }}/capture/malformed/*.avro {{ fuzz_cases }}/capture/departures/*.avro {{ fuzz_cases }}/capture/schemas/*.avro
+    target/release/fuzz_live_message -runs=1 {{ fuzz_cases }}/pairs/*.bin
+    target/release/fuzz_amqp_frames -runs=1 seeds/amqp_frames/*.bin
+    target/release/fuzz_deflate_limits -runs=1 seeds/deflate/*.bin
+    target/release/fuzz_deflate_decompress -runs=1 seeds/deflate/*.bin
+
+[private]
+[unix]
+[working-directory('rust/crates/spruit-envelopes/fuzz')]
+rust-fuzz-seeds-envelopes:
+    cargo {{ fuzz_options }} build --release --locked --target-dir target
+    target/release/fuzz_envelopes_read -runs=1 seeds/envelopes_read/*.bin
+
+# The Rust checks of CI, but for coverage, the optimised tests, the storage library's log and the fuzz targets (rust-fuzz-seeds): format, lint, forbidden calls, tests, docs and dependencies. The
 # comparisons in samples/ are checked too, but for their dependencies (rust-samples-deny): they repeat the lints of rust/Cargo.toml, so a change there can break them.
-[doc("Run the Rust checks of CI, but for coverage, the optimised tests, the storage library's log and the samples' dependencies")]
+[doc("Run the Rust checks of CI, but for coverage, the optimised tests, the storage library's log, the fuzz targets and the samples' dependencies")]
 [group('rust')]
 rust-check: rust-fmt-check rust-clippy rust-forbidden-uses rust-test rust-without-storage rust-samples-check rust-doc rust-deny

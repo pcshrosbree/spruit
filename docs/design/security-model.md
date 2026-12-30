@@ -47,7 +47,7 @@ No release has been made, and Spruit has no public way yet to read from Azure. I
 Built:
 
 - **Given enough memory, the decoder ends with events or an error, whatever the bytes are** ([CAP-1](../../spec/capture-file.md#reading)). Good events can come out before the error. Both
-  languages read the same [damaged files](../../testdata/capture/README.md) in their tests, and have tests with random damage. Both have fuzz targets, which are run by hand. Rust also has
+  languages read the same [damaged files](../../testdata/capture/README.md) in their tests, and have tests with random damage. Both have fuzz targets, which are run by hand; CI runs them over fixed inputs only. Rust also has
   [proofs](../contributing/rust.md#kani) for parts of the decoder, each within bounds.
 - **Every length is checked before memory is taken for it** (CAP-1, [CAP-32](../../spec/capture-file.md#limits)).
 - **No event comes out of a block that can't be decoded** ([decision 0041](../decisions/0041-nothing-of-a-faulty-block-is-delivered.md)).
