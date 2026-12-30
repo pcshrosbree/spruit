@@ -28,7 +28,7 @@ use crate::retry::RetryFailure;
 use crate::retry::silence::Hearing;
 use crate::retry::steps::TryFailure;
 
-/// The container's address is not one that Spruit takes, or the HTTP client cannot be made, as when the system's encryption is not there.
+/// The HTTP client or the library's cannot be made, as when the system's encryption is not there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct NoClient;
 

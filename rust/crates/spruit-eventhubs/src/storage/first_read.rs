@@ -7,12 +7,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use azure_core::credentials::TokenCredential;
-use azure_core::http::Url;
 
 use super::answer_head::AnswerHead;
-use super::container::Container;
+use super::container::{Container, NoContainer};
 use super::file_part::NotAsked;
 use super::partition_files::{NotFetched, Storage, WhichFiles};
+use super::setting::{SettingFault, check_hub, check_namespace};
 use super::token_keeper::TokenKeeper;
 use super::wire::since_1970;
 use crate::capture::limits::Limits;
@@ -34,17 +34,19 @@ const LIMIT: Duration = Duration::from_secs(300);
 /// Which files to read.
 #[derive(Clone, Copy)]
 pub struct FirstReadSource<'s> {
-    /// The address of the container, with `https`.
+    /// The address of the container, with `https`. Its path has letters, digits and hyphens, and perhaps a `$` in front of a part. No
+    /// slash stands at its end.
     pub container: &'s str,
-    /// The name of the Event Hubs namespace, as it stands in the names of the files.
+    /// The name of the Event Hubs namespace, as it stands in the names of the files: letters, digits and hyphens. It is not the
+    /// namespace's host name.
     pub namespace: &'s str,
-    /// The name of the hub.
+    /// The name of the hub: letters, digits, periods, hyphens and underscores.
     pub hub: &'s str,
     /// The number of the partition, without a zero in front.
     pub partition: &'s str,
 }
 
-/// Without the address, which can hold a secret by mistake, and is not checked yet.
+/// Without the settings: one can hold a secret by mistake, and none is checked yet.
 impl fmt::Debug for FirstReadSource<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("FirstReadSource").finish_non_exhaustive()
@@ -112,6 +114,11 @@ impl FirstReadError {
             counts: FirstReadCounts::default(),
         }
     }
+
+    /// Names the setting and what is wrong with it, and never what it is (decision 0059, point 5).
+    fn of_setting(name: &str, fault: SettingFault) -> Self {
+        Self::of(&format!("{name}: {fault:?}"), None)
+    }
 }
 
 /// Reads all Capture files of one partition, with Capture's own name format, from the first event to the end of the last file.
@@ -124,7 +131,6 @@ pub async fn first_read(
     credential: Arc<dyn TokenCredential>,
     each: impl FnMut(FirstReadItem<'_>),
 ) -> Result<FirstReadCounts, FirstReadError> {
-    let address = Url::parse(source.container).map_err(|_| FirstReadError::of("address", None))?;
     let hub = Arc::<StorageMemory>::default();
     let strategy: Arc<dyn RetryStrategy> = Arc::<Backoff>::default();
     let keeper = TokenKeeper::new(
@@ -133,9 +139,12 @@ pub async fn first_read(
         Arc::clone(&hub),
         since_1970,
     );
-    let container = Container::at(address, Arc::new(keeper));
+    let container = Container::at(source.container, Arc::new(keeper)).map_err(|why| match why {
+        NoContainer::Address(fault) => FirstReadError::of_setting("address", fault),
+        NoContainer::Client => FirstReadError::of("no-client", None),
+    })?;
     let storage = Storage {
-        container: container.map_err(|_| FirstReadError::of("address", None))?,
+        container,
         hub,
         strategy: Shared::of(strategy),
         limit: Some(LIMIT),
@@ -149,7 +158,11 @@ pub(super) async fn reads(
     source: FirstReadSource<'_>,
     mut each: impl FnMut(FirstReadItem<'_>),
 ) -> Result<FirstReadCounts, FirstReadError> {
-    // Capture writes no zero in front. With another text, the read would look like that of an empty partition.
+    // With another name, the read would look like that of an empty partition.
+    check_namespace(source.namespace)
+        .map_err(|fault| FirstReadError::of_setting("namespace", fault))?;
+    check_hub(source.hub).map_err(|fault| FirstReadError::of_setting("hub", fault))?;
+    // The same holds for the partition: Capture writes no zero in front.
     let number = source
         .partition
         .parse::<u32>()
