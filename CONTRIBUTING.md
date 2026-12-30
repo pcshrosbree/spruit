@@ -82,7 +82,7 @@ just hooks-install
 
 ```sh
 just check          # repo-check, rust-check and dotnet-check, in that order
-just rust-check     # Rust: format, clippy, forbidden calls, tests, docs, cargo deny
+just rust-check     # Rust: format, clippy, forbidden calls, tests, the comparisons with Apache Avro, docs, cargo deny
 just dotnet-check   # .NET: format, build, forbidden uses, tests on every target framework
 just repo-check     # spelling, Markdown, shell scripts, the spikes' Python, C# suppressions, workflows, the git hooks' tests
 just links          # local links and anchors in Markdown
@@ -100,8 +100,8 @@ your machine, and nothing else. CI also runs:
 - the Rust unit and integration tests in an optimised build with overflow checks too
   (`just rust-test-release`), on Linux;
 - the check that the log of Microsoft's library for storage has no token (`just rust-storage-log`), on Linux;
-- the samples that the documentation compares with Apache's Avro library (`just rust-samples-check` and
-  `just rust-samples-deny`), when a change touches Rust, `spec/` or `testdata/`;
+- the dependencies of the samples that the documentation compares with Apache's Avro library
+  (`just rust-samples-deny`), when a change touches Rust, `spec/` or `testdata/`;
 - the Rust and .NET jobs, the repository checks with `just links`, and the documentation site's
   tests and build, on Windows and macOS as well as Linux; on Windows, also the `pre-commit` hook;
 - the spikes' C# checks (`just spikes-check`), when a change touches `spikes/`;
