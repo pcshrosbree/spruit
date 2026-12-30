@@ -2,7 +2,7 @@
 
 > *Several reads can share one fetch of a sign-in token. This record says what Spruit does if that fetch is lost because the program's retry strategy fails, Spruit makes a mistake, or a Rust runtime ends. Most reads that have a good old token go on. Point 9 says which of these failures Spruit's telemetry has to show, before the first release that can read from storage or from a hub.*
 
-- **Status:** Superseded in part by [0144](0144-the-token-that-spruit-holds-counts-as-a-request-goes-on.md) and [0157](0157-a-lack-of-memory-while-spruit-ends-a-request-to-storage.md)
+- **Status:** Superseded in part by [0144](0144-the-token-that-spruit-holds-counts-as-a-request-goes-on.md), [0153](0153-which-token-counts-when-spruit-looks-once-more-before-a-try.md) and [0157](0157-a-lack-of-memory-while-spruit-ends-a-request-to-storage.md)
 - **Date:** 2026-12-28
 - **Deciders:** Peter Shrosbree
 - **Adds to, and makes clearer:**

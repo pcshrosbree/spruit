@@ -2,7 +2,7 @@
 
 > *Spruit fetches a new sign-in token for storage while the old one is still good, and the old one can run out just then. At each step of the fetch, Spruit now looks whether the token that it holds has run out, and goes by that: when a request goes on, when the program's retry strategy has answered, when an attempt has failed, and when its 30 seconds are over.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0153](0153-which-token-counts-when-spruit-looks-once-more-before-a-try.md)
 - **Date:** 2026-12-29
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part,** for storage:

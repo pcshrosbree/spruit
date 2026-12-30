@@ -292,6 +292,8 @@
   href: ../../../decisions/0151-only-a-files-first-event-rules-out-earlier-files.md
 - name: "0152. When the old token runs out around an early fetch"
   href: ../../../decisions/0152-when-the-old-token-runs-out-around-an-early-fetch.md
+- name: "0153. Which token counts when Spruit looks once more before a try"
+  href: ../../../decisions/0153-which-token-counts-when-spruit-looks-once-more-before-a-try.md
 - name: "0154. An ETag in quotes in the list of files"
   href: ../../../decisions/0154-an-etag-in-quotes-in-the-list-of-files.md
 - name: "0157. A lack of memory while Spruit ends a request to storage"
