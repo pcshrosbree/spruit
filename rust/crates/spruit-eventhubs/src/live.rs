@@ -10,15 +10,15 @@
 
 mod convert;
 mod cursor;
-mod hub;
+pub(crate) mod hub;
 mod hub_fields;
 mod items;
 #[cfg(feature = "storage")]
-mod live_read;
+pub(crate) mod live_read;
 mod message_error;
-mod reader;
+pub(crate) mod reader;
 mod sections;
-mod steps;
+pub(crate) mod steps;
 #[cfg(test)]
 #[allow(
     clippy::unwrap_used,
@@ -28,7 +28,7 @@ mod steps;
     clippy::arithmetic_side_effects,
     reason = "a test reports failure by panicking"
 )]
-mod tests;
+pub(crate) mod tests;
 mod value;
 
 /// What came of a message, for the fuzz target.

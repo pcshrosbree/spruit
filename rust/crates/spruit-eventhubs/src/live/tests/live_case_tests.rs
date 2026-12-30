@@ -74,13 +74,13 @@ fn start_of(asked: &Value) -> Option<LiveStart> {
 }
 
 /// The hub of a case, and the messages that it has not got yet.
-struct Hub {
-    stand_in: StandIn,
+pub(crate) struct Hub {
+    pub(crate) stand_in: StandIn,
     to_come: VecDeque<(i64, Vec<u8>)>,
 }
 
 impl Hub {
-    fn of_case(folder: &Path, asked: &Value, hands_over: HandsOver) -> Self {
+    pub(crate) fn of_case(folder: &Path, asked: &Value, hands_over: HandsOver) -> Self {
         let text = fs::read_to_string(folder.join("messages.jsonl")).unwrap();
         let messages = text.lines().map(|line| {
             let message: Value = serde_json::from_str(line).unwrap();
@@ -112,8 +112,10 @@ impl Hub {
         }
     }
 
-    fn does(&mut self, step: &Value) {
-        let (kind, value) = step.as_object().unwrap().iter().next().unwrap();
+    pub(crate) fn does(&mut self, step: &Value) {
+        let mut parts = step.as_object().unwrap().iter();
+        let (kind, value) = parts.next().unwrap();
+        assert!(parts.next().is_none(), "two things at once: {step}");
         let number = value.as_i64().unwrap();
         match &**kind {
             "arrives" => self.arrives(number),

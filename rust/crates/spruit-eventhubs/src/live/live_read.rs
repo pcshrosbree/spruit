@@ -87,6 +87,8 @@ pub(crate) struct LiveRead<P: HubPartition> {
     steps: LiveSteps,
     reader: LiveEventReader,
     state: ReadState,
+    /// The hub's first event in a read from the earliest one, until it is taken.
+    first: Option<Reference>,
     /// What follows from the last message and has not been given: two items, or one and an error, at most.
     ready: VecDeque<Result<Item, LiveReadError>>,
 }
@@ -123,6 +125,7 @@ where
             messages: VecDeque::new(),
             reader: LiveEventReader::new(max_map_entries),
             state,
+            first: None,
             ready: VecDeque::new(),
         }
     }
@@ -131,37 +134,73 @@ where
     ///
     /// If the future is dropped, nothing is lost, and the next call goes on where it was.
     pub(crate) async fn next(&mut self) -> Option<Result<Item, LiveReadError>> {
-        loop {
-            if let Some(ready) = self.ready.pop_front() {
-                return Some(ready);
+        while self.ready.is_empty() && !self.is_over() {
+            self.goes_on().await;
+        }
+        self.ready.pop_front()
+    }
+
+    /// Comes back once the receiver is open, or the read has ended.
+    pub(crate) async fn opens(&mut self) {
+        while matches!(self.link, Link::NotOpened | Link::Opening(_)) {
+            self.goes_on().await;
+        }
+    }
+
+    /// Comes back once it is known what follows from the hub's first event, or the read has ended.
+    pub(crate) async fn meets_the_first_event(&mut self) {
+        while !self.steps.has_met_an_event() && !self.is_over() {
+            self.goes_on().await;
+        }
+    }
+
+    /// The next item, if it is there already.
+    pub(crate) fn ready(&self) -> Option<&Result<Item, LiveReadError>> {
+        self.ready.front()
+    }
+
+    /// Takes it.
+    pub(crate) fn take_ready(&mut self) -> Option<Result<Item, LiveReadError>> {
+        self.ready.pop_front()
+    }
+
+    /// Takes the first event of a read from the earliest one, whether it can be read or not. `None` if none has come, or the read has ended.
+    pub(crate) fn take_first(&mut self) -> Option<Reference> {
+        self.first.take()
+    }
+
+    fn is_over(&self) -> bool {
+        matches!(self.link, Link::Over)
+    }
+
+    /// Does the next thing that brings the read on. If the future is dropped, nothing is lost.
+    async fn goes_on(&mut self) {
+        if let Some(message) = self.messages.pop_front() {
+            if let Err(error) = self.look_at(&message) {
+                self.fails(error);
             }
-            if let Some(message) = self.messages.pop_front() {
-                if let Err(error) = self.look_at(&message) {
-                    self.fails(error);
-                }
-                continue;
+            return;
+        }
+        match &mut self.link {
+            Link::NotOpened => {
+                let opening = self.partition.open(self.place);
+                self.link = Link::Opening(Box::pin(timeout(LONGEST_OPENING, opening)));
             }
-            match &mut self.link {
-                Link::NotOpened => {
-                    let opening = self.partition.open(self.place);
-                    self.link = Link::Opening(Box::pin(timeout(LONGEST_OPENING, opening)));
+            Link::Opening(opening) => match opening.as_mut().await {
+                Ok(Ok(receiver)) => self.link = Link::Open(receiver),
+                Ok(Err(ending)) => self.fails(LiveReadError::NotOpened(ending)),
+                Err(_) => self.fails(LiveReadError::OpeningTookTooLong),
+            },
+            Link::Open(receiver) => {
+                if let Err(ending) = receiver.receive(&mut self.messages).await {
+                    let last_sequence_number = self.state.last_sequence_number();
+                    self.fails(LiveReadError::Ended {
+                        ending,
+                        last_sequence_number,
+                    });
                 }
-                Link::Opening(opening) => match opening.as_mut().await {
-                    Ok(Ok(receiver)) => self.link = Link::Open(receiver),
-                    Ok(Err(ending)) => self.fails(LiveReadError::NotOpened(ending)),
-                    Err(_) => self.fails(LiveReadError::OpeningTookTooLong),
-                },
-                Link::Open(receiver) => {
-                    if let Err(ending) = receiver.receive(&mut self.messages).await {
-                        let last_sequence_number = self.state.last_sequence_number();
-                        self.fails(LiveReadError::Ended {
-                            ending,
-                            last_sequence_number,
-                        });
-                    }
-                }
-                Link::Over => return None,
             }
+            Link::Over => {}
         }
     }
 
@@ -177,6 +216,9 @@ where
         // The program can keep a read that is over, and it needs none of this memory then.
         self.messages = VecDeque::new();
         self.reader = LiveEventReader::new(0);
+        self.steps = LiveSteps::new(LiveStart::Earliest);
+        self.state = ReadState::default();
+        self.first = None;
         self.ready.push_back(Err(error));
     }
 
@@ -228,6 +270,12 @@ where
                 is_readable: false,
             },
         };
+        if !compares && !self.steps.has_met_an_event() {
+            self.first = Some(Reference {
+                position: arrival.position,
+                offset: copied(arrival.offset)?,
+            });
+        }
         let outcome = self.steps.comes(arrival);
         self.ready.extend(outcome.gap.map(|gap| Ok(Item::Gap(gap))));
         match outcome.then {

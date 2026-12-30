@@ -1,5 +1,7 @@
 //! The partition cases in `testdata/partition/`, which both languages share, and what a case cannot show.
 
+#[cfg(feature = "storage")]
+mod join_tests;
 mod made_files;
 mod memory_read_tests;
 mod small_list_tests;

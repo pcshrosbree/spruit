@@ -97,6 +97,11 @@ impl LiveSteps {
         self.expected.is_some()
     }
 
+    /// Whether an event has come that has a place in the partition.
+    pub(crate) fn has_met_an_event(&self) -> bool {
+        self.last_number.is_some()
+    }
+
     /// The next event has come.
     pub(crate) fn comes(&mut self, event: Arrival<'_>) -> Outcome {
         let number = event.position.sequence_number;

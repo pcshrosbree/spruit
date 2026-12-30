@@ -5,6 +5,10 @@
 //! one the event after which the read starts. The decoder's limits start anew with each file.
 
 pub(crate) mod files_error;
+#[cfg(feature = "storage")]
+mod join;
+#[cfg(feature = "storage")]
+pub(crate) mod joined_read;
 pub(crate) mod listed_file;
 pub(crate) mod memory_read;
 pub(crate) mod resume;
