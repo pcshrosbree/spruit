@@ -40,6 +40,7 @@ internal static class Said
             FindingKind.GivenUp => Text("given-up", finding),
             FindingKind.NotChecked => Text("not-checked", finding),
             FindingKind.MoreRuns => Text("more-runs", finding),
+            FindingKind.NumberUsedTwice => Text("number-used-twice", finding),
             _ => "failed",
         };
 
@@ -57,6 +58,10 @@ internal static class Said
             if (one.TryGetProperty("from", out JsonElement from))
             {
                 text = Text(text, one.GetProperty("run").GetInt32(), from.GetInt64(), one.GetProperty("to").GetInt64());
+            }
+            else if (one.TryGetProperty("number", out JsonElement number))
+            {
+                text = Text(text, one.GetProperty("run").GetInt32(), number.GetInt64(), number.GetInt64());
             }
             else if (one.TryGetProperty("run", out JsonElement run))
             {

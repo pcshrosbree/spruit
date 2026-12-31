@@ -72,12 +72,22 @@ internal sealed class PartitionCheck
     /// Gets what is to be said before the event, in its order. What was in it goes. Hand in the same list each time: it then has the room that it needs.
     /// </param>
     /// <returns>What is to be said of the event itself.</returns>
-    internal Answer Take(in Envelope envelope, long sequenceNumber, List<Finding> findings)
+    internal Answer Take(in Envelope envelope, long sequenceNumber, List<Finding> findings) =>
+        Take(envelope, sequenceNumber, findings, out _);
+
+    /// <summary>Does the same, and says besides where a finding on the event itself belongs (CHECK-8).</summary>
+    /// <param name="envelope">What the reader of the fields has made of the event.</param>
+    /// <param name="sequenceNumber">The event's place in the partition.</param>
+    /// <param name="findings">Gets what is to be said before the event.</param>
+    /// <param name="ownFindings">So many findings are on earlier runs. Those on the event's own run stand behind them.</param>
+    /// <returns>What is to be said of the event itself.</returns>
+    internal Answer Take(in Envelope envelope, long sequenceNumber, List<Finding> findings, out int ownFindings)
     {
         findings.Clear();
+        ownFindings = 0;
         if (envelope.TryGetNumbered(out NumberedEvent numbered))
         {
-            return TakeOurs(numbered, findings);
+            return TakeOurs(numbered, findings, out ownFindings);
         }
         if (envelope.TryGetFailure(out EnvelopeFailure reason))
         {
@@ -102,13 +112,14 @@ internal sealed class PartitionCheck
         return Answer.None;
     }
 
-    private Answer TakeOurs(in NumberedEvent numbered, List<Finding> findings)
+    private Answer TakeOurs(in NumberedEvent numbered, List<Finding> findings, out int ownFindings)
     {
         HeldRun? own = Find(numbered.Run);
         if (own is not { HasNumberOne: true })
         {
             TakeStatement(numbered, findings);
         }
+        ownFindings = findings.Count;
         // The statement never names the event's own run, so it is still held or not as before.
         own ??= TakeIn(numbered.Run, numbered.Number - 1, findings);
         own.LastEvent = ++_lastEvent;
