@@ -15,7 +15,7 @@ mode changes and gap items, the case's format says what may differ.
 | `partition-lists/failed-requests.jsonl` | all | not yet |
 | `partition-lists/failed-blocks.jsonl` | not yet | not yet |
 | `live/`: each message by itself | all | all |
-| `live/`: whole streams that need the hub alone | all | not those that start at or after a sequence number or an offset, at a time, or at the newest event, and not those in which the silence time of the live link runs out, or the answer time after a break |
+| `live/`: whole streams that need the hub alone | all | not those that start at or after a sequence number or an offset, at a time, or at the newest event |
 | `live/`: whole streams that read files first | those that start at the earliest event, at or after a sequence number or an offset, at a time, or at the newest event, but not two that need a gap item inside a file | those that start at the earliest event, but not those in which the reader has to stay in the files once they have run out |
 | `live/`: the other whole streams | not yet | not yet |
 | `message-limits/`, `pairs/` | all | all |
@@ -30,7 +30,7 @@ mode changes and gap items, the case's format says what may differ.
 | `envelopes/write.json` | all | all |
 | `envelopes/counting.jsonl` | all | all, but not those marked `misuse`, which Rust's compiler refuses |
 | `envelopes/check.jsonl` | all | all |
-| `envelopes/form.json`, `envelopes/delivered.jsonl` | not yet | all |
+| `envelopes/form.json`, `envelopes/delivered.jsonl` | all | all |
 | `amqp/` | not meant for it | all |
 | `merge/` | not yet | not yet |
 
