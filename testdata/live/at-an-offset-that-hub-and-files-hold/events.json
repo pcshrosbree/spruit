@@ -1,0 +1,10 @@
+{
+  "events": [
+    {"note": "an ordinary event", "seq": 1, "offset": "100", "enqueued": "2026-12-17T09:00:01.007Z", "properties": {}, "body": "6576656e742031"},
+    {"note": "the files and the hub both hold it, and it has the offset", "seq": 2, "offset": "200", "enqueued": "2026-12-17T09:00:02.014Z", "properties": {}, "body": "6576656e742032"},
+    {"note": "an ordinary event", "seq": 3, "offset": "300", "enqueued": "2026-12-17T09:00:03.021Z", "properties": {}, "body": "6576656e742033"},
+    {"note": "an ordinary event", "seq": 4, "offset": "400", "enqueued": "2026-12-17T09:00:04.028Z", "properties": {}, "body": "6576656e742034"},
+    {"note": "an ordinary event", "seq": 5, "offset": "500", "enqueued": "2026-12-17T09:00:05.035Z", "properties": {}, "body": "6576656e742035"}
+  ],
+  "files": {"blobs/1.avro": [[1, 2, 3]]}
+}

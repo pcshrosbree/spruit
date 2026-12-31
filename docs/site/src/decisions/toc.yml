@@ -352,3 +352,5 @@
   href: ../../../decisions/0188-what-a-look-at-the-hub-has-shown-at-a-start-at-a-time.md
 - name: "0189. An unreadable event can be the place of a read"
   href: ../../../decisions/0189-an-unreadable-event-can-be-the-place-of-a-read.md
+- name: "0190. A mismatch at a start after an offset names no next event"
+  href: ../../../decisions/0190-a-mismatch-at-a-start-after-an-offset-names-no-next-event.md

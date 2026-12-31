@@ -275,6 +275,7 @@ impl From<&JoinedReadError> for FirstHubEnd {
             JoinedReadError::HubBehindTheFiles { .. } => Self::of("hub-behind-the-files"),
             JoinedReadError::WouldMiss { .. } => Self::of("would-miss"),
             JoinedReadError::PastUnreadable => Self::of("past-unreadable"),
+            JoinedReadError::OffsetNotFound { .. } => Self::of("offset-not-found"),
         }
     }
 }

@@ -200,6 +200,7 @@ decisions/0186-the-look-into-the-files-at-a-lost-place.html
 decisions/0187-before-a-switch-after-a-stall-calls-events-lost.html
 decisions/0188-what-a-look-at-the-hub-has-shown-at-a-start-at-a-time.html
 decisions/0189-an-unreadable-event-can-be-the-place-of-a-read.html
+decisions/0190-a-mismatch-at-a-start-after-an-offset-names-no-next-event.html
 decisions/README.html
 guide/delivery.html
 guide/evaluate.html

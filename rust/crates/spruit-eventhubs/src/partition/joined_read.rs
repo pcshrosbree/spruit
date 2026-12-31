@@ -3,12 +3,13 @@
 //! The rules on where events are stand in `join.rs`, and those for the hub's events in `live/steps.rs`. This drives the two readers. One
 //! receiver is open at most. Whatever does not fit ends the read with an error. Once it is live, it never goes back to the files.
 //!
-//! What is different at a start at a sequence number stands in `joined_read/at_a_number.rs`, and at a checkpoint in
+//! What is different at a start at a sequence number stands in `joined_read/at_a_number.rs`, at an offset in `joined_read/at_an_offset.rs`, and at a checkpoint in
 //! `joined_read/from_a_checkpoint.rs`. What the read does once the files have run out stands in `joined_read/at_the_end.rs`, and once Capture has stalled, in
 //! `joined_read/at_a_stall.rs`.
 
 mod at_a_number;
 mod at_a_stall;
+mod at_an_offset;
 pub(crate) mod at_the_end;
 mod from_a_checkpoint;
 
@@ -34,7 +35,9 @@ use crate::live::hub::HubPartition;
 use crate::live::hub_question::HubQuestion;
 use crate::live::hub_tries::HubAccess;
 use crate::live::jump_check::Heard;
-use crate::live::live_read::{HubMismatch, LiveRead, LiveReadError, Trouble};
+use crate::live::live_read::{
+    HubMismatch, HubsWord, LiveRead, LiveReadError, OffsetStart, Trouble,
+};
 use crate::live::number_start::{NumberStart, SoughtStart};
 use crate::live::steps::LiveStart;
 use crate::retry::clock::passes;
@@ -147,6 +150,13 @@ pub(crate) enum JoinedReadError {
     /// So far, only a read of files alone can do that (decision 0076).
     #[error("a read of files and hub can't go past files that can't be read; this isn't built yet")]
     PastUnreadable,
+    /// Neither source has the event at which the read was to start (ITEM-19).
+    #[error("{files}; {hub}")]
+    OffsetNotFound {
+        /// Always [`FilesError::OffsetNotFound`]. Its number is that of the first event with the offset that either source has given.
+        files: FilesError,
+        hub: HubsWord,
+    },
     #[error(
         "an event is missing: at the beginning, one of the two sources held one with the sequence number {}, enqueued at {}{}",
         .missing.sequence_number, .missing.enqueued_time, .last_sequence_number.map(|last| format!("; the last one that came out has the number {last}")).unwrap_or_default()
@@ -249,6 +259,11 @@ enum Phase<'f, P: HubPartition> {
         found: Box<Checkpoint<'f>>,
         hub: Box<LiveRead<P>>,
     },
+    /// The read starts at an offset, and the hub is opened there first.
+    LooksForTheOffset {
+        files: Box<FilesRead<'f>>,
+        hub: Box<LiveRead<P>>,
+    },
     /// The files' first events are there. They wait until it is known where the hub begins.
     LooksAtTheHub {
         files: Box<FilesPart<'f>>,
@@ -306,7 +321,7 @@ pub(crate) struct JoinedRead<'f, P: HubPartition> {
     phase: Phase<'f, P>,
     /// The events that the read knows of and hasn't given, each with why it can't be used, if it can't. That ends the read if the stream would go past it.
     known: KnownEvents<JoinedReadError>,
-    /// The two events, if a check has found another one of the hub under the number of the files' last one, and none has found the last one since.
+    /// The two events, if the hub has given another one under a number of the files, at a start at an offset or at a check, and no check has found the files' last one since.
     disagrees: Option<Box<HubMismatch>>,
     /// The greatest number of a later event that the hub has given or named meanwhile. It shows that the hub is ahead of the files, and nothing else: once the read is live, such
     /// an event is not missing.
@@ -427,6 +442,40 @@ where
         )
     }
 
+    /// The read starts at or after an offset (ITEM-19). `files` begins at the same one. The hub is asked first, and has the answer time for that. The rest is as at
+    /// [`Self::new`].
+    pub(crate) fn at_an_offset(
+        files: FilesRead<'f>,
+        later: LaterFiles,
+        start: OffsetStart,
+        partition: P,
+        max_map_entries: u64,
+        times: JoinedTimes,
+        access: HubAccess,
+    ) -> Self {
+        let file_count = files.file_count();
+        let hub = LiveRead::at_an_offset(
+            partition.clone(),
+            start,
+            max_map_entries,
+            times.answer,
+            access.clone(),
+        );
+        let phase = Phase::LooksForTheOffset {
+            files: Box::new(files),
+            hub: Box::new(hub),
+        };
+        Self::begins_with(
+            phase,
+            file_count,
+            later,
+            partition,
+            max_map_entries,
+            times,
+            access,
+        )
+    }
+
     fn begins_with(
         phase: Phase<'f, P>,
         file_count: usize,
@@ -486,6 +535,10 @@ where
                 }
                 Phase::AsksHowFar { question, .. } | Phase::AsksWhatHasGone { question, .. } => {
                     question.is_told(&self.partition, self.times.answer).await;
+                    true
+                }
+                Phase::LooksForTheOffset { hub, .. } => {
+                    hub.meets_the_offset().await;
                     true
                 }
                 Phase::Forces { hub, listing, .. } => {
@@ -574,6 +627,9 @@ where
                 first,
                 of_the_hub,
             } => self.is_told_what_has_gone(*question, *first, *of_the_hub),
+            Phase::LooksForTheOffset { files, hub } => {
+                self.has_looked_for_the_offset(files, *hub);
+            }
             Phase::InTheFiles(files) => self.goes_on_in(files),
             Phase::LooksAtTheHub { hub, .. } if !has_answered => {
                 self.fails(self.no_answer(hub.read.trouble()));

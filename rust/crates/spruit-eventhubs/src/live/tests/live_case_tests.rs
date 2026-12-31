@@ -100,7 +100,7 @@ fn start_of(asked: &Value) -> Begins {
 }
 
 /// The offset alone, or with a number.
-fn offset_of(start: &Value) -> (String, Option<i64>) {
+pub(crate) fn offset_of(start: &Value) -> (String, Option<i64>) {
     let offset = start.get("offset").unwrap_or(start);
     let number = start.get("seq").map(|number| number.as_i64().unwrap());
     (offset.as_str().unwrap().to_owned(), number)

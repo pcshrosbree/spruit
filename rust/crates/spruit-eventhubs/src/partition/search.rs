@@ -10,6 +10,8 @@ use std::time::SystemTime;
 use super::files_error::{FilesError, Group, MOST_UNREAD_FILES, safe_names};
 use super::listed_file::{Content, ListedFile};
 use super::resume::Resume;
+#[cfg(feature = "storage")]
+use super::resume::{Reference, Side};
 use super::{FilesRead, Gap, GapReason, OpenFile, Ready};
 #[cfg(feature = "storage")]
 use crate::Timestamp;
@@ -84,6 +86,14 @@ impl LastInTheFiles {
         })
     }
 }
+
+/// No file has the offset, and each could be read.
+#[cfg(feature = "storage")]
+const HOLDS_NONE: FilesError = FilesError::OffsetNotFound {
+    unread: Vec::new(),
+    count: 0,
+    other_number: None,
+};
 
 /// An event in a file that is open at its block.
 pub(super) struct Place<'f> {
@@ -222,6 +232,41 @@ impl<'f> FilesRead<'f> {
             }
         }
         Ok(None)
+    }
+
+    /// Begins at the offset for which this read was made, or behind it. This is the event with it. The next item is what comes from there on.
+    #[cfg(feature = "storage")]
+    pub(super) fn begins_at_its_offset(&mut self) -> Result<(Reference, Side), FilesError> {
+        let begun = self.finds_its_offset();
+        begun.map_err(|error| self.described(error))
+    }
+
+    #[cfg(feature = "storage")]
+    fn finds_its_offset(&mut self) -> Result<(Reference, Side), FilesError> {
+        let (offset, number, side) = match self.start.take() {
+            Some(Start::AtOffset {
+                offset,
+                sequence_number,
+            }) => (offset, sequence_number, Side::At),
+            Some(Start::AfterOffset {
+                offset,
+                sequence_number,
+            }) => (offset, sequence_number, Side::After { merge_time: None }),
+            Some(
+                Start::Earliest
+                | Start::Newest
+                | Start::AtNumber(_)
+                | Start::AtTime(_)
+                | Start::Resume(_),
+            )
+            | None => return Err(HOLDS_NONE),
+        };
+        let place = self.find_offset(&offset, number)?;
+        let event = place.event().ok_or(HOLDS_NONE)?;
+        let position = EventPosition::of(event).map_err(|fault| place.unusable(event, fault))?;
+        self.last_event_in = self.next.checked_sub(1);
+        self.ready = self.begin_on(place, side)?;
+        Ok((Reference { position, offset }, side))
     }
 
     /// The event with exactly this offset, and with this number if one is given. Nothing else of the events before it counts, and a

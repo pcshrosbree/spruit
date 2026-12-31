@@ -99,6 +99,28 @@ pub(super) enum AtTheCheckpoint<'f> {
     },
 }
 
+/// What the files have under the number of an event that the hub has given.
+#[cfg(feature = "storage")]
+#[derive(Debug)]
+pub(super) enum InTheFiles {
+    /// The same event, or probably the same.
+    TheSame,
+    AnotherOne,
+    /// Nothing that says anything about it.
+    Nothing,
+    /// The same, but they hold this later event.
+    LaterOne(Later),
+}
+
+/// An event of the files behind the one that the hub has given.
+#[cfg(feature = "storage")]
+#[derive(Debug)]
+pub(super) struct Later {
+    pub(super) number: i64,
+    /// Why it can't be used, if its time can't be.
+    pub(super) place: Result<EventPosition, FilesError>,
+}
+
 /// A damaged file, by its place in the list.
 #[cfg(feature = "storage")]
 pub(super) struct Hiding((usize, FilesError));
@@ -287,6 +309,71 @@ impl<'f> FilesRead<'f> {
             behind: behind.transpose()?.flatten().map(Box::new),
             hidden_by,
         })
+    }
+
+    /// Begins with an event that the hub has given, or right behind it, if the files hold it too (decision 0055, point 11). Then the next item is what comes from
+    /// there on. This read of the files is over otherwise.
+    #[cfg(feature = "storage")]
+    pub(super) fn begins_where_the_hub_does(
+        &mut self,
+        event: Reference,
+        side: Side,
+    ) -> Result<InTheFiles, FilesError> {
+        self.start = None;
+        let resume = Resume {
+            event,
+            side,
+            past_unreadable: false,
+        };
+        let found = self.looks_for_the_hubs_event(&resume);
+        found.map_err(|error| self.described(error))
+    }
+
+    #[cfg(feature = "storage")]
+    fn looks_for_the_hubs_event(&mut self, resume: &Resume) -> Result<InTheFiles, FilesError> {
+        let (ended, met) = self.look_up(&resume.event)?;
+        let (place, is_first) = match ended {
+            Ended::AtItsNumber(place) => {
+                let event = place.event();
+                let matched = event.and_then(|event| resume.event.matched_by(event));
+                if let Some(matched) = matched.filter(|_| !met.has_fallen) {
+                    self.unproven = (matched == Match::Probable).then(|| resume.unproven());
+                    self.ready = self.begin_on(place, resume.side)?;
+                    return Ok(InTheFiles::TheSame);
+                }
+                let is_whole = event.is_some_and(|event| EventPosition::of(event).is_ok());
+                self.end_at_a_fault(met.fault)?;
+                // A mismatch needs all three fields of both (ITEM-18).
+                return Ok(if is_whole {
+                    InTheFiles::AnotherOne
+                } else {
+                    InTheFiles::Nothing
+                });
+            }
+            Ended::Behind { place, is_first } => (Some(place), is_first),
+            Ended::WithTheFiles => (None, false),
+        };
+        // The hub has the event, so it doesn't matter if a damaged file could have held it too.
+        self.end_at_a_fault(met.fault)?;
+        let behind = place.map(|place| EventBehind::of(place, is_first, resume));
+        let Some(behind) = behind.transpose()?.flatten() else {
+            return Ok(InTheFiles::Nothing);
+        };
+        // An event that is much older is none behind this one, whatever its number is (decision 0177, point 2).
+        if behind.is_old || met.another_history.is_some() {
+            return Ok(InTheFiles::Nothing);
+        }
+        let place = match behind.position {
+            Some(position) => Ok(position),
+            None => match self.has_no_time(&behind) {
+                Some(error) => Err(error),
+                None => return Ok(InTheFiles::Nothing),
+            },
+        };
+        Ok(InTheFiles::LaterOne(Later {
+            number: behind.number,
+            place,
+        }))
     }
 
     /// The read goes on with this event. The next item is its block, or its own error.
