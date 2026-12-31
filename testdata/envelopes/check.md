@@ -50,6 +50,7 @@
 - **What becomes of an event before the check.** An event whose numbers break the format is `"failed"` here. That a library gets there is for [the cases of the format](README.md).
 - **The real limits,** but for a few lists written by hand. The others have 1 to 3 holes and 2 to 4 runs.
 - **The place of an event, the reason why it failed, and what a finding says as text.**
+- **The list of delivered events** (CHECK-11 to CHECK-15), which isn't built. These lists give only what an event says of its number, and not its content. So an event that comes again stands here with its answer alone.
 - **What an event costs** (CHECK-10).
 - **A restart.** To the check, it is a new list.
 
