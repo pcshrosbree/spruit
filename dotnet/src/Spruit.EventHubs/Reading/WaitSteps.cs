@@ -12,6 +12,9 @@ internal enum WaitStep
     /// <summary>Look in the hub for the last event.</summary>
     Check,
 
+    /// <summary>Ask the hub for its newest event, since it disagrees (decision 0187, point 12).</summary>
+    Ask,
+
     /// <summary>Nothing, until <see cref="WaitSteps.Left"/> has gone by.</summary>
     Wait,
 
@@ -48,6 +51,12 @@ internal sealed class WaitSteps(WaitTimes times)
     /// <summary>Since the end of the last check. Null if the next one need not wait for the interval.</summary>
     private long? _sinceCheck;
 
+    /// <summary>
+    /// Since the end of the last check, as long as neither a listing nor another check may follow it. Without this rest, slow checks could shut out the silence, which stands still meanwhile (decision 0187,
+    /// point 9). Null if there is none.
+    /// </summary>
+    private long? _rested;
+
     /// <summary>So long the files have brought no event although the hub is ahead.</summary>
     private long _silence;
 
@@ -66,20 +75,46 @@ internal sealed class WaitSteps(WaitTimes times)
     /// </summary>
     public EventPosition? Searched { get; private set; }
 
+    /// <summary>The later events that switches after a stall have brought, and that were given up for a file (decision 0187, point 6). They stand beside the other two, and hold back a check as the first does.</summary>
+    public KnownEvents Brought { get; private set; }
+
     /// <summary>The hub has another event under the number of the last one, and no check has found the last one there since (ITEM-18, "A mismatch").</summary>
     public bool Disagrees { get; private set; }
 
-    /// <summary>The hub is ahead of the files, or seems to be.</summary>
-    private bool IsAhead => Remembered is not null || Searched is not null || Disagrees;
+    /// <summary>A check has ended while the hub disagrees, and has shown nothing later. The question for the newest event belongs to it, and is still due.</summary>
+    private bool _isUnasked;
+
+    /// <summary>
+    /// The highest number that the hub has shown behind the last event while it disagrees. It says nothing of the order, so it is no event to come. But the hub is ahead until the files have come that far.
+    /// </summary>
+    private long? _ahead;
+
+    /// <summary>The hub has only named a later event, and the files haven't come to it. So the hub was ahead, but that holds back no check (decision 0187, point 6). The caller sets it.</summary>
+    public bool IsNamedAhead { get; set; }
+
+    /// <summary>The last check couldn't reach the hub, so nobody knows whether it is ahead.</summary>
+    private bool _isAway;
+
+    /// <summary>A time without a new file counts: the hub is ahead, or nobody can tell a quiet partition from a stalled Capture, since the hub is away (decision 0110, point 12).</summary>
+    private bool CanBeStalled => IsAhead || _isAway;
+
+    /// <summary>The hub is ahead of the files. That it disagrees doesn't show that.</summary>
+    private bool IsAhead =>
+        Remembered is not null
+        || Searched is not null
+        || Brought.Lowest is not null
+        || IsNamedAhead
+        || _ahead is not null;
 
     /// <summary>Time has gone by.</summary>
     /// <param name="time">How much.</param>
-    /// <param name="isWaiting">The program was waiting for the next item. Only then the silence of the files counts (decision 0067, point 6).</param>
+    /// <param name="isWaiting">The program was waiting for the next item. Only then the silence of the files counts (decision 0067, point 6), and not while a listing or a check is under way (decision 0187, point 10).</param>
     public void Passed(TimeSpan time, bool isWaiting)
     {
         _sinceList += time.Ticks;
         _sinceCheck += time.Ticks;
-        if (isWaiting && IsAhead)
+        _rested += time.Ticks;
+        if (isWaiting && Step is WaitStep.Wait && CanBeStalled)
         {
             _silence += time.Ticks;
         }
@@ -91,6 +126,7 @@ internal sealed class WaitSteps(WaitTimes times)
     {
         _isListed = false;
         _isStalled = false;
+        _rested = null;
         Step = WaitStep.Wait;
         Decide();
     }
@@ -108,6 +144,17 @@ internal sealed class WaitSteps(WaitTimes times)
         {
             Searched = null;
         }
+        if (last >= _ahead)
+        {
+            _ahead = null;
+        }
+        Decide();
+    }
+
+    /// <summary>The program has had, or heard of, all up to this number.</summary>
+    public void Heard(long? last)
+    {
+        Brought = Brought.After(last);
         Decide();
     }
 
@@ -135,9 +182,11 @@ internal sealed class WaitSteps(WaitTimes times)
     /// <summary>A check has not found the last event, but a later one.</summary>
     public void FoundLater(EventPosition later)
     {
+        _isAway = false;
         if (Disagrees)
         {
             // Nothing of the hub is remembered until it has the last event again.
+            _ahead = Math.Max(later.SequenceNumber, _ahead ?? later.SequenceNumber);
             _sinceCheck = 0;
         }
         else
@@ -146,14 +195,36 @@ internal sealed class WaitSteps(WaitTimes times)
             Remembered = Remembered?.SequenceNumber < later.SequenceNumber ? Remembered : later;
             _sinceCheck = null;
         }
-        Decide();
+        Rest();
+    }
+
+    /// <summary>A switch after a stall was given up for a file, and it had brought this event.</summary>
+    public void BroughtLater(EventPosition later)
+    {
+        if (!Disagrees)
+        {
+            Brought = Brought.With(later);
+        }
     }
 
     /// <summary>A check was given up: the hub has said nothing in time.</summary>
-    public void FoundNothing()
+    /// <param name="isAway">No receiver was open by then.</param>
+    public void FoundNothing(bool isAway)
     {
+        _isAway = isAway;
+        _isUnasked = Disagrees;
         _sinceCheck = 0;
-        Decide();
+        Rest();
+    }
+
+    /// <summary>The question for the hub's newest event is over, and the check behind which it was due is over with it.</summary>
+    /// <param name="later">The number of that event, if it is later than the last one of the read. Null for any other answer, or none: that shows nothing.</param>
+    public void Answered(long? later)
+    {
+        _isUnasked = false;
+        _ahead = later is { } number ? Math.Max(number, _ahead ?? number) : _ahead;
+        _sinceCheck = 0;
+        Rest();
     }
 
     /// <summary>
@@ -161,16 +232,25 @@ internal sealed class WaitSteps(WaitTimes times)
     /// </summary>
     public void WentLive()
     {
-        Disagrees = false;
+        (Disagrees, _isUnasked, _ahead, _isAway) = (false, false, null, false);
         _silence = 0;
     }
 
     /// <summary>A check has found another event under the number of the last one.</summary>
     public void FoundAnother()
     {
-        Disagrees = true;
-        (Remembered, Searched) = (null, null);
+        (Disagrees, _isUnasked, _isAway) = (true, true, false);
+        (Remembered, Searched, Brought) = (null, null, default);
         _sinceCheck = 0;
+        Rest();
+    }
+
+    /// <summary>A check is over.</summary>
+    private void Rest()
+    {
+        _rested = 0;
+        // What has fallen due during the check waits like everything else.
+        Step = WaitStep.Wait;
         Decide();
     }
 
@@ -181,9 +261,18 @@ internal sealed class WaitSteps(WaitTimes times)
             // It can be under way. If the silence ends meanwhile, this listing began too early to be the last one.
             return;
         }
-        bool isSilent = IsAhead && _silence >= times.Silence.Ticks;
+        if (_isUnasked)
+        {
+            Step = WaitStep.Ask;
+            return;
+        }
+        bool isSilent = CanBeStalled && _silence >= times.Silence.Ticks;
         _isLastList = isSilent && !_isStalled;
-        if (!_isListed || _isLastList || (_sinceList >= times.BetweenLists.Ticks && !_isStalled))
+        long untilRested = _rested is { } rested
+            ? Math.Min(times.BetweenLists.Ticks, times.BetweenChecks.Ticks) - rested
+            : 0;
+        bool isListDue = !_isListed || (_sinceList >= times.BetweenLists.Ticks && !_isStalled);
+        if (_isLastList || (isListDue && untilRested <= 0))
         {
             Step = WaitStep.List;
             return;
@@ -194,7 +283,7 @@ internal sealed class WaitSteps(WaitTimes times)
             return;
         }
         long untilCheck =
-            Remembered is not null ? long.MaxValue
+            Remembered is not null || Brought.Lowest is not null ? long.MaxValue
             : _sinceCheck is { } since ? times.BetweenChecks.Ticks - since
             : 0;
         if (untilCheck <= 0)
@@ -202,8 +291,8 @@ internal sealed class WaitSteps(WaitTimes times)
             Step = WaitStep.Check;
             return;
         }
-        long untilList = times.BetweenLists.Ticks - _sinceList;
-        long untilStall = IsAhead ? times.Silence.Ticks - _silence : long.MaxValue;
+        long untilList = Math.Max(times.BetweenLists.Ticks - _sinceList, untilRested);
+        long untilStall = CanBeStalled ? times.Silence.Ticks - _silence : long.MaxValue;
         Step = WaitStep.Wait;
         Left = TimeSpan.FromTicks(Math.Min(untilList, Math.Min(untilCheck, untilStall)));
     }

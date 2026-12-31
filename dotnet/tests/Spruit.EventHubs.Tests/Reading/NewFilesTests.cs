@@ -5,6 +5,7 @@ using Spruit.EventHubs.Events;
 using Spruit.EventHubs.Live;
 using Spruit.EventHubs.Questions;
 using Spruit.EventHubs.Reading;
+using Spruit.EventHubs.Retries;
 using Spruit.EventHubs.Storage;
 using Spruit.EventHubs.Tests.Live;
 using Spruit.EventHubs.Tests.Storage;
@@ -28,8 +29,14 @@ public sealed class NewFilesTests
     {
         public int Openings { get; private set; }
 
-        public Task<HubOpening> OpenAsync(ReceiverRequest request, CancellationToken stop) =>
-            hubs[Math.Min(Openings++, hubs.Length - 1)].OpenAsync(request, stop);
+        /// <summary>Comes in place of what the hub does. Null for that.</summary>
+        public Func<CancellationToken, Task<HubOpening>>? Instead { get; set; }
+
+        public Task<HubOpening> OpenAsync(ReceiverRequest request, CancellationToken stop)
+        {
+            HubStandIn hub = hubs[Math.Min(Openings++, hubs.Length - 1)];
+            return Instead is { } other ? other(stop) : hub.OpenAsync(request, stop);
+        }
 
         public int OpenCalls => hubs.Sum(hub => hub.OpenCalls);
 
@@ -69,6 +76,18 @@ public sealed class NewFilesTests
 
         public Start Start { get; init; } = new Start.Earliest();
 
+        /// <summary>The program's, for the hub. Null for one try.</summary>
+        public IRetryStrategy? ForTheHub { get; init; }
+
+        /// <summary>So long the hub is tried. Null for no limit.</summary>
+        public TimeSpan? HubTimeout { get; init; }
+
+        /// <summary>Comes in place of an opening of the hub.</summary>
+        public Func<CancellationToken, Task<HubOpening>>? InsteadOfOpening
+        {
+            set => _hubs.Instead = value;
+        }
+
         /// <summary>Says how far the hub's partition goes. A test that lets the numbers jump gives the answers.</summary>
         public ScriptedQuestion Question { get; } = new();
 
@@ -96,6 +115,8 @@ public sealed class NewFilesTests
                 Wait = Times,
                 Start = Start,
                 HubQuestion = Held ?? (IHubQuestion)Question,
+                HubStrategy = ForTheHub,
+                HubTimeout = HubTimeout,
                 Answer = (_, request) =>
                 {
                     if (request.Query("comp") is not "list" || request.Query("marker") is not null)
@@ -215,10 +236,13 @@ public sealed class NewFilesTests
             Clock.Advance(StoredPartition.AnswerTime);
         }
 
-        public void HubNames(long oldest, long newest)
+        public void HubNames(long oldest, long newest, int times = 1)
         {
             PartitionRange range = new(oldest, newest, FileSketch.OffsetOf($"{newest}"), Position(newest).EnqueuedTime);
-            Question.Answer(new RangeReply(QuestionWay.Https, new RangeAnswer(range)));
+            for (int i = 0; i < times; i++)
+            {
+                Question.Answer(new RangeReply(QuestionWay.Https, new RangeAnswer(range)));
+            }
         }
 
         public async Task ShouldGiveGapAsync(GapReason reason, long last, long next)
@@ -354,6 +378,7 @@ public sealed class NewFilesTests
     public async Task ReadAsync_TheHubHasAnotherEvent_GivesOneGapItemAndStaysInTheFiles()
     {
         using Stage stage = new(["1 2"], HubWith(Held(1), Held(2, later: 5), Held(3), Held(4)));
+        stage.HubNames(1, 4, times: 2);
 
         await stage.PlayAsync(async () =>
         {
@@ -367,9 +392,9 @@ public sealed class NewFilesTests
             stage.Comes(1, "3");
             await stage.ShouldBringAsync(asked, PartitionItem.Events);
             stage.ShouldHave(ReadOrigin.Files, 3);
-            // The interval still runs. Half a second of it is over.
+            // The interval still runs. The listing had to rest behind the check, and so much of the interval is over.
             asked = await stage.AskAsync();
-            await stage.PassAsync(asked, Wait.BetweenChecks - (s_step * 2));
+            await stage.PassAsync(asked, Wait.BetweenChecks - Wait.BetweenLists);
             (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.ModeChange);
             stage.Reader.ModeChange.Reason.ShouldBe(ModeChangeReason.CaughtUp);
             await ShouldGiveAsync(stage.Reader, ReadOrigin.Live, 4);
@@ -944,6 +969,7 @@ public sealed class NewFilesTests
         await stage.PlayAsync(async () =>
         {
             await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 2, 3);
+            stage.HubNames(1, 4);
             (await stage.Reader.ReadAsync()).ShouldBe(PartitionItem.Gap);
             stage.Reader.Gap.ShouldBe(new Gap(GapReason.PositionMismatch, Position(3), NextFound: null));
             Task<PartitionItem> asked = await stage.AskAsync();
@@ -1375,17 +1401,6 @@ public sealed class NewFilesTests
             ShouldNameBoth(await ShouldFailAsync(stage.Reader), number: 3);
         });
 
-    [Fact]
-    public Task ReadAsync_NoFileComesAndTheHubIsSilent_EndsWithAnError() =>
-        StallAsync("3", EmptyHub(Held(3)), async (stage, asked) =>
-        {
-            await stage.PassAsync(asked, StoredPartition.AnswerTime);
-            (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.Failed);
-            (await ShouldFailAsync(stage.Reader)).ShouldBe(
-                new PartitionFailure { IsHubSilent = true, LastSequenceNumber = 3 }
-            );
-        });
-
     private static void ShouldNameBoth(PartitionFailure failure, long number, long? last = null)
     {
         Mismatch both = failure.Hub.ShouldNotBeNull().Mismatch.ShouldNotBeNull();
@@ -1412,7 +1427,13 @@ public sealed class NewFilesTests
             _ => EmptyHub(Held(2)),
         };
         // The look, the first check, and two more within the silence.
-        using Stage stage = new(["1 2"], disagrees, disagrees, disagrees, disagrees, then);
+        using Stage stage = new(["1 2"], disagrees, disagrees, disagrees, disagrees, then)
+        {
+            MayLook = true,
+            ForTheHub = LiveCaseTests.OneMoreTry(),
+        };
+        // Once behind each check, and once more if the switch asks.
+        stage.HubNames(1, 3, times: 4);
 
         await stage.PlayAsync(async () =>
         {
@@ -1422,13 +1443,273 @@ public sealed class NewFilesTests
             await stage.PassAsync(asked, Wait.Silence);
             if (atTheEnd is "nothing")
             {
-                await stage.PassAsync(asked, StoredPartition.AnswerTime);
+                // It takes two receivers and an answer to know that. A step of the clock that comes while the second one is opened counts for nothing, so there can be more of them.
+                for (int steps = 0; !asked.IsCompleted; steps++)
+                {
+                    steps.ShouldBeLessThan(200, "the read never ends");
+                    await stage.PassAsync(asked, s_step);
+                }
             }
             (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.Failed);
             ShouldNameBoth(await ShouldFailAsync(stage.Reader), number: 2);
         });
 
-        stage.Openings.ShouldBe(5);
+        stage.Openings.ShouldBe(atTheEnd is "nothing" ? 6 : 5);
+    }
+
+    /// <summary>The program's own strategy throws in a check that the read could do without. That is a mistake of the program, so the read ends with it (decision 0187, point 11).</summary>
+    [Theory]
+    [InlineData("WaitBefore")]
+    [InlineData("MaySend")]
+    public async Task ReadAsync_TheStrategyThrowsInACheckByChoice_EndsWithThat(string where)
+    {
+        NotedStrategy strategy = new();
+        using Stage stage = new(["1 2"], HubWith(Held(3))) { ForTheHub = strategy };
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2);
+            strategy.ThrowsIn = where;
+
+            PartitionFailure failure = await ShouldFailAsync(stage.Reader);
+
+            failure.Hub.ShouldNotBeNull().Tries.ShouldNotBeNull().Exception.ShouldBeSameAs(strategy.Mistake);
+            failure.LastSequenceNumber.ShouldBe(2);
+        });
+    }
+
+    /// <summary>A strategy that lets no try go out hasn't failed. So there is no check, and the read goes on in the files.</summary>
+    [Fact]
+    public async Task ReadAsync_TheStrategyRefusesACheckByChoice_GoesOnInTheFiles()
+    {
+        NotedStrategy strategy = new();
+        using Stage stage = new(["1 2"], HubWith(Held(3))) { ForTheHub = strategy };
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2);
+            int openings = stage.Openings;
+            strategy.Most = 0;
+            Task<PartitionItem> asked = await stage.AskAsync();
+            stage.Openings.ShouldBe(openings);
+            stage.Comes(1, "3");
+            await stage.ShouldBringAsync(asked, PartitionItem.Events);
+            stage.ShouldHave(ReadOrigin.Files, 3);
+        });
+    }
+
+    /// <summary>
+    /// The hub can't be opened for a check. The strategy gives up after one try, or its wait would go past the limit for the hub, or that limit is over. None of these is a failure of the strategy, and the read
+    /// goes on in the files.
+    /// </summary>
+    [Theory]
+    [InlineData("the strategy gives up")]
+    [InlineData("the wait is too long")]
+    [InlineData("the time is up")]
+    public async Task ReadAsync_TheTriesOfACheckByChoiceAreOver_GoesOnInTheFiles(string why)
+    {
+        TimeSpan limit = TimeSpan.FromSeconds(3);
+        NotedStrategy strategy = new();
+        using Stage stage = new(["1 2"], HubWith(Held(3)))
+        {
+            ForTheHub = strategy,
+            HubTimeout = why is "the strategy gives up" ? null : limit,
+        };
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2);
+            int openings = stage.Openings;
+            strategy.Most = why is "the strategy gives up" ? 1 : long.MaxValue;
+            strategy.Wait = why is "the wait is too long" ? TimeSpan.FromHours(1) : TimeSpan.Zero;
+            stage.InsteadOfOpening = why is "the time is up"
+                ? static stop => NeverOpensAsync(stop)
+                : static _ =>
+                    Task.FromResult(new HubOpening(new HubEnding(HubEndingKind.ConnectionFailed, HubStep.Tcp)));
+            Task<PartitionItem> asked = stage.Reader.ReadAsync().AsTask();
+            if (why is "the time is up")
+            {
+                await SignInStage.UntilAsync(() =>
+                    (stage.Openings > openings && stage.Clock.Waiting == 2) || asked.IsCompleted
+                );
+                stage.Clock.Advance(limit);
+            }
+            await stage.RestAsync(asked);
+
+            asked.IsCompleted.ShouldBeFalse($"{stage.Reader.Failure}");
+            stage.Comes(1, "3");
+            await stage.ShouldBringAsync(asked, PartitionItem.Events);
+            stage.ShouldHave(ReadOrigin.Files, 3);
+        });
+    }
+
+    /// <summary>Nothing says why it takes so long.</summary>
+    private static async Task<HubOpening> NeverOpensAsync(CancellationToken stop)
+    {
+        TaskCompletionSource over = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using (stop.Register(over.SetResult))
+        {
+            await over.Task;
+        }
+        return new HubOpening(new HubEnding(HubEndingKind.GivenUp, HubStep.Tcp));
+    }
+
+    /// <summary>
+    /// The hub disagrees, and takes six seconds to say that it is ahead. That time isn't part of the silence, which begins only then: the read ends one silence time later, and not before.
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_TheQuestionOfADisagreementTakesLong_IsNotCountedAsSilence()
+    {
+        HubStandIn disagrees = HubWith(Held(1), Held(2, later: 5), Held(3));
+        using Stage stage = new(["1 2"], disagrees) { MayLook = true, Held = new(BackToFilesTests.Names(3)) };
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2);
+            (await stage.Reader.ReadAsync()).ShouldBe(PartitionItem.Gap);
+            Task<PartitionItem> asked = stage.Reader.ReadAsync().AsTask();
+            SilenceTests.HeldQuestion question = stage.Held.ShouldNotBeNull();
+            await SignInStage.UntilAsync(() => (question.Asked == 1 && stage.Clock.Waiting == 1) || asked.IsCompleted);
+            stage.Clock.Advance(TimeSpan.FromSeconds(6));
+            question.Reply(BackToFilesTests.Names(3));
+            await stage.RestAsync(asked);
+
+            await stage.PassAsync(asked, Wait.Silence - s_step);
+
+            asked.IsCompleted.ShouldBeFalse("the silence isn't over");
+            await stage.PassAsync(asked, s_step);
+            (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.Failed);
+            ShouldNameBoth(await ShouldFailAsync(stage.Reader), number: 2);
+        });
+    }
+
+    /// <summary>
+    /// The hub disagrees, and names 4 while a switch waits. Then a file ends the switch. As long as the hub disagrees, its numbers say nothing of the order, so 4 isn't remembered, and a file that goes from 3 to 5 is
+    /// sound.
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_AFileEndsTheSwitchWhileTheHubDisagrees_RemembersNothing()
+    {
+        HubStandIn disagrees = HubWith(Held(1), Held(2, later: 5), Held(3));
+        using Stage stage = new(["1 2"], disagrees, disagrees, disagrees, disagrees, EmptyHub(Held(2)))
+        {
+            MayLook = true,
+            ForTheHub = LiveCaseTests.OneMoreTry(),
+        };
+        stage.HubNames(1, 4, times: 8);
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2);
+            (await stage.Reader.ReadAsync()).ShouldBe(PartitionItem.Gap);
+            Task<PartitionItem> asked = await stage.AskAsync();
+            await stage.PassAsync(asked, Wait.Silence);
+            for (int steps = 0; stage.Openings < 6; steps++)
+            {
+                steps.ShouldBeLessThan(60, "there is no second receiver");
+                await stage.PassAsync(asked, s_step);
+            }
+
+            stage.Comes(1, "3 | 5 6");
+            await stage.ShouldBringAsync(asked, PartitionItem.Events);
+            stage.ShouldHave(ReadOrigin.Files, 3);
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 5, 6);
+        });
+    }
+
+    /// <summary>
+    /// The strategy lets the check wait for an hour. The time for the check is up long before, so it is given up, and the strategy fails as it hears of that. The read had no use for that wait any more, so it
+    /// goes on (decision 0187, point 8).
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_TheStrategyFailsAsItHearsThatACheckWasGivenUp_GoesOnInTheFiles()
+    {
+        NotedStrategy strategy = new();
+        using Stage stage = new(["1 2"], HubWith(Held(3))) { ForTheHub = strategy };
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2);
+            int openings = stage.Openings;
+            strategy.Heard.Clear();
+            (strategy.Wait, strategy.ThrowsIn) = (TimeSpan.FromHours(1), "Ended");
+            Task<PartitionItem> asked = stage.Reader.ReadAsync().AsTask();
+            // The strategy's wait, and the time for the check.
+            await SignInStage.UntilAsync(() =>
+                (strategy.Heard.Count == 1 && stage.Clock.Waiting == 2) || asked.IsCompleted
+            );
+            stage.Clock.Advance(StoredPartition.AnswerTime);
+            await stage.RestAsync(asked);
+
+            strategy.Heard.Last().ShouldBe($"{TryResult.Abandoned}");
+            stage.Openings.ShouldBe(openings);
+            stage.Comes(1, "3");
+            await stage.ShouldBringAsync(asked, PartitionItem.Events);
+            stage.ShouldHave(ReadOrigin.Files, 3);
+        });
+    }
+
+    /// <summary>
+    /// The hub disagrees, and nothing shows that it is ahead of the files: it names their last event, or the partition is empty, or the question fails. So nothing shows that Capture has stalled. The read waits on for
+    /// much longer than the silence time, and then gives the next file's event (decision 0187, point 12).
+    /// </summary>
+    [Theory]
+    [InlineData("the last one")]
+    [InlineData("nothing")]
+    [InlineData("a failure")]
+    public async Task ReadAsync_TheHubDisagreesAndIsNotAhead_WaitsForTheFiles(string answer)
+    {
+        using Stage stage = new(["1 2"], HubWith(Held(1), Held(2, later: 5)));
+        for (int i = 0; i < 40; i++)
+        {
+            if (answer is "the last one")
+            {
+                stage.HubNames(1, 2);
+            }
+            else
+            {
+                stage.Question.Answer(
+                    answer is "nothing"
+                        ? new RangeReply(QuestionWay.Https, new RangeAnswer(Range: null))
+                        : new RangeReply(QuestionWay.Https, QuestionFailure.GivenUp)
+                );
+            }
+        }
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2);
+            (await stage.Reader.ReadAsync()).ShouldBe(PartitionItem.Gap);
+            Task<PartitionItem> asked = await stage.AskAsync();
+            stage.Question.Asked.ShouldBe(1);
+            await stage.PassAsync(asked, Wait.Silence * 3);
+            // Behind each check, and never without one. The first opening was the look before the read's first event.
+            stage.Question.Asked.ShouldBe(stage.Openings - 1);
+            stage.Comes(1, "3");
+            await stage.ShouldBringAsync(asked, PartitionItem.Events);
+            stage.ShouldHave(ReadOrigin.Files, 3);
+        });
+    }
+
+    /// <summary>The program's own strategy has failed at the question, or there is no memory. That ends the read, although the read could do without the answer (decision 0187, point 11).</summary>
+    [Theory]
+    [InlineData("a strategy that throws")]
+    [InlineData("no memory")]
+    public async Task ReadAsync_TheQuestionOfADisagreementEndsTheRead_GivesTheGapItemAndThenTheError(string what)
+    {
+        using Stage stage = new(["1 2"], HubWith(Held(1), Held(2, later: 5)));
+        stage.Question.Answer(SilenceTests.EndsTheRead(what));
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2);
+            (await stage.Reader.ReadAsync()).ShouldBe(PartitionItem.Gap);
+            LiveFailure failure = (await ShouldFailAsync(stage.Reader)).Hub.ShouldNotBeNull();
+            failure.Mismatch.ShouldBeNull();
+            RangeReply expected = SilenceTests.EndsTheRead(what);
+            (failure.Question, failure.Tries?.Reason).ShouldBe((expected.Failure, expected.Token?.Reason));
+            stage.Reader.Failure.ShouldNotBeNull().LastSequenceNumber.ShouldBe(2);
+        });
     }
 
     /// <summary>The hub has another event 2, and another event 3 as well. The files bring theirs in between. The error has the two as they were when the disagreement was found.</summary>
@@ -1436,6 +1717,7 @@ public sealed class NewFilesTests
     public async Task ReadAsync_TheHubDisagreesAboutALaterEventToo_TheErrorNamesTheFirst()
     {
         using Stage stage = new(["1 2"], HubWith(Held(1), Held(2, later: 5), Held(3, later: 5)));
+        stage.HubNames(1, 4, times: 6);
 
         await stage.PlayAsync(async () =>
         {

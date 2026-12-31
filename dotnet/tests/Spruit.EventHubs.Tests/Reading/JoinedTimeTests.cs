@@ -209,6 +209,49 @@ public sealed class JoinedTimeTests
         stage.Hub.Openings.ShouldBeEmpty();
     }
 
+    /// <summary>The first answer names 8, and doesn't come as far as the files. Only that one names it. The files begin with 7 and lack 8, so the read must not go on to 9 without a sign.</summary>
+    [Fact]
+    public async Task ReadAsync_OnlyAnAnswerThatWasTooOldNamesAnEventBehindTheFirstOne_IsNotPassedInSilence()
+    {
+        ScriptedQuestion question = Answers((4, 8, 0), (9, 10, 0));
+        Stage stage = new(["2 7 9 10"], HubWith(Held(9), Held(10)), question);
+
+        await stage.PlayAsync(At(5), async reader =>
+        {
+            (await AskedAgainAfterAsync(stage, reader, question, 1)).ShouldBe(PartitionItem.Gap, $"{reader.Failure}");
+            reader.Gap.ShouldBe(Missing(from: 3, next: 7));
+            (await reader.ReadAsync()).ShouldBe(PartitionItem.Failed);
+            (reader.Failure.ShouldNotBeNull().Missed).ShouldBe(Position(8));
+        });
+    }
+
+    /// <summary>
+    /// The first answer names 8, and the next one is older still: it names 4, from before the start, or the files' first event, with which the read begins. That says nothing of 8, and doesn't take its place. The
+    /// files lack 8.
+    /// </summary>
+    [Theory]
+    [InlineData(4, 5)]
+    [InlineData(7, 3)]
+    public async Task ReadAsync_AnOlderAnswerNamesNoEventBehindTheFilesFirstOne_TheLaterOneIsStillRemembered(
+        long older,
+        long from
+    )
+    {
+        ScriptedQuestion question = Answers((4, 8, 0), (4, older, 0), (9, 10, 0));
+        Stage stage = new(["2 7 9 10"], HubWith(Held(9), Held(10)), question);
+
+        await stage.PlayAsync(At(5), async reader =>
+        {
+            (await AskedAgainAfterAsync(stage, reader, question, 1, 2)).ShouldBe(
+                PartitionItem.Gap,
+                $"{reader.Failure}"
+            );
+            reader.Gap.ShouldBe(Missing(from, next: 7));
+            (await reader.ReadAsync()).ShouldBe(PartitionItem.Failed);
+            (reader.Failure.ShouldNotBeNull().Missed).ShouldBe(Position(8));
+        });
+    }
+
     /// <summary>
     /// The numbers of the files go back: their last event before the start is 10, and their first one from then on is 7. So 10 says nothing of what is missing in front of 7. The hub holds 5 and 6 as
     /// it is asked, and by its first event they have gone.

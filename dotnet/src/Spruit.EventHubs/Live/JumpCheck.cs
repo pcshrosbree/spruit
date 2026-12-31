@@ -45,10 +45,11 @@ internal sealed class JumpCheck
     /// <param name="access">Has what asks the hub, and the clock.</param>
     /// <param name="question">Which partition is asked about.</param>
     /// <param name="answerTime">So long the hub is asked at one jump, all tries together.</param>
-    public JumpCheck(HubAccess access, RangeQuestion question, TimeSpan answerTime)
+    /// <param name="hears">Hears each answer at once, also one that is too old for the jump.</param>
+    public JumpCheck(HubAccess access, RangeQuestion question, TimeSpan answerTime, Action<PartitionRange?> hears)
     {
         _clock = access.Clock;
-        _repeated = new RepeatedQuestion(access.Question, access.Clock);
+        _repeated = new RepeatedQuestion(access.Question, access.Clock) { Hears = hears };
         _question = new LastingQuestion(_repeated, question, answerTime, access.Clock);
     }
 

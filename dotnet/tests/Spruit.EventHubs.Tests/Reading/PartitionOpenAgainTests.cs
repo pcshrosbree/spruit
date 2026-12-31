@@ -325,7 +325,10 @@ public sealed class PartitionOpenAgainTests
         door.Openings.ShouldBe(4);
     }
 
-    /// <summary>The tries at the switch come to nothing. That is a failure with all that is known of it, and never a cancellation.</summary>
+    /// <summary>
+    /// The hub can't be opened. The tries of a check come to nothing, and the read goes on in the files. No new file comes for the silence time. With the hub away, nobody can tell a stalled Capture from a quiet
+    /// partition, so the read needs the hub then (decision 0110, point 12). Its tries come to nothing too, and that is a failure with all that is known of it, and never a cancellation.
+    /// </summary>
     [Theory]
     [InlineData(nameof(HubEndingKind.Busy), nameof(RetryFailure.Busy))]
     [InlineData(nameof(HubEndingKind.TooManyReaders), nameof(RetryFailure.TooManyReaders))]
@@ -340,15 +343,56 @@ public sealed class PartitionOpenAgainTests
         await JoinAsync(Files("1 2"), door, async reader =>
         {
             (await NextAsync(reader)).ShouldBe("Files 1 2");
-            (await NextAsync(reader)).ShouldBe("Failed");
+            Task<PartitionItem> reading = reader.ReadAsync().AsTask();
+            await PassSilenceAsync(door, reading);
+            (await reading).ShouldBe(PartitionItem.Failed);
             RequestEnd end = new(RequestEndReason.GivenUp, TimeSpan.Zero, Tries: 3, Enum.Parse<RetryFailure>(heard));
             reader.Failure.ShouldBe(new PartitionFailure { Hub = LiveFailure.Of(ending, end), LastSequenceNumber = 2 });
         });
 
-        door.Openings.ShouldBe(4);
+        // The look before the first event, three tries of each of the three checks within the silence, and three at the switch.
+        door.Openings.ShouldBe(1 + (3 * 3) + 3);
     }
 
-    /// <summary>The same with an opening that gets no answer. The time for all tries is over before the look is.</summary>
+    /// <summary>Lets the silence of the files go by in small steps, and what the hub's limit allows at the switch.</summary>
+    /// <param name="door">Stands before the hub.</param>
+    /// <param name="reading">The read's next item.</param>
+    /// <param name="limit">So long the hub is tried. Null if no opening waits for an answer.</param>
+    private async Task PassSilenceAsync(Door door, Task reading, TimeSpan? limit = null)
+    {
+        int seen = 0;
+        TimeSpan? over = null;
+        TimeSpan step = TimeSpan.FromSeconds(0.25);
+        // The silence stands still while the hub is asked (decision 0187, point 10).
+        TimeSpan atTheHub = TimeSpan.Zero;
+        // An opening waits for its answer once its limit has a timer. The clock hasn't moved since it was asked for.
+        bool WaitsForTheHub()
+        {
+            if (!door.IsAsked)
+            {
+                return false;
+            }
+            if (door.Openings != seen)
+            {
+                (seen, over) = (door.Openings, _clock.GetElapsedTime(0) + limit);
+            }
+            return over is { } moment && _clock.WaitsFor(moment);
+        }
+        // The switch has a timer for the next listing too, also while its tries run. So that timer alone shows a rest only before the silence is over.
+        bool WaitsForFiles() =>
+            _clock.GetElapsedTime(0) - atTheHub < StoredPartition.Wait.Silence
+            && SwitchCaseTests.WaitsInTheFiles(_clock);
+        while (!reading.IsCompleted)
+        {
+            await SignInStage.UntilAsync(() => WaitsForTheHub() || WaitsForFiles() || reading.IsCompleted);
+            _clock.GetElapsedTime(0).ShouldBeLessThan(TimeSpan.FromMinutes(2));
+            atTheHub += WaitsForTheHub() ? step : TimeSpan.Zero;
+            _clock.Advance(step);
+        }
+        _clock.GetElapsedTime(0).ShouldBeGreaterThanOrEqualTo(StoredPartition.Wait.Silence);
+    }
+
+    /// <summary>The same with openings that get no answer. The time for all tries is over before a check is.</summary>
     [Fact]
     public async Task ReadAsync_NoOpeningIsAnsweredAtTheSwitch_SaysHowLongItWasTried()
     {
@@ -362,7 +406,7 @@ public sealed class PartitionOpenAgainTests
             {
                 (await NextAsync(reader)).ShouldBe("Files 1 2");
                 Task<PartitionItem> reading = reader.ReadAsync().AsTask();
-                await GoToAsync(limit.TotalSeconds);
+                await PassSilenceAsync(door, reading, limit);
                 (await reading).ShouldBe(PartitionItem.Failed);
                 LiveFailure failure = reader.Failure.ShouldNotBeNull().Hub.ShouldNotBeNull();
                 failure.Ending.ShouldNotBeNull().Kind.ShouldBe(HubEndingKind.GivenUp);
@@ -375,43 +419,112 @@ public sealed class PartitionOpenAgainTests
     }
 
     /// <summary>
-    /// At the files' end the hub begins later than it should, so the read waits for new files. None comes for the silence time, and by then the hub can't be reached. It was
-    /// not silent, and the error says so.
+    /// At the files' end the hub begins later than it should, so the read waits for new files. None comes for the silence time, and by then the hub can't be reached. The read tries it for as long as its limit
+    /// allows. The hub was not silent, and the error says so.
     /// </summary>
     [Fact]
     public async Task ReadAsync_TheHubCannotBeReachedAfterTheSilenceOfTheFiles_DoesNotSayThatItIsSilent()
     {
         HubStandIn hub = HubWith(Held(1), Held(2), Held(5));
         Door door = new(hub) { SilentFrom = 3 };
+        TimeSpan limit = TimeSpan.FromSeconds(10);
 
-        await JoinAsync(Files("1 2"), door, async reader =>
-        {
-            (await NextAsync(reader)).ShouldBe("Files 1 2");
-            hub.Partition().AgeOut(2);
-            Task<PartitionItem> reading = reader.ReadAsync().AsTask();
-            while (!reading.IsCompleted)
+        await JoinAsync(
+            Files("1 2"),
+            door,
+            async reader =>
             {
-                // As long as an opening is asked for, the time of the look has to run too: otherwise the read is just about to go on.
-                await SignInStage.UntilAsync(() =>
-                    (door.IsAsked && _clock.WaitsAtMostUntil(_clock.GetElapsedTime(0) + StoredPartition.AnswerTime))
-                    || SwitchCaseTests.WaitsInTheFiles(_clock)
-                    || reading.IsCompleted
-                );
-                _clock.GetElapsedTime(0).ShouldBeLessThan(TimeSpan.FromMinutes(2));
-                _clock.Advance(TimeSpan.FromSeconds(0.25));
-            }
-            (await reading).ShouldBe(PartitionItem.Failed);
-            reader.Failure.ShouldBe(
-                new PartitionFailure
-                {
-                    Hub = LiveFailure.Of(new HubEnding(HubEndingKind.GivenUp, HubStep.Name)),
-                    LastSequenceNumber = 2,
-                }
-            );
-        });
+                (await NextAsync(reader)).ShouldBe("Files 1 2");
+                hub.Partition().AgeOut(2);
+                Task<PartitionItem> reading = reader.ReadAsync().AsTask();
+                await PassSilenceAsync(door, reading, limit);
+                (await reading).ShouldBe(PartitionItem.Failed);
+                PartitionFailure failure = reader.Failure.ShouldNotBeNull();
+                (failure.IsHubSilent, failure.LastSequenceNumber).ShouldBe((false, 2));
+                failure
+                    .Hub.ShouldNotBeNull()
+                    .Tries.ShouldBe(new RequestEnd(RequestEndReason.TimeIsUp, limit, Tries: 1, LastFailure: null));
+            },
+            limit
+        );
 
         door.Openings.ShouldBe(3);
         _clock.Waiting.ShouldBe(0);
+    }
+
+    /// <summary>
+    /// Lets the time go by from one timer to the next, until this has come. Each step ends a wait, so the read comes on with each. If only a longer time than the answer time is left, such as the read's limit, the read is
+    /// just about to go on, and the clock stands still.
+    /// </summary>
+    internal static async Task PassTimersAsync(SetClock clock, Func<bool> hasCome)
+    {
+        for (int steps = 0; !hasCome(); steps++)
+        {
+            steps.ShouldBeLessThan(1_000, "it never comes");
+            TimeSpan? next = null;
+            await SignInStage.UntilAsync(() => hasCome() || (next = clock.Next) <= StoredPartition.AnswerTime);
+            clock.Advance(next.GetValueOrDefault());
+        }
+    }
+
+    /// <summary>
+    /// The strategy never gives up, but waits a second before each other try. So the time of each check is over in the middle of the tries, and no receiver was ever open. That shows that the hub is away too. After the
+    /// silence of the files the read needs the hub, and ends by its limit.
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_TheTimeOfEachCheckEndsBetweenTwoTries_CountsAsAway()
+    {
+        Door door = new(HubWith(Held(1), Held(2))) { Refuses = static number => number > 1 ? s_busy : null };
+
+        await JoinAsync(
+            Files("1 2"),
+            door,
+            async reader =>
+            {
+                (await NextAsync(reader)).ShouldBe("Files 1 2");
+                // It would wait before the first try of all too.
+                _strategy.Wait = TimeSpan.FromSeconds(1);
+                Task<PartitionItem> reading = reader.ReadAsync().AsTask();
+                await PassTimersAsync(_clock, () => reading.IsCompleted);
+                (await reading).ShouldBe(PartitionItem.Failed);
+                PartitionFailure failure = reader.Failure.ShouldNotBeNull();
+                failure.IsHubSilent.ShouldBeFalse();
+                failure.Hub.ShouldNotBeNull().Ending.ShouldBe(s_busy);
+            },
+            TimeSpan.FromSeconds(20)
+        );
+
+        _clock.GetElapsedTime(0).ShouldBeGreaterThanOrEqualTo(StoredPartition.Wait.Silence);
+    }
+
+    /// <summary>The hub can be reached, and has removed the last event. So each check brings nothing, as on a quiet partition. That is no sign of a stall, and the read goes on listing the files.</summary>
+    [Fact]
+    public async Task ReadAsync_TheHubIsThereAndHasNothing_NeverSwitches()
+    {
+        HubStandIn hub = HubWith(Held(1), Held(2));
+        SilenceTests.HeldQuestion question = new();
+        using CancellationTokenSource program = CancellationTokenSource.CreateLinkedTokenSource(Cancel);
+
+        await JoinAsync(
+            Files("1 2"),
+            new Door(hub),
+            async reader =>
+            {
+                (await NextAsync(reader)).ShouldBe("Files 1 2");
+                hub.Partition().AgeOut(2);
+                Task<PartitionItem> reading = reader.ReadAsync().AsTask();
+                await PassTimersAsync(_clock, () =>
+                    _clock.GetElapsedTime(0) > StoredPartition.Wait.Silence * 4 || reading.IsCompleted
+                );
+                reading.IsCompleted.ShouldBeFalse($"{reader.Failure}");
+                // Only a switch asks how far the partition goes.
+                question.Asked.ShouldBe(0);
+                await program.CancelAsync();
+                await Should.ThrowAsync<OperationCanceledException>(() => SignInStage.SoonAsync(reading));
+            },
+            stop: program.Token,
+            question: question
+        );
     }
 
     /// <summary>The program cancels while Spruit tries at the switch. That alone is a cancellation.</summary>

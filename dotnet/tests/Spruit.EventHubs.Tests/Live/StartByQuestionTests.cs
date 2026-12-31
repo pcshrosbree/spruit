@@ -1204,4 +1204,34 @@ public sealed class StartByQuestionTests
     }
 
     private static HeldEvent Held(long number) => new(number, Offset, Message(number), s_time);
+
+    /// <summary>
+    /// The start is at 5, and the files end with 3. The hub names 8, and then an old answer names 4, which lies in front of the start. That is no event of the read, so 8 stays the lowest one to come beside the 10
+    /// of the last answer.
+    /// </summary>
+    [Fact]
+    public async Task NamedBehind_AnOldAnswerNamesAnEventInFrontOfTheStart_TheLowestToComeStays()
+    {
+        HubSays(4, 8);
+        HubSays(1, 4);
+        HubSays(1, 10);
+        HubReader reader = Reader(new Start.AtNumber(5));
+        Task<PlaceCheck> asking = reader.AskAsync(own: 3, reach: 10, Cancel).AsTask();
+        for (int answer = 1; answer <= 2; answer++)
+        {
+            await UntilAsync(() =>
+                (
+                    _question.Answered == answer
+                    && _clock.WaitsFor(TimeSpan.FromTicks(_clock.GetTimestamp()) + RepeatedQuestion.Between)
+                ) || asking.IsCompleted
+            );
+            asking.IsCompleted.ShouldBeFalse();
+            _clock.Advance(RepeatedQuestion.Between);
+        }
+        (await SoonAsync(asking)).Outcome.ShouldBe(PlaceOutcome.Passed);
+
+        KnownEvents named = reader.NamedBehind(null);
+        (named.Lowest?.SequenceNumber, named.Highest?.SequenceNumber).ShouldBe((8, 10));
+        reader.Close();
+    }
 }

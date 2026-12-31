@@ -809,7 +809,7 @@ public sealed class SilenceTests
     internal sealed class HeldQuestion(RangeReply? next = null) : IHubQuestion
     {
 #pragma warning disable MA0173 // See above: what follows has to run at once.
-        private readonly TaskCompletionSource<RangeReply>[] _replies = [new(), new()];
+        private readonly TaskCompletionSource<RangeReply>[] _replies = [new(), new(), new()];
 #pragma warning restore MA0173
 
         public int Asked { get; private set; }

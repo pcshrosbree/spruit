@@ -45,7 +45,8 @@ public sealed class LastingReceiverMemoryTests
             access,
             new RangeQuestion("example.servicebus.windows.net", "hub", "$Default", "0"),
             TimeSpan.FromSeconds(10),
-            static _ => { }
+            hear: static _ => { },
+            hearAtOnce: static _ => { }
         )
         {
             Counts = true,

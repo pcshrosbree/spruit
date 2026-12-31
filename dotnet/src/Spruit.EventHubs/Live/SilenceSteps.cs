@@ -116,6 +116,9 @@ internal sealed class SilenceSteps
     public void BeginAnew() =>
         (_waited, _length) = (0, _time.Time.Ticks + (long)(_time.Time.Ticks / 2 * _time.Share()));
 
+    /// <summary>The next silence lasts so long, and the ones behind it as long as ever.</summary>
+    public void BeginWith(TimeSpan length) => (_waited, _length) = (0, length.Ticks);
+
     /// <summary>An event has come into the stream, readable or not.</summary>
     public void Came() => (Covers, _accounted) = (false, null);
 
