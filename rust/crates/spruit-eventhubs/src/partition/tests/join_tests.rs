@@ -270,7 +270,9 @@ const WAY_BACK: &str = "a live read doesn't go back to the files";
 type Read<'f> = JoinedRead<'f, StandIn>;
 
 /// One call. `None` if it waits, and then it is dropped.
-fn call(read: &mut Read<'_>) -> Option<Option<Result<JoinedItem, JoinedReadError>>> {
+fn call<P: HubPartition<Receiver: 'static> + HubQuestion + Clone>(
+    read: &mut JoinedRead<'_, P>,
+) -> Option<Option<Result<JoinedItem, JoinedReadError>>> {
     match pin!(read.next()).poll(&mut Context::from_waker(Waker::noop())) {
         Poll::Ready(next) => Some(next),
         Poll::Pending => None,
@@ -520,7 +522,9 @@ fn gets(hub: &StandIn, numbers: impl IntoIterator<Item = i64>) {
 }
 
 /// All that comes until the read waits, or until its end. An event is its number with the first letter of its origin.
-fn all(read: &mut Read<'_>) -> (String, Option<JoinedReadError>) {
+fn all<P: HubPartition<Receiver: 'static> + HubQuestion + Clone>(
+    read: &mut JoinedRead<'_, P>,
+) -> (String, Option<JoinedReadError>) {
     let mut words = String::new();
     while let Some(Some(next)) = call(read) {
         match next {
@@ -1260,14 +1264,9 @@ async fn no_question_goes_out_behind_the_files_either_at_a_jump_over_the_remembe
             TIMES,
             usual(),
         );
-        let error = loop {
-            match pin!(read.next()).poll(&mut Context::from_waker(Waker::noop())) {
-                Poll::Ready(Some(Ok(_))) => {}
-                Poll::Ready(Some(Err(error))) => break error,
-                Poll::Ready(None) | Poll::Pending => panic!("the hub goes past event 4"),
-            }
-        };
-        assert!(misses(Some(&error), 4, Some(2)));
+        let (words, error) = all(&mut read);
+        assert_eq!(words, "1f 2f caught-up-at-2 ");
+        assert!(misses(error.as_ref(), 4, Some(2)));
         assert_eq!(hub.then.questions(), 0);
     }
 }
@@ -1361,8 +1360,13 @@ async fn an_error_right_behind_the_files_names_their_last_event() {
             let (words, error) = all(read);
             assert_eq!(words, "");
             let error = error.unwrap().to_string();
+            let why = if is_asked {
+                ", since the hub could not be asked whether events are missing there: memory ran out"
+            } else {
+                ": another reader has taken over the partition, while the receiver was open"
+            };
             let begin = "the read ended behind the event with the sequence number 2";
-            assert!(error.starts_with(begin));
+            assert_eq!(error, format!("{begin}{why}"));
             assert_eq!(hub.questions(), usize::from(is_asked));
         });
     }

@@ -500,6 +500,8 @@ fn an_event_is_due_only_at_a_resume_at_it_and_until_it_comes() {
         steps.everything_has_gone(),
         gap(GapReason::LivePositionMissing, None, None)
     );
+    // It can still come behind the item.
+    assert!(steps.is_due());
     assert_eq!(steps.comes(event(position(5, 50), "o")).then, Then::Give);
     assert!(!steps.is_due());
 }

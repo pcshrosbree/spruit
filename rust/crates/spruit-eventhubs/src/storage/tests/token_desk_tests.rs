@@ -1083,6 +1083,25 @@ fn plays(start: Start, moves: Vec<Move>) {
     }
 }
 
+/// The random test below once failed at these moves. What each of them does may have changed since, before the desk was finished. So this shows that the two agree here, and not
+/// that the old fault would be noticed.
+#[test]
+fn ten_moves_that_once_showed_a_difference() {
+    let moves = [
+        (55, 33, 0, 0),
+        (55, 0, 0, 0),
+        (47, 0, 0, 1),
+        (96, 0, 0, 0),
+        (55, 0, 0, 0),
+        (47, 0, 0, 1),
+        (89, 0, 1, 0),
+        (63, 0, 0, 0),
+        (90, 30, 0, 3),
+        (47, 0, 0, 0),
+    ];
+    plays(Start::Nothing, moves.to_vec());
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(20_000))]
 

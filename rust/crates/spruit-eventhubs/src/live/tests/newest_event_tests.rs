@@ -8,7 +8,7 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::at_a_number_tests::{
-    ANSWER_TIME, NEVER, REFUSED, SECOND, SILENCE, Stage, names, position, without,
+    ANSWER_TIME, NEVER, REFUSED, SECOND, SILENCE, Stage, earlier_than, names, position, without,
 };
 use super::hub_question_tests::a_panic;
 use super::live_read_tests::gets;
@@ -515,9 +515,7 @@ async fn a_hub_that_has_begun_again_is_noticed() {
     stage.says([names(0, 1)]);
     assert_eq!(stage.waits(SILENCE + SECOND).await, "");
     stage.hub.finds_again(3, message(3));
-    let words = stage.now().await;
-    let expected = "position-mismatch[-..-] the hub has another history than before: it had the event with the sequence number 4, ";
-    assert!(words.starts_with(expected), "{words}");
+    assert_eq!(stage.now().await, earlier_than(4, position(3)));
 }
 
 /// Outside a look, the newest event is passed over without a usable offset. Here it has to show that the hub is the same, and can't.

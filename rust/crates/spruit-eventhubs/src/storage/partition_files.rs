@@ -131,7 +131,8 @@ struct Listed {
 #[derive(Clone)]
 pub(crate) struct ListedEntry {
     entry: Entry,
-    /// Storage has said by now that none of its bytes can be had.
+    /// Storage has said by now that none of its bytes can be had. It is asked only about a name whose last entry has the length 0 or none, and that one counts then,
+    /// unless the name is a folder.
     unavailable: Option<Unavailable>,
 }
 
@@ -170,10 +171,11 @@ impl ListedEntry {
 
 impl ListedEntry {
     fn plan(&self) -> Result<Planned, NotAsked> {
-        Ok(if self.entry.is_archived {
-            Planned::Unavailable(Unavailable::InArchiveTier)
-        } else if let Some(why) = self.unavailable {
+        // If there is nothing under the name any more, the list's tier says nothing.
+        Ok(if let Some(why) = self.unavailable {
             Planned::Unavailable(why)
+        } else if self.entry.is_archived {
+            Planned::Unavailable(Unavailable::InArchiveTier)
         } else {
             Planned::Ask(FilePart::whole(&self.entry)?)
         })
@@ -261,7 +263,7 @@ impl Storage {
         })
     }
 
-    /// Lists the files, and fetches none. It asks storage about each entry that can be a folder, at every list anew.
+    /// Lists the files, and fetches none. It asks storage about each name whose last entry can be a folder, at every list anew.
     pub(crate) async fn list_of(&self, which: WhichFiles<'_>) -> Result<WholeList, NotFetched> {
         let names = || {
             let format = NameFormat::new(which.format, which.namespace, which.hub)?;
@@ -346,18 +348,17 @@ impl Storage {
         let mut listing = Listing::new(names);
         let mut unavailable = BTreeMap::new();
         for entry in &entries {
-            let (_, is_in_doubt) = listing.add(&entry.name, entry.length);
-            if !is_in_doubt {
-                continue;
-            }
-            let address = EntryAddress::of(&entry.name).ok_or(NotAsked::NoAddress)?;
+            listing.add(&entry.name, entry.length);
+        }
+        for name in listing.in_doubt() {
+            let address = EntryAddress::of(name).ok_or(NotAsked::NoAddress)?;
             let question = KindSender::asking(self.container.clone(), address);
             match self.asks(RequestKind::ReadFile, question).await? {
                 Ok(EntryKind::File) => {}
-                Ok(EntryKind::Folder) => listing.is_a_folder(&entry.name),
+                Ok(EntryKind::Folder) => listing.is_a_folder(name),
                 Err(error) => {
                     let why = unavailable_by(error).ok_or(NotFetched::Answer(error))?;
-                    unavailable.insert(entry.name.as_str(), why);
+                    unavailable.insert(name, why);
                 }
             }
         }

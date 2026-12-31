@@ -279,6 +279,103 @@ async fn a_name_in_doubt_that_is_gone_is_told_to_the_reader() {
     ));
 }
 
+/// A list may give the length 0, or leave it out. Storage is asked about both.
+const WITHOUT_A_BYTE: [&str; 2] = ["<Content-Length>0</Content-Length>", ""];
+
+/// The list says that it is in the archive tier too. If storage has nothing under the name any more, it has gone. Otherwise the list's word holds.
+#[tokio::test]
+async fn an_archived_file_in_doubt_can_have_gone() {
+    for length in WITHOUT_A_BYTE {
+        for (its_answer, why) in [
+            (properties("404 No", ""), Unavailable::Gone),
+            (properties("200 OK", ""), Unavailable::InArchiveTier),
+        ] {
+            let its_properties =
+                format!("{length}<Etag>0x1</Etag><AccessTier>Archive</AccessTier>");
+            let list = page(&entry(&name(0), &its_properties), "");
+            let server = answering(vec![answer("200 OK", &list), its_answer]).await;
+            let fetched = files_of(&server).await.unwrap();
+            let files = fetched.listed();
+            assert_eq!(files.len(), 1);
+            assert!(
+                matches!(files[0].content, Content::Unavailable(this) if this == why),
+                "{length} {why:?}"
+            );
+            assert_eq!(server.requests().len(), 2);
+        }
+    }
+}
+
+/// The last entry has a length, so it is a file and counts. Nobody asks about the one before it, and so no refusal of that question can end the read.
+/// The last entry can stand on a later page, so nobody asks before all pages are there.
+#[tokio::test]
+async fn a_file_that_is_listed_last_with_a_length_is_read_without_a_question() {
+    let file = numbered(&[&[1]]);
+    for length in WITHOUT_A_BYTE {
+        let first = entry(&name(0), &format!("{length}<Etag>0x0</Etag>"));
+        let last = of(&name(0), &file, 1);
+        let on_one_page = vec![page(&[first.clone(), last.clone()].concat(), "")];
+        let on_two_pages = vec![page(&first, "next"), page(&last, "")];
+        for pages in [on_one_page, on_two_pages] {
+            let mut answers: Vec<_> = pages.iter().map(|page| answer("200 OK", page)).collect();
+            answers.push(answer_with(&file, "0x1"));
+            let count = answers.len();
+            let server = answering(answers).await;
+            let fetched = files_of(&server).await.unwrap();
+            assert_eq!(fetched.listed().len(), 1);
+            let read = stream(&fetched.listed());
+            assert!(read.len() == 1 && read[0].starts_with("1 "), "{read:#?}");
+            let requests = server.requests();
+            assert_eq!(requests.len(), count);
+            assert!(
+                requests.iter().all(|request| request.starts_with("GET ")),
+                "{requests:?}"
+            );
+        }
+    }
+}
+
+/// The other way round, the last entry can be a folder, and then the file before it counts. Otherwise the last one counts, with what has become of it: it is archived, or it
+/// has gone.
+#[tokio::test]
+async fn a_name_that_is_listed_last_without_a_byte_is_asked_about() {
+    let file = numbered(&[&[1]]);
+    let folder = "x-ms-resource-type: directory\r\n";
+    for length in WITHOUT_A_BYTE {
+        let its_properties = format!("{length}<Etag>0x0</Etag><AccessTier>Archive</AccessTier>");
+        let entries = [of(&name(0), &file, 1), entry(&name(0), &its_properties)];
+        let list = answer("200 OK", &page(&entries.concat(), ""));
+        for (its_answer, why) in [
+            (properties("200 OK", folder), None),
+            (properties("200 OK", ""), Some(Unavailable::InArchiveTier)),
+            (properties("404 No", ""), Some(Unavailable::Gone)),
+        ] {
+            // Whatever else is asked for is refused, and that would end the read.
+            let mut answers = vec![list.clone(), its_answer];
+            if why.is_none() {
+                answers.push(answer_with(&file, "0x1"));
+            }
+            let server = answering(answers).await;
+            let fetched = files_of(&server).await.unwrap();
+            let files = fetched.listed();
+            assert_eq!(files.len(), 1);
+            match files[0].content {
+                Content::Bytes(bytes) => assert!(why.is_none() && bytes == file),
+                Content::Unavailable(this) => assert_eq!(Some(this), why),
+            }
+            let methods: Vec<_> = (server.requests().iter())
+                .filter_map(|request| request.split(' ').next().map(str::to_owned))
+                .collect();
+            let expected = if why.is_none() {
+                &["GET", "HEAD", "GET"][..]
+            } else {
+                &["GET", "HEAD"]
+            };
+            assert_eq!(methods, expected);
+        }
+    }
+}
+
 /// No event comes out then, also not of the file before it.
 #[tokio::test]
 async fn any_other_refusal_ends_it_with_an_error() {

@@ -161,7 +161,18 @@ fn a_fault_is_placed_from_the_start_of_the_input() {
 fn nothing_is_read_from_a_place_before_the_bytes_that_are_there() {
     assert_eq!(Cursor::in_part(&[2, 4], 5, 0, 5).read_long("long"), Ok(1));
     assert_eq!(Cursor::in_part(&[2, 4], 5, 0, 6).read_long("long"), Ok(2));
-    assert!(Cursor::in_part(&[2, 4], 5, 0, 4).read_long("long").is_err());
+    let refused = Cursor::in_part(&[2, 4], 5, 0, 4).read_long("long");
+    assert!(
+        matches!(
+            refused,
+            Err(DecodeError::Truncated {
+                end: 7,
+                what: "long",
+                ..
+            })
+        ),
+        "{refused:?}"
+    );
 }
 
 /// The input ends at place 10, and the bytes there at 7. The second cursor starts behind them.

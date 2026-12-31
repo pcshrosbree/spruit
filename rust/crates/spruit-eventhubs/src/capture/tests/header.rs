@@ -274,11 +274,12 @@ fn a_schema_that_is_not_utf8_comes_before_an_unknown_codec() {
 fn an_unknown_codec_comes_before_a_marker_that_is_cut_short() {
     let mut input = header(&[schema(), codec(b"snappy")]);
     input.pop();
-    let result = read(&input);
-    assert!(
-        matches!(result, Err(DecodeError::UnsupportedCodec { .. })),
-        "{result:?}"
-    );
+    let mut names = input.array_windows::<6>();
+    let refused = Err(DecodeError::UnsupportedCodec {
+        offset: names.position(|name| name == b"snappy").unwrap(),
+        name: "snappy".to_owned(),
+    });
+    assert_eq!(read(&input), refused);
 }
 
 /// No part of a header can be missing without a sign: every cut is refused, as bytes that ran out.

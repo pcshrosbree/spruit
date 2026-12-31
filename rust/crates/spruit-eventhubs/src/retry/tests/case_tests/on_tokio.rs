@@ -344,6 +344,8 @@ fn a_case_goes_through_the_task_as_written() {
     assert!(cases.len() >= AT_LEAST);
     for case in cases {
         let about = text_of(case, "name");
+        // This stage doesn't know that key. A case with it would play as if the call took no time.
+        assert!(case["given"].get("ended_takes").is_none(), "{about}");
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_time()
             .start_paused(true)

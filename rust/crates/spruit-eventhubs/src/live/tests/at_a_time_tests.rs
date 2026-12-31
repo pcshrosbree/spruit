@@ -7,14 +7,17 @@
 use std::time::Duration;
 
 use super::at_a_number_tests::{
-    ANSWER_TIME, LOOK, NEVER, REFUSED, SECOND, SILENCE, Stage, names, position, without,
+    ANSWER_TIME, LOOK, NEVER, REFUSED, SECOND, SILENCE, Stage, earlier_than, names, position,
+    without,
 };
+use super::at_an_offset_tests::without_a_number;
 use super::hub_question_tests::a_panic;
 use super::live_read_tests::{call, gets};
 use super::messages::{message, message_with, time_of, unreadable, without_an_offset};
 use super::stand_in::questions::range_at;
 use super::strategies::Call;
 use crate::Timestamp;
+use crate::event::position::EventPosition;
 use crate::live::hub::{EndingKind, Step};
 use crate::live::hub_question::NoRange;
 use crate::live::hub_start::SoughtHubStart;
@@ -267,13 +270,11 @@ async fn another_history_ends_the_read_behind_an_item() {
     stage
         .hub
         .finds_again(8, message_with(8, time_of(20), "secret"));
-    let expected = format!(
-        "position-mismatch[-..-] the hub has another history than before: it had the event with the sequence number 9, enqueued at {}, and now gives the one with \
-         the number 8, enqueued at {}",
-        position(9).enqueued_time,
-        position(20).enqueued_time
-    );
-    assert_eq!(stage.now().await, expected);
+    let eight = EventPosition {
+        sequence_number: 8,
+        ..position(20)
+    };
+    assert_eq!(stage.now().await, earlier_than(9, eight));
 }
 
 // A silence.
@@ -500,9 +501,7 @@ async fn an_answer_beside_a_break_counts_for_the_next_receiver() {
     stage.hub.answers_questions();
     stage.breaks();
     stage.hub.finds_again(7, message(7));
-    let words = stage.now().await;
-    let expected = "position-mismatch[-..-] the hub has another history than before: it had the event with the sequence number 10, ";
-    assert!(words.starts_with(expected), "{words}");
+    assert_eq!(stage.now().await, earlier_than(10, position(7)));
 }
 
 /// A look at 6 brings 5. No sound hub does that, and the error names both (decision 0180, point 2).
@@ -515,13 +514,7 @@ async fn in_a_look_an_event_before_the_known_one_ends_the_read() {
     stage.says([names(0, 5)]);
     assert_eq!(stage.waits(SILENCE + SECOND).await, "");
     stage.hub.finds_again(5, message(5));
-    let expected = format!(
-        "position-mismatch[-..-] the hub has another history than before: it had the event with the sequence number 6, enqueued at {}, and now gives the one with \
-         the number 5, enqueued at {}",
-        position(6).enqueued_time,
-        position(5).enqueued_time
-    );
-    assert_eq!(stage.now().await, expected);
+    assert_eq!(stage.now().await, earlier_than(6, position(5)));
 }
 
 /// The answer about 7 names 9. That counts for the start, and at the jump from 7 to 10 too: 9 was there, and hasn't come.
@@ -591,6 +584,30 @@ async fn all_events_that_a_look_gets_at_once_are_known() {
     let behind = time_of(2);
     stage.says([names(0, 2)]);
     assert_eq!(stage.waits(SILENCE).await, "");
+    assert_eq!(stage.places(), [behind, behind, 4, behind]);
+    stage.says([names(0, 7)]);
+    assert_eq!(stage.waits(SILENCE).await, "");
+    assert_eq!(stage.places()[4..], [8, behind]);
+}
+
+/// Behind the event that settles the look, a message comes in the same delivery that has no number. Nothing of the delivery comes out, so it ends nothing, and
+/// what comes behind it is known all the same.
+#[tokio::test(start_paused = true)]
+async fn a_message_without_a_number_that_a_look_lets_go_ends_nothing() {
+    let mut stage = Stage::at_a_time(3, 5, 4);
+    assert_eq!(stage.waits(LOOK).await, "start-unavailable[-..-] ");
+    stage.hub.falls_silent();
+    let before = |number| message_with(number, time_of(3) - 1, &format!("{number}"));
+    for (number, message) in [
+        (6, before(6)),
+        (7, without_a_number(before(7))),
+        (8, before(8)),
+    ] {
+        stage.hub.gets(number, message);
+    }
+    stage.says([names(0, 2)]);
+    assert_eq!(stage.waits(SILENCE).await, "");
+    let behind = time_of(2);
     assert_eq!(stage.places(), [behind, behind, 4, behind]);
     stage.says([names(0, 7)]);
     assert_eq!(stage.waits(SILENCE).await, "");

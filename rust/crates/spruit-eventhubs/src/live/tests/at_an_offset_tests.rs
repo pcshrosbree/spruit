@@ -152,7 +152,7 @@ fn without_a_time(message: Vec<u8>) -> Vec<u8> {
     without(b"x-opt-enqueued-time", message)
 }
 
-fn without_a_number(message: Vec<u8>) -> Vec<u8> {
+pub(super) fn without_a_number(message: Vec<u8>) -> Vec<u8> {
     without(b"x-opt-sequence-number", message)
 }
 

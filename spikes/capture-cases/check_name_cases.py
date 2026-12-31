@@ -301,7 +301,9 @@ def check_folders(case):
         return "its entries are not as the README says"
     source = (case.get("format", DEFAULT), case["namespace"], case["hub"], case["partition"])
     ours = set(place(*source, sorted(names))[0])
-    asked = {entry["name"] for entry in listed if entry["name"] in ours and not entry["length"]}
+    # The last entry of a name counts. If its length shows a file, the answer would change nothing.
+    last = {entry["name"]: entry["length"] for entry in listed}
+    asked = {name for name, length in last.items() if name in ours and not length}
     left = {entry["name"] for entry in listed if entry["length"] or entry["name"] not in asked & set(case["folders"])}
     if sorted(case["asked"]) != sorted(asked):
         return f"asked should be {sorted(asked)}"
