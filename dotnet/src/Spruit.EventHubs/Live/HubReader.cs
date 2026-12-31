@@ -173,6 +173,15 @@ internal sealed class HubReader
     public bool HasNamedOneBefore(long number) => _jumps.Shown.FromStart < number;
 
     /// <summary>
+    /// The greatest numbers that the hub's answers have named, also those from <see cref="Remember"/>. For the next reader of the same read (decision 0163). Not to be used while the hub
+    /// is asked about a jump. The answer that settles the jump is in it from the next delivery on.
+    /// </summary>
+    public ShownNumbers Named => _jumps.Shown with { Start = null, FromStart = null };
+
+    /// <summary>Takes over what the hub has said to an earlier reader of the same read, from its <see cref="Named"/>. To be called before anything else.</summary>
+    public void Remember(ShownNumbers named) => _jumps.Hear(named);
+
+    /// <summary>
     /// The first event of a start by a question has come. As long as nothing has been given out, the hub is then asked about the time before it. So the hub is not silent, and the
     /// question has a limit of its own.
     /// </summary>

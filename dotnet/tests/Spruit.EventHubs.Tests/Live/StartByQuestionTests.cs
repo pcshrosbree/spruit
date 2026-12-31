@@ -159,6 +159,23 @@ public sealed class StartByQuestionTests
         reader.Close();
     }
 
+    /// <summary>
+    /// The next reader of the same read gets the greatest numbers, also those that this one was given. What counts from the start on belongs to the start, and stays here.
+    /// </summary>
+    [Fact]
+    public async Task Named_AfterAnAnswer_HasTheGreatestNumbersOnly()
+    {
+        HubReader reader = Reader(new Start.AtNumber(7));
+        reader.Remember(new ShownNumbers(Newest: 11, Oldest: 2));
+        HubSays(3, 9);
+
+        (await SoonAsync(reader.AskAsync(own: 9, reach: 9, Cancel).AsTask())).Outcome.ShouldBe(PlaceOutcome.Passed);
+
+        reader.HasNamedOneBefore(10).ShouldBeTrue();
+        reader.Named.ShouldBe(new ShownNumbers(Newest: 11, Oldest: 3));
+        reader.Close();
+    }
+
     [Fact]
     public async Task Ask_AfterAFailure_SaysTheSameWithoutAsking()
     {
@@ -170,6 +187,24 @@ public sealed class StartByQuestionTests
         (await SoonAsync(reader.AskAsync(own: 9, reach: 9, Cancel).AsTask())).ShouldBe(first);
 
         _question.Asked.ShouldBe(1);
+        reader.Close();
+    }
+
+    /// <summary>A reader that has ended asks nobody, and neither does one whose start needs no question.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Ask_WithNothingToAsk_AsksNobody(bool hasEnded)
+    {
+        HubReader reader = Reader(hasEnded ? new Start.AtNumber(7) : new Start.Earliest());
+        if (hasEnded)
+        {
+            reader.Close();
+        }
+
+        (await SoonAsync(reader.AskAsync(own: 9, reach: 9, Cancel).AsTask())).ShouldBe(default);
+
+        _question.Asked.ShouldBe(0);
         reader.Close();
     }
 

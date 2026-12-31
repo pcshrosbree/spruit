@@ -2,6 +2,7 @@ using Shouldly;
 using Spruit.EventHubs.Capture;
 using Spruit.EventHubs.Events;
 using Spruit.EventHubs.Live;
+using Spruit.EventHubs.Questions;
 using Spruit.EventHubs.Reading;
 using Spruit.EventHubs.Storage;
 using Spruit.EventHubs.Tests.Live;
@@ -62,6 +63,8 @@ public sealed class NewFilesTests
 
         public WaitTimes? Times { get; init; }
 
+        public Start Start { get; init; } = new Start.Earliest();
+
         /// <summary>Says how far the hub's partition goes. A test that lets the numbers jump gives the answers.</summary>
         public ScriptedQuestion Question { get; } = new();
 
@@ -82,6 +85,7 @@ public sealed class NewFilesTests
             {
                 Stop = _program.Token,
                 Wait = Times,
+                Start = Start,
                 HubQuestion = Question,
                 Answer = (_, request) =>
                 {
@@ -221,6 +225,48 @@ public sealed class NewFilesTests
             stage.Comes(1, "3");
             await stage.ShouldBringAsync(asked, PartitionItem.Events);
             stage.ShouldHave(ReadOrigin.Files, 3);
+        });
+    }
+
+    /// <summary>The hub's answers name these numbers as the newest, one after the other. Its oldest number stays at 4.</summary>
+    private static void HubNames(Stage stage, params long[] newest)
+    {
+        foreach (HeldEvent last in newest.Select(static number => Held(number)))
+        {
+            PartitionRange range = new(4, last.Number, last.Offset, last.Time);
+            stage.Question.Answer(new RangeReply(QuestionWay.Https, new RangeAnswer(range)));
+        }
+    }
+
+    /// <summary>
+    /// Before the first event, the hub has named 8. The first check finds nothing, and its receiver is closed. By the second one, 8 has gone, and the hub's oldest number still lags. What
+    /// the hub said before the first check still counts, although that one found nothing.
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_ACheckInVainLiesBetween_StillKnowsWhatTheHubHasNamed()
+    {
+        using Stage stage = new(
+            ["3 7"],
+            HubWith(Held(4), Held(7)),
+            EmptyHub(Held(4), Held(7)),
+            HubWith(Held(4), Held(7), Held(9))
+        )
+        {
+            Start = new Start.AtNumber(5),
+        };
+        HubNames(stage, 8, 8, 9);
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 7);
+            Task<PartitionItem> asked = await stage.AskAsync();
+            await stage.PassAsync(asked, StoredPartition.AnswerTime);
+            stage.Openings.ShouldBe(2);
+            await stage.PassAsync(asked, Wait.BetweenChecks);
+            (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.ModeChange, $"{stage.Reader.Failure}");
+            stage.Openings.ShouldBe(3);
+            await stage.ShouldGiveGapAsync(GapReason.LivePositionMissing, last: 7, next: 9);
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Live, 9);
         });
     }
 
