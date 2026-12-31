@@ -326,5 +326,7 @@
   href: ../../../decisions/0171-where-the-hub-is-opened-again-behind-an-unreadable-event.md
 - name: "0172. A check of the hub after the search for an offset"
   href: ../../../decisions/0172-a-check-of-the-hub-after-the-search-for-an-offset.md
+- name: "0173. How a program uses the check for repeats and losses, and how it compares events"
+  href: ../../../decisions/0173-how-a-program-uses-the-check-and-how-it-compares-events.md
 - name: "0174. The limit for the hub runs until the place is proven"
   href: ../../../decisions/0174-the-limit-for-the-hub-runs-until-the-place-is-proven.md
