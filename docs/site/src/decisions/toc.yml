@@ -348,3 +348,5 @@
   href: ../../../decisions/0187-before-a-switch-after-a-stall-calls-events-lost.md
 - name: "0188. What a look at the hub has shown at a start at a time"
   href: ../../../decisions/0188-what-a-look-at-the-hub-has-shown-at-a-start-at-a-time.md
+- name: "0189. An unreadable event can be the place of a read"
+  href: ../../../decisions/0189-an-unreadable-event-can-be-the-place-of-a-read.md
