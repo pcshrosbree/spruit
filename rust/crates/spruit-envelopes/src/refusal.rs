@@ -12,6 +12,43 @@ const CUT: &str = "...";
 /// Why a writer refuses an event, and what the reason is about. The event's values are not in it.
 ///
 /// Its message can go into a log: it has the name in quotes, with everything but printable ASCII escaped, and cuts a long one.
+///
+/// # Passing it on
+///
+/// It borrows [`name`](Self::name). A function that returns `Box<dyn Error>` promises an error that borrows nothing, or only what lives as
+/// long as the program. So `?` doesn't compile there, unless the name lives that long. Make a text of the refusal first, or put what your
+/// program needs into an error of its own. Or return `Box<dyn Error + 'e>`, which can borrow the name:
+///
+/// ```
+/// use spruit_envelopes::{EnvelopeRefusal, RefusalReason};
+/// use std::error::Error;
+///
+/// fn as_text(result: Result<(), EnvelopeRefusal<'_>>) -> Result<(), Box<dyn Error>> {
+///     result.map_err(|refusal| refusal.to_string())?;
+///     Ok(())
+/// }
+///
+/// fn borrowed<'e>(result: Result<(), EnvelopeRefusal<'e>>) -> Result<(), Box<dyn Error + 'e>> {
+///     result?;
+///     Ok(())
+/// }
+///
+/// let refusal = EnvelopeRefusal { reason: RefusalReason::Empty, name: "source" };
+/// for error in [as_text(Err(refusal)), borrowed(Err(refusal))] {
+///     assert_eq!(error.unwrap_err().to_string(), refusal.to_string());
+/// }
+/// ```
+///
+/// With `?` alone and `Box<dyn Error>`, this doesn't compile:
+///
+/// ```compile_fail
+/// # use spruit_envelopes::EnvelopeRefusal;
+/// # use std::error::Error;
+/// fn pass_on(result: Result<(), EnvelopeRefusal<'_>>) -> Result<(), Box<dyn Error>> {
+///     result?;
+///     Ok(())
+/// }
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EnvelopeRefusal<'e> {
     /// The first reason that applies.
