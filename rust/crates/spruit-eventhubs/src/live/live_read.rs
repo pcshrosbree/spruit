@@ -10,10 +10,12 @@
 //! It also asks if a receiver brings nothing: after the silence time, and after a break once the answer time is over (decision 0166). If the hub names an
 //! event that the read hasn't got, a new receiver shows whether the link has stalled or the event has gone. `silence.rs` has the rules.
 //!
-//! What is different at a start at a sequence number, or at the newest event, stands in `live_read/at_a_number.rs`.
+//! What is different at a start at a sequence number, or at the newest event, stands in `live_read/at_a_number.rs`, and what is at an offset, in
+//! `live_read/at_an_offset.rs`.
 
 mod at_a_checkpoint;
 mod at_a_number;
+mod at_an_offset;
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -45,6 +47,8 @@ use crate::retry::run::SharedPanic;
 use crate::retry::steps::RequestEnd;
 pub(crate) use at_a_checkpoint::{HubAtTheCheckpoint, NextOfTheHub};
 use at_a_number::{FirstEvent, hears};
+use at_an_offset::not_reached;
+pub(crate) use at_an_offset::{HubsWord, OffsetStart};
 
 /// After so long with an open receiver at the right place, the connection counts as repaired, also if nothing new has come (decision 0110, point 3).
 const REPAIRED_AFTER: Duration = Duration::from_secs(30);
@@ -96,6 +100,12 @@ pub(crate) enum LiveReadError {
         first_found: Option<i64>,
         why: NotUseful,
     },
+    /// The hub hasn't the event at whose offset the read was to start (ITEM-19). Nothing has come out. The words leave the offset out: it can be any text.
+    #[error("the offset at which the read is to start was not found: {0}")]
+    OffsetNotFound(HubsWord),
+    /// Nobody could ask the hub for the offset at the end of the answer time.
+    #[error("{}", not_reached(*.time, *.trouble))]
+    NotReached { time: Duration, trouble: Trouble },
     /// A message says of itself what the read can't go on with, or there is no memory for it.
     #[error(transparent)]
     Message(#[from] LiveError),
@@ -278,7 +288,9 @@ pub(crate) struct LiveRead<P: HubPartition> {
     held: Option<Held>,
     /// A start at a number, or at the newest event, until the hub has said how far the partition goes. The hub isn't opened before that.
     sought_start: Option<SoughtStart>,
-    /// What there is only at such a start, from then on until its first event has come out.
+    /// A start at an offset, until the hub has given its first event.
+    sought_offset: Option<OffsetStart>,
+    /// What there is only at a start at a number, or at the newest event, from then on until its first event has come out.
     number: Option<NumberStart>,
     /// What follows from that event. It waits like the one behind a jump.
     first_event: Option<FirstEvent>,
@@ -357,6 +369,7 @@ where
             messages: VecDeque::new(),
             held: None,
             sought_start: None,
+            sought_offset: None,
             number: None,
             first_event: None,
             jumps: JumpCheck::new(answer_time),
@@ -458,6 +471,15 @@ where
             self.looks_for_the_start(start).await;
             return;
         }
+        if self.sought_offset.is_some() {
+            self.looks_for_the_offset().await;
+            return;
+        }
+        self.goes_on_at_the_link().await;
+    }
+
+    /// Does the next thing to have a receiver, or waits for what the open one brings.
+    async fn goes_on_at_the_link(&mut self) {
         match &mut self.link {
             Link::Closed => self.tries_again().await,
             Link::Opening(opening) => {
@@ -499,11 +521,16 @@ where
         self.sought.is_some() || self.doubted().is_some() || self.steps.looks_for_its_place()
     }
 
+    /// The look for an offset has a time of its own.
+    fn counts_the_silence(&self) -> bool {
+        self.silence_counts && self.sought_offset.is_none()
+    }
+
     /// Waits for the receiver that is open, and does what follows.
     async fn waits_for_messages(&mut self) {
         let looks = self.is_looking();
-        if self.question.is_none() && !looks && self.silence_counts && self.silence.left().is_zero()
-        {
+        let counts = self.counts_the_silence();
+        if self.question.is_none() && !looks && counts && self.silence.left().is_zero() {
             self.question = Some(RepeatedQuestion::begins(&self.partition, None));
         }
         let Link::Open(open) = &mut self.link else {
@@ -536,8 +563,8 @@ where
             }
         } else {
             let now = Instant::now();
-            let silent = self.silence_counts.then(|| (now, self.silence.left()));
-            let _waiting = self.silence_counts.then_some(Waiting {
+            let silent = counts.then(|| (now, self.silence.left()));
+            let _waiting = counts.then_some(Waiting {
                 silence: &mut self.silence,
                 since: now,
             });
@@ -757,9 +784,10 @@ where
             number.is_opened();
             self.place = number.place();
         }
-        let place = (last.as_ref().or(unreadable.as_ref())).map_or(self.place, |event| {
-            Place::AtNumber(event.position.sequence_number)
-        });
+        let place = (last.as_ref().or(unreadable.as_ref())).map_or_else(
+            || self.place.clone(),
+            |event| Place::AtNumber(event.position.sequence_number),
+        );
         if last.is_some() || unreadable.is_some() {
             self.steps.is_opened_again(last, unreadable);
         } else if self.has_been_open {
@@ -796,6 +824,9 @@ where
         ) {
             // The hub has said nothing. No other try follows, since the read is over.
             self.tries.has_failed(RetryFailure::Unknown);
+        }
+        if self.refuses_the_offset(ending.kind) {
+            return;
         }
         if ending.kind == EndingKind::PlaceRefused && self.has_gone_back() {
             return;
@@ -904,6 +935,7 @@ where
             (self.tries.has_answered()).map_or_else(LiveReadError::StrategyPanicked, |()| error)
         };
         self.kept = Kept::default();
+        self.sought_offset = None;
         self.number = None;
         self.first_event = None;
         self.question = None;
@@ -938,6 +970,7 @@ where
 
     /// Works out what follows from a message.
     fn look_at(&mut self, message: Message) -> Result<(), LiveReadError> {
+        self.finds_the_offset(message.bytes())?;
         // Each event has memory of its own, since the program can keep it.
         let mut batch = EventBatch::new();
         let is_compared = self.steps.compares();

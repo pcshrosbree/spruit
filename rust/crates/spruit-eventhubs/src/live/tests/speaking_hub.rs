@@ -22,6 +22,7 @@ use super::frames::{
 use super::stand_in::{StandIn, StandInReceiver};
 use crate::live::amqp::frame::{AMQP_HEADER, FrameKind, SASL_HEADER, first_frame};
 use crate::live::amqp::read::{Attach, Command, Flow, Role, Transfer};
+use crate::live::hub::HubOffset;
 use crate::live::hub::{
     Condition, ConnectionNumber, Ending, EndingKind, HubPartition, HubReceiver,
     MOST_BYTES_OF_A_MESSAGE, Message, Place, Room, Step,
@@ -583,6 +584,9 @@ impl<B: AsyncRead + AsyncWrite + Unpin + Send> Conversation<B> {
             ("amqp.annotation.x-opt-offset >", "'-1'") => Place::Beginning,
             ("amqp.annotation.x-opt-sequence-number >=", number) => {
                 Place::AtNumber(number.trim_matches('\'').parse().unwrap())
+            }
+            ("amqp.annotation.x-opt-offset >=", offset) => {
+                Place::AtOffset(HubOffset::of(offset.trim_matches('\'')).unwrap())
             }
             other => panic!("{other:?}"),
         };

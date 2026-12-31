@@ -112,6 +112,11 @@ impl<'m> HubFields<'m> {
         self.enqueued_time.usable()
     }
 
+    #[cfg(feature = "storage")]
+    pub(super) fn offset(&self) -> Option<&'m str> {
+        self.offset.usable().map(|Hidden(offset)| offset)
+    }
+
     pub(super) fn all(&self) -> Result<EventAt<'m>, HubFieldFault> {
         Ok(EventAt {
             sequence_number: self

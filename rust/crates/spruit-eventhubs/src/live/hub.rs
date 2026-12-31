@@ -8,6 +8,7 @@
 use std::collections::VecDeque;
 use std::fmt;
 use std::num::NonZeroUsize;
+use std::sync::Arc;
 
 /// So many bytes a message may have, with all its sections (decision 0123, point 9).
 pub(crate) const MOST_BYTES_OF_A_MESSAGE: usize = 2 << 20;
@@ -47,12 +48,48 @@ pub(crate) trait HubReceiver: Send {
 }
 
 /// Where a receiver begins.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Place {
     /// With the oldest event that the hub holds.
     Beginning,
     /// With the first event that has this sequence number or a greater one. The hub refuses one that is greater than the last that it has given.
     AtNumber(i64),
+    /// With the event that has this offset. If the hub no longer holds it, with the next one that it holds, or it refuses the place.
+    #[cfg_attr(
+        all(test, not(feature = "storage")),
+        expect(dead_code, reason = "a read of the hub alone starts at one")
+    )]
+    AtOffset(HubOffset),
+}
+
+/// An offset that may go to the hub. There it stands as text in the expression of a filter, so no other text can be made into one.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct HubOffset(Arc<str>);
+
+impl HubOffset {
+    /// `None` for a text that can't be an offset of an event, or that would mean something else in the filter: an apostrophe ends the text there, and the hub
+    /// takes a word that begins with `@` for its newest event.
+    #[cfg_attr(
+        all(test, not(feature = "storage")),
+        expect(dead_code, reason = "a read of the hub alone starts at one")
+    )]
+    pub(crate) fn of(text: &str) -> Option<Self> {
+        let is_sound = !text.is_empty()
+            && !text.starts_with('@')
+            && !text.contains(|sign: char| sign == '\'' || sign.is_control());
+        is_sound.then(|| Self(text.into()))
+    }
+
+    pub(crate) fn text(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Without the text: the program can give any.
+impl fmt::Debug for HubOffset {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "HubOffset({} bytes)", self.0.len())
+    }
 }
 
 /// How much may wait in a receiver. What the hub has been allowed to send counts as well, since it can come at any time.
@@ -130,6 +167,9 @@ pub(crate) enum EndingKind {
     TokenRanOut,
     #[error("the hub refused the place at which the read was to begin")]
     PlaceRefused,
+    /// The hub names how large a frame may be. Nothing has gone out to it at the offset.
+    #[error("the offset at which the read was to begin did not fit into a request to the hub")]
+    OffsetTooLong,
     /// The hub, the partition or the group. At [`Step::FindingTheName`], the name of the host.
     #[error("there is nothing under this name")]
     NotFound,

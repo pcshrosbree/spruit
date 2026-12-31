@@ -35,6 +35,7 @@ const ROWS: &[Row] = &[
     (EndingKind::RightRefused, OPENING, None, None),
     (EndingKind::TokenRefused, Step::SigningIn, None, None),
     (EndingKind::PlaceRefused, OPENING, None, None),
+    (EndingKind::OffsetTooLong, OPENING, None, None),
     (EndingKind::BrokenAnswer, OPEN, None, None),
     (EndingKind::MessageTooLarge, OPEN, None, None),
     (EndingKind::NoRuntime, Step::SigningIn, None, None),

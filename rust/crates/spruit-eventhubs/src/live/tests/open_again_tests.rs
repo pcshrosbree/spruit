@@ -192,7 +192,7 @@ async fn a_break_behind_first_events_that_cannot_be_read() {
         gets(&hub, [7]);
         assert_eq!(words_of(&mut read), "7 ");
         // The checkpoint names an event, so the read goes by that one, and looks for the other from there on.
-        assert_eq!(hub.places(), [Place::AtNumber(5); 2]);
+        assert_eq!(hub.places(), vec![Place::AtNumber(5); 2]);
     }
 }
 
@@ -235,7 +235,7 @@ async fn an_unreadable_event_behind_the_checkpoint_does_not_move_the_place() {
         breaks(&hub);
         gets(&hub, [7]);
         assert_eq!(words_of(&mut read), "7 ");
-        assert_eq!(hub.places(), [Place::AtNumber(5); 2]);
+        assert_eq!(hub.places(), vec![Place::AtNumber(5); 2]);
     }
 }
 
@@ -264,7 +264,7 @@ async fn a_lost_place_behind_the_checkpoint_names_its_event() {
         };
         assert_eq!(first_gap(&mut read), expected);
         assert_eq!(words_of(&mut read), "8 ");
-        assert_eq!(hub.places(), [Place::AtNumber(5); 2]);
+        assert_eq!(hub.places(), vec![Place::AtNumber(5); 2]);
     }
 }
 
@@ -350,7 +350,7 @@ async fn a_break_before_the_first_event_makes_the_start_again() {
             hub.begins_anew();
             gets(&hub, [5, 6]);
             assert_eq!(words_of(&mut read), expected);
-            assert_eq!(hub.places(), [Place::AtNumber(5); 2]);
+            assert_eq!(hub.places(), vec![Place::AtNumber(5); 2]);
         }
     }
 }
@@ -366,7 +366,7 @@ async fn a_break_right_behind_the_event_of_the_checkpoint() {
     breaks(&hub);
     gets(&hub, [6]);
     assert_eq!(words_of(&mut read), "6 ");
-    assert_eq!(hub.places(), [Place::AtNumber(5); 2]);
+    assert_eq!(hub.places(), vec![Place::AtNumber(5); 2]);
 
     let mut read = read_of(&hub, from(6, "6", AFTER));
     assert_eq!(words_of(&mut read), "");

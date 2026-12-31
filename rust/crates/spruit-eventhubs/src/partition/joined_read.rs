@@ -801,6 +801,8 @@ where
                 LiveReadError::StrategyPanicked(_)
                 | LiveReadError::Message(_)
                 | LiveReadError::NotStarted { .. }
+                | LiveReadError::OffsetNotFound(_)
+                | LiveReadError::NotReached { .. }
                 | LiveReadError::PositionMismatch(_)
                 | LiveReadError::HasGoneBack(_)
                 | LiveReadError::PlaceRefused { .. }

@@ -124,6 +124,7 @@ impl Stage {
             .map(|place| match place {
                 Place::Beginning => -1,
                 Place::AtNumber(number) => number,
+                Place::AtOffset(_) => panic!("no offset was asked for"),
             })
             .collect()
     }
