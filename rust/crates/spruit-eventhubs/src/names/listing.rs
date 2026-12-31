@@ -11,7 +11,6 @@ pub(crate) struct Listing<'n> {
     entries: Vec<Entry<'n>>,
     /// How many entries have come, also those with other names.
     count: usize,
-    in_doubt: BTreeSet<&'n str>,
     folders: BTreeSet<&'n str>,
 }
 
@@ -28,19 +27,17 @@ impl<'n> Listing<'n> {
             names,
             entries: Vec::new(),
             count: 0,
-            in_doubt: BTreeSet::new(),
             folders: BTreeSet::new(),
         }
     }
 
-    /// Takes the next entry, and says what its name is. With `true`, storage has to be asked whether the name is a folder. That comes once
-    /// for each name: the answer holds for all of its entries that could be one.
-    pub(crate) fn add(&mut self, name: &'n str, length: Option<u64>) -> (NameKind<'n>, bool) {
+    /// Takes the next entry, and says what its name is.
+    pub(crate) fn add(&mut self, name: &'n str, length: Option<u64>) -> NameKind<'n> {
         let place = self.count;
         self.count = self.count.saturating_add(1);
         let kind = self.names.judge(name);
         let NameKind::File(file) = kind else {
-            return (kind, false);
+            return kind;
         };
         // A greater length shows that it is a file. A listing may leave the length out (decision 0122, point 2).
         let can_be_a_folder = length.is_none_or(|length| length == 0);
@@ -49,7 +46,20 @@ impl<'n> Listing<'n> {
             place,
             can_be_a_folder,
         });
-        (kind, can_be_a_folder && self.in_doubt.insert(name))
+        kind
+    }
+
+    /// The names of which storage has to be asked whether they are a folder, each once. The answer holds for all entries of the name that could be one. If the last
+    /// entry has a length above 0, it is a file and counts, whatever stands before it, and nobody has to ask.
+    pub(crate) fn in_doubt(&self) -> Vec<&'n str> {
+        let entries = self.entries.iter();
+        let last: BTreeMap<_, _> = entries
+            .map(|entry| (entry.file.name, entry.can_be_a_folder))
+            .collect();
+        let in_doubt = last
+            .into_iter()
+            .filter(|(_, can_be_a_folder)| *can_be_a_folder);
+        in_doubt.map(|(name, _)| name).collect()
     }
 
     /// Storage has said that this name is a folder.

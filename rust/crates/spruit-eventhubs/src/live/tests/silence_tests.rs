@@ -610,7 +610,11 @@ async fn the_limit_runs_in_a_look_under_an_open_item() {
     stage.all_go_up_to(5);
     assert_eq!(stage.waits(SILENCE + ANSWER_TIME).await, GONE);
     assert_eq!(stage.waits(SILENCE - SECOND).await, "");
+    // The opening after the break takes two seconds of the limit. They stay used.
+    stage.hub.answers_no_opening();
     stage.breaks();
+    assert_eq!(stage.waits(2 * SECOND).await, "");
+    stage.hub.answers_openings();
     assert_eq!(stage.waits(Duration::ZERO).await, "");
     stage.strategy.heard();
     stage.all_go_up_to(7);
@@ -618,7 +622,7 @@ async fn the_limit_runs_in_a_look_under_an_open_item() {
     assert_eq!(stage.waits(SECOND).await, "");
     // It runs on while the program is away, too.
     assert_eq!(stage.waits(10 * SECOND).await, "");
-    time::advance(4 * SECOND).await;
+    time::advance(2 * SECOND).await;
     assert_eq!(stage.waits(SECOND - Duration::from_millis(1)).await, "");
     assert_eq!(stage.waits(Duration::from_millis(1)).await, "GaveUp ");
     assert_eq!(stage.strategy.heard(), "Abandoned");

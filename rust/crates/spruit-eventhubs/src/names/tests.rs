@@ -427,14 +427,11 @@ fn a_case_gives_the_names_in_doubt_and_the_files_without_the_folders() {
         let about = text_of(case, "name");
         let partition = PartitionNames::new(format_of(case).unwrap(), text_of(case, "partition"));
         let mut listing = Listing::new(partition);
-        let mut asked = Vec::new();
         for entry in case["listed"].as_array().unwrap() {
-            let name = text_of(entry, "name");
-            let (_, is_in_doubt) = listing.add(name, entry["length"].as_u64());
-            if is_in_doubt {
-                asked.push(name);
-            }
+            listing.add(text_of(entry, "name"), entry["length"].as_u64());
         }
+        // A name that is asked about twice would stand here twice.
+        let mut asked = listing.in_doubt();
         let folders = names_of(case, "folders");
         for name in &asked {
             if folders.contains(name) {
@@ -442,7 +439,6 @@ fn a_case_gives_the_names_in_doubt_and_the_files_without_the_folders() {
             }
         }
 
-        // A name that is asked about twice would stand here twice.
         asked.sort_unstable();
         let mut expected = names_of(case, "asked");
         expected.sort_unstable();
@@ -458,19 +454,21 @@ fn the_last_entry_of_a_name_counts() {
     let (first, second) = (HOUR.to_owned() + "14.avro", HOUR.to_owned() + "15.avro");
     let mut listing = Listing::new(partition_zero());
     for name in [&first, "something else", &second, &first] {
-        assert!(!listing.add(name, Some(508)).1);
+        listing.add(name, Some(508));
     }
+    assert!(listing.in_doubt().is_empty());
     assert_eq!(listing.files(), [(first.as_str(), 3), (second.as_str(), 2)]);
 }
 
-/// The answer can come before the last page. It holds for the entries behind it too.
+/// The answer also holds for an entry that is added behind it.
 #[test]
 fn a_folder_that_is_known_early_stays_out() {
     let name = HOUR.to_owned() + "14.avro";
     let mut listing = Listing::new(partition_zero());
-    assert!(listing.add(&name, Some(0)).1);
+    listing.add(&name, Some(0));
+    assert_eq!(listing.in_doubt(), [&name]);
     listing.is_a_folder(&name);
-    assert!(!listing.add(&name, None).1);
+    listing.add(&name, None);
     assert_eq!(listing.files(), []);
 }
 
@@ -492,7 +490,8 @@ fn the_tenth_file_of_a_second_comes_behind_the_second_one() {
 fn a_name_that_almost_fits_is_not_in_doubt() {
     let name = HOUR.to_owned() + "14";
     let mut listing = Listing::new(partition_zero());
-    assert_eq!(listing.add(&name, Some(0)), (NameKind::AlmostFits, false));
+    assert_eq!(listing.add(&name, Some(0)), NameKind::AlmostFits);
+    assert!(listing.in_doubt().is_empty());
     assert_eq!(listing.files(), []);
 }
 
@@ -504,7 +503,7 @@ fn partition_zero() -> PartitionNames {
 
 proptest! {
     /// Whatever comes in whatever order: a name is left out only if storage calls it a folder and no entry of it has a byte. It is in doubt once,
-    /// and only if an entry has none.
+    /// and only if its last entry has none.
     #[test]
     fn only_folders_are_missing(
         listed in prop::collection::vec((0_usize..6, select(vec![None, Some(0), Some(1), Some(508)])), 0..12),
@@ -512,19 +511,21 @@ proptest! {
     ) {
         let names: Vec<String> = (0..6).map(|second| format!("{HOUR}0{second}.avro")).collect();
         let mut listing = Listing::new(partition_zero());
-        let mut asked = Vec::new();
         for (which, length) in &listed {
-            if listing.add(&names[*which], *length).1 {
-                asked.push(*which);
+            listing.add(&names[*which], *length);
+        }
+        let mut asked = Vec::new();
+        for (which, name) in names.iter().enumerate() {
+            let last = listed.iter().rfind(|(one, _)| *one == which);
+            if last.is_some_and(|(_, length)| length.unwrap_or(0) == 0) {
+                asked.push(name.as_str());
             }
         }
-        for which in asked.iter().filter(|which| folders.contains(which)) {
+        prop_assert_eq!(listing.in_doubt(), asked);
+        for which in &folders {
             listing.is_a_folder(&names[*which]);
         }
 
-        asked.sort_unstable();
-        let in_doubt: BTreeSet<usize> = listed.iter().filter(|(_, length)| length.unwrap_or(0) == 0).map(|(which, _)| *which).collect();
-        prop_assert_eq!(asked, in_doubt.into_iter().collect::<Vec<_>>());
         let expected: Vec<(&str, usize)> = (0..6)
             .filter_map(|name| {
                 let last = listed.iter().rposition(|(which, length)| *which == name && (length.unwrap_or(0) > 0 || !folders.contains(&name)));

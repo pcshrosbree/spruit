@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use super::super::answer::read;
 use super::super::{NotValid, PartitionQuestion, PartitionRange};
-use crate::event::time;
+use crate::canonical_form::written_time;
 
 /// The result in the form of the cases. `null` stands for every reason why an answer is not valid.
 fn written(result: Result<PartitionRange, NotValid>) -> Value {
@@ -19,11 +19,8 @@ fn written(result: Result<PartitionRange, NotValid>) -> Value {
             offset,
             enqueued_time,
         }) => {
-            let [year, month, day, hour, minute, second, millisecond] =
-                time::date_and_time(enqueued_time.unix_milliseconds());
-            let time = format!(
-                "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{millisecond:03}Z"
-            );
+            // With the calendar of the tests, and not that of the code under test.
+            let time = written_time(enqueued_time);
             serde_json::json!({"oldest": oldest, "newest": newest, "offset": offset, "time": time})
         }
         Err(_) => Value::Null,

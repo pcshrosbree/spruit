@@ -273,6 +273,69 @@
     ]
   },
   {
+    "name": "one-name-first-without-a-byte-and-then-with-a-length",
+    "description": "The last entry counts, and its length shows that it is a file. Nobody asks, since even the answer that the name is a folder would change nothing.",
+    "wrong_reader": [
+      "Asks about an entry that does not count",
+      "Leaves the name out, since its first entry could be a folder"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": [
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/14.avro",
+        "length": 0
+      },
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/14.avro",
+        "length": 508
+      }
+    ],
+    "folders": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro"
+    ],
+    "asked": [],
+    "files": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro"
+    ]
+  },
+  {
+    "name": "one-name-with-a-length-between-two-entries-without-a-byte",
+    "description": "The last entry could be a folder, so storage is asked, and only once. It is one, so the entry with a length is the file.",
+    "wrong_reader": [
+      "Asks nothing, since an entry has a length",
+      "Asks twice",
+      "Leaves the name out"
+    ],
+    "namespace": "contoso",
+    "hub": "orders",
+    "partition": "0",
+    "listed": [
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/14.avro",
+        "length": 0
+      },
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/14.avro",
+        "length": 508
+      },
+      {
+        "name": "contoso/orders/0/2026/12/17/22/21/14.avro",
+        "length": 0
+      }
+    ],
+    "folders": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro"
+    ],
+    "asked": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro"
+    ],
+    "files": [
+      "contoso/orders/0/2026/12/17/22/21/14.avro"
+    ]
+  },
+  {
     "name": "one-name-twice-as-a-folder",
     "description": "Both entries are left out, after one question.",
     "wrong_reader": [

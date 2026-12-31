@@ -117,7 +117,13 @@ impl Stage {
             };
             match next {
                 None | Some(None) => return words,
-                Some(Some(next)) => written(&next, &mut words),
+                Some(Some(next)) => {
+                    written(&next, &mut words);
+                    assert!(
+                        next.is_ok() || matches!(call(&mut self.read), Some(None)),
+                        "the read goes on behind an error"
+                    );
+                }
             }
         }
     }
@@ -996,9 +1002,7 @@ async fn during_a_doubt_an_event_before_the_newest_one_ends_the_read() {
     stage.says([names(0, 1)]);
     assert_eq!(stage.waits(SILENCE + SECOND).await, "");
     stage.hub.finds_again(3, message(3));
-    let words = stage.now().await;
-    let expected = "position-mismatch[-..-] the hub has another history than before: it had the event with the sequence number 4, ";
-    assert!(words.starts_with(expected), "{words}");
+    assert_eq!(stage.now().await, earlier_than(4, position(3)));
 }
 
 /// The hub has named a later event, so a new receiver looks for it. It brings one from before the start, and works. From there on, no time runs.
@@ -1012,6 +1016,17 @@ async fn an_event_that_is_passed_over_ends_a_look() {
     stage.breaks();
     assert_eq!(stage.now().await, "");
     assert_eq!(stage.places(), [4, 4, 4]);
+}
+
+/// What comes out if the hub had the event with the number `before`, and now gives this earlier one.
+pub(super) fn earlier_than(before: i64, now: EventPosition) -> String {
+    format!(
+        "position-mismatch[-..-] the hub has another history than before: it had the event with the sequence number {before}, enqueued at {}, and now gives the one \
+         with the number {}, enqueued at {}",
+        position(before).enqueued_time,
+        now.sequence_number,
+        now.enqueued_time
+    )
 }
 
 /// The hub's name for the number is another one, so the reader finds none.

@@ -108,6 +108,14 @@ fn each_message_with_very_many_entries_gives_what_its_case_says() {
                 assert_eq!(gap.position.sequence_number, NUMBER, "{name}");
                 assert_eq!(gap.position.enqueued_time, Timestamp::new(TIME), "{name}");
                 assert_eq!(gap.offset, OFFSET, "{name}");
+                // One case has another fault behind that one, and the reader may name either.
+                let has_two = name == "one-over-with-a-fault-behind-it";
+                let fault = gap.why.fault;
+                assert!(
+                    fault == MessageFault::TooManyEntries
+                        || (has_two && fault == MessageFault::InvalidCount),
+                    "{name}: {fault:?}"
+                );
                 gaps += 1;
             }
             Err(LiveError::Event { fault, .. }) => {

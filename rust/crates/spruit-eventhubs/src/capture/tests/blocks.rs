@@ -405,15 +405,13 @@ fn a_wrong_marker_comes_before_a_count_that_does_not_fit() {
 /// Order: the marker is checked before the data is decompressed.
 #[test]
 fn a_wrong_marker_comes_before_a_corrupt_stream() {
-    let bytes = [
-        long(2),
-        sized(&[RESERVED_TYPE]),
-        b"another-sync-mrk".to_vec(),
-    ]
-    .concat();
-    let result = refusal(&file(b"deflate", &[bytes]), Limits::default());
-    assert!(
-        matches!(result, DecodeError::BadSyncMarker { .. }),
-        "{result:?}"
+    let data = [long(2), sized(&[RESERVED_TYPE])].concat();
+    let refused = DecodeError::BadSyncMarker {
+        offset: first_block(b"deflate") + data.len(),
+    };
+    let bytes = [data, b"another-sync-mrk".to_vec()].concat();
+    assert_eq!(
+        refusal(&file(b"deflate", &[bytes]), Limits::default()),
+        refused
     );
 }
