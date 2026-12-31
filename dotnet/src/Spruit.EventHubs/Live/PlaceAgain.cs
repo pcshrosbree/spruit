@@ -14,13 +14,22 @@ internal enum PlaceAgainStep
     /// <summary>The message is new, though what was awaited has not come back: it may be missing (<see cref="PlaceAgain.NeedNotComeBack"/>).</summary>
     New,
 
-    /// <summary>The hub gives something else than before the break. The read can't go on here.</summary>
+    /// <summary>The message is new, and the hub no longer has what was awaited. So events can be missing before it (ITEM-18, "A lost place").</summary>
+    Lost,
+
+    /// <summary>The hub has another event under the number of the one that was awaited (ITEM-18, "A mismatch"). The read can't go on here.</summary>
+    Mismatch,
+
+    /// <summary>The number is lower than the one at which the hub was opened, or doesn't rise. The read can't go on here.</summary>
+    Falls,
+
+    /// <summary>The hub gives something else than before the break, in another way than the ones above. The read can't go on here.</summary>
     Another,
 }
 
 /// <summary>
-/// Says whether the hub gives again what it had given before a break. Only then does the read go on, unless <see cref="NeedNotComeBack"/> says otherwise. The number alone proves nothing: a hub that has moved to its other
-/// region can give a new event under an old number.
+/// Says whether the hub gives again what it had given before a break, or has removed it since. The number alone proves nothing: a hub that has moved to its other region can give a
+/// new event under an old number.
 /// </summary>
 /// <remarks>
 /// It remembers two events at most: the last one that the read has given, and the newest one behind it that could not be read. Those between the two need not be
@@ -44,6 +53,13 @@ internal sealed class PlaceAgain(Reference? last, Reference? unreadable)
     /// <summary>The event that has to come back next. Null if there is none.</summary>
     public Reference? Awaited => _lastIsBack ? unreadable : last;
 
+    /// <summary>
+    /// Whether a message with this number, as the next one, shows that the hub has removed what was awaited. The hub removes its oldest events first. So only the first message can
+    /// show that: if an older one has come back, what is missing behind it has not gone by its age.
+    /// </summary>
+    public bool IsLostAt(long number) =>
+        _before is null && !NeedNotComeBack && number > (unreadable ?? last)?.Position.SequenceNumber;
+
     /// <summary>Takes the hub's next message. Only after <see cref="PlaceAgainStep.NotYet"/> is there another one.</summary>
     /// <param name="came">Its number, time and offset. A message without one of them ends the read before this is asked.</param>
     /// <param name="isReadable">
@@ -52,18 +68,28 @@ internal sealed class PlaceAgain(Reference? last, Reference? unreadable)
     public PlaceAgainStep Take(Reference came, bool isReadable)
     {
         long number = came.Position.SequenceNumber;
-        if (number <= _before)
+        if (number <= _before || number < last?.Position.SequenceNumber)
         {
-            return PlaceAgainStep.Another;
+            return PlaceAgainStep.Falls;
         }
+        bool isLost = IsLostAt(number);
         _before = number;
+        if (isLost)
+        {
+            return PlaceAgainStep.Lost;
+        }
         if (NeedNotComeBack && number > (unreadable ?? last)?.Position.SequenceNumber)
         {
             return PlaceAgainStep.New;
         }
-        if (NeedNotComeBack && !_lastIsBack && unreadable is not null && number > last?.Position.SequenceNumber)
+        if (!_lastIsBack && unreadable is not null && number > last?.Position.SequenceNumber)
         {
+            // The last event has gone, and what was reported behind it is still there. All between the two was seen, so nothing is missing.
             _lastIsBack = true;
+        }
+        if (Awaited is { } awaited && number == awaited.Position.SequenceNumber && came.Position != awaited.Position)
+        {
+            return PlaceAgainStep.Mismatch;
         }
         if (!_lastIsBack)
         {

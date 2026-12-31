@@ -7,6 +7,11 @@ using Spruit.EventHubs.Retries;
 
 namespace Spruit.EventHubs.Live;
 
+/// <summary>The hub no longer has the last event of the read, and gives a later one first.</summary>
+/// <param name="Number">The number of that one.</param>
+/// <param name="Found">That event. Null if its time can't be used.</param>
+internal sealed record PlaceGone(long Number, EventPosition? Found);
+
 /// <summary>
 /// What came of one wait of a <see cref="LastingReceiver"/>: new messages, the end, that events have gone, or nothing because the caller gave the wait up.
 /// </summary>
@@ -29,6 +34,12 @@ internal readonly record struct LastingDelivery
     /// The hub has removed everything that it had behind the last event, or from the start on, and nothing has come since. It is said once, and the read goes on (decision 0166).
     /// </summary>
     public bool IsGone { get; private init; }
+
+    /// <summary>
+    /// Events can be missing before what came: before the first of the messages, or before the message that ends the read. Null if the hub still had the last event, or if no gap item
+    /// is due.
+    /// </summary>
+    public PlaceGone? Lost { get; init; }
 
     /// <summary>All has gone.</summary>
     public static LastingDelivery Gone => new() { IsGone = true };
@@ -58,8 +69,8 @@ internal sealed record HubAccess(
 }
 
 /// <summary>
-/// A receiver that outlives its connection. After a break it opens the hub again at the last event, and goes on only if the hub gives that event again as it was or names it as
-/// its newest one, or if a gap item covers what comes next (decision 0166). The caller gets new messages alone, and hears nothing of the break (decision 0110).
+/// A receiver that outlives its connection. After a break it opens the hub again at the last event. The caller gets new messages alone, and hears nothing of the break (decision 0110),
+/// unless the hub no longer has that event: then it hears that events can be missing. If the hub gives anything else, the read ends.
 /// </summary>
 /// <remarks>
 /// For one caller at a time, who closes it only between two calls. If the caller gives a wait up, all stays as it is: an opening goes on, and the next call waits for the same one. Until one of
@@ -113,8 +124,8 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
     /// </summary>
     private LiveEventReader? _look;
 
-    /// <summary>New messages that came behind the proof, in the same delivery.</summary>
-    private IReadOnlyList<ReadOnlyMemory<byte>>? _rest;
+    /// <summary>New messages that came with the proof of the place, or with the sign that it is lost.</summary>
+    private LastingDelivery? _rest;
 
     /// <summary>The strategy has yet to hear that this receiver works.</summary>
     private bool _owesRepair;
@@ -218,7 +229,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
             if (_rest is { } rest)
             {
                 _rest = null;
-                return new LastingDelivery(rest);
+                return rest;
             }
             RangeReply? reply = null;
             HubDelivery delivery;
@@ -471,7 +482,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
         {
             return Compare(_proof, _look!, messages); // It comes with the proof.
         }
-        _rest = messages;
+        _rest = new LastingDelivery(messages);
         IsProven();
         return null;
     }
@@ -550,7 +561,11 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
             LiveReading reading = look.Read(messages[at].Span);
             if (reading.Error is { } error)
             {
-                return EndByAnswer(LiveFailure.Of(error));
+                PlaceGone? gone =
+                    error.SequenceNumber is { } number && proof.IsLostAt(number)
+                        ? new PlaceGone(number, error.EnqueuedTime is { } time ? new EventPosition(number, time) : null)
+                        : null;
+                return EndByAnswer(LiveFailure.Of(error)) with { Lost = gone };
             }
             (Reference came, bool isReadable) = Which(reading);
             PlaceAgainStep step = proof.Take(came, isReadable);
@@ -558,10 +573,23 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
             {
                 case PlaceAgainStep.Proven:
                 case PlaceAgainStep.New:
-                    int next = step is PlaceAgainStep.New ? at : at + 1;
-                    _rest = next < messages.Count ? [.. messages.Skip(next)] : null;
+                case PlaceAgainStep.Lost:
+                    int next = step is PlaceAgainStep.Proven ? at + 1 : at;
+                    PlaceGone? lost =
+                        step is PlaceAgainStep.Lost ? new PlaceGone(came.Position.SequenceNumber, came.Position) : null;
+                    _rest =
+                        next < messages.Count ? new LastingDelivery([.. messages.Skip(next)]) { Lost = lost } : null;
                     IsProven();
                     return null;
+                case PlaceAgainStep.Mismatch:
+                    return EndByAnswer(LiveFailure.Of(new Mismatch(proof.Awaited!, came))); // It is the one with that number.
+                case PlaceAgainStep.Falls:
+                    LiveError falls = new(
+                        LiveFault.SequenceNumberNotRising,
+                        came.Position.SequenceNumber,
+                        came.Position.EnqueuedTime
+                    );
+                    return EndByAnswer(LiveFailure.Of(falls));
                 case PlaceAgainStep.Another:
                     return EndByAnswer(LiveFailure.Of(new PlaceLost(proof.Awaited!, came))); // There is one, or nothing would have to be proven.
                 default:

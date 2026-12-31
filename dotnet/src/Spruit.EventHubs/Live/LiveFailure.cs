@@ -5,7 +5,8 @@ using Spruit.EventHubs.Retries;
 namespace Spruit.EventHubs.Live;
 
 /// <summary>
-/// After a break, the hub does not give again what it had given before. So nobody can tell whether events are missing in between (decision 0110).
+/// After a break, the hub refuses the last event's place, or gives something in its place that age alone doesn't explain. So nobody can tell whether events are missing in between
+/// (decision 0110).
 /// </summary>
 /// <param name="Expected">The event that had to come again, as the hub had given it.</param>
 /// <param name="Found">What the hub gives instead. Null if it refuses the place.</param>

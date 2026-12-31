@@ -25,11 +25,11 @@ public sealed class PlaceAgainTests
 
     /// <summary>Only one of the three fields differs in each row.</summary>
     [Theory]
-    [InlineData("a greater number")]
-    [InlineData("a lower number")]
-    [InlineData("the time")]
-    [InlineData("the offset")]
-    public void Take_SomethingElseFirst_IsAnother(string what)
+    [InlineData("a greater number", nameof(PlaceAgainStep.Lost))]
+    [InlineData("a lower number", nameof(PlaceAgainStep.Falls))]
+    [InlineData("the time", nameof(PlaceAgainStep.Mismatch))]
+    [InlineData("the offset", nameof(PlaceAgainStep.Another))]
+    public void Take_SomethingElseFirst_SaysWhatItMeans(string what, string step)
     {
         Reference last = Event(5);
         Reference came = what switch
@@ -39,7 +39,7 @@ public sealed class PlaceAgainTests
             "the time" => Event(5, seconds: 1),
             _ => Event(5, offset: "51"),
         };
-        new PlaceAgain(last, unreadable: null).Take(came, isReadable: true).ShouldBe(PlaceAgainStep.Another);
+        new PlaceAgain(last, unreadable: null).Take(came, isReadable: true).ShouldBe(Enum.Parse<PlaceAgainStep>(step));
     }
 
     [Fact]
@@ -73,13 +73,13 @@ public sealed class PlaceAgainTests
     }
 
     [Theory]
-    [InlineData("it can be read now")]
-    [InlineData("the time")]
-    [InlineData("the offset")]
-    [InlineData("one behind it")]
-    [InlineData("a readable one before it")]
-    [InlineData("the last event once more")]
-    public void Take_SomethingElseThanTheNewestUnreadableOne_IsAnother(string what)
+    [InlineData("it can be read now", nameof(PlaceAgainStep.Another))]
+    [InlineData("the time", nameof(PlaceAgainStep.Mismatch))]
+    [InlineData("the offset", nameof(PlaceAgainStep.Another))]
+    [InlineData("one behind it", nameof(PlaceAgainStep.Another))]
+    [InlineData("a readable one before it", nameof(PlaceAgainStep.Another))]
+    [InlineData("the last event once more", nameof(PlaceAgainStep.Falls))]
+    public void Take_SomethingElseThanTheNewestUnreadableOne_SaysWhatItMeans(string what, string step)
     {
         PlaceAgain place = new(Event(5), Event(8));
         place.Take(Event(5), isReadable: true).ShouldBe(PlaceAgainStep.NotYet);
@@ -92,7 +92,24 @@ public sealed class PlaceAgainTests
             "a readable one before it" => (Event(7), true),
             _ => (Event(5), false),
         };
-        place.Take(came, isReadable).ShouldBe(PlaceAgainStep.Another);
+        place.Take(came, isReadable).ShouldBe(Enum.Parse<PlaceAgainStep>(step));
+    }
+
+    /// <summary>A message that can't be used can still show the loss by its number: only as the first one, and only above the newest event that was seen.</summary>
+    [Theory]
+    [InlineData(9, false, false, true)]
+    [InlineData(8, false, false, false)]
+    [InlineData(9, true, false, false)]
+    [InlineData(9, false, true, false)]
+    public void IsLostAt_ByItsNumberAlone_IsSoForTheFirstMessage(long number, bool isLater, bool isCovered, bool isLost)
+    {
+        PlaceAgain place = new(Event(5), Event(8)) { NeedNotComeBack = isCovered };
+        if (isLater)
+        {
+            place.Take(Event(6), isReadable: false).ShouldBe(PlaceAgainStep.NotYet);
+        }
+
+        place.IsLostAt(number).ShouldBe(isLost);
     }
 
     [Fact]
@@ -104,7 +121,7 @@ public sealed class PlaceAgainTests
 
     /// <summary>
     /// Any history behind the last event, of which the newest unreadable one is remembered. The same history proves the place at that one and not before. If one
-    /// field of one of the two remembered events differs, or the newest one is missing, the place is never proven.
+    /// field of one of the two remembered events differs, the place is never proven.
     /// </summary>
     [Fact]
     public void Take_AnyHistory_IsProvenOnlyIfBothComeBackAsTheyWere() =>
@@ -154,7 +171,42 @@ public sealed class PlaceAgainTests
                     else
                     {
                         said.ShouldNotContain(PlaceAgainStep.Proven);
-                        said[^1].ShouldBe(PlaceAgainStep.Another);
+                        // Which of them it is, the tests above show.
+                        said[^1].ShouldBeOneOf(PlaceAgainStep.Lost, PlaceAgainStep.Mismatch, PlaceAgainStep.Another);
+                    }
+                }
+            );
+
+    /// <summary>
+    /// The hub has removed any number of its oldest events since the break, and a new one has come. As long as the newest event that was seen is still there, nothing is missing.
+    /// Once that has gone, the new event shows the loss.
+    /// </summary>
+    [Fact]
+    public void Take_TheOldestEventsHaveGone_IsLostOnlyOnceTheNewestSeenHasGoneToo() =>
+        Gen.Select(Gen.Int[0, 6].Array[0, 5], Gen.Int[0, 6])
+            .Sample(
+                (steps, gone) =>
+                {
+                    List<Reference> history = [Event(5)];
+                    foreach (int step in steps)
+                    {
+                        history.Add(Event(history[^1].Position.SequenceNumber + 1 + step));
+                    }
+                    PlaceAgain place = new(history[0], history.Count > 1 ? history[^1] : null);
+                    List<PlaceAgainStep> said = [];
+                    foreach (Reference came in history.Skip(gone))
+                    {
+                        said.Add(place.Take(came, isReadable: came == history[0]));
+                    }
+                    if (said.Count > 0)
+                    {
+                        said[^1].ShouldBe(PlaceAgainStep.Proven);
+                        said.SkipLast(1).ShouldAllBe(static step => step == PlaceAgainStep.NotYet);
+                    }
+                    else
+                    {
+                        long next = history[^1].Position.SequenceNumber + 1;
+                        place.Take(Event(next), isReadable: true).ShouldBe(PlaceAgainStep.Lost);
                     }
                 }
             );

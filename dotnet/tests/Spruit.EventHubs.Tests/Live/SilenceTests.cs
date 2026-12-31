@@ -564,9 +564,31 @@ public sealed class SilenceTests
         _question.Asked.ShouldBe(1);
     }
 
-    /// <summary>The look finds something else than event 4. The way on from there isn't built, so the read ends, as after a break.</summary>
+    /// <summary>The look finds event 6 first. The hub no longer has event 4, and the item for that comes once: the next silence finds the hub's newest event in hand.</summary>
+    [Fact]
+    public async Task Read_TheLookFindsALaterEvent_ReportsTheLossOnce()
+    {
+        (HubReader reader, Task<PartitionItem> reading) = await SilentBehindFourAsync();
+        HubNames(newest: 6);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(Message(6));
+
+        await ShouldReportAsync(reader, reading, Gone(last: 4) with { NextFound = Position(6) });
+        await ShouldGiveAsync(reader, ReadAsync(reader), 6);
+        reading = ReadAsync(reader);
+        await FallSilentAsync(isRepaired: true);
+        HubNames(newest: 6);
+        await WaitsForAsync(s_silence);
+        _hub.Give(Message(7));
+
+        await ShouldGiveAsync(reader, reading, 7);
+
+        (_hub.Openings, _question.Asked).ShouldBe((2, 2));
+        reader.Close();
+    }
+
+    /// <summary>The look finds something else than event 4, and not a later one. The read ends, as after a break.</summary>
     [Theory]
-    [InlineData("a later event")]
     [InlineData("another event")]
     [InlineData("a refusal")]
     public async Task Read_TheLookFindsAnotherPlace_EndsTheRead(string what)
@@ -574,7 +596,6 @@ public sealed class SilenceTests
         (HubReader reader, Task<PartitionItem> reading) = await SilentBehindFourAsync();
         Reference? found = what switch
         {
-            "a later event" => Event(5),
             "another event" => Event(4) with { Offset = "101" },
             _ => null,
         };

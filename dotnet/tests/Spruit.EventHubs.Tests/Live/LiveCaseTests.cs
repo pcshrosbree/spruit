@@ -22,14 +22,14 @@ namespace Spruit.EventHubs.Tests.Live;
 public sealed class LiveCaseTests
 {
     /// <summary>So that cases cannot get lost. There can be more, and each is read.</summary>
-    private const int AtLeast = 84;
+    private const int AtLeast = 89;
 
     internal const int MostEntries = 16_384;
 
     /// <summary>The step in which the open receiver ends, and events come while none is open.</summary>
     internal const string Breaks = "link_breaks";
 
-    /// <summary>Beside events that come: the hub has removed its oldest ones up to this number before the open receiver gives anything.</summary>
+    /// <summary>Beside events that come, or a break: the hub has removed its oldest ones up to this number before the open receiver, or the next one, gives anything.</summary>
     private const string AgesOut = "ages_out";
 
     /// <summary>The step in which nothing happens until one of the reader's set times is over.</summary>
@@ -273,6 +273,7 @@ public sealed class LiveCaseTests
                 bool isBreak = step.TryGetProperty(Breaks, out JsonElement last);
                 long upTo = (isBreak ? last : step.GetProperty("arrives")).GetInt64();
                 HeldEvent[] next = [.. events.Where(one => one.Number > newest && one.Number <= upTo)];
+                long gone = step.TryGetProperty(AgesOut, out JsonElement number) ? number.GetInt64() : -1;
                 newest = upTo;
                 if (isBreak)
                 {
@@ -281,14 +282,13 @@ public sealed class LiveCaseTests
                     {
                         // The receiver that ends is one of them.
                         openings = hub.Openings.Count;
-                        hub.Partition().Arrive(next);
+                        hub.Partition().ArriveAndAgeOut(gone, next);
                     });
                     // The stream would be the same without a break. So the reader has to ask for another receiver.
                     await SignInStage.UntilAsync(() => hub.Openings.Count > openings || reading.IsCompleted);
                 }
                 else
                 {
-                    long gone = step.TryGetProperty(AgesOut, out JsonElement number) ? number.GetInt64() : -1;
                     hub.Partition().ArriveAndAgeOut(gone, next);
                     await hasArrived();
                 }

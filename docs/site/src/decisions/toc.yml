@@ -318,3 +318,5 @@
   href: ../../../decisions/0168-how-a-send-in-rust-tells-what-became-of-its-events.md
 - name: "0169. A probable match in the hub names no next event"
   href: ../../../decisions/0169-a-probable-match-in-the-hub-names-no-next-event.md
+- name: "0170. A lost place behind an unreadable event"
+  href: ../../../decisions/0170-a-lost-place-behind-an-unreadable-event.md
