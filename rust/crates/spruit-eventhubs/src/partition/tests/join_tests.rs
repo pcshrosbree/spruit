@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use tokio::time;
 
 use super::made_files::FileMaker;
+use super::shelf::Shelf;
 use super::{EventPosition, Files, Timestamp, start_of};
 use crate::canonical_form::{cases, json_of, written, written_gap};
 use crate::capture::limits::Limits;
@@ -28,6 +29,7 @@ use crate::live::tests::messages::{message, message_with, time_of, unreadable, w
 use crate::live::tests::stand_in::questions::{Answer, range_at};
 use crate::live::tests::stand_in::{HandsOver, StandIn, StandInReceiver};
 use crate::live::tests::strategies::{Call, Noting, asking, at_once, silence, usual};
+use crate::partition::behind_the_files::WaitTimes;
 use crate::partition::files_error::FilesError;
 use crate::partition::join::{Beginning, Known, Remembered, beginning};
 use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError, JoinedTimes, Origin};
@@ -41,7 +43,11 @@ const ANSWER_TIME: Duration = Duration::from_secs(10);
 /// How long the read waits in these tests.
 const TIMES: JoinedTimes = JoinedTimes {
     answer: ANSWER_TIME,
-    check_interval: Duration::from_secs(12),
+    waits: WaitTimes {
+        listing_interval: Duration::from_secs(1),
+        check_interval: Duration::from_secs(12),
+        silence: Duration::from_secs(30),
+    },
 };
 
 fn at(sequence_number: i64, milliseconds: i64) -> EventPosition {
@@ -133,7 +139,14 @@ async fn no_silence_counts_while_the_read_only_looks_at_the_hub() {
         silence: silence(ANSWER_TIME / 5),
         ..at_once()
     };
-    let mut read = JoinedRead::new(files, hub.clone(), 10, TIMES, access);
+    let mut read = JoinedRead::new(
+        files,
+        Shelf::with(&listed).later(),
+        hub.clone(),
+        10,
+        TIMES,
+        access,
+    );
     let first = time::timeout(ANSWER_TIME * 2, read.next()).await;
     assert!(matches!(
         first,
@@ -154,7 +167,14 @@ async fn the_item_behind_a_silence_covers_the_remembered_event() {
             silence: silence(Duration::from_secs(60)),
             ..at_once()
         };
-        let mut read = JoinedRead::new(files, hub.clone(), 10, TIMES, access);
+        let mut read = JoinedRead::new(
+            files,
+            Shelf::with(&listed).later(),
+            hub.clone(),
+            10,
+            TIMES,
+            access,
+        );
         assert_eq!(all(&mut read).0, "1l ");
         hub.removes_up_to(1);
         hub.has_given(2);
@@ -179,9 +199,8 @@ async fn the_item_behind_a_silence_covers_the_remembered_event() {
 }
 
 /// The cases with files that no run plays yet, each with what the read lacks for it.
-const LEFT_OUT: [(&str, &str); 34] = [
-    ("a-file-comes-behind-the-remembered-event", NEW_FILES),
-    ("a-file-comes-with-the-remembered-event", NEW_FILES),
+const LEFT_OUT: [(&str, &str); 31] = [
+    ("a-file-comes-behind-the-remembered-event", KNOWN_EVENT),
     ("after-an-offset-that-the-hub-gives-to-another-event", START),
     ("an-offset-that-neither-hub-nor-file-has", START),
     (
@@ -218,23 +237,16 @@ const LEFT_OUT: [(&str, &str); 34] = [
     ("at-an-offset-and-the-hubs-other-event-is-unreadable", START),
     ("at-an-offset-that-the-hub-gives-to-another-event", START),
     ("at-an-offset-that-the-hub-has-removed", START),
-    ("caught-up-and-the-hub-has-another-event", NEW_FILES),
-    ("caught-up-and-the-hub-lacks-the-event", NEW_FILES),
     ("live-first-and-both-hold-the-start", LIVE_FIRST),
     ("live-first-and-the-hub-lacks-the-start", LIVE_FIRST),
     ("newest-when-the-files-hold-events-too", START),
-    ("resume-and-the-files-fall-silent-before-the-hub", NEW_FILES),
-    (
-        "the-files-fall-silent-and-the-hub-has-another-event",
-        NEW_FILES,
-    ),
-    (
-        "the-files-fall-silent-and-the-hub-lacks-the-event",
-        NEW_FILES,
-    ),
+    ("resume-and-the-files-fall-silent-before-the-hub", STALL),
+    ("the-files-fall-silent-and-the-hub-has-another-event", STALL),
+    ("the-files-fall-silent-and-the-hub-lacks-the-event", STALL),
 ];
 const START: &str = "it begins at no time and no offset, and not at the newest event";
-const NEW_FILES: &str = "it looks for no new files, and waits behind the last one only while the hub has had no later event";
+const KNOWN_EVENT: &str = "it ends with an error where the item known-event-missing is due";
+const STALL: &str = "it ends with an error once the files have been silent for too long, and doesn't go live without their last event";
 const LIVE_FIRST: &str = "it knows no read that is live first";
 
 type Read<'f> = JoinedRead<'f, StandIn>;
@@ -259,6 +271,7 @@ fn named(error: &JoinedReadError) -> (&'static str, Option<&Reference>) {
             ("position-mismatch", Some(&both.found))
         }
         JoinedReadError::Files(_)
+        | JoinedReadError::Storage(_)
         | JoinedReadError::Hub(_)
         | JoinedReadError::NoAnswer { .. }
         | JoinedReadError::TwoEventsOneWithoutOffset { .. }
@@ -305,10 +318,29 @@ fn takes(read: &mut Read<'_>, asked: &Value, lines: &mut Vec<Value>) -> bool {
     true
 }
 
+/// Whether the read has come to the end of its files and waits there. No receiver is open between two checks. In the hub, one is.
+fn rests_behind_the_files(lines: &[Value]) -> bool {
+    let mut lines = lines.iter().rev();
+    lines
+        .find(|line| line.get("event").is_some() || line.get("mode_change").is_some())
+        .is_some_and(|line| line["event"]["origin"] == "files")
+}
+
+/// If a file comes in this step, it is there now, and the time goes on up to the next listing. No other time runs out meanwhile.
+async fn comes(step: &Value, folder: &Path, shelf: &Shelf) -> bool {
+    let Some(file) = step.get("file_comes") else {
+        return false;
+    };
+    shelf.gets(Ok(fs::read(folder.join(file.as_str().unwrap())).unwrap()));
+    time::advance(TIMES.waits.listing_interval).await;
+    true
+}
+
 async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
     let name = format!("{}, {hands_over:?}", folder.display());
     let files = Files::of_case(folder, asked);
     let listed = files.listed();
+    let shelf = Shelf::with(&listed);
     let mut hub = Hub::of_case(folder, asked, hands_over);
     let limits = Limits::default();
     let (stand_in, entries) = (hub.stand_in.clone(), limits.max_map_entries);
@@ -324,14 +356,30 @@ async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
             panic!("{name}");
         };
         let files = FilesRead::new(&listed, Start::Earliest, limits);
-        JoinedRead::from_a_checkpoint(files, resume, stand_in, entries, TIMES, at_once())
+        JoinedRead::from_a_checkpoint(
+            files,
+            shelf.later(),
+            resume,
+            stand_in,
+            entries,
+            TIMES,
+            at_once(),
+        )
     } else if let Some(number) = number {
         let files = FilesRead::new(&listed, Start::AtNumber(number), limits);
         let number = SoughtStart::at(Some(number)).unwrap();
-        JoinedRead::at_a_number(files, number, stand_in, entries, TIMES, at_once())
+        JoinedRead::at_a_number(
+            files,
+            shelf.later(),
+            number,
+            stand_in,
+            entries,
+            TIMES,
+            at_once(),
+        )
     } else {
         let files = MemoryRead::from_the_earliest(&listed, limits);
-        JoinedRead::new(files, stand_in, entries, TIMES, at_once())
+        JoinedRead::new(files, shelf.later(), stand_in, entries, TIMES, at_once())
     };
     let (mut lines, mut at_rest) = (Vec::new(), Vec::new());
     let mut rests = takes(&mut read, asked, &mut lines);
@@ -346,6 +394,7 @@ async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
                 assert_eq!(time, "answer-time", "{name}");
                 time::advance(ANSWER_TIME).await;
             }
+            None if comes(step, folder, &shelf).await => {}
             None => hub.does(step),
         }
         rests = takes(&mut read, asked, &mut lines);
@@ -357,7 +406,8 @@ async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
         .map(|line| serde_json::from_str(line).unwrap());
     assert_eq!(lines, expected.collect::<Vec<Value>>(), "{name}");
     assert_eq!(json!(at_rest), asked["lines_at_rest"], "{name}");
-    assert_eq!(hub.stand_in.still_open(), usize::from(rests), "{name}");
+    let open = usize::from(rests && !rests_behind_the_files(&lines));
+    assert_eq!(hub.stand_in.still_open(), open, "{name}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -380,7 +430,7 @@ async fn the_cases_with_files_from_any_start_but_those_left_out_give_their_strea
     }
     assert!(not_met.is_empty(), "there are no such cases: {not_met:?}");
     // So that cases cannot get lost.
-    assert!(played >= 39, "{played}");
+    assert!(played >= 42, "{played}");
 }
 
 /// Files with one block each. The events have the times and the offsets of [`message`].
@@ -449,6 +499,7 @@ fn with<T>(files: &Files, hub: &StandIn, test: impl FnOnce(&mut Read<'_>) -> T) 
     let listed = files.listed();
     test(&mut JoinedRead::new(
         MemoryRead::from_the_earliest(&listed, Limits::default()),
+        Shelf::with(&listed).later(),
         hub.clone(),
         10,
         TIMES,
@@ -505,7 +556,14 @@ async fn a_silent_hub_ends_the_read_before_the_first_event() {
     let files = files_with(&[&[1]]);
     let listed = files.listed();
     let files = MemoryRead::from_the_earliest(&listed, Limits::default());
-    let mut read = JoinedRead::new(files, hub.clone(), 10, TIMES, usual());
+    let mut read = JoinedRead::new(
+        files,
+        Shelf::with(&listed).later(),
+        hub.clone(),
+        10,
+        TIMES,
+        usual(),
+    );
     // One answer time covers the whole look, with all its openings (decision 0067, point 2).
     hub.answers_no_opening();
     assert!(call(&mut read).is_none());
@@ -535,7 +593,14 @@ async fn an_event_that_has_come_counts_however_late_the_program_looks() {
     let files = files_with(&[&[1]]);
     let listed = files.listed();
     let files = MemoryRead::from_the_earliest(&listed, Limits::default());
-    let mut read = JoinedRead::new(files, hub.clone(), 10, TIMES, usual());
+    let mut read = JoinedRead::new(
+        files,
+        Shelf::with(&listed).later(),
+        hub.clone(),
+        10,
+        TIMES,
+        usual(),
+    );
     assert!(call(&mut read).is_none());
     time::advance(ANSWER_TIME * 6).await;
     gets(&hub, [1]);
@@ -555,7 +620,14 @@ async fn a_hub_that_lets_nobody_in_ends_the_read_with_why() {
         let files = MemoryRead::from_the_earliest(&listed, Limits::default());
         let strategy = Noting::waiting([Some(Duration::ZERO), Some(ANSWER_TIME * 2)]);
         let access = asking(strategy, None);
-        let mut read = JoinedRead::new(files, hub.clone(), 10, TIMES, access);
+        let mut read = JoinedRead::new(
+            files,
+            Shelf::with(&listed).later(),
+            hub.clone(),
+            10,
+            TIMES,
+            access,
+        );
         assert!(call(&mut read).is_none());
         let why = if has_failed {
             hub.fails_openings([(EndingKind::TooBusy, Step::OpeningTheReceiver, None)]);
@@ -583,7 +655,14 @@ async fn tries_that_end_before_the_answer_time_end_the_read() {
     let listed = files.listed();
     let files = MemoryRead::from_the_earliest(&listed, Limits::default());
     let access = asking(Noting::waiting([]), Some(ANSWER_TIME / 2));
-    let mut read = JoinedRead::new(files, hub.clone(), 10, TIMES, access);
+    let mut read = JoinedRead::new(
+        files,
+        Shelf::with(&listed).later(),
+        hub.clone(),
+        10,
+        TIMES,
+        access,
+    );
     assert!(call(&mut read).is_none());
     time::advance(ANSWER_TIME / 2).await;
     let (words, error) = all(&mut read);
@@ -678,19 +757,23 @@ async fn the_hub_does_not_go_past_the_first_event_of_the_files() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_hub_that_lacks_the_last_event_ends_the_read() {
+async fn a_hub_that_lacks_the_last_event_ends_the_read_once_the_files_have_been_silent() {
     for hands_over in BOTH_WAYS {
         let hub = hub_with(hands_over, [1, 2, 3, 6]);
-        with(&files_with(&[&[1, 2, 3]]), &hub, |read| {
-            assert!(matches!(call(read), Some(Some(Ok(_)))));
-            hub.removes_up_to(3);
-            let (words, error) = all(read);
-            assert_eq!(words, "");
-            assert!(
-                matches!(error, Some(JoinedReadError::HubLacksTheLast { last, next })
-                if last == at(3, time_of(3)) && next == Some(at(6, time_of(6))))
-            );
-        });
+        let files = files_with(&[&[1, 2, 3]]);
+        let listed = files.listed();
+        let files = MemoryRead::from_the_earliest(&listed, Limits::default());
+        let later = Shelf::with(&listed).later();
+        let mut read = JoinedRead::new(files, later, hub.clone(), 10, TIMES, at_once());
+        assert!(matches!(call(&mut read), Some(Some(Ok(_)))));
+        hub.removes_up_to(3);
+        assert!(matches!(all(&mut read), (words, None) if words.is_empty()));
+        let next = time::timeout(TIMES.waits.silence * 2, read.next()).await;
+        assert!(
+            matches!(next, Ok(Some(Err(JoinedReadError::HubLacksTheLast { last, next })))
+            if last == at(3, time_of(3)) && next == Some(at(6, time_of(6))))
+        );
+        assert!(read.next().await.is_none());
         assert_eq!((hub.openings(), hub.still_open()), (2, 0));
     }
 }
@@ -705,31 +788,39 @@ async fn a_panic_of_the_strategy_goes_before_a_missing_last_event() {
         let files = MemoryRead::from_the_earliest(&listed, Limits::default());
         let strategy = Noting::waiting([]);
         let access = asking(Arc::clone(&strategy), None);
-        let mut read = JoinedRead::new(files, hub.clone(), 10, TIMES, access);
+        let mut read = JoinedRead::new(
+            files,
+            Shelf::with(&listed).later(),
+            hub.clone(),
+            10,
+            TIMES,
+            access,
+        );
         assert!(matches!(call(&mut read), Some(Some(Ok(_)))));
         hub.removes_up_to(3);
         hub.gets(6, without_an_offset(6));
         if panics {
             strategy.panics_in(Call::Ended);
         }
-        let (words, error) = all(&mut read);
-        assert_eq!(words, "");
+        let next = time::timeout(TIMES.waits.silence * 2, read.next()).await;
         if panics {
             assert!(matches!(
-                error,
-                Some(JoinedReadError::Hub(LiveReadError::StrategyPanicked(_)))
+                next,
+                Ok(Some(Err(JoinedReadError::Hub(
+                    LiveReadError::StrategyPanicked(_)
+                ))))
             ));
         } else {
             assert!(matches!(
-                error,
-                Some(JoinedReadError::HubLacksTheLast { .. })
+                next,
+                Ok(Some(Err(JoinedReadError::HubLacksTheLast { .. })))
             ));
         }
     }
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_hub_with_another_event_at_the_end_of_the_files_ends_the_read() {
+async fn a_hub_with_another_event_at_the_end_of_the_files_gives_an_item() {
     for hands_over in BOTH_WAYS {
         let hub = hub_with(hands_over, [1]);
         hub.gets(2, message_with(2, 7, "secret-1"));
@@ -738,8 +829,7 @@ async fn a_hub_with_another_event_at_the_end_of_the_files_ends_the_read() {
         let files = made([json!({ "blocks": [last], "fault": null })]);
         let (words, error) = with(&files, &hub, all);
         assert_eq!(words, "1f 2f position-mismatch ");
-        let error = error.unwrap();
-        two_events(&error, (time_of(2), "secret-2"), (7, "secret-1"));
+        assert!(error.is_none());
         assert_eq!(hub.still_open(), 0);
     }
 }
@@ -792,14 +882,21 @@ async fn a_silent_hub_keeps_the_read_behind_the_files() {
     let files = files_with(&[&[1, 2, 3]]);
     let listed = files.listed();
     let files = MemoryRead::from_the_earliest(&listed, Limits::default());
-    let mut read = JoinedRead::new(files, hub.clone(), 10, TIMES, usual());
+    let mut read = JoinedRead::new(
+        files,
+        Shelf::with(&listed).later(),
+        hub.clone(),
+        10,
+        TIMES,
+        usual(),
+    );
     assert!(matches!(call(&mut read), Some(Some(Ok(_)))));
     hub.removes_up_to(3);
     assert!(call(&mut read).is_none());
     time::advance(ANSWER_TIME).await;
     assert!(call(&mut read).is_none());
     assert_eq!((hub.openings(), hub.still_open()), (2, 0));
-    time::advance(TIMES.check_interval).await;
+    time::advance(TIMES.waits.check_interval).await;
     assert!(call(&mut read).is_none());
     assert_eq!((hub.openings(), hub.still_open()), (3, 1));
 }
@@ -839,7 +936,14 @@ async fn a_dropped_wait_loses_nothing_and_opens_nothing_again() {
         let files = files_with(&[&[1, 2]]);
         let listed = files.listed();
         let files = MemoryRead::from_the_earliest(&listed, Limits::default());
-        let mut read = JoinedRead::new(files, hub.clone(), 10, TIMES, usual());
+        let mut read = JoinedRead::new(
+            files,
+            Shelf::with(&listed).later(),
+            hub.clone(),
+            10,
+            TIMES,
+            usual(),
+        );
         // It waits for the opening of the look, and then for its event.
         hub.answers_no_opening();
         assert!(call(&mut read).is_none());
@@ -1038,7 +1142,14 @@ async fn a_jump_in_the_hub_has_the_answer_time_of_the_read() {
         answer: answer_time,
         ..TIMES
     };
-    let mut read = JoinedRead::new(files, hub.clone(), 10, times, usual());
+    let mut read = JoinedRead::new(
+        files,
+        Shelf::with(&listed).later(),
+        hub.clone(),
+        10,
+        times,
+        usual(),
+    );
     assert_eq!(all(&mut read).0, "1l ");
     time::advance(answer_time - Duration::from_millis(1)).await;
     assert!(call(&mut read).is_none());
@@ -1087,7 +1198,14 @@ async fn no_question_goes_out_behind_the_files_either_at_a_jump_over_the_remembe
         let files = files_with(&[&[1, 2]]);
         let listed = files.listed();
         let files = MemoryRead::from_the_earliest(&listed, Limits::default());
-        let mut read = JoinedRead::new(files, hub.clone(), 10, TIMES, usual());
+        let mut read = JoinedRead::new(
+            files,
+            Shelf::with(&listed).later(),
+            hub.clone(),
+            10,
+            TIMES,
+            usual(),
+        );
         let error = loop {
             match pin!(read.next()).poll(&mut Context::from_waker(Waker::noop())) {
                 Poll::Ready(Some(Ok(_))) => {}
@@ -1129,7 +1247,14 @@ async fn tries_that_end_right_behind_the_files_name_their_last_event() {
     let files = MemoryRead::from_the_earliest(&listed, Limits::default());
     let now = Some(Duration::ZERO);
     let access = asking(Noting::waiting([now, now, None]), None);
-    let mut read = JoinedRead::new(files, hub.clone(), 10, TIMES, access);
+    let mut read = JoinedRead::new(
+        files,
+        Shelf::with(&listed).later(),
+        hub.clone(),
+        10,
+        TIMES,
+        access,
+    );
     assert_eq!(all(&mut read).0, "1f 2f caught-up-at-2 ");
     hub.ends(EndingKind::ConnectionFailed, None);
     let error = all(&mut read).1.unwrap();

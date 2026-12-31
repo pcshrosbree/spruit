@@ -395,6 +395,11 @@ where
         *self.jumps.heard() = heard;
     }
 
+    /// All that the hub has said by now, to this read of it and before.
+    pub(crate) fn what_the_hub_said(&mut self) -> Heard {
+        *self.jumps.heard()
+    }
+
     /// The next item. It waits for as long as the hub has none. An error is the last thing that comes, and `None` follows.
     ///
     /// If the future is dropped, nothing is lost, and the next call goes on where it was.

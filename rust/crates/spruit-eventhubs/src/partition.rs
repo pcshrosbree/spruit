@@ -4,16 +4,25 @@
 //! the next file with events is compared (ITEM-18, "From blob to blob"). That is the last event given, or before the first
 //! one the event after which the read starts. The decoder's limits start anew with each file.
 
+#[cfg(feature = "storage")]
+pub(crate) mod behind_the_files;
+#[cfg(feature = "storage")]
+pub(crate) mod file_source;
 pub(crate) mod files_error;
 #[cfg(feature = "storage")]
 mod join;
 #[cfg(feature = "storage")]
 pub(crate) mod joined_read;
+#[cfg(feature = "storage")]
+pub(crate) mod later_read;
 pub(crate) mod listed_file;
 pub(crate) mod memory_read;
+#[cfg(feature = "storage")]
+pub(crate) mod new_files;
 pub(crate) mod resume;
 mod search;
 mod steps;
+mod walk;
 
 use std::iter::FusedIterator;
 
@@ -95,6 +104,9 @@ pub(crate) struct FilesRead<'f> {
     files: &'f [ListedFile<'f>],
     /// The place in the list of the file behind the one that was opened last, or could not be.
     next: usize,
+    /// The place in the list of the file with the last event that came out, or with the checkpoint's, as long as none has.
+    #[cfg(feature = "storage")]
+    last_event_in: Option<usize>,
     /// Until the read has begun.
     start: Option<Start>,
     open: Option<OpenFile<'f>>,
@@ -128,6 +140,8 @@ impl<'f> FilesRead<'f> {
         Self {
             files,
             next: 0,
+            #[cfg(feature = "storage")]
+            last_event_in: None,
             start: Some(start),
             open: None,
             limits,
@@ -142,6 +156,12 @@ impl<'f> FilesRead<'f> {
     #[cfg(feature = "storage")]
     fn file_count(&self) -> usize {
         self.files.len()
+    }
+
+    /// See the field.
+    #[cfg(feature = "storage")]
+    fn last_event_in(&self) -> Option<usize> {
+        self.last_event_in
     }
 
     /// Reads up to the next block with events, in this file or in a later one. Nothing is ready at the end of the list.
@@ -268,6 +288,11 @@ impl Iterator for FilesRead<'_> {
             return Some(Ok(Item::Gap(gap)));
         }
         if let Some(events) = self.ready.events.take() {
+            // What is ready is of the file that was opened last.
+            #[cfg(feature = "storage")]
+            {
+                self.last_event_in = self.next.checked_sub(1);
+            }
             return Some(Ok(Item::Events(events)));
         }
         self.ended = true;

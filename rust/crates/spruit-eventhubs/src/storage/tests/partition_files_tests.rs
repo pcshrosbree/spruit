@@ -9,8 +9,10 @@ use super::server::{SECRET, Server, Step, answer, entry, page};
 use crate::capture::limits::Limits;
 use crate::names::format::DEFAULT;
 use crate::partition::Item;
+use crate::partition::file_source::FileSource;
 use crate::partition::listed_file::{Content, ListedFile, Unavailable};
 use crate::partition::memory_read::MemoryRead;
+use crate::partition::new_files::KnownFiles;
 use crate::partition::tests::numbered;
 use crate::retry::programs_own::Shared;
 use crate::storage::Unusable;
@@ -19,7 +21,8 @@ use crate::storage::first_read::{
     FirstReadCounts, FirstReadError, FirstReadItem, FirstReadSource, reads,
 };
 use crate::storage::partition_files::{
-    MOST_BYTES, MOST_FILES, MOST_PAGES, MOST_TEXT, NotFetched, PartitionFiles, Storage, WhichFiles,
+    FilesInStorage, MOST_BYTES, MOST_FILES, MOST_PAGES, MOST_TEXT, NotFetched, PartitionFiles,
+    Storage, TheseFiles, WhichFiles,
 };
 
 const WHICH: WhichFiles<'_> = WhichFiles {
@@ -151,6 +154,54 @@ async fn the_events_of_the_listed_files_are_those_of_the_same_files_in_memory() 
     for (request, second) in requests[3..].iter().zip(0..) {
         assert!(request.contains(&format!("{second:02}.avro")), "{request}");
     }
+}
+
+/// The second list has another version of the last file, one from before it, a folder that has become a file, and one that has come. Only what stands behind the
+/// last file is fetched, each file on its own, and in the version of the second list.
+#[tokio::test]
+async fn of_a_later_list_only_what_is_new_is_fetched() {
+    let [last, third, fourth] = [2, 3, 4].map(|number| numbered(&[&[number]]));
+    let first = [of(&name(1), &last, 1), listed(&name(2), 0, 2)].concat();
+    let second = [
+        of(&name(3), &fourth, 5),
+        of(&name(0), &last, 3),
+        of(&name(1), &last, 4),
+        of(&name(2), &third, 2),
+    ];
+    let folder = || properties("200 OK", "x-ms-resource-type: directory\r\n");
+    let server = answering(vec![
+        answer("200 OK", &page(&first, "")),
+        folder(),
+        answer("200 OK", &page(&second.concat(), "")),
+        answer_with(&third, "0x2"),
+        answer_with(&fourth, "0x5"),
+    ])
+    .await;
+    let which = TheseFiles {
+        format: WHICH.format.to_owned(),
+        namespace: WHICH.namespace.to_owned(),
+        hub: WHICH.hub.to_owned(),
+        partition: WHICH.partition.to_owned(),
+    };
+    let files = FilesInStorage::new(Arc::new(storage_at(&server)), which);
+    let list = files.lists().await.unwrap();
+    assert_eq!(list.len(), 1, "the folder is no file");
+    let mut known = KnownFiles::of(&list);
+    known.gave_an_event(list[0].order.clone());
+
+    let list = files.lists().await.unwrap();
+    assert_eq!(list.len(), 4);
+    let new = known.new_ones(list).unwrap();
+    let names: Vec<_> = new.iter().map(|file| file.name.clone()).collect();
+    assert_eq!(names, [name(2), name(3)]);
+    assert_eq!(known.stay_out(), 2);
+    assert_eq!(server.requests().len(), 3, "nothing is fetched yet");
+    for (file, bytes) in new.into_iter().zip([third, fourth]) {
+        assert_eq!(files.fetches(file.file).await.unwrap().unwrap(), bytes);
+    }
+    let requests = server.requests();
+    assert_eq!(requests.len(), 5);
+    assert!(requests[3].contains("02.avro") && requests[4].contains("03.avro"));
 }
 
 /// The reader gives the events before such a file, and then the error for it.

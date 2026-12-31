@@ -1,0 +1,478 @@
+//! What a read of files and hub does once its files have run out: it lists them again and reads what is new, and looks from time to time whether the hub has
+//! their last event, to go on behind that (ITEM-12, ITEM-18, "A switch by choice").
+//!
+//! When each of these is due stands in `partition/behind_the_files.rs`, and which files are new in `partition/new_files.rs`. If the hub has been ahead for the silence
+//! time of the files, and no file has come, the read ends with an error: it doesn't go live without its last event yet (`files-stalled`).
+
+use std::time::Duration;
+
+use tokio::time::Instant;
+
+use super::from_a_checkpoint::AskedForTheNewest;
+use super::{
+    Asked, JoinedItem, JoinedRead, JoinedReadError, Last, ModeChange, Origin, Phase, copy_of,
+};
+use crate::capture::limits::Limits;
+use crate::live::hub::{EndingKind, HubPartition};
+use crate::live::hub_question::HubQuestion;
+use crate::live::live_read::{HubAtTheCheckpoint, HubMismatch, LiveRead, LiveReadError};
+use crate::live::reader::LiveError;
+use crate::live::steps::LiveStart;
+use crate::names::partition_names::FileOrder;
+use crate::partition::behind_the_files::{Ahead, BehindTheFiles, Checked, Due, Reason, WaitTimes};
+use crate::partition::file_source::{self, FileList, FileSource};
+use crate::partition::files_error::FilesError;
+use crate::partition::later_read::{Behind, LaterRead, LaterStep};
+use crate::partition::listed_file::Unavailable;
+use crate::partition::new_files::{HasChanged, KnownFiles};
+use crate::partition::resume::Side;
+use crate::partition::{GapReason, Item};
+use crate::storage::partition_files::{ListedEntry, NotFetched};
+
+/// Where the read gets the files that come later, and what it knows of those that it has.
+pub(crate) struct LaterFiles {
+    source: Box<dyn FileSource>,
+    known: KnownFiles,
+    /// Of the files that the read begins with, in their order.
+    first: Vec<FileOrder>,
+    limits: Limits,
+}
+
+impl LaterFiles {
+    /// `first` is the list of the files that the read begins with.
+    pub(crate) fn new(source: Box<dyn FileSource>, first: &FileList, limits: Limits) -> Self {
+        Self {
+            source,
+            known: KnownFiles::of(first),
+            first: first.iter().map(|file| file.order.clone()).collect(),
+            limits,
+        }
+    }
+
+    /// So many files have stayed out. The program is to be warned of them.
+    #[cfg(test)]
+    fn stay_out(&self) -> usize {
+        self.known.stay_out()
+    }
+}
+
+/// New files that are being read.
+pub(super) struct NewFiles {
+    read: LaterRead<ListedEntry>,
+    /// The file that is asked for.
+    fetch: Option<file_source::Asked<Result<Vec<u8>, Unavailable>>>,
+    /// What has come of that.
+    bytes: Option<Result<Result<Vec<u8>, Unavailable>, NotFetched>>,
+    /// Whether an event has come out of them.
+    has_come: bool,
+}
+
+impl NewFiles {
+    /// Comes back once the next step can be done. If the future is dropped, the fetch goes on with the next call.
+    pub(super) async fn are_there(&mut self) {
+        if let Some(fetch) = &mut self.fetch {
+            self.bytes = Some(fetch.as_mut().await);
+            self.fetch = None;
+        }
+    }
+}
+
+/// A listing that is under way.
+pub(super) struct Listing {
+    asked: file_source::Asked<FileList>,
+    list: Option<Result<FileList, NotFetched>>,
+}
+
+impl Listing {
+    pub(super) async fn is_there(&mut self) {
+        if self.list.is_none() {
+            self.list = Some(self.asked.as_mut().await);
+        }
+    }
+}
+
+/// The program waits, and nothing is under way. However the wait ends, its time counts.
+pub(super) struct Waiting<'r> {
+    rules: &'r mut BehindTheFiles,
+    since: Instant,
+}
+
+impl<'r> Waiting<'r> {
+    pub(super) fn begins(rules: &'r mut BehindTheFiles) -> Self {
+        Self {
+            rules,
+            since: Instant::now(),
+        }
+    }
+
+    pub(super) fn since(&self) -> Instant {
+        self.since
+    }
+
+    /// Until something is due.
+    pub(super) fn left(&self) -> Duration {
+        match self.rules.due(self.since) {
+            Due::Nothing(time) => time,
+            Due::Listing | Due::Check | Due::Stalled(_) => Duration::ZERO,
+        }
+    }
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.rules.has_waited(self.since.elapsed());
+    }
+}
+
+impl<'f, P: HubPartition + HubQuestion + Clone> JoinedRead<'f, P>
+where
+    P::Receiver: 'static,
+{
+    #[cfg(test)]
+    pub(crate) fn files_that_stay_out(&self) -> usize {
+        self.later.stay_out()
+    }
+
+    /// The files of the first list have run out. `file` is the place in that list of the one with this last event.
+    pub(super) fn comes_to_the_end(&mut self, last: Last, file: Option<usize>, waits: WaitTimes) {
+        let number = last.event.position.sequence_number;
+        if let Some(file) = file.and_then(|file| self.later.first.get(file)) {
+            let file = file.clone();
+            if self.last_sequence_number == Some(number) {
+                self.later.known.gave_an_event(file);
+            } else {
+                self.later.known.has_the_checkpoints_event(file);
+            }
+        }
+        self.rules = BehindTheFiles::new(waits, self.stands_to(number) != Ahead::No);
+        self.goes_on_behind(Box::new(last));
+    }
+
+    /// How the hub stands to the event with this number, by all that it has given and named.
+    fn stands_to(&self, number: i64) -> Ahead {
+        if self.found.is_ahead() {
+            Ahead::FoundByACheck
+        } else if self.remembered.is_ahead()
+            || self.heard.has_named_more_than(number)
+            || self.named_as_it_disagreed > Some(number)
+        {
+            Ahead::Known
+        } else {
+            Ahead::No
+        }
+    }
+
+    /// Whatever is due next behind this event.
+    pub(super) fn goes_on_behind(&mut self, last: Box<Last>) {
+        match self.rules.due(Instant::now()) {
+            Due::Listing => self.lists_anew(last, None),
+            Due::Check => {
+                if let Some(hub) = self.opens_at(&last) {
+                    self.phase = Phase::Switches { last, hub };
+                }
+            }
+            Due::Nothing(_) => self.phase = Phase::StaysBehind { last },
+            Due::Stalled(Reason::HubIsAhead) => self.fails(JoinedReadError::HubLacksTheLast {
+                last: last.event.position,
+                next: self.found.event(),
+            }),
+            Due::Stalled(Reason::HubIsAway) => {
+                if let Some(hub) = self.opens_at(&last) {
+                    self.phase = Phase::NeedsTheHub { last, hub };
+                }
+            }
+        }
+    }
+
+    /// Opens the hub at this event, to go on behind it. `None` if there is no memory for that. Then the read is over.
+    fn opens_at(&mut self, last: &Last) -> Option<Box<Asked<P>>> {
+        // So the read of the hub needs to know nothing of it.
+        debug_assert!(
+            !self.found.is_ahead(),
+            "no look comes until the files have reached the event that one has found"
+        );
+        let event = match copy_of(&last.event) {
+            Ok(event) => event,
+            Err(error) => {
+                self.fails(error);
+                return None;
+            }
+        };
+        let side = Side::After {
+            merge_time: last.merge_time,
+        };
+        Some(self.asks_for_the_first_event(LiveStart::Event { event, side }))
+    }
+
+    /// `hub` is a read of the hub that the program needs, and that stays open meanwhile.
+    fn lists_anew(&mut self, last: Box<Last>, hub: Option<Box<Asked<P>>>) {
+        self.rules.listing_begins();
+        let listing = Box::new(Listing {
+            asked: self.later.source.lists(),
+            list: None,
+        });
+        self.phase = Phase::Lists { last, listing, hub };
+    }
+
+    pub(super) fn has_listed(
+        &mut self,
+        last: Box<Last>,
+        listing: Listing,
+        hub: Option<Box<Asked<P>>>,
+    ) {
+        let list = match listing.list {
+            Some(Ok(list)) => list,
+            Some(Err(error)) => return self.fails(JoinedReadError::Storage(error)),
+            None => return self.lists_anew(last, hub),
+        };
+        let new = match self.later.known.new_ones(list) {
+            Ok(new) => new,
+            Err(HasChanged { name }) => {
+                let error = FilesError::unavailable(Unavailable::Changed);
+                return self.fails(error.described(&name, self.last_sequence_number, None));
+            }
+        };
+        if new.is_empty() {
+            return self.nothing_has_come(last, hub);
+        }
+        let position = last.event.position;
+        let behind = Behind {
+            event: position,
+            merge_time: last.merge_time,
+            has_come_out: self.last_sequence_number == Some(position.sequence_number),
+        };
+        let read = LaterRead::new(new, behind, self.later.limits);
+        self.last_of_the_files = Some(*last);
+        self.reads_new_files(
+            Box::new(NewFiles {
+                read,
+                fetch: None,
+                bytes: None,
+                has_come: false,
+            }),
+            hub,
+        );
+    }
+
+    /// The last list had no new file with an event.
+    fn nothing_has_come(&mut self, last: Box<Last>, hub: Option<Box<Asked<P>>>) {
+        self.rules.nothing_came(Instant::now());
+        match hub {
+            Some(mut hub) => {
+                hub.since = None;
+                self.phase = Phase::NeedsTheHub { last, hub };
+            }
+            None => self.goes_on_behind(last),
+        }
+    }
+
+    /// The next step in the new files. The one before has been worked off.
+    pub(super) fn reads_new_files(
+        &mut self,
+        mut files: Box<NewFiles>,
+        mut hub: Option<Box<Asked<P>>>,
+    ) {
+        match files.bytes.take() {
+            Some(Ok(bytes)) => files.read.fetched(bytes),
+            Some(Err(error)) if !files.read.has_only_searched() => {
+                return self.fails(JoinedReadError::Storage(error));
+            }
+            Some(Err(_)) | None => {}
+        }
+        match files.read.next() {
+            LaterStep::Fetch(file) => {
+                files.fetch = Some(self.later.source.fetches(file));
+                self.phase = Phase::ReadsNewFiles { files, hub };
+            }
+            LaterStep::Give(item) => {
+                if let Item::Events(_) = &item {
+                    // The files can go on by themselves, so the receiver isn't needed any more.
+                    hub = None;
+                    files.has_come = true;
+                    if let Some(file) = files.read.file() {
+                        self.later.known.gave_an_event(file.clone());
+                    }
+                }
+                self.phase = Phase::ReadsNewFiles { files, hub };
+                self.gives(Origin::Files, item);
+            }
+            LaterStep::Fail(error) => self.fails(error),
+            LaterStep::End => {
+                let Some(last) = self.last_of_the_files.take() else {
+                    debug_assert!(false, "it was put there before the first step");
+                    return;
+                };
+                let last = Box::new(last);
+                if files.has_come {
+                    let ahead = self.stands_to(last.event.position.sequence_number);
+                    self.rules.events_came(ahead);
+                    self.goes_on_behind(last);
+                } else {
+                    self.nothing_has_come(last, hub);
+                }
+            }
+        }
+    }
+
+    /// The hub has given nothing in the answer time, neither this event nor a later one. It can have had later ones and have removed them, so it is asked.
+    pub(super) fn has_checked_in_vain(&mut self, last: Box<Last>, hub: LiveRead<P>) {
+        let is_away = hub.trouble().is_some();
+        // The receiver closes.
+        drop(hub);
+        if is_away {
+            return self.has_checked(last, Checked::OutOfReach);
+        }
+        self.phase = Phase::AsksWhatCameBehind {
+            question: Box::new(AskedForTheNewest::begins(
+                &self.partition,
+                last.event.position,
+                self.heard,
+            )),
+            last,
+        };
+    }
+
+    /// Nothing in the stream says what came of a check that didn't pass.
+    fn has_checked(&mut self, last: Box<Last>, outcome: Checked) {
+        self.rules.check_ended(Instant::now(), outcome);
+        self.goes_on_behind(last);
+    }
+
+    /// The hub holds back no event that it has named, by all its answers. If it hasn't named a later one, nothing is known to have come behind this event. An answer that
+    /// names an earlier event, or another one under the same number, shows nothing either (decision 0166, points 4 and 7).
+    fn by_its_answers(&self, last: &Last) -> Checked {
+        match self.stands_to(last.event.position.sequence_number) {
+            Ahead::No => Checked::NothingLater,
+            Ahead::Known | Ahead::FoundByACheck => Checked::NamedALaterEvent,
+        }
+    }
+
+    pub(super) fn is_told_what_came_behind(
+        &mut self,
+        question: AskedForTheNewest,
+        last: Box<Last>,
+    ) {
+        match question.says() {
+            Ok((_, heard)) => self.heard = heard,
+            Err(error) => return self.fails(error),
+        }
+        let outcome = self.by_its_answers(&last);
+        self.has_checked(last, outcome);
+    }
+
+    /// The hub was away for the whole silence of the files. It has given nothing for another answer time, and the read of it goes on.
+    pub(super) fn still_needs_the_hub(&mut self, last: Box<Last>, hub: Box<Asked<P>>) {
+        if hub.read.trouble().is_some() {
+            // The files can go on meanwhile.
+            self.lists_anew(last, Some(hub));
+        } else {
+            self.has_checked_in_vain(last, hub.read);
+        }
+    }
+
+    /// The hub's answer to the question about the files' last event is there. If the read needs the hub, a failure of it ends the read, and otherwise only one that
+    /// isn't the hub's.
+    pub(super) fn joins(&mut self, last: Box<Last>, mut hub: LiveRead<P>, needs_it: bool) {
+        let gap = match hub.ready() {
+            Some(Ok(Item::Gap(gap))) => Some(*gap),
+            Some(Ok(Item::Events(_)) | Err(_)) => {
+                let error = hub.take_ready().and_then(Result::err);
+                return match error {
+                    Some(error) if !needs_it && is_only_a_failed_check(&error) => {
+                        self.has_checked(last, Checked::OutOfReach);
+                    }
+                    Some(error) => self.fails(error),
+                    None => self.fails(self.no_answer(None)),
+                };
+            }
+            None => None,
+        };
+        match gap.map(|gap| (gap.reason, gap)) {
+            // The gap item for another offset is the first thing that the read of the hub gives, behind the mode change.
+            None | Some((GapReason::PositionUnproven, _)) => {
+                // Before the first event, the stream has not gone anywhere yet (ITEM-13).
+                if self.last_sequence_number.is_some() {
+                    self.ready.push_back(Ok(JoinedItem::ModeChange(ModeChange {
+                        reference: last.event.position.sequence_number,
+                    })));
+                }
+                self.phase = Phase::InTheHub(Box::new(hub));
+            }
+            Some((GapReason::PositionMismatch, gap)) => {
+                hub.take_ready();
+                match hub.take_ready() {
+                    Some(Err(LiveReadError::PositionMismatch(events))) => {
+                        let HubMismatch { .. } = *events;
+                    }
+                    Some(Err(error)) => return self.fails(error),
+                    Some(Ok(_)) | None => return self.fails(self.no_answer(None)),
+                }
+                // One item says so, for as long as the hub disagrees. Nothing of it is remembered meanwhile (ITEM-18, "A mismatch").
+                if !std::mem::replace(&mut self.disagrees, true) {
+                    self.ready.push_back(Ok(JoinedItem::Gap(gap)));
+                }
+                self.remembered.is_forgotten();
+                let outcome = self.by_its_answers(&last);
+                self.has_checked(last, outcome);
+            }
+            Some(_) => self.finds_a_later_event(last, hub, needs_it),
+        }
+    }
+
+    /// The hub lacks the last event of the files.
+    fn finds_a_later_event(&mut self, last: Box<Last>, mut hub: LiveRead<P>, needs_it: bool) {
+        let next = match hub.has_the_checkpoints_event() {
+            HubAtTheCheckpoint::HasGonePast(next) => next,
+            HubAtTheCheckpoint::HasIt | HubAtTheCheckpoint::Ends => {
+                let error = hub.take_fault();
+                return match error {
+                    Some(error) if !needs_it && is_only_a_failed_check(&error) => {
+                        self.has_checked(last, Checked::OutOfReach);
+                    }
+                    Some(error) => self.fails(error),
+                    None => self.fails(self.no_answer(None)),
+                };
+            }
+        };
+        if self.disagrees {
+            // It goes on disagreeing until a check finds the last event of the files. Until then the read remembers nothing of it, and only its newest number counts
+            // (ITEM-18, "While it lasts").
+            self.named_as_it_disagreed = self.named_as_it_disagreed.max(Some(next.number));
+            return self.has_checked(last, Checked::NamedALaterEvent);
+        }
+        match next.position {
+            Some(position) => self.found.is(position),
+            // Its number is enough to know that the hub is ahead. Its own error comes if the files go past it.
+            None => {
+                self.found.is_known_by_its_number(next.number);
+                self.fault_of_the_found = hub.take_fault().map(JoinedReadError::from);
+            }
+        }
+        self.has_checked(last, Checked::FoundALaterEvent);
+    }
+}
+
+/// Whether this is a failure of the hub that a check by choice may meet: the read goes on where it is, and looks again later (decision 0110, point 10). If the hub refuses
+/// the place of the last event, there is nothing to wait for (ITEM-18).
+fn is_only_a_failed_check(error: &LiveReadError) -> bool {
+    match error {
+        LiveReadError::NotOpened { ending, .. } | LiveReadError::Ended { ending, .. } => !matches!(
+            ending.kind,
+            EndingKind::PlaceRefused | EndingKind::OutOfMemory
+        ),
+        LiveReadError::GaveUp { .. } | LiveReadError::Message(LiveError::Event { .. }) => true,
+        // The program's own strategy is broken, and the program would not hear of it otherwise. The records leave this open.
+        LiveReadError::StrategyPanicked(_)
+        | LiveReadError::Message(LiveError::Memory(_))
+        // A question ends the read of the hub only for a lack of memory.
+        | LiveReadError::NotAsked { .. }
+        | LiveReadError::PlaceRefused { .. }
+        | LiveReadError::NotStarted { .. }
+        // Only a start at an offset has these two.
+        | LiveReadError::OffsetNotFound(_)
+        | LiveReadError::NotReached { .. }
+        | LiveReadError::PositionMismatch(_)
+        | LiveReadError::HasGoneBack(_)
+        | LiveReadError::NotTheSame { .. } => false,
+    }
+}

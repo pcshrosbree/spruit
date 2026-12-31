@@ -270,6 +270,7 @@ impl<'f> FilesRead<'f> {
         let (ended, met) = self.look_up(&resume.event)?;
         let place = match ended {
             Ended::AtItsNumber(place) => {
+                self.last_event_in = self.next.checked_sub(1);
                 self.ready = self.resume_at(place, resume, met)?;
                 return Ok(AtTheCheckpoint::Settled);
             }

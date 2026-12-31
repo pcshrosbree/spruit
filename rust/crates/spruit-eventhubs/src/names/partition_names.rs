@@ -24,6 +24,41 @@ pub(crate) struct FileName<'n> {
     ending: &'n str,
 }
 
+/// The place of a file among those of its partition, to be kept without its name. Two files have the same place only if they have the same name. It says nothing
+/// about files of another partition, or in another format of names, though such places can be compared too.
+#[cfg(feature = "storage")]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct FileOrder {
+    time: u64,
+    /// A longer number is greater.
+    ending_length: usize,
+    ending: String,
+}
+
+#[cfg(all(test, feature = "storage"))]
+impl FileOrder {
+    /// That of the first file of a second, counted from anywhere.
+    pub(crate) fn of_a_second(second: u64) -> Self {
+        Self {
+            time: second,
+            ending_length: 0,
+            ending: String::new(),
+        }
+    }
+}
+
+#[cfg(feature = "storage")]
+impl From<FileName<'_>> for FileOrder {
+    fn from(name: FileName<'_>) -> Self {
+        let (time, ending_length, ending) = name.order();
+        Self {
+            time,
+            ending_length,
+            ending: ending.to_owned(),
+        }
+    }
+}
+
 impl<'n> FileName<'n> {
     /// By this, the files of a partition are ordered: by the date and time, and within a second by the number, where a file without
     /// one is the first. The number has no upper limit. It has no leading zero, so a longer one is greater.
