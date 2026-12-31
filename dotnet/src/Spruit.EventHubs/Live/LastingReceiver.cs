@@ -281,7 +281,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
     }
 
     /// <summary>
-    /// Asks the hub for its newest event, and goes on to receive meanwhile. What comes from the receiver goes first: then the question is given up, and nobody hears of its answer.
+    /// Asks the hub for its newest event, and goes on to receive meanwhile. What comes from the receiver goes first: then the question is given up. An answer that was there by then is remembered, but not handed on.
     /// </summary>
     /// <returns>What came from the receiver, and the reply if nothing did. Neither if the caller gave the wait up: then the question goes on.</returns>
     /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
@@ -345,7 +345,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
         return null;
     }
 
-    /// <summary>The hub has another event than the newest one that it named at the start.</summary>
+    /// <summary>The hub has another event than <see cref="SilentPlace.Newest"/>, or says that the partition never had one.</summary>
     /// <param name="found">What it names now. Null if it says that the partition never had an event.</param>
     private LiveFailure AnotherHistory(PartitionRange? found) =>
         new Reference(silence.Start.Newest.GetValueOrDefault(), silence.NewestOffset) is var newest && found is null
@@ -386,6 +386,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
         _openingTime = new LimitedTime(AtMost(OpeningLimit), access.Clock, _closing.Token);
 #pragma warning restore IDISP003
         // It goes on behind the last event, or behind the newest one that was reported. Before there is one, the start is made again.
+        silence.Opens?.Invoke();
         ReceiverRequest next = request with
         {
             Place =
@@ -494,7 +495,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
     }
 
     /// <summary>
-    /// The hub had named less than at the start, and was opened at the event that was the newest one then. That one, or a later one, says nothing against the start: the
+    /// The hub had named less than <see cref="SilentPlace.Newest"/>, another event under that number, or none at all, and was opened at that event. That one, or a later one, says nothing against the start: the
     /// receiver is opened there again, since the hub can still hold events from there on. What came here is let go. If nobody can tell which one it is, the read ends.
     /// </summary>
     private LastingDelivery? CompareWithNewest(ReadOnlyMemory<byte> message)
@@ -659,7 +660,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
             // In one history, the hub never refuses the place of an event that it has named.
             return EndByAnswer(AnotherHistory(named));
         }
-        // A look at the newest event of the start isn't over before something says what has become of that. The next try looks there again.
+        // A look at SilentPlace.Newest isn't over before something says what has become of that. The next try looks there again.
         (NewestMeans, PartitionRange?)? unfinished = _sought is (NewestMeans.BeforeNewest, _) ? _sought : null;
         LetGoOfTheReceiver();
         _lastEnding = ending;

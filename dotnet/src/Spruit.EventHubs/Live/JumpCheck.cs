@@ -68,6 +68,9 @@ internal sealed class JumpCheck
     /// <summary>The read starts at this number. To be said before the first answer is heard: what an answer has named counts from there on (decision 0164).</summary>
     public void StartAt(long number) => _repeated.Shown = _repeated.Shown with { Start = number };
 
+    /// <summary>The same for a start at a time: an event that an answer has named counts if it is from then on (decision 0165).</summary>
+    public void StartAt(DateTimeOffset time) => _repeated.Shown = _repeated.Shown with { Since = time };
+
     /// <summary>Remembers what an answer has shown that came before the delivery in hand, or for the start of the read.</summary>
     /// <param name="range">The answer, also one to the question at a silent link. Null if it named no event.</param>
     public void Hear(PartitionRange? range) => _repeated.Shown = _repeated.Shown.With(range);

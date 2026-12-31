@@ -1,0 +1,16 @@
+{
+  "about": "The read starts at the very time of event 42, and the hub holds 40 to 44. So 42 is the first event. Event 43 was enqueued before that time, since the hub's clock went back. It comes all the same: every event behind the first one does. The hub still holds 40 and 41, which are before the time, so nothing is missing in front of 42.",
+  "rules": ["ITEM-19"],
+  "wrong_reader": [
+    "Begins with 43 or 44, as a hub does that is asked for exactly that time",
+    "Leaves out event 43",
+    "Gives a gap item, since 42 is not the hub's oldest event"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": {"at_time": "2026-12-17T09:00:42.294Z"},
+  "first_checkpoint": {"at_event": {"seq": 42, "offset": "8800", "enqueued": "2026-12-17T09:00:42.294Z"}},
+  "hub": {"holds": [40, 44], "last_given": 44},
+  "steps": [],
+  "lines_at_rest": [3]
+}

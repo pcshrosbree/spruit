@@ -17,7 +17,7 @@ namespace Spruit.EventHubs.Tests.Live;
 internal sealed class AmqpHub(HubStandIn hub) : IHubConnector, IAsyncDisposable
 {
     private static readonly Regex s_filter = new(
-        @"^amqp\.annotation\.x-opt-(?<what>offset|sequence-number) (?<compared>>=|>) '(?<value>[^']+)'$",
+        @"^amqp\.annotation\.x-opt-(?<what>offset|sequence-number|enqueued-time) (?<compared>>=|>) '(?<value>[^']+)'$",
         RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture,
         TimeSpan.FromSeconds(10)
     );
@@ -28,6 +28,8 @@ internal sealed class AmqpHub(HubStandIn hub) : IHubConnector, IAsyncDisposable
     private IHubReceiver? _opened;
     private bool _isSilent;
     private bool _hasLeft;
+    private bool _hasAnswered;
+    private int _given;
 
     /// <summary>The stand-in's receiver has one caller at a time.</summary>
     private readonly SemaphoreSlim _one = new(1);
@@ -81,6 +83,12 @@ internal sealed class AmqpHub(HubStandIn hub) : IHubConnector, IAsyncDisposable
         object filter = asked.FilterSet.ShouldHaveSingleItem().Value;
         Match words = s_filter.Match($"{filter.ShouldBeOfType<DescribedType>().Value}");
         words.Success.ShouldBeTrue($"The hub does not know the filter {filter}.");
+        if (words.Groups["what"].Value is "enqueued-time")
+        {
+            words.Groups["compared"].Value.ShouldBe(">");
+            long milliseconds = long.Parse(words.Groups["value"].Value, CultureInfo.InvariantCulture);
+            return HubPlace.After(DateTimeOffset.FromUnixTimeMilliseconds(milliseconds));
+        }
         (bool isNumber, bool isAt, string value) = (
             words.Groups["what"].Value is "sequence-number",
             words.Groups["compared"].Value is ">=",
@@ -95,6 +103,16 @@ internal sealed class AmqpHub(HubStandIn hub) : IHubConnector, IAsyncDisposable
             _ => HubPlace.After(value),
         };
     }
+
+    /// <summary>The opening is over, whatever came of it. <see cref="AmqpLine"/> sets it, once it knows the receiver.</summary>
+    public bool HasAnswered
+    {
+        get => Volatile.Read(ref _hasAnswered);
+        set => Volatile.Write(ref _hasAnswered, value);
+    }
+
+    /// <summary>So many messages have gone to the receiver, or are on their way.</summary>
+    public int Given => Volatile.Read(ref _given);
 
     /// <summary>Somebody has connected to it.</summary>
     public bool HasConnected => _served is not null;
@@ -197,6 +215,7 @@ internal sealed class AmqpHub(HubStandIn hub) : IHubConnector, IAsyncDisposable
                 && (await _source.ReceiveAsync(new CancellationToken(canceled: true))).Messages is { } messages
             )
             {
+                Interlocked.Add(ref _given, messages.Count);
                 await _partition.ArriveAsync([.. messages.Select(static one => one.ToArray())]);
             }
         }

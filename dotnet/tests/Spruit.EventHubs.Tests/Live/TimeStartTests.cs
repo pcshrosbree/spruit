@@ -1,0 +1,132 @@
+using Shouldly;
+using Spruit.EventHubs.Events;
+using Spruit.EventHubs.Live;
+using Spruit.EventHubs.Questions;
+using Spruit.EventHubs.Reading;
+using Xunit;
+
+namespace Spruit.EventHubs.Tests.Live;
+
+/// <summary>The rules for a start at a time, without a hub (decision 0165). The time is second 10 here, and each event is told by its number and its second.</summary>
+public sealed class TimeStartTests
+{
+    private static readonly DateTimeOffset s_zero = DateTimeOffset.FromUnixTimeMilliseconds(LiveMessages.Time);
+    private static readonly DateTimeOffset s_time = s_zero.AddSeconds(10);
+
+    private readonly TimeStart _start = new(s_time);
+
+    private static EventPosition At(long number, double second) => new(number, s_zero.AddSeconds(second));
+
+    private static Reference Event(long number, double second) => new(At(number, second), "100");
+
+    private static PartitionRange Range(long oldest, long newest, double second) =>
+        new(oldest, newest, "100", s_zero.AddSeconds(second));
+
+    [Theory]
+    [InlineData(9.999, false)]
+    [InlineData(10, true)]
+    [InlineData(10.001, true)]
+    public void Has_AnEventOfExactlyTheTime_IsPartOfTheRead(double second, bool isPart) =>
+        _start.Has(s_zero.AddSeconds(second)).ShouldBe(isPart);
+
+    [Fact]
+    public void Begin_APartitionWithoutAnEvent_IsAtItsBeginning()
+    {
+        _start.Begin(range: null).ShouldBe(HubPlace.Beginning);
+        (_start.Place, _start.Known).ShouldBe((0, null));
+    }
+
+    [Fact]
+    public void Begin_TheNewestEventIsBeforeTheTime_IsAtThatOne()
+    {
+        _start.Begin(Range(3, 5, 9)).ShouldBe(HubPlace.At(5));
+        (_start.Place, _start.Known).ShouldBe((6, Event(5, 9)));
+    }
+
+    /// <summary>The hub leaves out an event of exactly the time that it is asked for, and knows whole milliseconds only.</summary>
+    [Theory]
+    [InlineData(0, -1)]
+    [InlineData(1, 0)]
+    [InlineData(TimeSpan.TicksPerMillisecond - 1, 0)]
+    public void Begin_TheNewestEventIsFromTheTimeOn_IsBehindTheMillisecondBefore(long ticks, int milliseconds)
+    {
+        TimeStart start = new(s_time.AddTicks(ticks));
+
+        start.Begin(Range(3, 5, 11)).ShouldBe(HubPlace.After(s_time.AddMilliseconds(milliseconds)));
+
+        start.Place.ShouldBe(3);
+    }
+
+    /// <summary>The hub counts from 1970 on. A time a little behind that is one like any other.</summary>
+    [Theory]
+    [InlineData(-1, nameof(HubPlaceKind.Beginning))]
+    [InlineData(0, nameof(HubPlaceKind.Beginning))]
+    [InlineData(1, nameof(HubPlaceKind.AfterTime))]
+    public void Begin_ATimeNear1970_IsAtTheBeginningUpToThen(long ticks, string kind) =>
+        new TimeStart(DateTimeOffset.UnixEpoch.AddTicks(ticks))
+            .Begin(Range(3, 5, 0))
+            .Kind.ShouldBe(Enum.Parse<HubPlaceKind>(kind));
+
+    [Fact]
+    public void Begin_TheLeastTime_IsAtTheBeginning() =>
+        new TimeStart(DateTimeOffset.MinValue).Begin(Range(3, 5, 0)).ShouldBe(HubPlace.Beginning);
+
+    [Fact]
+    public void Begin_TheGreatestTime_IsAtTheNewestEvent() =>
+        new TimeStart(DateTimeOffset.MaxValue).Begin(Range(3, 5, 0)).ShouldBe(HubPlace.At(5));
+
+    /// <summary>Only an event with a higher number moves the place, and only one from before the time.</summary>
+    [Fact]
+    public void Place_AfterEachEvent_IsBehindTheHighestBeforeTheTime()
+    {
+        _start.Begin(Range(3, 5, 9));
+
+        _start.PassOver(Event(8, 2));
+        _start.Place.ShouldBe(9);
+        _start.PassOver(Event(7, 9));
+        _start.Place.ShouldBe(9);
+        _start.Hear(Range(3, 12, 11));
+        (_start.Place, _start.Known).ShouldBe((9, Event(12, 11)));
+        _start.Hear(Range(3, 10, 9));
+        (_start.Place, _start.Known).ShouldBe((11, Event(12, 11)));
+        _start.Hear(range: null);
+        (_start.Place, _start.Known).ShouldBe((11, Event(12, 11)));
+    }
+
+    [Fact]
+    public void Place_BehindTheGreatestNumber_StaysThere()
+    {
+        _start.Begin(Range(3, long.MaxValue, 9));
+        _start.Place.ShouldBe(long.MaxValue);
+    }
+
+    /// <summary>Event 8 at second 9 is the last one before the time, and the hub had named 4 as its oldest one before it was opened.</summary>
+    [Theory]
+    [InlineData(9, 10, false)]
+    [InlineData(9, 3_600, false)]
+    [InlineData(8, 10, true)]
+    [InlineData(7, 10, false)]
+    [InlineData(7, 19, false)]
+    [InlineData(7, 19.001, true)]
+    [InlineData(4, 10, false)]
+    [InlineData(3, 10, true)]
+    public void Contradicts_TheFirstEvent_ByItsNumberAndTime(long number, double second, bool isAnother)
+    {
+        _start.Begin(Range(4, 8, 9));
+        _start.Open(4);
+
+        _start.Contradicts(At(number, second)).ShouldBe(isAnother ? Event(8, 9) : null);
+    }
+
+    /// <summary>No event before the time is known. Then the oldest number alone can say it, and the newest event that the hub has named stands for its history.</summary>
+    [Theory]
+    [InlineData(4, false)]
+    [InlineData(3, true)]
+    public void Contradicts_WithoutAnEventBeforeTheTime_ByTheOldestNumberAlone(long number, bool isAnother)
+    {
+        _start.Begin(Range(4, 8, 11));
+        _start.Open(4);
+
+        _start.Contradicts(At(number, 10)).ShouldBe(isAnother ? Event(8, 11) : null);
+    }
+}
