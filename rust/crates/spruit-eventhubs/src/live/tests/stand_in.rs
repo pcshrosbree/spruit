@@ -18,6 +18,7 @@ use crate::live::hub::{
     Condition, ConnectionNumber, Ending, EndingKind, HubPartition, HubReceiver, Message, Place,
     Room, Step,
 };
+use crate::live::reader::event_of;
 
 /// How many messages a call gets, if several are there.
 #[derive(Debug, Clone, Copy)]
@@ -37,6 +38,8 @@ struct World {
     held: BTreeMap<i64, Vec<u8>>,
     /// The last number that the hub has given to an event. -1 if there never was one.
     last_given: i64,
+    /// The offset of each event that the hub has had, as far as the test has named it.
+    offsets: Vec<(i64, String)>,
     answers_openings: bool,
     /// Of all who wait for an answer to an opening.
     openings_wait: Vec<Waker>,
@@ -118,6 +121,11 @@ impl StandIn {
         self.world().has_given(number, message);
     }
 
+    /// This event had this offset, also if the hub no longer holds it.
+    pub(crate) fn had_offset(&self, number: i64, offset: &str) {
+        self.world().offsets.push((number, offset.to_owned()));
+    }
+
     /// Where each receiver was to begin.
     pub(crate) fn places(&self) -> Vec<Place> {
         self.world().places.clone()
@@ -135,6 +143,7 @@ impl StandIn {
             },
             held: BTreeMap::new(),
             last_given: -1,
+            offsets: Vec::new(),
             answers_openings: true,
             openings_wait: Vec::new(),
             openings: 0,
@@ -239,6 +248,9 @@ impl StandIn {
 impl World {
     fn has_given(&mut self, number: i64, message: &[u8]) {
         self.last_given = number;
+        if let Ok(event) = event_of(message) {
+            self.offsets.push((number, event.offset));
+        }
         #[cfg(feature = "storage")]
         self.questions.newest_is(message);
         #[cfg(not(feature = "storage"))]
@@ -272,12 +284,16 @@ impl World {
     }
 
     /// The first number that a receiver at this place gets, by the table in `testdata/live/README.md`.
-    fn begins_at(&self, place: Place) -> Option<i64> {
-        match place {
+    fn begins_at(&self, place: &Place) -> Option<i64> {
+        match *place {
             Place::Beginning => Some(0),
             Place::AtNumber(number) => {
                 assert!(number >= 0, "the table does not have this place");
                 (number <= self.last_given).then_some(number)
+            }
+            Place::AtOffset(ref offset) => {
+                let had = self.offsets.iter().find(|(_, had)| had == offset.text());
+                Some(had.expect("the table does not have this place").0)
             }
         }
     }
@@ -309,7 +325,7 @@ impl HubPartition for StandIn {
                 let mut world = hub.world();
                 world.openings += 1;
                 world.openings_under_way += 1;
-                world.places.push(place);
+                world.places.push(place.clone());
                 world.openings
             };
             let _under_way = UnderWay(hub.clone());
@@ -328,7 +344,7 @@ impl HubPartition for StandIn {
                         connection: has_connected.then_some(ConnectionNumber(connection)),
                     }));
                 }
-                let Some(next) = world.begins_at(place) else {
+                let Some(next) = world.begins_at(&place) else {
                     return Poll::Ready(Err(Ending {
                         kind: EndingKind::PlaceRefused,
                         step: Step::OpeningTheReceiver,

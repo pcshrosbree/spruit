@@ -19,21 +19,15 @@ use crate::capture::limits::Limits;
 use crate::live::hub::{EndingKind, HubPartition, Room};
 use crate::live::hub_question::HubQuestion;
 use crate::live::hub_tries::HubAccess;
-use crate::live::live_read::{LiveRead, LiveReadError};
+use crate::live::live_read::{HubsWord, LiveRead, LiveReadError, OffsetStart};
 use crate::live::number_start::SoughtStart;
 use crate::live::reader::{LiveError, LiveFault};
 use crate::live::steps::LiveStart;
 use crate::partition::Item;
 use crate::partition::resume::Side;
 
-/// The cases that no run plays yet because of their start: the reader first has to ask the hub, or to look for the event.
-const LEFT_OUT: [&str; 16] = [
-    "after-an-offset",
-    "after-an-offset-before-an-unreadable-message",
-    "after-an-offset-without-a-time",
-    "an-offset-that-only-another-event-has",
-    "an-offset-with-a-number-that-cannot-be-used",
-    "an-offset-with-the-number-of-the-next-event",
+/// The cases that no run plays yet because of their start: at a time.
+const LEFT_OUT: [&str; 7] = [
     "at-a-time",
     "at-a-time-ahead",
     "at-a-time-ahead-and-events-go",
@@ -41,9 +35,6 @@ const LEFT_OUT: [&str; 16] = [
     "at-a-time-and-everything-goes",
     "at-a-time-before-everything",
     "at-a-time-on-a-partition-without-events",
-    "at-an-offset",
-    "at-an-offset-that-the-hub-has-twice",
-    "at-an-offset-with-its-number",
 ];
 
 /// The cases with a time that runs out: how often the reader opens the hub because of it, and how often it asks.
@@ -69,6 +60,7 @@ pub(crate) fn breaks(asked: &Value) -> usize {
 enum Begins {
     At(LiveStart),
     AtNumber(SoughtStart),
+    AtOffset(OffsetStart),
 }
 
 /// `None` for a start that Rust doesn't have yet.
@@ -93,12 +85,27 @@ fn start_of(asked: &Value) -> Option<Begins> {
             let next = event.as_i64().unwrap().checked_add(1);
             return SoughtStart::at(next).map(Begins::AtNumber);
         }
+        "at_offset" => {
+            let (offset, number) = offset_of(event);
+            return Some(Begins::AtOffset(OffsetStart::at(offset, number)));
+        }
+        "after_offset" => {
+            let (offset, number) = offset_of(event);
+            return Some(Begins::AtOffset(OffsetStart::after(offset, number)));
+        }
         _ => return None,
     };
     Some(Begins::At(LiveStart::Event {
         event: reference(event),
         side,
     }))
+}
+
+/// The offset alone, or with a number.
+fn offset_of(start: &Value) -> (String, Option<i64>) {
+    let offset = start.get("offset").unwrap_or(start);
+    let number = start.get("seq").map(|number| number.as_i64().unwrap());
+    (offset.as_str().unwrap().to_owned(), number)
 }
 
 /// The hub of a case, and the messages that it has not got yet.
@@ -119,6 +126,12 @@ impl Hub {
             stand_in: StandIn::new(hands_over, 3),
             to_come: messages.collect(),
         };
+        // Also those of the events that it no longer holds.
+        let events = json_of(&folder.join("events.json"));
+        for event in events["events"].as_array().unwrap() {
+            let number = event["seq"].as_i64().unwrap();
+            (hub.stand_in).had_offset(number, event["offset"].as_str().unwrap_or_default());
+        }
         let state = &asked["hub"];
         if let Some(held) = state["holds"].as_array() {
             let [oldest, newest] = [&held[0], &held[1]].map(|number| number.as_i64().unwrap());
@@ -184,12 +197,14 @@ fn error_name(error: &LiveReadError) -> &'static str {
             LiveFault::SequenceNumberNotRising => "sequence-number-not-rising",
         },
         LiveReadError::PositionMismatch(_) => "position-mismatch",
+        LiveReadError::OffsetNotFound(_) => "offset-not-found",
         LiveReadError::HasGoneBack(_) | LiveReadError::NotStarted { .. } => {
             panic!("no case has this: {error}")
         }
         LiveReadError::Message(LiveError::Memory(_))
         | LiveReadError::NotOpened { .. }
         | LiveReadError::GaveUp { .. }
+        | LiveReadError::NotReached { .. }
         | LiveReadError::StrategyPanicked(_)
         | LiveReadError::PlaceRefused { .. }
         | LiveReadError::NotTheSame { .. }
@@ -248,6 +263,10 @@ fn notes(next: Option<Result<Item, LiveReadError>>, asked: &Value, lines: &mut V
             if let LiveReadError::PositionMismatch(events) = &error {
                 assert!(events.found == reference(&asked["other_event"]));
             }
+            if let LiveReadError::OffsetNotFound(word) = &error {
+                let with_the_offset = asked.get("other_number").and_then(Value::as_i64);
+                assert_eq!(*word, HubsWord::AnotherEvent { with_the_offset });
+            }
             lines.push(json!({ "end": { "error": error_name(&error) } }));
         }
     }
@@ -274,6 +293,9 @@ async fn play<P: HubPartition<Receiver: 'static> + HubQuestion>(
         Begins::At(start) => LiveRead::new(partition, start, limit, answer_time, access),
         Begins::AtNumber(start) => {
             LiveRead::at_a_number(partition, start, limit, answer_time, access)
+        }
+        Begins::AtOffset(start) => {
+            LiveRead::at_an_offset(partition, start, limit, answer_time, access)
         }
     };
     let timed = TIMED.iter().find(|(case, ..)| folder.ends_with(case));
@@ -359,5 +381,5 @@ async fn the_cases_with_the_hub_alone_give_their_streams() {
     }
     assert_eq!(left_out, LEFT_OUT.map(str::to_owned).into());
     // So that cases cannot get lost.
-    assert!(played >= 67, "{played}");
+    assert!(played >= 77, "{played}");
 }

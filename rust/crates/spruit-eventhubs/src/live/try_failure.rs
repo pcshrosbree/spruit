@@ -12,6 +12,7 @@ pub(super) fn failure_of(ending: &Ending) -> Option<RetryFailure> {
         // By decision 0110, point 7, if it was fetched for this try. The opening has to see to that.
         | EndingKind::TokenRefused
         | EndingKind::PlaceRefused
+        | EndingKind::OffsetTooLong
         | EndingKind::BrokenAnswer
         | EndingKind::MessageTooLarge
         | EndingKind::NoRuntime

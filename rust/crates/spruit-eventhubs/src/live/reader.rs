@@ -390,6 +390,13 @@ pub(crate) fn number_of(message: &[u8]) -> Option<i64> {
     fields_before_a_fault(message).sequence_number()
 }
 
+/// The same with the offset. Each is `None` if it can't be used.
+#[cfg(feature = "storage")]
+pub(super) fn number_and_offset_of(message: &[u8]) -> (Option<i64>, Option<&str>) {
+    let hub = fields_before_a_fault(message);
+    (hub.sequence_number(), hub.offset())
+}
+
 /// Where the event of a message is. The rest of the message is not looked at.
 #[cfg(feature = "storage")]
 pub(super) fn position_of(message: &[u8]) -> Result<EventPosition, LiveError> {

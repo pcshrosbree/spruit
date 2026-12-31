@@ -75,10 +75,14 @@ pub(super) struct EventLink {
 
 impl EventLink {
     pub(super) fn new(channel: u16, prefix: &str, wanted: Wanted, now: Instant) -> Self {
-        let selector = match wanted.place {
+        let selector = match &wanted.place {
             Place::Beginning => "amqp.annotation.x-opt-offset > '-1'".to_owned(),
             Place::AtNumber(number) => {
                 format!("amqp.annotation.x-opt-sequence-number >= '{number}'")
+            }
+            // Its type sees to it that the text ends where it should.
+            Place::AtOffset(offset) => {
+                format!("amqp.annotation.x-opt-offset >= '{}'", offset.text())
             }
         };
         Self {
@@ -148,9 +152,17 @@ impl EventLink {
     /// Why the hub has ended the link.
     pub(super) fn fault_of_the_link(&self, condition: Option<Condition>) -> Fault {
         let fault = Fault::ended(condition);
-        // The beginning can't be refused. A number can, if it lies behind the last one that the hub has given.
-        let names_a_number = matches!(self.place, Place::AtNumber(_));
-        if condition == Some(Condition::ArgumentError) && names_a_number && self.begun == 0 {
+        // The beginning can't be refused. A number can, if it lies behind the last one that the hub has given, and an offset, if it is from before the hub's
+        // second region.
+        let is_refused = match self.place {
+            Place::Beginning => false,
+            Place::AtNumber(_) => condition == Some(Condition::ArgumentError),
+            Place::AtOffset(_) => matches!(
+                condition,
+                Some(Condition::ArgumentError | Condition::InvalidOffset)
+            ),
+        };
+        if is_refused && self.begun == 0 {
             return Fault {
                 kind: EndingKind::PlaceRefused,
                 ..fault
@@ -285,6 +297,15 @@ impl EventLink {
             target: Some(&self.name),
             max_message_size: u64::try_from(MOST_BYTES_OF_A_MESSAGE).ok(),
         };
-        self.session.frame(most, |to| attach.write(to)).map(Some)
+        let frame = self.session.frame(most, |to| attach.write(to));
+        // The hub is not to blame if it is the program's own text that is too long.
+        let has_an_offset = matches!(self.place, Place::AtOffset(_));
+        frame.map(Some).map_err(|fault| {
+            if has_an_offset && fault == Fault::BROKEN_ANSWER {
+                Fault::of(EndingKind::OffsetTooLong)
+            } else {
+                fault
+            }
+        })
     }
 }

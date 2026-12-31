@@ -4,6 +4,8 @@ mod amqp_library_tests;
 mod amqp_tests;
 #[cfg(feature = "storage")]
 mod at_a_number_tests;
+#[cfg(feature = "storage")]
+mod at_an_offset_tests;
 pub(super) mod bytes;
 mod convert_tests;
 mod cursor_tests;

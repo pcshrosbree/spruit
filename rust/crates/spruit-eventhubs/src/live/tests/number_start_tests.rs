@@ -323,6 +323,7 @@ proptest! {
         let from = match start.place() {
             Place::Beginning => 0,
             Place::AtNumber(number) => number,
+            Place::AtOffset(_) => panic!("no offset was asked for"),
         };
         hub.goes_on(while_it_gives);
         let mut first = None;

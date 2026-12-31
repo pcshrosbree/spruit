@@ -477,7 +477,7 @@ fn a_receiver_begins_at_its_place<S: Stage>() {
         (Place::AtNumber(3), 3),
         (Place::AtNumber(7), 7),
     ] {
-        let mut receiver = stage.now(stage.opens(place)).unwrap();
+        let mut receiver = stage.now(stage.opens(place.clone())).unwrap();
         assert_eq!(all(&stage, &mut receiver).0[0], first, "{place:?}");
     }
     stage.hub(|hub| hub.removes_up_to(7));
@@ -686,6 +686,7 @@ fn no_two_kinds_steps_or_conditions_have_the_same_words() {
         K::NoToken,
         K::TokenRanOut,
         K::PlaceRefused,
+        K::OffsetTooLong,
         K::NotFound,
         K::TooManyReaders,
         K::TooBusy,

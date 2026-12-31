@@ -285,6 +285,10 @@ impl From<&LiveReadError> for FirstHubEnd {
             LiveReadError::NotStarted { why, .. } => Self::of(format!("not-started: {why:?}")),
             LiveReadError::PositionMismatch(_) => Self::of("position-mismatch"),
             LiveReadError::HasGoneBack(_) => Self::of("has-gone-back"),
+            LiveReadError::OffsetNotFound(word) => Self::of(format!("offset-not-found: {word:?}")),
+            LiveReadError::NotReached { trouble, .. } => {
+                Self::of_the_tries("not-reached", Some(*trouble))
+            }
         }
     }
 }

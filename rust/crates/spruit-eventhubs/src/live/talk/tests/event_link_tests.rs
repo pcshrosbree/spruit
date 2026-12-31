@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::live::amqp::read::SenderSettles;
-use crate::live::hub::MOST_BYTES_OF_A_MESSAGE;
+use crate::live::hub::{HubOffset, MOST_BYTES_OF_A_MESSAGE};
 
 /// The channel that the hub chooses for the events' session, and its handle there.
 const EVENTS: u16 = 0;
@@ -244,6 +244,54 @@ fn without_credit_no_message_may_come() {
     line.says_of_events(&["1: flow from 4294967295 window 2048 link 0 count 4294967295 credit 1"]);
 }
 
+fn at_offset(text: &str) -> Place {
+    Place::AtOffset(HubOffset::of(text).unwrap())
+}
+
+/// Any of these would end the text in the filter, or mean something else there.
+#[test]
+fn a_text_that_would_change_the_filter_is_no_offset() {
+    for text in [
+        "",
+        "5'",
+        "' OR '1' = '1",
+        "@latest",
+        "@",
+        "5\n",
+        "\u{0}5",
+        "5\u{7f}",
+    ] {
+        assert!(HubOffset::of(text).is_none(), "{text:?}");
+    }
+}
+
+/// Nothing of it is cut. The hub takes no frame that is so large, so none goes out.
+#[test]
+fn an_offset_that_does_not_fit_into_a_frame_is_not_sent() {
+    let long = at_offset(&"1".repeat(LARGEST_FRAME));
+    // Of any other place, the text is Spruit's own.
+    for (place, largest, kind) in [
+        (long, LARGEST_FRAME, EndingKind::OffsetTooLong),
+        (Place::AtNumber(9), 40, EndingKind::BrokenAnswer),
+    ] {
+        let mut line = Line::with_a_token(place);
+        line.frames();
+        line.hears(&events_begin()).unwrap();
+        line.talk.largest = largest;
+        let sent = line.talk.next_frame(line.now).map(|_| ());
+        assert_eq!(sent, refused(kind, None));
+    }
+}
+
+/// The program can give any text.
+#[test]
+fn an_offset_is_not_shown() {
+    assert_eq!(
+        format!("{:?}", at_offset("secret")),
+        "AtOffset(HubOffset(6 bytes))"
+    );
+}
+
 /// What our `attach` asks the hub for, in the words of the filter.
 #[test]
 fn the_place_stands_in_our_attach() {
@@ -252,6 +300,15 @@ fn the_place_stands_in_our_attach() {
         (
             Place::AtNumber(42),
             "amqp.annotation.x-opt-sequence-number >= '42'",
+        ),
+        (
+            at_offset("30064771072"),
+            "amqp.annotation.x-opt-offset >= '30064771072'",
+        ),
+        // Nobody knows which forms an offset can have.
+        (
+            at_offset("3:7-a b@\"é"),
+            "amqp.annotation.x-opt-offset >= '3:7-a b@\"é'",
         ),
     ] {
         let mut line = Line::with_a_token(place);
@@ -359,6 +416,18 @@ fn a_refusal_keeps_its_own_reason() {
             Place::AtNumber(9),
             EndingKind::PlaceRefused,
             Condition::ArgumentError,
+        ),
+        (
+            "com.microsoft:argument-error",
+            at_offset("9"),
+            EndingKind::PlaceRefused,
+            Condition::ArgumentError,
+        ),
+        (
+            "com.microsoft:georeplication:invalid-offset",
+            at_offset("9"),
+            EndingKind::PlaceRefused,
+            Condition::InvalidOffset,
         ),
         // The beginning can't be refused, so this is about something else.
         (
