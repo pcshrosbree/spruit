@@ -2,7 +2,7 @@
 
 > *A sample shows one thing and leaves out the rest. This page says what else a program needs when people rely on it: what to do about faults, restarts, load, security and operations. Where Spruit doesn't help with something yet, the page says so.*
 
-> **Status:** Spruit has no release, and its API can still change. Today it reads one Capture file, from a local disk or from bytes that the program has. What isn't built yet is marked as planned.
+> **Status:** Spruit has no release, and its API can still change. Today it reads one Capture file, from a local disk or from bytes that the program has. What a program can't use yet is marked as planned.
 
 Each sample's page has a short list, "Before you use this in production", with what matters most for that sample. What several samples have in common is explained here. [Act on events safely](act-safely.md) goes with this page. Read it if your program pays, sends or counts something for an event. Unless a point names a language, it holds for C#, F# and Rust.
 

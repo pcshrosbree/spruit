@@ -17,7 +17,7 @@ The marks mean:
 | What | State |
 | --- | --- |
 | Read the events of one Capture file, from a local disk or from bytes in memory, in C#, F# and Rust ([samples](../samples/index.md)) | Built |
-| Read a partition as one stream, from its oldest Capture file to live events, with one saved position, a *checkpoint*, for both ([why Spruit](../../../design/why-spruit.md)) | Designed. *Built, not yet exposed:* a reader of a partition's Capture files that are already in memory. The [roadmap](../../../../ROADMAP.md#where-to-start) has the other parts |
+| Read a partition as one stream, from its oldest Capture file to live events, with one saved position, a *checkpoint*, for both ([why Spruit](../../../design/why-spruit.md)) | Designed. *Built, not yet exposed:* a first version. In .NET, it can start at the earliest event, at a sequence number or at the newest event. In Rust, it starts only at the earliest event, and takes only files that are already in memory. The [roadmap](../../../../ROADMAP.md#where-to-start) has each part |
 | Merge partitions of several hubs into one stream ([groups and merge](../../../design/groups-and-merge.md)) | Designed |
 | Share the work among several copies of a service, and store checkpoints ([coordination](../../../design/coordination.md)) | Designed. How a store refuses the writes of a former owner is open |
 
@@ -35,7 +35,7 @@ Spruit can't send events yet. For the first release, we plan that it writes an i
 
 ## Networks
 
-All of this is *designed*, and we haven't tried WebSockets, a proxy, a private endpoint or a gateway yet. [Decision 0101](../../../decisions/0101-how-spruit-connects.md) has the details.
+In both libraries, AMQP over TCP and HTTPS for storage are *built, not yet exposed*. Only .NET can ask the hub over HTTPS so far. All the rest is *designed*, and we haven't tried WebSockets, a proxy, a private endpoint or a gateway yet. [Decision 0101](../../../decisions/0101-how-spruit-connects.md) has the details.
 
 | Question | Answer |
 | --- | --- |
@@ -48,7 +48,7 @@ All of this is *designed*, and we haven't tried WebSockets, a proxy, a private e
 
 ## Sign-in and rights
 
-- **Microsoft Entra ID, with a credential that your program supplies,** best a managed identity. The addresses of the namespace and the container decide who gets the tokens, so take them only from a source that you trust. In Rust, the credential has to be made for the tenant of the storage account ([decision 0124](../../../decisions/0124-when-storage-refuses-a-token-or-a-token-has-run-out.md)). *Designed.* Whether a key or a connection string can be used instead is *open* ([#34](https://github.com/pcshrosbree/spruit/issues/34)).
+- **Microsoft Entra ID, with a credential that your program supplies,** best a managed identity. The addresses of the namespace and the container decide who gets the tokens, so take them only from a source that you trust. In Rust, the credential has to be made for the tenant of the storage account ([decision 0124](../../../decisions/0124-when-storage-refuses-a-token-or-a-token-has-run-out.md)). In both libraries, the sign-in to storage and to the hub is *built, not yet exposed*. Whether a key or a connection string can be used instead is *open* ([#34](https://github.com/pcshrosbree/spruit/issues/34)).
 - **Read access is enough to read the events:** *Azure Event Hubs Data Receiver* on the hub, and *Storage Blob Data Reader* on the Capture container. Checkpoints need write access to a container of their own. If Spruit is to look up the settings of Capture by itself, it also needs a right such as *Reader* on the hub. Give it the settings, and it doesn't. *Designed* ([using Spruit safely](../../../../SECURITY.md#using-spruit-safely)).
 
 ## Security
