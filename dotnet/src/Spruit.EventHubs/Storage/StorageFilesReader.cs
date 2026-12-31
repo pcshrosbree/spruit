@@ -87,6 +87,13 @@ internal sealed class StorageFilesReader(
     /// <summary>How the search for a checkpoint's event has ended, from the first item on, also if that is an error. Null for the other starts.</summary>
     public CheckpointEnd? CheckpointEnd => _steps.CheckpointEnd;
 
+    /// <summary>The error for the next event behind the checkpoint's, if the search has met one that can't be used. Null otherwise. The last event given isn't named in it.</summary>
+    /// <param name="list">The list of the files. The reader lets go of it when it ends.</param>
+    public CaptureFormatException? ErrorOfNext(PartitionListing list) =>
+        _steps.NextFault is { } fault
+            ? FilesErrors.Of(fault, error: null, list[fault.File].Name, lastGiven: null)
+            : null;
+
     /// <summary>The event at whose offset the read starts, or behind it. Null until it is found, and for the other starts.</summary>
     public EventFields? Found => _steps.Found;
 

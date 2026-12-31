@@ -649,7 +649,7 @@ public sealed class PartitionReaderTests
     }
 
     /// <summary>It has the annotations twice.</summary>
-    private static HeldEvent Unreadable(long number, long later = 0)
+    internal static HeldEvent Unreadable(long number, long later = 0)
     {
         HeldEvent sound = Held(number, later);
         return sound with { Message = (byte[])[.. AnnotationsOf(number, later, sound.Offset), .. sound.Message.Span] };

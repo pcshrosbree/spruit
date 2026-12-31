@@ -266,6 +266,12 @@ internal sealed class FilesSteps<TError>
     /// <summary>How the search for a checkpoint's event has ended. Null before that, for the other starts, and if a lack of memory or of time has ended it.</summary>
     public CheckpointEnd? CheckpointEnd { get; private set; }
 
+    /// <summary>
+    /// What is wrong with the next event behind the checkpoint's (<see cref="CheckpointEnd.Next"/>), if it can't be used. Null otherwise. So it is there for each one without a position. The search can have ended with the
+    /// fault of a file in front of it.
+    /// </summary>
+    public FilesFault<TError>? NextFault { get; private set; }
+
     /// <summary>The file is open: its header has been read.</summary>
     public void Opened()
     {
@@ -454,13 +460,24 @@ internal sealed class FilesSteps<TError>
     }
 
     /// <summary>Keeps how the search has ended. Once its event is known, the way back to that changes nothing.</summary>
-    private void NoteEnd(in CheckpointDecision<TError> end) =>
-        CheckpointEnd ??= new CheckpointEnd(
-            end.Step,
-            end.File,
-            end.Step is CheckpointStep.AtCheckpoint ? null : end.Next,
-            end.IsPastUnreadable
-        );
+    private void NoteEnd(in CheckpointDecision<TError> end)
+    {
+        if (CheckpointEnd is not null)
+        {
+            return;
+        }
+        EventFields? next = end.Step is CheckpointStep.AtCheckpoint ? null : end.Next;
+        CheckpointEnd = new CheckpointEnd(end.Step, end.File, next, end.IsPastUnreadable);
+        if (next is { } behind && behind.FaultBehind(last: null) is { } fault)
+        {
+            NextFault = new FilesFault<TError>(
+                end.File,
+                FailureKind.CannotBeUsed,
+                Error: null,
+                new EventAtFault(end.Block, end.Place, behind.Number, fault)
+            );
+        }
+    }
 
     /// <summary>Does what the search for the checkpoint's event says, without a block at hand that it could use.</summary>
     private void Follow(CheckpointSearch<TError> search, in CheckpointDecision<TError> next)

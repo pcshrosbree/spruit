@@ -369,4 +369,40 @@ public sealed class UnusableFirstEventTests
             );
         });
     }
+
+    /// <summary>
+    /// The look before the first event saw event 4 of the hub, without a time that can be used. When the read comes to it, the hub's copy says its number and time and can't be read otherwise. That is the event that
+    /// was known, so it counts as met.
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_TheEventWithoutATimeComesBackUnreadable_GoesOnBehindItsGapItem()
+    {
+        HubStandIn look = HubWith(Lacking(Lack.Time, 4), Held(5));
+        HubStandIn then = HubWith(Held(3), PartitionReaderTests.Unreadable(4), Held(5));
+        int openings = 0;
+        await StoredPartition.JoinAsync(
+            EntriesOf("3"),
+            new PartitionRead(),
+            new Turns(() => openings++ == 0 ? look : then),
+            most: 100,
+            new SetClock(),
+            async (found, _) =>
+            {
+                PartitionReader reader = found.ShouldNotBeNull();
+                await ShouldGiveAsync(reader, ReadOrigin.Files, 3);
+                await ShouldSwitchAsync(reader, 3);
+                (await reader.ReadAsync()).ShouldBe(PartitionItem.Gap, $"{reader.Failure}");
+                reader.Gap.UnreadableEvent.ShouldBe(Position(4));
+                await ShouldGiveAsync(reader, ReadOrigin.Live, 5);
+                reader.Close();
+            }
+        );
+    }
+
+    /// <summary>Says for each opening which hub it goes to.</summary>
+    private sealed class Turns(Func<HubStandIn> next) : IHubConnector
+    {
+        public Task<HubOpening> OpenAsync(ReceiverRequest request, CancellationToken stop) =>
+            next().OpenAsync(request, stop);
+    }
 }

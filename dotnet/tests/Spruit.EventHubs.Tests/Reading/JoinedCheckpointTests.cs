@@ -382,6 +382,141 @@ public sealed class JoinedCheckpointTests
         await stage.PlayAsync(Resume(5), static reader => ShouldGiveAsync(reader, ReadOrigin.Live, 6));
     }
 
+    /// <summary>
+    /// The files' next event has no time that can be used. The hub has the checkpoint's event, and goes past that one. The files still hold it, so their error ends the read there, and nothing of the hub
+    /// comes from behind it. If the hub's answer shows that events are gone there, the gap item comes first.
+    /// </summary>
+    [Theory]
+    [InlineData("6-t", 6, false)]
+    [InlineData("6-t", 6, true)]
+    // Behind a hole of its own, the files say first that something is missing. The hub has what is there.
+    [InlineData("7-t", 7, false)]
+    [InlineData("7-t", 7, true)]
+    // It is the second one in its block.
+    [InlineData("4 7-t", 7, false)]
+    public async Task ReadAsync_TheHubGoesPastTheFilesNextEventWithoutATime_EndsWithTheFilesError(
+        string file,
+        long number,
+        bool saysGone
+    )
+    {
+        HeldEvent[] had = number == 6 ? [Held(5), Held(8)] : [Held(5), Held(6), Held(8)];
+        Stage stage = new([file], HubWith(had), Answers((saysGone ? 8 : 1, 8)));
+
+        await stage.PlayAsync(Resume(5), async reader =>
+        {
+            if (number == 7)
+            {
+                await ShouldGiveAsync(reader, ReadOrigin.Live, 6);
+            }
+            if (saysGone)
+            {
+                (await reader.ReadAsync()).ShouldBe(PartitionItem.Gap, $"{reader.Failure}");
+                reader.Gap.ShouldBe(Missing(GapReason.LivePositionMissing, number - 1, Position(8)));
+            }
+            CaptureFormatException error = await ShouldThrowAsync<CaptureFormatException>(reader);
+            error.SequenceNumber.ShouldBe(number);
+            error.LastSequenceNumber.ShouldBe(number == 7 ? 6 : null);
+            error.Record.ShouldBe(file.Split(' ').Length - 1);
+            error.Offset.ShouldNotBeNull().ShouldBePositive();
+            stage.Hub.OpenReceivers.ShouldBe(0);
+        });
+    }
+
+    /// <summary>
+    /// The hub is silent, names 7 as its newest event, and has nothing any more. The gap item for that can't name the next event, and it stands for all in front of that one, also for the files' event without a
+    /// time.
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_TheHubLosesAllBehindTheFilesNextEventWithoutATime_GoesOnBehindTheGapItem()
+    {
+        Stage stage = new(["6-t"], HubWith(Held(5)));
+
+        await stage.PlayAsync(Resume(5), async reader =>
+        {
+            Task<PartitionItem> asked = reader.ReadAsync().AsTask();
+            await SignInStage.UntilAsync(() => stage.Hub.OpenCalls == 1 && stage.Clock.Next is not null);
+            stage.Hub.Partition().ArriveAndAgeOut(7, Held(6), Held(7));
+            for (int steps = 0; !asked.IsCompleted; steps++)
+            {
+                steps.ShouldBeLessThan(20, "the read never hears of it");
+                TimeSpan? next = null;
+                await SignInStage.UntilAsync(() =>
+                    asked.IsCompleted || (stage.Hub.OpenCalls == 1 && (next = stage.Clock.Next) is not null)
+                );
+                stage.Clock.Advance(next.GetValueOrDefault());
+            }
+            (await asked).ShouldBe(PartitionItem.Gap, $"{reader.Failure}");
+            reader.Gap.ShouldBe(Missing(GapReason.LivePositionMissing, 5, next: null));
+            stage.Hub.Partition().Arrive(Held(8));
+            await ShouldGiveAsync(reader, ReadOrigin.Live, 8);
+            reader.Close();
+        });
+    }
+
+    /// <summary>
+    /// A file in front of the one with the next event is damaged, or in the archive tier. The hub has the checkpoint's event, so that file isn't needed. If the hub goes past the next event, the error is the one
+    /// for that event, and not the file's.
+    /// </summary>
+    [Theory]
+    [InlineData(EntryState.Sound)]
+    [InlineData(EntryState.Archived)]
+    internal async Task ReadAsync_AFileInFrontOfTheNextEventCannotBeRead_EndsWithTheErrorForTheEvent(EntryState state)
+    {
+        StoredEntry[] files = EntriesOf("3 4", state is EntryState.Sound ? "!Damaged" : "4", "7-t");
+        files[1] = files[1] with { State = state };
+        await StoredPartition.JoinAsync(
+            files,
+            new PartitionRead { Start = Resume(5), HubQuestion = Answers((1, 8)) },
+            HubWith(Held(5), Held(6), Held(8)),
+            most: 100,
+            new SetClock(),
+            async (found, _) =>
+            {
+                PartitionReader reader = found.ShouldNotBeNull();
+                await ShouldGiveAsync(reader, ReadOrigin.Live, 6);
+                CaptureFormatException error = await ShouldThrowAsync<CaptureFormatException>(reader);
+                (error.SequenceNumber, error.LastSequenceNumber, error.NewStart).ShouldBe((7, 6, null));
+                error.Message.ShouldContain("02.avro");
+            }
+        );
+    }
+
+    /// <summary>The event that can't be read is another one, behind the files' next event. So the hub has gone past that one all the same.</summary>
+    [Fact]
+    public async Task ReadAsync_TheHubGoesOnWithAnUnreadableEventBehindTheFilesNextOne_EndsWithTheFilesError()
+    {
+        Stage stage = new(["6-t"], HubWith(Held(5), PartitionReaderTests.Unreadable(7)), Answers((1, 7)));
+
+        await stage.PlayAsync(Resume(5), static async reader =>
+            (await ShouldThrowAsync<CaptureFormatException>(reader)).SequenceNumber.ShouldBe(6)
+        );
+    }
+
+    /// <summary>The hub has the files' next event itself. Its number is all that can be compared, and it settles the matter, also if the hub's copy can't be read.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReadAsync_TheHubHasTheFilesNextEventWithoutATime_GoesOnLive(bool isUnreadable)
+    {
+        Stage stage = new(
+            ["6-t"],
+            HubWith(Held(5), isUnreadable ? PartitionReaderTests.Unreadable(6) : Held(6), Held(7))
+        );
+
+        await stage.PlayAsync(Resume(5), async reader =>
+        {
+            if (isUnreadable)
+            {
+                (await reader.ReadAsync()).ShouldBe(PartitionItem.Gap, $"{reader.Failure}");
+                reader.Gap.UnreadableEvent.ShouldBe(Position(6));
+                await ShouldGiveAsync(reader, ReadOrigin.Live, 7);
+                return;
+            }
+            await ShouldGiveAsync(reader, ReadOrigin.Live, 6, 7);
+        });
+    }
+
     /// <summary>The hub's first event has the number of the files' next one, and another time. Neither can be the one behind the checkpoint for sure.</summary>
     [Theory]
     [InlineData("6 7", true)]
