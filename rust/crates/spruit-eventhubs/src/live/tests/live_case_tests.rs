@@ -12,9 +12,10 @@ use serde_json::{Value, json};
 use super::bytes::hex;
 use super::speaking_hub::{SpeakingHub, WithAnswers, good_tokens, looks, settles};
 use super::stand_in::{HandsOver, StandIn};
+use super::strategies::at_once;
 use crate::canonical_form::{cases, json_of, milliseconds, reference, written, written_gap};
 use crate::capture::limits::Limits;
-use crate::live::hub::{HubPartition, Room};
+use crate::live::hub::{EndingKind, HubPartition, Room};
 use crate::live::hub_question::HubQuestion;
 use crate::live::live_read::{LiveRead, LiveReadError};
 use crate::live::reader::{LiveError, LiveFault};
@@ -54,13 +55,18 @@ const LEFT_OUT: [&str; 28] = [
     "right-after-a-number-that-has-gone",
 ];
 
-/// Whether the receiver ends in the case and the reader opens the hub again, or the reader notices that the hub has been silent for long (decision
-/// 0166). It can do neither yet, so no run plays such a case.
-fn needs_more_than_one_receiver_or_a_clock(asked: &Value) -> bool {
-    let steps = asked["steps"].as_array().unwrap();
+/// Whether the reader notices in the case that the hub has been silent for long (decision 0166). It can't do that yet, so no run plays such a case.
+fn needs_a_clock(asked: &Value) -> bool {
+    let mut steps = asked["steps"].as_array().unwrap().iter();
+    steps.any(|step| step.get("time_runs_out").is_some())
+}
+
+/// So often the receiver ends in the case.
+pub(crate) fn breaks(asked: &Value) -> usize {
+    let steps = asked["steps"].as_array().unwrap().iter();
     steps
-        .iter()
-        .any(|step| step.get("link_breaks").is_some() || step.get("time_runs_out").is_some())
+        .filter(|step| step.get("link_breaks").is_some())
+        .count()
 }
 
 /// `None` for a start that needs more than a receiver.
@@ -126,6 +132,17 @@ impl Hub {
     /// If events arrive and others age out in one step, both have happened before the receiver gives anything.
     pub(crate) fn does(&mut self, step: &Value) {
         let parts = step.as_object().unwrap();
+        // The strategy of the tests waits for nothing, so the clock can stand still.
+        if let Some(number) = parts.get("link_breaks") {
+            let ages_out = parts.get("ages_out");
+            assert_eq!(parts.len(), 1 + usize::from(ages_out.is_some()), "{step}");
+            self.stand_in.ends(EndingKind::ClosedWithoutReason, None);
+            self.arrives(number.as_i64().unwrap());
+            if let Some(number) = ages_out {
+                self.stand_in.removes_up_to(number.as_i64().unwrap());
+            }
+            return;
+        }
         let known = ["arrives", "ages_out"];
         assert!(parts.keys().all(|kind| known.contains(&&**kind)), "{step}");
         let [arrives, ages_out] =
@@ -151,15 +168,18 @@ fn error_name(error: &LiveReadError) -> &'static str {
         },
         LiveReadError::PositionMismatch(_) => "position-mismatch",
         LiveReadError::Message(LiveError::Memory(_))
-        | LiveReadError::OpeningTookTooLong
-        | LiveReadError::NotOpened(_)
+        | LiveReadError::NotOpened { .. }
+        | LiveReadError::GaveUp { .. }
+        | LiveReadError::StrategyPanicked(_)
+        | LiveReadError::PlaceRefused { .. }
+        | LiveReadError::NotTheSame { .. }
         | LiveReadError::NotAsked { .. }
         | LiveReadError::Ended { .. } => panic!("no case has this: {error}"),
     }
 }
 
 /// What came until the read rests, or until its end. Whether it rests.
-async fn takes<P: HubPartition<Receiver: 'static> + HubQuestion>(
+pub(super) async fn takes<P: HubPartition<Receiver: 'static> + HubQuestion>(
     read: &mut LiveRead<P>,
     asked: &Value,
     lines: &mut Vec<Value>,
@@ -201,7 +221,8 @@ async fn play<P: HubPartition<Receiver: 'static> + HubQuestion>(
     let limit = Limits::default().max_map_entries;
     let start = start_of(asked).unwrap();
     let answer_time = Duration::from_secs(10);
-    let mut read = LiveRead::new(partition(&hub.stand_in), start, limit, answer_time);
+    let partition = partition(&hub.stand_in);
+    let mut read = LiveRead::new(partition, start, limit, answer_time, at_once());
     let mut lines = Vec::new();
     let mut at_rest = Vec::new();
     let mut rests = takes(&mut read, asked, &mut lines).await;
@@ -222,7 +243,8 @@ async fn play<P: HubPartition<Receiver: 'static> + HubQuestion>(
         .collect();
     assert_eq!(lines, expected, "{name}");
     assert_eq!(json!(at_rest), asked["lines_at_rest"], "{name}");
-    assert_eq!(hub.stand_in.openings(), 1, "{name}");
+    let openings = u64::try_from(1 + breaks(asked)).unwrap();
+    assert_eq!(hub.stand_in.openings(), openings, "{name}");
     settles().await;
     // If the read has ended by itself, nothing waits until the program lets go of it.
     assert_eq!(hub.stand_in.still_open(), usize::from(rests), "{name}");
@@ -236,7 +258,7 @@ async fn the_cases_with_the_hub_alone_give_their_streams() {
     for folder in cases("live") {
         let asked = json_of(&folder.join("case.json"));
         let name = folder.file_name().unwrap().to_str().unwrap();
-        if asked.get("files").is_some() || needs_more_than_one_receiver_or_a_clock(&asked) {
+        if asked.get("files").is_some() || needs_a_clock(&asked) {
             continue;
         }
         if start_of(&asked).is_none() {
@@ -262,5 +284,5 @@ async fn the_cases_with_the_hub_alone_give_their_streams() {
     }
     assert_eq!(left_out, LEFT_OUT.map(str::to_owned).into());
     // So that cases cannot get lost.
-    assert!(played >= 46, "{played}");
+    assert!(played >= 53, "{played}");
 }

@@ -21,11 +21,8 @@ use crate::live::talk::token_exchange::{HubToken, TokenOutcome};
 use crate::live::talk::written::Written;
 use crate::live::talk::{Fault, Names, Talk};
 
-/// So long the credential has for the token of an opening. A hub has as long for all of its tries (decision 0110, points 2 and 18), and there is only one
-/// try today.
-pub(crate) const LONGEST_FETCH: Duration = Duration::from_secs(5 * 60);
 /// So long a try has, from the look-up of the host's name to the open receiver (decision 0110, point 4).
-pub(crate) const LONGEST_TRY: Duration = Duration::from_secs(30);
+const LONGEST_TRY: Duration = Duration::from_secs(30);
 /// So long the connection stays for our last word and the hub's.
 const LONGEST_GOODBYE: Duration = Duration::from_secs(5);
 
@@ -60,10 +57,8 @@ impl<D: Dial> Task<D> {
     async fn connects(self) -> Result<Talking<D::Bytes>, Ending> {
         let progress = self.desk.progress();
         let failed = |kind| progress.ending(kind, None);
-        let token = timeout(LONGEST_FETCH, self.tokens.for_an_opening())
-            .await
-            .unwrap_or(Err(EndingKind::NoToken))
-            .map_err(failed)?;
+        // It has no limit of its own: whoever opens the receiver has one for all tries, and drops the opening then.
+        let token = self.tokens.for_an_opening().await.map_err(failed)?;
         let began = Instant::now();
         let ends_at = began.checked_add(LONGEST_TRY).unwrap_or(began);
         let bytes = timeout_at(ends_at, self.dial.dial(progress))

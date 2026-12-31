@@ -321,15 +321,13 @@ async fn nothing_opens_without_a_token() {
     let scope = "https://eventhubs.azure.net/.default".to_owned();
     assert_eq!(credential.calls(), [(scope, 0)]);
 
-    // It may take longer than a try, but not without end.
+    // It may take longer than a try. Only whoever has the limit for all tries ends this, by dropping it.
     let credential = Credential::doing(&[Way::IsSilent]);
     let partition = hub.partition(HubTokens::new(credential, date), room(3));
     let mut opening = pin!(partition.open(Place::Beginning));
     assert!(looks(opening.as_mut()).await.is_none());
-    passes(seconds(299)).await;
+    passes(20 * MINUTE).await;
     assert!(looks(opening.as_mut()).await.is_none());
-    passes(seconds(1)).await;
-    assert_eq!(looks(opening.as_mut()).await.unwrap().err(), no_token);
     assert_eq!(hub.seen().connections, 0);
 
     let credential = Credential::doing(&[Way::GivesAfter(4 * MINUTE, 3_600)]);

@@ -28,7 +28,7 @@ use crate::live::hub::{
 };
 use crate::live::hub_names::HubNames;
 use crate::live::hub_question::{HubQuestion, NoRange};
-use crate::live::hub_receiver::{Dial, RealPartition, RealReceiver};
+use crate::live::hub_receiver::{Dial, RealPartition};
 use crate::live::hub_tokens::HubTokens;
 use crate::live::items::Items;
 use crate::live::progress::Progress;
@@ -710,23 +710,23 @@ fn container_of(contents: &[u8]) -> String {
 }
 
 /// The real receiver's messages, with the stand-in's own answers about its partition.
-pub(crate) struct WithAnswers {
-    pub(crate) partition: RealPartition<SpeakingHub>,
+pub(crate) struct WithAnswers<P> {
+    pub(crate) partition: P,
     pub(crate) answers: StandIn,
 }
 
-impl HubPartition for WithAnswers {
-    type Receiver = RealReceiver;
+impl<P: HubPartition> HubPartition for WithAnswers<P> {
+    type Receiver = P::Receiver;
 
     fn open(
         &self,
         place: Place,
-    ) -> impl Future<Output = Result<RealReceiver, Ending>> + Send + 'static {
+    ) -> impl Future<Output = Result<P::Receiver, Ending>> + Send + 'static {
         self.partition.open(place)
     }
 }
 
-impl HubQuestion for WithAnswers {
+impl<P> HubQuestion for WithAnswers<P> {
     fn asks(&self) -> impl Future<Output = Result<PartitionRange, NoRange>> + Send + 'static {
         self.answers.asks()
     }

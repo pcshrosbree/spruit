@@ -51,6 +51,128 @@ fn gap(
     }
 }
 
+/// Behind the event 5 of the checkpoint and two that couldn't be read, after a break.
+fn after_a_break() -> LiveSteps {
+    let mut steps = from_checkpoint(AFTER);
+    steps.comes(event(position(5, 50), "o"));
+    for (number, offset) in [(7, "t"), (8, "u")] {
+        steps.comes(Arrival {
+            is_readable: false,
+            ..event(position(number, 10 * number), offset)
+        });
+    }
+    let newest = Reference {
+        position: position(8, 80),
+        offset: "u".to_owned(),
+    };
+    steps.is_opened_again(Some(checkpoint()), Some(newest));
+    steps
+}
+
+/// The reader looks on until the newest reported event. If a later one comes in its place, nobody can say what that means.
+#[test]
+fn a_reported_event_without_the_newest_one_behind_it_ends_the_read() {
+    let mut steps = after_a_break();
+    let before = Arrival {
+        is_readable: false,
+        ..event(position(7, 70), "t")
+    };
+    assert_eq!(steps.comes(before).then, Then::PassOver);
+    assert!(steps.looks_for_its_place());
+    let outcome = steps.comes(event(position(9, 90), "v"));
+    assert_eq!(
+        (outcome.gap, outcome.then),
+        (None, Then::NotTheSame(position(8, 80)))
+    );
+}
+
+/// No event had come out before the break, so the hub was asked for the unreadable one itself. No sound hub begins before that.
+#[test]
+fn a_number_below_an_unreadable_event_alone_ends_the_read() {
+    let mut steps = LiveSteps::new(LiveStart::Earliest);
+    let newest = Reference {
+        position: position(8, 80),
+        offset: "u".to_owned(),
+    };
+    steps.is_opened_again(None, Some(newest));
+    let lower = Arrival {
+        is_readable: false,
+        ..event(position(7, 70), "t")
+    };
+    let outcome = steps.comes(lower);
+    assert_eq!((outcome.gap, outcome.then), (None, Then::NotRising));
+}
+
+/// The read ends with the error for the field. If the hub has gone past the last event by then, its item comes first (ITEM-22).
+#[test]
+fn an_event_that_cannot_be_placed_behind_a_lost_place_brings_the_item_first() {
+    let lost = |next_found| {
+        let last_known = Some(checkpoint().position);
+        Some(gap(GapReason::LivePositionMissing, last_known, next_found))
+    };
+    let time = Some(Timestamp::new(90));
+    for (number, time, expected) in [
+        (Some(9), None, lost(None)),
+        (Some(9), time, lost(Some(position(9, 90)))),
+        (None, time, None),
+        (Some(5), None, None),
+        // It is among those that were reported.
+        (Some(8), None, None),
+    ] {
+        let found = after_a_break().cannot_be_placed(number, time);
+        assert_eq!(found, expected, "{number:?}");
+    }
+    // The hub hasn't gone past the last event, and nothing was reported behind it.
+    for number in [4, 5] {
+        let mut steps = LiveSteps::new(LiveStart::Earliest);
+        steps.is_opened_again(Some(checkpoint()), None);
+        assert_eq!(steps.cannot_be_placed(Some(number), None), None);
+    }
+    // Only an unreadable event has come before the break.
+    for (number, last_known) in [(7, None), (8, None), (9, Some(None))] {
+        let mut steps = LiveSteps::new(LiveStart::Earliest);
+        let newest = Reference {
+            position: position(8, 80),
+            offset: "u".to_owned(),
+        };
+        steps.is_opened_again(None, Some(newest));
+        let expected =
+            last_known.map(|last_known| gap(GapReason::LivePositionMissing, last_known, None));
+        assert_eq!(steps.cannot_be_placed(Some(number), None), expected);
+    }
+    let mut steps = after_a_break();
+    steps.comes(event(position(5, 50), "o"));
+    assert_eq!(steps.cannot_be_placed(Some(9), None), None);
+    // The remembered event has come, and couldn't be read. So the stream doesn't go past it any more.
+    let mut steps = after_a_break();
+    steps.remembers(position(8, 80));
+    assert_eq!(steps.cannot_be_placed(Some(9), None), lost(None));
+    let mut steps = after_a_break();
+    steps.remembers(position(9, 91));
+    assert_eq!(steps.cannot_be_placed(Some(9), None), None);
+}
+
+/// No sound hub gives an event before the place that it was asked for, or numbers that go back.
+#[test]
+fn numbers_that_go_back_after_a_break_end_the_read() {
+    let not_rising = |outcome: Outcome| {
+        assert_eq!((outcome.gap, outcome.jump), (None, None));
+        assert_eq!(outcome.then, Then::NotRising);
+    };
+    not_rising(after_a_break().comes(event(position(4, 40), "n")));
+    for number in [5, 4] {
+        let mut steps = after_a_break();
+        let back = steps.comes(event(position(5, 50), "o"));
+        assert_eq!(back.then, Then::PassOver);
+        assert!(steps.looks_for_its_place());
+        let again = Arrival {
+            is_readable: false,
+            ..event(position(number, 50), "o")
+        };
+        not_rising(steps.comes(again));
+    }
+}
+
 #[test]
 fn the_first_event_is_compared_with_that_of_the_checkpoint() {
     let own = checkpoint().position;

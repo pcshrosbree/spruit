@@ -46,3 +46,12 @@ pub(crate) fn message_with(number: i64, time: i64, offset: &str) -> Vec<u8> {
 pub(crate) fn unreadable(number: i64) -> Vec<u8> {
     [message(number), vec![0xff]].concat()
 }
+
+/// The reader knows its number and its time, but not the rest of its place.
+pub(crate) fn without_an_offset(number: i64) -> Vec<u8> {
+    let mut message = message(number);
+    let bytes = message.array_windows::<12>();
+    let at = bytes.into_iter().position(|name| name == b"x-opt-offset");
+    message[at.unwrap()] = b'y';
+    message
+}

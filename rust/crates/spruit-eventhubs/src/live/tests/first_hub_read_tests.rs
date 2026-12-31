@@ -2,33 +2,50 @@
 
 use std::future::pending;
 use std::io;
+use std::panic;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
+use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncWrite, DuplexStream, ReadBuf, duplex};
 use tokio::sync::oneshot;
+use tokio::time::Instant;
 
 use super::frames::SECRET;
 use super::messages::{message, message_with, time_of};
 use super::speaking_hub::{Credential, NAMESPACE, SpeakingHub, Way, date, good_tokens, settles};
 use super::stand_in::{HandsOver, StandIn};
+use crate::ReadError;
+use crate::Timestamp;
+use crate::capture::batch::BatchError;
 use crate::capture::limits::Limits;
+use crate::event::position::EventPosition;
 use crate::live::first_hub_read::{
     Copied, FirstHubEnd, FirstHubItem, FirstHubOutcome, FirstHubSource, FirstHubStart,
     TrialPartition, first_hub_read, first_joined_read, reads,
 };
-use crate::live::hub::{Condition, Ending, EndingKind};
+use crate::live::hub::{Condition, Ending, EndingKind, Step};
 use crate::live::hub_names::HubNames;
+use crate::live::hub_question::NoRange;
 use crate::live::hub_receiver::Dial;
+use crate::live::live_read::{HubMismatch, LiveReadError, Trouble};
 use crate::live::progress::Progress;
+use crate::live::reader::{LiveError, LiveFault};
 use crate::live::steps::LiveStart;
 use crate::partition::Item;
+use crate::partition::files_error::FilesError;
+use crate::partition::joined_read::JoinedReadError;
 use crate::partition::listed_file::{Content, ListedFile};
 use crate::partition::memory_read::MemoryRead;
+use crate::partition::resume::Reference;
 use crate::partition::tests::numbered;
+use crate::retry::run::{SharedPanic, caught};
+use crate::retry::steps::{EndReason, RequestEnd};
 use crate::storage::first_read::FirstReadSource;
+
+const MINUTE: Duration = Duration::from_secs(60);
 
 /// What came from the hub, with the number of the connection.
 type Heard = Arc<Mutex<Vec<(u64, Vec<u8>)>>>;
@@ -244,6 +261,7 @@ async fn an_ending_names_its_kind_its_step_and_a_known_condition() {
         kind: "not-opened: TokenRefused".to_owned(),
         step: Some("SigningIn".to_owned()),
         condition: None,
+        tries: None,
     };
     let expected = FirstHubOutcome {
         connections: 1,
@@ -376,13 +394,205 @@ async fn the_copy_is_what_the_hub_sent_on_each_connection() {
     }
 }
 
+/// The next try opens one, and the read goes on.
 #[tokio::test(start_paused = true)]
 async fn a_connection_that_never_opened_does_not_count() {
     let file = numbered(&[&[1]]);
     let trial = Trial::with(beside(&file, []));
-    let outcome = trial.joined(trial.recorded(true), &file, 1).await;
-    assert_eq!(outcome.connections, 0);
-    assert_eq!(outcome.end.unwrap().kind, "not-opened: ConnectionFailed");
+    let dial = trial.recorded(true);
+    let outcome = trial.joined(dial.clone(), &file, 1).await;
+    // The first one has failed.
+    assert!(!dial.first_fails.load(Ordering::Relaxed));
+    assert_eq!((outcome.end, outcome.connections), (None, 1));
+}
+
+/// The hub is asked again for five minutes, and then the ending says what failed last.
+#[tokio::test(start_paused = true)]
+async fn a_hub_that_stays_away_ends_the_read_after_the_usual_time() {
+    let mut trial = Trial::with([]);
+    trial.hub.stand_in.fails_openings(std::iter::repeat_n(
+        (
+            EndingKind::TooBusy,
+            Step::OpeningTheReceiver,
+            Some(Condition::ServerBusy),
+        ),
+        1_000,
+    ));
+    let began = Instant::now();
+    let outcome = trial.goes(None, FirstHubStart::Earliest, None).await;
+    let time = began.elapsed();
+    assert!(time > 4 * MINUTE && time <= 5 * MINUTE, "{time:?}");
+    assert!(outcome.connections > 5);
+    let end = FirstHubEnd {
+        kind: "gave-up: WaitTooLong: TooBusy".to_owned(),
+        step: Some("OpeningTheReceiver".to_owned()),
+        condition: Some("com.microsoft:server-busy".to_owned()),
+        tries: outcome.end.as_ref().unwrap().tries,
+    };
+    let (tries, tried_for) = end.tries.unwrap();
+    assert_eq!(tries, trial.hub.stand_in.openings());
+    assert!(tried_for > 4 * MINUTE && tried_for <= time);
+    assert_eq!(outcome.end, Some(end));
+}
+
+const BUSY: Ending = Ending {
+    kind: EndingKind::TooBusy,
+    step: Step::Receiving,
+    condition: Some(Condition::ServerBusy),
+    connection: None,
+};
+
+fn known() -> Reference {
+    Reference {
+        position: EventPosition {
+            sequence_number: 7,
+            enqueued_time: Timestamp::new(70),
+        },
+        offset: SECRET.to_owned(),
+    }
+}
+
+/// The endings of a read of the hub, each with its word.
+fn endings_of_the_hub() -> Vec<(LiveReadError, &'static str)> {
+    let last_sequence_number = Some(7);
+    let gave_up = |trouble| LiveReadError::GaveUp {
+        end: RequestEnd {
+            reason: EndReason::TimeIsUp,
+            elapsed: MINUTE,
+            tries: 3,
+            last_failure: None,
+        },
+        trouble,
+        last_sequence_number,
+    };
+    let refused = NoRange::StrategyFailed;
+    let fault = LiveError::Event {
+        fault: LiveFault::OffsetUnusable,
+        sequence_number: Some(7),
+        enqueued_time: None,
+    };
+    let panic = caught(|| -> () { panic::resume_unwind(Box::new(SECRET)) }).unwrap_err();
+    let mismatch = HubMismatch {
+        expected: known(),
+        found: known(),
+    };
+    vec![
+        (
+            LiveReadError::NotOpened {
+                ending: BUSY,
+                last_sequence_number,
+            },
+            "not-opened: TooBusy",
+        ),
+        (
+            LiveReadError::Ended {
+                ending: BUSY,
+                last_sequence_number,
+            },
+            "ended: TooBusy",
+        ),
+        (
+            gave_up(Some(Trouble::Ended(BUSY))),
+            "gave-up: TimeIsUp: TooBusy",
+        ),
+        (gave_up(Some(Trouble::NothingCame)), "gave-up: TimeIsUp"),
+        (
+            LiveReadError::StrategyPanicked(SharedPanic::of(panic)),
+            "strategy-panicked",
+        ),
+        (
+            LiveReadError::NotAsked {
+                why: refused,
+                last_sequence_number,
+            },
+            "not-asked: StrategyFailed",
+        ),
+        (fault.into(), "message: OffsetUnusable"),
+        (
+            LiveError::Memory(BatchError::Allocation(1)).into(),
+            "out-of-memory",
+        ),
+        (Box::new(mismatch).into(), "position-mismatch"),
+        (
+            LiveReadError::PlaceRefused {
+                place: known().position,
+                ending: BUSY,
+            },
+            "place-refused: TooBusy",
+        ),
+        (
+            LiveReadError::NotTheSame {
+                awaited: known().position,
+                found: known().position,
+            },
+            "not-the-same",
+        ),
+    ]
+}
+
+/// Those of a read of both sources. The hub's own come beside them.
+fn endings_of_both() -> Vec<(JoinedReadError, &'static str)> {
+    let position = known().position;
+    let no_answer = |trouble| JoinedReadError::NoAnswer {
+        time: MINUTE,
+        trouble,
+    };
+    vec![
+        (
+            FilesError::Read(ReadError::OutOfMemory).into(),
+            "files: out-of-memory",
+        ),
+        (no_answer(Some(Trouble::Ended(BUSY))), "no-answer: TooBusy"),
+        (no_answer(Some(Trouble::NotOpenYet)), "no-answer"),
+        (no_answer(None), "no-answer"),
+        (
+            JoinedReadError::TwoEvents {
+                files: known(),
+                hub: known(),
+            },
+            "two-events",
+        ),
+        (
+            JoinedReadError::TwoHistories {
+                files: position,
+                hub: position,
+            },
+            "two-histories",
+        ),
+        (
+            JoinedReadError::HubLacksTheLast {
+                last: position,
+                next: None,
+            },
+            "hub-lacks-the-last",
+        ),
+        (
+            JoinedReadError::WouldMiss {
+                missing: position,
+                last_sequence_number: None,
+            },
+            "would-miss",
+        ),
+    ]
+}
+
+/// The report of a trial run is read by these words. An ending of a receiver also has its step and its condition, and nothing shows a text of the hub's.
+#[test]
+fn each_ending_has_its_words() {
+    let of_the_hub = endings_of_the_hub().into_iter();
+    let all = of_the_hub.map(|(error, word)| (error.into(), word));
+    for (error, word) in all.chain(endings_of_both()) {
+        let end = FirstHubEnd::from(&error);
+        assert_eq!(end.kind, word);
+        let of_a_receiver = word.ends_with(": TooBusy");
+        let step = of_a_receiver.then_some("Receiving");
+        let condition = of_a_receiver.then_some("com.microsoft:server-busy");
+        assert_eq!(end.step.as_deref(), step, "{word}");
+        assert_eq!(end.condition.as_deref(), condition, "{word}");
+        let tries = word.starts_with("gave-up").then_some((3, MINUTE));
+        assert_eq!(end.tries, tries, "{word}");
+        assert!(!format!("{end:?}").contains(SECRET), "{word}");
+    }
 }
 
 /// The program stops at the gap item. The error stands right behind it, and nobody looks there.

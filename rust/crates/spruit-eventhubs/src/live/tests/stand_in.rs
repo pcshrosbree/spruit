@@ -39,6 +39,10 @@ struct World {
     openings_wait: Vec<Waker>,
     /// So many openings have begun.
     openings: u64,
+    /// Where each of them was to begin.
+    places: Vec<Place>,
+    /// How the next openings fail, one each.
+    fails: VecDeque<(EndingKind, Step, Option<Condition>)>,
     openings_under_way: usize,
     /// So many messages have gone out to all receivers together.
     sent: usize,
@@ -73,6 +77,35 @@ pub(crate) struct StandInReceiver {
 /// Counts an opening for as long as it is under way.
 struct UnderWay(StandIn);
 
+/// For the tests of a read.
+#[cfg(feature = "storage")]
+impl StandIn {
+    /// The next openings fail so, one each.
+    pub(crate) fn fails_openings(
+        &self,
+        fails: impl IntoIterator<Item = (EndingKind, Step, Option<Condition>)>,
+    ) {
+        self.world().fails.extend(fails);
+    }
+
+    /// In place of the event with this number, the hub holds this message from now on. No sound hub does that.
+    pub(crate) fn holds_another(&self, number: i64, message: Vec<u8>) {
+        self.world().held.insert(number, message).unwrap();
+    }
+
+    /// It was made again under its name, and never had an event.
+    pub(crate) fn begins_anew(&self) {
+        let mut world = self.world();
+        world.held.clear();
+        world.last_given = -1;
+    }
+
+    /// Where each receiver was to begin.
+    pub(crate) fn places(&self) -> Vec<Place> {
+        self.world().places.clone()
+    }
+}
+
 impl StandIn {
     /// A hub that never had an event. There is room for so many messages, whatever their size.
     pub(crate) fn new(hands_over: HandsOver, messages: usize) -> Self {
@@ -87,6 +120,8 @@ impl StandIn {
             answers_openings: true,
             openings_wait: Vec::new(),
             openings: 0,
+            places: Vec::new(),
+            fails: VecDeque::new(),
             openings_under_way: 0,
             sent: 0,
             deliveries: 0,
@@ -248,6 +283,7 @@ impl HubPartition for StandIn {
                 let mut world = hub.world();
                 world.openings += 1;
                 world.openings_under_way += 1;
+                world.places.push(place);
                 world.openings
             };
             let _under_way = UnderWay(hub.clone());
@@ -256,6 +292,15 @@ impl HubPartition for StandIn {
                 if !world.answers_openings {
                     world.openings_wait.push(context.waker().clone());
                     return Poll::Pending;
+                }
+                if let Some((kind, step, condition)) = world.fails.pop_front() {
+                    let has_connected = matches!(step, Step::OpeningTheReceiver);
+                    return Poll::Ready(Err(Ending {
+                        kind,
+                        step,
+                        condition,
+                        connection: has_connected.then_some(ConnectionNumber(connection)),
+                    }));
                 }
                 let Some(next) = world.begins_at(place) else {
                     return Poll::Ready(Err(Ending {
