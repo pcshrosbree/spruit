@@ -49,14 +49,16 @@ public sealed class SharedCheckListTests
 
                 said.ShouldBe(Said.Wanted(steps[i].GetProperty("gives")), $"step {i + 1}: {steps[i]}");
             }
-            JsonElement counts = list.GetProperty("counts");
-            long[] wanted = [.. s_counts.Select(key => counts.GetProperty(key).GetInt64())];
+            long[] wanted = WantedCounts(list.GetProperty("counts"));
             Counts(check).ShouldBe(wanted);
             check.Ours.ShouldBe(wanted[3] + wanted[4] + wanted[5]);
         }
     }
 
-    private static long[] Counts(PartitionCheck check) =>
+    internal static long[] WantedCounts(JsonElement counts) =>
+        [.. s_counts.Select(key => counts.GetProperty(key).GetInt64())];
+
+    internal static long[] Counts(PartitionCheck check) =>
         [
             check.Ordinary,
             check.OtherCloudEvents,
@@ -67,7 +69,7 @@ public sealed class SharedCheckListTests
             check.Forgotten,
         ];
 
-    private static Step StepOf(JsonElement one, int reason)
+    internal static Step StepOf(JsonElement one, int reason)
     {
         if (one.ValueKind is JsonValueKind.String)
         {

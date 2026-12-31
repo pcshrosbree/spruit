@@ -10,14 +10,20 @@ namespace Spruit.Envelopes.Writing;
 internal static class NameOrder
 {
     /// <summary>Whether one whole name comes before another whole one. It goes no further than the shorter one is long.</summary>
-    internal static bool IsBefore(ReadOnlySpan<char> one, ReadOnlySpan<char> other)
+    internal static bool IsBefore(ReadOnlySpan<char> one, ReadOnlySpan<char> other) => Compare(one, other) < 0;
+
+    /// <summary>
+    /// Compares two whole names: below 0 if the first one comes before the other, and 0 if they are the same. Names with half of a surrogate pair have an
+    /// order too, so that they can be sorted, but it means nothing.
+    /// </summary>
+    internal static int Compare(ReadOnlySpan<char> one, ReadOnlySpan<char> other)
     {
         int same = one.CommonPrefixLength(other);
         if (same == one.Length || same == other.Length)
         {
-            return one.Length < other.Length;
+            return one.Length - other.Length;
         }
-        return Rank(one[same]) < Rank(other[same]);
+        return Rank(one[same]) - Rank(other[same]);
     }
 
     /// <summary>Puts the halves of pairs behind all other characters. Two halves keep their order, which is that of what they stand for.</summary>

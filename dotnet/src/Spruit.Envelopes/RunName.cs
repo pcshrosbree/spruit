@@ -16,6 +16,9 @@ public readonly struct RunName : IEquatable<RunName>
 
     internal RunName(UInt128 bits) => _bits = bits;
 
+    /// <summary>The name as a number. Its highest bits are the first digits.</summary>
+    internal UInt128 Bits => _bits;
+
     /// <inheritdoc/>
     public bool Equals(RunName other) => _bits == other._bits;
 

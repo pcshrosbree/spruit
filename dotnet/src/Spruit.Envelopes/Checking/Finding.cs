@@ -17,6 +17,9 @@ internal enum FindingKind
     /// <summary>More runs ended than the event names. On the page of the check, it is one kind of <em>not checked</em>.</summary>
     MoreRuns,
 
+    /// <summary>The check has delivered another event with this run and number.</summary>
+    NumberUsedTwice,
+
     /// <summary>An event has failed. On the page of the check, it is <em>can't tell</em>.</summary>
     Failed,
 }

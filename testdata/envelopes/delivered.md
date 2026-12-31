@@ -1,6 +1,6 @@
 # Cases for the list of delivered events
 
-> *Two files for the part of the check that leaves a repeat out. `form.json` has events, each with its form as bytes and its hash. `delivered.jsonl` has small lists of events of one partition, with what becomes of each. The tests of Rust play all of them. .NET doesn't have the list yet.*
+> *Two files for the part of the check that leaves a repeat out. `form.json` has events, each with its form as bytes and its hash. `delivered.jsonl` has small lists of events of one partition, with what becomes of each. The tests of .NET and of Rust play all of them.*
 
 **The rules are on [the page on the check](../../spec/check.md#the-list-of-delivered-events),** CHECK-11 to CHECK-14. [`make_delivered_cases.py`](../../spikes/capture-cases/make_delivered_cases.py) makes both files from two functions in Python: [`event_form.py`](../../spikes/capture-cases/event_form.py) writes an event as bytes, and [`delivered_events.py`](../../spikes/capture-cases/delivered_events.py) follows the rules for the list. If a library and a case disagree, the page decides, and not the case. Never change a case by hand: mend the function or the page, and run the script again.
 
