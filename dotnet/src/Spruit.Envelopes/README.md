@@ -9,8 +9,8 @@
 
 **Number the events that you send, and know which event you have in your hand when you read: its identifier, its number, and a check value that shows damage to them.**
 
-> **Early development, and not on NuGet yet.** This package makes the fields for events that you send with your own client, and reads them. The check that
-> finds missing and repeated events is still to come. And no run on Azure has shown yet that Event Hubs Capture keeps these fields unchanged.
+> **Early development, and not on NuGet yet.** This package makes the fields for events that you send with your own client, and reads them. A first step of the
+> check for missing and repeated events is built inside it, but no program can use that yet. No run on Azure has shown yet that Event Hubs Capture keeps these fields unchanged.
 
 Azure gives each event a sequence number, a time and an offset. These alone can't always show whether an event is missing or came twice. If the
 sender numbers its events without holes, a reader can see which numbers are missing between those that it had, and which came twice. *Envelopes* are the fields for that: an identifier, a number and a check value,
