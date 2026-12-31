@@ -1,0 +1,16 @@
+{
+  "about": "The program has had 43 and 44 when the link breaks. The reader opens the hub again at 44, and the first message that comes has the number 42. The hub was asked for 44 or a greater number, so the read ends.",
+  "rules": ["ITEM-18", "ITEM-22", "ITEM-25"],
+  "wrong_reader": [
+    "Goes on with that event",
+    "Gives a gap item first",
+    "Ends the read with position-mismatch"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 43, "offset": "8912", "enqueued": "2026-12-17T09:00:43.301Z"}},
+  "hub": {"holds": [43, 44], "last_given": 44},
+  "steps": [{"link_breaks": 45, "ages_out": 44}],
+  "lines_at_rest": [2]
+}

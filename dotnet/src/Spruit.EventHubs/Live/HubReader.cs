@@ -9,8 +9,8 @@ namespace Spruit.EventHubs.Live;
 /// Reads one partition from the hub, item after item, and opens the hub again after a break. For one caller at a time. The read from files and hub (<see cref="PartitionReader"/>) uses it, and no program can.
 /// </summary>
 /// <remarks>
-/// After a break it goes on only if the hub gives the last event again as it was, or names it as its newest one, or if a gap item covers what comes next. Otherwise the read ends with an error of its own, also where decision 0110 would look
-/// for another place. It reads nothing ahead beside what the receiver may hold and the one delivery that it goes through.
+/// After a break it goes on if the hub gives the last event again as it was or names it as its newest one, or if a gap item covers what comes next. If the hub no longer has that event
+/// and gives a later one, a gap item says so (ITEM-18, "A lost place"). Otherwise the read ends with an error of its own, also where decision 0110 would look for another place. It reads nothing ahead beside what the receiver may hold and the one delivery that it goes through.
 /// </remarks>
 internal sealed class HubReader
 {
@@ -826,13 +826,15 @@ internal sealed class HubReader
         {
             _messages = messages;
             _jumps.Begin();
+            NoteLost(delivery.Lost);
         }
         else if (delivery.Failure is { } why)
         {
-            if (_from is not null && (why.Mismatch is not null || why.PlaceLost is not null))
+            NoteLost(delivery.Lost);
+            // Before the first event, only the newest one at the start can be told from another (decision 0161, point 2).
+            if (why.Mismatch is not null || (_from is not null && why.PlaceLost is not null))
             {
-                // Before the first event, only the newest one at the start can be told from another (decision 0161, point 2).
-                _gaps.Enqueue(new Gap(GapReason.PositionMismatch, LastKnown: null, NextFound: null));
+                _gaps.Enqueue(new Gap(GapReason.PositionMismatch, _lastHad ?? _behind, NextFound: null));
             }
             _due = why;
         }
@@ -843,6 +845,27 @@ internal sealed class HubReader
         else
         {
             throw new OperationCanceledException(stop);
+        }
+    }
+
+    /// <summary>
+    /// The hub no longer has the last event of the read, and begins with a later one. A gap item says so, and the step to that one needs no question. If the caller knows of an event
+    /// that the hub has gone past, it ends the read, and no item may come before that.
+    /// </summary>
+    private void NoteLost(PlaceGone? lost)
+    {
+        if (lost is null)
+        {
+            return;
+        }
+        _isSettled = true;
+        bool isPastKnown =
+            KnownAhead is { } known
+            && known.SequenceNumber <= lost.Number
+            && !(lost.Found is { } found && PartitionReader.IsSame(known, found));
+        if (!isPastKnown)
+        {
+            _gaps.Enqueue(new Gap(GapReason.LivePositionMissing, _lastHad ?? _behind, lost.Found));
         }
     }
 

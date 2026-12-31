@@ -1,0 +1,20 @@
+{
+  "about": "The program has had 43 and 44 when the link breaks. Events up to 47 come, and the hub removes them all. The new receiver brings nothing, so after the answer time the reader asks the hub, and that names 47. A gap item without a next event says that events have gone. Then 48 comes, and needs no second one.",
+  "rules": ["ITEM-16", "ITEM-17", "ITEM-18", "ITEM-25"],
+  "wrong_reader": [
+    "Waits and says nothing",
+    "Counts the silent receiver as a failed try, and ends the read",
+    "Gives a second gap item before 48"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 43, "offset": "8912", "enqueued": "2026-12-17T09:00:43.301Z"}},
+  "hub": {"holds": [43, 44], "last_given": 44},
+  "steps": [
+    {"link_breaks": 47, "ages_out": 47},
+    {"time_runs_out": "answer-time"},
+    {"arrives": 48}
+  ],
+  "lines_at_rest": [2, 2, 3, 4]
+}

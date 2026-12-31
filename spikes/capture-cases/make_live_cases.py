@@ -593,20 +593,27 @@ class Model:
         need(same, "the model has no rule for another event under the number of the remembered one")
         self.give_files(ahead)
 
-    def link_breaks(self, newest):
-        """The receiver ends, events up to this number come, and the reader opens the hub again (ITEM-25)."""
+    def link_breaks(self, newest, gone=-1):
+        """The receiver ends, events up to this number come and the oldest ones go, and the reader opens the hub again (ITEM-25)."""
         need(not self.stays, "the model has a rule only for a read that is live")
         need(newest >= self.last, "a break takes back no number that the hub has given")
         self.held += [seq for seq in self.hub if self.last < seq <= newest]
         self.last = newest
+        self.held = [seq for seq in self.held if seq > gone]
         need(self.reference, "the model has no rule for a break before the read has a last event")
         place = self.reference["seq"]
         if place not in self.held:
-            need(
-                self.last == place and not self.reported,
-                "the model has no rule for a break behind events that have gone",
-            )
-            self.after, self.unproven = place, True
+            # An unreadable event that was reported has been seen: if that one is left, nothing is missing (decision 0170).
+            seen = max(place, self.reported["seq"]) if self.reported else place
+            self.after, self.passed = place, None
+            if not self.held:
+                need(seen == place, "the model has no rule for a break behind an unreadable event that has gone")
+                self.unproven = True
+            elif self.found(self.held[0])[1]["seq"] in range(place):
+                # The hub was asked for this place or a later one.
+                self.end("sequence-number-not-rising")
+            elif self.held[0] > seen and not self.covers:
+                self.gap = ("live-position-missing", self.had, None)
             return
         # Decision 0110 leaves open what follows after a break if only the offset differs.
         same = self.named(self.hub[place]) == {key: self.reference[key] for key in ("seq", "offset", "enqueued")}
@@ -738,7 +745,7 @@ class Model:
                 need(self.unproven == (step["time_runs_out"] == "answer-time"), "the answer time runs after a break")
                 self.hears_nothing()
             elif step and "link_breaks" in step:
-                self.link_breaks(step["link_breaks"])
+                self.link_breaks(step["link_breaks"], step.get("ages_out", -1))
             elif step:
                 self.held = [seq for seq in self.held if seq > step["ages_out"]]
             if not (self.over or self.stays or self.asks):
@@ -830,7 +837,7 @@ def check_case(case, rules, events, files):
         need(
             len(step) == 1
             and set(step) <= {"arrives", "ages_out", "file_comes", "time_runs_out", "link_breaks"}
-            or set(step) == {"arrives", "ages_out"},
+            or set(step) in ({"arrives", "ages_out"}, {"link_breaks", "ages_out"}),
             "a step is one that the README names",
         )
         if "time_runs_out" in step:
@@ -839,7 +846,8 @@ def check_case(case, rules, events, files):
             continue
         for value in step.values():
             need("file_comes" in step or is_long(value) and value in events, "a step names an event of the case")
-        need(len(step) == 1 or step["ages_out"] <= step["arrives"], "the hub removes no event that has not come")
+        come = step.get("arrives", step.get("link_breaks"))
+        need(len(step) == 1 or step["ages_out"] <= come, "the hub removes no event that has not come")
     given = {seq for blocks in files.values() for block in blocks for seq in block}
     need(given <= set(events), "a file holds events of the case")
     plain = all(set(events[seq].get("message", {})) <= {"damage"} for seq in given)

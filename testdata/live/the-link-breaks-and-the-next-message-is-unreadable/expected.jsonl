@@ -1,0 +1,5 @@
+{"event": {"seq": 43, "enqueued": "2026-12-17T09:00:43.301Z", "merge_time": "2026-12-17T09:00:43.301Z", "origin": "live", "partition_key": null, "offset": null, "body": "ZXZlbnQgNDM=", "properties": {}, "annotations": {}, "fields": {}, "dropped": []}}
+{"event": {"seq": 44, "enqueued": "2026-12-17T09:00:44.308Z", "merge_time": "2026-12-17T09:00:44.308Z", "origin": "live", "partition_key": null, "offset": null, "body": "ZXZlbnQgNDQ=", "properties": {}, "annotations": {}, "fields": {}, "dropped": []}}
+{"gap": {"last_known": {"seq": 44, "enqueued": "2026-12-17T09:00:44.308Z"}, "next_found": {"seq": 46, "enqueued": "2026-12-17T09:00:46.322Z"}, "reason": "live-position-missing", "requested": null}}
+{"gap": {"last_known": {"seq": 44, "enqueued": "2026-12-17T09:00:44.308Z"}, "next_found": null, "reason": "event-unreadable", "requested": null, "unreadable_event": {"seq": 46, "enqueued": "2026-12-17T09:00:46.322Z"}}}
+{"event": {"seq": 47, "enqueued": "2026-12-17T09:00:47.329Z", "merge_time": "2026-12-17T09:00:47.329Z", "origin": "live", "partition_key": null, "offset": null, "body": "ZXZlbnQgNDc=", "properties": {}, "annotations": {}, "fields": {}, "dropped": []}}

@@ -14,8 +14,8 @@ using static Spruit.EventHubs.Tests.Live.SignInStage;
 namespace Spruit.EventHubs.Tests.Live;
 
 /// <summary>
-/// A live read whose connection breaks (decision 0110). It goes on only if the hub gives again what it had given before, and the program hears nothing of the break.
-/// Otherwise the read ends, and says why.
+/// A live read whose connection breaks (decision 0110). If the hub gives again what it had given before, the read goes on, and the program hears nothing of the break. These tests
+/// show that, and most of the ways in which the read ends. What follows if the hub has removed events meanwhile, <see cref="LostPlaceTests"/> show.
 /// </summary>
 public sealed class OpenAgainTests
 {
@@ -180,21 +180,16 @@ public sealed class OpenAgainTests
         _hub.Places.ShouldBe([HubPlace.Beginning, HubPlace.At(3)]);
     }
 
-    /// <summary>One field differs each time.</summary>
-    [Theory]
-    [InlineData(6, 0, Offset)]
-    [InlineData(4, 0, Offset)]
-    [InlineData(5, 1, Offset)]
-    [InlineData(5, 0, "101")]
-    public async Task Read_TheHubGivesAnotherEvent_EndsWithBoth(long number, int laterMilliseconds, string offset)
+    /// <summary>Only the offset differs. What follows from another number or another time, <see cref="LostPlaceTests"/> show.</summary>
+    [Fact]
+    public async Task Read_TheHubGivesTheLastEventWithAnotherOffset_EndsWithBoth()
     {
-        TimeSpan later = TimeSpan.FromMilliseconds(laterMilliseconds);
         HubReader reader = await BrokenBehindFiveAsync();
-        _hub.Give(Message(number, later, offset), Message(8));
+        _hub.Give(Message(5, offset: "101"), Message(8));
 
         await ShouldFailAsync(
             reader,
-            LiveFailure.Of(new PlaceLost(Event(5), Event(number, later, offset))) with
+            LiveFailure.Of(new PlaceLost(Event(5), Event(5, offset: "101"))) with
             {
                 LastSequenceNumber = 5,
             }
@@ -754,11 +749,11 @@ public sealed class OpenAgainTests
         await ShouldGiveAsync(reader, reading, 7);
     }
 
-    /// <summary>The read began at an event that could not be read. It has to come back too, although a later one was reported behind it.</summary>
+    /// <summary>The read began at an event that could not be read, and a later one was reported behind it. If the first one has gone, the later one shows the place.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Read_TheEventOfTheStartWasUnreadable_HasToComeBackAsWell(bool comesBack)
+    public async Task Read_TheEventOfTheStartWasUnreadable_GoesOnBehindTheLaterOne(bool comesBack)
     {
         HubReader reader = Reader(new Start.AtOffset(Offset), new NothingGone());
         _hub.Give(Unreadable(5), Unreadable(7));
@@ -771,14 +766,7 @@ public sealed class OpenAgainTests
         }
         _hub.Give(Unreadable(7), Message(8));
 
-        if (comesBack)
-        {
-            await ShouldGiveAsync(reader, 8);
-        }
-        else
-        {
-            await ShouldFailAsync(reader, LiveFailure.Of(new PlaceLost(Event(5), Event(7))));
-        }
+        await ShouldGiveAsync(reader, 8);
         _hub.Places.ShouldBe([HubPlace.At(Offset), HubPlace.At(5)]);
     }
 
@@ -861,7 +849,6 @@ public sealed class OpenAgainTests
     /// <summary>Something else comes where the newest unreadable event had been: another field each time, or an event that can be read before it.</summary>
     [Theory]
     [InlineData(8, 0, Offset, false)]
-    [InlineData(7, 1, Offset, false)]
     [InlineData(7, 0, "101", false)]
     [InlineData(6, 0, Offset, true)]
     public async Task Read_AnotherEventInThePlaceOfTheUnreadableOne_EndsWithBoth(

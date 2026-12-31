@@ -1,0 +1,16 @@
+{
+  "about": "The program has had 43 and 44, and a gap item for 45, which cannot be read. The link breaks, 46 comes, and the hub removes everything up to 44. The new receiver gives 45 first, as it was. Everything up to 45 has been given or reported, so nothing is missing, and no gap item comes.",
+  "rules": ["ITEM-18", "ITEM-25"],
+  "wrong_reader": [
+    "Gives a gap item for a lost place, since 44 has gone",
+    "Reports 45 a second time",
+    "Ends the read"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 43, "offset": "8912", "enqueued": "2026-12-17T09:00:43.301Z"}},
+  "hub": {"holds": [43, 45], "last_given": 45},
+  "steps": [{"link_breaks": 46, "ages_out": 44}],
+  "lines_at_rest": [3, 4]
+}
