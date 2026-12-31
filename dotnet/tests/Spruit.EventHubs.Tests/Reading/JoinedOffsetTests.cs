@@ -202,6 +202,38 @@ public sealed class JoinedOffsetTests
         });
     }
 
+    /// <summary>
+    /// During the search, a request for a file fails for good. The file can be sound, so nobody can say whether the files have the offset. The error is that of the request, though a later file has
+    /// the event.
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_ARequestOfTheSearchFails_EndsWithThat()
+    {
+        HubStandIn hub = HubWith(Held(3), Held(4));
+        hub.Partition().AgeOut(3);
+        StoredEntry[] files = EntriesOf("1 2", "3");
+
+        await StoredPartition.JoinAsync(
+            files,
+            new PartitionRead
+            {
+                Start = new Start.AtOffset(OffsetOf(3)),
+                HubQuestion = new NothingGone(),
+                Answer = (name, _) => files[0].IsNamed(name) ? StoredPartition.Refusal(503, "ServerBusy") : null,
+            },
+            hub,
+            most: 100,
+            new SetClock(),
+            async (reader, _) =>
+            {
+                PartitionFailure failure = await ShouldFailAsync(reader.ShouldNotBeNull());
+                StorageFilesFailure ofFiles = failure.Files.ShouldNotBeNull();
+                (ofFiles.Kind, ofFiles.FileName).ShouldBe((FileFailureKind.RequestFailed, files[0].Name));
+                failure.Offset.ShouldBeNull();
+            }
+        );
+    }
+
     /// <summary>In the hub, an earlier event has the offset. That is no sign of anything missing, and the read begins with the event that has the number too.</summary>
     [Fact]
     public async Task ReadAsync_TheHubHasTheOffsetAtALowerNumber_BeginsInTheFiles()
