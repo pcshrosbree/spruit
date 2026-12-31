@@ -95,6 +95,25 @@ internal readonly struct FieldText
     internal bool SaysHowRunsEnded(UInt128 ownRun) =>
         _text is null ? EndedRuns.IsRight(_bytes.Span, ownRun) : EndedRuns.IsRight(_text.AsSpan(), ownRun);
 
+    /// <summary>Reads the first part of a statement: whether more runs ended than it names (ENV-4).</summary>
+    /// <param name="wereMore">Whether there were more.</param>
+    /// <param name="position">Where the first run stands, for <see cref="TryReadEndedRun"/>.</param>
+    /// <returns>Whether the value is a statement. An empty one isn't.</returns>
+    internal bool TryReadStatement(out bool wereMore, out int position) =>
+        _text is null
+            ? EndedRuns.TryReadStart(_bytes.Span, out wereMore, out position)
+            : EndedRuns.TryReadStart(_text.AsSpan(), out wereMore, out position);
+
+    /// <summary>Reads the next run that a statement names.</summary>
+    /// <param name="position">Where it stands. It moves on to the one behind it.</param>
+    /// <param name="uncertain">Gets the run's uncertain ranges. It has room for <see cref="EndedRuns.MaxRanges"/>.</param>
+    /// <param name="run">The run.</param>
+    /// <returns>Whether there is one.</returns>
+    internal bool TryReadEndedRun(ref int position, Span<NumberRange> uncertain, out NamedRun run) =>
+        _text is null
+            ? EndedRuns.TryReadRun(_bytes.Span, ref position, uncertain, out run)
+            : EndedRuns.TryReadRun(_text.AsSpan(), ref position, uncertain, out run);
+
     /// <summary>The value as a text. Bytes give a new one at each call.</summary>
     public override string ToString() => _text ?? Encoding.UTF8.GetString(_bytes.Span);
 }

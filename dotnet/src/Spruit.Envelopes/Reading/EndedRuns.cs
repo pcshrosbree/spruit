@@ -3,46 +3,75 @@ using System.Numerics;
 namespace Spruit.Envelopes.Reading;
 
 /// <summary>
-/// Checks what an event says of how earlier runs ended (ENV-4). It goes over each part of the text a fixed number of times,
-/// and stops at the first thing that is wrong. It keeps the names of eight runs, and never works through the numbers in a range.
+/// Reads what an event says of how earlier runs ended (ENV-4), and checks its form. The two are one, so that they can't differ. It goes over
+/// each part of the text a fixed number of times, and stops at the first thing that is wrong. It never works through the numbers in a range.
 /// </summary>
 internal static class EndedRuns
 {
     /// <summary>The bytes of the longest text of a right form.</summary>
     internal const int MaxBytes = 5708;
 
+    /// <summary>So many uncertain ranges one run has at most.</summary>
+    internal const int MaxRanges = 16;
+
+    /// <summary>So many runs are named at most.</summary>
     private const int MaxRuns = 8;
-    private const int MaxRanges = 16;
 
     internal static bool IsRight<T>(ReadOnlySpan<T> text, UInt128 ownRun)
         where T : unmanaged, IBinaryInteger<T>
     {
-        ReadOnlySpan<T> rest = text;
-        ReadOnlySpan<T> first = Next(ref rest, ';', out bool more);
-        if (!more || !(IsWord(first, "all") || IsWord(first, "more")))
+        if (!TryReadStart(text, out _, out int position))
         {
             return false;
         }
-        Span<UInt128> named = stackalloc UInt128[MaxRuns];
-        for (int count = 0; more; count++)
+        RunName own = new(ownRun);
+        Span<RunName> named = stackalloc RunName[MaxRuns];
+        Span<NumberRange> uncertain = stackalloc NumberRange[MaxRanges];
+        for (int count = 0; count == 0 || HasPart(text, position); count++)
         {
-            ReadOnlySpan<T> part = Next(ref rest, ';', out more);
-            if (count == MaxRuns || !IsRightRun(part, out UInt128 run) || run == ownRun || named[..count].Contains(run))
+            if (
+                count == MaxRuns
+                || !TryReadRun(text, ref position, uncertain, out NamedRun run)
+                || run.Run == own
+                || named[..count].Contains(run.Run)
+            )
             {
                 return false;
             }
-            named[count] = run;
+            named[count] = run.Run;
         }
         return true;
     }
 
-    /// <summary>One run: its name, the number up to which it was confirmed, its last number, and the ranges whose fate is not known.</summary>
-    private static bool IsRightRun<T>(ReadOnlySpan<T> part, out UInt128 run)
+    /// <summary>Reads the first part, and gives the place of the one behind it.</summary>
+    internal static bool TryReadStart<T>(ReadOnlySpan<T> text, out bool wereMore, out int position)
         where T : unmanaged, IBinaryInteger<T>
     {
-        ReadOnlySpan<T> rest = part;
+        position = 0;
+        ReadOnlySpan<T> first = NextPart(text, ref position);
+        wereMore = IsWord(first, "more");
+        return wereMore || IsWord(first, "all");
+    }
+
+    /// <summary>
+    /// Reads one run: its name, the number up to which it was confirmed, its last number, and the ranges whose fate is not known.
+    /// </summary>
+    internal static bool TryReadRun<T>(
+        ReadOnlySpan<T> text,
+        ref int position,
+        Span<NumberRange> uncertain,
+        out NamedRun run
+    )
+        where T : unmanaged, IBinaryInteger<T>
+    {
+        run = default;
+        if (!HasPart(text, position))
+        {
+            return false;
+        }
+        ReadOnlySpan<T> rest = NextPart(text, ref position);
         if (
-            !Forms.TryReadHex(Next(ref rest, ',', out bool more), Forms.RunBytes, out run)
+            !Forms.TryReadHex(Next(ref rest, ',', out bool more), Forms.RunBytes, out UInt128 name)
             || !more
             || !TryReadNumber(Next(ref rest, ',', out more), out long confirmed)
             || !more
@@ -55,7 +84,8 @@ internal static class EndedRuns
             return false;
         }
         long end = confirmed;
-        for (int count = 0; more; count++)
+        int count = 0;
+        for (; more; count++)
         {
             ReadOnlySpan<T> range = Next(ref rest, ',', out more);
             if (
@@ -70,9 +100,28 @@ internal static class EndedRuns
             {
                 return false;
             }
+            uncertain[count] = new NumberRange(from, to);
             end = to;
         }
+        run = new NamedRun(new RunName(name), confirmed, last, count);
         return true;
+    }
+
+    /// <summary>
+    /// Whether a part begins here. Behind a separator one does, even if nothing stands there. Behind the last part, the position is one more than the
+    /// text's length.
+    /// </summary>
+    private static bool HasPart<T>(ReadOnlySpan<T> text, int position)
+        where T : unmanaged, IBinaryInteger<T> => position <= text.Length;
+
+    /// <summary>The part that begins here. The position moves behind the separator after it.</summary>
+    private static ReadOnlySpan<T> NextPart<T>(ReadOnlySpan<T> text, ref int position)
+        where T : unmanaged, IBinaryInteger<T>
+    {
+        ReadOnlySpan<T> rest = text[position..];
+        ReadOnlySpan<T> part = Next(ref rest, ';', out _);
+        position += part.Length + 1;
+        return part;
     }
 
     /// <summary>A number without a leading zero.</summary>
@@ -85,7 +134,7 @@ internal static class EndedRuns
     }
 
     /// <summary>Takes what stands before the next separator off the text, or all of it if there is none.</summary>
-    private static ReadOnlySpan<T> Next<T>(ref ReadOnlySpan<T> rest, char separator, out bool more)
+    private static ReadOnlySpan<T> Next<T>(scoped ref ReadOnlySpan<T> rest, char separator, out bool more)
         where T : unmanaged, IBinaryInteger<T>
     {
         int end = 0;
