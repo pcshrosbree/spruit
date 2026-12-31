@@ -19,7 +19,9 @@ These are the words of [decision 0105](../../../decisions/0105-what-spruit-promi
 7. **Your part, saving:** let a checkpoint be saved only when the work for every event up to it is safe. Otherwise a restart can pass over events without a report.
 8. **Your part, repeats and gaps:** make your work safe to repeat. Don't recognise a repeat by the number alone: a sender can store an event twice, under two numbers. Deal with a gap before you save a later checkpoint.
 
-**Since then,** [decision 0163](../../../decisions/0163-events-that-the-hub-removes-under-a-live-read.md) adds to point 5: at a jump in the numbers of a live read, the reader normally asks the hub what it still holds. If the hub has lost the reader's place, the reader goes back to the files if it may use them and they hold that place. If it goes on in the hub without knowing that nothing is missing, a gap item says that events may be missing. Without a later event there is no jump, and the reader doesn't ask.
+**Since then,** [decision 0163](../../../decisions/0163-events-that-the-hub-removes-under-a-live-read.md) adds to point 5: at a jump in the numbers of a live read, the reader normally asks the hub what it still holds. If the hub has lost the reader's place, the reader goes back to the files if it may use them and they hold that place. If it goes on in the hub without knowing that nothing is missing, a gap item says that events may be missing. Without a later event there is no jump.
+
+**After a silence,** the reader looks for a later event ([decision 0166](../../../decisions/0166-when-a-live-read-hears-nothing.md)): in the files if it may use them, and in the hub if they show none. If the hub names a later event, and a new receiver brings nothing within a set time, a gap item says that events may be missing. That one item covers everything up to the next event. There is none if the read can go on from its place in the files.
 
 ## At least once, at most once, exactly once
 
@@ -58,7 +60,8 @@ The calls for this aren't built yet. The design shows [a handler and a loop](../
 | Behind the last file, in a read of files only that waits for more | Only if it may ask the hub, and the hub names a later event |
 | Behind the last file, in a read that ends when it has caught up | No. It ends normally, also if Capture has stopped |
 | Inside a file | A jump in the numbers alone gives no gap item. But Spruit tells you if it passes over an event that it remembers from the hub |
-| Between two live events | Not before a later event comes. At a jump in the numbers, Spruit normally asks the hub. If the hub has lost the reader's place, there is a gap item, unless the read can go on from that place in the files. If no answer helps, there is a gap item, and the read goes on live |
+| Between two live events | At a jump in the numbers, Spruit normally asks the hub. If the hub has lost the reader's place, there is a gap item, unless the read can go on from that place in the files. If no answer helps, there is a gap item, and the read goes on live |
+| After the last live event that you got, as long as no further one comes | After a silence, with a gap item, if the hub names a later event that it no longer gives. There is none if the read can go on from its place in the files. If the hub gives no answer, or an old one that still names your last event, nothing says so. In a read from the oldest event, silence alone brings no gap item before the first event ([the cases that are left](../../../design/known-limitations.md#retention-is-not-an-exact-age)) |
 
 **A read without a gap item doesn't prove that all is there.** If you need to be sure, find out from elsewhere which events there should be.
 

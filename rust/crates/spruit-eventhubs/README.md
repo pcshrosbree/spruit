@@ -100,6 +100,7 @@ damaged files, errors, asynchronous programs and tests.
 - reads the hub's answer on how far a partition goes;
 - opens an encrypted connection to a hub;
 - reads and writes those frames and commands of AMQP 1.0 that a receiver needs;
+- applies the rules for signing in to a hub over AMQP, opening a session, handing over a token and reading the hub's answer;
 - turns the live messages of a partition into events and gap items, by themselves or behind Capture files that are in memory.
 
 No read uses that connection yet, and the parts for Azure Storage have met only servers of our own tests.
