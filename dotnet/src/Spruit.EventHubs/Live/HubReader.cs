@@ -177,6 +177,12 @@ internal sealed class HubReader
     /// </summary>
     public LiveFailure? LastTrouble => _receiver.LastTrouble;
 
+    /// <summary>
+    /// What a question in a silence has failed with, if that ends the read and the program hasn't heard of it yet. It goes before whatever else ends the read at an event of the hub, also for the caller
+    /// (decision 0183). Null if there is none, and as long as the question is under way.
+    /// </summary>
+    public LiveFailure? WaitingFailure => _silence.End;
+
     /// <summary>How far the partition went by the hub's first answer. Null if it never had an event, and before <see cref="AskAsync"/> has passed.</summary>
     public PartitionRange? Range { get; private set; }
 

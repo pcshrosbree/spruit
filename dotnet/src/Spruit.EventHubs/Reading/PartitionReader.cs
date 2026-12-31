@@ -1347,6 +1347,11 @@ internal sealed class PartitionReader
     {
         if (PassesOver(item, hub.Events, hub.Gap))
         {
+            if (hub.WaitingFailure is { } earlier)
+            {
+                // The hub's reader has given this item, but it doesn't come out.
+                Failure = OfHub(earlier with { LastSequenceNumber = LastGiven });
+            }
             return PartitionItem.Failed;
         }
         switch (item)
