@@ -336,6 +336,8 @@
   href: ../../../decisions/0177-a-resume-in-the-files-and-the-hub.md
 - name: "0180. What settles a look at the newest event"
   href: ../../../decisions/0180-what-settles-a-look-at-the-newest-event.md
+- name: "0183. Which failure ends a live read after a silence"
+  href: ../../../decisions/0183-which-failure-ends-a-live-read-after-a-silence.md
 - name: "0184. An offset that the hub can't be asked for"
   href: ../../../decisions/0184-an-offset-that-the-hub-cannot-be-asked-for.md
 - name: "0185. The receiver of a look is kept where the read begins"

@@ -586,7 +586,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
                     error.SequenceNumber is { } number && proof.IsLostAt(number)
                         ? new PlaceGone(number, error.EnqueuedTime is { } time ? new EventPosition(number, time) : null)
                         : null;
-                return EndByAnswer(LiveFailure.Of(error)) with { Lost = gone };
+                return EndByAnswer(LiveFailure.Of(error), gone);
             }
             (Reference came, bool isReadable) = Which(reading);
             PlaceAgainStep step = proof.Take(came, isReadable);
@@ -710,12 +710,14 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
     private LastingDelivery? EndByQuestion() =>
         _rest is null && silence.End is { } end ? new LastingDelivery(end) : null;
 
-    /// <summary>The hub's answer ends the read. What the strategy throws as it hears of that goes first.</summary>
-    private LastingDelivery EndByAnswer(LiveFailure failure)
+    /// <summary>The hub's answer ends the read. What the strategy throws as it hears of that goes first, and then nothing is said of the answer (decision 0110, point 16).</summary>
+    /// <param name="failure">What the answer says.</param>
+    /// <param name="lost">What it shows to be missing in front of that.</param>
+    private LastingDelivery EndByAnswer(LiveFailure failure, PlaceGone? lost = null)
     {
         LetGoOfTheReceiver();
         _tries.Answered();
-        return _tries.End is null ? new LastingDelivery(failure) : Exhausted();
+        return _tries.End is null ? new LastingDelivery(failure) { Lost = lost } : Exhausted();
     }
 
     /// <summary>An event has come that the program has not had, or the receiver has been open for long enough. The strategy hears so once for each request.</summary>

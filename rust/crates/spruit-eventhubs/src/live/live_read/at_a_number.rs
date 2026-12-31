@@ -185,6 +185,7 @@ where
                 });
             }
             Some(Unusable::NotRising) => {
+                self.has_answered()?;
                 return Err(LiveReadError::Message(LiveError::Event {
                     fault: LiveFault::SequenceNumberNotRising,
                     sequence_number: Some(number),
@@ -252,7 +253,10 @@ where
                 self.ready.push_back(Ok(Item::Gap(ANOTHER_HISTORY)));
                 Err(why_it_ends(Then::NotTheSame(newest.position), arrival))
             }
-            Comes::NotRising => Err(why_it_ends(Then::NotRising, arrival)),
+            Comes::NotRising => {
+                self.has_answered()?;
+                Err(why_it_ends(Then::NotRising, arrival))
+            }
         }
     }
 
@@ -274,8 +278,16 @@ where
 
     /// The hub names another event under the number of its newest one from before.
     pub(super) fn is_another_history(&mut self, (expected, found): (Reference, Reference)) {
+        self.shows_another_history(Box::new(HubMismatch { expected, found }).into());
+    }
+
+    /// The hub's answer ends the read. If the strategy panics as it hears of that, nothing else comes out (decision 0110, point 16).
+    fn shows_another_history(&mut self, error: LiveReadError) {
+        if let Err(panic) = self.tries.has_answered() {
+            return self.fails(LiveReadError::StrategyPanicked(panic));
+        }
         self.ready.push_back(Ok(Item::Gap(ANOTHER_HISTORY)));
-        self.fails(Box::new(HubMismatch { expected, found }).into());
+        self.fails(error);
     }
 
     /// If the hub names less than before, the next receiver begins at its newest event from then.
@@ -292,8 +304,7 @@ where
         let Some((before, now)) = (self.number.as_mut()).and_then(NumberStart::is_refused) else {
             return false;
         };
-        self.ready.push_back(Ok(Item::Gap(ANOTHER_HISTORY)));
-        self.fails(Box::new(HubHasGoneBack { before, now }).into());
+        self.shows_another_history(Box::new(HubHasGoneBack { before, now }).into());
         true
     }
 }

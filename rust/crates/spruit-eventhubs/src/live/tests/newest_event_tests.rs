@@ -18,10 +18,12 @@ use super::strategies::Call;
 use crate::live::hub::{EndingKind, Step};
 use crate::live::hub_question::NoRange;
 use crate::live::live_read::LiveReadError;
+use crate::partition::{GapReason, Item};
 
 const OTHER_EVENT: &str = "position-mismatch[-..-] the hub holds another event under the sequence number 4 than before: it was enqueued at ";
 
 const NO_OFFSET: &str = "a message has no usable offset";
+const PANIC: &str = "the program's own retry strategy panicked";
 
 fn no_start(why: &str) -> String {
     format!(
@@ -254,6 +256,105 @@ async fn a_failed_second_question_does_not_hide_the_failure_before_it() {
         "{error}"
     );
     assert_eq!(stage.hub.questions(), 3);
+}
+
+/// The event 7 is a good one, and it came before the program can hear of the failure. It waits for its own question, and comes out first. Then the failure
+/// comes, once.
+#[tokio::test(start_paused = true)]
+async fn a_good_first_event_comes_before_the_failure() {
+    let mut stage = asks_after_a_silence(0).await;
+    let (first, panic) = a_panic();
+    stage.says([Err(first)]);
+    stage.hub.answers_questions();
+    stage.hub.answers_no_question();
+    gets(&stage.hub, [7]);
+    assert_eq!(stage.waits(SECOND).await, "");
+    assert_eq!((stage.hub.questions(), stage.hub.still_open()), (3, 1));
+    stage.hub.answers_questions();
+    let Some(Ok(Item::Events(events))) = stage.read.next().await else {
+        panic!("something else has come");
+    };
+    let numbers: Vec<_> = events.events().map(|it| it.sequence_number()).collect();
+    assert_eq!(numbers, [7]);
+    let error = ends(&mut stage).await;
+    assert!(
+        matches!(&error, LiveReadError::StrategyPanicked(this) if *this == panic),
+        "{error}"
+    );
+}
+
+/// A first event that ends the read by itself comes beside the failed question. The hub isn't asked what is missing before it, so that isn't settled, and no
+/// item says it. Another event under the newest one's number is settled at once, and its item comes before the failure.
+#[tokio::test(start_paused = true)]
+async fn a_first_event_that_ends_the_read_does_not_hide_the_failure_before_it() {
+    for (number, bad, is_a_mismatch) in [
+        (4, message_with(4, 77, "secret"), true),
+        (4, without(b"x-opt-enqueued-time", 4), false),
+        (5, without_an_offset(5), false),
+        (7, without_an_offset(7), false),
+    ] {
+        let (first, panic) = a_panic();
+        // The hub had removed the event 4, so the receiver hasn't given it yet.
+        let mut stage = asks_after_a_silence(5).await;
+        stage.says([Err(first)]);
+        stage.hub.answers_questions();
+        stage.hub.finds_again(number, bad);
+        if is_a_mismatch {
+            let item = stage.read.next().await;
+            assert!(
+                matches!(&item, Some(Ok(Item::Gap(gap))) if gap.reason == GapReason::PositionMismatch),
+                "{item:?}"
+            );
+        }
+        let error = ends(&mut stage).await;
+        assert!(
+            matches!(&error, LiveReadError::StrategyPanicked(this) if *this == panic),
+            "{number}: {error}"
+        );
+        assert_eq!(stage.hub.questions(), 2);
+    }
+}
+
+/// The hub has given an event whose number doesn't rise. That ends the read, whatever its error is in the end. So the strategy hears that the hub has answered,
+/// and not that the try was abandoned.
+#[tokio::test(start_paused = true)]
+async fn the_strategy_hears_of_an_answer_if_a_number_does_not_rise() {
+    for own in [message(3), without_an_offset(3)] {
+        let mut stage = Stage::newest_after(20 * SECOND, 0, 4);
+        assert_eq!(stage.now().await, "");
+        stage.hub.answers_no_question();
+        assert_eq!(stage.waits(21 * SECOND).await, "");
+        stage.strategy.heard();
+        stage.says([Err(NoRange::OutOfMemory)]);
+        stage.hub.answers_questions();
+        stage.hub.finds_again(3, own);
+        let error = ends(&mut stage).await;
+        assert!(matches!(error, LiveReadError::NotAsked { .. }), "{error}");
+        assert_eq!(stage.strategy.heard(), "Answered");
+    }
+}
+
+/// The hub shows another history by its answer, or by refusing the place of its newest event from before. The strategy hears that it has answered, and panics.
+/// As at a repair, nothing else comes out then, no item either (decision 0110, point 16).
+#[tokio::test(start_paused = true)]
+async fn a_panic_at_an_answer_that_ends_the_read_comes_without_an_item() {
+    let mut stage = Stage::newest_after(20 * SECOND, 0, 4);
+    assert_eq!(stage.waits(19 * SECOND).await, "");
+    stage.strategy.panics_in(Call::Ended);
+    stage.says([range(0, 4)]);
+    stage.strategy.heard();
+    assert_eq!(stage.waits(SECOND).await, PANIC);
+    assert!(stage.read.next().await.is_none());
+
+    let mut stage = Stage::newest(0, 4);
+    assert_eq!(stage.waits(SILENCE - SECOND).await, "");
+    stage.strategy.panics_in(Call::Ended);
+    stage.says([names(0, 2)]);
+    let refused = (EndingKind::PlaceRefused, Step::OpeningTheReceiver, None);
+    stage.hub.fails_openings([refused]);
+    assert_eq!(stage.waits(SECOND).await, PANIC);
+    assert!(stage.read.next().await.is_none());
+    assert_eq!(stage.places(), [4, 4]);
 }
 
 /// The strategy hears that the hub has answered, and panics at that. This is the first that it hears of the receiver, since what was passed over is no repair. The
