@@ -2,7 +2,7 @@
 
 > *A sender can number its events. This page says what a reader makes of the numbers: which are missing, which came before, and what nobody can know. It covers one partition, read from one place on. Nothing here takes an event away from the program or brings one back.*
 
-> **Status:** specified as a first step; nothing is built. The shared lists of events are in [`testdata/envelopes/check.jsonl`](../testdata/envelopes/check.md). The rules rest on [decision 0125](../docs/decisions/0125-spruit-can-send-events-and-number-them.md), points 14 to 17 and 19, [decision 0136](../docs/decisions/0136-only-the-same-event-is-left-out-as-a-repeat.md), point 4, and [decision 0140](../docs/decisions/0140-envelopes-counts-the-events-that-it-writes.md), point 4. "Later" at the end lists what these records have and this step doesn't. How a number stands in an event is on [the page on the format](envelopes.md), and how a sender counts is on [the page on counting](counting.md).
+> **Status:** specified as a first step. It is built in Rust, as an internal part of `spruit-envelopes` that no program can use yet, and not in .NET. The shared lists of events are in [`testdata/envelopes/check.jsonl`](../testdata/envelopes/check.md). The rules rest on [decision 0125](../docs/decisions/0125-spruit-can-send-events-and-number-them.md), points 14 to 17 and 19, [decision 0136](../docs/decisions/0136-only-the-same-event-is-left-out-as-a-repeat.md), point 4, and [decision 0140](../docs/decisions/0140-envelopes-counts-the-events-that-it-writes.md), point 4. "Later" at the end lists what these records have and this step doesn't. How a number stands in an event is on [the page on the format](envelopes.md), and how a sender counts is on [the page on counting](counting.md).
 
 ## Terms
 
@@ -91,7 +91,7 @@ The check takes these steps in this order. *n* is the event's number.
 
 - ***Missing* rests on two things:** what the sender said the hub had confirmed, and what the check was given. Nothing is called *missing* because it is late, or because a number was jumped over: until an event says that the hub had confirmed it, the check waits.
 - **A loss that the sender knew to be confirmed is reported,** as *missing* or as *not checked*, as soon as an event arrives whose confirmed number or statement covers it. That holds as long as each run and number belongs to one event alone, and nobody sends what the table below names. *Up to where:*
-  - **Nothing before the first event that the check sees of a run is judged.** It is *not checked*.
+  - **Numbers below the first event are *not checked*** when that event first brings the run into memory.
   - **Nothing is said about the end of a run until something later arrives:** a later event of the run, its closing event, or the first event of the sender's next run. If none ever arrives, for example since the sender crashed, nobody learns of the loss.
   - **If the only event that covers a loss is lost too,** the check can say nothing.
   - **Uncertain numbers of a run that ended with *not known* are never *missing*.** When the statement arrives, those still in unreported holes are *given up*. Those already *not checked* stay so, and if the run isn't held, all its numbers are *not checked*. The sender doesn't know more, and so the numbers can't show it.
@@ -121,7 +121,7 @@ The check takes these steps in this order. *n* is the event's number.
 
 ## What an event may cost
 
-- **CHECK-10.** The work for one event has a fixed bound: it reaches at most 9 runs, with 16 holes each. While it is dealt with, the check can hold 109 runs, and one hole more than the limit in a run. A hole stays a pair of numbers and is never spread out, since one can cover nine quintillion. The memory has a fixed bound too: by count about 30 KB for a partition with 100 runs of 16 holes. So has the answer: one event brings fewer than 500 findings, and a program that writes each of them to a log pays for that. Strangers choose the names of runs, so finding a run by its name has to stay cheap whatever the names are: with a plain list of 100, or a table whose hash has a secret key. No event makes the check end with an error. No finding, error or log entry holds a text of the event.
+- **CHECK-10.** The work for one event has a fixed bound: it reaches at most 9 runs, with 16 holes each. While it is dealt with, the check can hold 109 runs, and one hole more than the limit in a run. A hole stays a pair of numbers and is never spread out, since one can cover nine quintillion. The memory has a fixed bound too: by count about 40 KB for a partition with 100 runs of 16 holes, and never more than 50 KB. The answer has a bound as well: one event brings fewer than 500 findings. The list of findings comes on top of that memory, and keeps the room that the largest answer needed. A program that writes each finding to a log pays for that too. Strangers choose the names of runs, so finding a run by its name has to stay cheap whatever the names are: with a plain list of 100, or a table whose hash has a secret key. No event makes the check end with an error. No finding, error or log entry holds a text of the event.
 
 ## An example
 

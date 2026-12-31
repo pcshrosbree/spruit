@@ -50,6 +50,11 @@ mod added;
 #[cfg(feature = "numbering")]
 mod attribute_storage;
 #[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "only tests call the check so far")
+)]
+mod check;
+#[cfg_attr(
     not(feature = "numbering"),
     allow(dead_code, reason = "a part of it is only for writing")
 )]
@@ -111,6 +116,7 @@ mod send_outcome;
 mod short_text;
 #[cfg(feature = "numbering")]
 mod sources;
+mod span;
 #[cfg(feature = "numbering")]
 mod write;
 

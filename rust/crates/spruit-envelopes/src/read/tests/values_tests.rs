@@ -68,6 +68,57 @@ fn the_greatest_number_arrives_whole() {
     assert_eq!(event.unwrap_numbered().number(), i64::MAX);
 }
 
+/// The check for missing events gets these, and the program doesn't.
+#[test]
+fn the_confirmed_number_and_the_statement_reach_the_check() {
+    let event = example();
+    let numbered = event.unwrap_numbered();
+    assert_eq!(numbered.confirmed, 0);
+    let runs: Vec<_> = numbered.ended.unwrap().runs().collect();
+    let [ended] = &runs[..] else {
+        panic!("{} runs", runs.len());
+    };
+    assert_eq!(ended.run.to_string(), "b7e4419d02c85f6aa3317c0e9bd64f28");
+    let event = Event::numbered();
+    let numbered = event.unwrap_numbered();
+    assert_eq!(numbered.confirmed, 6);
+    assert!(numbered.ended.is_none());
+}
+
+/// A program can't get them, so it can't tell why two such events would differ.
+#[test]
+fn events_that_differ_only_in_what_a_program_does_not_get_are_equal() {
+    let first = example();
+    let mut other = example();
+    other.remove("spruitended");
+    other.seal();
+    assert_eq!(first.envelope(), other.envelope());
+    let seventh = Event::numbered();
+    let mut other = Event::numbered();
+    other.set_text("spruitconfirmed", "00000000000000000003");
+    other.seal();
+    assert_eq!(seventh.envelope(), other.envelope());
+}
+
+#[test]
+fn events_that_differ_in_a_value_that_a_program_gets_are_not_equal() {
+    let event = Event::numbered();
+    for (field, text) in [
+        ("type", "x"),
+        ("source", "x"),
+        ("id", "x"),
+        ("spruitnumber", "00000000000000000008"),
+        ("spruitrun", "b7e4419d02c85f6aa3317c0e9bd64f28"),
+        ("partitionkey", "x"),
+        ("spruitclosing", "true"),
+    ] {
+        let mut other = event.clone();
+        other.set_text(field, text);
+        other.seal();
+        assert_ne!(event.unwrap_numbered(), other.unwrap_numbered(), "{field}");
+    }
+}
+
 #[test]
 fn another_cloud_event_gives_its_three_texts() {
     let event = Event::with(&[

@@ -2,18 +2,23 @@
 
 use std::fmt;
 
+use crate::ended::Statement;
 use crate::{CloudEventFields, RunName};
 
 /// The identifier, the run and the number of an event whose check value is right.
 ///
 /// The check value finds damage. It doesn't show who sent the event, since anybody can make a right one.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 pub struct NumberedEvent<'e> {
     pub(crate) fields: CloudEventFields<'e>,
     pub(crate) run: RunName,
     pub(crate) number: i64,
     pub(crate) partition_key: Option<&'e str>,
     pub(crate) is_closing: bool,
+    /// Every number of the run up to this one was confirmed when the event was first sent, or 0. It is always below `number`.
+    pub(crate) confirmed: i64,
+    /// What the event says about earlier runs. Only an event with number 1 has it.
+    pub(crate) ended: Option<Statement<'e>>,
 }
 
 impl<'e> NumberedEvent<'e> {
@@ -48,6 +53,29 @@ impl<'e> NumberedEvent<'e> {
         self.is_closing
     }
 }
+
+// Two events are equal if a program gets the same from them. It gets neither the confirmed number nor the statement.
+impl PartialEq for NumberedEvent<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        // A new field has to be named here.
+        let Self {
+            fields,
+            run,
+            number,
+            partition_key,
+            is_closing,
+            confirmed: _,
+            ended: _,
+        } = self;
+        *fields == other.fields
+            && *run == other.run
+            && *number == other.number
+            && *partition_key == other.partition_key
+            && *is_closing == other.is_closing
+    }
+}
+
+impl Eq for NumberedEvent<'_> {}
 
 /// The run, the number, and whether the event closes the run. The rest is the event's contents, which a log should not get by accident.
 impl fmt::Debug for NumberedEvent<'_> {

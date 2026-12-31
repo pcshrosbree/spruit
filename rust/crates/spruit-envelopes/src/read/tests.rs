@@ -45,23 +45,23 @@ const COVERED: [&str; 8] = [
 
 /// The value of a property, with the memory that an event would own.
 #[derive(Debug, Clone)]
-enum Kept {
+pub(crate) enum Kept {
     Null,
     Text(String),
     Bytes(Vec<u8>),
     NotText,
 }
 
-/// An event, as far as a reader of these fields looks at it.
+/// An event, as far as a reader of these fields looks at it. The tests of the check make theirs with it too.
 #[derive(Debug, Clone, Default)]
-struct Event {
+pub(crate) struct Event {
     content_type: Option<String>,
     properties: Vec<(String, Kept)>,
 }
 
 impl Event {
     /// An event with these texts as its fields, all under the first prefix.
-    fn with(fields: &[(&str, &str)]) -> Self {
+    pub(crate) fn with(fields: &[(&str, &str)]) -> Self {
         let mut event = Self::default();
         for (name, text) in fields {
             event.set(name, Kept::Text((*text).to_owned()));
@@ -94,21 +94,21 @@ impl Event {
     }
 
     /// Puts a field under the first prefix, in place of the one that is there.
-    fn set(&mut self, field: &str, value: Kept) {
+    pub(crate) fn set(&mut self, field: &str, value: Kept) {
         self.set_property(&format!("{}{field}", PREFIXES[0]), value);
     }
 
-    fn set_text(&mut self, field: &str, text: &str) {
+    pub(crate) fn set_text(&mut self, field: &str, text: &str) {
         self.set(field, Kept::Text(text.to_owned()));
     }
 
-    fn set_property(&mut self, name: &str, value: Kept) {
+    pub(crate) fn set_property(&mut self, name: &str, value: Kept) {
         self.properties.retain(|(key, _)| key != name);
         self.properties.push((name.to_owned(), value));
     }
 
     /// Takes a field away under every prefix.
-    fn remove(&mut self, field: &str) {
+    pub(crate) fn remove(&mut self, field: &str) {
         self.properties.retain(|(key, _)| {
             !PREFIXES
                 .iter()
@@ -131,7 +131,7 @@ impl Event {
 
     /// Gives the event the right check value for its fields, under any prefix, as texts or as bytes. It is worked out from ENV-5, with
     /// nothing of the product. If a field is there twice, a reader doesn't get that far.
-    fn seal(&mut self) {
+    pub(crate) fn seal(&mut self) {
         let mut lines = b"1\n".to_vec();
         for field in COVERED {
             if let Some(text) = self.text_of(field) {
@@ -155,7 +155,7 @@ impl Event {
         }
     }
 
-    fn envelope(&self) -> Envelope<'_> {
+    pub(crate) fn envelope(&self) -> Envelope<'_> {
         super::read(self.content_type.as_deref(), |name| self.property(name))
     }
 

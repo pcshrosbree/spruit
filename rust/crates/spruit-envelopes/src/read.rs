@@ -1,13 +1,14 @@
 //! The steps of ENV-3.
 
 use crate::content_type::{self, CONTENT_TYPE};
+use crate::ended::Statement;
 use crate::field::{
     self, CHECK, CLOSING, CLOUD_EVENTS_VERSION, CONFIRMED, Covered, ENDED, Found, ID, IS_CLOSING,
     NUMBER, PARTITION_KEY, RUN, SOURCE, SPEC_VERSION, TYPE, Texts,
 };
 use crate::{
     CloudEventFields, Envelope, EnvelopeFailure, NumberedEvent, Property, RunName, check_value,
-    digits, ended,
+    digits,
 };
 
 /// Reads what the sender of an event says about it: its identifier, its run and its number.
@@ -198,13 +199,12 @@ fn in_its_form<'e>(texts: &Texts<'e>) -> Option<NumberedEvent<'e>> {
     if covered.closing.is_some_and(|text| text != IS_CLOSING) {
         return None;
     }
-    // Only the first event of a run says how earlier ones ended.
-    if covered
-        .ended
-        .is_some_and(|text| number != 1 || !ended::has_its_form(text, run))
-    {
-        return None;
-    }
+    let ended = match covered.ended {
+        // Only the first event of a run says how earlier ones ended.
+        Some(text) if number == 1 => Some(Statement::from_text(text, run)?),
+        Some(_) => return None,
+        None => None,
+    };
     Some(NumberedEvent {
         fields: CloudEventFields {
             event_type: texts.event_type,
@@ -215,6 +215,8 @@ fn in_its_form<'e>(texts: &Texts<'e>) -> Option<NumberedEvent<'e>> {
         number,
         partition_key: covered.partition_key,
         is_closing: covered.closing.is_some(),
+        confirmed,
+        ended,
     })
 }
 
@@ -227,4 +229,4 @@ fn in_its_form<'e>(texts: &Texts<'e>) -> Option<NumberedEvent<'e>> {
     clippy::arithmetic_side_effects,
     reason = "a test reports failure by panicking"
 )]
-mod tests;
+pub(crate) mod tests;
