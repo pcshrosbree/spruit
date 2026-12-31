@@ -73,6 +73,11 @@ internal sealed class PartitionReader
     private EventPosition? _seen;
 
     /// <summary>
+    /// The same for a first event of the hub that has no time that can be used: its number, and its error. Only the number can be compared. If the read goes past it without a word, that error ends the read.
+    /// </summary>
+    private (long Number, LiveFailure Why)? _seenWithoutTime;
+
+    /// <summary>
     /// A gap item for events that the hub no longer has is out (<see cref="GapReason.LivePositionMissing"/>), and since then no event has come or been reported as unreadable. The item
     /// covers all numbers between its last event's and the next one's, also if it couldn't name that one (ITEM-18, "What a gap item covers").
     /// </summary>
@@ -943,6 +948,14 @@ internal sealed class PartitionReader
             hub.Oldest == own.SequenceNumber ? missingAtFirst
             : hasRemovedStart ? start with { Requested = hub.Gap.Requested }
             : null;
+        if (FaultOfFirst(hub) is { SequenceNumber: { } number } fault && IsNotBefore(own, number, fault))
+        {
+            if (number > own.SequenceNumber)
+            {
+                Remember(number, fault);
+            }
+            return BeginInFiles(files, missing);
+        }
         EventPosition? found = item switch
         {
             PartitionItem.Events => PositionOf(hub.Events[0]),
@@ -984,6 +997,39 @@ internal sealed class PartitionReader
             return PartitionItem.Gap;
         }
         return BeginInFiles(files, missing);
+    }
+
+    /// <summary>
+    /// What is wrong with the hub's first event of the read, if that is what the hub's reader has to say: at once, or behind a gap item for the start. Null if nothing is, and if something else has failed once
+    /// that event was there, such as the question about what was removed in front of it. Then events can be missing, and that failure ends the read.
+    /// </summary>
+    private LiveError? FaultOfFirst(HubReader hub) =>
+        _start is Start.Earliest ? hub.Failure?.Error
+        : hub.Failure is null || hub.Failure.Error == hub.FirstFault ? hub.FirstFault
+        : null;
+
+    /// <summary>
+    /// Whether the files' first event begins the read, although the hub's first one can't be used. Its number says so: it is the same or a higher one (ITEM-19). Under the same number, the two are held
+    /// against each other as far as their times allow. If those differ, the hub's error comes, or the mismatch behind a gap item for the start.
+    /// </summary>
+    private static bool IsNotBefore(EventPosition own, long number, LiveError fault) =>
+        number > own.SequenceNumber
+        || (
+            number == own.SequenceNumber
+            && (fault.EnqueuedTime is not { } time || IsSame(own, new EventPosition(number, time)))
+        );
+
+    /// <summary>The files begin the read, and the hub has shown this event behind their first one.</summary>
+    private void Remember(long number, LiveError fault)
+    {
+        if (fault.EnqueuedTime is { } time)
+        {
+            _seen = new EventPosition(number, time);
+        }
+        else
+        {
+            _seenWithoutTime = (number, LiveFailure.Of(fault));
+        }
     }
 
     /// <summary>The read begins with the files' first event.</summary>
@@ -1102,6 +1148,18 @@ internal sealed class PartitionReader
         return false;
     }
 
+    private static bool HasNumber(List<EventHubsEvent> events, long wanted)
+    {
+        foreach (EventHubsEvent one in events)
+        {
+            if (one.SequenceNumber == wanted)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /// <summary>What an item means for an event that the reader knows of from the other origin.</summary>
     private enum Meeting
     {
@@ -1115,7 +1173,18 @@ internal sealed class PartitionReader
         IsMissed,
     }
 
-    private static Meeting Meet(EventPosition known, PartitionItem item, List<EventHubsEvent> events, Gap gap)
+    /// <param name="number">The number of the event.</param>
+    /// <param name="known">The event. Null if it has no time, so that the number alone counts.</param>
+    /// <param name="item">The item.</param>
+    /// <param name="events">Its events, if it has any.</param>
+    /// <param name="gap">What it says, if it is a gap item.</param>
+    private static Meeting Meet(
+        long number,
+        EventPosition? known,
+        PartitionItem item,
+        List<EventHubsEvent> events,
+        Gap gap
+    )
     {
         if (item is not (PartitionItem.Events or PartitionItem.Gap))
         {
@@ -1124,21 +1193,24 @@ internal sealed class PartitionReader
         EventPosition? unreadable = item is PartitionItem.Gap ? gap.UnreadableEvent : null;
         if (item is PartitionItem.Gap && unreadable is null)
         {
-            return Covers(gap, known) ? Meeting.IsThere : Meeting.NotYet;
+            return Covers(gap, number) ? Meeting.IsThere : Meeting.NotYet;
         }
         EventPosition last = unreadable ?? PositionOf(events[^1]);
-        if (last.SequenceNumber < known.SequenceNumber)
+        if (last.SequenceNumber < number)
         {
             return Meeting.NotYet;
         }
-        bool hasIt = unreadable is not null ? IsSame(last, known) : Has(events, known);
+        bool hasIt =
+            known is not { } one ? unreadable is null && HasNumber(events, number)
+            : unreadable is not null ? IsSame(last, one)
+            : Has(events, one);
         return hasIt ? Meeting.IsThere : Meeting.IsMissed;
     }
 
     /// <summary>Whether a gap item stands for the numbers up to an event behind this one.</summary>
-    private static bool Covers(Gap gap, EventPosition? known) =>
+    private static bool Covers(Gap gap, long? number) =>
         gap.Reason is GapReason.FilesContinuityUnproven or GapReason.LivePositionMissing
-        && gap.NextFound?.SequenceNumber > known?.SequenceNumber;
+        && gap.NextFound?.SequenceNumber > number;
 
     /// <summary>
     /// Whether this item goes past an event that the reader knows of, and doesn't have it: the one that the look has seen in the other origin, or one that a check or the
@@ -1153,9 +1225,19 @@ internal sealed class PartitionReader
         );
         if (_seen is { } seen)
         {
-            Meeting meeting = Meet(seen, item, events, gap);
+            Meeting meeting = Meet(seen.SequenceNumber, seen, item, events, gap);
             missed = Lower(meeting is Meeting.IsMissed ? seen : null, missed);
             _seen = meeting is Meeting.NotYet ? seen : null;
+        }
+        if (_seenWithoutTime is var (number, why))
+        {
+            Meeting meeting = Meet(number, known: null, item, events, gap);
+            _seenWithoutTime = meeting is Meeting.NotYet ? _seenWithoutTime : null;
+            if (meeting is Meeting.IsMissed)
+            {
+                Failure = OfHub(why);
+                return true;
+            }
         }
         if (missed is null)
         {
@@ -1187,6 +1269,7 @@ internal sealed class PartitionReader
             _isGapOpen = false;
             _wait.Given(first.SequenceNumber - 1);
             _seen = _seen?.SequenceNumber < first.SequenceNumber ? null : _seen;
+            _seenWithoutTime = _seenWithoutTime?.Number < first.SequenceNumber ? null : _seenWithoutTime;
         }
     }
 
@@ -1198,7 +1281,7 @@ internal sealed class PartitionReader
         {
             return null;
         }
-        Meeting meeting = Meet(one, item, events, gap);
+        Meeting meeting = Meet(one.SequenceNumber, one, item, events, gap);
         if (meeting is Meeting.IsThere)
         {
             _wait.Settled(one);
@@ -1209,7 +1292,10 @@ internal sealed class PartitionReader
     private PartitionItem FromFiles(StorageFilesReader files, PartitionItem item)
     {
         bool coversRemembered =
-            item is PartitionItem.Gap && (Covers(files.Gap, _wait.Remembered) || Covers(files.Gap, _wait.Searched));
+            item is PartitionItem.Gap
+            && (
+                Covers(files.Gap, _wait.Remembered?.SequenceNumber) || Covers(files.Gap, _wait.Searched?.SequenceNumber)
+            );
         if (PassesOver(item, files.Events, files.Gap))
         {
             return PartitionItem.Failed;

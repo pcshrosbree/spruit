@@ -55,10 +55,10 @@ public sealed class JoinedStartTests
             );
     }
 
-    private static EventPosition Position(long number, long later = 0) =>
+    internal static EventPosition Position(long number, long later = 0) =>
         new(number, FileSketch.Moment.AddSeconds(number).AddMilliseconds(later));
 
-    private static ScriptedQuestion Answers(params (long Oldest, long Newest)[] ranges)
+    internal static ScriptedQuestion Answers(params (long Oldest, long Newest)[] ranges)
     {
         ScriptedQuestion question = new();
         foreach ((long oldest, long newest) in ranges)
@@ -106,7 +106,7 @@ public sealed class JoinedStartTests
         reader.Gap.ShouldBe(gap);
     }
 
-    private static Gap Missing(long? next) =>
+    internal static Gap Missing(long? next) =>
         new(GapReason.StartUnavailable, LastKnown: null, next is { } number ? Position(number) : null, Wanted);
 
     private static readonly Gap s_mismatch = new(GapReason.PositionMismatch, LastKnown: null, NextFound: null);
@@ -781,11 +781,10 @@ public sealed class JoinedStartTests
     }
 
     /// <summary>
-    /// The hub has removed what it had in front of its first event, and that one has no time that can be used. So nobody can say what follows. The files don't go on behind
-    /// that: the first one is not given, and the second one would be next.
+    /// The hub has removed what it had in front of its first event, and that one has no time that can be used. The files have an event with the same number, so they begin the read, behind the gap item.
     /// </summary>
     [Fact]
-    public async Task ReadAsync_TheHubsFirstEventHasNoTime_EndsWithItsError()
+    public async Task ReadAsync_TheHubsFirstEventHasNoTime_BeginsInTheFiles()
     {
         byte[] annotations = AmqpBytes.Section(
             0x72,
@@ -805,9 +804,9 @@ public sealed class JoinedStartTests
 
         await stage.PlayAsync(new Start.AtNumber(Wanted), async reader =>
         {
-            await ShouldGiveGapAsync(reader, Missing(next: null));
-            (await reader.ReadAsync()).ShouldBe(PartitionItem.Failed, $"{reader.Origin}");
-            reader.Failure.ShouldNotBeNull().Hub.ShouldNotBeNull();
+            await ShouldGiveGapAsync(reader, Missing(next: 7));
+            await ShouldGiveAsync(reader, ReadOrigin.Files, 7, 8);
+            await ShouldGiveAsync(reader, ReadOrigin.Files, 9);
         });
     }
 
