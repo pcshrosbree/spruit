@@ -278,7 +278,7 @@ internal static class StoredPartition
             clock
         );
         (PartitionReader? reader, ListingFailure? failure) = await PartitionReader
-            .OpenAsync(partition, sources, how.Stop ?? Cancel)
+            .OpenAsync(partition, sources, how.Start, how.Stop ?? Cancel)
             .WaitAsync(s_longEnough, Cancel);
         // The reader isn't closed here, so that a test can see whether the reader does it by itself.
         await read(reader, failure).WaitAsync(s_longEnough, Cancel);

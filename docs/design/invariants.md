@@ -24,8 +24,8 @@ The numbers are stable. Cite an invariant by its number, for example "invariant 
    accepted decision record allows that
    ([decision 0028](../decisions/0028-what-sequence-numbers-may-be-used-for.md)). There are three exceptions, where the question is only whether a step is
    exactly one, or larger: between two Capture blobs that follow each other (invariant 6), and from the event that a checkpoint is after to the next one,
-   when the first is in no blob that can be read (invariant 5). The third is a read from the hub: at a larger step, or if its first event has a higher number than the wanted one, the reader asks what the hub still holds, and the answer decides
-   (decisions [0161](../decisions/0161-a-second-question-to-the-hub-at-a-start-at-a-number.md) and [0163](../decisions/0163-events-that-the-hub-removes-under-a-live-read.md)). A partition has more than one history if its numbers begin again, as when a hub was deleted and made again under the same name.
+   when the first is in no blob that can be read (invariant 5). The third is a read that uses the hub: at a larger step in the live stream, or if the read's first event, from the hub or from a file, has a higher number than the wanted one, the reader asks what the hub still holds, and the answer decides
+   (decisions [0161](../decisions/0161-a-second-question-to-the-hub-at-a-start-at-a-number.md), [0163](../decisions/0163-events-that-the-hub-removes-under-a-live-read.md) and [0164](../decisions/0164-a-start-at-a-number-in-the-files-and-the-hub.md)). A partition has more than one history if its numbers begin again, as when a hub was deleted and made again under the same name.
    Between two histories, a greater number does not mean a later event. Within one read of a partition, the numbers still only rise: the read ends where they do not
    ([decision 0097](../decisions/0097-capture-files-can-hold-two-histories.md)).
 4. **Continuity is checked by overlap.** When moving from blob to AMQP, open the receiver at the

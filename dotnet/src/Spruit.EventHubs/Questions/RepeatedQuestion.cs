@@ -23,6 +23,9 @@ internal sealed class RepeatedQuestion(IHubQuestion hub, TimeProvider clock) : I
     /// <summary>What earlier answers have shown. An answer that doesn't reach the number comes to them. Not to be used while a question is under way.</summary>
     public ShownNumbers Shown { get; set; }
 
+    /// <summary>The last answer that did not reach the number. Null if there was none. Not to be used while a question is under way.</summary>
+    public RangeAnswer? Short { get; private set; }
+
     /// <inheritdoc/>
     /// <returns>An answer that reaches the number, or why there is none.</returns>
     public async Task<RangeReply> AskAsync(RangeQuestion question, CancellationToken stop)
@@ -38,6 +41,7 @@ internal sealed class RepeatedQuestion(IHubQuestion hub, TimeProvider clock) : I
                     return reply;
                 }
                 Shown = Shown.With(reply.Answer?.Range);
+                Short = reply.Answer ?? Short;
                 RequestWait wait = new(clock, began, Between, countsSilence: false, stop);
                 await using (wait.ConfigureAwait(false))
                 {

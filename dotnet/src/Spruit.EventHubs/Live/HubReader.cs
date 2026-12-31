@@ -31,7 +31,17 @@ internal sealed class HubReader
     private readonly int _maxMapEntries;
 
     /// <summary>Asks how far the partition goes. Null if the start doesn't need that.</summary>
-    private readonly LastingQuestion? _question;
+    private LastingQuestion? _question;
+
+    /// <summary>
+    /// Asks again until an answer reaches a number. Once a caller has asked with <see cref="AskAsync"/>, each question of this start goes through it. Null before that.
+    /// </summary>
+    private RepeatedQuestion? _repeated;
+
+    /// <summary>The number of the caller's own first event. 0 if the caller has named none.</summary>
+    private long _own;
+    private readonly HubAccess _access;
+    private readonly RangeQuestion _range;
     private readonly JumpCheck _jumps;
 
     /// <summary>The hub has said where the read begins.</summary>
@@ -104,9 +114,10 @@ internal sealed class HubReader
         _look = new LiveEventReader(new EventResolver(), maxMapEntries);
         _lastHad = LivePlace.LastHad(start);
         _behind = (start as Start.Resume)?.LastKnown;
-        RangeQuestion range = new(request.Namespace, request.Hub, request.ConsumerGroup, request.Partition);
-        _jumps = new JumpCheck(access, range, answerTime);
-        _silence = new SilentLink(access, range, answerTime, _jumps.Hear)
+        _access = access;
+        _range = new RangeQuestion(request.Namespace, request.Hub, request.ConsumerGroup, request.Partition);
+        _jumps = new JumpCheck(access, _range, answerTime);
+        _silence = new SilentLink(access, _range, answerTime, _jumps.Hear)
         {
             Start = start is Start.Resume { Event.Position: var place, IsDue: var isDue }
                 ? new SilentPlace(place, isDue, From: null, Newest: null)
@@ -117,7 +128,7 @@ internal sealed class HubReader
         {
             _from = (start as Start.AtNumber)?.Number;
             ArgumentOutOfRangeException.ThrowIfNegative(_from.GetValueOrDefault(), nameof(start));
-            _question = new LastingQuestion(access.Question, range, answerTime, access.Clock);
+            _question = new LastingQuestion(access.Question, _range, answerTime, access.Clock);
         }
         if (start is Start.Resume { MergeTime: DateTimeOffset mergeTime })
         {
@@ -145,6 +156,81 @@ internal sealed class HubReader
     /// <see cref="Close"/>.
     /// </summary>
     public LiveFailure? LastTrouble => _receiver.LastTrouble;
+
+    /// <summary>How far the partition went by the hub's first answer. Null if it never had an event, and before <see cref="AskAsync"/> has passed.</summary>
+    public PartitionRange? Range { get; private set; }
+
+    /// <summary>
+    /// The greatest number that an answer has named as the oldest, up to the one of <see cref="Range"/>, also one that was too old for its question (decision 0164). Null if there
+    /// is no range. What the hub says later isn't in it.
+    /// </summary>
+    public long? Oldest { get; private set; }
+
+    /// <summary>
+    /// Whether an answer has named an event of this read in front of this one, as the oldest or as the newest, also an answer that was too old for its question. So the hub had it
+    /// (decision 0164).
+    /// </summary>
+    public bool HasNamedOneBefore(long number) => _jumps.Shown.FromStart < number;
+
+    /// <summary>
+    /// The first event of a start by a question has come. As long as nothing has been given out, the hub is then asked about the time before it. So the hub is not silent, and the
+    /// question has a limit of its own.
+    /// </summary>
+    public bool HasFirst => _first is not null;
+
+    /// <summary>
+    /// After <see cref="AskAsync"/> has failed because its time was over: the hub's last answer, which did not reach the number. Null if none has come, and after any other failure.
+    /// </summary>
+    public RangeAnswer? ShortAnswer { get; private set; }
+
+    /// <summary>
+    /// Asks how far the partition goes, and opens nothing yet. Only for a start that needs the question, and before anything else. The read then rests on the same answer. Asked
+    /// again, it says the same.
+    /// </summary>
+    /// <param name="own">The number of the caller's own first event.</param>
+    /// <param name="reach">
+    /// The number of an event that the partition must have had. An answer that doesn't reach it counts as none, and the hub is asked again until the answer time is over
+    /// (decision 0164).
+    /// </param>
+    /// <param name="stop">Fires when the caller waits no longer. If nothing is known by then, the outcome is <see cref="PlaceOutcome.NoAnswer"/>.</param>
+    /// <returns><see cref="PlaceOutcome.Passed"/> once there is an answer that reaches the number.</returns>
+    /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
+    public async ValueTask<PlaceCheck> AskAsync(long own, long reach, CancellationToken stop)
+    {
+        if (_check is { } known)
+        {
+            return known;
+        }
+        if (_ended || _question is null)
+        {
+            return default;
+        }
+        try
+        {
+            if (_repeated is null)
+            {
+                _own = own;
+                _repeated = new RepeatedQuestion(_access.Question, _clock)
+                {
+                    Reach = reach,
+                    Shown = new ShownNumbers(Newest: null, Oldest: 0, _from),
+                };
+                _question.Close();
+                _question = new LastingQuestion(_repeated, _range, _answerTime, _clock);
+            }
+            PlaceCheck asked = await AskFirstAsync(_question, stop).ConfigureAwait(false);
+            if (asked.Outcome is PlaceOutcome.Failed && asked.Failure?.Question is QuestionFailure.GivenUp)
+            {
+                ShortAnswer = _repeated.Short;
+            }
+            return asked;
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            Close();
+            throw;
+        }
+    }
 
     /// <summary>
     /// Opens the receiver and looks for the place, once. Nothing has been given out by then, so whoever asks can still go on elsewhere. The first
@@ -221,33 +307,54 @@ internal sealed class HubReader
         return Settle(hasNew && _receiver.Repaired() is { Failure: { } thrown } ? Failed(thrown) : check);
     }
 
+    /// <summary>Asks how far the partition goes, unless that is known, and works out where the read begins.</summary>
+    /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
+    private async ValueTask<PlaceCheck> AskFirstAsync(LastingQuestion question, CancellationToken stop)
+    {
+        if (_knowsPlace)
+        {
+            return new PlaceCheck(PlaceOutcome.Passed);
+        }
+        if (await question.AskAsync(stop).ConfigureAwait(false) is not { } reply)
+        {
+            return default;
+        }
+        if (reply.Answer is not { } answer)
+        {
+            return Settle(Failed(LiveFailure.Of(reply)));
+        }
+        if ((_from ?? LivePlace.Behind(answer.Range)) is not { } from)
+        {
+            return Settle(Failed(LiveFailure.Of(QuestionFailure.InvalidAnswer, token: null)));
+        }
+        _from = from;
+        _receiver.Place = LivePlace.Of(from, answer.Range);
+        Range = answer.Range;
+        _newest = answer.Range is { } range
+            ? new Reference(new EventPosition(range.NewestNumber, range.NewestTime), range.NewestOffset)
+            : null;
+        _silence.Start = new SilentPlace(Last: null, IsDue: false, from, _newest?.Position);
+        _silence.NewestOffset = _newest?.Offset ?? "";
+        _jumps.StartAt(from);
+        _jumps.Hear(answer.Range);
+        if (_repeated is not null)
+        {
+            // Also the answers that were too old for this question: what they have named was there.
+            _jumps.Hear(_repeated.Shown);
+        }
+        Oldest = Range is null ? null : _jumps.Shown.Oldest;
+        _knowsPlace = true;
+        return new PlaceCheck(PlaceOutcome.Passed);
+    }
+
     /// <summary>Asks how far the partition goes, and opens the receiver by the answer.</summary>
     /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
     private async ValueTask<PlaceCheck> FindByQuestionAsync(LastingQuestion question, CancellationToken stop)
     {
-        if (!_knowsPlace)
+        PlaceCheck asked = await AskFirstAsync(question, stop).ConfigureAwait(false);
+        if (asked.Outcome is not PlaceOutcome.Passed)
         {
-            if (await question.AskAsync(stop).ConfigureAwait(false) is not { } reply)
-            {
-                return default;
-            }
-            if (reply.Answer is not { } answer)
-            {
-                return Settle(Failed(LiveFailure.Of(reply)));
-            }
-            if ((_from ?? LivePlace.Behind(answer.Range)) is not { } from)
-            {
-                return Settle(Failed(LiveFailure.Of(QuestionFailure.InvalidAnswer, token: null)));
-            }
-            _from = from;
-            _receiver.Place = LivePlace.Of(from, answer.Range);
-            _newest = answer.Range is { } range
-                ? new Reference(new EventPosition(range.NewestNumber, range.NewestTime), range.NewestOffset)
-                : null;
-            _silence.Start = new SilentPlace(Last: null, IsDue: false, from, _newest?.Position);
-            _silence.NewestOffset = _newest?.Offset ?? "";
-            _jumps.Hear(answer.Range);
-            _knowsPlace = true;
+            return asked;
         }
         return await _receiver.OpenAsync(stop).ConfigureAwait(false) is not { } end
                 ? Settle(new PlaceCheck(PlaceOutcome.Passed))
@@ -281,7 +388,10 @@ internal sealed class HubReader
         // If it can't be read, a break behind it opens here again. What was passed over would then come back too, and look like another event.
         _receiver.Place = HubPlace.At(number);
         // A gap item that has come out covers all up to this event.
-        if (number > from && !_silence.Steps.Covers)
+        bool canMissSome = number > from && !_silence.Steps.Covers;
+        // Then nothing of the hub lies in front of the caller's own event, and what comes out there is the caller's to say (decision 0164, point 4).
+        bool beginsWithTheCallers = _repeated is not null && _own > from && Oldest == _own;
+        if (canMissSome && !beginsWithTheCallers)
         {
             if (await question.AskAsync(stop).ConfigureAwait(false) is not { } reply)
             {
@@ -298,11 +408,17 @@ internal sealed class HubReader
                 _due = LiveFailure.Of(QuestionFailure.InvalidAnswer, token: null);
                 return true;
             }
+            if (_repeated is not null)
+            {
+                // As at the first question.
+                _jumps.Hear(_repeated.Shown);
+            }
             ShownNumbers earlier = _jumps.Shown;
             _jumps.Hear(range);
+            // The caller's own event comes out first if this one lies behind it.
+            long first = _own > from ? Math.Min(number, _own) : number;
             // An earlier answer has named an event of this read, and the receiver has gone past it. So that one is gone, whatever this answer says.
-            bool hasLostOne = earlier.Newest is { } newest && newest >= from && newest < number;
-            if (hasLostOne || Math.Max(range.OldestNumber, earlier.Oldest) >= from)
+            if (earlier.FromStart < first || Math.Max(range.OldestNumber, earlier.Oldest) >= from)
             {
                 // At the start's own number too: the receiver has just gone past that one, so the hub doesn't have it any more.
                 _gaps.Enqueue(new Gap(GapReason.StartUnavailable, LastKnown: null, position, Requested: from));
@@ -339,6 +455,11 @@ internal sealed class HubReader
         if (number >= from)
         {
             _first = (number, position);
+            if (_repeated is not null)
+            {
+                // The question about the time before it has not begun yet. Its answer also has to reach all that the hub has named before.
+                (_repeated.Reach, _repeated.Shown) = (number, _jumps.Shown);
+            }
         }
         else if (number == _newest?.Position.SequenceNumber && position != _newest.Position)
         {

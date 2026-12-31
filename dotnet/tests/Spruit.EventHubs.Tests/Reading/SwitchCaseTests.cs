@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Shouldly;
+using Spruit.EventHubs.Events;
 using Spruit.EventHubs.Live;
 using Spruit.EventHubs.Reading;
 using Spruit.EventHubs.Storage;
@@ -14,7 +15,7 @@ using Xunit;
 namespace Spruit.EventHubs.Tests.Reading;
 
 /// <summary>
-/// The shared live cases (<c>testdata/live</c>) that read files first from the earliest event, as whole streams. The files come from a server of our own, and the hub is a stand-in. Every
+/// The shared live cases (<c>testdata/live</c>) that read files first from the earliest event, a number or the newest event, as whole streams. The files come from a server of our own, and the hub is a stand-in. Every
 /// case of the folder is played here or in <see cref="LiveCaseTests"/>, or is named here with the reason.
 /// </summary>
 public sealed class SwitchCaseTests
@@ -22,31 +23,24 @@ public sealed class SwitchCaseTests
     /// <summary>So that cases cannot get lost. There can be more.</summary>
     private const int AtLeast = 103;
 
-    private const string NeedsAnotherStart = "a start other than the earliest event, in a read with files";
+    private const string NeedsAnotherStart = "a start at an offset or at an event, in a read with files";
     private const string NeedsLiveFirst = "a read that prefers the hub";
 
     private static readonly Dictionary<string, string> s_notPlayed = new(StringComparer.Ordinal)
     {
         ["after-an-offset-that-the-hub-gives-to-another-event"] = NeedsAnotherStart,
         ["an-offset-that-neither-hub-nor-file-has"] = NeedsAnotherStart,
-        ["at-a-number-before-files-and-hub"] = NeedsAnotherStart,
-        ["at-a-number-before-hub-and-files"] = NeedsAnotherStart,
-        ["at-a-number-behind-the-files"] = NeedsAnotherStart,
-        ["at-a-number-in-a-hole-of-the-files"] = NeedsAnotherStart,
-        ["at-a-number-in-the-files"] = NeedsAnotherStart,
-        ["at-a-number-that-only-the-hub-holds"] = NeedsAnotherStart,
         ["at-an-offset-and-the-file-lacks-the-hubs-other-event"] = NeedsAnotherStart,
         ["at-an-offset-and-the-hubs-other-event-is-unreadable"] = NeedsAnotherStart,
         ["at-an-offset-that-the-hub-gives-to-another-event"] = NeedsAnotherStart,
         ["at-an-offset-that-the-hub-has-removed"] = NeedsAnotherStart,
         ["live-first-and-both-hold-the-start"] = NeedsLiveFirst,
         ["live-first-and-the-hub-lacks-the-start"] = NeedsLiveFirst,
-        ["newest-when-the-files-hold-events-too"] = NeedsAnotherStart,
         ["resume-in-the-files-and-caught-up"] = NeedsAnotherStart,
     };
 
     public static TheoryData<string> Cases() =>
-        [.. NamesOf(IsFilesFirstFromTheEarliest).Where(name => !s_notPlayed.ContainsKey(name))];
+        [.. NamesOf(IsFilesFirstFromABuiltStart).Where(name => !s_notPlayed.ContainsKey(name))];
 
     private static IEnumerable<string> NamesOf(Func<JsonElement, bool> which) =>
         Directory
@@ -55,10 +49,14 @@ public sealed class SwitchCaseTests
             .Select(static folder => Path.GetFileName(folder))
             .Order(StringComparer.Ordinal);
 
-    private static bool IsFilesFirstFromTheEarliest(JsonElement question) =>
+    private static bool IsFilesFirstFromABuiltStart(JsonElement question) =>
         question.TryGetProperty("files", out _)
         && $"{question.GetProperty("read")}" is "files-first"
-        && LiveCaseTests.NameOfStart(question) is "earliest";
+        && LiveCaseTests.NameOfStart(question)
+            is "earliest"
+                or "newest"
+                or "at_sequence_number"
+                or "after_sequence_number";
 
     [Fact]
     public void Cases_AllOfTheFolder_ArePlayedOrNamedWithAReason()
@@ -98,9 +96,16 @@ public sealed class SwitchCaseTests
         JsonElement said = LiveCaseTests.JsonOf(folder, "case.json").GetProperty("hub");
         JsonElement holds = said.GetProperty("holds");
         long newest = said.GetProperty("last_given").GetInt64();
+        bool holdsAny = holds.ValueKind is not JsonValueKind.Null;
+        long oldest = holdsAny ? holds[0].GetInt64() : 0;
         HubStandIn hub = new();
-        hub.Partition().Arrive([.. LiveCaseTests.EventsOf(folder).Where(one => one.Number <= newest)]);
-        hub.Partition().AgeOut(holds.ValueKind is JsonValueKind.Null ? newest : holds[0].GetInt64() - 1);
+        // What has gone before its oldest event isn't there at all, so that each lower number counts as one that has gone.
+        hub.Partition()
+            .Arrive([.. LiveCaseTests.EventsOf(folder).Where(one => one.Number >= oldest && one.Number <= newest)]);
+        if (!holdsAny)
+        {
+            hub.Partition().AgeOut(newest);
+        }
         return hub;
     }
 
@@ -156,7 +161,13 @@ public sealed class SwitchCaseTests
             TestContext.Current.CancellationToken
         );
 
-        PartitionRead how = new() { Stop = stop.Token, HubStrategy = LiveCaseTests.OneMoreTry() };
+        PartitionRead how = new()
+        {
+            Start = LiveCaseTests.StartOf(question),
+            Stop = stop.Token,
+            HubStrategy = LiveCaseTests.OneMoreTry(),
+            HubQuestion = hub,
+        };
         SetClock clock = new();
         List<StoredEntry> files = [.. FilesOf(folder)];
         await StoredPartition.JoinAsync(files, how, hub, most, clock, async (found, _) =>
@@ -167,10 +178,16 @@ public sealed class SwitchCaseTests
             foreach (JsonElement atRest in LiveCaseTests.ItemsOf(question.GetProperty("lines_at_rest")))
             {
                 int wanted = atRest.GetInt32();
-                // The reader waits at the hub and nothing is there for it, or it waits for its next listing.
+                bool asksAgain =
+                    steps.TryPeek(out JsonElement coming)
+                    && coming.TryGetProperty("time_runs_out", out JsonElement which)
+                    && $"{which}" is "answer-time";
+                // The reader waits at the hub and nothing is there for it, or it waits for its next listing or its next question.
                 await SignInStage.UntilAsync(() =>
-                    (LiveCaseTests.CountOf(lines) >= wanted && (hub.OpenCalls == 1 || WaitsInTheFiles(clock)))
-                    || reading.IsCompleted
+                    (
+                        LiveCaseTests.CountOf(lines) >= wanted
+                        && (hub.OpenCalls == 1 || WaitsInTheFiles(clock) || (asksAgain && AsksAgainLater(clock)))
+                    ) || reading.IsCompleted
                 );
                 LiveCaseTests.CountOf(lines).ShouldBe(wanted);
                 if (steps.TryDequeue(out JsonElement step))
@@ -186,12 +203,22 @@ public sealed class SwitchCaseTests
                     }
                     else if (step.TryGetProperty("time_runs_out", out JsonElement time))
                     {
-                        $"{time}".ShouldBe("silence-of-the-files");
-                        await PassSilenceAsync(clock, reading, () =>
+                        void HasNothingNew()
                         {
                             reading.IsCompleted.ShouldBeFalse();
                             LiveCaseTests.CountOf(lines).ShouldBe(wanted);
-                        });
+                        }
+                        switch ($"{time}")
+                        {
+                            case "silence-of-the-files":
+                                await PassSilenceAsync(clock, reading, HasNothingNew);
+                                break;
+                            case "answer-time":
+                                await PassAnswerTimeAsync(clock, reading, HasNothingNew);
+                                break;
+                            default:
+                                throw new InvalidDataException($"{time}");
+                        }
                     }
                     else
                     {
@@ -244,6 +271,22 @@ public sealed class SwitchCaseTests
         clock.Advance(step);
     }
 
+    /// <summary>Lets the answer time go by while the reader asks the hub again and again. The hub answers at once, so the reader waits for its next question or for the end.</summary>
+    private static async Task PassAnswerTimeAsync(SetClock clock, Task reading, Action beforeTheEnd)
+    {
+        TimeSpan step = TimeSpan.FromSeconds(0.25);
+        for (TimeSpan left = StoredPartition.AnswerTime - step; left > TimeSpan.Zero; left -= step)
+        {
+            clock.Advance(step);
+            await SignInStage.UntilAsync(() => AsksAgainLater(clock) || reading.IsCompleted);
+            beforeTheEnd();
+        }
+        clock.Advance(step);
+    }
+
+    /// <summary>The wait for the next question, and the answer time.</summary>
+    private static bool AsksAgainLater(SetClock clock) => clock.Waiting == 2;
+
     /// <summary>No other time of a read is as short as the one between two listings.</summary>
     internal static bool WaitsInTheFiles(SetClock clock) =>
         clock.WaitsAtMostUntil(clock.GetElapsedTime(0) + StoredPartition.Wait.BetweenLists);
@@ -274,17 +317,44 @@ public sealed class SwitchCaseTests
         JsonNode.Parse(File.ReadLines(Path.Combine(folder, "expected.jsonl")).Last())?["end"] is not null;
 
     private static string NameOf(PartitionFailure failure) =>
-        failure.Beginnings is not null || failure.Hub?.Mismatch is not null ? "position-mismatch" : $"{failure}";
+        failure.Beginnings is not null || failure.Behind is not null || failure.Hub?.Mismatch is not null
+            ? "position-mismatch"
+            : $"{failure}";
 
     /// <summary>The error names both events: the files' own one, and the hub's as the case has it.</summary>
     private static void CheckFailure(PartitionFailure failure, string folder, JsonElement question)
     {
-        Reference inHub = LiveCaseTests.ReferenceOf(question.GetProperty("other_event"));
-        Reference inFiles = LiveCaseTests.ReferenceOf(
-            LiveCaseTests
+        Reference? other = question.TryGetProperty("other_event", out JsonElement found)
+            ? LiveCaseTests.ReferenceOf(found)
+            : null;
+        Reference[] events =
+        [
+            .. LiveCaseTests
                 .ItemsOf(LiveCaseTests.JsonOf(folder, "events.json").GetProperty("events"))
-                .Single(one => one.GetProperty("seq").GetInt64() == inHub.Position.SequenceNumber)
-        );
+                .Select(LiveCaseTests.ReferenceOf),
+        ];
+        if (failure.Behind is { } behind)
+        {
+            // The last event of the block with the files' first one from the number on is compared with the hub's newest one, or else the files' last one.
+            long wanted = LiveCaseTests.StartOf(question).ShouldBeOfType<Start.AtNumber>().Number;
+            Dictionary<string, long[][]> files = LiveCaseTests
+                .JsonOf(folder, "events.json")
+                .GetProperty("files")
+                .Deserialize<Dictionary<string, long[][]>>()
+                .ShouldNotBeNull();
+            long[][] blocks = [.. files.Values.SelectMany(static file => file)];
+            long compared = (blocks.FirstOrDefault(block => block[^1] >= wanted) ?? blocks[^1])[^1];
+            Reference last = events.Single(one => one.Position.SequenceNumber == compared);
+            behind.ShouldBe(
+                new HubIsBehind(
+                    new EventFields(last.Position.SequenceNumber, last.Position.EnqueuedTime, last.Offset),
+                    other
+                )
+            );
+            return;
+        }
+        Reference inHub = other.ShouldNotBeNull();
+        Reference inFiles = events.Single(one => one.Position.SequenceNumber == inHub.Position.SequenceNumber);
         if (failure.Hub is { } live)
         {
             // It stands in the live part, so that is the origin that disagrees.
