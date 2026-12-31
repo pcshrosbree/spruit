@@ -39,14 +39,23 @@ public sealed class SilenceTests
     /// <param name="tries">So often the hub is opened for one request.</param>
     /// <param name="limit">So long all tries together may take. Null for no limit.</param>
     /// <param name="question">Asks the hub. Null for the scripted one.</param>
+    /// <param name="strategy">Decides on the tries instead of their number.</param>
     private HubReader Reader(
         Start? start = null,
         int tries = 1,
         TimeSpan? limit = null,
-        IHubQuestion? question = null
+        IHubQuestion? question = null,
+        IRetryStrategy? strategy = null
     ) =>
         new(
-            new HubAccess(_hub, new CountedTries(tries), limit, new StorageMemory(), _clock, question ?? _question)
+            new HubAccess(
+                _hub,
+                strategy ?? new CountedTries(tries),
+                limit,
+                new StorageMemory(),
+                _clock,
+                question ?? _question
+            )
             {
                 Silence = new SilenceTime(s_silence, () => _share),
             },
@@ -476,6 +485,251 @@ public sealed class SilenceTests
         reader.Close();
     }
 
+    /// <summary>The link breaks before a resume has an event, and the new receiver brings nothing within the answer time. So the hub has been asked.</summary>
+    /// <param name="start">Where the read begins.</param>
+    /// <param name="tries">The break is the first failed one, since nothing was repaired by then.</param>
+    private async Task<(HubReader Reader, Task<PartitionItem> Reading)> BrokenAtTheResumeAsync(
+        Start.Resume start,
+        int tries = 2
+    )
+    {
+        HubReader reader = Reader(start, tries);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await UntilAsync(() => _hub.Openings == 1);
+        _hub.End(s_broken);
+        await LookInVainAsync(openings: 2);
+        await AskedAsync(1);
+        return (reader, reading);
+    }
+
+    /// <summary>The hub has removed event 4, which the program has had, and still names it. That confirms the place anew, with the last try (decision 0166, point 7).</summary>
+    [Theory]
+    [InlineData(5)]
+    [InlineData(9)]
+    public async Task Read_ABreakBeforeTheFirstEventOfAResume_TheHubConfirmsThePlaceAnew(long next)
+    {
+        (HubReader reader, Task<PartitionItem> reading) = await BrokenAtTheResumeAsync(After(4));
+        HubNames(newest: 4);
+        await WaitsForAsync(LastingReceiver.RepairedAfter - s_answerTime);
+        _hub.Give(Message(next));
+        if (next > 5)
+        {
+            // It is a jump like any other.
+            HubNames(newest: next, oldest: 6);
+            await ShouldReportAsync(
+                reader,
+                reading,
+                new Gap(GapReason.LivePositionMissing, Position(4), Position(next))
+            );
+            reading = ReadAsync(reader);
+        }
+
+        await ShouldGiveAsync(reader, reading, next);
+
+        _hub.Places.ShouldBe([HubPlace.At(4), HubPlace.At(4)]);
+        _question.Asked.ShouldBe(next > 5 ? 2 : 1);
+        reader.Close();
+    }
+
+    /// <summary>The hub names a later event than the checkpoint's, or the one that is still to come. Neither has come within the answer time, so an item says so. The next event brings no second one.</summary>
+    [Theory]
+    [InlineData(false, 50)]
+    [InlineData(true, 50)]
+    [InlineData(true, 4)]
+    public async Task Read_EverythingHasGoneAtABreakBeforeTheFirstEvent_ReportsItOnce(bool isDue, long newest)
+    {
+        Start.Resume start = isDue ? After(4) with { IsDue = true, MergeTime = null } : After(4);
+        (HubReader reader, Task<PartitionItem> reading) = await BrokenAtTheResumeAsync(start);
+        HubNames(newest);
+
+        await ShouldReportAsync(reader, reading, Gone(isDue ? null : 4));
+        _hub.Give(Message(newest + 1));
+        await ShouldGiveAsync(reader, ReadAsync(reader), newest + 1);
+
+        (_hub.Openings, _question.Asked).ShouldBe((2, 1));
+        reader.Close();
+    }
+
+    /// <summary>Without an answer that confirms the place, the silent receiver is a failed try. The next one has the event.</summary>
+    [Theory]
+    [InlineData("no answer")]
+    [InlineData("a lower number")]
+    [InlineData("another time")]
+    public async Task Read_NothingConfirmsTheResumeAfterABreak_IsAFailedTry(string what)
+    {
+        (HubReader reader, Task<PartitionItem> reading) = await BrokenAtTheResumeAsync(After(4), tries: 3);
+        if (what is "no answer")
+        {
+            HubFails(QuestionFailure.RightRefused);
+        }
+        else
+        {
+            HubNames(what is "a lower number" ? 3 : 4, milliseconds: what is "another time" ? 1 : 0);
+        }
+        await UntilAsync(() => _hub.Openings == 3);
+        _hub.Give(Message(4), Message(5));
+
+        await ShouldGiveAsync(reader, reading, 5);
+
+        _hub.Avoided.ShouldBe([null, null, _hub.Connection]);
+        reader.Close();
+    }
+
+    /// <summary>The same with the last try. So the read ends, and opens nothing more.</summary>
+    [Fact]
+    public async Task Read_NothingConfirmsTheResumeAtTheLastTry_EndsTheRead()
+    {
+        (HubReader reader, Task<PartitionItem> reading) = await BrokenAtTheResumeAsync(After(4), tries: 2);
+        HubFails(QuestionFailure.RightRefused);
+
+        LiveFailure failure = await ShouldFailAsync(reader, reading);
+
+        HubEnding ending = failure.Ending.ShouldNotBeNull();
+        (ending.Kind, ending.Step).ShouldBe((HubEndingKind.GivenUp, HubStep.Receiving));
+        _hub.Openings.ShouldBe(2);
+    }
+
+    /// <summary>The limit for all tries runs on until the place is proven (decision 0174).</summary>
+    [Fact]
+    public async Task Read_NothingComesAfterABreakAtAResume_TheLimitRunsOn()
+    {
+        TimeSpan limit = s_answerTime / 2;
+        HubReader reader = Reader(After(4), tries: 9, limit: limit);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await UntilAsync(() => _hub.Calls == 1);
+        _hub.End(s_broken);
+        await UntilAsync(() => _hub.Calls == 2); // The opening had the same limit, and that is over by then.
+        await WaitsForAsync(limit);
+        _clock.Advance(limit);
+
+        LiveFailure failure = await ShouldFailAsync(reader, reading);
+
+        failure.Tries.ShouldNotBeNull().Reason.ShouldBe(RequestEndReason.TimeIsUp);
+        _question.Asked.ShouldBe(0);
+    }
+
+    /// <summary>A second break just before the answer time is over. The next receiver has all of it.</summary>
+    [Fact]
+    public async Task Read_ABreakDuringTheLookAtAResume_BeginsItAnew()
+    {
+        HubReader reader = Reader(After(4), tries: 9);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await UntilAsync(() => _hub.Openings == 1);
+        _hub.End(s_broken);
+        await UntilAsync(() => _hub.Openings == 2);
+        await WaitsForAsync(s_answerTime);
+        _clock.Advance(s_answerTime - s_tick);
+        _hub.End(s_broken);
+        await UntilAsync(() => _hub.Openings == 3);
+        await WaitsForAsync(s_answerTime);
+        _clock.Advance(s_answerTime - s_tick);
+        _question.Asked.ShouldBe(0, "a tick is left");
+        _clock.Advance(s_tick);
+        await AskedAsync(1);
+        HubNames(newest: 4);
+        await WaitsForAsync(LastingReceiver.RepairedAfter - s_answerTime);
+        _hub.Give(Message(5));
+
+        await ShouldGiveAsync(reader, reading, 5);
+
+        reader.Close();
+    }
+
+    /// <summary>The item covers all up to the next event. So the receiver after a break may stay silent, with the last try, and nobody asks before the silence is over.</summary>
+    [Fact]
+    public async Task Read_ABreakBehindTheItemOfAResume_NeedsNoProof()
+    {
+        HubReader reader = Reader(After(4), tries: 2);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(newest: 50);
+        await LookInVainAsync(openings: 2);
+        await ShouldReportAsync(reader, reading, Gone(4));
+        reading = ReadAsync(reader);
+        await WaitsForAsync(LastingReceiver.RepairedAfter - s_answerTime);
+        int calls = _hub.Calls;
+        _hub.End(s_broken);
+        await UntilAsync(() => _hub.Calls == calls + 1);
+        await WaitsForAsync(LastingReceiver.RepairedAfter);
+        _clock.Advance(LastingReceiver.RepairedAfter);
+        await UntilAsync(() => _clock.Waiting == 1);
+        _hub.Give(Message(51));
+
+        await ShouldGiveAsync(reader, reading, 51);
+
+        _question.Asked.ShouldBe(1);
+        reader.Close();
+    }
+
+    /// <summary>An opening that fails is no break. The first receiver of the read may stay silent.</summary>
+    [Fact]
+    public async Task Read_TheFirstOpeningOfAResumeFails_IsNoBreak()
+    {
+        HubReader reader = Reader(After(4), tries: 2);
+        _hub.Next.Enqueue(s_busy);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await UntilAsync(() => _hub.Calls == 1);
+        await FallSilentAsync();
+        HubNames(newest: 4);
+        await WaitsForAsync(s_silence);
+        _hub.Give(Message(5));
+
+        await ShouldGiveAsync(reader, reading, 5);
+
+        _question.Asked.ShouldBe(1);
+        reader.Close();
+    }
+
+    /// <summary>
+    /// Whoever only looks whether the hub has the place gets no item, and the hub isn't asked for them. Once the read begins, the receiver has been silent for long enough.
+    /// </summary>
+    [Fact]
+    public async Task Check_ABreakAtAResume_IsLookedIntoOnceTheReadBegins()
+    {
+        HubReader reader = Reader(After(4), tries: 2);
+        using CancellationTokenSource stop = new();
+        Task<PlaceCheck> check = reader.CheckAsync(stop.Token).AsTask();
+        await UntilAsync(() => _hub.Calls == 1);
+        _hub.End(s_broken);
+        await UntilAsync(() => _hub.Calls == 2);
+        await WaitsForAsync(LastingReceiver.RepairedAfter); // And not for the answer time.
+        _clock.Advance(s_silence);
+        await UntilAsync(() => _clock.Waiting == 0);
+        _question.Asked.ShouldBe(0);
+        await stop.CancelAsync();
+        (await SoonAsync(check)).Outcome.ShouldBe(PlaceOutcome.NoAnswer);
+
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await AskedAsync(1);
+        HubNames(newest: 50);
+
+        await ShouldReportAsync(reader, reading, Gone(4));
+        reader.Close();
+    }
+
+    /// <summary>The link breaks while somebody only looks, and the next receiver brings the event of the checkpoint. So the read has nothing to look for, and nobody asks before the silence is over.</summary>
+    [Fact]
+    public async Task Check_TheEventComesAfterABreakAtAResume_TheReadLooksForNothing()
+    {
+        HubReader reader = Reader(After(4), tries: 2);
+        Task<PlaceCheck> check = reader.CheckAsync(TestContext.Current.CancellationToken).AsTask();
+        await UntilAsync(() => _hub.Openings == 1);
+        _hub.End(s_broken);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(Message(4));
+        (await SoonAsync(check)).Outcome.ShouldBe(PlaceOutcome.Passed);
+
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await WaitsForAsync(LastingReceiver.RepairedAfter);
+        _clock.Advance(LastingReceiver.RepairedAfter);
+        await WaitsForAsync(s_silence - LastingReceiver.RepairedAfter);
+        _hub.Give(Message(5));
+        await ShouldGiveAsync(reader, reading, 5);
+
+        (_hub.Openings, _question.Asked).ShouldBe((2, 0));
+        reader.Close();
+    }
+
     /// <summary>The program can go on with the event at once. Nobody waits for the answer any more, and the question is given up.</summary>
     [Fact]
     public async Task Read_AnEventComesDuringTheQuestion_GoesFirst()
@@ -538,6 +792,450 @@ public sealed class SilenceTests
         LiveFailure failure = await ShouldFailAsync(reader, reading);
 
         (failure.Question, failure.Tries, failure.LastSequenceNumber).ShouldBe((QuestionFailure.NoToken, token, 4));
+    }
+
+    /// <summary>A question whose reply comes together with something else.</summary>
+    private sealed class RepliesBeside(Action happens, RangeReply reply) : IHubQuestion
+    {
+        public Task<RangeReply> AskAsync(RangeQuestion question, CancellationToken stop)
+        {
+            happens();
+            return Task.FromResult(reply);
+        }
+    }
+
+    /// <summary>A question whose first two replies are there as soon as the test gives it: whoever waits for it goes on within <see cref="Reply"/>. It doesn't hear that it was given up.</summary>
+    /// <param name="next">The reply to the second and all others at once. Null if the test gives the second too.</param>
+    private sealed class HeldQuestion(RangeReply? next = null) : IHubQuestion
+    {
+#pragma warning disable MA0173 // See above: what follows has to run at once.
+        private readonly TaskCompletionSource<RangeReply>[] _replies = [new(), new()];
+#pragma warning restore MA0173
+
+        public int Asked { get; private set; }
+
+        public void Reply(RangeReply reply, int question = 1) => _replies[question - 1].SetResult(reply);
+
+        public Task<RangeReply> AskAsync(RangeQuestion question, CancellationToken stop)
+        {
+            Asked++;
+            return Asked > 1 && next is not null ? Task.FromResult(next) : _replies[Asked - 1].Task;
+        }
+    }
+
+    /// <summary>A failure of the question that ends the read, whatever else has come (decision 0166, point 6).</summary>
+    private static RangeReply EndsTheRead(string what) =>
+        what is "no memory"
+            ? new RangeReply(QuestionWay.Https, QuestionFailure.NoMemory)
+            : new RangeReply(QuestionWay.Https, QuestionFailure.NoToken)
+            {
+                Token = new RequestEnd(
+                    RequestEndReason.StrategyThrew,
+                    TimeSpan.Zero,
+                    Tries: 1,
+                    LastFailure: null,
+                    new InvalidOperationException("mine")
+                ),
+            };
+
+    private async Task ShouldEndWithAsync(HubReader reader, Task<PartitionItem> reading, RangeReply reply)
+    {
+        LiveFailure failure = await ShouldFailAsync(reader, reading);
+        (failure.Question, failure.Tries).ShouldBe((reply.Failure, reply.Token));
+    }
+
+    /// <summary>The question after a silence fails, and event 5 comes at the same time. It goes out first, and then the read ends.</summary>
+    [Theory]
+    [InlineData("the strategy throws")]
+    [InlineData("no memory")]
+    public async Task Read_TheQuestionEndsTheReadBesideAnEvent_TheEventGoesFirst(string what)
+    {
+        RangeReply reply = EndsTheRead(what);
+        HubReader reader = Reader(question: new RepliesBeside(() => _hub.Give(Message(5)), reply));
+        _hub.Give(Message(4));
+        await ShouldGiveAsync(reader, ReadAsync(reader), 4);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await WaitsForAsync(s_silence);
+        _clock.Advance(s_silence);
+
+        await ShouldGiveAsync(reader, reading, 5);
+        await ShouldEndWithAsync(reader, ReadAsync(reader), reply);
+
+        _hub.Openings.ShouldBe(1);
+    }
+
+    /// <summary>The same after a break. Event 4 alone is nothing new, so the read ends at once.</summary>
+    [Theory]
+    [InlineData("the strategy throws", true)]
+    [InlineData("the strategy throws", false)]
+    [InlineData("no memory", true)]
+    public async Task Read_TheQuestionAfterABreakEndsTheReadBesideTheProof_WhatIsNewGoesFirst(string what, bool hasNew)
+    {
+        RangeReply reply = EndsTheRead(what);
+        ReadOnlyMemory<byte>[] came = hasNew ? [Message(4), Message(5)] : [Message(4)];
+        HubReader reader = Reader(question: new RepliesBeside(() => _hub.Give(came), reply));
+        _hub.Give(Message(4));
+        await ShouldGiveAsync(reader, ReadAsync(reader), 4);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        _hub.End(s_broken);
+        await LookInVainAsync(openings: 2);
+
+        if (hasNew)
+        {
+            await ShouldGiveAsync(reader, reading, 5);
+            reading = ReadAsync(reader);
+        }
+        await ShouldEndWithAsync(reader, reading, reply);
+
+        _hub.Openings.ShouldBe(2);
+    }
+
+    /// <summary>
+    /// The receiver ends at the same time, also in a way that ends the read by itself. The read ends with the failure of the question, and nothing is opened anew. The strategy doesn't hear that a receiver
+    /// has worked that broke before the repair.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Read_TheQuestionEndsTheReadBesideAnEnding_TheFailureGoesFirst(bool isAfterABreak, bool isFinal)
+    {
+        RangeReply reply = EndsTheRead("the strategy throws");
+        NotedStrategy strategy = new() { Most = 9 };
+        HubReader reader = Reader(
+            question: new RepliesBeside(() => _hub.End(isFinal ? s_refused : s_broken), reply),
+            strategy: strategy
+        );
+        _hub.Give(Message(4));
+        await ShouldGiveAsync(reader, ReadAsync(reader), 4);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        if (isAfterABreak)
+        {
+            _hub.End(s_broken);
+            await LookInVainAsync(openings: 2);
+        }
+        else
+        {
+            await WaitsForAsync(s_silence);
+            _clock.Advance(s_silence);
+        }
+
+        await ShouldEndWithAsync(reader, reading, reply);
+
+        _hub.Openings.ShouldBe(isAfterABreak ? 2 : 1);
+        if (!isFinal)
+        {
+            strategy.Heard.Count(static heard => heard is "Answered").ShouldBe(1, "event 4 came");
+        }
+    }
+
+    /// <summary>The program gives its wait up while the hub is asked after a break. Then the question fails, and only then do the events come.</summary>
+    [Fact]
+    public async Task Read_AQuestionLeftOverFromALookEndsTheRead_IsHeardBehindTheEvents()
+    {
+        RangeReply reply = EndsTheRead("the strategy throws");
+        HeldQuestion question = new();
+        HubReader reader = Reader(question: question);
+        _hub.Give(Message(4));
+        await ShouldGiveAsync(reader, ReadAsync(reader), 4);
+        _hub.End(s_broken);
+        using (CancellationTokenSource stop = new())
+        {
+            Task<PartitionItem> wait = reader.ReadAsync(stop.Token).AsTask();
+            await LookInVainAsync(openings: 2);
+            await UntilAsync(() => question.Asked == 1);
+            await stop.CancelAsync();
+            await Should.ThrowAsync<OperationCanceledException>(() => SoonAsync(wait));
+        }
+        // On a thread of the pool, so that all that waits for the reply goes on within it.
+        await Task.Run(() => question.Reply(reply), TestContext.Current.CancellationToken);
+        _hub.Give(Message(4), Message(5));
+
+        await ShouldGiveAsync(reader, ReadAsync(reader), 5);
+        await ShouldEndWithAsync(reader, ReadAsync(reader), reply);
+    }
+
+    /// <summary>The read has reported event 6 as unreadable, and only event 5 before it is back when the question fails. The read ends then, and doesn't wait for the rest.</summary>
+    [Fact]
+    public async Task Read_TheQuestionEndsTheReadBesideHalfOfTheProof_EndsAtOnce()
+    {
+        RangeReply reply = EndsTheRead("the strategy throws");
+        HubReader reader = Reader(question: new RepliesBeside(() => _hub.Give(Message(5)), reply));
+        _hub.Give(Message(5), Unreadable(6));
+        await ShouldGiveAsync(reader, ReadAsync(reader), 5);
+        (await SoonAsync(ReadAsync(reader))).ShouldBe(PartitionItem.Gap);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        _hub.End(s_broken);
+        await LookInVainAsync(openings: 2);
+
+        await ShouldEndWithAsync(reader, reading, reply);
+
+        _hub.Openings.ShouldBe(2);
+    }
+
+    /// <summary>Event 5 comes during the question, which is given up. It fails only then. The read hears of that all the same, behind what has come meanwhile.</summary>
+    [Fact]
+    public async Task Read_AQuestionThatWasGivenUpEndsTheReadLater_IsHeard()
+    {
+        RangeReply reply = EndsTheRead("the strategy throws");
+        HeldQuestion question = new();
+        HubReader reader = Reader(question: question);
+        _hub.Give(Message(4));
+        await ShouldGiveAsync(reader, ReadAsync(reader), 4);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await WaitsForAsync(s_silence);
+        _clock.Advance(s_silence);
+        await UntilAsync(() => question.Asked == 1);
+        _hub.Give(Message(5));
+        await ShouldGiveAsync(reader, reading, 5);
+        reading = ReadAsync(reader);
+        await Task.Run(() => question.Reply(reply), TestContext.Current.CancellationToken);
+        _hub.Give(Message(6));
+
+        await ShouldGiveAsync(reader, reading, 6);
+        await ShouldEndWithAsync(reader, ReadAsync(reader), reply);
+    }
+
+    /// <summary>
+    /// The link ends during the question, which is given up. It fails while the hub is opened anew. Whatever comes of that opening, there is no other one, and the read ends with the failure of the question.
+    /// The strategy hears of no success if the opening has failed for a while only. It is the same if the program gives its wait up during the opening and comes back.
+    /// </summary>
+    [Theory]
+    [InlineData("busy", false)]
+    [InlineData("busy", true)]
+    [InlineData("refused", false)]
+    [InlineData("refused", true)]
+    [InlineData("opens", false)]
+    [InlineData("opens", true)]
+    public async Task Read_AQuestionThatWasGivenUpEndsTheReadDuringAnOpening_OpensNoMore(string opening, bool comesBack)
+    {
+        RangeReply reply = EndsTheRead("the strategy throws");
+        HeldQuestion question = new();
+        NotedStrategy strategy = new() { Most = 9 };
+        HubReader reader = Reader(question: question, strategy: strategy);
+        _hub.Give(Message(4));
+        await ShouldGiveAsync(reader, ReadAsync(reader), 4);
+        using CancellationTokenSource stop = new();
+        Task<PartitionItem> reading = reader.ReadAsync(stop.Token).AsTask();
+        await WaitsForAsync(s_silence);
+        _clock.Advance(s_silence);
+        await UntilAsync(() => question.Asked == 1);
+        _hub.IsSilent = true;
+        _hub.Refuses = opening switch
+        {
+            "busy" => s_busy,
+            "refused" => s_refused,
+            _ => null,
+        };
+        _hub.End(s_broken);
+        await UntilAsync(() => _hub.Openings == 2);
+        if (comesBack)
+        {
+            await stop.CancelAsync();
+            await Should.ThrowAsync<OperationCanceledException>(() => SoonAsync(reading));
+        }
+        await Task.Run(() => question.Reply(reply), TestContext.Current.CancellationToken);
+        reading = comesBack ? ReadAsync(reader) : reading;
+        _hub.Speak();
+
+        (await SoonAsync(reading)).ShouldBe(PartitionItem.Failed);
+        await UntilAsync(() => _hub.Open == 0 && _clock.Waiting == 0); // An opening can still be under way as the read ends.
+        LiveFailure failure = reader.Failure.ShouldNotBeNull();
+        (failure.Question, failure.Tries).ShouldBe((reply.Failure, reply.Token));
+
+        _hub.Openings.ShouldBe(2);
+        if (opening is not "refused")
+        {
+            strategy.Heard.Count(static heard => heard is "Answered").ShouldBe(1, "event 4 came");
+        }
+    }
+
+    /// <summary>The same at a start that names no event. The new receiver has nothing to show, and the read ends without a wait for the next thing that comes.</summary>
+    [Fact]
+    public async Task Read_AQuestionThatWasGivenUpEndsTheReadDuringAnOpeningWithoutAPlace_EndsAtOnce()
+    {
+        RangeReply reply = EndsTheRead("the strategy throws");
+        HeldQuestion question = new();
+        HubReader reader = Reader(tries: 9, question: question);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await UntilAsync(() => _hub.Calls == 1);
+        await WaitsForAsync(LastingReceiver.RepairedAfter);
+        _clock.Advance(LastingReceiver.RepairedAfter);
+        await WaitsForAsync(s_silence - LastingReceiver.RepairedAfter);
+        _clock.Advance(s_silence - LastingReceiver.RepairedAfter);
+        await UntilAsync(() => question.Asked == 1);
+        _hub.IsSilent = true;
+        _hub.End(s_broken);
+        await UntilAsync(() => _hub.Openings == 2);
+        await Task.Run(() => question.Reply(reply), TestContext.Current.CancellationToken);
+        _hub.Speak();
+
+        await ShouldEndWithAsync(reader, reading, reply);
+
+        (_hub.Openings, question.Asked).ShouldBe((2, 1));
+    }
+
+    /// <summary>Two questions were given up. The first one fails, and right behind that the second one ends without anything new. The failure still counts.</summary>
+    [Fact]
+    public async Task Read_TwoQuestionsWereGivenUp_TheFailureOfTheFirstIsHeard()
+    {
+        RangeReply reply = EndsTheRead("the strategy throws");
+        HeldQuestion question = new();
+        HubReader reader = Reader(question: question);
+        _hub.Give(Message(4));
+        await ShouldGiveAsync(reader, ReadAsync(reader), 4);
+        for (int asked = 1; asked <= 2; asked++)
+        {
+            Task<PartitionItem> silent = ReadAsync(reader);
+            await WaitsForAsync(s_silence);
+            _clock.Advance(s_silence);
+            await UntilAsync(() => question.Asked == asked);
+            _hub.Give(Message(4 + asked));
+            await ShouldGiveAsync(reader, silent, 4 + asked);
+        }
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await Task.Run(
+            () =>
+            {
+                question.Reply(reply);
+                question.Reply(new RangeReply(QuestionWay.Https, QuestionFailure.GivenUp), question: 2);
+            },
+            TestContext.Current.CancellationToken
+        );
+        _hub.Give(Message(7));
+
+        await ShouldGiveAsync(reader, reading, 7);
+        await ShouldEndWithAsync(reader, ReadAsync(reader), reply);
+    }
+
+    /// <summary>
+    /// The program gives its wait up while the hub is asked after a break. Then the hub names event 6, and only events 4 and 9 come. So 6 has gone, also if the hub's oldest event is still 4.
+    /// </summary>
+    [Fact]
+    public async Task Read_AQuestionLeftOverFromALookHasNamedAnEvent_CountsForTheJump()
+    {
+        HeldQuestion question = new(Names(newest: 9, oldest: 4));
+        HubReader reader = Reader(question: question);
+        _hub.Give(Message(4));
+        await ShouldGiveAsync(reader, ReadAsync(reader), 4);
+        _hub.End(s_broken);
+        using (CancellationTokenSource stop = new())
+        {
+            Task<PartitionItem> wait = reader.ReadAsync(stop.Token).AsTask();
+            await LookInVainAsync(openings: 2);
+            await UntilAsync(() => question.Asked == 1);
+            await stop.CancelAsync();
+            await Should.ThrowAsync<OperationCanceledException>(() => SoonAsync(wait));
+        }
+        await Task.Run(() => question.Reply(Names(newest: 6, oldest: 4)), TestContext.Current.CancellationToken);
+        _hub.Give(Message(4), Message(9));
+
+        await ShouldReportAsync(
+            reader,
+            ReadAsync(reader),
+            new Gap(GapReason.LivePositionMissing, Position(4), Position(9))
+        );
+        await ShouldGiveAsync(reader, ReadAsync(reader), 9);
+
+        reader.Close();
+
+        static RangeReply Names(long newest, long oldest) =>
+            new(QuestionWay.Https, new RangeAnswer(new PartitionRange(oldest, newest, Offset, s_time)));
+    }
+
+    /// <summary>
+    /// The silence goes on over a break, and is over when the new receiver has been open for a second. That one has failed before the repair, so the strategy decides on the next opening (ITEM-25). If
+    /// there is one, it still knows what it looks for.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Read_ASilenceIsOverBeforeTheRepair_IsAFailedTry(int tries)
+    {
+        TimeSpan second = TimeSpan.FromSeconds(1);
+        HubNames(newest: 5);
+        HubReader reader = Reader(new Start.Newest(), tries: tries);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await UntilAsync(() => _hub.Calls == 1);
+        await WaitsForAsync(LastingReceiver.RepairedAfter);
+        _clock.Advance(LastingReceiver.RepairedAfter);
+        await WaitsForAsync(s_silence - LastingReceiver.RepairedAfter);
+        _clock.Advance(s_silence - LastingReceiver.RepairedAfter - second);
+        _hub.End(s_broken);
+        await UntilAsync(() => _hub.Openings == 2);
+        await WaitsForAsync(second);
+        _clock.Advance(second);
+        await AskedAsync(2);
+        HubNames(newest: 50);
+
+        if (tries is 1)
+        {
+            LiveFailure failure = await ShouldFailAsync(reader, reading);
+            HubEnding ending = failure.Ending.ShouldNotBeNull();
+            (ending.Kind, ending.Step).ShouldBe((HubEndingKind.GivenUp, HubStep.Receiving));
+        }
+        else
+        {
+            await LookInVainAsync(openings: 3);
+            await ShouldReportAsync(reader, reading, StartGone(6));
+            _hub.Avoided.ShouldBe([null, null, _hub.Connection]);
+            reader.Close();
+        }
+        (_hub.Openings, _question.Asked).ShouldBe((tries + 1, 2));
+    }
+
+    /// <summary>
+    /// After the repair, a silence is no failure. The look needs a new receiver, and the strategy grants none, not even as the first try. The read ends then, and names no receiver that has failed.
+    /// </summary>
+    [Fact]
+    public async Task Read_NoTryIsGrantedAfterASilence_NamesNoFailedReceiver()
+    {
+        NotedStrategy strategy = new();
+        HubReader reader = Reader(strategy: strategy);
+        _hub.Give(Message(4));
+        await ShouldGiveAsync(reader, ReadAsync(reader), 4);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await WaitsForAsync(s_silence);
+        _clock.Advance(s_silence);
+        await AskedAsync(1);
+        strategy.Most = 0;
+        HubNames(newest: 9);
+
+        LiveFailure failure = await ShouldFailAsync(reader, reading);
+
+        failure.Ending.ShouldBeNull();
+        failure.Tries.ShouldNotBeNull().Reason.ShouldBe(RequestEndReason.Refused);
+        _hub.Openings.ShouldBe(1);
+    }
+
+    /// <summary>The same behind a gap item that covers all up to the next event. Then a silent receiver is no failed try, and the read goes on with the one that there is.</summary>
+    [Fact]
+    public async Task Read_ASilenceBehindTheItemIsOverBeforeTheRepair_IsNoFailedTry()
+    {
+        TimeSpan second = TimeSpan.FromSeconds(1);
+        (HubReader reader, Task<PartitionItem> reading) = await SilentBehindFourAsync(tries: 1);
+        HubNames(newest: 50);
+        await LookInVainAsync(openings: 2);
+        await ShouldReportAsync(reader, reading, Gone(4));
+        reading = ReadAsync(reader);
+        TimeSpan toRepair = LastingReceiver.RepairedAfter - s_answerTime;
+        await WaitsForAsync(toRepair);
+        _clock.Advance(toRepair);
+        await WaitsForAsync(s_silence - toRepair);
+        _clock.Advance(s_silence - toRepair - second);
+        _hub.End(s_broken);
+        await UntilAsync(() => _hub.Openings == 3);
+        await WaitsForAsync(second);
+        _clock.Advance(second);
+        await AskedAsync(2);
+        HubNames(newest: 60);
+        await UntilAsync(() => _hub.Openings == 4);
+        _hub.Give(Message(61));
+
+        await ShouldGiveAsync(reader, reading, 61);
+
+        reader.Close();
     }
 
     /// <summary>The hub names less than the reader has got, or another event under the same number. A receiver there has to show which history it is. If nothing comes, the try has failed.</summary>

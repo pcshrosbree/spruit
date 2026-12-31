@@ -12,6 +12,11 @@ internal sealed class SilentLink
     /// <summary>Its own, so that it never meets the question at a jump in the numbers.</summary>
     private readonly LastingQuestion _question;
 
+    /// <summary>A reply that ends the read, and came only after its question was given up. It is set from another thread.</summary>
+    private volatile RangeReply? _late;
+
+    private LiveFailure? _end;
+
     /// <summary>Remembers what an answer has shown, for a later jump.</summary>
     private readonly Action<PartitionRange?> _hear;
 
@@ -68,15 +73,42 @@ internal sealed class SilentLink
         {
             _hear(answer.Range);
         }
+        _end ??= EndOf(reply);
         return reply;
     }
 
-    /// <summary>Why the read can't go on after this reply: what the program's own strategy threw, or a lack of memory. Null otherwise.</summary>
-    public static LiveFailure? EndOf(RangeReply reply) =>
-        reply.Failure is QuestionFailure.NoMemory || reply.Token?.Reason is RequestEndReason.StrategyThrew
-            ? LiveFailure.Of(reply)
-            : null;
+    /// <summary>
+    /// Why the read can't go on after a question: what the program's own strategy threw, or a lack of memory. Null as long as there was neither. It holds also if something else came at the
+    /// same time, and if the question has been given up.
+    /// </summary>
+    public LiveFailure? End => _end ??= EndOf(_late);
 
-    /// <summary>Ends a question that is under way. To do it twice does no harm, and the next one can begin.</summary>
-    public void GiveUp() => _question.Close();
+    private static bool EndsTheRead(RangeReply reply) =>
+        reply.Failure is QuestionFailure.NoMemory || reply.Token?.Reason is RequestEndReason.StrategyThrew;
+
+    private static LiveFailure? EndOf(RangeReply? reply) =>
+        reply is not null && EndsTheRead(reply) ? LiveFailure.Of(reply) : null;
+
+    /// <summary>
+    /// Ends a question that is under way, since something else has come. It waits for nothing. A reply that is there already counts like any other. One that comes later counts only if it ends the read:
+    /// see <see cref="End"/>.
+    /// </summary>
+    /// <exception cref="OutOfMemoryException">There was not enough memory. The caller has to close this then.</exception>
+    public async ValueTask GiveUpAsync()
+    {
+        if (_question.IsUnderWay)
+        {
+            await AskAsync(new CancellationToken(canceled: true)).ConfigureAwait(false);
+        }
+        _question.LetGo(late =>
+        {
+            if (EndsTheRead(late))
+            {
+                _late = late;
+            }
+        });
+    }
+
+    /// <summary>Ends a question that is under way, and nobody hears of it. To do it twice does no harm, and the next one can begin.</summary>
+    public void Close() => _question.Close();
 }
