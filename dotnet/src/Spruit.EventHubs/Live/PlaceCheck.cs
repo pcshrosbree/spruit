@@ -32,12 +32,16 @@ internal enum PlaceOutcome
 /// <param name="Found">The hub's first event, if one was compared.</param>
 /// <param name="Gap">The gap item that is due if the read goes on, or before it ends. Null if there is none.</param>
 /// <param name="Failure">Why the read can't go on here. Null if it can.</param>
+/// <param name="Unusable">
+/// The hub's first event, if it isn't the one that a start at an offset looks for, and its time or its offset can't be used. It has a number.
+/// </param>
 [StructLayout(LayoutKind.Auto)]
 internal readonly record struct PlaceCheck(
     PlaceOutcome Outcome,
     Reference? Found = null,
     Gap? Gap = null,
-    LiveFailure? Failure = null
+    LiveFailure? Failure = null,
+    LiveError? Unusable = null
 );
 
 /// <summary>The rules for where a live read begins, for a hub alone. They wait for nothing and ask nobody.</summary>
@@ -104,10 +108,23 @@ internal static class LivePlace
 
     /// <summary>
     /// The hub's first event ends the read, since one of its fields can't be used. If its number shows all the same that the hub begins behind the event that the
-    /// start names, that is said first (ITEM-22).
+    /// start names, that is said first (ITEM-22). At a start at an offset, it ends the read only if it can be the event.
     /// </summary>
-    public static PlaceCheck CheckFaulty(Start start, LiveError error)
+    /// <param name="start">The start.</param>
+    /// <param name="error">What is wrong with the event.</param>
+    /// <param name="offset">Its offset. Null if that can't be used.</param>
+    public static PlaceCheck CheckFaulty(Start start, LiveError error, string? offset)
     {
+        PlaceCheck? another = start switch
+        {
+            Start.AtOffset(var at, var its) => CheckFaulty(at, its, error, offset),
+            Start.AfterOffset(var after, var its) => CheckFaulty(after, its, error, offset),
+            _ => null,
+        };
+        if (another is { } check)
+        {
+            return check;
+        }
         LiveFailure failure = LiveFailure.Of(error);
         if (start is not Start.Resume resume || !(error.SequenceNumber > resume.Event.Position.SequenceNumber))
         {
@@ -120,6 +137,23 @@ internal static class LivePlace
         return new PlaceCheck(PlaceOutcome.Failed, Gap: gap, Failure: failure);
     }
 
+    /// <summary>
+    /// Says that the hub's first event isn't the one, although something in it can't be used: it has another offset, or another number than the start names. Without a number, nobody could remember it, and
+    /// the read could go past it without a sign. So it ends the read then.
+    /// </summary>
+    /// <returns>Null if it can be the one, and if it has no number.</returns>
+    private static PlaceCheck? CheckFaulty(string wanted, long? number, LiveError error, string? offset)
+    {
+        bool hasOffset = string.Equals(offset, wanted, StringComparison.Ordinal);
+        return error.SequenceNumber is { } its && ((offset is not null && !hasOffset) || (number ?? its) != its)
+            ? new PlaceCheck(
+                PlaceOutcome.Failed,
+                Failure: LiveFailure.NotFound(OffsetAnswer.AnotherEvent, hasOffset ? its : null),
+                Unusable: error
+            )
+            : null;
+    }
+
     private static PlaceCheck Check(string offset, long? number, Reference first)
     {
         bool hasOffset = string.Equals(first.Offset, offset, StringComparison.Ordinal);
@@ -129,7 +163,10 @@ internal static class LivePlace
             : new PlaceCheck(
                 PlaceOutcome.Failed,
                 first,
-                Failure: LiveFailure.OffsetNotFound(hasOffset ? first.Position.SequenceNumber : null)
+                Failure: LiveFailure.NotFound(
+                    OffsetAnswer.AnotherEvent,
+                    hasOffset ? first.Position.SequenceNumber : null
+                )
             );
     }
 

@@ -29,9 +29,9 @@ public sealed class UnusableFirstEventTests
         Offset,
     }
 
-    internal static HeldEvent Lacking(Lack lack, long number, long later = 0)
+    internal static HeldEvent Lacking(Lack lack, long number, long later = 0, string? offset = null)
     {
-        HeldEvent sound = Held(number, later);
+        HeldEvent sound = Held(number, later, offset);
         byte[] annotations = AmqpBytes.Section(
             0x72,
             AmqpBytes.LongMap([

@@ -12,6 +12,22 @@ namespace Spruit.EventHubs.Live;
 /// <param name="Found">What the hub gives instead. Null if it refuses the place.</param>
 internal sealed record PlaceLost(Reference Expected, Reference? Found);
 
+/// <summary>What the hub has said at a start at or after an offset, if it hasn't shown the event (ITEM-19).</summary>
+internal enum OffsetAnswer
+{
+    /// <summary>It has given another event.</summary>
+    AnotherEvent,
+
+    /// <summary>It has given none in the time for that, and can still have the one.</summary>
+    Nothing,
+
+    /// <summary>It has refused the offset.</summary>
+    Refused,
+
+    /// <summary>It wasn't asked, since the text can't be put to it as an offset.</summary>
+    NotAsked,
+}
+
 /// <summary>
 /// Why a live read ended. It has one of the reasons, in Spruit's own values. The only texts of the hub's are the offsets in <see cref="Mismatch"/> and
 /// <see cref="PlaceLost"/>: whoever puts one into a message cuts and escapes it. <see cref="Tries"/> can hold an exception of the program's own strategy.
@@ -47,8 +63,10 @@ internal sealed record LiveFailure
     /// <summary>The hub has another event under the number of the one after which, or at which, the read was to go on. Null for the other reasons.</summary>
     public Mismatch? Mismatch { get; private init; }
 
-    /// <summary>The hub's first event is not the one with the offset at which the read was to start.</summary>
-    public bool IsOffsetNotFound { get; private init; }
+    /// <summary>
+    /// The hub hasn't shown the event with the offset at which the read was to start. This is what it has said. If it has refused the offset, <see cref="Ending"/> has that too. Null for the other reasons.
+    /// </summary>
+    public OffsetAnswer? OffsetNotFound { get; private init; }
 
     /// <summary>If the offset was not found: the number of the hub's first event, if that has the offset and another number than the start's.</summary>
     public long? OtherNumber { get; private init; }
@@ -81,6 +99,21 @@ internal sealed record LiveFailure
 
     public static LiveFailure Of(Mismatch mismatch) => new() { Mismatch = mismatch };
 
-    public static LiveFailure OffsetNotFound(long? otherNumber) =>
-        new() { IsOffsetNotFound = true, OtherNumber = otherNumber };
+    /// <summary>The event of a start at an offset wasn't found.</summary>
+    /// <param name="hub">What the hub has said.</param>
+    /// <param name="otherNumber">The number of the hub's first event, if that has the offset and another number than the start's.</param>
+    public static LiveFailure NotFound(OffsetAnswer hub, long? otherNumber = null) =>
+        new() { OffsetNotFound = hub, OtherNumber = otherNumber };
+
+    /// <summary>
+    /// The same failure, as the end of the look for an offset. If the hub has refused the place, it was asked for nothing else than that offset, and no event had come: so the offset wasn't found.
+    /// What the program's own strategy has thrown as it heard of that stays the reason.
+    /// </summary>
+    public LiveFailure OfOffset() =>
+        Ending?.Kind is HubEndingKind.PlaceRefused && Tries is null
+            ? this with
+            {
+                OffsetNotFound = OffsetAnswer.Refused,
+            }
+            : this;
 }

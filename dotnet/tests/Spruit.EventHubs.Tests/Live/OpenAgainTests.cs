@@ -1060,7 +1060,7 @@ public sealed class OpenAgainTests
 
         LiveFailure expected = hub switch
         {
-            "silent" => LiveFailure.OffsetNotFound(otherNumber: null),
+            "silent" => LiveFailure.NotFound(OffsetAnswer.Nothing),
             "busy" => LiveFailure.Of(s_busy),
             _ => LiveFailure.Of(new HubEnding(HubEndingKind.GivenUp, HubStep.Name)),
         };

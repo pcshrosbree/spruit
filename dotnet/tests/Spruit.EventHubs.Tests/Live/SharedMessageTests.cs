@@ -31,28 +31,30 @@ public sealed class SharedMessageTests
         ["fault-in-the-footer"] = MessageError.Truncated,
     };
 
-    /// <summary>The fault that each other damage gives, and whether the number and the time can still be used.</summary>
-    private static readonly Dictionary<string, (LiveFault Fault, bool HasNumber, bool HasTime)> s_faults = new(
-        StringComparer.Ordinal
-    )
+    /// <summary>The fault that each other damage gives, and whether the number, the time and the offset can still be used.</summary>
+    private static readonly Dictionary<
+        string,
+        (LiveFault Fault, bool HasNumber, bool HasTime, bool HasOffset)
+    > s_faults = new(StringComparer.Ordinal)
     {
-        ["fault-before-the-number"] = (LiveFault.SequenceNumberUnusable, false, false),
-        ["number-twice"] = (LiveFault.SequenceNumberUnusable, false, true),
-        ["fault-before-the-time"] = (LiveFault.EnqueuedTimeUnusable, true, false),
-        ["no-time"] = (LiveFault.EnqueuedTimeUnusable, true, false),
-        ["time-and-offset-twice"] = (LiveFault.EnqueuedTimeUnusable, true, false),
-        ["offset-twice-before-the-fault"] = (LiveFault.OffsetUnusable, true, true),
-        ["offset-not-utf8"] = (LiveFault.OffsetUnusable, true, true),
+        ["fault-before-the-number"] = (LiveFault.SequenceNumberUnusable, false, false, false),
+        ["number-twice"] = (LiveFault.SequenceNumberUnusable, false, true, true),
+        ["fault-before-the-time"] = (LiveFault.EnqueuedTimeUnusable, true, false, true),
+        ["no-time"] = (LiveFault.EnqueuedTimeUnusable, true, false, true),
+        ["time-and-offset-twice"] = (LiveFault.EnqueuedTimeUnusable, true, false, false),
+        ["offset-twice-before-the-fault"] = (LiveFault.OffsetUnusable, true, true, false),
+        ["offset-not-utf8"] = (LiveFault.OffsetUnusable, true, true, false),
     };
 
     /// <summary>What it gives if a message has one of the hub's own fields again among its other annotations, whatever the value.</summary>
-    private static readonly Dictionary<string, (LiveFault Fault, bool HasNumber, bool HasTime)> s_again = new(
-        StringComparer.Ordinal
-    )
+    private static readonly Dictionary<
+        string,
+        (LiveFault Fault, bool HasNumber, bool HasTime, bool HasOffset)
+    > s_again = new(StringComparer.Ordinal)
     {
-        ["x-opt-sequence-number"] = (LiveFault.SequenceNumberUnusable, false, true),
-        ["x-opt-enqueued-time"] = (LiveFault.EnqueuedTimeUnusable, true, false),
-        ["x-opt-offset"] = (LiveFault.OffsetUnusable, true, true),
+        ["x-opt-sequence-number"] = (LiveFault.SequenceNumberUnusable, false, true, true),
+        ["x-opt-enqueued-time"] = (LiveFault.EnqueuedTimeUnusable, true, false, true),
+        ["x-opt-offset"] = (LiveFault.OffsetUnusable, true, true, false),
     };
 
     [Fact]
@@ -131,7 +133,7 @@ public sealed class SharedMessageTests
         if (FaultOf(written, damage) is { } left)
         {
             LiveError error = new(left.Fault, left.HasNumber ? number : null, left.HasTime ? time : null);
-            found.ShouldBe(new LiveReading(error), name);
+            found.ShouldBe(new LiveReading(error, left.HasOffset ? offset : null), name);
         }
         else if (damage is null)
         {
@@ -150,17 +152,20 @@ public sealed class SharedMessageTests
     }
 
     /// <summary>The fault that ends the read at this event, or null if none does.</summary>
-    private static (LiveFault Fault, bool HasNumber, bool HasTime)? FaultOf(JsonObject written, string? damage)
+    private static (LiveFault Fault, bool HasNumber, bool HasTime, bool HasOffset)? FaultOf(
+        JsonObject written,
+        string? damage
+    )
     {
         if (damage is not null)
         {
-            return s_faults.TryGetValue(damage, out (LiveFault, bool, bool) known) ? known : null;
+            return s_faults.TryGetValue(damage, out (LiveFault, bool, bool, bool) known) ? known : null;
         }
         foreach (JsonNode? pair in written["message"]?["annotations"]?.AsArray() ?? [])
         {
             if (
                 (string?)pair?[0]?["symbol"] is string key
-                && s_again.TryGetValue(key, out (LiveFault, bool, bool) again)
+                && s_again.TryGetValue(key, out (LiveFault, bool, bool, bool) again)
             )
             {
                 return again;

@@ -92,11 +92,8 @@ internal sealed class PartitionReader
     /// <summary>The start is at an offset, and the hub hasn't been asked for that yet.</summary>
     private bool _looksInHub;
 
-    /// <summary>What came of that: the hub's first event, which isn't the one. Null if it has given none.</summary>
-    private Reference? _otherInHub;
-
-    /// <summary>Its number, if it has the offset of the start.</summary>
-    private long? _otherNumber;
+    /// <summary>What came of that, if the hub hasn't shown the event.</summary>
+    private PlaceCheck _atOffset;
 
     /// <summary>At a start at a number or a time that no event of the files reaches: their last event.</summary>
     private EventFields? _before;
@@ -376,8 +373,8 @@ internal sealed class PartitionReader
     }
 
     /// <summary>
-    /// Looks in the hub for the event that has the start's offset. If the hub has it, the read is live from there on, also if the files have it too. If it has another one or says
-    /// nothing, the files are searched (ITEM-19).
+    /// Looks in the hub for the event that has the start's offset. If the hub has it, the read is live from there on, also if the files have it too. If it has another one, says
+    /// nothing, refuses the offset or can't be asked for it, the files are searched (ITEM-19).
     /// </summary>
     /// <returns>The end of the read, if the hub can't be read. Null otherwise.</returns>
     /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
@@ -398,12 +395,12 @@ internal sealed class PartitionReader
             _list = null;
             return null;
         }
-        if (check.Failure is { IsOffsetNotFound: false } failure)
+        if (check.Failure is { OffsetNotFound: null } failure)
         {
             Failure = OfHub(failure);
             return PartitionItem.Failed;
         }
-        (_otherInHub, _otherNumber) = (check.Found, check.Failure?.OtherNumber);
+        _atOffset = check;
         CloseHub();
         return null;
     }
@@ -424,7 +421,11 @@ internal sealed class PartitionReader
             }
             Failure = new PartitionFailure
             {
-                Offset = new OffsetNotFound(_otherInHub is not null, _otherNumber ?? inFiles.OtherNumber, inFiles),
+                Offset = new OffsetNotFound(
+                    _atOffset.Failure?.OffsetNotFound ?? OffsetAnswer.Nothing,
+                    _atOffset.Failure?.OtherNumber ?? inFiles.OtherNumber,
+                    inFiles
+                ),
             };
             return PartitionItem.Failed;
         }
@@ -433,7 +434,8 @@ internal sealed class PartitionReader
             Failure = new PartitionFailure { NothingBehind = position };
             return PartitionItem.Failed;
         }
-        if (_otherInHub is { } other)
+        RememberUnusable(position);
+        if (_atOffset.Found is { } other)
         {
             Start.Resume wanted = new(
                 new Reference(position, found.Offset),
@@ -464,6 +466,26 @@ internal sealed class PartitionReader
             }
         }
         return FromFiles(files, item);
+    }
+
+    /// <summary>
+    /// The hub has shown an event that can't be used, and it isn't the one of the start. If it comes behind that, the read must not go past it without a sign. Without a time, its number has to do.
+    /// </summary>
+    /// <param name="own">The event of the start, in the files.</param>
+    private void RememberUnusable(EventPosition own)
+    {
+        if (_atOffset.Unusable is not { SequenceNumber: { } number } fault || number <= own.SequenceNumber)
+        {
+            return;
+        }
+        if (fault.EnqueuedTime is { } time)
+        {
+            _wait.Met(new EventPosition(number, time));
+        }
+        else
+        {
+            _seenWithoutTime = (number, LiveFailure.Of(fault));
+        }
     }
 
     /// <summary>

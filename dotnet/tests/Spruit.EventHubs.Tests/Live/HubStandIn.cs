@@ -465,7 +465,8 @@ internal sealed class StandInReceiver(
                 _hasAsked = true;
                 TakeIn();
             }
-            if (TryTake(out HubDelivery there) || _isClosed)
+            // A call that was given up before it began takes what is there, and never waits. So nobody who counts the open calls sees it.
+            if (TryTake(out HubDelivery there) || _isClosed || stop.IsCancellationRequested)
             {
                 return there;
             }
@@ -474,7 +475,7 @@ internal sealed class StandInReceiver(
             );
             hub.NoteCall(1);
         }
-        // At once, if the token has fired already.
+        // At once, if the token has fired meanwhile.
         await using (stop.UnsafeRegister(_ => GiveUp(caller), null))
         {
             return await caller.Task;

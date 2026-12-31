@@ -447,6 +447,26 @@ public sealed class StorageFilesReaderTests
         came.Requests.Count(request => request.Method is "HEAD").ShouldBeLessThanOrEqualTo(1);
     }
 
+    /// <summary>
+    /// One name stands on two pages: without a byte or a length on the first, and with its bytes on the second. The last entry counts, over all pages (decision 0108), so
+    /// storage isn't asked what the name is.
+    /// </summary>
+    [Theory]
+    [InlineData(EntryState.Sound)]
+    [InlineData(EntryState.NoLength)]
+    public async Task ReadAsync_ALaterPageHasTheLengthOfAName_ReadsTheFileWithoutAQuestion(EntryState first)
+    {
+        StoredEntry[] files = EntriesOf("1", "2", "3", "4");
+        StoredEntry unclear = new(files[1].Name, [], first);
+
+        // The server lists from the last to the first, with two entries on a page.
+        Came came = await ReadAsync([files[0], files[1], files[2], unclear, files[3]]);
+
+        came.Numbers.ShouldBe([1, 2, 3, 4]);
+        (came.Failure, came.Error).ShouldBe((null, null));
+        came.Asked.ShouldBe(files.Select(file => $"GET {file.Name}"));
+    }
+
     /// <summary>A file without a byte is damaged, and storage has to say first that it is no folder. Any other answer ends the read too.</summary>
     [Theory]
     [InlineData(EntryState.Changed, nameof(FileFailureKind.Changed), 9L)]

@@ -55,7 +55,10 @@ public sealed class SharedMessageLimitTests
             {
                 ((string?)error["error"]).ShouldBe("sequence-number-unusable", name);
                 found.ShouldBe(
-                    new LiveReading(new LiveError(LiveFault.SequenceNumberUnusable, null, s_position.EnqueuedTime)),
+                    new LiveReading(
+                        new LiveError(LiveFault.SequenceNumberUnusable, null, s_position.EnqueuedTime),
+                        Offset
+                    ),
                     name
                 );
             }

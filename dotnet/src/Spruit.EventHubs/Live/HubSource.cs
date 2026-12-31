@@ -73,11 +73,31 @@ internal readonly record struct HubSource(string Address, string Filter)
     private static string Text(long number) => number.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// An offset is the hub's own text. A quotation mark in it would end it early, and the rest would be part of the condition. A word that begins with
-    /// <c>@</c> is no offset: the hub takes one for its newest event, whichever that is at the opening. See <see cref="HubPlace"/>.
+    /// Whether the hub can be asked for this offset. That is a text of the hub's own. A quotation mark in it would end it early, and the rest would be part of the condition. A word that begins with
+    /// <c>@</c> is no offset: the hub takes one for its newest event, whichever that is at the opening. See <see cref="HubPlace"/>. And half of a pair of surrogates can't be written as UTF-8.
     /// </summary>
-    private static bool IsOffset(string? offset) =>
-        !string.IsNullOrEmpty(offset) && offset[0] != '@' && !offset.Any(static c => c is '\'' || char.IsControl(c));
+    public static bool IsOffset(string? offset) =>
+        !string.IsNullOrEmpty(offset)
+        && offset[0] != '@'
+        && !offset.Any(static c => c is '\'' || char.IsControl(c))
+        && !HasHalfAPair(offset);
+
+    private static bool HasHalfAPair(string text)
+    {
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (!char.IsSurrogate(text[i]))
+            {
+                continue;
+            }
+            if (!char.IsSurrogatePair(text, i))
+            {
+                return true;
+            }
+            i++;
+        }
+        return false;
+    }
 
     /// <summary>AMQP lets a kind of value be named by its number or by its symbol.</summary>
     private static bool IsTheFilters(object? descriptor) =>

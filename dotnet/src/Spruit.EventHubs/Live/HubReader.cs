@@ -329,7 +329,15 @@ internal sealed class HubReader
                 : end.Failure is { } why ? Settle(Failed(why))
                 : default;
         }
-        bool isSearch = _start is Start.AtOffset or Start.AfterOffset;
+        string? offset =
+            _start is Start.AtOffset(var at, _) ? at
+            : _start is Start.AfterOffset(var after, _) ? after
+            : null;
+        bool isSearch = offset is not null;
+        if (isSearch && !HubSource.IsOffset(offset))
+        {
+            return Settle(Failed(LiveFailure.NotFound(OffsetAnswer.NotAsked)));
+        }
         LastingDelivery first = isSearch
             ? await SearchAsync(_began.GetValueOrDefault(), stop).ConfigureAwait(false)
             : await _receiver.LookAsync(stop).ConfigureAwait(false);
@@ -338,7 +346,7 @@ internal sealed class HubReader
             // The hub can hold nothing from the offset on, and then it says nothing. A search ends all the same. If the hub could not be reached, that is why.
             return stop.IsCancellationRequested || !isSearch
                 ? default
-                : Settle(Failed(LastTrouble ?? LiveFailure.OffsetNotFound(otherNumber: null)));
+                : Settle(Failed(LastTrouble ?? LiveFailure.NotFound(OffsetAnswer.Nothing)));
         }
         if (first.IsGone)
         {
@@ -347,7 +355,7 @@ internal sealed class HubReader
         }
         if (first.Messages is not { } messages)
         {
-            return first.Failure is { } why ? Settle(Failed(why)) : default;
+            return first.Failure is { } why ? Settle(Failed(isSearch ? why.OfOffset() : why)) : default;
         }
         (_messages, _at) = (messages, 0);
         PlaceCheck check = Compare(messages);
@@ -647,7 +655,7 @@ internal sealed class HubReader
         LiveReading reading = _look.Read(messages[0].Span);
         if (reading.Error is { } error)
         {
-            return LivePlace.CheckFaulty(_start, error);
+            return LivePlace.CheckFaulty(_start, error, reading.OffsetAtFault);
         }
         // The other two each say which event it is.
         (Reference first, _) = LastingReceiver.Which(reading);
