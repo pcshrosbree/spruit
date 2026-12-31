@@ -657,6 +657,46 @@ public sealed class NewFilesTests
         });
     }
 
+    /// <summary>The look before the first event saw event 5 without a time. The gap item stands for it too, since 9 comes next.</summary>
+    [Fact]
+    public async Task ReadAsync_AGapItemOfTheHubNamesNoNextEvent_CoversAnEventWithoutATime()
+    {
+        HubStandIn then = HubWith(Held(3));
+        HubStandIn look = HubWith(UnusableFirstEventTests.Lacking(UnusableFirstEventTests.Lack.Time, 5), Held(6));
+        using Stage stage = new(["1 2 3"], look, HubFrom(Held(12), Held(13)), then);
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2, 3);
+            await GoLiveAndLoseAllAsync(stage, then, Held(9));
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Live, 9);
+        });
+    }
+
+    /// <summary>The look before the first event saw event 5 without a time. The live read goes from 3 to 7, and the hub says that nothing has gone there. So the error for event 5 ends the read.</summary>
+    [Fact]
+    public async Task ReadAsync_TheLiveReadGoesPastAnEventWithoutATime_EndsWithItsError()
+    {
+        HubStandIn then = HubWith(Held(3), Held(7));
+        HubStandIn look = HubWith(UnusableFirstEventTests.Lacking(UnusableFirstEventTests.Lack.Time, 5), Held(6));
+        using Stage stage = new(["1 2 3"], look, HubFrom(Held(12), Held(13)), then);
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2, 3);
+            Task<PartitionItem> asked = await stage.AskAsync();
+            await stage.PassAsync(asked, Wait.Silence);
+            (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.ModeChange, $"{stage.Reader.Failure}");
+            stage.HubNames(oldest: 3, newest: 7);
+            (await ShouldFailAsync(stage.Reader)).ShouldBe(
+                UnusableFirstEventTests.ErrorOf(UnusableFirstEventTests.Lack.Time, 5) with
+                {
+                    LastSequenceNumber = 3,
+                }
+            );
+        });
+    }
+
     /// <summary>
     /// Events 9 and 11 come in one delivery behind the gap item. It stands for what the reader remembered, so nothing of that is left at the jump behind event 9, and the hub is asked
     /// whether it still has that one. It doesn't, so an event 10 can have gone too.

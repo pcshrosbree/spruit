@@ -708,6 +708,41 @@ public sealed class JoinedCheckpointTests
         });
     }
 
+    /// <summary>The program cancels while the hub is asked for its newest event. The read ends with that, and not with the files' error. The question is let go of, and no time runs on.</summary>
+    [Fact]
+    public async Task ReadAsync_CancelledDuringTheQuestionForTheNewestEvent_LeavesNothingOpen()
+    {
+        using CancellationTokenSource program = CancellationTokenSource.CreateLinkedTokenSource(
+            TestContext.Current.CancellationToken
+        );
+        ScriptedQuestion question = new();
+        HubStandIn hub = HubWithout(5, Held(5));
+        SetClock clock = new();
+        PartitionRead how = new()
+        {
+            Start = Resume(5),
+            HubQuestion = question,
+            Stop = program.Token,
+        };
+
+        await StoredPartition.JoinAsync(EntriesOf("3", Unreadable), how, hub, most: 100, clock, async (found, _) =>
+        {
+            PartitionReader reader = found.ShouldNotBeNull();
+            Task<PartitionItem> waiting = reader.ReadAsync().AsTask();
+            await SignInStage.UntilAsync(() =>
+                (clock.WaitsFor(StoredPartition.AnswerTime) && hub.OpenCalls == 1) || waiting.IsCompleted
+            );
+            clock.Advance(StoredPartition.AnswerTime);
+            await SignInStage.UntilAsync(() => question.Asked == 1 || waiting.IsCompleted);
+            waiting.IsCompleted.ShouldBeFalse($"{reader.Failure}");
+            await program.CancelAsync();
+
+            await Should.ThrowAsync<OperationCanceledException>(() => SignInStage.SoonAsync(waiting));
+            question.Stop.IsCancellationRequested.ShouldBeTrue();
+            (clock.Waiting, hub.OpenReceivers).ShouldBe((0, 0));
+        });
+    }
+
     /// <summary>The last file is in the archive tier, which is no fault in its content. Its error comes too if the hub gives no answer in time.</summary>
     [Fact]
     public async Task ReadAsync_TheLastFileIsArchivedAndTheHubGivesNoAnswer_EndsWithTheFilesError()

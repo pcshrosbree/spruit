@@ -229,6 +229,12 @@ internal sealed class HubReader
     public bool HasFirst => _first is not null;
 
     /// <summary>
+    /// At a start by a question: what is wrong with the first event of the read, if its time or its offset can't be used. It can stand behind a gap item for the start. Null if nothing is, and as long as that
+    /// event isn't there. At a start at a time, an event without a time is never that one: the read ends with its error.
+    /// </summary>
+    public LiveError? FirstFault { get; private set; }
+
+    /// <summary>
     /// After <see cref="AskAsync"/> has failed because its time was over: the hub's last answer, which did not reach the number. Null if none has come, and after any other failure.
     /// </summary>
     public RangeAnswer? ShortAnswer { get; private set; }
@@ -567,6 +573,7 @@ internal sealed class HubReader
         else if (isOfTheRead)
         {
             _first = (number, position);
+            FirstFault = error;
             if (_repeated is not null)
             {
                 // The question about the time before it has not begun yet. Its answer also has to reach all that the hub has named before.
