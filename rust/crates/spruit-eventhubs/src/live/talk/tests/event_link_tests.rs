@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::live::amqp::read::SenderSettles;
-use crate::live::hub::{HubOffset, MOST_BYTES_OF_A_MESSAGE};
+use crate::live::hub::{HubOffset, MOST_BYTES_OF_A_MESSAGE, NotAsAsked};
 
 /// The channel that the hub chooses for the events' session, and its handle there.
 const EVENTS: u16 = 0;
@@ -34,6 +34,10 @@ fn source(address: &[u8], filters: &[u8]) -> Vec<u8> {
 
 /// The hub's `attach`. Its count begins just before it goes round.
 fn events_attach(source: &[u8], settles: u8) -> Vec<u8> {
+    attach_with_count(source, settles, &uint(u32::MAX))
+}
+
+fn attach_with_count(source: &[u8], settles: u8, count: &[u8]) -> Vec<u8> {
     events_command(
         0x12,
         &[
@@ -46,17 +50,18 @@ fn events_attach(source: &[u8], settles: u8) -> Vec<u8> {
             NULL,
             NULL,
             NULL,
-            &uint(u32::MAX),
+            count,
         ],
     )
 }
 
+/// It says that it settles each message as it sends it, whatever we ask for.
 fn good_attach(expression: &str) -> Vec<u8> {
     let filters = map(&[
         &symbol("apache.org:selector-filter:string"),
         &filter(expression),
     ]);
-    events_attach(&source(&string(ADDRESS), &filters), 0)
+    events_attach(&source(&string(ADDRESS), &filters), 1)
 }
 
 /// A piece of the message with this number. `flags` are those of `settled` and `more`.
@@ -76,8 +81,11 @@ fn event(number: u32, flags: [bool; 2], payload: &[u8]) -> Vec<u8> {
     frame(0, EVENTS, &[contents, payload.to_vec()].concat())
 }
 
-const WHOLE: [bool; 2] = [false, false];
-const MORE: [bool; 2] = [false, true];
+const WHOLE: [bool; 2] = [true, false];
+const MORE: [bool; 2] = [true, true];
+/// The hub waits for our word on it.
+const UNSETTLED: [bool; 2] = [false, false];
+const MORE_UNSETTLED: [bool; 2] = [false, true];
 
 fn events_flow(count: u32, echo: bool) -> Vec<u8> {
     let numbers = uint(1);
@@ -166,14 +174,13 @@ fn refused(kind: EndingKind, condition: Option<Condition>) -> Result<(), Fault> 
 const BROKEN: Result<(), Fault> = Err(Fault::BROKEN_ANSWER);
 
 #[test]
-fn messages_come_for_credit_and_are_accepted() {
+fn messages_come_for_credit() {
     let mut line = Line::receiving();
     line.talk.wants(3);
     line.says_of_events(&["1: flow from 4294967295 window 2048 link 0 count 4294967295 credit 3"]);
     let two = [event(5, WHOLE, b"a"), event(6, WHOLE, b"b")].concat();
     line.hears(&two).unwrap();
     assert_eq!(line.messages(), [b"a", b"b"]);
-    line.says_of_events(&["1: accept 5 to 6"]);
     // The goal counts from the first message on. The hub hears what is left of it.
     line.talk.wants(3);
     line.says_of_events(&[]);
@@ -207,8 +214,8 @@ fn a_word_on_what_we_have_accepted_is_passed_over() {
     let mut line = Line::receiving();
     line.talk.wants(2);
     line.frames();
-    line.hears(&event(5, WHOLE, b"a")).unwrap();
-    line.frames();
+    line.hears(&event(5, UNSETTLED, b"a")).unwrap();
+    line.says_of_events(&["1: accept 5 to 5"]);
     let accepts = events_command(0x15, &[&boolean(false), &uint(5), &uint(5), TRUE]);
     line.hears(&accepts).unwrap();
     line.hears(&event(6, WHOLE, b"b")).unwrap();
@@ -329,7 +336,7 @@ fn the_place_stands_in_our_attach() {
             attach.max_message_size,
             Some(MOST_BYTES_OF_A_MESSAGE as u64)
         );
-        assert_eq!(attach.sender_settles, SenderSettles::Never);
+        assert_eq!(attach.sender_settles, SenderSettles::Always);
         line.hears(&good_attach(expression)).unwrap();
         assert!(line.talk.is_open());
     }
@@ -354,33 +361,168 @@ fn an_attach_has_to_confirm_what_we_asked_for() {
     ]);
     let another_place = map(&[&symbol(ours), &filter("amqp.annotation.x-opt-offset > '5'")]);
     let capitals = string(&ADDRESS.to_uppercase());
-    for (case, source, settles, is_good) in [
-        ("good", source(&address, &good), 0, true),
-        ("mixed", source(&address, &good), 2, true),
-        ("no address", source(NULL, &good), 0, true),
-        ("capitals", source(&capitals, &good), 0, true),
+    for (case, source, differs) in [
+        ("good", source(&address, &good), None),
+        ("no address", source(NULL, &good), None),
+        ("capitals", source(&capitals, &good), None),
         (
             "a filter that is none",
             source(&address, &null_beside),
-            0,
-            true,
+            None,
         ),
-        ("another address", source(&string("other"), &good), 0, false),
-        ("no filter", source(&address, NULL), 0, false),
-        ("another place", source(&address, &another_place), 0, false),
+        (
+            "another address",
+            source(&string("other"), &good),
+            Some(NotAsAsked::Partition),
+        ),
+        ("no filter", source(&address, NULL), Some(NotAsAsked::Place)),
+        (
+            "another place",
+            source(&address, &another_place),
+            Some(NotAsAsked::Place),
+        ),
         (
             "another filter too",
             source(&address, &one_beside),
-            0,
-            false,
+            Some(NotAsAsked::Filters),
         ),
-        ("it settles by itself", source(&address, &good), 1, false),
     ] {
-        let mut line = Line::attaching(Place::Beginning);
-        let expected = if is_good { Ok(()) } else { BROKEN };
-        let found = line.hears(&events_attach(&source, settles));
-        assert_eq!(found, expected, "{case}");
-        assert_eq!(line.talk.is_open(), is_good, "{case}");
+        // Whether it settles by itself, waits for our word on each message, or does both, changes nothing.
+        for settles in 0..=2 {
+            let mut line = Line::attaching(Place::Beginning);
+            let expected = differs.map_or(Ok(()), another_link);
+            let found = line.hears(&events_attach(&source, settles));
+            assert_eq!(found, expected, "{case}, {settles}");
+            assert_eq!(line.talk.is_open(), differs.is_none(), "{case}, {settles}");
+        }
+    }
+    // Without its count, nothing would show that the hub is ahead of us.
+    let mut line = Line::attaching(Place::Beginning);
+    let found = line.hears(&attach_with_count(&source(&address, &good), 1, NULL));
+    assert_eq!(found, another_link(NotAsAsked::Count));
+}
+
+/// Built like the one that a real hub gave, with made-up names. It has a value for each field that was set there, and properties of each type.
+#[test]
+fn an_attach_built_like_a_real_one_opens_the_receiver() {
+    let kind = symbol("apache.org:selector-filter:string");
+    let selector = [
+        &[0x00, 0x80][..],
+        &0x0000_468c_0000_0004_u64.to_be_bytes(),
+        &string(FROM_THE_BEGINNING),
+    ]
+    .concat();
+    let text = string("made-up");
+    let properties = map(&[
+        &symbol("made-up:text"),
+        &text,
+        &symbol("com.microsoft:timeout"),
+        &uint(60_000),
+        &symbol("made-up:number"),
+        &int(7),
+    ]);
+    let most = [&[0x80][..], &2_097_152_u64.to_be_bytes()].concat();
+    let attach = events_command(
+        0x12,
+        &[
+            &string("c-events"),
+            &uint(0),
+            &boolean(false),
+            &[0x50, 1],
+            &[0x50, 0],
+            &source(&string(ADDRESS), &map(&[&kind, &selector])),
+            &described(0x29, &[&string("c-events")]),
+            NULL,
+            NULL,
+            &uint(0),
+            &most,
+            NULL,
+            NULL,
+            &properties,
+        ],
+    );
+    let mut line = Line::attaching(Place::Beginning);
+    assert_eq!(line.hears(&attach), Ok(()));
+    assert!(line.talk.is_open());
+}
+
+fn another_link(differs: NotAsAsked) -> Result<(), Fault> {
+    refused(EndingKind::AnotherLink(differs), None)
+}
+
+/// If one piece of a message says that it is settled, it is. Only the others need our word.
+#[test]
+fn a_message_can_come_settled_or_not() {
+    for (case, pieces, says) in [
+        ("settled", vec![event(5, WHOLE, b"ab")], &[][..]),
+        (
+            "not settled",
+            vec![event(5, UNSETTLED, b"ab")],
+            &["1: accept 5 to 5"],
+        ),
+        (
+            "settled by its last piece",
+            vec![event(5, MORE_UNSETTLED, b"a"), event(5, WHOLE, b"b")],
+            &[],
+        ),
+        (
+            "settled by its first piece",
+            vec![event(5, MORE, b"a"), event(5, UNSETTLED, b"b")],
+            &[],
+        ),
+        (
+            "settled by none of its pieces",
+            vec![event(5, MORE_UNSETTLED, b"a"), event(5, UNSETTLED, b"b")],
+            &["1: accept 5 to 5"],
+        ),
+    ] {
+        let mut line = Line::receiving();
+        line.talk.wants(5);
+        line.frames();
+        line.hears(&pieces.concat()).unwrap();
+        let said: Vec<_> = line.frames().iter().map(|frame| told(frame)).collect();
+        assert_eq!(said, says, "{case}");
+        assert_eq!(line.messages(), [b"ab"], "{case}");
+    }
+}
+
+/// Our word can cover a settled one that stands between two others, and none outside of them.
+#[test]
+fn settled_and_unsettled_messages_can_be_mixed() {
+    for (flags, says) in [
+        ([UNSETTLED, UNSETTLED, UNSETTLED], "1: accept 5 to 7"),
+        ([UNSETTLED, WHOLE, UNSETTLED], "1: accept 5 to 7"),
+        ([WHOLE, UNSETTLED, WHOLE], "1: accept 6 to 6"),
+    ] {
+        let mut line = Line::receiving();
+        line.talk.wants(5);
+        line.frames();
+        let events = [(5, b"a"), (6, b"b"), (7, b"c")];
+        let rows: Vec<_> = (events.iter().zip(flags))
+            .map(|((number, payload), flags)| event(*number, flags, *payload))
+            .collect();
+        line.hears(&rows.concat()).unwrap();
+        line.says_of_events(&[says]);
+        assert_eq!(line.messages(), [b"a", b"b", b"c"]);
+    }
+}
+
+/// A settled message uses up its credit like any other, and counts like any other.
+#[test]
+fn the_counts_do_not_depend_on_who_settles() {
+    for flags in [WHOLE, UNSETTLED] {
+        let receiving = || {
+            let mut line = Line::receiving();
+            line.talk.wants(2);
+            line.hears(&event(5, flags, b"a")).unwrap();
+            line
+        };
+        // The count has gone round to 0 with this one.
+        assert_eq!(receiving().hears(&events_flow(0, false)), Ok(()));
+        assert_eq!(receiving().hears(&events_flow(1, false)), BROKEN);
+        let mut line = receiving();
+        line.hears(&event(6, flags, b"b")).unwrap();
+        assert_eq!(line.hears(&event(7, flags, b"c")), BROKEN);
     }
 }
 
@@ -533,7 +675,7 @@ fn the_receiver_outlives_the_session_of_the_tokens() {
     line.says_of_events(&["0: end None"]);
     line.talk.takes_a_token(token(TOKEN, RUNS_OUT));
     line.says_of_events(&["0: begin None"]);
-    line.hears(&event(5, WHOLE, b"a")).unwrap();
+    line.hears(&event(5, UNSETTLED, b"a")).unwrap();
     line.says_of_events(&["1: accept 5 to 5"]);
     assert_eq!(line.messages(), [b"a"]);
 }
@@ -557,7 +699,7 @@ fn a_renewal_does_not_touch_the_events() {
     line.hears(&event(6, WHOLE, b"c")).unwrap();
     assert_eq!(line.messages(), [&b"ab"[..], b"c"]);
     // The receiver doesn't begin again with the second token.
-    line.says_of_events(&["1: accept 5 to 6"]);
+    line.says_of_events(&[]);
 }
 
 /// No part of a message comes out, even if it ends where a section ends.
@@ -610,8 +752,6 @@ fn a_message_goes_on_within_two_minutes() {
 #[test]
 fn what_breaks_the_rules_ends_the_receiver() {
     let ahead = events_flow(1, false);
-    let settled = event(5, [true, false], b"a");
-    let settled_later = [event(5, MORE, b"a"), event(5, [true, false], b"b")].concat();
     let lost = [event(5, WHOLE, b"a"), event(7, WHOLE, b"b")].concat();
     let taken_back = {
         let fields: [&[u8]; 10] = [
@@ -631,8 +771,6 @@ fn what_breaks_the_rules_ends_the_receiver() {
     let other_link = events_command(0x14, &[&uint(LINK + 1), &uint(5), &binary(&[1]), &uint(0)]);
     for (case, bytes) in [
         ("the hub is ahead of us", ahead),
-        ("settled already", settled),
-        ("settled at its end", settled_later),
         ("a number is missing", lost),
         ("taken back", taken_back),
         ("another link", other_link),
@@ -682,24 +820,27 @@ fn a_message_has_a_largest_size() {
     assert_eq!(found, refused(EndingKind::MessageTooLarge, None));
 }
 
-/// More than two windows full, and each is accepted. No call of the program's is needed for the frames.
+/// More than two windows full. Our word on a message doesn't open the window, so it doesn't matter whether the hub needs one. No call of the program's is
+/// needed for the frames.
 #[test]
 fn many_messages_come_one_after_another() {
-    let mut line = Line::receiving();
-    line.talk.wants(6_000);
-    line.frames();
-    let mut accepted = 0;
-    for number in 0..6_000 {
-        line.hears(&event(number, WHOLE, b"a")).unwrap();
-        for said in line.frames().iter().map(|frame| told(frame)) {
-            if said == format!("1: accept {number} to {number}") {
-                accepted += 1;
-            } else {
-                assert!(said.starts_with("1: flow from "), "{said}");
+    for (flags, needs_our_word) in [(WHOLE, 0), (UNSETTLED, 6_000)] {
+        let mut line = Line::receiving();
+        line.talk.wants(6_000);
+        line.frames();
+        let mut accepted = 0;
+        for number in 0..6_000 {
+            line.hears(&event(number, flags, b"a")).unwrap();
+            for said in line.frames().iter().map(|frame| told(frame)) {
+                if said == format!("1: accept {number} to {number}") {
+                    accepted += 1;
+                } else {
+                    assert!(said.starts_with("1: flow from "), "{said}");
+                }
             }
         }
+        assert_eq!((accepted, line.messages().len()), (needs_our_word, 6_000));
     }
-    assert_eq!((accepted, line.messages().len()), (6_000, 6_000));
 }
 
 /// Nobody could tell any more whom a frame there is for.

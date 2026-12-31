@@ -14,6 +14,7 @@ pub(super) fn failure_of(ending: &Ending) -> Option<RetryFailure> {
         | EndingKind::PlaceRefused
         | EndingKind::OffsetTooLong
         | EndingKind::BrokenAnswer
+        | EndingKind::AnotherLink(_)
         | EndingKind::MessageTooLarge
         | EndingKind::NoRuntime
         | EndingKind::SpruitIsAtFault => return None,

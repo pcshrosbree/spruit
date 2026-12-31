@@ -1,6 +1,6 @@
 //! Which endings allow another try, by the table of decision 0110.
 
-use crate::live::hub::{Condition, ConnectionNumber, Ending, EndingKind, Step};
+use crate::live::hub::{Condition, ConnectionNumber, Ending, EndingKind, NotAsAsked, Step};
 use crate::live::try_failure::{failure_of, notes_what_worked};
 use crate::retry::RetryFailure::{
     self, BrokenOff, Busy, HostNotFound, NoAnswer, NoConnection, NoToken, ServerError,
@@ -37,6 +37,12 @@ const ROWS: &[Row] = &[
     (EndingKind::PlaceRefused, OPENING, None, None),
     (EndingKind::OffsetTooLong, OPENING, None, None),
     (EndingKind::BrokenAnswer, OPEN, None, None),
+    (
+        EndingKind::AnotherLink(NotAsAsked::Place),
+        OPENING,
+        None,
+        None,
+    ),
     (EndingKind::MessageTooLarge, OPEN, None, None),
     (EndingKind::NoRuntime, Step::SigningIn, None, None),
     (EndingKind::SpruitIsAtFault, OPEN, None, None),

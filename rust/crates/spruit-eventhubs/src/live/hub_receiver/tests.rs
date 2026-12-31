@@ -87,7 +87,7 @@ async fn the_connection_lives_while_the_program_is_away() {
         .poll(&mut Context::from_waker(Waker::noop()));
     assert_eq!(look, Poll::Ready(Ok(())));
     assert!(hub.seen().signs_of_life >= 19);
-    assert_eq!(hub.seen().accepted, 1);
+    assert_eq!(hub.seen().accepted, 0);
 }
 
 #[tokio::test(start_paused = true)]
@@ -134,7 +134,13 @@ async fn every_byte_can_come_alone() {
 /// Calls that are given up and made again ask for nothing twice.
 #[tokio::test(start_paused = true)]
 async fn the_hub_may_never_send_more_than_there_is_room_for() {
+    never_sends_too_much(true).await;
+    never_sends_too_much(false).await;
+}
+
+async fn never_sends_too_much(settles_events: bool) {
     let hub = hub();
+    hub.manner().settles_events = settles_events;
     let mut receiver = opens(&hub, &good_tokens()).await.unwrap();
     let mut taken = 0_u32;
     for number in 0..40_u8 {
@@ -154,7 +160,8 @@ async fn the_hub_may_never_send_more_than_there_is_room_for() {
         taken += u32::try_from(more.unwrap().len()).unwrap();
     }
     assert_eq!(taken, 40);
-    assert_eq!(hub.seen().accepted, 40);
+    // Only what the hub hasn't settled itself needs our word.
+    assert_eq!(hub.seen().accepted, if settles_events { 0 } else { 40 });
 }
 
 /// Of more frames than the receiver's window has at once.

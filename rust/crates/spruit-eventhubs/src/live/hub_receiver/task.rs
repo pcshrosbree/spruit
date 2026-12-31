@@ -404,6 +404,7 @@ const fn is_by_the_hub(kind: EndingKind) -> bool {
         | EndingKind::OutOfMemory
         | EndingKind::OffsetTooLong
         | EndingKind::BrokenAnswer
+        | EndingKind::AnotherLink(_)
         | EndingKind::MessageTooLarge
         | EndingKind::OpeningTookTooLong
         | EndingKind::NoRuntime

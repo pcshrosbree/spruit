@@ -1,7 +1,11 @@
 //! The receiver of one partition: its session, its one link, and the messages that come over it.
 //!
-//! The hub sends a message only for credit of ours, and settles none itself. We accept each once it is whole. Whatever ends this link, or its
-//! session, ends the whole connection, since nothing else is wanted of it.
+//! The hub sends a message only for credit of ours. We ask it to settle each as it sends it. The first time that this receiver met a real hub, the hub said
+//! that it does so although it was asked for the other mode. A message that comes unsettled is as good, and we accept it once it is whole. Neither says anything of a loss,
+//! since a hub keeps its events by age and not until somebody has accepted them. What can show one is a hole in the numbers of the messages or of the events,
+//! and a count of the hub's that is ahead of ours.
+//!
+//! Whatever ends this link, or its session, ends the whole connection, since nothing else is wanted of it.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -12,9 +16,11 @@ use super::pieces::Pieces;
 use super::session::Session;
 use super::written::Written;
 use super::{Fault, may_be};
-use crate::live::amqp::read::{Attach, Command, Flow, Role, SenderSettles, Transfer};
+use crate::live::amqp::read::{Attach, Command, Flow, Role, Transfer};
 use crate::live::amqp::write::{self, OurAttach, OurLinkFlow};
-use crate::live::hub::{Condition, EndingKind, MOST_BYTES_OF_A_MESSAGE, Message, Place};
+use crate::live::hub::{
+    Condition, EndingKind, MOST_BYTES_OF_A_MESSAGE, Message, NotAsAsked, Place,
+};
 
 /// The handle that we give our link.
 const HANDLE: u32 = 0;
@@ -68,7 +74,7 @@ pub(super) struct EventLink {
     pieces: Pieces,
     /// When the last byte of a message came that isn't whole.
     grew_at: Instant,
-    /// The first and the last message that wait for our word.
+    /// The first and the last message that wait for our word. Settled ones can stand between them: the hub is through with those, so our word changes nothing there.
     to_accept: Option<(u32, u32)>,
     messages: VecDeque<Message>,
 }
@@ -180,7 +186,7 @@ impl EventLink {
             Command::Detach(detach) if self.is_link(detach.handle) => {
                 Err(self.fault_of_the_link(detach.condition))
             }
-            // We have accepted and settled, and wait for no word on that.
+            // We wait for no word on a message. If the hub settles one that is still to be accepted, our word on it changes nothing.
             Command::Disposition(_) => Ok(()),
             Command::Detach(_)
             | Command::Open(_)
@@ -201,13 +207,21 @@ impl EventLink {
             self.link = Attached::Refused { hubs_handle };
             return Ok(());
         };
+        let is_not = |what| Err(Fault::of(EndingKind::AnotherLink(what)));
         // A hub that has left out our place would begin somewhere else without a word, and another filter could hold events back.
-        let has_our_place = source.selector == Some(&self.selector) && !source.has_other_filters;
-        let settles_itself = attach.sender_settles == SenderSettles::Always;
-        if !has_our_place || settles_itself || !may_be(source.address, &self.address) {
-            return Err(Fault::BROKEN_ANSWER);
+        if source.selector != Some(&self.selector) {
+            return is_not(NotAsAsked::Place);
         }
-        self.count = attach.initial_delivery_count.ok_or(Fault::BROKEN_ANSWER)?;
+        if source.has_other_filters {
+            return is_not(NotAsAsked::Filters);
+        }
+        if !may_be(source.address, &self.address) {
+            return is_not(NotAsAsked::Partition);
+        }
+        let Some(count) = attach.initial_delivery_count else {
+            return is_not(NotAsAsked::Count);
+        };
+        self.count = count;
         self.link = Attached::There { hubs_handle };
         Ok(())
     }
@@ -248,12 +262,10 @@ impl EventLink {
         let Some(message) = self.pieces.takes(piece, &mut self.session)? else {
             return Ok(());
         };
-        // Nobody could say afterwards that such a message was lost.
-        if message.is_settled {
-            return Err(Fault::BROKEN_ANSWER);
+        if !message.is_settled {
+            let first = self.to_accept.map_or(message.number, |(first, _)| first);
+            self.to_accept = Some((first, message.number));
         }
-        let first = self.to_accept.map_or(message.number, |(first, _)| first);
-        self.to_accept = Some((first, message.number));
         self.messages
             .push_back(Message::of(message.bytes).map_err(Fault::of)?);
         Ok(())
@@ -291,7 +303,7 @@ impl EventLink {
             name: &self.name,
             handle: HANDLE,
             role: Role::Receiver,
-            is_sent_settled: false,
+            is_sent_settled: true,
             source: Some(&self.address),
             selector: Some(&self.selector),
             target: Some(&self.name),
