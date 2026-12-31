@@ -1,0 +1,19 @@
+{
+  "about": "The program has had events 43 and 44, and nothing comes for a long time. After each silence time, the hub still names 44 as its newest event. So the partition is only quiet, and nothing comes out. Then 45 comes.",
+  "rules": ["ITEM-18"],
+  "wrong_reader": [
+    "Gives a gap item because the link is silent",
+    "Ends the read"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 43, "offset": "8912", "enqueued": "2026-12-17T09:00:43.301Z"}},
+  "hub": {"holds": [43, 44], "last_given": 44},
+  "steps": [
+    {"time_runs_out": "silence-of-the-live-link"},
+    {"time_runs_out": "silence-of-the-live-link"},
+    {"arrives": 45}
+  ],
+  "lines_at_rest": [2, 2, 2, 3]
+}

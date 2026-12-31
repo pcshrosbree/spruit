@@ -1,0 +1,79 @@
+using Spruit.EventHubs.Questions;
+using Spruit.EventHubs.Retries;
+
+namespace Spruit.EventHubs.Live;
+
+/// <summary>
+/// The question to the hub when a live link brings nothing (decision 0166), and what the read has to know for it. The rules are in <see cref="SilenceSteps"/>. For one caller at a
+/// time, who closes it.
+/// </summary>
+internal sealed class SilentLink
+{
+    /// <summary>Its own, so that it never meets the question at a jump in the numbers.</summary>
+    private readonly LastingQuestion _question;
+
+    /// <summary>Remembers what an answer has shown, for a later jump.</summary>
+    private readonly Action<PartitionRange?> _hear;
+
+    /// <param name="access">Has what asks the hub, the clock, and how long a silence may last.</param>
+    /// <param name="question">Which partition is asked about.</param>
+    /// <param name="answerTime">So long the hub has for an answer, all tries together, and so long a new receiver has to bring something.</param>
+    /// <param name="hear">Is told each answer that counts.</param>
+    public SilentLink(HubAccess access, RangeQuestion question, TimeSpan answerTime, Action<PartitionRange?> hear)
+    {
+        // Without a number to reach, each answer counts as it is. At a jump, one that names less than an earlier one is none.
+        _question = new LastingQuestion(
+            new RepeatedQuestion(access.Question, access.Clock),
+            question,
+            answerTime,
+            access.Clock
+        );
+        _hear = hear;
+        AnswerTime = answerTime;
+        Steps = new SilenceSteps(access.Silence);
+    }
+
+    public TimeSpan AnswerTime { get; }
+
+    public SilenceSteps Steps { get; }
+
+    /// <summary>What the read goes on from as long as the hub has given no event in it. The caller sets it.</summary>
+    public SilentPlace Start { get; set; }
+
+    /// <summary>The offset of the newest event at the start, for an error that names it.</summary>
+    public string NewestOffset { get; set; } = "";
+
+    /// <summary>
+    /// The silence counts. It doesn't before the read has begun: whoever only looks whether the hub has a place has a time of their own for that (decision 0067, point 2).
+    /// </summary>
+    public bool Counts { get; set; }
+
+    /// <summary>
+    /// The hub has named the last event as its newest one, or one that a gap item stands for already. So nothing is missing behind that without a sign. It holds for the receiver that is open. The next event then needs no proof, and a jump
+    /// before it is one like any other, unless the item covers it.
+    /// </summary>
+    public bool IsConfirmed { get; set; }
+
+    /// <summary>Asks, or goes on to wait for the question that is under way.</summary>
+    /// <param name="stop">Fires when the caller waits no longer. The question goes on.</param>
+    /// <returns>Null if the caller gave the wait up.</returns>
+    /// <exception cref="OutOfMemoryException">There was not enough memory. The caller has to close this then.</exception>
+    public async ValueTask<RangeReply?> AskAsync(CancellationToken stop)
+    {
+        RangeReply? reply = await _question.AskAsync(stop).ConfigureAwait(false);
+        if (reply?.Answer is { } answer)
+        {
+            _hear(answer.Range);
+        }
+        return reply;
+    }
+
+    /// <summary>Why the read can't go on after this reply: what the program's own strategy threw, or a lack of memory. Null otherwise.</summary>
+    public static LiveFailure? EndOf(RangeReply reply) =>
+        reply.Failure is QuestionFailure.NoMemory || reply.Token?.Reason is RequestEndReason.StrategyThrew
+            ? LiveFailure.Of(reply)
+            : null;
+
+    /// <summary>Ends a question that is under way. To do it twice does no harm, and the next one can begin.</summary>
+    public void GiveUp() => _question.Close();
+}

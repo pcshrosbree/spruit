@@ -1,0 +1,16 @@
+{
+  "about": "The checkpoint names event 42, which the program has not had. The hub has removed it, and still names it as its newest. So the partition only looks quiet. After the silence time, a gap item says that events are missing, and event 43 then comes without a second one.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Takes the partition for a quiet one, and gives event 43 without a gap item",
+    "Names event 42 as the last one known",
+    "Gives a second gap item before event 43"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": {"at_event": {"seq": 42, "offset": "8800", "enqueued": "2026-12-17T09:00:42.294Z"}},
+  "first_checkpoint": {"at_event": {"seq": 42, "offset": "8800", "enqueued": "2026-12-17T09:00:42.294Z"}},
+  "hub": {"holds": null, "last_given": 42},
+  "steps": [{"time_runs_out": "silence-of-the-live-link"}, {"arrives": 43}],
+  "lines_at_rest": [0, 1, 2]
+}

@@ -1,0 +1,17 @@
+{
+  "about": "The checkpoint names an event that the program has not had, and the hub has it with another offset. A gap item comes first. The program has had no event, so there is no last one known, and the next one found is the event itself.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Leaves out the gap item",
+    "Names event 42 as the last one known",
+    "Names no event as the next one found",
+    "Leaves out event 42"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": {"at_event": {"seq": 42, "offset": "7700", "enqueued": "2026-12-17T09:00:42.294Z"}},
+  "first_checkpoint": {"at_event": {"seq": 42, "offset": "7700", "enqueued": "2026-12-17T09:00:42.294Z"}},
+  "hub": {"holds": [40, 44], "last_given": 44},
+  "steps": [],
+  "lines_at_rest": [4]
+}

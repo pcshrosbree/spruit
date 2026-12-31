@@ -2,7 +2,7 @@
 
 > *After a break, Spruit opens the hub again at the last event that it gave out. It tries for five minutes, unless the program sets another time, and waits between tries as it does for storage. Failures that only a person can mend end the read at once. Capture's files help out where nothing is lost. And a start at the newest event ends with an error if the hub doesn't say which event that is.*
 
-- **Status:** Superseded in part by [0123](0123-limits-of-a-live-read.md), [0129](0129-exceptions-for-rare-moments-of-a-shared-token.md), [0132](0132-when-a-fault-stops-the-fetch-of-a-token.md), [0133](0133-more-rare-moments-of-a-token.md), [0138](0138-when-a-shared-connection-to-a-hub-closes.md), [0153](0153-which-token-counts-when-spruit-looks-once-more-before-a-try.md) and [0161](0161-a-second-question-to-the-hub-at-a-start-at-a-number.md)
+- **Status:** Superseded in part by [0123](0123-limits-of-a-live-read.md), [0129](0129-exceptions-for-rare-moments-of-a-shared-token.md), [0132](0132-when-a-fault-stops-the-fetch-of-a-token.md), [0133](0133-more-rare-moments-of-a-token.md), [0138](0138-when-a-shared-connection-to-a-hub-closes.md), [0153](0153-which-token-counts-when-spruit-looks-once-more-before-a-try.md), [0161](0161-a-second-question-to-the-hub-at-a-start-at-a-number.md) and [0166](0166-when-a-live-read-hears-nothing.md)
 - **Date:** 2026-12-27
 - **Deciders:** Peter Shrosbree
 - **Adds to:** [0057](0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md), [0067](0067-the-readers-set-times.md), [0086](0086-a-program-can-bring-its-own-retry-strategy.md) (point 10), [0094](0094-names-for-retries-and-the-waits-that-spruit-brings-along.md) and [0101](0101-how-spruit-connects.md)

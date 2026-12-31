@@ -224,7 +224,7 @@ async fn the_cases_with_files_from_the_earliest_event_give_their_streams() {
     }
     assert!(not_met.is_empty(), "there are no such cases: {not_met:?}");
     // So that cases cannot get lost.
-    assert!(played >= 10, "{played}");
+    assert!(played >= 11, "{played}");
 }
 
 /// Files with one block each. The events have the times and the offsets of [`message`].

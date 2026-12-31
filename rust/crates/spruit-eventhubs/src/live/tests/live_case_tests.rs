@@ -51,10 +51,13 @@ const LEFT_OUT: [&str; 28] = [
     "right-after-a-number-that-has-gone",
 ];
 
-/// Whether the receiver ends in the case, and the reader opens the hub again. It can't do that yet, so no run plays such a case.
-fn opens_again(asked: &Value) -> bool {
+/// Whether the receiver ends in the case and the reader opens the hub again, or the reader notices that the hub has been silent for long (decision
+/// 0166). It can do neither yet, so no run plays such a case.
+fn needs_more_than_one_receiver_or_a_clock(asked: &Value) -> bool {
     let steps = asked["steps"].as_array().unwrap();
-    steps.iter().any(|step| step.get("link_breaks").is_some())
+    steps
+        .iter()
+        .any(|step| step.get("link_breaks").is_some() || step.get("time_runs_out").is_some())
 }
 
 /// `None` for a start that needs more than a receiver.
@@ -218,7 +221,7 @@ async fn the_cases_with_the_hub_alone_give_their_streams() {
     for folder in cases("live") {
         let asked = json_of(&folder.join("case.json"));
         let name = folder.file_name().unwrap().to_str().unwrap();
-        if asked.get("files").is_some() || opens_again(&asked) {
+        if asked.get("files").is_some() || needs_more_than_one_receiver_or_a_clock(&asked) {
             continue;
         }
         if start_of(&asked).is_none() {
@@ -232,5 +235,5 @@ async fn the_cases_with_the_hub_alone_give_their_streams() {
     }
     assert_eq!(left_out, LEFT_OUT.map(str::to_owned).into());
     // So that cases cannot get lost.
-    assert!(played >= 42, "{played}");
+    assert!(played >= 46, "{played}");
 }

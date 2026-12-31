@@ -1,6 +1,7 @@
 using Shouldly;
 using Spruit.EventHubs.Events;
 using Spruit.EventHubs.Live;
+using Spruit.EventHubs.Questions;
 using Spruit.EventHubs.Reading;
 using Spruit.EventHubs.Retries;
 using Spruit.EventHubs.Tests.Reading;
@@ -31,15 +32,26 @@ public sealed class LastingReceiverMemoryTests
     [Fact]
     public void ReceiveAsync_MessagesThatAreThere_AllocatesNothing()
     {
+        HubAccess access = new(
+            new Ready(),
+            new NotedStrategy(),
+            Limit: null,
+            new StorageMemory(),
+            new SetClock(),
+            new NothingGone()
+        );
+        // The time of a silence is counted here, as in a read.
+        SilentLink silence = new(
+            access,
+            new RangeQuestion("example.servicebus.windows.net", "hub", "$Default", "0"),
+            TimeSpan.FromSeconds(10),
+            static _ => { }
+        )
+        {
+            Counts = true,
+        };
         LastingReceiver receiver = new(
-            new HubAccess(
-                new Ready(),
-                new NotedStrategy(),
-                Limit: null,
-                new StorageMemory(),
-                new SetClock(),
-                new NothingGone()
-            ),
+            access,
             new ReceiverRequest(
                 "example.servicebus.windows.net",
                 "hub",
@@ -48,7 +60,8 @@ public sealed class LastingReceiverMemoryTests
                 HubPlace.Beginning,
                 new WaitingLimits(100, long.MaxValue)
             ),
-            LiveMessages.MostEntries
+            LiveMessages.MostEntries,
+            silence
         );
         EventPosition position = new(5, DateTimeOffset.UnixEpoch);
         int came = 0;

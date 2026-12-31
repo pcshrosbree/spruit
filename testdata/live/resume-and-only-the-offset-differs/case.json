@@ -1,0 +1,17 @@
+{
+  "about": "The hub has the checkpoint's event with the same time and another offset, so it is probably the same event. A gap item says that the reader cannot prove it, and the read goes on behind the event. The hub holds later events already, and the item names none of them.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Leaves out the gap item",
+    "Names event 43 as the next one found",
+    "Takes event 42 for another event, and ends the read",
+    "Gives event 42 again"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": {"after_event": {"seq": 42, "offset": "7700", "enqueued": "2026-12-17T09:00:42.294Z", "merge_time": "2026-12-17T09:00:42.294Z"}},
+  "first_checkpoint": {"after_event": {"seq": 42, "offset": "7700", "enqueued": "2026-12-17T09:00:42.294Z", "merge_time": "2026-12-17T09:00:42.294Z"}},
+  "hub": {"holds": [40, 44], "last_given": 44},
+  "steps": [],
+  "lines_at_rest": [3]
+}

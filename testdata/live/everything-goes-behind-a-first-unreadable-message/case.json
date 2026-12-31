@@ -1,0 +1,15 @@
+{
+  "about": "The first message cannot be read. Then event 45 comes and goes, and nothing follows. The program has had no event, but the reader has a place: the unreadable one. So a gap item says that more is missing, and event 46 then comes without a second one.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-25"],
+  "wrong_reader": [
+    "Begins at the earliest event again, and gives event 46 without a gap item",
+    "Names event 44 as the last one known"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": "earliest",
+  "hub": {"holds": [44, 44], "last_given": 44},
+  "steps": [{"arrives": 45, "ages_out": 45}, {"time_runs_out": "silence-of-the-live-link"}, {"arrives": 46}],
+  "lines_at_rest": [1, 1, 2, 3]
+}

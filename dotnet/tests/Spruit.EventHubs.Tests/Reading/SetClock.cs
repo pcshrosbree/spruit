@@ -22,6 +22,18 @@ internal sealed class SetClock : TimeProvider
         }
     }
 
+    /// <summary>So long it is until the next timer runs. Null if none waits.</summary>
+    public TimeSpan? Next
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _timers.Count > 0 ? _timers.Min(static timer => timer.Due) - _now : null;
+            }
+        }
+    }
+
     /// <summary>Whether a timer waits for this moment.</summary>
     public bool WaitsFor(TimeSpan moment) => TimersFor(moment) > 0;
 

@@ -178,8 +178,10 @@ decisions/0159-encryption-for-rusts-connection-to-a-hub.html
 decisions/0160-rust-speaks-amqp-itself.html
 decisions/0161-a-second-question-to-the-hub-at-a-start-at-a-number.html
 decisions/0163-events-that-the-hub-removes-under-a-live-read.html
+decisions/0166-when-a-live-read-hears-nothing.html
 decisions/0167-where-rust-takes-the-name-of-a-run.html
 decisions/0168-how-a-send-in-rust-tells-what-became-of-its-events.html
+decisions/0169-a-probable-match-in-the-hub-names-no-next-event.html
 decisions/README.html
 guide/delivery.html
 guide/evaluate.html

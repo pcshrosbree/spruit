@@ -1,0 +1,10 @@
+{
+  "events": [
+    {"note": "an ordinary event", "seq": 43, "offset": "8912", "enqueued": "2026-12-17T09:00:43.301Z", "properties": {"kind": "sample"}, "body": "6576656e74203433"},
+    {"note": "an ordinary event", "seq": 44, "offset": "9024", "enqueued": "2026-12-17T09:00:44.308Z", "properties": {}, "body": "6576656e74203434"},
+    {"note": "an ordinary event", "seq": 45, "offset": "9136", "enqueued": "2026-12-17T09:00:45.315Z", "properties": {"kind": "sample"}, "body": "6576656e74203435"},
+    {"note": "an ordinary event", "seq": 46, "offset": "9248", "enqueued": "2026-12-17T09:00:46.322Z", "properties": {}, "body": "6576656e74203436"},
+    {"note": "an ordinary event", "seq": 47, "offset": "9360", "enqueued": "2026-12-17T09:00:47.329Z", "properties": {"kind": "sample"}, "body": "6576656e74203437"}
+  ],
+  "files": {}
+}

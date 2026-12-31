@@ -875,9 +875,9 @@ public sealed class PartitionReaderTests
         ShouldBeOverAtTheHub(hub);
     }
 
-    /// <summary>Only the offset differs, and the hub has the next event ready. The gap item comes behind the mode change, and names that event.</summary>
+    /// <summary>Only the offset differs, and the hub has the next event ready. The gap item comes behind the mode change, and names no later event (decision 0169).</summary>
     [Fact]
-    public async Task ReadAsync_OnlyTheOffsetDiffers_TheGapItemNamesTheNextEvent()
+    public async Task ReadAsync_OnlyTheOffsetDiffers_TheGapItemNamesNoNextEvent()
     {
         HubStandIn hub = HubWith(Held(1), Held(2), Held(3));
 
@@ -886,7 +886,7 @@ public sealed class PartitionReaderTests
             await ShouldGiveAsync(reader, ReadOrigin.Files, 1, 2);
             await ShouldSwitchAsync(reader, 2);
             (await reader.ReadAsync()).ShouldBe(PartitionItem.Gap);
-            reader.Gap.ShouldBe(new Gap(GapReason.PositionUnproven, Position(2), Position(3)));
+            reader.Gap.ShouldBe(new Gap(GapReason.PositionUnproven, Position(2), NextFound: null));
             await ShouldGiveAsync(reader, ReadOrigin.Live, 3);
         });
     }

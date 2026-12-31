@@ -51,6 +51,17 @@ public sealed class PlaceAgainTests
         place.Take(Event(8), isReadable: false).ShouldBe(PlaceAgainStep.Proven);
     }
 
+    /// <summary>The hub has confirmed the place, or a gap item covers what comes. So the last event may have gone, though the unreadable one behind it is still there.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Take_NothingHasToComeBack_TheUnreadableOneCanComeAlone(bool isReadable)
+    {
+        PlaceAgain place = new(Event(5), Event(8)) { NeedNotComeBack = true };
+
+        place.Take(Event(8), isReadable).ShouldBe(isReadable ? PlaceAgainStep.Another : PlaceAgainStep.Proven);
+    }
+
     /// <summary>The read has reported unreadable events alone, and began where no event was named.</summary>
     [Fact]
     public void Take_WithoutALastEvent_IsProvenByTheNewestUnreadableOne()

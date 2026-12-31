@@ -37,7 +37,7 @@ KEYS = {
 }
 EVENT_KEYS = ["note", "seq", "offset", "enqueued", "properties", "body"]
 # What an event can have besides, if its message is not an ordinary one, and what "message" can hold.
-MESSAGE_KEYS = {"annotations", "fields", "properties", "damage"}
+MESSAGE_KEYS = {"annotations", "fields", "properties", "damage", "number"}
 TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z")
 STARTS = {"at_sequence_number", "after_sequence_number", "at_offset", "after_offset", "after_event", "at_event"}
 STARTS |= {"after_undelivered_event"}
@@ -199,7 +199,7 @@ def message(event):
     special = event.get("message", {})
     annotations = [
         (symbol("x-opt-sequence-number-epoch"), b"\x54\xff"),
-        (symbol("x-opt-sequence-number"), long(event["seq"])),
+        (symbol("x-opt-sequence-number"), long(special.get("number", event["seq"]))),
         (symbol("x-opt-offset"), string(event["offset"])),
         (symbol("x-opt-enqueued-time"), b"\x83" + milliseconds(event).to_bytes(8, "big", signed=True)),
     ]
@@ -261,6 +261,12 @@ class Model:
         # What the reader makes of each message, and the last event that it has reported as unreadable.
         self.read = {seq: read_messages.read(message(event)) for seq, event in self.hub.items()}
         self.reported, self.had = None, None
+        # A gap item without a next event covers everything up to the next one. And a place to confirm.
+        self.covers, self.unproven = False, False
+        # Whether the event at which a resume goes on still has to come out.
+        self.awaits = False
+        # The number of the message before, from the same receiver.
+        self.passed = None
 
     def named(self, event):
         return {key: event[key] for key in ("seq", "offset", "enqueued")}
@@ -280,6 +286,12 @@ class Model:
     def take(self, seq):
         """The next message of the hub: an event, a gap item in its place, or the end of the read."""
         kind, found = self.found(seq)
+        if kind in ("event", "unreadable"):
+            if self.passed is not None and found["seq"] <= self.passed:
+                self.due(found)
+                self.end("sequence-number-not-rising")
+                return
+            self.passed = found["seq"]
         if kind == "event":
             self.give(found, "live")
             return
@@ -301,7 +313,9 @@ class Model:
     def found(self, seq):
         """What the reader makes of the message, whose three fields are those of its event if they can be used."""
         kind, found = self.read[seq]
-        same = all(found[key] in (None, value) for key, value in self.named(self.hub[seq]).items())
+        written = self.named(self.hub[seq])
+        written["seq"] = self.hub[seq].get("message", {}).get("number", seq)
+        same = all(found[key] in (None, value) for key, value in written.items())
         need(same, "the message has the number, the offset and the time of its event")
         return kind, found
 
@@ -321,7 +335,7 @@ class Model:
         self.comes_to(event)
         if not self.due(event) and self.first is None:
             self.first = {"at_event": self.named(event)}
-        self.had = event
+        self.had, self.awaits = event, False
         self.merge = max(self.merge or event["enqueued"], event["enqueued"])
         self.reference = event
         line = {
@@ -359,7 +373,10 @@ class Model:
         An event that the program has not had is no last event known (ITEM-16)."""
         known = reference if yielded else None
         place = next((seq for seq in self.held if seq >= reference["seq"]), None)
-        need(place is not None, "the model has no rule for a reference behind which the hub holds nothing")
+        if place is None:
+            # The receiver opens and waits. The silence time says what follows (decision 0166).
+            need(self.last == reference["seq"], "the model has no rule for a resume behind which events have gone")
+            return True
         kind, first = self.found(place)
         if kind not in ("event", "unreadable") and (first["seq"] is None or first["seq"] == reference["seq"]):
             # Without all three fields, nothing can be compared.
@@ -370,7 +387,10 @@ class Model:
         if first["seq"] > reference["seq"]:
             self.gap = ("live-position-missing", known, None)
             return False
-        need(first["enqueued"] != reference["enqueued"], "the model has no rule for a probable match")
+        if first["enqueued"] == reference["enqueued"]:
+            # A probable match. Later events of the hub don't count for the item (ITEM-18).
+            self.gap_item("position-unproven", known, None if yielded else first)
+            return True
         self.gap_item("position-mismatch", known, None)
         self.other = self.named(first)
         self.end("position-mismatch")
@@ -409,7 +429,7 @@ class Model:
         elif kind in ("after_event", "at_event", "after_undelivered_event"):
             self.first = self.start
             self.reference, self.had = value, value if kind == "after_event" else None
-            self.merge = value.get("merge_time")
+            self.merge, self.awaits = value.get("merge_time"), kind == "at_event"
             if self.case["read"] == "live-first":
                 if self.confirm(value, kind != "at_event"):
                     self.after = value["seq"] - (kind == "at_event")
@@ -576,13 +596,19 @@ class Model:
         self.last = newest
         need(self.reference, "the model has no rule for a break before the read has a last event")
         place = self.reference["seq"]
-        need(place in self.held, "the model has no rule for a hub that no longer has the last event")
+        if place not in self.held:
+            need(
+                self.last == place and not self.reported,
+                "the model has no rule for a break behind events that have gone",
+            )
+            self.after, self.unproven = place, True
+            return
         # Decision 0110 leaves open what follows after a break if only the offset differs.
         same = self.named(self.hub[place]) == {key: self.reference[key] for key in ("seq", "offset", "enqueued")}
         need(same, "the model has no rule for a break behind an event that differs in the hub")
         need(not self.reported or self.reported["seq"] in self.held, "the hub still has the last unreadable event")
         # An unreadable event that was reported comes again behind the last event, and take() passes over it.
-        self.after = place
+        self.after, self.passed = place, None
 
     def files_fall_silent(self):
         """No file has come for the silence time of the files, although the hub has held a later event (ITEM-12, files-stalled)."""
@@ -626,7 +652,6 @@ class Model:
             return False
         self.lines.append({"mode_change": {"from": "files", "to": "live", "reason": reason, "reference": known["seq"]}})
         if first["offset"] != known["offset"]:
-            need(self.held[-1] == known["seq"], "the model has a rule only if the hub holds no later event")
             self.gap_item("position-unproven", known, None)
         self.after = known["seq"]
         return True
@@ -642,6 +667,10 @@ class Model:
 
     def look_behind(self, seq):
         """At a jump in a live read, whether the hub still holds the event before it (decision 0163)."""
+        need(not self.unproven, "the model has no rule for an event before the hub has confirmed the place")
+        if self.covers:
+            self.covers = False
+            return
         before = [event["seq"] for event in (self.reference, self.reported) if event]
         if not before or self.gap or seq <= max(before) + 1 or self.held[0] <= max(before):
             return
@@ -651,6 +680,25 @@ class Model:
             "the model has no rule for the way back to the files",
         )
         self.gap = ("live-position-missing", self.had, None)
+
+    def hears_nothing(self):
+        """The live link has been silent, or the receiver after a break has. The reader asks the hub (decision 0166)."""
+        need(not self.stays and "files" not in self.case, "the model has a rule only for a live read without files")
+        before = [event["seq"] for event in (self.reference, self.reported) if event]
+        place = max(before) if before else self.least - 1 if self.least is not None else None
+        need(place is not None, "the model has no rule for silence at this start")
+        need(self.last >= place, "the hub has not named a lower number")
+        need(not [seq for seq in self.held if seq > place], "the hub gives what it holds")
+        self.unproven = False
+        if self.covers or self.last == place and not self.awaits:
+            return
+        need(place not in self.held, "the hub has removed everything up to its newest number")
+        if before:
+            self.gap_item("live-position-missing", self.had, None)
+        else:
+            self.gap_item("start-unavailable", None, None, self.least)
+            self.first = self.first or ("earliest" if self.start == "newest" else self.start)
+        self.covers = True
 
     def read_live(self):
         """Everything that a receiver has to give now."""
@@ -671,8 +719,11 @@ class Model:
                 self.held = [seq for seq in self.held if seq > step.get("ages_out", -1)]
             elif step and "file_comes" in step:
                 self.file_comes(step["file_comes"])
-            elif step and "time_runs_out" in step:
+            elif step and step.get("time_runs_out") == "silence-of-the-files":
                 self.files_fall_silent()
+            elif step and "time_runs_out" in step:
+                need(self.unproven == (step["time_runs_out"] == "answer-time"), "the answer time runs after a break")
+                self.hears_nothing()
             elif step and "link_breaks" in step:
                 self.link_breaks(step["link_breaks"])
             elif step:
@@ -695,7 +746,9 @@ def check_message(event):
     special = event.get("message", {})
     need(isinstance(special, dict) and set(special) <= MESSAGE_KEYS, "message has the keys that the README names")
     need("message" not in event or special, "message is not empty")
-    need("damage" not in special or len(special) == 1 and special["damage"] in DAMAGE, "a damage stands alone")
+    alone = set(special) <= {"damage", "number"} and special.get("damage") in DAMAGE
+    need("damage" not in special or alone, "a damage stands alone, or with a number")
+    need("number" not in special or is_long(special["number"]), "the number of a message is a long")
     need("properties" not in special or not event["properties"], "the properties are in one of the two places")
     pairs = itertools.chain(special.get("annotations", []), special.get("properties", []))
     need(all(isinstance(pair, list) and len(pair) == 2 for pair in pairs), "an entry is a key and a value")
@@ -768,11 +821,12 @@ def check_case(case, rules, events, files):
             "a step is one that the README names",
         )
         if "time_runs_out" in step:
-            need(step["time_runs_out"] == "silence-of-the-files", "a time that runs out is one that the README names")
+            known = {"silence-of-the-files", "silence-of-the-live-link", "answer-time"}
+            need(step["time_runs_out"] in known, "a time that runs out is one that the README names")
             continue
         for value in step.values():
             need("file_comes" in step or is_long(value) and value in events, "a step names an event of the case")
-        need(len(step) == 1 or step["ages_out"] < step["arrives"], "the hub still holds the newest event that came")
+        need(len(step) == 1 or step["ages_out"] <= step["arrives"], "the hub removes no event that has not come")
     given = {seq for blocks in files.values() for block in blocks for seq in block}
     need(given <= set(events), "a file holds events of the case")
     plain = all(set(events[seq].get("message", {})) <= {"damage"} for seq in given)

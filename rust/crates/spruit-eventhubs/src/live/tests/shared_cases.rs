@@ -127,6 +127,8 @@ fn each_message_of_the_live_cases_gives_what_its_case_says() {
             let number = number(&message);
             let name = format!("{}, event {number}", folder.display());
             let written = &all[&number];
+            // A message can name another number than that of its place.
+            let own_number = written["message"]["number"].as_i64().unwrap_or(number);
             let mut batch = EventBatch::new();
             let found = LiveEventReader::new(Limits::default().max_map_entries).read(
                 &hex(message["hex"].as_str().unwrap()),
@@ -138,7 +140,7 @@ fn each_message_of_the_live_cases_gives_what_its_case_says() {
             match (found, another.map(Some).or(damage.map(fault_of))) {
                 (Ok(LiveReading::Event), None) => {
                     let event = batch.events().next().unwrap();
-                    assert_eq!(event.sequence_number(), number, "{name}");
+                    assert_eq!(event.sequence_number(), own_number, "{name}");
                     check_plain(event, written, &name);
                     if let Some(expected) = expected.remove(&number) {
                         check_form(event, &expected, &name);
@@ -146,7 +148,7 @@ fn each_message_of_the_live_cases_gives_what_its_case_says() {
                     events += 1;
                 }
                 (Ok(LiveReading::Unreadable(gap)), Some(None)) => {
-                    assert_eq!(gap.position.sequence_number, number, "{name}");
+                    assert_eq!(gap.position.sequence_number, own_number, "{name}");
                     let time = written_time(gap.position.enqueued_time);
                     assert_eq!(time, written["enqueued"], "{name}");
                     assert_eq!(gap.offset, written["offset"], "{name}");
