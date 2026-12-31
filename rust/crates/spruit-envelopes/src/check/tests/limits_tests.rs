@@ -80,6 +80,45 @@ fn the_hundred_and_first_run_costs_the_oldest_one() {
     assert_eq!(reader.check.counts().forgotten, 1);
 }
 
+/// With a limit of 0, every other run goes, and the event's own is still held.
+#[test]
+fn the_own_run_stays_when_no_other_is_left_to_forget() {
+    let mut reader = Reader {
+        // The own run is one more than the limit.
+        runs: 1,
+        ..Reader::with_limits(HOLES, 0)
+    };
+    for (run, forgotten) in [(1, 0), (1, 0), (2, 1)] {
+        reader.give(&plain(run, 1, 0));
+        assert!(reader.holds(run));
+        assert_eq!(reader.held().len(), 1);
+        assert_eq!(reader.check.counts().forgotten, forgotten);
+    }
+}
+
+/// The own run is held already, so the run that its first event names stands behind it in the list. With a limit of 1, that one has to go.
+#[test]
+fn the_last_run_of_the_list_can_be_the_one_to_go() {
+    let mut reader = Reader::with_limits(HOLES, 1);
+    reader.expect(&plain(1, 2, 0), &[not_checked(1, 1, 1)]);
+    let event = Numbered {
+        says: Some(Says {
+            more: false,
+            named: vec![Named {
+                run: 2,
+                confirmed: 3,
+                last: 3,
+                uncertain: Vec::new(),
+            }],
+        }),
+        ..plain(1, 1, 0)
+    };
+    reader.expect(&event, &[not_checked(2, 1, 3)]);
+    assert!(reader.holds(1) && !reader.holds(2));
+    assert_eq!(reader.run(1).highest(), 2);
+    assert_eq!(reader.check.counts().forgotten, 1);
+}
+
 /// Each event brings nine runs that nobody has seen. More than enough of them come to push out everything many times.
 #[test]
 fn a_flood_of_made_up_runs_stays_within_the_limits() {

@@ -86,9 +86,11 @@ impl HeldRuns {
             let others = runs.filter(|(_, run)| run.name != own);
             let next = others.min_by_key(|(_, run)| (Reverse(run.is_closed), run.last_event));
             let Some((index, _)) = next else {
+                // Only the event's own run is left. A limit of 100 is never exceeded by one run, so only a test with a limit of 0 gets here.
                 break;
             };
-            // The last one of the list takes its place, so that the others needn't move. If it is the last one itself, it is gone.
+            // The last one of the list takes its place, so that the others needn't move. If it is the last one itself, it is gone. With a limit
+            // of 100, it never is: the last one came with this event, as nine at most did. So more than 90 others had their last event before it.
             let last = self.runs.pop();
             if let (Some(place), Some(last)) = (self.runs.get_mut(index), last) {
                 *place = last;
