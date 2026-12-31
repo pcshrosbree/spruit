@@ -1,6 +1,6 @@
 # Lists of events for the check of lost and repeated events
 
-> *111 small lists of events of one partition, with what the check has to give for each event. A function in Python works that out from the rules. No library has the check yet.*
+> *111 small lists of events of one partition, with what the check has to give for each event. A function in Python works that out from the rules. The tests of Rust play all of them. .NET doesn't have the check yet.*
 
 **The rules are on [the page on the check](../../spec/check.md),** CHECK-1 to CHECK-9. [`event_checker.py`](../../spikes/capture-cases/event_checker.py) follows them in Python, and [`check_checker_lists.py`](../../spikes/capture-cases/check_checker_lists.py) holds each list against it. If a library and a list disagree, the page decides, and not the list. Never change a line by hand: mend the function or the page, and run [`make_checker_lists.py`](../../spikes/capture-cases/make_checker_lists.py) again.
 

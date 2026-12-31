@@ -3,7 +3,8 @@
 use proptest::prelude::*;
 
 use super::{Before, EarlierRun, text};
-use crate::{RunName, ended};
+use crate::RunName;
+use crate::ended::Statement;
 
 const OWN: &str = "0f8c1b6e5d2a47939e10c4b7a6f3d852";
 
@@ -86,6 +87,7 @@ proptest! {
             .map(|(name, (confirmed, last))| run_of(name, confirmed.min(last), last))
             .collect();
         let text = text(&runs, before).unwrap();
-        prop_assert!(ended::has_its_form(&text, RunName::from_text(OWN).unwrap()), "{}", text);
+        let own = RunName::from_text(OWN).unwrap();
+        prop_assert!(Statement::from_text(&text, own).is_some(), "{}", text);
     }
 }

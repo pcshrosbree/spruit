@@ -4,17 +4,24 @@ use std::fmt::Write as _;
 
 use proptest::prelude::*;
 
+use super::Statement;
 use crate::RunName;
+use crate::span::Span;
 
 const OWN: &str = "0f8c1b6e5d2a47939e10c4b7a6f3d852";
 const RUN: &str = "b7e4419d02c85f6aa3317c0e9bd64f28";
+const OWN_OTHER: &str = "0f8c1b6e5d2a47939e10c4b7a6f3d853";
 const GREATEST: i64 = i64::MAX;
 
 /// In bytes, as ENV-4 says it.
 const LONGEST_OF_THE_PAGE: usize = 5_708;
 
+fn statement(text: &str) -> Option<Statement<'_>> {
+    Statement::from_text(text, RunName::from_text(OWN).unwrap())
+}
+
 fn is_good(text: &str) -> bool {
-    super::has_its_form(text, RunName::from_text(OWN).unwrap())
+    statement(text).is_some()
 }
 
 /// Whether one run with these numbers and ranges is good, behind `all`.
@@ -186,6 +193,38 @@ fn the_longest_text_has_the_length_of_the_page() {
     assert!(is_good(&text));
 }
 
+/// A run as a statement has it: its name, the confirmed number, the last number, and the ranges.
+type Named = (String, i64, i64, Vec<(i64, i64)>);
+
+fn runs_in(statement: Statement<'_>) -> Vec<Named> {
+    let runs = statement.runs().map(|ended| {
+        let ranges = ended.uncertain().map(|Span { first, last }| (first, last));
+        let name = ended.run.to_string();
+        (name, ended.confirmed, ended.last, ranges.collect())
+    });
+    runs.collect()
+}
+
+#[test]
+fn each_run_is_given_with_its_numbers_in_the_order_of_the_text() {
+    let other = "00000000000000000000000000000001";
+    let text = format!("all;{RUN},41,50,42-42,44-47;{other},7,7;{OWN_OTHER},0,1,1-1");
+    let wanted = [
+        (RUN.to_owned(), 41, 50, vec![(42, 42), (44, 47)]),
+        (other.to_owned(), 7, 7, vec![]),
+        (OWN_OTHER.to_owned(), 0, 1, vec![(1, 1)]),
+    ];
+    assert_eq!(runs_in(statement(&text).unwrap()), wanted);
+}
+
+#[test]
+fn only_the_word_more_says_that_there_were_more_runs() {
+    for (word, more) in [("all", false), ("more", true)] {
+        let text = format!("{word};{RUN},7,7");
+        assert_eq!(statement(&text).unwrap().has_more(), more);
+    }
+}
+
 /// A run's part made by the rules, from the confirmed number and a pair for each range. The pair's first number says how many numbers the
 /// range has beyond its first one. The second, at least 1, says how many known ones lie between this range and the next. Behind the last range, one
 /// less follows, up to the last number, since that can be uncertain itself.
@@ -228,6 +267,17 @@ proptest! {
             write!(text, ";{run:032x},{}", made_part(*confirmed, ranges)).unwrap();
         }
         prop_assert!(is_good(&text), "{text}");
+        let runs = runs_in(statement(&text).unwrap());
+        prop_assert_eq!(runs.len(), parts.len());
+        // Written down again, what it gives is the text.
+        let mut again = String::from(word);
+        for (name, confirmed, last, ranges) in runs {
+            write!(again, ";{name},{confirmed},{last}").unwrap();
+            for (first, last) in ranges {
+                write!(again, ",{first}-{last}").unwrap();
+            }
+        }
+        prop_assert_eq!(again, text);
     }
 
     /// No text of the format's own characters makes it panic. Such texts get further than wholly random ones. Up to 160 random characters.
