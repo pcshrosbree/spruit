@@ -1,0 +1,283 @@
+//! What a read does until the first event of a start at a sequence number has come out (decisions 0161, 0166 and 0176).
+//!
+//! It asks the hub how far the partition goes before it opens it. If the first event has a higher number than the start, the read asks for the hub's oldest
+//! number before that event comes out, unless a gap item covers the start already. `number_start.rs` has the rules.
+
+use std::time::Duration;
+
+use super::{
+    HubHasGoneBack, HubMismatch, Link, LiveRead, LiveReadError, NoRange, NotUseful, NumberStart,
+    RepeatedQuestion, Said, why_it_ends,
+};
+use crate::event::position::EventPosition;
+use crate::live::hub::HubPartition;
+use crate::live::hub_question::HubQuestion;
+use crate::live::hub_tries::HubAccess;
+use crate::live::number_start::{Comes, Unusable};
+use crate::live::reader::{LiveError, LiveFault};
+use crate::live::silence::{LastEvent, Newest, newest_of};
+use crate::live::steps::{Arrival, LiveStart, Then};
+use crate::partition::resume::Reference;
+use crate::partition::{Gap, GapReason, Item};
+use crate::question::PartitionRange;
+
+/// The first event of the read. It waits until the hub has said what is missing before it.
+pub(super) struct FirstEvent {
+    pub(super) number: i64,
+    /// What a gap item before it names. `None` if its time can't be used.
+    pub(super) next_found: Option<EventPosition>,
+    /// What comes for it: the event itself, a gap item in its place, or the error that ends the read.
+    pub(super) item: Result<Item, LiveReadError>,
+}
+
+/// Every answer shows what the hub had, whatever the question was for.
+pub(super) fn hears(number: &mut Option<NumberStart>) -> impl FnMut(&PartitionRange) {
+    |range| {
+        if let Some(number) = number {
+            number.hears(range);
+        }
+    }
+}
+
+impl<P: HubPartition + HubQuestion> LiveRead<P>
+where
+    P::Receiver: 'static,
+{
+    /// The read starts at a number (ITEM-19). From its first event on, it is as one from the earliest event. The rest is as at [`Self::new`].
+    pub(crate) fn at_a_number(
+        partition: P,
+        number: NumberStart,
+        max_map_entries: u64,
+        answer_time: Duration,
+        access: HubAccess,
+    ) -> Self {
+        let start = LiveStart::Earliest;
+        Self {
+            number: Some(number),
+            ..Self::new(partition, start, max_map_entries, answer_time, access)
+        }
+    }
+
+    /// Asks how far the partition goes. The hub is opened only after that.
+    pub(super) async fn looks_for_the_start(&mut self) {
+        let question =
+            (self.question).get_or_insert_with(|| RepeatedQuestion::begins(&self.partition, None));
+        let heard = self.jumps.heard();
+        let outcome = question
+            .ends(&self.partition, self.answer_time, heard, |_| ())
+            .await;
+        self.question = None;
+        match outcome {
+            Ok(Ok(useful)) => {
+                if let Some(number) = &mut self.number {
+                    number.finds(useful.range);
+                }
+            }
+            Ok(Err(why)) => self.does_not_start(None, why),
+            Err(why) => self.does_not_start(None, NotUseful::Failed(why)),
+        }
+    }
+
+    /// Finds out whether something is missing before the first event. Its gap item, if one is due, and the event become ready together.
+    pub(super) async fn settles_the_first_event(&mut self) {
+        let Some(first) = &self.first_event else {
+            return;
+        };
+        let first_found = first.number;
+        let question = (self.question)
+            .get_or_insert_with(|| RepeatedQuestion::begins(&self.partition, Some(first_found)));
+        let heard = self.jumps.heard();
+        let outcome = question
+            .ends(
+                &self.partition,
+                self.answer_time,
+                heard,
+                hears(&mut self.number),
+            )
+            .await;
+        self.question = None;
+        match outcome {
+            Ok(Ok(_)) => {}
+            Ok(Err(why)) => return self.does_not_start(Some(first_found), why),
+            Err(why) => return self.does_not_start(Some(first_found), NotUseful::Failed(why)),
+        }
+        let (Some(first), Some(number)) = (self.first_event.take(), self.number.take()) else {
+            return;
+        };
+        let gap = number.gap(first_found, first.next_found);
+        self.ready.extend(gap.map(|gap| Ok(Item::Gap(gap))));
+        match first.item {
+            Ok(item) => self.ready.push_back(Ok(item)),
+            Err(error) => self.fails(error),
+        }
+    }
+
+    /// The hub hasn't said what the start needs. Nothing comes out.
+    fn does_not_start(&mut self, first_found: Option<i64>, why: NotUseful) {
+        let Some(number) = &self.number else {
+            return;
+        };
+        let requested = number.asked_for();
+        self.fails(match why {
+            NotUseful::Failed(NoRange::StrategyPanicked(panic)) => {
+                LiveReadError::StrategyPanicked(panic)
+            }
+            why @ (NotUseful::Failed(_) | NotUseful::TooOld | NotUseful::NoneCame) => {
+                LiveReadError::NotStarted {
+                    requested,
+                    first_found,
+                    why,
+                }
+            }
+        });
+    }
+
+    /// The time or the offset of an event can't be used, before the first one has come out.
+    pub(super) fn cannot_use_at_the_start(
+        &mut self,
+        error: LiveError,
+    ) -> Result<(), LiveReadError> {
+        let LiveError::Event {
+            sequence_number: Some(number),
+            enqueued_time,
+            ..
+        } = error
+        else {
+            self.has_answered()?;
+            return Err(error.into());
+        };
+        match (self.number.as_mut()).map(|start| start.comes_unusable(number, enqueued_time)) {
+            Some(Unusable::PassOver) => self.passes_over(),
+            Some(Unusable::BackToTheStart) => self.goes_back_to_the_start(),
+            Some(Unusable::EndsOnceTheHubIsAsked) => {
+                self.has_answered()?;
+                self.first_event = Some(FirstEvent {
+                    number,
+                    next_found: enqueued_time.map(|enqueued_time| EventPosition {
+                        sequence_number: number,
+                        enqueued_time,
+                    }),
+                    item: Err(error.into()),
+                });
+            }
+            Some(Unusable::NotRising) => {
+                return Err(LiveReadError::Message(LiveError::Event {
+                    fault: LiveFault::SequenceNumberNotRising,
+                    sequence_number: Some(number),
+                    enqueued_time,
+                }));
+            }
+            Some(Unusable::Ends) | None => {
+                self.has_answered()?;
+                return Err(error.into());
+            }
+        }
+        Ok(())
+    }
+
+    /// An event from before the start has come. The receiver works, but that repairs nothing yet.
+    fn passes_over(&mut self) {
+        if !self.is_looking() {
+            self.tries.stands_still();
+        }
+    }
+
+    /// The doubt is settled, and the hub is opened at the place of the start again. The try goes on: it has found out what it was for.
+    fn goes_back_to_the_start(&mut self) {
+        // The receiver began behind the start, so what it has given would come too early.
+        self.messages.clear();
+        self.link = Link::Closed;
+    }
+
+    /// What the hub had named, as long as it is opened to find out whether it is still the same.
+    pub(super) fn doubted(&self) -> Option<Said> {
+        let named = self.number.as_ref()?.is_looking()?;
+        Some((Newest::Unclear, named))
+    }
+
+    /// An event has come before the first one has come out. Whether it is the first one, and the usual rules go on with it.
+    pub(super) fn comes_to_the_start(
+        &mut self,
+        arrival: Arrival<'_>,
+    ) -> Result<bool, LiveReadError> {
+        let Some(number) = &mut self.number else {
+            return Ok(true);
+        };
+        match number.comes(arrival.position) {
+            Comes::PassOver => {
+                self.passes_over();
+                Ok(false)
+            }
+            Comes::First => {
+                self.number = None;
+                Ok(true)
+            }
+            // It waits, since the start isn't over yet.
+            Comes::FirstOnceTheHubIsAsked => Ok(true),
+            Comes::BackToTheStart => {
+                self.goes_back_to_the_start();
+                Ok(false)
+            }
+            Comes::AnotherHistory(before) => {
+                self.has_answered()?;
+                self.ready.push_back(Ok(Item::Gap(ANOTHER_HISTORY)));
+                Err(why_it_ends(Then::Mismatch(before), arrival))
+            }
+            Comes::NotTheNewest(newest) => {
+                self.has_answered()?;
+                self.ready.push_back(Ok(Item::Gap(ANOTHER_HISTORY)));
+                Err(why_it_ends(Then::NotTheSame(newest.position), arrival))
+            }
+            Comes::NotRising => Err(why_it_ends(Then::NotRising, arrival)),
+        }
+    }
+
+    /// What the hub's answer means after a silence.
+    pub(super) fn judges(&self, last: Option<LastEvent>, range: &PartitionRange) -> Newest {
+        match &self.number {
+            None => self.silence.judges(last, range),
+            Some(_) if self.silence.has_looked_for(newest_of(range)) => Newest::Known,
+            Some(number) => number.judges(range),
+        }
+    }
+
+    pub(super) fn finds_another_history(
+        &self,
+        range: &PartitionRange,
+    ) -> Option<(Reference, Reference)> {
+        self.number.as_ref()?.is_another_history(range)
+    }
+
+    /// The hub names another event under the number of its newest one from before.
+    pub(super) fn is_another_history(&mut self, (expected, found): (Reference, Reference)) {
+        self.ready.push_back(Ok(Item::Gap(ANOTHER_HISTORY)));
+        self.fails(Box::new(HubMismatch { expected, found }).into());
+    }
+
+    /// If the hub names less than before, the next receiver begins at its newest event from then.
+    pub(super) fn doubts(&mut self, said: Option<Said>, range: Option<PartitionRange>) {
+        if let (Some(number), Some((Newest::Unclear, _)), Some(range)) =
+            (&mut self.number, said, range)
+        {
+            number.doubts(range);
+        }
+    }
+
+    /// The hub has refused the place. Whether that ends the read, since it had named less than before.
+    pub(super) fn has_gone_back(&mut self) -> bool {
+        let Some((before, now)) = (self.number.as_mut()).and_then(NumberStart::is_refused) else {
+            return false;
+        };
+        self.ready.push_back(Ok(Item::Gap(ANOTHER_HISTORY)));
+        self.fails(Box::new(HubHasGoneBack { before, now }).into());
+        true
+    }
+}
+
+/// It names no event. The error for another history names the newest one from before and the one that doesn't fit, or says that the hub now
+/// names none (decisions 0161, point 2, and 0180, point 2).
+const ANOTHER_HISTORY: Gap = Gap {
+    reason: GapReason::PositionMismatch,
+    last_known: None,
+    next_found: None,
+};

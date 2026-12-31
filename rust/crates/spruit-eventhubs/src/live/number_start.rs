@@ -1,0 +1,286 @@
+//! The rules for a read of the hub that starts at a sequence number (ITEM-19, decision 0161), as a machine: it is told what the hub says of itself and
+//! which events come, and says what follows. It asks nobody, and knows nothing of clocks.
+//!
+//! Numbers have holes. So if the first event has a higher number than the one asked for, the answers of the hub decide whether events may be missing. They
+//! can't always tell: if the number was in a hole, and the hub has since removed everything before that, a gap item comes although nothing is missing.
+
+use std::cmp::Ordering;
+
+use super::hub::Place;
+use super::silence::{Newest, newest_of};
+use crate::Timestamp;
+use crate::event::position::EventPosition;
+use crate::partition::resume::Reference;
+use crate::partition::{Gap, GapReason};
+use crate::question::PartitionRange;
+
+/// See the module. It ends with the first event from the number on.
+#[derive(Debug)]
+pub(crate) struct NumberStart {
+    /// The number that the program has asked for.
+    asked_for: i64,
+    /// Whether the reader has looked for the start.
+    is_found: bool,
+    /// The newest event that the hub named when the reader looked for the start. `None` if the partition never had one.
+    newest: Option<Reference>,
+    /// The greatest oldest number of all answers. Within one history it never falls, so a lower one is older.
+    oldest: Option<i64>,
+    /// The least newest number of all answers, of those from the number asked for on. The hub had an event there.
+    named: Option<i64>,
+    /// The hub has named less than its newest event from before. So it is opened at that one, which shows whether it is still the same hub. This stays until
+    /// something has settled it, also over failed tries: at the start itself, another hub could give events of its own without a sign. Under an open gap item
+    /// they aren't without a sign, so there it ends with a receiver that brings nothing.
+    doubt: Option<Doubt>,
+    /// The number of the last event that the open receiver has given.
+    before: Option<i64>,
+    /// A gap item has said that all has gone up to the next event, whichever that is.
+    is_covered: bool,
+}
+
+/// What the hub has named in the place of its newest event from before. `None` if it says that the partition never had one.
+#[derive(Debug)]
+struct Doubt(Option<Reference>);
+
+/// What follows from an event.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Comes {
+    /// It is from before the start. It gives no item, repairs nothing, and doesn't count for the merge time.
+    PassOver,
+    /// The read begins with it.
+    First,
+    /// The read begins with it, but first the hub has to say how far it has removed events. An answer helps only if its newest number reaches this event, and
+    /// the greatest that an earlier answer has named.
+    FirstOnceTheHubIsAsked,
+    /// The hub holds another event under the number of its newest one than when the reader looked. So it has another history.
+    AnotherHistory(Reference),
+    /// The hub is the same as before, or nobody can tell. It has to be opened at the place of the start again: it can still hold events before this one.
+    BackToTheStart,
+    /// Its number isn't greater than that of the event before it.
+    NotRising,
+    /// The hub was opened at its newest event from before, and gives one from before that. No sound hub does so.
+    NotTheNewest(Reference),
+}
+
+/// What follows from an event whose time or offset can't be used.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Unusable {
+    /// Its error ends the read.
+    Ends,
+    /// The same, but first the hub has to say how far it has removed events.
+    EndsOnceTheHubIsAsked,
+    /// As for any other event.
+    PassOver,
+    /// As for any other event.
+    BackToTheStart,
+    /// As for any other event.
+    NotRising,
+}
+
+impl NumberStart {
+    /// `None` if no event can have that number, so the hub needn't be asked. A start behind a number is one at the next.
+    pub(crate) fn at(number: Option<i64>) -> Option<Self> {
+        number.filter(|&number| number >= 0).map(|asked_for| Self {
+            asked_for,
+            is_found: false,
+            newest: None,
+            oldest: None,
+            named: None,
+            doubt: None,
+            before: None,
+            is_covered: false,
+        })
+    }
+
+    pub(crate) fn asked_for(&self) -> i64 {
+        self.asked_for
+    }
+
+    /// Whether the hub has said where the start is.
+    pub(crate) fn is_found(&self) -> bool {
+        self.is_found
+    }
+
+    /// The first answer that counts. It decides where the hub is opened, for the whole look.
+    pub(crate) fn finds(&mut self, range: PartitionRange) {
+        self.hears(&range);
+        self.newest = reference_of(range);
+        self.is_found = true;
+    }
+
+    /// Every answer shows what the hub had, also one that is too old for its question (decision 0164, point 8).
+    pub(crate) fn hears(&mut self, range: &PartitionRange) {
+        let &PartitionRange::HadEvents { oldest, newest, .. } = range else {
+            return;
+        };
+        self.oldest = self.oldest.max(Some(oldest));
+        let from_the_start = Some(newest).filter(|&number| number >= self.asked_for);
+        self.named = self.named.into_iter().chain(from_the_start).min();
+    }
+
+    /// Where the receiver begins, also after each break. A hub refuses a number that it hasn't come to. So for one that lies ahead, it is opened at its
+    /// newest event, which also shows whether the hub is still the same. So it is if there is a doubt about that.
+    pub(crate) fn place(&self) -> Place {
+        let Some(newest) = &self.newest else {
+            return Place::Beginning;
+        };
+        let newest = newest.position.sequence_number;
+        Place::AtNumber(if self.doubt.is_some() {
+            newest
+        } else {
+            newest.min(self.asked_for)
+        })
+    }
+
+    /// A new receiver is about to open.
+    pub(crate) fn is_opened(&mut self) {
+        self.before = None;
+    }
+
+    /// An event has come whose three fields can be used. Whether the rest can be read makes no difference.
+    pub(crate) fn comes(&mut self, event: EventPosition) -> Comes {
+        let number = event.sequence_number;
+        if self.before.is_some_and(|before| number <= before) {
+            return Comes::NotRising;
+        }
+        self.before = Some(number);
+        let is_doubted = self.doubt.is_some();
+        if let Some(newest) = &self.newest {
+            let is_another = newest.position.sequence_number == number && newest.position != event;
+            // At a start that the hub had come to, its newest event is one like any other. That is different if there is a doubt.
+            if is_another && (is_doubted || number < self.asked_for) {
+                return Comes::AnotherHistory(newest.clone());
+            }
+            if is_doubted {
+                if number < newest.position.sequence_number {
+                    return Comes::NotTheNewest(newest.clone());
+                }
+                self.doubt = None;
+                if self.asked_for < newest.position.sequence_number {
+                    return Comes::BackToTheStart;
+                }
+            }
+        }
+        match number.cmp(&self.asked_for) {
+            Ordering::Less => Comes::PassOver,
+            Ordering::Greater if !self.is_covered => Comes::FirstOnceTheHubIsAsked,
+            Ordering::Equal | Ordering::Greater => Comes::First,
+        }
+    }
+
+    /// An event with this number has come, and its time or its offset can't be used. `time` is `None` if it is the time.
+    pub(crate) fn comes_unusable(&mut self, number: i64, time: Option<Timestamp>) -> Unusable {
+        let newest = (self.newest.as_ref()).map(|newest| newest.position.sequence_number);
+        if let Some(newest) = newest.filter(|_| self.doubt.is_some()) {
+            if number <= newest {
+                // The receiver began there, and not at the start. So it hasn't gone past anything.
+                return Unusable::Ends;
+            }
+            self.doubt = None;
+            if self.asked_for < newest {
+                return Unusable::BackToTheStart;
+            }
+        }
+        if self.before.is_some_and(|before| number <= before) {
+            return Unusable::NotRising;
+        }
+        self.before = Some(number);
+        match number.cmp(&self.asked_for) {
+            // Only under the number of the newest event does its time matter. Without a usable offset, the error couldn't name another one there.
+            Ordering::Less if self.is_another_newest(number, time) => Unusable::Ends,
+            Ordering::Less => Unusable::PassOver,
+            Ordering::Greater if !self.is_covered => Unusable::EndsOnceTheHubIsAsked,
+            Ordering::Equal | Ordering::Greater => Unusable::Ends,
+        }
+    }
+
+    fn is_another_newest(&self, number: i64, time: Option<Timestamp>) -> bool {
+        (self.newest.as_ref()).is_some_and(|newest| {
+            newest.position.sequence_number == number && time != Some(newest.position.enqueued_time)
+        })
+    }
+
+    /// Nothing has come for the silence time, and the hub has said this (decision 0166, point 8). `Later`: it has named an event from the start on.
+    /// `Unclear`: it has named less than when the reader looked.
+    pub(super) fn judges(&self, answer: &PartitionRange) -> Newest {
+        let named = newest_of(answer).map(|named| named.sequence_number);
+        let newest = (self.newest.as_ref()).map(|newest| newest.position.sequence_number);
+        if named < newest {
+            Newest::Unclear
+        } else if named.is_some_and(|named| named >= self.asked_for) {
+            Newest::Later
+        } else {
+            Newest::Known
+        }
+    }
+
+    /// The two events, if the hub names another one under the number of its newest one from before.
+    pub(crate) fn is_another_history(
+        &self,
+        answer: &PartitionRange,
+    ) -> Option<(Reference, Reference)> {
+        let (before, now) = (self.newest.as_ref()?, newest_of(answer)?);
+        let is_another =
+            before.position.sequence_number == now.sequence_number && before.position != now;
+        let now = is_another.then(|| reference_of(answer.clone())).flatten()?;
+        Some((before.clone(), now))
+    }
+
+    /// The hub has named less than before. From here on, it is opened at its newest event from then.
+    pub(crate) fn doubts(&mut self, answer: PartitionRange) {
+        self.doubt = Some(Doubt(reference_of(answer)));
+    }
+
+    /// If the hub is opened because of a doubt, this is what it had named then. A receiver that brings nothing doesn't settle that, unless
+    /// an open gap item covers the start (`doubts_no_more`).
+    pub(crate) fn is_looking(&self) -> Option<Option<EventPosition>> {
+        let Doubt(named) = self.doubt.as_ref()?;
+        Some(named.as_ref().map(|named| named.position))
+    }
+
+    /// A receiver has brought nothing, and that is no failed try, since an item covers everything up to the next event. So nothing has to be found out.
+    pub(crate) fn doubts_no_more(&mut self) {
+        self.doubt = None;
+    }
+
+    /// The hub refuses the place of its newest event from before. If there was a doubt, it hasn't come to that one yet, so it has another history. These are
+    /// that event and what it names now.
+    pub(crate) fn is_refused(&mut self) -> Option<(Reference, Option<Reference>)> {
+        let Doubt(now) = self.doubt.take()?;
+        Some((self.newest.take()?, now))
+    }
+
+    /// All from the start on that the hub has named has gone. This is the gap item for it. It covers everything up to the next event.
+    pub(crate) fn everything_has_gone(&mut self) -> Gap {
+        self.is_covered = true;
+        self.unavailable(None)
+    }
+
+    /// The gap item before the first event, once the hub has been asked. `None` if that event has the number asked for, or if each oldest number is below that
+    /// one and no answer has named an event from there up to this one: then nothing shows that the hub has removed it.
+    /// `next_found` is `None` if this event's time can't be used.
+    pub(crate) fn gap(&self, number: i64, next_found: Option<EventPosition>) -> Option<Gap> {
+        // The receiver has gone past the number, so a hub that names just that one no longer holds it either.
+        let is_removed = self.oldest.is_some_and(|oldest| oldest >= self.asked_for);
+        let was_there = self.named.is_some_and(|named| named < number);
+        (number > self.asked_for && (is_removed || was_there)).then(|| self.unavailable(next_found))
+    }
+
+    fn unavailable(&self, next_found: Option<EventPosition>) -> Gap {
+        Gap {
+            reason: GapReason::StartUnavailable {
+                requested: self.asked_for,
+            },
+            last_known: None,
+            next_found,
+        }
+    }
+}
+
+/// The newest event that the hub names.
+fn reference_of(range: PartitionRange) -> Option<Reference> {
+    let position = newest_of(&range)?;
+    let PartitionRange::HadEvents { offset, .. } = range else {
+        return None;
+    };
+    Some(Reference { position, offset })
+}

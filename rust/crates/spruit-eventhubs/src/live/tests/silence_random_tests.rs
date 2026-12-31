@@ -17,6 +17,7 @@ use crate::event::position::EventPosition;
 use crate::live::hub::EndingKind;
 use crate::live::hub_tries::HubAccess;
 use crate::live::live_read::LiveRead;
+use crate::live::number_start::NumberStart;
 use crate::live::reader::event_of;
 use crate::live::steps::LiveStart;
 use crate::partition::resume::Side;
@@ -68,7 +69,30 @@ enum Seen {
     Loss(Option<i64>, Option<i64>),
 }
 
+/// Where the read begins.
+#[derive(Debug, Clone, Copy)]
+enum Begins {
+    Earliest,
+    /// Behind the event 0.
+    Behind,
+    /// At this number. The hub has had so many events by then, and no longer holds the first ones.
+    AtNumber {
+        number: i64,
+        given: i64,
+        gone: i64,
+    },
+}
+
+fn begins() -> impl Strategy<Value = Begins> {
+    prop_oneof![
+        1 => Just(Begins::Earliest),
+        1 => Just(Begins::Behind),
+        2 => (0..8_i64, 0..6_i64, 0..6_i64).prop_map(|(number, given, gone)| Begins::AtNumber { number, given, gone: gone.min(given) }),
+    ]
+}
+
 struct Stage {
+    begins: Begins,
     hub: StandIn,
     read: LiveRead<StandIn>,
     seen: Vec<Seen>,
@@ -80,31 +104,42 @@ struct Stage {
 }
 
 impl Stage {
-    fn new(hands_over: HandsOver, resumes: bool) -> Self {
+    fn new(hands_over: HandsOver, begins: Begins) -> Self {
         let hub = StandIn::new(hands_over, 3);
         let access = HubAccess {
             silence: silence(SILENCE),
             ..at_once()
         };
-        let mut number = -1;
-        let start = if resumes {
-            number = 0;
-            hub.gets(0, message(0));
-            LiveStart::Event {
+        let (given, gone) = match begins {
+            Begins::Earliest => (0, 0),
+            Begins::Behind => (1, 0),
+            Begins::AtNumber { given, gone, .. } => (given, gone),
+        };
+        for number in 0..given {
+            hub.gets(number, message(number));
+        }
+        hub.removes_up_to(gone - 1);
+        let from = |start| LiveRead::new(hub.clone(), start, 10, ANSWER_TIME, access.clone());
+        let read = match begins {
+            Begins::Earliest => from(LiveStart::Earliest),
+            Begins::Behind => from(LiveStart::Event {
                 event: event_of(&message(0)).unwrap(),
                 side: Side::After { merge_time: None },
+            }),
+            Begins::AtNumber { number, .. } => {
+                let start = NumberStart::at(Some(number)).unwrap();
+                LiveRead::at_a_number(hub.clone(), start, 10, ANSWER_TIME, access)
             }
-        } else {
-            LiveStart::Earliest
         };
         Self {
-            read: LiveRead::new(hub.clone(), start, 10, ANSWER_TIME, access),
+            begins,
+            read,
             hub,
             seen: Vec::new(),
-            given: BTreeSet::new(),
-            readable: BTreeSet::new(),
-            held: (0..=number).collect(),
-            number,
+            given: (0..given).collect(),
+            readable: (0..given).collect(),
+            held: (gone..given).collect(),
+            number: given - 1,
         }
     }
 
@@ -144,7 +179,18 @@ impl Stage {
                         .push(if let GapReason::EventUnreadable { event } = gap.reason {
                             Seen::Unreadable(event.sequence_number)
                         } else {
-                            prop_assert_eq!(gap.reason, GapReason::LivePositionMissing);
+                            let is_first =
+                                !(self.seen.iter()).any(|it| !matches!(it, Seen::Loss(..)));
+                            prop_assert_eq!(
+                                gap.reason,
+                                match self.begins {
+                                    Begins::AtNumber { number, .. } if is_first => {
+                                        GapReason::StartUnavailable { requested: number }
+                                    }
+                                    Begins::Earliest | Begins::Behind | Begins::AtNumber { .. } =>
+                                        GapReason::LivePositionMissing,
+                                }
+                            );
                             let number =
                                 |event: Option<EventPosition>| event.map(|it| it.sequence_number);
                             Seen::Loss(number(gap.last_known), number(gap.next_found))
@@ -156,10 +202,14 @@ impl Stage {
     }
 
     /// Holds what has come against what the hub has had.
-    fn compares(&self, resumes: bool) -> Result<(), TestCaseError> {
-        let mut last = resumes.then_some(0);
+    fn compares(&self) -> Result<(), TestCaseError> {
+        let mut last = match self.begins {
+            Begins::Earliest => None,
+            Begins::Behind => Some(0),
+            Begins::AtNumber { number, .. } => Some(number - 1),
+        };
         // The last one that could be read.
-        let mut last_had = last;
+        let mut last_had = last.filter(|_| matches!(self.begins, Begins::Behind));
         let mut losses = 0;
         for (at, seen) in self.seen.iter().enumerate() {
             let (number, is_readable) = match *seen {
@@ -207,8 +257,8 @@ impl Stage {
     }
 }
 
-async fn plays(steps: &[Step], hands_over: HandsOver, resumes: bool) -> Result<(), TestCaseError> {
-    let mut stage = Stage::new(hands_over, resumes);
+async fn plays(steps: &[Step], hands_over: HandsOver, begins: Begins) -> Result<(), TestCaseError> {
+    let mut stage = Stage::new(hands_over, begins);
     for step in steps {
         match *step {
             Step::Comes {
@@ -225,19 +275,23 @@ async fn plays(steps: &[Step], hands_over: HandsOver, resumes: bool) -> Result<(
     }
     // Whatever has stalled, one silence and one look bring the last event. It takes a second one if the first came to a receiver that stalled right behind a
     // break: the item stands for it by then.
-    for _ in 0..2 {
-        stage.comes(0, true);
+    let before_the_start = match begins {
+        Begins::AtNumber { number, .. } => (number - stage.number - 1).max(0),
+        Begins::Earliest | Begins::Behind => 0,
+    };
+    for left_out in [before_the_start, 0] {
+        stage.comes(left_out, true);
         stage.waits(SILENCE + 2 * ANSWER_TIME).await?;
     }
     prop_assert_eq!(stage.seen.last(), Some(&Seen::Event(stage.number)));
-    stage.compares(resumes)
+    stage.compares()
 }
 
 proptest! {
     #[test]
-    fn no_event_goes_without_a_sign(steps in vec(step(), 1..40), one in any::<bool>(), resumes in any::<bool>()) {
+    fn no_event_goes_without_a_sign(steps in vec(step(), 1..40), one in any::<bool>(), begins in begins()) {
         let hands_over = if one { HandsOver::One } else { HandsOver::All };
         let runtime = Builder::new_current_thread().enable_time().start_paused(true).build().unwrap();
-        runtime.block_on(plays(&steps, hands_over, resumes))?;
+        runtime.block_on(plays(&steps, hands_over, begins))?;
     }
 }

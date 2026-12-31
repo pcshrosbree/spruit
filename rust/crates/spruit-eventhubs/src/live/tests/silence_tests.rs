@@ -22,7 +22,7 @@ use crate::live::hub_question::NoRange;
 use crate::live::hub_tries::HubAccess;
 use crate::live::live_read::{LiveRead, LiveReadError};
 use crate::live::reader::event_of;
-use crate::live::silence::{EmptyLook, LastEvent, Newest, Silence, SilenceTime};
+use crate::live::silence::{EmptyLook, Newest, Silence, SilenceTime};
 use crate::live::steps::LiveStart;
 use crate::partition::Item;
 use crate::partition::resume::Side;
@@ -988,21 +988,17 @@ async fn the_limit_begins_with_the_first_call() {
 /// While an item is open, a silent receiver is no failed try, whatever the hub says, or if it says nothing (decision 0166, point 5).
 #[test]
 fn an_open_item_rules_out_a_failed_try() {
-    let last = Some(LastEvent {
-        position: event_of(&message(0)).unwrap().position,
-        is_due: false,
-    });
     let later = event_of(&message(5)).unwrap().position;
     let mut rules = Silence::new(silence(SILENCE));
-    assert_eq!(rules.looked_in_vain(last, None), EmptyLook::Failed);
+    assert_eq!(rules.looked_in_vain(true, None), EmptyLook::Failed);
     let unclear = Some((Newest::Unclear, None));
-    assert_eq!(rules.looked_in_vain(last, unclear), EmptyLook::Failed);
-    let gone = rules.looked_in_vain(last, Some((Newest::Later, Some(later))));
+    assert_eq!(rules.looked_in_vain(true, unclear), EmptyLook::Failed);
+    let gone = rules.looked_in_vain(true, Some((Newest::Later, Some(later))));
     assert_eq!(gone, EmptyLook::Gone);
-    assert_eq!(rules.looked_in_vain(last, None), EmptyLook::Waits);
-    assert_eq!(rules.looked_in_vain(last, unclear), EmptyLook::Waits);
+    assert_eq!(rules.looked_in_vain(true, None), EmptyLook::Waits);
+    assert_eq!(rules.looked_in_vain(true, unclear), EmptyLook::Waits);
     rules.an_event_came();
-    assert_eq!(rules.looked_in_vain(last, None), EmptyLook::Failed);
+    assert_eq!(rules.looked_in_vain(true, None), EmptyLook::Failed);
 }
 
 /// The share is drawn anew, so that partitions that fall silent together don't ask together.

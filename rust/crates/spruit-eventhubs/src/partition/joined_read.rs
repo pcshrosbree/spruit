@@ -492,7 +492,9 @@ where
                 } => *last_sequence_number = self.last_sequence_number,
                 LiveReadError::StrategyPanicked(_)
                 | LiveReadError::Message(_)
+                | LiveReadError::NotStarted { .. }
                 | LiveReadError::PositionMismatch(_)
+                | LiveReadError::HasGoneBack(_)
                 | LiveReadError::PlaceRefused { .. }
                 | LiveReadError::NotTheSame { .. } => {}
             }

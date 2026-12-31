@@ -94,17 +94,19 @@ impl JumpCheck {
         }
         let question =
             (self.question).get_or_insert_with(|| RepeatedQuestion::begins(hub, Some(greatest())));
-        let outcome = question.ends(hub, self.answer_time, &mut self.heard).await;
+        let outcome = question
+            .ends(hub, self.answer_time, &mut self.heard, |_| ())
+            .await;
         self.question = None;
         let known = match outcome? {
-            Some(Useful {
+            Ok(Useful {
                 range: PartitionRange::HadEvents { oldest, .. },
                 named_before,
             }) => Known::Answered {
                 oldest: self.heard.greatest_oldest.unwrap_or(oldest),
                 named_before,
             },
-            Some(_) | None => Known::NotProven,
+            Ok(_) | Err(_) => Known::NotProven,
         };
         if known == Known::NotProven {
             self.unproven_since = Some(Instant::now());
@@ -120,6 +122,19 @@ pub(super) struct Useful {
     named_before: Option<i64>,
 }
 
+/// Why there is no answer that helps.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub(crate) enum NotUseful {
+    /// The last try had no answer.
+    #[error(transparent)]
+    Failed(NoRange),
+    /// The last answer was older than an event that the hub had given, or than an answer before it.
+    #[error("its last answer was too old")]
+    TooOld,
+    #[error("no answer came in time")]
+    NoneCame,
+}
+
 /// One question that is asked until an answer helps, or none can.
 pub(super) struct RepeatedQuestion {
     /// The number that an answer has to reach. The event with it is in hand, so a lower answer is older than that event, and doesn't say
@@ -131,6 +146,8 @@ pub(super) struct RepeatedQuestion {
     last_try: Instant,
     /// `None` between two tries.
     answer: Option<Answer>,
+    /// What has come of the last try that is over.
+    so_far: NotUseful,
 }
 
 impl RepeatedQuestion {
@@ -141,15 +158,20 @@ impl RepeatedQuestion {
             began: now,
             last_try: now,
             answer: Some(Box::pin(hub.asks())),
+            so_far: NotUseful::NoneCame,
         }
     }
 
-    /// Nobody needs an answer any more. One that is there by now is still heard, and no other question goes out.
+    /// Nobody needs an answer any more. One that is there by now is still heard, also by `each`, and no other question goes out.
     ///
     /// # Errors
     ///
     /// The question had failed in a way that ends the read.
-    pub(super) fn gives_up(self, heard: &mut Heard) -> Result<(), NoRange> {
+    pub(super) fn gives_up(
+        self,
+        heard: &mut Heard,
+        each: impl FnOnce(&PartitionRange),
+    ) -> Result<(), NoRange> {
         let Some(answer) = self.answer else {
             return Ok(());
         };
@@ -161,6 +183,7 @@ impl RepeatedQuestion {
         match there {
             Ok(range) => {
                 heard.takes(&range);
+                each(&range);
                 Ok(())
             }
             Err(why) if why.then() == AfterNoRange::EndTheRead => Err(why),
@@ -168,7 +191,8 @@ impl RepeatedQuestion {
         }
     }
 
-    /// The answer that helps. `None` if there is none within the answer time, or none can come. If the future is dropped, the question goes on.
+    /// The answer that helps, or why there is none within the answer time. `each` hears all answers, also those that don't help. If the future is dropped, the
+    /// question goes on.
     ///
     /// # Errors
     ///
@@ -178,13 +202,14 @@ impl RepeatedQuestion {
         hub: &impl HubQuestion,
         answer_time: Duration,
         heard: &mut Heard,
-    ) -> Result<Option<Useful>, NoRange> {
+        mut each: impl FnMut(&PartitionRange),
+    ) -> Result<Result<Useful, NotUseful>, NoRange> {
         loop {
             let Some(answer) = &mut self.answer else {
                 tokio::select! {
                     // If both are over, no other question goes out.
                     biased;
-                    () = passes(self.began, answer_time) => return Ok(None),
+                    () = passes(self.began, answer_time) => return Ok(Err(self.so_far.clone())),
                     () = passes(self.last_try, BETWEEN_TWO_QUESTIONS) => {}
                 }
                 self.last_try = Instant::now();
@@ -195,7 +220,7 @@ impl RepeatedQuestion {
                 // An answer that is there counts, however late the program looks.
                 biased;
                 answer = answer.as_mut() => answer,
-                () = passes(self.began, answer_time) => return Ok(None),
+                () = passes(self.began, answer_time) => return Ok(Err(self.so_far.clone())),
             };
             self.answer = None;
             match answer {
@@ -203,20 +228,22 @@ impl RepeatedQuestion {
                     // This answer goes past every jump, so it must not cover up what one before it has named inside.
                     let named_before = heard.greatest_newest;
                     let newest = heard.takes(&range);
+                    each(&range);
                     let helps = self.reach.is_none_or(|reach| {
                         // One that names less than an answer before it is older than that one.
                         newest.is_some_and(|newest| newest >= reach && Some(newest) >= named_before)
                     });
                     if helps {
-                        return Ok(Some(Useful {
+                        return Ok(Ok(Useful {
                             range,
                             named_before,
                         }));
                     }
+                    self.so_far = NotUseful::TooOld;
                 }
                 Err(why) => match why.then() {
-                    AfterNoRange::AskAgain => {}
-                    AfterNoRange::GiveUp => return Ok(None),
+                    AfterNoRange::AskAgain => self.so_far = NotUseful::Failed(why),
+                    AfterNoRange::GiveUp => return Ok(Err(NotUseful::Failed(why))),
                     AfterNoRange::EndTheRead => return Err(why),
                 },
             }

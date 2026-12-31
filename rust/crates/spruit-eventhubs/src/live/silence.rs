@@ -118,11 +118,16 @@ impl Silence {
         self.covers = false;
     }
 
+    /// Whether a look for this event has brought nothing, and no event has come since.
+    pub(super) fn has_looked_for(&self, named: Option<EventPosition>) -> bool {
+        named.is_some() && named == self.accounted
+    }
+
     /// What an answer means. It counts as it is, also if it names less than an earlier one: that is what shows another history. `last` is `None` in a read
     /// from the earliest event to which none has come.
     pub(super) fn judges(&self, last: Option<LastEvent>, answer: &PartitionRange) -> Newest {
         let named = newest_of(answer);
-        if named.is_some() && named == self.accounted {
+        if self.has_looked_for(named) {
             return Newest::Known;
         }
         let Some(last) = last else {
@@ -141,17 +146,18 @@ impl Silence {
     }
 
     /// A receiver has brought nothing for the answer time. `said` is what the hub has named, and what that means. `None` if it gave no useful answer.
+    /// `has_named_a_place`: the program has, or the read has got to one. Not so in a read from the earliest event to which none has come.
     pub(super) fn looked_in_vain(
         &mut self,
-        last: Option<LastEvent>,
+        has_named_a_place: bool,
         said: Option<(Newest, Option<EventPosition>)>,
     ) -> EmptyLook {
         match said {
             Some((Newest::Known, _)) => EmptyLook::Waits,
             Some((Newest::Later, named)) => {
                 self.accounted = named;
-                if self.covers || last.is_none() {
-                    // In a read from the earliest event, the program has named none that could be missing.
+                if self.covers || !has_named_a_place {
+                    // An item says it already, or the read has no place from which an event could be missing.
                     return EmptyLook::Waits;
                 }
                 self.covers = true;
