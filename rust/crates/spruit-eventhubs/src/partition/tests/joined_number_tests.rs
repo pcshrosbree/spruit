@@ -18,6 +18,7 @@ use crate::capture::limits::Limits;
 use crate::event::position::EventPosition;
 use crate::live::hub::{EndingKind, Place, Step};
 use crate::live::hub_question::NoRange;
+use crate::live::hub_tries::HubAccess;
 use crate::live::live_read::LiveReadError;
 use crate::live::number_start::SoughtStart;
 use crate::live::tests::hub_question_tests::a_panic;
@@ -32,20 +33,20 @@ use crate::partition::listed_file::ListedFile;
 use crate::partition::search::Start;
 use crate::question::PartitionRange;
 
-const ANSWER_TIME: Duration = Duration::from_secs(10);
-const SECOND: Duration = Duration::from_secs(1);
+pub(super) const ANSWER_TIME: Duration = Duration::from_secs(10);
+pub(super) const SECOND: Duration = Duration::from_secs(1);
 const NEVER: Answer = Ok(PartitionRange::NeverHadAnEvent);
 /// No other try can help.
 const REFUSED: Answer = Err(NoRange::RightRefused);
 /// Another one can.
 const BUSY: Answer = Err(NoRange::TooBusy);
 
-struct Stage {
-    hub: StandIn,
-    read: JoinedRead<'static, StandIn>,
-    strategy: Arc<Noting>,
+pub(super) struct Stage {
+    pub(super) hub: StandIn,
+    pub(super) read: JoinedRead<'static, StandIn>,
+    pub(super) strategy: Arc<Noting>,
     /// The last error.
-    error: Option<JoinedReadError>,
+    pub(super) error: Option<JoinedReadError>,
 }
 
 impl Stage {
@@ -66,10 +67,28 @@ impl Stage {
         blocks: impl IntoIterator<Item = Value>,
         [oldest, newest]: [i64; 2],
     ) -> Self {
-        let maker = FileMaker::new();
         let files = blocks
             .into_iter()
-            .map(|blocks| maker.make(&json!({ "blocks": blocks, "fault": null })));
+            .map(|blocks| json!({ "blocks": blocks, "fault": null }));
+        Self::reads(files, [oldest, newest], |files, hub, access| {
+            let files = FilesRead::new(files, Start::AtNumber(number), Limits::default());
+            let start = SoughtStart::at(Some(number)).unwrap();
+            JoinedRead::at_a_number(files, start, hub, 10, ANSWER_TIME, access)
+        })
+    }
+
+    /// Any read of such files, each with its blocks and its fault.
+    pub(super) fn reads(
+        files: impl IntoIterator<Item = Value>,
+        [oldest, newest]: [i64; 2],
+        read: impl FnOnce(
+            &'static [ListedFile<'static>],
+            StandIn,
+            HubAccess,
+        ) -> JoinedRead<'static, StandIn>,
+    ) -> Self {
+        let maker = FileMaker::new();
+        let files = files.into_iter().map(|file| maker.make(&file));
         // The read borrows them, and the test is over before that matters.
         let files: &'static Files = Box::leak(Box::new(Files::with_states(files)));
         let listed: &'static [ListedFile<'static>] = files.listed().leak();
@@ -79,14 +98,7 @@ impl Stage {
         }
         hub.removes_up_to(oldest - 1);
         let strategy = Noting::waiting([]);
-        let read = JoinedRead::at_a_number(
-            FilesRead::new(listed, Start::AtNumber(number), Limits::default()),
-            SoughtStart::at(Some(number)).unwrap(),
-            hub.clone(),
-            10,
-            ANSWER_TIME,
-            asking(Arc::clone(&strategy), None),
-        );
+        let read = read(listed, hub.clone(), asking(Arc::clone(&strategy), None));
         Self {
             hub,
             read,
@@ -97,7 +109,7 @@ impl Stage {
 
     /// What comes while the program waits for so long: each event with the first letter of its origin, each gap item with its two events, each switch, and
     /// the kind of the error.
-    async fn waits(&mut self, time: Duration) -> String {
+    pub(super) async fn waits(&mut self, time: Duration) -> String {
         let end = Instant::now() + time;
         let mut words = String::new();
         loop {
@@ -123,7 +135,7 @@ impl Stage {
         }
     }
 
-    async fn now(&mut self) -> String {
+    pub(super) async fn now(&mut self) -> String {
         self.waits(Duration::ZERO).await
     }
 
@@ -136,16 +148,16 @@ impl Stage {
         (self.hub.openings(), self.hub.questions())
     }
 
-    fn error(&self) -> String {
+    pub(super) fn error(&self) -> String {
         self.error.as_ref().unwrap().to_string()
     }
 }
 
-fn event(number: i64, time: Option<i64>) -> Value {
+pub(super) fn event(number: i64, time: Option<i64>) -> Value {
     json!([number, time, number.to_string()])
 }
 
-fn written(item: &JoinedItem, words: &mut String) {
+pub(super) fn written(item: &JoinedItem, words: &mut String) {
     let number = |event: Option<EventPosition>| {
         event.map_or_else(|| "-".to_owned(), |event| event.sequence_number.to_string())
     };
@@ -181,6 +193,7 @@ fn kind_of(error: &JoinedReadError) -> &'static str {
         JoinedReadError::HubBehindTheFiles { .. } => "hub-behind",
         JoinedReadError::HubLacksTheLast { .. } => "hub-lacks-the-last",
         JoinedReadError::WouldMiss { .. } => "would-miss",
+        JoinedReadError::PastUnreadable => "past-unreadable",
     }
 }
 
@@ -190,7 +203,7 @@ fn names(oldest: i64, newest: i64) -> Answer {
 }
 
 /// The reader can't use the time of this message.
-fn without_a_time(number: i64) -> Vec<u8> {
+pub(super) fn without_a_time(number: i64) -> Vec<u8> {
     let mut message = message(number);
     let mut names = message.array_windows::<19>();
     let at = names.position(|name| name == b"x-opt-enqueued-time");
@@ -199,7 +212,7 @@ fn without_a_time(number: i64) -> Vec<u8> {
 }
 
 /// Nor the offset of this one, which has another time than the tests' own.
-fn another_without_an_offset(number: i64) -> Vec<u8> {
+pub(super) fn another_without_an_offset(number: i64) -> Vec<u8> {
     let mut message = message_with(number, 77, "secret");
     let mut names = message.array_windows::<12>();
     let at = names.position(|name| name == b"x-opt-offset");

@@ -3,6 +3,8 @@
 #[cfg(feature = "storage")]
 mod join_tests;
 #[cfg(feature = "storage")]
+mod joined_checkpoint_tests;
+#[cfg(feature = "storage")]
 mod joined_number_tests;
 mod made_files;
 mod memory_read_tests;

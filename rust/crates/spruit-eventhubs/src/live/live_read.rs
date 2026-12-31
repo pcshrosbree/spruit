@@ -12,6 +12,7 @@
 //!
 //! What is different at a start at a sequence number, or at the newest event, stands in `live_read/at_a_number.rs`.
 
+mod at_a_checkpoint;
 mod at_a_number;
 
 use std::collections::VecDeque;
@@ -42,6 +43,7 @@ use crate::retry::RetryFailure;
 use crate::retry::clock::passes;
 use crate::retry::run::SharedPanic;
 use crate::retry::steps::RequestEnd;
+pub(crate) use at_a_checkpoint::{HubAtTheCheckpoint, NextOfTheHub};
 use at_a_number::{FirstEvent, hears};
 
 /// After so long with an open receiver at the right place, the connection counts as repaired, also if nothing new has come (decision 0110, point 3).
