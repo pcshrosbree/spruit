@@ -281,28 +281,33 @@ public sealed class HubPassageTests : IDisposable
         (_broken, _called, _args.BytesTransfered).ShouldBe((0, 2, writes ? 3 : 2));
     }
 
-    /// <summary>This is Spruit's own part, and one piece of bytes. What the stream of a real connection needs is not in it.</summary>
+    /// <summary>
+    /// This is Spruit's own part, and one piece of bytes. What the stream of a real connection needs is not in it. The runtime can take memory for itself on this thread, so the
+    /// least of several rounds counts. Each round covers 1,000 calls, so an allocation in every 200th call shows in every round.
+    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void Begin_OnceWarm_TakesNoMemory(bool writes)
     {
         byte[] bytes = new byte[4];
-        long before = 0;
-        for (int i = 0; i < 1100; i++)
+        long least = long.MaxValue;
+        // The first round makes it warm.
+        for (int round = 0; round <= 5; round++)
         {
-            if (i == 100)
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; i++)
             {
-                before = GC.GetAllocatedBytesForCurrentThread();
+                _stream.Work.Renew();
+                _args.SetBuffer(bytes, 0, 4);
+                _ = writes ? _transport.WriteAsync(_args) : _transport.ReadAsync(_args);
+                _stream.Work.Succeed(1);
             }
-            _stream.Work.Renew();
-            _args.SetBuffer(bytes, 0, 4);
-            _ = writes ? _transport.WriteAsync(_args) : _transport.ReadAsync(_args);
-            _stream.Work.Succeed(1);
+            long taken = GC.GetAllocatedBytesForCurrentThread() - before;
+            least = round == 0 ? least : Math.Min(least, taken);
         }
-        long taken = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        (_called, _broken, taken).ShouldBe((1100, 0, 0));
+        (_called, _broken, least).ShouldBe((6000, 0, 0));
     }
 
     /// <summary>
