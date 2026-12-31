@@ -155,11 +155,12 @@ settles the format, and what a sender has to do:
 missing event, but not bring it back. If the newest event is missing, that shows only when a later
 one arrives.
 
-[The format](spec/envelopes.md), [the counting](spec/counting.md) and a first step of [the check](spec/check.md) are specified,
+[The format](spec/envelopes.md), [the counting](spec/counting.md) and [the check](spec/check.md) are specified,
 with [shared test data](testdata/README.md#who-runs-what).
 Envelopes reads the fields, numbers the events that a program sends by itself, and makes the fields for
 them, in .NET and in Rust. Spruit sends no events yet. A first step of the check is
-built inside both packages, and no program can use it yet.
+built inside both packages, and no program can use it yet. In Rust, the list with which the check is to
+leave repeats out is built too. So far, only tests call it.
 
 **Done when** Envelopes and the check pass the same tests with the same data in .NET and in Rust, the
 writer in .NET passes its own, and a run in Azure has shown that the fields come through Capture
@@ -233,9 +234,11 @@ Reading ahead is still missing.
 
 If the hub is ahead and no file with an event comes for a set time, the read goes live all the same, with a gap item if the hub lacks that last event. But if the hub gives no answer then, or a disagreement over an event is unresolved, the read ends with an error.
 
-**This read can start at the earliest event, at a sequence number, at or after an offset, or at the newest event.** At the earliest event, it begins in the hub if no file has an event. Otherwise, the reader compares the first events of both sources before its first item. If the hub begins with an older event than the files, the read is live from the start. If the two don't fit together, or the hub gives no event in time, the read ends with an error. If the hub can't be read, the read ends with an error, as a rule after further tries. Going back from the hub to the files is still missing.
+**This read can start at the earliest event, at a sequence number, at a time, at or after an offset, or at the newest event.** At the earliest event, it begins in the hub if no file has an event. Otherwise, the reader compares the first events of both sources before its first item. If the hub begins with an older event than the files, the read is live from the start. If the two don't fit together, or the hub gives no event in time, the read ends with an error. If the hub can't be read, the read ends with an error, as a rule after further tries. Going back from the hub to the files is still missing.
 
 At a sequence number, the read begins with the event of that number if the files have it. If they lack it, the reader asks the hub how far the partition goes, and begins with the event that comes first from that number on, in the files or in the hub. If the hub's answers still fall short of the last event of the files that the reader has in hand when the answer time runs out, the read ends with an error. At the newest event, the reader skips the files and begins right after the newest event that the hub reports.
+
+At a time, the read normally begins with the first event of that time or later, whether a file or the hub has it. The reader looks in the files first. If they hold an event of that time or later, and the last event that the reader passed over there has the number right before it, the read begins in the files, and the hub isn't asked. Otherwise, the reader asks the hub how far the partition goes, and looks there too if it can hold an earlier event of the read. If the reader finds that events of the read can have gone in front of the first one, a gap item says so first, but some such losses stay unnoticed ([known limitations](docs/design/known-limitations.md#retention-is-not-an-exact-age)). If files and hub don't fit together, or the hub gives no useful answer in time, the read ends with an error.
 
 At or after an offset, the reader lists the files, and then looks for the event in the hub first. If the hub's first event comes in time and matches the start, the read is normally live from there on. If the hub gives another event first, or an open receiver gives none in time, the reader looks for the offset in the files. If it finds the event there, it can begin in the files, and go on to the hub later. If neither source gives it, the read ends with an error. This start still has limits. If the hub refuses the place or can't be reached, the read ends with an error, and the files aren't searched. And if a read is to begin after the last event of the files, and the hub doesn't have that event, it ends with an error too, and doesn't wait for the next one.
 
@@ -247,7 +250,7 @@ if one file that it would fetch has more than 64 MiB, or if those files together
 
 **Both libraries have these parts too:** signing in to storage, asking it for one page of the list of files,
 the rules for trying a request again, those for file names, those for telling a folder from a file, making an event from the
-bytes of a live message, and reading the hub's answer to the question how far a partition goes. Both can also send that question, over HTTPS. .NET's read from the hub normally asks it for a start at a sequence number, at a time or behind the newest event, at a jump in the numbers, and after a silence. Rust's normally asks it at a jump, and only there.
+bytes of a live message, and reading the hub's answer to the question how far a partition goes. Both can also send that question, over HTTPS. .NET's read from the hub normally asks it for a start at a sequence number, at a time or behind the newest event, at a jump in the numbers, and after a silence. If a question at a start gets no useful answer, and another try can help, .NET normally asks again until the answer time is over. Rust's normally asks it at a jump, and only there.
 .NET can also open an encrypted connection to a hub. It checks the
 hub's certificate, speaks AMQP on that connection, gets a token from the program's credential, hands it to the hub there, and
 renews it in time. It opens a receiver for one partition at a given place, and gives events and gap items from there on. A read can begin at the earliest event, behind the newest one, at a time, or at or behind a sequence number, an event or an offset. In the same run, it read a partition from the beginning, and again from behind a given event.
@@ -260,7 +263,7 @@ renews it in time. It opens a receiver for one partition at a given place, and g
 
 **Rust has a reader of one partition from a hub, one that goes on from the files to the hub, and the receiver under them,** which connects to a hub, signs in and renews its token. In our tests, that receiver talks to a hub in memory that speaks AMQP. It has not met a real one yet. The first reader can begin at the earliest event, or at or behind a given event. The second begins at the earliest event only, takes files that are whole in memory, and looks for no new ones. If the hub no longer has the last event of the files when that read is to go live, it ends with an error. So it does if the hub gives no event in time, at the first comparison of the two sources or at the switch. If the connection breaks, both try to open the hub again. If a read has reported only events that it can't read by then, it opens the hub at the newest of them, unless it began at or behind a given event. Once a read has given out an event, it looks in the hub for the last one. If the hub gives it again, its number, time and offset have to match. If that event has gone, the newest one behind it that was reported as unreadable can still show that the place is right. If the hub gives a later event than these first, the read normally goes on with a gap item that says that events may be missing. If the hub has another event under the number of one of these, or refuses the place, the read ends with an error. If nothing comes, they try again, as long as the retry strategy and the limit of time allow it. They don't ask the hub for its newest event then. At a jump in the numbers, both normally ask the hub what it still holds, as .NET's do. If no answer helps and the read goes on, a gap item comes first. The question goes out over HTTPS. So far, it has met only servers of our own tests, and no real hub.
 
-**The next part in .NET is the other starts** for a read that goes from the files on to the hub: at a time, and from a checkpoint. In Rust, the next part is a run against a real hub.
+**The next part in .NET is the start from a checkpoint** for a read that goes from the files on to the hub. In Rust, the next part is a run against a real hub.
 
 What the partition cases leave out is listed on their page. The AMQP messages in `testdata/live/` are made up. The first
 59 recorded ones are in [`testdata/pairs/`](testdata/pairs/README.md), and more are to come ([#19](https://github.com/pcshrosbree/spruit/issues/19)).
