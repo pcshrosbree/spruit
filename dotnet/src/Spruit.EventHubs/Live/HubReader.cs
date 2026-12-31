@@ -122,6 +122,8 @@ internal sealed class HubReader
         _silence = new SilentLink(access, _range, answerTime, Hear)
         {
             Opens = () => _time?.Open(_jumps.Shown.Oldest),
+            // At the other starts, the newest known event stays the one that the hub named first (ITEM-18). The silent link hears of this one with the hub's next answer, before that is judged.
+            Shows = found => _time?.Show(found),
             Start = start is Start.Resume { Event.Position: var place, IsDue: var isDue }
                 ? new SilentPlace(place, isDue, From: null, Newest: null)
                 : default,

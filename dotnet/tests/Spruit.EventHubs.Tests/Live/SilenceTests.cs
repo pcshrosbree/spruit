@@ -1531,6 +1531,137 @@ public sealed class SilenceTests
         reader.Close();
     }
 
+    /// <summary>
+    /// The same, but the start would open its receiver at event 5 too: at the newest event, at the number of that one, or ahead of it. So this receiver is the one of the start, and nothing that it has brought is let go.
+    /// </summary>
+    [Theory]
+    [InlineData(null, new long[] { 5, 6, 7 }, new long[] { 6, 7 })]
+    [InlineData(null, new long[] { 6, 7 }, new long[] { 6, 7 })]
+    [InlineData(5L, new long[] { 5, 6 }, new long[] { 5, 6 })]
+    [InlineData(6L, new long[] { 5, 6 }, new long[] { 6 })]
+    [InlineData(8L, new long[] { 5, 7, 8 }, new long[] { 8 })]
+    public async Task Read_TheHubNamesLessAndTheReadBeginsAtTheLook_KeepsTheReceiver(
+        long? number,
+        long[] found,
+        long[] given
+    )
+    {
+        (HubReader reader, Task<PartitionItem> reading) = await SilentAtTheStartAsync(StartAt(number));
+        HubNames(newest: 2);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give([.. found.Select(static one => Message(one))]);
+        await ShouldKeepTheLookAsync(() => reading.IsCompleted);
+
+        await ShouldGiveAsync(reader, reading, given);
+
+        (_hub.Openings, _question.Asked).ShouldBe((2, 2));
+        reader.Close();
+    }
+
+    /// <summary>The start is at 0, and that is the newest event too. The hub is opened at its beginning there, which is the same place.</summary>
+    [Fact]
+    public async Task Read_TheHubNamesNoneAndTheReadBeginsAtTheFirstEventOfAll_KeepsTheReceiver()
+    {
+        HubNames(newest: 0);
+        HubReader reader = Reader(new Start.AtNumber(0));
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNamesNone();
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(Message(0), Message(1));
+        await ShouldKeepTheLookAsync(() => reading.IsCompleted);
+
+        await ShouldGiveAsync(reader, reading, 0, 1);
+
+        _hub.Places.ShouldBe([HubPlace.Beginning, HubPlace.At(0)]);
+        reader.Close();
+    }
+
+    /// <summary>The look brings only a later event. The rules of the start hold for it: the hub is asked what has gone before it, once.</summary>
+    [Theory]
+    [InlineData(null, 6)]
+    [InlineData(5L, 5)]
+    public async Task Read_TheHubNamesLessAndTheLookBringsALaterEvent_AsksWhatHasGone(long? number, long from)
+    {
+        (HubReader reader, Task<PartitionItem> reading) = await SilentAtTheStartAsync(StartAt(number));
+        HubNames(newest: 2);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(Message(8));
+        await ShouldKeepTheLookAsync(() => _question.Asked == 3);
+        HubNames(newest: 8, oldest: 8);
+
+        await ShouldReportAsync(
+            reader,
+            reading,
+            new Gap(GapReason.StartUnavailable, LastKnown: null, Position(8), Requested: from)
+        );
+        await ShouldGiveAsync(reader, ReadAsync(reader), 8);
+
+        (_hub.Openings, _question.Asked).ShouldBe((2, 3));
+        reader.Close();
+    }
+
+    /// <summary>
+    /// The later event has no time that can be used. It settles the look, and the rules of the start hold for it: the hub is asked what has gone before it, the gap item comes, and then its error ends the read.
+    /// </summary>
+    [Fact]
+    public async Task Read_TheHubNamesLessAndTheKeptEventCannotBeUsed_EndsTheRead()
+    {
+        (HubReader reader, Task<PartitionItem> reading) = await SilentAtTheStartAsync(new Start.Newest());
+        HubNames(newest: 2);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(Message(8, static own => own[5] = Text("x")));
+        await ShouldKeepTheLookAsync(() => _question.Asked == 3 || reading.IsCompleted);
+        (_question.Asked, reading.IsCompleted).ShouldBe((3, false));
+        HubNames(newest: 8, oldest: 8);
+
+        await ShouldReportAsync(reader, reading, StartGone(6));
+        LiveError error = (await ShouldFailAsync(reader, ReadAsync(reader))).Error.ShouldNotBeNull();
+
+        (error.Fault, error.SequenceNumber).ShouldBe((LiveFault.EnqueuedTimeUnusable, 8));
+        _hub.Openings.ShouldBe(2);
+    }
+
+    /// <summary>The look has brought something, and the reader has gone on with that receiver.</summary>
+    private async Task ShouldKeepTheLookAsync(Func<bool> hasGoneOn)
+    {
+        await UntilAsync(() => hasGoneOn() || _hub.Openings > 2);
+        _hub.Openings.ShouldBe(2);
+    }
+
+    /// <summary>The start is ahead at 8, and the look brings 6 without a time that can be used. That settles the look, and 6 is passed over like any event before the start.</summary>
+    [Fact]
+    public async Task Read_TheHubNamesLessAndAnEventBeforeTheStartCannotBeUsed_KeepsTheReceiver()
+    {
+        (HubReader reader, Task<PartitionItem> reading) = await SilentAtTheStartAsync(new Start.AtNumber(8));
+        HubNames(newest: 2);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(Message(6, static own => own[5] = Text("x")), Message(8));
+        await ShouldKeepTheLookAsync(() => reading.IsCompleted);
+
+        await ShouldGiveAsync(reader, reading, 8);
+
+        _hub.Openings.ShouldBe(2);
+        reader.Close();
+    }
+
+    /// <summary>The same, and then comes 6 again. The first one has been passed over on this receiver, so the number doesn't rise.</summary>
+    [Fact]
+    public async Task Read_TheHubNamesLessAndTheNumberDoesNotRiseBehindTheLook_EndsTheRead()
+    {
+        (HubReader reader, Task<PartitionItem> reading) = await SilentAtTheStartAsync(new Start.AtNumber(8));
+        HubNames(newest: 2);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(Message(6, static own => own[5] = Text("x")), Message(6));
+        await ShouldKeepTheLookAsync(() => reading.IsCompleted);
+
+        LiveError error = (await ShouldFailAsync(reader, reading)).Error.ShouldNotBeNull();
+
+        (error.Fault, error.SequenceNumber).ShouldBe((LiveFault.SequenceNumberNotRising, 6));
+    }
+
+    private static Start StartAt(long? number) => number is { } first ? new Start.AtNumber(first) : new Start.Newest();
+
     /// <summary>The hub has given its numbers anew. It has another event under the number 5, or hasn't come to it yet and refuses the place, or never had an event.</summary>
     [Theory]
     [InlineData("another event")]
@@ -1574,17 +1705,23 @@ public sealed class SilenceTests
     /// The first try to look at event 5 comes to nothing. The next one looks there again. At the start itself, the new history could give its own events 3 and 4 without a sign.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Read_TheLookAtTheNewestEventFails_IsMadeAgain(bool opens)
+    [InlineData("nothing comes")]
+    [InlineData("the link breaks")]
+    [InlineData("it doesn't open")]
+    public async Task Read_TheLookAtTheNewestEventFails_IsMadeAgain(string how)
     {
         (HubReader reader, Task<PartitionItem> reading) = await SilentAtTheStartAsync(new Start.AtNumber(3), tries: 2);
-        _hub.Next.Enqueue(opens ? null : s_busy);
+        _hub.Next.Enqueue(how is "it doesn't open" ? s_busy : null);
         _hub.Next.Enqueue(s_refused);
         HubNames(newest: 2);
-        if (opens)
+        if (how is "nothing comes")
         {
             await LookInVainAsync(openings: 2);
+        }
+        else if (how is "the link breaks")
+        {
+            await UntilAsync(() => _hub.Openings == 2);
+            _hub.End(s_broken);
         }
 
         await ShouldReportAsync(reader, reading, new Gap(GapReason.PositionMismatch, LastKnown: null, NextFound: null));

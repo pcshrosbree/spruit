@@ -500,7 +500,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
         silence.Steps.BeginAnew();
         if (_sought is (NewestMeans.BeforeNewest, _))
         {
-            return CompareWithNewest(messages[0]);
+            return CompareWithNewest(messages);
         }
         if (_proof is not null)
         {
@@ -512,12 +512,13 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
     }
 
     /// <summary>
-    /// The hub had named less than <see cref="SilentPlace.Newest"/>, another event under that number, or none at all, and was opened at that event. That one, or a later one, says nothing against the start: the
-    /// receiver is opened there again, since the hub can still hold events from there on. What came here is let go. If nobody can tell which one it is, the read ends.
+    /// The hub had named less than <see cref="SilentPlace.Newest"/>, another event under that number, or none at all, and was opened at that event. That one, or a later one, says nothing against the start. If
+    /// the start is at this very place, the receiver stays, and all that it has brought counts (decision 0185). Otherwise the hub is opened at the start again, since it can still hold events from there on, and
+    /// what came here is let go. If an event with no greater number can't be compared, the read ends.
     /// </summary>
-    private LastingDelivery? CompareWithNewest(ReadOnlyMemory<byte> message)
+    private LastingDelivery? CompareWithNewest(IReadOnlyList<ReadOnlyMemory<byte>> messages)
     {
-        LiveReading reading = _look!.Read(message.Span);
+        LiveReading reading = _look!.Read(messages[0].Span);
         if (reading.Error is { } error && !(error.SequenceNumber > silence.Start.Newest?.SequenceNumber))
         {
             return EndByAnswer(LiveFailure.Of(error));
@@ -531,6 +532,21 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
         )
         {
             return EndByAnswer(LiveFailure.Of(new Mismatch(new Reference(newest, silence.NewestOffset), found)));
+        }
+        if (silence.Start.Newest is { } looked && Place.IsAt(looked.SequenceNumber))
+        {
+            _rest = new LastingDelivery(messages);
+            IsProven();
+            return null;
+        }
+        // The program doesn't get these from here, but the hub has returned them.
+        for (int at = 0; at < messages.Count; at++)
+        {
+            LiveReading shown = at == 0 ? reading : _look.Read(messages[at].Span);
+            if (shown.Error is null)
+            {
+                silence.Shows?.Invoke(Which(shown).Event);
+            }
         }
         LetGoOfTheReceiver();
         return null;

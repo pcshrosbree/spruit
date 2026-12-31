@@ -70,6 +70,16 @@ internal readonly record struct HubPlace
     /// <summary>Behind the event with this offset.</summary>
     public static HubPlace After(string offset) => new(HubPlaceKind.AfterOffset, offset: offset);
 
+    /// <summary>Whether it is the same place as <see cref="At(long)"/> with this number, whatever the hub still holds.</summary>
+    public bool IsAt(long number) =>
+        Kind switch
+        {
+            HubPlaceKind.AtNumber => Number == number,
+            HubPlaceKind.AfterNumber => Number == number - 1,
+            HubPlaceKind.Beginning => number == 0,
+            _ => false,
+        };
+
     /// <summary>Behind this time. The hub knows whole milliseconds, so a finer time counts as the millisecond that it lies in.</summary>
     public static HubPlace After(DateTimeOffset time) => new(HubPlaceKind.AfterTime, time: time);
 }
