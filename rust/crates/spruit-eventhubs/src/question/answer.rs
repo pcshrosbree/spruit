@@ -7,7 +7,7 @@ use crate::event::time;
 
 /// The most bytes that an answer can have. The one that Microsoft shows has about 1,200. Whoever answers in the hub's place can
 /// send more (decision 0077).
-pub(super) const MOST_BYTES: usize = 64 * 1024;
+pub(crate) const MOST_BYTES: usize = 64 * 1024;
 
 const ATOM: &str = "http://www.w3.org/2005/Atom";
 const SERVICE_BUS: &str = "http://schemas.microsoft.com/netservices/2010/10/servicebus/connect";

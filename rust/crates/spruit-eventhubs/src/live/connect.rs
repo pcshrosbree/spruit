@@ -18,7 +18,7 @@ use super::progress::Progress;
 use crate::threads::Threads;
 use lookup::{Lookup, NoAddress};
 
-mod lookup;
+pub(super) mod lookup;
 mod tls;
 
 pub(crate) use tls::Stream;
@@ -158,4 +158,4 @@ fn next_number() -> ConnectionNumber {
     clippy::arithmetic_side_effects,
     reason = "a test reports failure by panicking"
 )]
-mod tests;
+pub(super) mod tests;

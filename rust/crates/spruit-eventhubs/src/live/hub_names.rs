@@ -8,6 +8,7 @@ use std::hash::{BuildHasher, Hasher, RandomState};
 
 use super::connect::Host;
 use super::talk::Names;
+use crate::question::PartitionQuestion;
 use crate::setting::{SettingFault, check_consumer_group, check_host, check_hub, check_partition};
 
 /// One partition of a hub, as one consumer group sees it.
@@ -52,6 +53,23 @@ impl HubNames {
             group: group.to_owned(),
             partition: partition.to_owned(),
         })
+    }
+
+    pub(super) fn namespace(&self) -> &str {
+        &self.namespace
+    }
+
+    pub(super) fn connect_to(&self) -> Option<&str> {
+        self.connect_to.as_deref()
+    }
+
+    /// What a question about this partition is about.
+    pub(super) fn question(&self) -> PartitionQuestion<'_> {
+        PartitionQuestion {
+            hub: &self.hub,
+            group: &self.group,
+            partition: &self.partition,
+        }
     }
 
     pub(crate) fn host(&self) -> Host {

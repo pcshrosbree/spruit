@@ -13,7 +13,7 @@ mod hub_fields_tests;
 #[cfg(feature = "storage")]
 mod hub_names_tests;
 #[cfg(feature = "storage")]
-mod hub_question_tests;
+pub(crate) mod hub_question_tests;
 mod hub_tests;
 #[cfg(feature = "storage")]
 mod hub_tokens_tests;
@@ -32,6 +32,8 @@ pub(crate) mod messages;
 mod open_again_random_tests;
 #[cfg(feature = "storage")]
 mod open_again_tests;
+#[cfg(feature = "storage")]
+mod question_over_https_tests;
 mod reader_tests;
 mod sections_tests;
 mod sha256;

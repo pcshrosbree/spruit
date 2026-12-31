@@ -1,6 +1,7 @@
 //! What the reader needs of a hub beside its messages: how far the partition goes.
 
 use crate::question::PartitionRange;
+use crate::retry::run::SharedPanic;
 
 /// Asks a hub how far a partition goes.
 ///
@@ -18,7 +19,7 @@ pub(crate) trait HubQuestion {
 }
 
 /// Why a question has no answer. It has no text of the hub's, nor of a library's.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum NoRange {
     #[error("the credential gave no token")]
     NoToken,
@@ -41,9 +42,9 @@ pub(crate) enum NoRange {
     NotValid,
     #[error("memory ran out")]
     OutOfMemory,
-    /// The one with which the token is fetched.
-    #[error("the program's own retry strategy failed")]
-    StrategyFailed,
+    /// The one with which the token is fetched. Its panic goes on to the program.
+    #[error("the program's own retry strategy panicked")]
+    StrategyPanicked(SharedPanic),
     #[error("the question failed")]
     Other,
 }
@@ -61,7 +62,7 @@ pub(crate) enum AfterNoRange {
 
 impl NoRange {
     /// By ITEM-18, "A jump in a live read".
-    pub(crate) fn then(self) -> AfterNoRange {
+    pub(crate) const fn then(&self) -> AfterNoRange {
         match self {
             Self::NoConnection
             | Self::BrokenOff
@@ -73,7 +74,7 @@ impl NoRange {
             | Self::NotFound
             | Self::RightRefused
             | Self::Other => AfterNoRange::GiveUp,
-            Self::OutOfMemory | Self::StrategyFailed => AfterNoRange::EndTheRead,
+            Self::OutOfMemory | Self::StrategyPanicked(_) => AfterNoRange::EndTheRead,
         }
     }
 }

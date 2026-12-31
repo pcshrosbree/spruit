@@ -2,10 +2,9 @@
 //!
 //! Beside the crate's own tests, only a build with `--cfg spruit_first_read` has this. It can change or go at any time.
 //!
-//! Nothing asks the hub over HTTPS yet. So a jump in the hub's numbers always gives a gap item here, since nobody can say what it means.
+//! At a jump in the hub's numbers, it asks the hub over HTTPS what that means, with a token of its own.
 
 use std::fmt;
-use std::future::ready;
 use std::io;
 use std::num::NonZeroUsize;
 use std::pin::{Pin, pin};
@@ -26,6 +25,7 @@ use super::hub_tokens::HubTokens;
 use super::hub_tries::{HubAccess, USUAL_LIMIT};
 use super::live_read::{LiveRead, LiveReadError, Trouble};
 use super::progress::Progress;
+use super::question_over_https::{QuestionClient, QuestionOverHttps, Way};
 use super::reader::LiveError;
 use super::steps::LiveStart;
 use crate::Timestamp;
@@ -42,6 +42,7 @@ use crate::question::PartitionRange;
 use crate::retry::backoff::Backoff;
 use crate::retry::programs_own::Shared;
 use crate::storage::first_read::{FirstReadError, FirstReadSource, files_of, kind_of, storage_of};
+use crate::storage::token_keeper::TokenKeeper;
 
 /// So many messages and bytes wait at most. They are this trial's own.
 const ROOM: Room = Room {
@@ -358,7 +359,7 @@ fn hub_of(
     source: FirstHubSource<'_>,
     credential: Arc<dyn TokenCredential>,
     heard: HeardFromTheHub,
-) -> Result<TrialPartition<TlsDial>, FirstHubEnd> {
+) -> Result<TrialPartition<TlsDial, QuestionOverHttps>, FirstHubEnd> {
     let names = HubNames::of(
         source.host,
         None,
@@ -369,19 +370,35 @@ fn hub_of(
     // Which of them is wrong, and never what it is (decision 0059, point 5).
     .map_err(|fault| FirstHubEnd::of(format!("setting of the hub: {fault:?}")))?;
     let dial = TlsDial::new(Connector::new(), &names);
+    let client = QuestionClient::of(&names);
+    let way = Way::to(client, names.clone());
+    let of_the_questions = TokenKeeper::for_a_hub(
+        Arc::clone(&credential),
+        Arc::<Backoff>::default(),
+        Arc::default(),
+        since_1970,
+    );
+    let question = QuestionOverHttps::new(Arc::new(way), Arc::new(of_the_questions));
     let tokens = HubTokens::new(credential, since_1970);
-    Ok(TrialPartition::new(dial, names, tokens, heard))
+    Ok(TrialPartition::new(dial, names, tokens, question, heard))
 }
 
-/// A partition whose hub answers no question, and whose bytes are copied.
+/// A partition whose bytes over AMQP are copied. What goes over HTTPS isn't.
 #[derive(Clone)]
-pub(super) struct TrialPartition<D> {
+pub(super) struct TrialPartition<D, Q> {
     partition: RealPartition<Copying<D>>,
+    question: Q,
     connections: Arc<AtomicU64>,
 }
 
-impl<D: Dial> TrialPartition<D> {
-    pub(super) fn new(dial: D, names: HubNames, tokens: HubTokens, heard: HeardFromTheHub) -> Self {
+impl<D: Dial, Q: HubQuestion> TrialPartition<D, Q> {
+    pub(super) fn new(
+        dial: D,
+        names: HubNames,
+        tokens: HubTokens,
+        question: Q,
+        heard: HeardFromTheHub,
+    ) -> Self {
         let connections = Arc::<AtomicU64>::default();
         let dial = Copying {
             dial,
@@ -390,12 +407,13 @@ impl<D: Dial> TrialPartition<D> {
         };
         Self {
             partition: RealPartition::new(dial, names, tokens, ROOM),
+            question,
             connections,
         }
     }
 }
 
-impl<D: Dial> HubPartition for TrialPartition<D> {
+impl<D: Dial, Q> HubPartition for TrialPartition<D, Q> {
     type Receiver = RealReceiver;
 
     fn open(
@@ -406,9 +424,9 @@ impl<D: Dial> HubPartition for TrialPartition<D> {
     }
 }
 
-impl<D: Dial> HubQuestion for TrialPartition<D> {
+impl<D: Dial, Q: HubQuestion> HubQuestion for TrialPartition<D, Q> {
     fn asks(&self) -> impl Future<Output = Result<PartitionRange, NoRange>> + Send + 'static {
-        ready(Err(NoRange::Other))
+        self.question.asks()
     }
 }
 
@@ -499,8 +517,8 @@ where
 }
 
 /// The same for a hub in a test. Without `files`, it is a read of the hub alone, and `start` says where that begins.
-pub(super) async fn reads<D: Dial>(
-    hub: TrialPartition<D>,
+pub(super) async fn reads<D: Dial, Q: HubQuestion + Clone>(
+    hub: TrialPartition<D, Q>,
     files: Option<MemoryRead<'_>>,
     start: LiveStart,
     mut each: impl FnMut(FirstHubItem<'_>),

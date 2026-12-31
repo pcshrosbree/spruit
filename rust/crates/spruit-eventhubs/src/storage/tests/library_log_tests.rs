@@ -20,6 +20,7 @@ use super::file_part_tests::{answer_with, listed};
 use super::server::{Server, Step, answer, one_file, page};
 use super::token_keeper_tests::{Scripted, Way, keeper};
 use crate::date_clock::since_1970;
+use crate::http_client::tests::{keeps_the_log, the_log};
 use crate::retry::run::Sender;
 use crate::retry::{RequestKind, RetryFailure};
 use crate::storage::Unusable;
@@ -269,6 +270,7 @@ async fn round(asks: Asks, is_refused: bool) -> (Collector, String) {
 /// Each kind of request, with an answer and with a refusal.
 #[tokio::test]
 async fn what_the_library_logs_never_has_the_token() {
+    keeps_the_log();
     for asks in ALL {
         for is_refused in [false, true] {
             let (caught, request) = round(asks, is_refused).await;
@@ -277,6 +279,9 @@ async fn what_the_library_logs_never_has_the_token() {
             assert!(!caught.has_token(), "{about}: the token is in the log");
         }
     }
+    // The HTTP client below the library writes to another one. The host shows that its entries were caught.
+    let clients_own = the_log();
+    assert!(clients_own.contains(HOST) && !clients_own.contains(TOKEN));
 }
 
 /// Nobody's entries have it, those of the HTTP client below the library included (decision 0135, point 3).

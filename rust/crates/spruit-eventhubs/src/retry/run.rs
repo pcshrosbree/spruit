@@ -583,6 +583,15 @@ pub(crate) struct PanicPayload(Option<Box<dyn Any + Send>>);
 #[derive(Debug, Clone)]
 pub(crate) struct SharedPanic(Arc<Lock<Option<PanicPayload>>>);
 
+/// Two are equal if they are the same one, whoever holds it.
+impl PartialEq for SharedPanic {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for SharedPanic {}
+
 impl SharedPanic {
     pub(crate) fn of(panic: PanicPayload) -> Self {
         Self(Arc::new(Lock::new(Some(panic))))

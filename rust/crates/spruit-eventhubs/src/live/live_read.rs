@@ -544,6 +544,10 @@ where
                 self.ready.extend(gap.map(|gap| Ok(Item::Gap(gap))));
                 self.ready.push_back(Ok(held.item));
             }
+            // Neither the item nor the event comes out before it.
+            Err(NoRange::StrategyPanicked(panic)) => {
+                self.fails(LiveReadError::StrategyPanicked(panic));
+            }
             Err(why) => self.fails(LiveReadError::NotAsked {
                 why,
                 last_sequence_number: held.last_sequence_number,

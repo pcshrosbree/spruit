@@ -50,12 +50,12 @@ impl Token {
         })
     }
 
-    pub(super) fn header(&self) -> &HeaderValue {
+    pub(crate) fn header(&self) -> &HeaderValue {
         &self.header
     }
 
     /// Storage has answered 401 to a request with this token. Every try that holds it sees that from now on.
-    pub(super) fn was_refused(&self) {
+    pub(crate) fn was_refused(&self) {
         self.known.is_refused.store(true, Ordering::Relaxed);
     }
 

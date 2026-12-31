@@ -13,8 +13,10 @@ use tokio::task;
 use tokio::time::{self, Instant};
 
 use super::shared_desk::SharedDesk;
+use super::token::Token;
 use super::token_desk::{Came, Goes, HowGone, LONGEST_ATTEMPT, Outcome, TryLook};
 use super::token_sender::AskedCredential;
+use crate::credential_call::Wanted;
 use crate::retry::clock::{GrantedWait, passes};
 use crate::retry::outermost::{Promise, may_block};
 use crate::retry::owed::OwedEnd;
@@ -129,6 +131,7 @@ pub(super) struct TokenRun {
     panic: Option<(SharedPanic, Instant)>,
     strategy: Shared<dyn RetryStrategy>,
     credential: Shared<dyn TokenCredential>,
+    wanted: &'static Wanted<Token>,
     hub: Arc<StorageMemory>,
     desk: Arc<SharedDesk>,
     changes: watch::Receiver<()>,
@@ -142,12 +145,14 @@ impl TokenRun {
         hub: Arc<StorageMemory>,
         strategy: Shared<dyn RetryStrategy>,
         credential: Shared<dyn TokenCredential>,
+        wanted: &'static Wanted<Token>,
     ) -> Self {
         Self {
             owed: None,
             panic: None,
             strategy,
             credential,
+            wanted,
             hub,
             changes: desk.changes(),
             desk,
@@ -311,7 +316,8 @@ impl TokenRun {
         let is_received = move |came: &Came| {
             desk.step_without_date(|desk, _| desk.answer_is_received(fetch, came, &hub));
         };
-        let mut asked = AskedCredential::asking(&Handle::current(), credential, is_received);
+        let mut asked =
+            AskedCredential::asking_for(self.wanted, &Handle::current(), credential, is_received);
         let (look, came) = self.looks_at_the_try(fetch, called, &mut asked).await;
         match (look, came) {
             (TryLook::TokenCame, Some(came)) => self.stores(fetch, came),

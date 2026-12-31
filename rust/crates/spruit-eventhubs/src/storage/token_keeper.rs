@@ -11,9 +11,11 @@ use tokio::time::Instant;
 
 use super::held_place::{AskedHere, HeldPlace};
 use super::shared_desk::SharedDesk;
-use super::token::Mark;
+use super::token::{Mark, Token};
 use super::token_desk::{Answer, GoesOut, Need, Own, Taken};
 use super::token_run::{RunPromise, SharedRun, TokenRun};
+use super::token_sender::{FOR_A_HUB, FOR_STORAGE};
+use crate::credential_call::Wanted;
 use crate::date_clock::DateClock;
 use crate::retry::StorageMemory;
 use crate::retry::clock::TimeLimit;
@@ -23,12 +25,13 @@ use crate::retry::run::NotReady;
 use crate::retry::steps::WhyNoToken;
 use crate::retry::strategy::RetryStrategy;
 
-/// One for each open hub.
+/// Each open hub has one for storage, and one for the questions that go to the hub over HTTPS.
 ///
 /// The program has to make its credential for the storage account's tenant. If storage names another one, nothing here can ask for a token
 /// of that tenant: Azure's interface for a credential has no place for it in Rust (decision 0124, points 1 and 3).
 pub(crate) struct TokenKeeper {
     credential: Shared<dyn TokenCredential>,
+    wanted: &'static Wanted<Token>,
     strategy: Shared<dyn RetryStrategy>,
     hub: Arc<StorageMemory>,
     desk: Arc<SharedDesk>,
@@ -54,8 +57,29 @@ impl TokenKeeper {
         hub: Arc<StorageMemory>,
         since_1970: DateClock,
     ) -> Self {
+        Self::wanting(FOR_STORAGE, credential, strategy, hub, since_1970)
+    }
+
+    /// For questions to a hub. `memory` is of these questions alone: what storage has had says nothing about the hub.
+    pub(crate) fn for_a_hub(
+        credential: Arc<dyn TokenCredential>,
+        strategy: Arc<dyn RetryStrategy>,
+        memory: Arc<StorageMemory>,
+        since_1970: DateClock,
+    ) -> Self {
+        Self::wanting(FOR_A_HUB, credential, strategy, memory, since_1970)
+    }
+
+    fn wanting(
+        wanted: &'static Wanted<Token>,
+        credential: Arc<dyn TokenCredential>,
+        strategy: Arc<dyn RetryStrategy>,
+        hub: Arc<StorageMemory>,
+        since_1970: DateClock,
+    ) -> Self {
         Self {
             credential: Shared::of(credential),
+            wanted,
             strategy: Shared::of(strategy),
             hub,
             desk: Arc::new(SharedDesk::new(since_1970)),
@@ -128,6 +152,20 @@ impl TokenKeeper {
         Ok(())
     }
 
+    /// The token for a question to a hub, which has one try.
+    ///
+    /// A good one that is held is used as it is, also in its last five minutes: a question has less time than the 30 seconds with which a request may wait for
+    /// the next one (decision 0107, point 4). So a token is fetched only if there is no good one. It has no limit of its own: whoever asks drops it.
+    pub(crate) async fn for_a_question(&self) -> Result<Token, NotReady> {
+        let limit = TimeLimit::starting_now(None);
+        let place = HeldPlace::default();
+        self.token(Need::Good, &mut None, limit, &place).await?;
+        let goes_out = self.try_goes_out();
+        goes_out
+            .map(|goes_out| goes_out.token)
+            .ok_or(NotReady::NoToken(WhyNoToken::SpruitIsAtFault))
+    }
+
     /// The same, and the token that is held then. That is no look.
     #[cfg(test)]
     pub(super) async fn gets(
@@ -136,7 +174,7 @@ impl TokenKeeper {
         own: &mut Option<Own>,
         limit: TimeLimit,
         place: &HeldPlace,
-    ) -> Result<super::token::Token, NotReady> {
+    ) -> Result<Token, NotReady> {
         self.token(need, own, limit, place).await?;
         let held = self.desk.step_without_date(|desk, _| desk.held_token());
         Ok(held.unwrap())
@@ -159,6 +197,7 @@ impl TokenKeeper {
             Arc::clone(&self.hub),
             self.strategy.clone(),
             self.credential.clone(),
+            self.wanted,
         ));
         // The promise is there before the fetch is. If no task gets it, those who wait hear that Spruit is at fault.
         let promise = RunPromise::new(Arc::clone(&self.desk), Arc::clone(&run));

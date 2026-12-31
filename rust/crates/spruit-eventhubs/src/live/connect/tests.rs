@@ -42,8 +42,8 @@ async fn soon<T>(what: &str, waits: impl Future<Output = T>) -> T {
 }
 
 /// Whoever signs certificates in a test.
-struct Root {
-    certificate: Certificate,
+pub(in crate::live) struct Root {
+    pub(in crate::live) certificate: Certificate,
     issuer: Issuer<'static, KeyPair>,
 }
 
@@ -67,7 +67,7 @@ fn valid(params: &mut CertificateParams, from: i64, to: i64) {
 }
 
 impl Root {
-    fn new() -> Self {
+    pub(in crate::live) fn new() -> Self {
         Self::named("A root of Spruit's tests")
     }
 
@@ -86,7 +86,7 @@ impl Root {
     }
 
     /// A server with a certificate for `name`, valid between these hours.
-    fn server(&self, name: &str, from: i64, to: i64) -> TlsAcceptor {
+    pub(in crate::live) fn server(&self, name: &str, from: i64, to: i64) -> TlsAcceptor {
         let mut params = CertificateParams::new(vec![name.to_owned()]).unwrap();
         params.distinguished_name.push(DnType::CommonName, name);
         params
@@ -114,7 +114,7 @@ impl Root {
 
 /// What a server has seen of one connection.
 #[derive(Debug, PartialEq, Eq)]
-enum Seen {
+pub(in crate::live) enum Seen {
     /// The end, before any byte.
     Nothing,
     /// The handshake began and failed.
@@ -132,7 +132,7 @@ enum Seen {
 }
 
 /// A port of this machine, and what a server with TLS sees there of its first connection.
-async fn serves(acceptor: TlsAcceptor) -> (SocketAddr, JoinHandle<Seen>) {
+pub(in crate::live) async fn serves(acceptor: TlsAcceptor) -> (SocketAddr, JoinHandle<Seen>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let seen = tokio::spawn(async move {
@@ -327,7 +327,7 @@ async fn a_false_certificate_gets_nothing_of_ours() {
 }
 
 /// The client had looked at the server's certificate, and sent nothing.
-async fn was_refused(seen: JoinHandle<Seen>, case: &str) {
+pub(in crate::live) async fn was_refused(seen: JoinHandle<Seen>, case: &str) {
     match soon("the server", seen).await.unwrap() {
         #[cfg(windows)]
         Seen::BrokenOff { .. } => {}

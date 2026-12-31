@@ -13,7 +13,7 @@ use azure_core::http::headers::Headers;
 use azure_core::http::policies::{Policy, PolicyResult};
 use azure_core::http::{AsyncRawResponse, Context, Method, Request, StatusCode, Url};
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_LENGTH, HeaderMap, TRANSFER_ENCODING};
-use reqwest::{Client, ClientBuilder, Response, redirect};
+use reqwest::{Client, Response};
 
 use super::Unusable;
 use super::answer_head::{AnswerHead, only};
@@ -25,6 +25,7 @@ use super::page_bounds::{self, MOST_BYTES};
 use super::page_shape;
 use super::token::Token;
 use crate::date_clock::DateClock;
+use crate::http_client;
 use crate::retry::RetryFailure;
 use crate::retry::silence::Hearing;
 use crate::retry::steps::TryFailure;
@@ -95,20 +96,10 @@ impl Wire {
         lookup: Lookup,
         since_1970: DateClock,
     ) -> Result<Self, NoClient> {
-        let client = with_our_encryption(Client::builder())
-            // A program can turn on any of these for all that use this HTTP client: by a Cargo feature, or by its environment.
-            .no_gzip()
-            .no_brotli()
-            .no_zstd()
-            .no_deflate()
-            .no_hickory_dns()
+        let client = http_client::common()
             .dns_resolver(lookup)
-            .no_proxy()
-            .http1_only()
-            // What would send a request again, or another one.
-            .redirect(redirect::Policy::none())
-            .retry(reqwest::retry::never());
-        let client = without_time_limit(client).build().map_err(|_| NoClient)?;
+            .build()
+            .map_err(|_| NoClient)?;
         Ok(Self {
             client,
             origin: container.origin().ascii_serialization(),
@@ -312,30 +303,6 @@ impl Wire {
         }
         Ok(page)
     }
-}
-
-/// What Windows brings, also if the program has turned on `rustls` for this HTTP client (decision 0099, point 3).
-#[cfg(windows)]
-fn with_our_encryption(client: ClientBuilder) -> ClientBuilder {
-    client.tls_backend_native()
-}
-
-/// `rustls`, also if the program has turned on what the system brings. The calculations are done by `aws-lc` (decision 0099, point 3), or by
-/// another library if the program has installed one for its whole process.
-#[cfg(not(windows))]
-fn with_our_encryption(client: ClientBuilder) -> ClientBuilder {
-    client.tls_backend_rustls()
-}
-
-/// On Linux, the HTTP client would let the system close a connection whose bytes nobody confirms.
-#[cfg(target_os = "linux")]
-fn without_time_limit(client: ClientBuilder) -> ClientBuilder {
-    client.tcp_user_timeout(None)
-}
-
-#[cfg(not(target_os = "linux"))]
-fn without_time_limit(client: ClientBuilder) -> ClientBuilder {
-    client
 }
 
 /// The most digits that a length can have (ITEM-24).
