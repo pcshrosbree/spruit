@@ -1,5 +1,6 @@
 //! The hash with a secret key (CHECK-14).
 
+use hmac::digest::Key;
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 
@@ -10,9 +11,6 @@ use crate::RunName;
 
 /// How many random bytes the key has.
 const KEY: usize = 32;
-
-/// SHA-256 works on blocks of this many bytes.
-const BLOCK: usize = 64;
 
 /// How many bytes of a hash are kept.
 pub(super) const HASH: usize = 16;
@@ -49,13 +47,14 @@ impl KeyedHash {
     ) -> Result<Self, NoRandomBits> {
         let mut key = [0; KEY];
         source(&mut key).map_err(NoRandomBits::new)?;
-        // HMAC itself fills a key that is shorter than a block with zeros. With a whole block, the call can't fail.
-        let mut block = [0; BLOCK];
+        // The function takes a whole block, which begins as zeros. HMAC itself fills a key that is shorter than a block with zeros, so the
+        // hash is the same as with the short key.
+        let mut block = Key::<Hmac<Sha256>>::default();
         for (to, from) in block.iter_mut().zip(key) {
             *to = from;
         }
         Ok(Self {
-            start: Hmac::new(&block.into()),
+            start: Hmac::new(&block),
         })
     }
 
