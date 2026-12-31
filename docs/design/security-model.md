@@ -94,7 +94,7 @@ Design, for storage:
   read has no limit ([decision 0085](../decisions/0085-how-long-spruit-waits-for-storage.md), points 1 to 5).
 
 For the hub, the contributor guides demand that its bytes count as untrusted and that every buffer is bounded ([.NET](../contributing/dotnet.md#untrusted-input), [Rust](../contributing/rust.md#untrusted-input)). *Built, not yet exposed,*
-in .NET: once the login is done, a frame from the hub can have at most 64 KiB. The hub's answer to a token can have at most 64 KiB too, and a connection that brings no byte for two minutes ends. A message can have at most 2 MiB, and Spruit asks the hub for no more messages than may wait. If the hub sends a larger one or more than that, if the numbers of its deliveries have a hole, or if it takes back a message that it has begun to send,
+in both languages: once the login is done, a frame from the hub can have at most 64 KiB. The hub's answer to a token can have at most 64 KiB too, and a connection that brings no byte for two minutes ends. A message can have at most 2 MiB, and Spruit asks the hub for no more messages than may wait. If the hub sends a larger one or more than that, if the numbers of its deliveries have a hole, or if it takes back a message that it has begun to send,
 the read ends with an error. Nothing comes out of a message that was taken back, even if what has come of it can be read as an event. The settings for these limits, and the limit in bytes, are designed ([decision 0123](../decisions/0123-limits-of-a-live-read.md)). Other limits are [open](#open-questions), some of those on time too. By the design so far, one wait has no end: if Capture has stalled, and the hub doesn't answer the switch to it
 ([decision 0085](../decisions/0085-how-long-spruit-waits-for-storage.md), "Not settled here"; [#40](https://github.com/pcshrosbree/spruit/issues/40)).
 
@@ -117,7 +117,7 @@ Design:
 - **A token for storage goes to the container's own host alone.** Before each request, Spruit compares the scheme, the host and the port with the container's address, and sends nothing if one differs. It follows no redirect.
   What your credential throws, or in Rust the error that it gives back, stands in no error of Spruit's, since its text can hold a secret. This is *built, not yet exposed*.
 - **A token for a hub is never used for storage, and a token for storage never for a hub.** Spruit asks your credential for each with the scope of that service. What your credential throws stands in no error about the hub either.
-  In .NET, this is *built, not yet exposed*.
+  This is *built, not yet exposed*. In Rust, Spruit overwrites the frame that it writes with a token in it. The token as your credential gave it isn't Spruit's to overwrite.
 - **Spruit's errors about storage use its own words.** They hold no text of storage or of its library, because Spruit doesn't control what stands in it. The same goes for its logs and traces
   ([decision 0072](../decisions/0072-the-storage-library.md), point 11).
 
@@ -253,7 +253,7 @@ Spruit promises nothing on these points today. These are the ones that matter mo
 
 | Question | Related work |
 | --- | --- |
-| How large may an answer of the hub over AMQP be, other than the one to a token, and one of a proxy or a WebSocket server? And how much may a hub send that nobody asked for, such as many small frames, or sessions that it opens by itself? | Decisions [0077](../decisions/0077-how-the-reader-asks-the-hub.md) and [0101](../decisions/0101-how-spruit-connects.md) ask for limits on answers and give no values. For the hub's answer over HTTPS, both libraries have one: 64 KiB. In .NET, its answer to a token over AMQP has the same, and a message has 2 MiB |
+| How large may an answer of the hub over AMQP be, other than the one to a token, and one of a proxy or a WebSocket server? And how much may a hub send that nobody asked for, such as many small frames, or sessions that it opens by itself? | Decisions [0077](../decisions/0077-how-the-reader-asks-the-hub.md) and [0101](../decisions/0101-how-spruit-connects.md) ask for limits on answers and give no values. For the hub's answer over HTTPS, both libraries have one: 64 KiB. Its answer to a token over AMQP has the same in both, and a message has 2 MiB |
 | How long does a read wait for the hub, for a checkpoint store or for a coordinator? | [#40](https://github.com/pcshrosbree/spruit/issues/40) for one wait on the hub, and "Not settled here" in [decision 0085](../decisions/0085-how-long-spruit-waits-for-storage.md) |
 | What happens with a checkpoint that is damaged, or that somebody has changed on purpose? | [#31](https://github.com/pcshrosbree/spruit/issues/31) has the open points on checkpoints, but not this one |
 | How does a store refuse the write of a former owner? | [#31](https://github.com/pcshrosbree/spruit/issues/31) |

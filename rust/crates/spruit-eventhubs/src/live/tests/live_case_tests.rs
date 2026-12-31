@@ -2,17 +2,20 @@
 
 use std::collections::{BTreeSet, VecDeque};
 use std::fs;
+use std::num::NonZeroUsize;
 use std::path::Path;
 use std::pin::pin;
-use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 
 use super::bytes::hex;
+use super::speaking_hub::{SpeakingHub, WithAnswers, good_tokens, looks, settles};
 use super::stand_in::{HandsOver, StandIn};
 use crate::canonical_form::{cases, json_of, milliseconds, reference, written, written_gap};
 use crate::capture::limits::Limits;
+use crate::live::hub::{HubPartition, Room};
+use crate::live::hub_question::HubQuestion;
 use crate::live::live_read::{LiveRead, LiveReadError};
 use crate::live::reader::{LiveError, LiveFault};
 use crate::live::steps::LiveStart;
@@ -156,14 +159,19 @@ fn error_name(error: &LiveReadError) -> &'static str {
 }
 
 /// What came until the read rests, or until its end. Whether it rests.
-fn takes(read: &mut LiveRead<StandIn>, asked: &Value, lines: &mut Vec<Value>) -> bool {
+async fn takes<P: HubPartition<Receiver: 'static> + HubQuestion>(
+    read: &mut LiveRead<P>,
+    asked: &Value,
+    lines: &mut Vec<Value>,
+) -> bool {
     loop {
-        let next = pin!(read.next()).poll(&mut Context::from_waker(Waker::noop()));
+        let Some(next) = looks(pin!(read.next())).await else {
+            return true;
+        };
         match next {
-            Poll::Pending => return true,
-            Poll::Ready(None) => return false,
-            Poll::Ready(Some(Ok(Item::Gap(gap)))) => lines.push(written_gap(&gap)),
-            Poll::Ready(Some(Ok(Item::Events(events)))) => {
+            None => return false,
+            Some(Ok(Item::Gap(gap))) => lines.push(written_gap(&gap)),
+            Some(Ok(Item::Events(events))) => {
                 let before = lines.len();
                 for event in events.events() {
                     let mut line = written(event, asked["include_offset"].as_bool().unwrap());
@@ -172,7 +180,7 @@ fn takes(read: &mut LiveRead<StandIn>, asked: &Value, lines: &mut Vec<Value>) ->
                 }
                 assert!(lines.len() > before, "a batch is empty");
             }
-            Poll::Ready(Some(Err(error))) => {
+            Some(Err(error)) => {
                 if let LiveReadError::PositionMismatch(events) = &error {
                     assert!(events.found == reference(&asked["other_event"]));
                 }
@@ -182,15 +190,21 @@ fn takes(read: &mut LiveRead<StandIn>, asked: &Value, lines: &mut Vec<Value>) ->
     }
 }
 
-fn play(folder: &Path, asked: &Value, start: LiveStart, hands_over: HandsOver) {
+async fn play<P: HubPartition<Receiver: 'static> + HubQuestion>(
+    folder: &Path,
+    asked: &Value,
+    hands_over: HandsOver,
+    partition: impl FnOnce(&StandIn) -> P,
+) {
     let name = format!("{}, {hands_over:?}", folder.display());
     let mut hub = Hub::of_case(folder, asked, hands_over);
     let limit = Limits::default().max_map_entries;
+    let start = start_of(asked).unwrap();
     let answer_time = Duration::from_secs(10);
-    let mut read = LiveRead::new(hub.stand_in.clone(), start, limit, answer_time);
+    let mut read = LiveRead::new(partition(&hub.stand_in), start, limit, answer_time);
     let mut lines = Vec::new();
     let mut at_rest = Vec::new();
-    let mut rests = takes(&mut read, asked, &mut lines);
+    let mut rests = takes(&mut read, asked, &mut lines).await;
     let mut steps = asked["steps"].as_array().unwrap().iter();
     while rests {
         at_rest.push(lines.len());
@@ -198,7 +212,7 @@ fn play(folder: &Path, asked: &Value, start: LiveStart, hands_over: HandsOver) {
             break;
         };
         hub.does(step);
-        rests = takes(&mut read, asked, &mut lines);
+        rests = takes(&mut read, asked, &mut lines).await;
     }
     assert!(steps.next().is_none(), "{name}: the read ended too early");
     let expected = fs::read_to_string(folder.join("expected.jsonl")).unwrap();
@@ -209,6 +223,7 @@ fn play(folder: &Path, asked: &Value, start: LiveStart, hands_over: HandsOver) {
     assert_eq!(lines, expected, "{name}");
     assert_eq!(json!(at_rest), asked["lines_at_rest"], "{name}");
     assert_eq!(hub.stand_in.openings(), 1, "{name}");
+    settles().await;
     // If the read has ended by itself, nothing waits until the program lets go of it.
     assert_eq!(hub.stand_in.still_open(), usize::from(rests), "{name}");
 }
@@ -229,8 +244,20 @@ async fn the_cases_with_the_hub_alone_give_their_streams() {
             continue;
         }
         for hands_over in [HandsOver::One, HandsOver::All] {
-            play(&folder, &asked, start_of(&asked).unwrap(), hands_over);
+            play(&folder, &asked, hands_over, StandIn::clone).await;
         }
+        // The same hub, behind the real receiver and frames in memory.
+        play(&folder, &asked, HandsOver::One, |hub| {
+            let room = Room {
+                messages: NonZeroUsize::new(3).unwrap(),
+                bytes: usize::MAX,
+            };
+            WithAnswers {
+                partition: SpeakingHub::new(hub.clone()).partition(good_tokens(), room),
+                answers: hub.clone(),
+            }
+        })
+        .await;
         played += 1;
     }
     assert_eq!(left_out, LEFT_OUT.map(str::to_owned).into());

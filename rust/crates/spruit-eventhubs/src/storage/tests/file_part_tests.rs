@@ -15,6 +15,7 @@ use super::entry_tests::asking_for;
 use super::server::{Gate, SECRET, Server, Step};
 use super::shown::{hears_now, shown_question};
 use crate::capture_file::CaptureFile;
+use crate::date_clock::since_1970;
 use crate::retry::RequestKind::ReadFile;
 use crate::retry::run::RequestError;
 use crate::retry::silence::Silence;
@@ -27,7 +28,7 @@ use crate::storage::file_part::{FilePart, LONGEST_FILE, NotAsked, room};
 use crate::storage::list_page::Entry;
 use crate::storage::lookup::Lookup;
 use crate::storage::token::Token;
-use crate::storage::wire::{Watch, Wire, since_1970};
+use crate::storage::wire::{Watch, Wire};
 
 pub(super) fn listed(length: Option<u64>) -> Entry {
     Entry {

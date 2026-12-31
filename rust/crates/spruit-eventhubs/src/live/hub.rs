@@ -152,6 +152,13 @@ pub(crate) enum EndingKind {
     MessageTooLarge,
     #[error("the hub ended the receiver")]
     Other,
+    #[error("the time for an opening was over")]
+    OpeningTookTooLong,
+    #[error("there is no Tokio runtime here")]
+    NoRuntime,
+    /// It is no fault of the hub's, nor of the network's.
+    #[error("a mistake of Spruit's own ended the receiver")]
+    SpruitIsAtFault,
 }
 
 /// The steps on the way to a message, in their order.

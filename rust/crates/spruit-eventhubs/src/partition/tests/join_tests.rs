@@ -392,7 +392,7 @@ async fn an_opening_that_takes_too_long_is_no_silent_hub() {
     let files = MemoryRead::from_the_earliest(&listed, Limits::default());
     let mut read = JoinedRead::new(files, hub.clone(), 10, ANSWER_TIME);
     assert!(call(&mut read).is_none());
-    time::advance(Duration::from_secs(30)).await;
+    time::advance(Duration::from_secs(330)).await;
     let (words, error) = all(&mut read);
     assert_eq!(words, "");
     let error = error.unwrap();

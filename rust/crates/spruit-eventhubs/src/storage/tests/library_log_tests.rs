@@ -19,6 +19,7 @@ use super::entry_tests::properties;
 use super::file_part_tests::{answer_with, listed};
 use super::server::{Server, Step, answer, one_file, page};
 use super::token_keeper_tests::{Scripted, Way, keeper};
+use crate::date_clock::since_1970;
 use crate::retry::run::Sender;
 use crate::retry::{RequestKind, RetryFailure};
 use crate::storage::Unusable;
@@ -29,7 +30,6 @@ use crate::storage::file_part::FilePart;
 use crate::storage::list_page::{ListPage, WhichPage};
 use crate::storage::lookup::Lookup;
 use crate::storage::marker::Marker;
-use crate::storage::wire::since_1970;
 
 /// In no answer of the server, so that it can only come from the request.
 const TOKEN: &str = "made-up-token-4712";

@@ -1,6 +1,7 @@
 //! What the shared cases do not show of a read of one partition from its hub.
 
 use std::fmt::Write as _;
+use std::num::NonZeroUsize;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
@@ -8,11 +9,12 @@ use std::time::Duration;
 use tokio::time;
 
 use super::messages::{message, message_with, time_of, unreadable};
+use super::speaking_hub::{SpeakingHub, WithAnswers, good_tokens, looks, passes};
 use super::stand_in::{HandsOver, StandIn};
 use crate::Timestamp;
 use crate::capture::batch::BatchError;
 use crate::event::position::EventPosition;
-use crate::live::hub::{Condition, EndingKind, MOST_BYTES_OF_A_MESSAGE};
+use crate::live::hub::{Condition, EndingKind, MOST_BYTES_OF_A_MESSAGE, Room, Step};
 use crate::live::live_read::{LiveRead, LiveReadError};
 use crate::live::reader::{LiveError, LiveFault};
 use crate::live::steps::LiveStart;
@@ -308,13 +310,43 @@ async fn a_refused_place_says_that_no_receiver_opened() {
     assert_eq!((hub.openings(), hub.still_open()), (1, 0));
 }
 
+/// The real receiver ends its try itself, and says how far it had got.
 #[tokio::test(start_paused = true)]
-async fn an_opening_has_thirty_seconds() {
+async fn an_opening_that_takes_too_long_names_its_step() {
+    let hub = StandIn::new(HandsOver::All, 10);
+    hub.answers_no_opening();
+    let room = Room {
+        messages: NonZeroUsize::MIN,
+        bytes: usize::MAX,
+    };
+    let partition = WithAnswers {
+        partition: SpeakingHub::new(hub.clone()).partition(good_tokens(), room),
+        answers: hub,
+    };
+    let mut read = LiveRead::new(partition, LiveStart::Earliest, 10, Duration::from_secs(10));
+    let mut next = pin!(read.next());
+    assert!(looks(next.as_mut()).await.is_none());
+    passes(Duration::from_secs(30)).await;
+    let Some(Some(Err(LiveReadError::NotOpened(ending)))) = looks(next).await else {
+        panic!("it says nothing of the opening");
+    };
+    let found = (ending.kind, ending.step, ending.connection.is_some());
+    let expected = (
+        EndingKind::OpeningTookTooLong,
+        Step::OpeningTheReceiver,
+        true,
+    );
+    assert_eq!(found, expected);
+}
+
+/// Five minutes for a token, and thirty seconds for the try.
+#[tokio::test(start_paused = true)]
+async fn an_opening_has_an_end_if_the_receiver_keeps_none() {
     let hub = StandIn::new(HandsOver::All, 10);
     hub.answers_no_opening();
     let mut read = read_of(&hub, LiveStart::Earliest);
     assert!(call(&mut read).is_none());
-    time::advance(Duration::from_millis(29_999)).await;
+    time::advance(Duration::from_millis(329_999)).await;
     assert!(call(&mut read).is_none());
     time::advance(Duration::from_millis(1)).await;
     let (words, error) = all(&mut read);
@@ -357,7 +389,7 @@ async fn the_time_of_an_opening_runs_on_between_the_waits() {
     assert!(matches!(error, LiveReadError::OpeningTookTooLong));
     // The timers of the runtime have steps of a millisecond.
     let took = began.elapsed();
-    assert!(took >= Duration::from_secs(30) && took < Duration::from_millis(30_005));
+    assert!(took >= Duration::from_secs(330) && took < Duration::from_millis(330_005));
     assert_eq!(hub.openings(), 1);
 }
 

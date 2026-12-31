@@ -17,13 +17,21 @@ mod cursor;
 pub(crate) mod hub;
 mod hub_fields;
 #[cfg(feature = "storage")]
+mod hub_names;
+#[cfg(feature = "storage")]
 pub(crate) mod hub_question;
+#[cfg(feature = "storage")]
+mod hub_receiver;
+#[cfg(feature = "storage")]
+mod hub_tokens;
 mod items;
 #[cfg(feature = "storage")]
 mod jump_check;
 #[cfg(feature = "storage")]
 pub(crate) mod live_read;
 mod message_error;
+#[cfg(feature = "storage")]
+mod progress;
 pub(crate) mod reader;
 mod sections;
 pub(crate) mod steps;
@@ -45,6 +53,14 @@ mod value;
 #[cfg(fuzzing)]
 pub(crate) fn check_frames(input: &[u8]) -> usize {
     amqp::check_frames(input)
+}
+
+#[cfg(fuzzing)]
+pub use talk::rows::PlayedRow;
+
+#[cfg(fuzzing)]
+pub(crate) fn check_row(input: &[u8]) -> PlayedRow {
+    talk::rows::check_row(input)
 }
 
 /// What came of a message, for the fuzz target.

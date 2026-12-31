@@ -5,10 +5,16 @@ mod amqp_tests;
 pub(super) mod bytes;
 mod convert_tests;
 mod cursor_tests;
+#[cfg(feature = "storage")]
+pub(super) mod frames;
 mod hub_fields_tests;
+#[cfg(feature = "storage")]
+mod hub_names_tests;
 #[cfg(feature = "storage")]
 mod hub_question_tests;
 mod hub_tests;
+#[cfg(feature = "storage")]
+mod hub_tokens_tests;
 #[cfg(feature = "storage")]
 mod jump_random_tests;
 #[cfg(feature = "storage")]
@@ -24,5 +30,7 @@ mod reader_tests;
 mod sections_tests;
 mod sha256;
 mod shared_cases;
+#[cfg(feature = "storage")]
+pub(crate) mod speaking_hub;
 pub(crate) mod stand_in;
 mod steps_tests;

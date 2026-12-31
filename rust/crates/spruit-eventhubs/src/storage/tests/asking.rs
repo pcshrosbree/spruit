@@ -8,6 +8,7 @@ use azure_core::http::Url;
 use tokio::task::{self, JoinHandle};
 
 use super::token_keeper_tests::keeper_with_the_secret;
+use crate::date_clock::since_1970;
 use crate::retry::programs_own::Shared;
 use crate::retry::run::{Request, RequestError, RunningRequest, Sender, start};
 use crate::retry::steps::EndReason;
@@ -18,7 +19,6 @@ use crate::storage::answer_error::AnswerError;
 use crate::storage::container::{Container, PageSender};
 use crate::storage::list_page::{Entry, ListPage, WhichPage};
 use crate::storage::lookup::Lookup;
-use crate::storage::wire::since_1970;
 
 /// No test needs that long.
 pub(super) const REAL_MINUTE: Duration = Duration::from_secs(60);

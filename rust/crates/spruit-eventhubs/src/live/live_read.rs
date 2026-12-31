@@ -13,6 +13,7 @@ use tokio::time::timeout;
 
 use super::hub::{Ending, HubPartition, HubReceiver, Message, Place};
 use super::hub_question::{HubQuestion, NoRange};
+use super::hub_receiver::{LONGEST_FETCH, LONGEST_TRY};
 use super::jump_check::JumpCheck;
 use super::reader::{LiveError, LiveEventReader, LiveFault, LiveReading, number_of};
 use super::steps::{Arrival, Jump, LiveStart, LiveSteps, Then};
@@ -22,14 +23,17 @@ use crate::event::position::EventPosition;
 use crate::partition::Item;
 use crate::partition::resume::{Reference, Side};
 
-/// So long one opening may take (decision 0110, point 4).
-const LONGEST_OPENING: Duration = Duration::from_secs(30);
+/// So long one opening may take: the fetch of a token, and then the try (decision 0110, points 2, 4 and 18). The receiver keeps both limits itself. This is
+/// for one that doesn't.
+const LONGEST_OPENING: Duration = LONGEST_FETCH.saturating_add(LONGEST_TRY);
 
 /// Why a read of the hub gives no more items.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum LiveReadError {
-    #[error("no receiver had opened after {} seconds", LONGEST_OPENING.as_secs())]
+    /// Not even an ending came in the time for it.
+    #[error("no receiver opened in the time for it")]
     OpeningTookTooLong,
+    /// Also if its try took too long. Then the ending says how far it had got.
     #[error("no receiver opened: {0}")]
     NotOpened(Ending),
     /// The receiver was open.

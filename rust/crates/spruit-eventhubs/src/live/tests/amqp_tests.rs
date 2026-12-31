@@ -638,6 +638,20 @@ fn each_field_has_its_own_type() {
                 command(0x29, &[]),
             ],
         ),
+        // The properties of an `open`, and the largest message of an `attach`.
+        (
+            0x10,
+            [vec![string("c")], vec![NULL.to_vec(); 8], vec![uint(1)]].concat(),
+        ),
+        (
+            0x12,
+            [
+                vec![string("n"), one.clone(), TRUE.to_vec()],
+                vec![NULL.to_vec(); 7],
+                vec![uint(1)],
+            ]
+            .concat(),
+        ),
         (0x14, vec![one.clone(), one.clone(), string("t")]),
         (0x14, vec![hex("71 00000001")]),
         (0x16, vec![one, TRUE.to_vec(), command(0x28, &[])]),
@@ -760,9 +774,12 @@ fn the_ways_to_log_in_are_read() {
         ("e0 0a 01 a1 07 4d535342434253", Err(WrongType)),
         ("e0 04 01 a3 01 ff", Err(InvalidValue)),
         ("a1 07 4d535342434253", Err(WrongType)),
+        ("a3 01 ff", Err(InvalidValue)),
     ] {
         assert_eq!(login(&command(0x40, &[&hex(digits)])), expected, "{digits}");
     }
+    // The list ends before them.
+    assert_eq!(login(&command(0x40, &[])), ways(false, false));
 }
 
 #[test]

@@ -20,7 +20,6 @@ mod marker;
 mod page_bounds;
 mod page_shape;
 pub(crate) mod partition_files;
-mod setting;
 mod shared_desk;
 #[cfg(test)]
 #[allow(
