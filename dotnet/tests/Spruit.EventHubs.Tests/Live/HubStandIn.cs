@@ -7,7 +7,7 @@ namespace Spruit.EventHubs.Tests.Live;
 /// <param name="Number">Its sequence number.</param>
 /// <param name="Offset">Its offset.</param>
 /// <param name="Message">The message that a receiver gets.</param>
-/// <param name="Time">When the hub took it. Only the answer how far the partition goes needs that.</param>
+/// <param name="Time">When the hub took it. Only a receiver behind a time and the answer how far the partition goes need that.</param>
 internal sealed record HeldEvent(
     long Number,
     string Offset,
@@ -373,7 +373,11 @@ internal sealed class StandInPartition(HubStandIn hub)
             HubPlaceKind.AfterNumber => FirstBehind(Known(place.Number)),
             HubPlaceKind.AtOffset => FirstFrom(NumberOf(place.Offset)),
             HubPlaceKind.AfterOffset => FirstBehind(NumberOf(place.Offset)),
-            _ => throw new InvalidOperationException("The stand-in does not know the events' times."),
+            // Whole milliseconds, and an event of exactly that one is left out.
+            HubPlaceKind.AfterTime => FirstHeld(one =>
+                Known(one.Time).ToUnixTimeMilliseconds() > place.Time.ToUnixTimeMilliseconds()
+            ),
+            _ => throw new InvalidOperationException($"There is no other kind of place, and this is {place.Kind}."),
         };
 
     private int FirstFrom(long number) => First(one => one.Number >= number);
@@ -387,6 +391,13 @@ internal sealed class StandInPartition(HubStandIn hub)
         return Math.Max(_oldest, index < 0 ? _events.Count : index);
     }
 
+    /// <summary>The same, for what the events before the ones that it still has can't say: their times can be higher.</summary>
+    private int FirstHeld(Predicate<HeldEvent> isIt)
+    {
+        int index = _events.FindIndex(_oldest, isIt);
+        return index < 0 ? _events.Count : index;
+    }
+
     /// <summary>
     /// The number, if it is an event's. The hub begins to count at 0, so the numbers before the first event here are those of events that have
     /// gone.
@@ -395,6 +406,11 @@ internal sealed class StandInPartition(HubStandIn hub)
         (number >= 0 && number < _events[0].Number) || _events.Exists(one => one.Number == number)
             ? number
             : throw new InvalidOperationException("No run shows a start at a number that no event has had.");
+
+    private static DateTimeOffset Known(DateTimeOffset time) =>
+        time != default
+            ? time
+            : throw new InvalidOperationException("The stand-in knows only the times that the test has given it.");
 
     /// <summary>The number of the event with this offset. Offsets can come again: the first event that the hub still has goes before those that have gone.</summary>
     private long NumberOf(string? offset)

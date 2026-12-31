@@ -1,0 +1,19 @@
+{
+  "about": "The time lies ahead, between events 45 and 46. 45 comes, and the reader passes it over, so the place of the start is 46. Then 46 and 47 come, and the hub removes everything up to 46 before the receiver gives any. The first event that comes is 47. The hub holds nothing in front of it, so a gap item says that events may be missing from 46 on.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Gives 47 and says nothing",
+    "Names 45 or 47 as the number asked for",
+    "Ends with an error"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": {"at_time": "2026-12-17T09:00:46.000Z"},
+  "first_checkpoint": {"at_time": "2026-12-17T09:00:46.000Z"},
+  "hub": {"holds": [43, 44], "last_given": 44},
+  "steps": [
+    {"arrives": 45},
+    {"arrives": 47, "ages_out": 46}
+  ],
+  "lines_at_rest": [0, 0, 2]
+}

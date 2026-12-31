@@ -52,8 +52,8 @@ internal static class LivePlace
             Start.Resume resume => HubPlace.At(resume.Event.Position.SequenceNumber),
             Start.AtOffset(var offset, _) => HubPlace.At(offset),
             Start.AfterOffset(var offset, _) => HubPlace.At(offset),
-            // The hub's answer says it: see below.
-            Start.Newest or Start.AtNumber => HubPlace.Beginning,
+            // The hub's answer says it: see below, and TimeStart.
+            Start.Newest or Start.AtNumber or Start.AtTime => HubPlace.Beginning,
             _ => throw new NotSupportedException("A live read can't start there yet."),
         };
 

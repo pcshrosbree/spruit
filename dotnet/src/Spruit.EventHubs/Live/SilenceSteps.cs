@@ -19,9 +19,20 @@ internal sealed record SilenceTime(TimeSpan Time, Func<double> Share)
 /// <param name="Last">The last event that the reader has got, or the one at or behind which a resume goes on. Null if there is none yet.</param>
 /// <param name="IsDue">That event still has to come out.</param>
 /// <param name="From">Without a last event: the number at which the read starts. Null at a start at the earliest event.</param>
-/// <param name="Newest">Without a last event: the newest event that the hub named when the reader looked for the start.</param>
+/// <param name="Newest">
+/// Without a last event: the newest event that the hub named when the reader looked for the start. At a start at a time, the newest one that the reader knows from the hub so far.
+/// </param>
+/// <param name="IsAtTime">
+/// It is a start at a time. If the hub then names another event under the number of <paramref name="Newest"/>, a receiver there has to show it (decision 0165, point 5).
+/// </param>
 [StructLayout(LayoutKind.Auto)]
-internal readonly record struct SilentPlace(EventPosition? Last, bool IsDue, long? From, EventPosition? Newest);
+internal readonly record struct SilentPlace(
+    EventPosition? Last,
+    bool IsDue,
+    long? From,
+    EventPosition? Newest,
+    bool IsAtTime = false
+);
 
 /// <summary>What the hub's newest event says about a silent link.</summary>
 internal enum NewestMeans
@@ -35,7 +46,10 @@ internal enum NewestMeans
     /// <summary>The hub names less than the reader has got, or another event under the same number. The answer is old, or the hub has another history.</summary>
     Unclear,
 
-    /// <summary>The same before the first event: the hub names less than it did at the start. A receiver at the event that it named then shows which it is.</summary>
+    /// <summary>
+    /// The same before the first event: the hub names less than <see cref="SilentPlace.Newest"/>, or at a start at a time, also another event under that number. A receiver at that event then shows
+    /// which it is.
+    /// </summary>
     BeforeNewest,
 
     /// <summary>The hub has another event under the number of the one that was the newest at the start.</summary>
@@ -128,7 +142,9 @@ internal sealed class SilenceSteps
         }
         if (place.Newest is { } newest && !(number > newest.SequenceNumber) && !IsSame(named, newest))
         {
-            return number == newest.SequenceNumber ? NewestMeans.AnotherHistory : NewestMeans.BeforeNewest;
+            return number == newest.SequenceNumber && !place.IsAtTime
+                ? NewestMeans.AnotherHistory
+                : NewestMeans.BeforeNewest;
         }
         // At the earliest event, each one is part of the read.
         return number >= (place.From ?? 0) ? NewestMeans.Later : NewestMeans.Quiet;

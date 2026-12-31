@@ -1,0 +1,20 @@
+{
+  "about": "The time lies ahead. 45 and 46 come, both before it, and the hub removes them before the receiver gives any. After the silence time, the hub names 46. That is before the wanted time, so nothing that the program asked for has gone, and the reader waits. But the place of the start is now 47. Then 47 and 48 come, and 47 goes. 48 is the first event, and the gap item names 47 as asked for, not 45.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Gives a gap item after the silence",
+    "Names 45 as the number asked for",
+    "Gives 48 and says nothing"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": {"at_time": "2026-12-17T09:00:47.000Z"},
+  "first_checkpoint": {"at_time": "2026-12-17T09:00:47.000Z"},
+  "hub": {"holds": [43, 44], "last_given": 44},
+  "steps": [
+    {"arrives": 46, "ages_out": 46},
+    {"time_runs_out": "silence-of-the-live-link"},
+    {"arrives": 48, "ages_out": 47}
+  ],
+  "lines_at_rest": [0, 0, 0, 2]
+}

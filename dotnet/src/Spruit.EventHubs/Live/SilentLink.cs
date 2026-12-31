@@ -40,7 +40,7 @@ internal sealed class SilentLink
     /// <summary>What the read goes on from as long as the hub has given no event in it. The caller sets it.</summary>
     public SilentPlace Start { get; set; }
 
-    /// <summary>The offset of the newest event at the start, for an error that names it.</summary>
+    /// <summary>The offset of <see cref="SilentPlace.Newest"/>, for an error that names that event.</summary>
     public string NewestOffset { get; set; } = "";
 
     /// <summary>
@@ -53,6 +53,9 @@ internal sealed class SilentLink
     /// before it is one like any other, unless the item covers it.
     /// </summary>
     public bool IsConfirmed { get; set; }
+
+    /// <summary>Is told each time that the hub is about to be opened. Null if nobody wants to know.</summary>
+    public Action? Opens { get; init; }
 
     /// <summary>Asks, or goes on to wait for the question that is under way.</summary>
     /// <param name="stop">Fires when the caller waits no longer. The question goes on.</param>

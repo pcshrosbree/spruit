@@ -614,12 +614,4 @@ public sealed class HubReaderTests
         delivery.IsAlive.ShouldBeFalse();
         reader.Events.Count.ShouldBe(2);
     }
-
-    [Fact]
-    public void Reader_AStartAtATime_IsRefusedAtOnce()
-    {
-        Should.Throw<NotSupportedException>(() => Reader(new Start.AtTime(s_time)));
-
-        _script.Openings.ShouldBe(0);
-    }
 }

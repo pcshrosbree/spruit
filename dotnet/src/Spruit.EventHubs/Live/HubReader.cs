@@ -34,7 +34,8 @@ internal sealed class HubReader
     private LastingQuestion? _question;
 
     /// <summary>
-    /// Asks again until an answer reaches a number. Once a caller has asked with <see cref="AskAsync"/>, each question of this start goes through it. Null before that.
+    /// Asks again until an answer reaches a number. At a start at a time, the first question and the one about the first event go through it. At the other starts by a question, that is so
+    /// once a caller has asked with <see cref="AskAsync"/>, and it is null before that.
     /// </summary>
     private RepeatedQuestion? _repeated;
 
@@ -48,14 +49,18 @@ internal sealed class HubReader
     private bool _knowsPlace;
 
     /// <summary>
-    /// The number at which the read starts, until its first event is found. For a start at the newest event, the hub's answer gives it. Null if the start needs no question, and from the first event on.
+    /// The number at which the read starts, until its first event is found. For a start at the newest event, the hub's answer gives it, and for one at a time, <see cref="TimeStart.Place"/>. Null if the start
+    /// needs no question, and from the first event on.
     /// </summary>
     private long? _from;
 
-    /// <summary>The newest event as the hub has named it. If the read begins behind it and the hub gives it, it has to be the same one. Null if there never was one.</summary>
+    /// <summary>What a start at a time goes by. Null for any other start.</summary>
+    private readonly TimeStart? _time;
+
+    /// <summary>The newest event as the hub has named it at the start. If the read begins behind it and the hub gives it, it has to be the same one. Null if there never was one.</summary>
     private Reference? _newest;
 
-    /// <summary>The first event at that number or behind it, while the hub is asked about the time before it. It is the next message.</summary>
+    /// <summary>The first event that belongs to the read, while the hub is asked about the time before it. It is the next message.</summary>
     private (long Number, EventPosition? Position)? _first;
 
     /// <summary>The last number that was passed over on the way there, and the receiver from which it came.</summary>
@@ -117,8 +122,9 @@ internal sealed class HubReader
         _access = access;
         _range = new RangeQuestion(request.Namespace, request.Hub, request.ConsumerGroup, request.Partition);
         _jumps = new JumpCheck(access, _range, answerTime);
-        _silence = new SilentLink(access, _range, answerTime, _jumps.Hear)
+        _silence = new SilentLink(access, _range, answerTime, Hear)
         {
+            Opens = () => _time?.Open(_jumps.Shown.Oldest),
             Start = start is Start.Resume { Event.Position: var place, IsDue: var isDue }
                 ? new SilentPlace(place, isDue, From: null, Newest: null)
                 : default,
@@ -129,6 +135,13 @@ internal sealed class HubReader
             _from = (start as Start.AtNumber)?.Number;
             ArgumentOutOfRangeException.ThrowIfNegative(_from.GetValueOrDefault(), nameof(start));
             _question = new LastingQuestion(access.Question, _range, answerTime, access.Clock);
+        }
+        if (start is Start.AtTime(var time))
+        {
+            _time = new TimeStart(time);
+            _jumps.StartAt(time);
+            _repeated = new RepeatedQuestion(access.Question, access.Clock) { Shown = _jumps.Shown };
+            _question = new LastingQuestion(_repeated, _range, answerTime, access.Clock);
         }
         if (start is Start.Resume { MergeTime: DateTimeOffset mergeTime })
         {
@@ -332,19 +345,26 @@ internal sealed class HubReader
         {
             return Settle(Failed(LiveFailure.Of(reply)));
         }
-        if ((_from ?? LivePlace.Behind(answer.Range)) is not { } from)
+        if (_time is not null)
+        {
+            _receiver.Place = _time.Begin(answer.Range);
+            _from = _time.Place;
+        }
+        else if ((_from ?? LivePlace.Behind(answer.Range)) is { } from)
+        {
+            _from = from;
+            _receiver.Place = LivePlace.Of(from, answer.Range);
+            _jumps.StartAt(from);
+        }
+        else
         {
             return Settle(Failed(LiveFailure.Of(QuestionFailure.InvalidAnswer, token: null)));
         }
-        _from = from;
-        _receiver.Place = LivePlace.Of(from, answer.Range);
         Range = answer.Range;
         _newest = answer.Range is { } range
             ? new Reference(new EventPosition(range.NewestNumber, range.NewestTime), range.NewestOffset)
             : null;
-        _silence.Start = new SilentPlace(Last: null, IsDue: false, from, _newest?.Position);
-        _silence.NewestOffset = _newest?.Offset ?? "";
-        _jumps.StartAt(from);
+        NoteStart(_newest);
         _jumps.Hear(answer.Range);
         if (_repeated is not null)
         {
@@ -354,6 +374,32 @@ internal sealed class HubReader
         Oldest = Range is null ? null : _jumps.Shown.Oldest;
         _knowsPlace = true;
         return new PlaceCheck(PlaceOutcome.Passed);
+    }
+
+    /// <summary>Tells the silent link where the read begins, as long as its first event isn't there.</summary>
+    /// <param name="newest">The newest event that the hub has named, or at a start at a time, that the reader knows from it.</param>
+    private void NoteStart(Reference? newest)
+    {
+        _silence.Start = new SilentPlace(
+            Last: null,
+            IsDue: false,
+            _from,
+            newest?.Position,
+            IsAtTime: _time is not null
+        );
+        _silence.NewestOffset = newest?.Offset ?? "";
+    }
+
+    /// <summary>The hub has said at a silent link how far the partition goes. At a start at a time, that can move the place (decision 0165, point 5).</summary>
+    private void Hear(PartitionRange? range)
+    {
+        _jumps.Hear(range);
+        if (_time is not null && _from is not null)
+        {
+            _time.Hear(range);
+            _from = _time.Place;
+            NoteStart(_time.Known);
+        }
     }
 
     /// <summary>Asks how far the partition goes, and opens the receiver by the answer.</summary>
@@ -387,6 +433,8 @@ internal sealed class HubReader
             }
             PassOver(_messages[_at], from);
         }
+        // At a start at a time, what was passed over has moved the place.
+        from = _from ?? from;
         // It is new. What was passed over is no sign of a repair.
         if (_receiver.Repaired() is { Failure: { } thrown })
         {
@@ -398,6 +446,11 @@ internal sealed class HubReader
         _receiver.Place = HubPlace.At(number);
         // A gap item that has come out covers all up to this event.
         bool canMissSome = number > from && !_silence.Steps.Covers;
+        if (!canMissSome && _time is not null && !_silence.Steps.Covers && _jumps.Shown.FromStart < number)
+        {
+            // The place needs no question, but the hub has named an event of this read in front of it.
+            _gaps.Enqueue(new Gap(GapReason.StartUnavailable, LastKnown: null, position, Requested: from));
+        }
         // Then nothing of the hub lies in front of the caller's own event, and what comes out there is the caller's to say (decision 0164, point 4).
         bool beginsWithTheCallers = _repeated is not null && _own > from && Oldest == _own;
         if (canMissSome && !beginsWithTheCallers)
@@ -417,29 +470,42 @@ internal sealed class HubReader
                 _due = LiveFailure.Of(QuestionFailure.InvalidAnswer, token: null);
                 return true;
             }
-            if (_repeated is not null)
-            {
-                // As at the first question.
-                _jumps.Hear(_repeated.Shown);
-            }
-            ShownNumbers earlier = _jumps.Shown;
-            _jumps.Hear(range);
-            // The caller's own event comes out first if this one lies behind it.
-            long first = _own > from ? Math.Min(number, _own) : number;
-            // An earlier answer has named an event of this read, and the receiver has gone past it. So that one is gone, whatever this answer says.
-            if (earlier.FromStart < first || Math.Max(range.OldestNumber, earlier.Oldest) >= from)
-            {
-                // At the start's own number too: the receiver has just gone past that one, so the hub doesn't have it any more.
-                _gaps.Enqueue(new Gap(GapReason.StartUnavailable, LastKnown: null, position, Requested: from));
-            }
+            NoteStartGone(from, number, position, range);
         }
         _from = null;
         return true;
     }
 
+    /// <summary>The hub has answered about the time before the first event. If events of the read can have gone there, a gap item says so.</summary>
+    /// <param name="from">The number at which the read starts.</param>
+    /// <param name="number">The first event's number.</param>
+    /// <param name="position">The first event. Null if its time can't be used.</param>
+    /// <param name="range">The answer, which knows of the first event.</param>
+    private void NoteStartGone(long from, long number, EventPosition? position, PartitionRange range)
+    {
+        if (_repeated is not null)
+        {
+            // As at the first question.
+            _jumps.Hear(_repeated.Shown);
+        }
+        ShownNumbers earlier = _jumps.Shown;
+        _jumps.Hear(range);
+        // The caller's own event comes out first if this one lies behind it.
+        long first = _own > from ? Math.Min(number, _own) : number;
+        // At the start's own number too: the receiver has just gone past that one, so the hub doesn't have it any more. At a start at a time, an event that the hub still holds in front of the first one is
+        // from before that time, and so are all in front of it (decision 0165).
+        long leastGone = _time is null ? from : number;
+        // An earlier answer has named an event of this read, and the receiver has gone past it. So that one is gone, whatever this answer says.
+        if (earlier.FromStart < first || Math.Max(range.OldestNumber, earlier.Oldest) >= leastGone)
+        {
+            _gaps.Enqueue(new Gap(GapReason.StartUnavailable, LastKnown: null, position, Requested: from));
+        }
+    }
+
     /// <summary>
-    /// Looks at one message. If its number is lower than the start's, it is passed over, whatever else is wrong with it (ITEM-19). Only this ends the read there too: a
-    /// number that can't be used or doesn't rise, and another event under the number of the one that was the newest, or one there whose time can't be used.
+    /// Looks at one message. If its number is lower than the start's, or at a start at a time, if it is from before that, it is passed over, whatever else is wrong with it (ITEM-19). Only this ends the read
+    /// there too: a number that can't be used or doesn't rise, and another event under the number of the one that was the newest, or one there whose time can't be used. At a start at a time, each time that
+    /// can't be used does, and so does a first event that shows another history.
     /// </summary>
     private void PassOver(ReadOnlyMemory<byte> message, long from)
     {
@@ -451,7 +517,10 @@ internal sealed class HubReader
             found is not null ? found.Position
             : error is { SequenceNumber: { } its, EnqueuedTime: { } time } ? new EventPosition(its, time)
             : (EventPosition?)null;
-        if ((position?.SequenceNumber ?? error?.SequenceNumber) is not { } number)
+        if (
+            (position?.SequenceNumber ?? error?.SequenceNumber) is not { } number
+            || (_time is not null && position is null)
+        )
         {
             _due = LiveFailure.Of(error.GetValueOrDefault());
             return;
@@ -461,7 +530,20 @@ internal sealed class HubReader
             _due = LiveFailure.Of(new LiveError(LiveFault.SequenceNumberNotRising, number, position?.EnqueuedTime));
             return;
         }
-        if (number >= from)
+        bool isOfTheRead = _time is null ? number >= from : _time.Has(position.GetValueOrDefault().EnqueuedTime);
+        if (Contradicted(number, position, isOfTheRead) is { } known)
+        {
+            if (found is null)
+            {
+                // Nobody can tell which event it is.
+                _due = LiveFailure.Of(error.GetValueOrDefault());
+                return;
+            }
+            // The hub counts anew. The offset says nothing: over HTTPS, the hub can write another one (decision 0098).
+            _gaps.Enqueue(new Gap(GapReason.PositionMismatch, LastKnown: null, NextFound: null));
+            _due = LiveFailure.Of(new Mismatch(known, found));
+        }
+        else if (isOfTheRead)
         {
             _first = (number, position);
             if (_repeated is not null)
@@ -470,22 +552,31 @@ internal sealed class HubReader
                 (_repeated.Reach, _repeated.Shown) = (number, _jumps.Shown);
             }
         }
-        else if (number == _newest?.Position.SequenceNumber && position != _newest.Position)
-        {
-            // The hub counts anew, or nobody can tell. The offset says nothing: over HTTPS, the hub can write another one (decision 0098).
-            if (found is null)
-            {
-                _due = LiveFailure.Of(error.GetValueOrDefault());
-                return;
-            }
-            _gaps.Enqueue(new Gap(GapReason.PositionMismatch, LastKnown: null, NextFound: null));
-            _due = LiveFailure.Of(new Mismatch(_newest, found));
-        }
         else
         {
             _passed = (number, _receiver.Openings);
             _at++;
+            if (_time is not null && position is { } passed)
+            {
+                _time.PassOver(found ?? new Reference(passed, ""));
+                _from = _time.Place; // The silent link hears of it with the hub's next answer, before that is judged.
+            }
         }
+    }
+
+    /// <summary>
+    /// The event that the hub has shown before and that this one can't stand beside, if it has another history now. Null if there is none. The newest event of the start is compared only where the read begins
+    /// behind it, since the hub was opened there. At a start at a time, that holds for the first event of the read too: the place can have moved on since.
+    /// </summary>
+    private Reference? Contradicted(long number, EventPosition? position, bool isOfTheRead)
+    {
+        bool beginsBehindNewest =
+            _newest is not null && (_time is null ? !isOfTheRead : !_time.Has(_newest.Position.EnqueuedTime));
+        if (beginsBehindNewest && number == _newest?.Position.SequenceNumber && position != _newest.Position)
+        {
+            return _newest;
+        }
+        return isOfTheRead && position is { } first ? _time?.Contradicts(first) : null;
     }
 
     /// <summary>The hub's first event is the one of the start, and stays out of the stream.</summary>
@@ -841,7 +932,7 @@ internal sealed class HubReader
         else if (delivery.Failure is { } why)
         {
             NoteLost(delivery.Lost);
-            // Before the first event, only the newest one at the start can be told from another (decision 0161, point 2).
+            // Before the first event, a Mismatch or PlaceLost from the receiver concerns SilentPlace.Newest (decision 0161, point 2).
             if (why.Mismatch is not null || (_from is not null && why.PlaceLost is not null))
             {
                 _gaps.Enqueue(new Gap(GapReason.PositionMismatch, _lastHad ?? _behind, NextFound: null));

@@ -40,7 +40,7 @@ EVENT_KEYS = ["note", "seq", "offset", "enqueued", "properties", "body"]
 MESSAGE_KEYS = {"annotations", "fields", "properties", "damage", "number"}
 TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z")
 STARTS = {"at_sequence_number", "after_sequence_number", "at_offset", "after_offset", "after_event", "at_event"}
-STARTS |= {"after_undelivered_event"}
+STARTS |= {"after_undelivered_event", "at_time"}
 # Texts that EVENT-9 replaces or drops. No case here has one.
 SPECIAL = ("9999-12-31T23:59:59.9999999", "0001-01-01T00:00:00.0000000")
 EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)
@@ -264,6 +264,8 @@ class Model:
         self.reported, self.had = None, None
         # A gap item without a next event covers everything up to the next one. And a place to confirm.
         self.covers, self.unproven = False, False
+        # At a start at a time: that time, as long as no event has come that is not before it.
+        self.time = None
         # Whether the event at which a resume goes on still has to come out.
         self.awaits = False
         # The number of the message before, from the same receiver.
@@ -416,6 +418,8 @@ class Model:
             self.after = min(self.least - 1, self.last)
             if self.held and self.held[0] > self.least:
                 self.gap = ("start-unavailable", None, self.least)
+        elif kind == "at_time":
+            self.begin_at(value)
         elif kind in ("at_offset", "after_offset"):
             offset, number = (value["offset"], value["seq"]) if isinstance(value, dict) else (value, None)
             what, event = self.found(self.first_from(offset))
@@ -446,6 +450,25 @@ class Model:
             self.read_files(kind, value)
         elif "files" in self.case:
             self.try_the_hub_first(kind)
+
+    def begin_at(self, time):
+        """The place of a start at a time, by the hub's first answer (decision 0165)."""
+        need("files" not in self.case, "the model has a rule for a time only without files")
+        # A finer time is rounded up to a whole millisecond. As text, the finer one stands behind the millisecond that it lies in.
+        self.time = time
+        if self.last < 0:
+            self.least = 0
+        elif self.is_before(self.last):
+            self.after, self.least = self.last, self.last + 1
+        else:
+            need(self.held, "the model has no rule for a time when the hub holds nothing")
+            self.least = self.held[0]
+            # The hub begins with the first event of that time or later, so the reader never meets those before it.
+            self.after = next(seq for seq in self.held if not self.is_before(seq)) - 1
+
+    def is_before(self, seq):
+        """Whether this event of the hub is before the time of the start."""
+        return self.hub[seq]["enqueued"].removesuffix("Z") < self.time.removesuffix("Z")
 
     def try_the_hub_first(self, kind):
         """The start of a read that is live first and has files (ITEM-18, "A start with live first")."""
@@ -675,7 +698,8 @@ class Model:
         """At a start at a number, or at the newest event, the question before a later event comes out (decision 0161)."""
         if self.least is None or self.lines or self.gap or seq == self.least:
             return
-        if self.held[0] >= self.least:
+        # At a time, the reader cannot name the event that it wants: only a hub that holds nothing in front of this one shows a loss.
+        if self.held[0] >= (self.least if self.time is None else seq):
             self.gap = ("start-unavailable", None, self.least)
             # At the newest event, the checkpoint names that one. Without one, it is a start at the earliest.
             self.first = self.first or ("earliest" if self.start == "newest" else self.start)
@@ -708,6 +732,9 @@ class Model:
         need(self.last >= place, "the hub has not named a lower number")
         need(not [seq for seq in self.held if seq > place], "the hub gives what it holds")
         self.unproven = False
+        if self.time and not before and self.last > place and self.is_before(self.last):
+            self.least = self.last + 1
+            return
         if self.covers or self.last == place and not self.awaits:
             return
         need(place not in self.held, "the hub has removed everything up to its newest number")
@@ -722,6 +749,9 @@ class Model:
         """Everything that a receiver has to give now."""
         for seq in [seq for seq in self.held if seq > self.after]:
             self.after = seq
+            if self.time and not self.lines and self.is_before(seq):
+                self.least = max(self.least, seq + 1)
+                continue
             if not self.over and (self.least is None or seq >= self.least):
                 self.ask_for_the_oldest(seq)
                 self.look_behind(seq)
@@ -824,6 +854,9 @@ def check_case(case, rules, events, files):
     if kind.endswith("sequence_number"):
         need(is_long(value) and value >= 0, "a start has a number from 0 on")
         need(kind[:2] == "at" or value < 2**63 - 1, "no number comes after the greatest one")
+    elif kind == "at_time":
+        fine = isinstance(value, str) and re.fullmatch(r"[^.]*\.[0-9]{7}Z", value) and not value.endswith("0000Z")
+        need(moment(value[:-5] + "Z" if fine else value), "a start has a time, in milliseconds or finer")
     elif kind.endswith("offset"):
         need(is_offset(value), "a start has an offset that is not empty, alone or with a number")
     elif kind:

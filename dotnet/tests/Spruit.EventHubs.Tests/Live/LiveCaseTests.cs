@@ -22,7 +22,7 @@ namespace Spruit.EventHubs.Tests.Live;
 public sealed class LiveCaseTests
 {
     /// <summary>So that cases cannot get lost. There can be more, and each is read.</summary>
-    private const int AtLeast = 89;
+    private const int AtLeast = 96;
 
     internal const int MostEntries = 16_384;
 
@@ -82,6 +82,7 @@ public sealed class LiveCaseTests
             "newest" => new Start.Newest(),
             "at_sequence_number" => new Start.AtNumber(value.GetInt64()),
             "after_sequence_number" => new Start.AtNumber(value.GetInt64() + 1),
+            "at_time" => new Start.AtTime(TimeOf($"{value}")),
             "at_offset" => AtOffsetOf(value),
             "after_offset" when AtOffsetOf(value) is var (offset, number) => new Start.AfterOffset(offset, number),
             // Only an event that the program has had gives a merge time.
@@ -179,8 +180,7 @@ public sealed class LiveCaseTests
     }
 
     /// <summary>
-    /// The same from the frames on. How the events are divided, the connection decides. That the reader rests can't be seen from here, so a break can come while it still
-    /// looks at what has arrived. The run above waits for that.
+    /// The same from the frames on. How the events are divided, the connection decides.
     /// </summary>
     [Theory]
     [MemberData(nameof(Cases))]
@@ -203,7 +203,7 @@ public sealed class LiveCaseTests
                 await SignInStage.SoonAsync(line.Last.BreakAsync());
             },
             // By then the reader has asked how far the partition goes, if its start needs that. Else the next step could change the answer.
-            () => line.Openings > 0,
+            () => line.IsAtRest,
             most: 100
         );
     }
@@ -336,14 +336,17 @@ public sealed class LiveCaseTests
         while (true)
         {
             // The question sets a timer too, just before it is asked. To move the clock for that one would cut into the next silence.
+            TimeSpan? next = null;
             await SignInStage.UntilAsync(() =>
-                hub.Questions > asked || reading.IsCompleted || (clock.Next is { } next && next != s_answerTime)
+                hub.Questions > asked
+                || reading.IsCompleted
+                || ((next = clock.Next) is { } time && time != s_answerTime)
             );
             if (hub.Questions > asked || reading.IsCompleted)
             {
                 break;
             }
-            clock.Advance(clock.Next.GetValueOrDefault());
+            clock.Advance(next.GetValueOrDefault());
             Now().ShouldBeLessThanOrEqualTo(latest, "the reader has to ask after its silence");
         }
         await SignInStage.UntilAsync(() =>

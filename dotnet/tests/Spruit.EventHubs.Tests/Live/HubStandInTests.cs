@@ -7,6 +7,8 @@ namespace Spruit.EventHubs.Tests.Live;
 /// <summary>The stand-in keeps the contract.</summary>
 public sealed class HubStandInTests : HubContractTests
 {
+    private static readonly DateTimeOffset s_time = DateTimeOffset.FromUnixTimeMilliseconds(LiveMessages.Time);
+
     private protected override IHubConnector Connector => Hub;
 
     /// <summary>A test that runs a reader goes on when only the test can bring something, and it sees that here.</summary>
@@ -64,9 +66,48 @@ public sealed class HubStandInTests : HubContractTests
         await Should.ThrowAsync<InvalidOperationException>(() => OpenAsync(Request(HubPlace.At("77"))));
     }
 
-    [Fact]
-    public async Task Open_ATime_FailsTheTest()
+    /// <summary>As in the run against a real hub: an event of exactly that time is left out. It counts whole milliseconds.</summary>
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, 2)]
+    [InlineData(2, 4)]
+    public async Task Open_ATime_BeginsBehindIt(int milliseconds, int first)
     {
+        Hub.Partition()
+            .Arrive([
+                .. Events(1, 2).Select(static one => one with { Time = s_time.AddMilliseconds(one.Number) }),
+                .. Events(3, 3).Select(static one => one with { Time = s_time.AddMilliseconds(2.5) }),
+                .. Events(4, 4).Select(static one => one with { Time = s_time.AddMilliseconds(4) }),
+            ]);
+
+        IHubReceiver receiver = await OpenAsync(Request(HubPlace.After(s_time.AddMilliseconds(milliseconds))));
+
+        (await TakeAsync(receiver, 1))[0].ShouldBe(first);
+        receiver.Close();
+    }
+
+    /// <summary>The first two events have gone. One has no time, and the other one is later than the ones that are left.</summary>
+    [Fact]
+    public async Task Open_ATimeAndEventsThatHaveGone_GoesByTheOthers()
+    {
+        Hub.Partition()
+            .Arrive([
+                .. Events(1, 1),
+                .. Events(2, 2).Select(static one => one with { Time = s_time.AddMilliseconds(9) }),
+                .. Events(3, 4).Select(static one => one with { Time = s_time.AddMilliseconds(one.Number) }),
+            ]);
+        Hub.Partition().AgeOut(2);
+
+        IHubReceiver receiver = await OpenAsync(Request(HubPlace.After(s_time.AddMilliseconds(3))));
+
+        (await TakeAsync(receiver, 1))[0].ShouldBe(4);
+        receiver.Close();
+    }
+
+    [Fact]
+    public async Task Open_ATimeAndAnEventWithoutOne_FailsTheTest()
+    {
+        Hub.Partition().Arrive(Events(1, 1));
         await Should.ThrowAsync<InvalidOperationException>(() =>
             OpenAsync(Request(HubPlace.After(DateTimeOffset.UnixEpoch)))
         );

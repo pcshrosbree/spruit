@@ -1,0 +1,19 @@
+{
+  "about": "The time lies ahead, right behind event 44, so the place of the start is 45. 45 to 47 come, all of them at that time or later, and the hub removes them before the receiver gives any. Nothing follows. After the silence time, the hub names 47 as its newest event, which is at the wanted time or later, and a new receiver brings nothing. So a gap item without a next event says that events have gone. Then 48 comes, and needs no second one.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Waits and says nothing",
+    "Gives a second gap item before 48"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": {"at_time": "2026-12-17T09:00:45.000Z"},
+  "first_checkpoint": {"at_time": "2026-12-17T09:00:45.000Z"},
+  "hub": {"holds": [43, 44], "last_given": 44},
+  "steps": [
+    {"arrives": 47, "ages_out": 47},
+    {"time_runs_out": "silence-of-the-live-link"},
+    {"arrives": 48}
+  ],
+  "lines_at_rest": [0, 0, 1, 2]
+}

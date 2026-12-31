@@ -1,0 +1,19 @@
+{
+  "about": "The time lies ahead, a little behind that of event 45, and finer than a millisecond. So it is rounded up. The reader waits. Then 45 comes, which is still before that time, and the reader passes it over. 46 is the first event.",
+  "rules": ["ITEM-19"],
+  "wrong_reader": [
+    "Gives event 45",
+    "Rounds the time down, and gives event 45",
+    "Gives a gap item before 46"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": {"at_time": "2026-12-17T09:00:45.3151000Z"},
+  "first_checkpoint": {"at_event": {"seq": 46, "offset": "9248", "enqueued": "2026-12-17T09:00:46.322Z"}},
+  "hub": {"holds": [43, 44], "last_given": 44},
+  "steps": [
+    {"arrives": 45},
+    {"arrives": 47}
+  ],
+  "lines_at_rest": [0, 0, 2]
+}
