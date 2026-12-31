@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.Azure.Amqp.Encoding;
 using Microsoft.Azure.Amqp.Framing;
 using Shouldly;
@@ -40,6 +41,8 @@ public sealed class HubSourceTests
         Of(HubPlace.After(-1)).Filter.ShouldBe("amqp.annotation.x-opt-sequence-number > '-1'");
         Of(HubPlace.At("0:12:7")).Filter.ShouldBe("amqp.annotation.x-opt-offset >= '0:12:7'");
         Of(HubPlace.After("4294967296")).Filter.ShouldBe("amqp.annotation.x-opt-offset > '4294967296'");
+        // Any other form is the hub's own affair.
+        Of(HubPlace.At("a@b-\ud83d\ude00")).Filter.ShouldBe("amqp.annotation.x-opt-offset >= 'a@b-\ud83d\ude00'");
     }
 
     /// <summary>The hub knows whole milliseconds. A finer time counts as the one that it lies in, also before 1970.</summary>
@@ -56,8 +59,13 @@ public sealed class HubSourceTests
     [InlineData("1' OR '1' = '1")]
     [InlineData("1\n2")]
     [InlineData("@latest")]
-    public void Of_AnOffsetThatNoHubGives_IsRefused(string offset)
+    // Half of a pair of surrogates, at the end, at the beginning, and the two the wrong way round. A row can't hold one itself, so it has the escape.
+    [InlineData(@"1\ud83d")]
+    [InlineData(@"\ude001")]
+    [InlineData(@"\ude00\ud83d")]
+    public void Of_AnOffsetThatNoHubGives_IsRefused(string escaped)
     {
+        string offset = Regex.Unescape(escaped);
         foreach (HubPlace place in new[] { HubPlace.At(offset), HubPlace.After(offset) })
         {
             HubSource.Of(Request(place), out HubEnding? refusal).ShouldBe(default);

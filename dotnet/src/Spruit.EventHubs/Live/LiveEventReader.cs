@@ -95,7 +95,7 @@ internal sealed class LiveEventReader(EventResolver resolver, int maxMapEntries)
         // Only now, since a message that cannot be read is that first of all.
         if (hub.Fault is LiveFault fault)
         {
-            return new LiveReading(new LiveError(fault, hub.SequenceNumber, hub.EnqueuedTime));
+            return new LiveReading(new LiveError(fault, hub.SequenceNumber, hub.EnqueuedTime), hub.Offset);
         }
         _stored.SequenceNumber = hub.SequenceNumber.GetValueOrDefault();
         _stored.Offset = hub.Offset ?? "";
@@ -103,7 +103,10 @@ internal sealed class LiveEventReader(EventResolver resolver, int maxMapEntries)
         // The time and the offset are there, so only the number can be wrong.
         _ = resolver.ResolveOne(_stored, out EventHubsEvent? found);
         return found is null
-            ? new LiveReading(new LiveError(LiveFault.SequenceNumberNotRising, hub.SequenceNumber, hub.EnqueuedTime))
+            ? new LiveReading(
+                new LiveError(LiveFault.SequenceNumberNotRising, hub.SequenceNumber, hub.EnqueuedTime),
+                hub.Offset
+            )
             : new LiveReading(found);
     }
 
@@ -266,7 +269,7 @@ internal sealed class LiveEventReader(EventResolver resolver, int maxMapEntries)
     {
         HubFields hub = HubFieldsBeforeAFault(message);
         return hub.Fault is LiveFault fault
-            ? new LiveReading(new LiveError(fault, hub.SequenceNumber, hub.EnqueuedTime))
+            ? new LiveReading(new LiveError(fault, hub.SequenceNumber, hub.EnqueuedTime), hub.Offset)
             : new LiveReading(
                 new UnreadableEvent(
                     new EventPosition(hub.SequenceNumber.GetValueOrDefault(), hub.EnqueuedTime.GetValueOrDefault()),

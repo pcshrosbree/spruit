@@ -44,7 +44,9 @@ internal readonly record struct LiveReading
     public LiveReading(UnreadableEvent unreadable) => Unreadable = unreadable;
 
     /// <summary>The read cannot go on.</summary>
-    public LiveReading(LiveError error) => Error = error;
+    /// <param name="error">Why.</param>
+    /// <param name="offset">The event's offset. Null if it can't be used.</param>
+    public LiveReading(LiveError error, string? offset) => (Error, OffsetAtFault) = (error, offset);
 
     /// <summary>The event, or null.</summary>
     public EventHubsEvent? Event { get; }
@@ -54,4 +56,9 @@ internal readonly record struct LiveReading
 
     /// <summary>Why the read ends, or null.</summary>
     public LiveError? Error { get; }
+
+    /// <summary>
+    /// With <see cref="Error"/>: the event's offset, if it can be used. It says whether this is the event that a start at an offset looks for. It is any text from outside, so the error itself doesn't have it.
+    /// </summary>
+    public string? OffsetAtFault { get; }
 }

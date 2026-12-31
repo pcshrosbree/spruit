@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Shouldly;
 using Spruit.EventHubs.Events;
 using Spruit.EventHubs.Live;
@@ -382,10 +383,108 @@ public sealed class HubReaderTests
 
         _clock.Advance(TimeSpan.FromTicks(1));
 
-        LiveFailure notFound = LiveFailure.OffsetNotFound(otherNumber: null);
+        LiveFailure notFound = LiveFailure.NotFound(OffsetAnswer.Nothing);
         (await waiting).ShouldBe(new PlaceCheck(PlaceOutcome.Failed, Failure: notFound));
         await ShouldFailAsync(reader, notFound);
         _clock.Waiting.ShouldBe(0);
+    }
+
+    /// <summary>The hub was asked for nothing but the offset. So its refusal says that the offset wasn't found, and stays in the error (decision 0098). At another start, it is a refusal like any other.</summary>
+    [Theory]
+    [InlineData(nameof(HubCondition.ArgumentError))]
+    [InlineData(nameof(HubCondition.InvalidOffset))]
+    public async Task Check_AHubThatRefusesTheOffset_IsNotFound(string condition)
+    {
+        HubEnding refused = new(
+            HubEndingKind.PlaceRefused,
+            HubStep.OpeningLink,
+            Enum.Parse<HubCondition>(condition),
+            3
+        );
+        _script.Refuses = refused;
+        HubReader reader = Reader(new Start.AtOffset("100"));
+
+        LiveFailure failure = (await CheckAsync(reader)).Failure.ShouldNotBeNull();
+
+        (failure.OffsetNotFound, failure.Ending, failure.OtherNumber).ShouldBe((OffsetAnswer.Refused, refused, null));
+        await ShouldFailAsync(reader, failure);
+    }
+
+    /// <summary>Another refusal says nothing of the offset.</summary>
+    [Fact]
+    public async Task Check_AHubThatRefusesTheRightToRead_IsNoAnswerOnTheOffset()
+    {
+        HubEnding refused = new(HubEndingKind.RightRefused, HubStep.OpeningLink, HubCondition.UnauthorizedAccess, 3);
+        _script.Refuses = refused;
+
+        (await CheckAsync(Reader(new Start.AtOffset("100")))).ShouldBe(
+            new PlaceCheck(PlaceOutcome.Failed, Failure: LiveFailure.Of(refused))
+        );
+    }
+
+    /// <summary>The hub can't be asked for such a text, so nothing goes out, and the read doesn't wait (decision 0184).</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("@latest")]
+    [InlineData("1'2")]
+    [InlineData(@"1\u00852")]
+    [InlineData(@"1\ud83d2")]
+    public async Task Check_AnOffsetThatTheHubCannotBeAskedFor_IsNotFoundAtOnce(string escaped)
+    {
+        string offset = Regex.Unescape(escaped);
+        foreach (Start start in new Start[] { new Start.AtOffset(offset), new Start.AfterOffset(offset, Number: 5) })
+        {
+            HubReader reader = Reader(start);
+
+            (await CheckAsync(reader)).ShouldBe(
+                new PlaceCheck(PlaceOutcome.Failed, Failure: LiveFailure.NotFound(OffsetAnswer.NotAsked))
+            );
+        }
+        (_script.Openings, _clock.Waiting).ShouldBe((0, 0));
+    }
+
+    /// <summary>
+    /// Something in the hub's first event can't be used. It has another offset, or another number than the start names, so it isn't the event. The one with the offset and another number is named (ITEM-19).
+    /// </summary>
+    [Theory]
+    [InlineData("other", null, nameof(LiveFault.EnqueuedTimeUnusable), null)]
+    [InlineData("100", 4L, nameof(LiveFault.EnqueuedTimeUnusable), 5L)]
+    [InlineData(null, 4L, nameof(LiveFault.OffsetUnusable), null)]
+    [InlineData(null, 4L, nameof(LiveFault.EnqueuedTimeUnusable), null)]
+    public void CheckFaulty_AnotherEvent_IsNotTheOne(string? offset, long? number, string fault, long? named)
+    {
+        LiveError error = new(Enum.Parse<LiveFault>(fault), 5, EnqueuedTime: null);
+
+        foreach (Start start in new Start[] { new Start.AtOffset("100", number), new Start.AfterOffset("100", number) })
+        {
+            LivePlace
+                .CheckFaulty(start, error, offset)
+                .ShouldBe(
+                    new PlaceCheck(
+                        PlaceOutcome.Failed,
+                        Failure: LiveFailure.NotFound(OffsetAnswer.AnotherEvent, named),
+                        Unusable: error
+                    )
+                );
+        }
+    }
+
+    /// <summary>It can be the event, or it has no number by which it could be remembered. Then its own error ends the read.</summary>
+    [Theory]
+    [InlineData("100", 5L, null)]
+    [InlineData("100", 5L, 5L)]
+    [InlineData(null, 5L, null)]
+    [InlineData(null, 5L, 5L)]
+    [InlineData("100", null, null)]
+    [InlineData("other", null, null)]
+    [InlineData("other", null, 5L)]
+    public void CheckFaulty_ItCanBeTheEventOrHasNoNumber_EndsWithItsError(string? offset, long? its, long? number)
+    {
+        LiveError error = new(LiveFault.EnqueuedTimeUnusable, its, EnqueuedTime: null);
+
+        LivePlace
+            .CheckFaulty(new Start.AtOffset("100", number), error, offset)
+            .ShouldBe(new PlaceCheck(PlaceOutcome.Failed, Failure: LiveFailure.Of(error)));
     }
 
     /// <summary>An event that is there by the end of the time counts.</summary>

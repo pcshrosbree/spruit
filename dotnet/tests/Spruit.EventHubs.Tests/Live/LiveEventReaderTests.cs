@@ -486,20 +486,21 @@ public sealed class LiveEventReaderTests
             fault is LiveFault.SequenceNumberUnusable ? null : 7,
             fault is LiveFault.EnqueuedTimeUnusable ? null : DateTimeOffset.FromUnixTimeMilliseconds(Time)
         );
+        string? offset = fault is LiveFault.OffsetUnusable ? null : "100";
 
-        Read(Section(0x72, LongMap(entries))).ShouldBe(new LiveReading(expected));
+        Read(Section(0x72, LongMap(entries))).ShouldBe(new LiveReading(expected, offset));
         Read(Section(0x72, LongMap([.. own, own[2 * which], own[(2 * which) + 1]])))
-            .ShouldBe(new LiveReading(expected));
+            .ShouldBe(new LiveReading(expected, offset));
         // Also if the message cannot be read, since then nobody can say which event it is.
-        Read(Section(0x72, LongMap(entries)), [0xFF]).ShouldBe(new LiveReading(expected));
+        Read(Section(0x72, LongMap(entries)), [0xFF]).ShouldBe(new LiveReading(expected, offset));
     }
 
     [Fact]
     public void Read_AllThreeFieldsUnusable_NamesTheNumberFirstAndThenTheTime()
     {
-        Read([]).ShouldBe(new LiveReading(new LiveError(LiveFault.SequenceNumberUnusable, null, null)));
+        Read([]).ShouldBe(new LiveReading(new LiveError(LiveFault.SequenceNumberUnusable, null, null), offset: null));
         Read(Section(0x72, LongMap(HubsOwn()[..2])))
-            .ShouldBe(new LiveReading(new LiveError(LiveFault.EnqueuedTimeUnusable, 7, null)));
+            .ShouldBe(new LiveReading(new LiveError(LiveFault.EnqueuedTimeUnusable, 7, null), offset: null));
     }
 
     /// <summary>Faults behind the hub's three fields: the event cannot be read, and the message still says which one it is.</summary>
@@ -558,7 +559,7 @@ public sealed class LiveEventReaderTests
     [Fact]
     public void Read_TheHubsFieldsBehindAFault_DoNotCount()
     {
-        LiveReading none = new(new LiveError(LiveFault.SequenceNumberUnusable, null, null));
+        LiveReading none = new(new LiveError(LiveFault.SequenceNumberUnusable, null, null), offset: null);
 
         Read(Section(0x70, Map()), Annotations()).ShouldBe(none);
         Read(Section(0x70, List([0x99])), Annotations()).ShouldBe(none);
@@ -568,7 +569,7 @@ public sealed class LiveEventReaderTests
         // The same names among the application properties are the sender's.
         Read(Properties(HubsOwn()), [0xFF]).ShouldBe(none);
         // The map ends before the third field, by its count or by its length, though the bytes are there.
-        LiveReading withoutTime = new(new LiveError(LiveFault.EnqueuedTimeUnusable, 7, null));
+        LiveReading withoutTime = new(new LiveError(LiveFault.EnqueuedTimeUnusable, 7, null), "100");
         byte[] inside = [.. HubsOwn().SelectMany(value => value)];
         int two = HubsOwn()[..4].Sum(value => value.Length);
         Read([0x00, 0x53, 0x72, 0xD1, .. Four(inside.Length + 4), .. Four(4), .. inside]).ShouldBe(withoutTime);
@@ -580,7 +581,12 @@ public sealed class LiveEventReaderTests
         Read(Section(0x72, LongMap([.. HubsOwn(), Symbol("x-opt-sequence-number"), Number(7), Symbol("k"), [0x99]])))
             .ShouldBe(
                 new LiveReading(
-                    new LiveError(LiveFault.SequenceNumberUnusable, null, DateTimeOffset.FromUnixTimeMilliseconds(Time))
+                    new LiveError(
+                        LiveFault.SequenceNumberUnusable,
+                        null,
+                        DateTimeOffset.FromUnixTimeMilliseconds(Time)
+                    ),
+                    "100"
                 )
             );
     }
@@ -701,7 +707,8 @@ public sealed class LiveEventReaderTests
                         LiveFault.SequenceNumberNotRising,
                         number,
                         DateTimeOffset.FromUnixTimeMilliseconds(Time)
-                    )
+                    ),
+                    "100"
                 )
             );
     }

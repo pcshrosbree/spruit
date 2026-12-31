@@ -46,10 +46,10 @@ internal sealed record HubIsBehind(EventFields InFiles, Reference? NewestOfHub)
 internal sealed record HistoriesDiffer(Reference Known, ReadOrigin? KnownIn, Reference Found, ReadOrigin FoundIn);
 
 /// <summary>Neither the hub nor the files have an event that fits a start at an offset (ITEM-19, ITEM-22).</summary>
-/// <param name="HasHubAnswered">The hub has given an event, and it was another one. Otherwise it has given none in the time for that, and can still have the one.</param>
+/// <param name="Hub">What the hub has said.</param>
 /// <param name="OtherNumber">The number of the first event that has the offset and not the number of the start, in the hub or else in the files. Null if none was met.</param>
 /// <param name="Files">Which files could not be read to their end.</param>
-internal sealed record OffsetNotFound(bool HasHubAnswered, long? OtherNumber, FilesFailure Files);
+internal sealed record OffsetNotFound(OffsetAnswer Hub, long? OtherNumber, FilesFailure Files);
 
 /// <summary>Why a read of a partition from files and hub has ended. It has one of the reasons, and nothing of an event's contents.</summary>
 internal sealed record PartitionFailure

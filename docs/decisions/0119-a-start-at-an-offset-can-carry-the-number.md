@@ -2,7 +2,7 @@
 
 > *A program can start a read at the offset of an event. After a forced promotion of a hub with two regions, two events of one partition can have the same offset. So the program can give the event's sequence number too. Spruit then takes only the event that has both, and ends with an error if there is none.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0184](0184-an-offset-that-the-hub-cannot-be-asked-for.md)
 - **Date:** 2026-12-27
 - **Deciders:** Peter Shrosbree
 - **Adds to:** [0055](0055-where-a-read-can-start.md) (its starts at and after an offset) and [0092](0092-names-for-opening-a-hub-and-reading-it.md) (their names)

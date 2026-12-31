@@ -19,7 +19,7 @@ namespace Spruit.EventHubs.Tests.Reading;
 /// </summary>
 public sealed class JoinedOffsetTests
 {
-    private static string OffsetOf(long number) => FileSketch.OffsetOf($"{number}");
+    internal static string OffsetOf(long number) => FileSketch.OffsetOf($"{number}");
 
     private static EventPosition Position(long number) => new(number, FileSketch.Moment.AddSeconds(number));
 
@@ -269,7 +269,9 @@ public sealed class JoinedOffsetTests
         await PlayAsync(new Start.AtOffset(OffsetOf(3), Number: 7), files, hub, async reader =>
         {
             OffsetNotFound failure = (await ShouldFailAsync(reader)).Offset.ShouldNotBeNull();
-            (failure.HasHubAnswered, failure.OtherNumber, failure.Files.UnreadCount).ShouldBe((true, other, 0));
+            (failure.Hub, failure.OtherNumber, failure.Files.UnreadCount).ShouldBe(
+                (OffsetAnswer.AnotherEvent, other, 0)
+            );
         });
 
         hub.OpenReceivers.ShouldBe(0);
@@ -290,7 +292,7 @@ public sealed class JoinedOffsetTests
             clock.Advance(StoredPartition.AnswerTime);
             (await SignInStage.SoonAsync(waiting)).ShouldBe(PartitionItem.Failed);
             OffsetNotFound failure = (await ShouldFailAsync(reader)).Offset.ShouldNotBeNull();
-            (failure.HasHubAnswered, failure.OtherNumber).ShouldBe((false, null));
+            (failure.Hub, failure.OtherNumber).ShouldBe((OffsetAnswer.Nothing, null));
         });
     }
 
@@ -313,7 +315,7 @@ public sealed class JoinedOffsetTests
         await PlayAsync(new Start.AtOffset(OffsetOf(2)), ["1 2 3"], new RefusingHub(), static async reader =>
         {
             PartitionFailure failure = await ShouldFailAsync(reader);
-            failure.Hub.ShouldNotBeNull().IsOffsetNotFound.ShouldBeFalse();
+            failure.Hub.ShouldNotBeNull().OffsetNotFound.ShouldBeNull();
             failure.Offset.ShouldBeNull();
         });
     }

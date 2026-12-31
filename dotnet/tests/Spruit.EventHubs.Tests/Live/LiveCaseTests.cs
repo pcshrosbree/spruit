@@ -440,7 +440,7 @@ public sealed class LiveCaseTests
             mismatch.Expected.ShouldBe(StartOf(question).ShouldBeOfType<Start.Resume>().Event);
             mismatch.Found.ShouldBe(ReferenceOf(question.GetProperty("other_event")));
         }
-        if (failure.IsOffsetNotFound)
+        if (failure.OffsetNotFound is not null)
         {
             question.GetProperty("unread").GetArrayLength().ShouldBe(0);
             JsonElement other = question.TryGetProperty("other_number", out JsonElement number) ? number : default;
@@ -452,7 +452,7 @@ public sealed class LiveCaseTests
         failure switch
         {
             { Mismatch: not null } => "position-mismatch",
-            { IsOffsetNotFound: true } => "offset-not-found",
+            { OffsetNotFound: not null } => "offset-not-found",
             { Error.Fault: LiveFault.SequenceNumberUnusable } => "sequence-number-unusable",
             { Error.Fault: LiveFault.EnqueuedTimeUnusable } => "enqueued-time-unusable",
             { Error.Fault: LiveFault.OffsetUnusable } => "offset-unusable",
