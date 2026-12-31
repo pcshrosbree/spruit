@@ -1089,6 +1089,33 @@ public sealed class SilenceTests
         }
     }
 
+    /// <summary>
+    /// It comes out as it is, and the timer of the wait goes with it. The reader has to see to that also if memory is lacking as the wait begins. No test can bring that about.
+    /// </summary>
+    [Fact]
+    public async Task Read_NoMemoryAtTheEndOfAWait_LeavesNoTimer()
+    {
+        HubReader reader = Reader();
+        _hub.Give(Message(4));
+        await ShouldGiveAsync(reader, ReadAsync(reader), 4);
+        int calls = _hub.Calls;
+        using CancellationTokenSource stop = new();
+        Task<PartitionItem> reading = reader.ReadAsync(stop.Token).AsTask();
+        await UntilAsync(() => _hub.Calls > calls);
+        _clock.Waiting.ShouldBe(1);
+        OutOfMemoryException lack = Lack();
+        _hub.EndOfWaitFails = lack;
+
+        await stop.CancelAsync();
+
+        (await Should.ThrowAsync<OutOfMemoryException>(() => SoonAsync(reading))).ShouldBeSameAs(lack);
+        (_hub.Open, _clock.Waiting).ShouldBe((0, 0));
+    }
+
+#pragma warning disable CA2201, MA0012 // It stands for the runtime's own one.
+    private static OutOfMemoryException Lack() => new("made up");
+#pragma warning restore CA2201, MA0012
+
     /// <summary>What was waited before the read doesn't count in it either. Otherwise, partitions that go live together would ask the hub together.</summary>
     [Fact]
     public async Task Read_BehindACheckThatHeardNothing_HasItsWholeSilence()

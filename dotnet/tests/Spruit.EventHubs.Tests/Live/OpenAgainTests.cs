@@ -335,7 +335,7 @@ public sealed class OpenAgainTests
 
         (await ReadAsync(reader)).ShouldBe(goesOn ? PartitionItem.Events : PartitionItem.Failed);
 
-        reader.Failure?.Tries?.Reason.ShouldBe(RequestEndReason.Failed);
+        (reader.Failure?.Tries?.Reason).ShouldBe(goesOn ? null : RequestEndReason.Failed);
     }
 
     /// <summary>The first opening of a read is tried again like any other (decision 0110, point 2).</summary>

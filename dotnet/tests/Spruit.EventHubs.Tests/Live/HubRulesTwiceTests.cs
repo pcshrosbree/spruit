@@ -529,7 +529,7 @@ public sealed class HubRulesTwiceTests
         {
             HubToken? real = _real.GoodAt(Now);
             PlainToken? plain = _plain.ForAnOpening(_now, _now);
-            real?.Token.Token.ShouldBe(plain?.Text);
+            (real?.Token.Token).ShouldBe(plain?.Text);
             (real is null).ShouldBe(plain is null);
             return real is not null && plain is not null ? new Both(real, plain) : null;
         }

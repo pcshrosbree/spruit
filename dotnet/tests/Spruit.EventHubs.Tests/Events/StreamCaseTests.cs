@@ -60,7 +60,7 @@ public sealed class StreamCaseTests
         }
         else
         {
-            error?.SequenceNumber.ShouldBeNull();
+            (error?.SequenceNumber).ShouldBeNull();
         }
         if (error is null)
         {

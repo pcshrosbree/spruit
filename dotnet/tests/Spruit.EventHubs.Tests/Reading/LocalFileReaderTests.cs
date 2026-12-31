@@ -651,7 +651,7 @@ public sealed class LocalFileReaderTests
         );
 
         numbers.ShouldBe(isDamaged || events == 1 ? [1] : [1, 2]);
-        error?.GetType().ShouldBe(isDamaged ? typeof(CaptureFormatException) : null);
+        (error?.GetType()).ShouldBe(isDamaged ? typeof(CaptureFormatException) : null);
         (error is null).ShouldBe(!isDamaged);
         told.Opened.ShouldHaveSingleItem().IsClosed.ShouldBeTrue();
     }
@@ -673,7 +673,7 @@ public sealed class LocalFileReaderTests
         Exception? error = Record.Exception(() => isThereMore = events.MoveNext());
 
         isThereMore.ShouldBeFalse();
-        error?.GetType().ShouldBe(isDamaged ? typeof(CaptureFormatException) : null);
+        (error?.GetType()).ShouldBe(isDamaged ? typeof(CaptureFormatException) : null);
         (error is null).ShouldBe(!isDamaged);
         told.Opened[0].IsClosed.ShouldBeTrue();
     }

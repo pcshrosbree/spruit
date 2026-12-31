@@ -192,7 +192,10 @@ public sealed class HubFailureSweepTests
         Exception? failure = await Record.ExceptionAsync(scene.PlayAsync);
 
         (failure is null).ShouldBe(isEnough, failure?.Message);
-        failure?.Message.ShouldContain(PauseTooMany);
+        if (!isEnough)
+        {
+            failure.ShouldNotBeNull().Message.ShouldContain(PauseTooMany);
+        }
         scene.CredentialFailedAt.ShouldBe(new double[] { 6900, 6930, 6960 }.Take(times));
     }
 

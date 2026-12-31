@@ -1292,7 +1292,7 @@ public sealed class PartRequestTests
         PartResult result = await run;
 
         (result.Request.HasAnswer(out _), result.BytesFromTheStart).ShouldBe((true, Count));
-        result.Request.End.LastFailure?.ToString().ShouldBe(failure);
+        (result.Request.End.LastFailure?.ToString()).ShouldBe(failure);
         network.Ranges.ShouldBe(ranges);
         into.ShouldBe(s_file[From..(From + Count)]);
     }

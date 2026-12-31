@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using Shouldly;
 
 namespace Spruit.EventHubs.Tests;
 
@@ -34,7 +35,7 @@ internal static class UnseenFailures
         try
         {
             await cause();
-            // Both end a moment later, on other threads. So the look goes on for a while after the control was seen.
+            // Both can end a moment later, on other threads. So the look goes on for a while after the control was seen.
             int looksLeft = 20;
             for (int i = 0; i < 10_000 && looksLeft > 0; i++)
             {
@@ -51,6 +52,20 @@ internal static class UnseenFailures
         return Has(Control)
             ? Has(message)
             : throw new InvalidOperationException("The control was not seen, so this has seen nothing.");
+    }
+
+    /// <summary>Collects until the task is gone. .NET has told of its failure by then, if it does so at all.</summary>
+    public static async Task IsGoneAsync(WeakReference task)
+    {
+        long began = TimeProvider.System.GetTimestamp();
+        while (task.IsAlive)
+        {
+            TimeProvider.System.GetElapsedTime(began).ShouldBeLessThan(TimeSpan.FromMinutes(2));
+            await Task.Yield();
+            GC.Collect();
+        }
+        // .NET tells of it from there.
+        GC.WaitForPendingFinalizers();
     }
 
     /// <summary>The control: it fails right after this task and in the same way, and nobody looks at it.</summary>

@@ -723,7 +723,7 @@ public sealed class StartByQuestionTests
             return;
         }
         (await ReadAsync(reader)).ShouldBe(PartitionItem.Failed);
-        reader.Failure?.Error?.Fault.ShouldBe(Enum.Parse<LiveFault>(fault));
+        (reader.Failure?.Error?.Fault).ShouldBe(Enum.Parse<LiveFault>(fault));
     }
 
     /// <summary>After the newest event has come back, the rule still holds: the first event of the read is the one that counts.</summary>

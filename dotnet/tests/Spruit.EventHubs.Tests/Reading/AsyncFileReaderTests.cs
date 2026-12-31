@@ -580,7 +580,7 @@ public sealed class AsyncFileReaderTests
         held.LetGo();
 
         (_, Exception? error) = await loop.WaitAsync(s_longEnough, OfTest);
-        error?.GetType().Name.ShouldBe(expected);
+        (error?.GetType().Name).ShouldBe(expected);
         (error is null).ShouldBe(expected is null);
         held.Open.ShouldBe(0);
         _pending.Count.ShouldBe(0);
@@ -599,7 +599,7 @@ public sealed class AsyncFileReaderTests
         _clock.Advance(s_limit);
 
         (_, Exception? error) = await loop.WaitAsync(s_longEnough, OfTest);
-        error?.GetType().Name.ShouldBe(expected);
+        (error?.GetType().Name).ShouldBe(expected);
         (error is null).ShouldBe(expected is null);
         _pending.Count.ShouldBe(1);
         await LeavesNothingAsync(held);
