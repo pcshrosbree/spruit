@@ -17,7 +17,7 @@ use crate::event::position::EventPosition;
 use crate::live::hub::EndingKind;
 use crate::live::hub_tries::HubAccess;
 use crate::live::live_read::LiveRead;
-use crate::live::number_start::NumberStart;
+use crate::live::number_start::SoughtStart;
 use crate::live::reader::event_of;
 use crate::live::steps::LiveStart;
 use crate::partition::resume::Side;
@@ -80,6 +80,8 @@ enum Begins {
         number: i64,
         given: i64,
         gone: i64,
+        /// The read asks for the newest event, and finds that number.
+        is_newest: bool,
     },
 }
 
@@ -87,7 +89,8 @@ fn begins() -> impl Strategy<Value = Begins> {
     prop_oneof![
         1 => Just(Begins::Earliest),
         1 => Just(Begins::Behind),
-        2 => (0..8_i64, 0..6_i64, 0..6_i64).prop_map(|(number, given, gone)| Begins::AtNumber { number, given, gone: gone.min(given) }),
+        2 => (0..8_i64, 0..6_i64, 0..6_i64).prop_map(|(number, given, gone)| Begins::AtNumber { number, given, gone: gone.min(given), is_newest: false }),
+        2 => (0..6_i64, 0..6_i64).prop_map(|(given, gone)| Begins::AtNumber { number: given, given, gone: gone.min(given), is_newest: true }),
     ]
 }
 
@@ -126,8 +129,14 @@ impl Stage {
                 event: event_of(&message(0)).unwrap(),
                 side: Side::After { merge_time: None },
             }),
-            Begins::AtNumber { number, .. } => {
-                let start = NumberStart::at(Some(number)).unwrap();
+            Begins::AtNumber {
+                number, is_newest, ..
+            } => {
+                let start = if is_newest {
+                    SoughtStart::newest()
+                } else {
+                    SoughtStart::at(Some(number)).unwrap()
+                };
                 LiveRead::at_a_number(hub.clone(), start, 10, ANSWER_TIME, access)
             }
         };
@@ -259,6 +268,16 @@ impl Stage {
 
 async fn plays(steps: &[Step], hands_over: HandsOver, begins: Begins) -> Result<(), TestCaseError> {
     let mut stage = Stage::new(hands_over, begins);
+    if matches!(
+        begins,
+        Begins::AtNumber {
+            is_newest: true,
+            ..
+        }
+    ) {
+        // The hub says which event is the newest one before it gets others.
+        stage.waits(Duration::ZERO).await?;
+    }
     for step in steps {
         match *step {
             Step::Comes {

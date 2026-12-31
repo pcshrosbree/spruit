@@ -18,23 +18,23 @@ use crate::live::hub::{EndingKind, Place, Step};
 use crate::live::hub_question::NoRange;
 use crate::live::hub_tries::HubAccess;
 use crate::live::live_read::{LiveRead, LiveReadError};
-use crate::live::number_start::NumberStart;
+use crate::live::number_start::SoughtStart;
 use crate::partition::Item;
 use crate::question::PartitionRange;
 
-const ANSWER_TIME: Duration = Duration::from_secs(10);
-const SILENCE: Duration = Duration::from_secs(60);
-const SECOND: Duration = Duration::from_secs(1);
+pub(super) const ANSWER_TIME: Duration = Duration::from_secs(10);
+pub(super) const SILENCE: Duration = Duration::from_secs(60);
+pub(super) const SECOND: Duration = Duration::from_secs(1);
 /// So long a silence lasts, and the look behind it.
-const LOOK: Duration = Duration::from_secs(70);
+pub(super) const LOOK: Duration = Duration::from_secs(70);
 
 /// The hub refuses the right to ask. No other try can help.
-const REFUSED: Answer = Err(NoRange::RightRefused);
+pub(super) const REFUSED: Answer = Err(NoRange::RightRefused);
 
-struct Stage {
-    hub: StandIn,
-    read: LiveRead<StandIn>,
-    strategy: Arc<Noting>,
+pub(super) struct Stage {
+    pub(super) hub: StandIn,
+    pub(super) read: LiveRead<StandIn>,
+    pub(super) strategy: Arc<Noting>,
 }
 
 impl Stage {
@@ -44,6 +44,16 @@ impl Stage {
     }
 
     fn with_limit(number: i64, oldest: i64, newest: i64, limit: Option<Duration>) -> Self {
+        let start = SoughtStart::at(Some(number)).unwrap();
+        Self::at(start, oldest, newest, limit)
+    }
+
+    /// The same with a start at the newest event.
+    pub(super) fn newest(oldest: i64, newest: i64) -> Self {
+        Self::at(SoughtStart::newest(), oldest, newest, None)
+    }
+
+    fn at(start: SoughtStart, oldest: i64, newest: i64, limit: Option<Duration>) -> Self {
         let hub = StandIn::new(HandsOver::All, 100);
         gets(&hub, 0..=newest);
         hub.removes_up_to(oldest - 1);
@@ -52,7 +62,6 @@ impl Stage {
             silence: silence(SILENCE),
             ..asking(Arc::clone(&strategy), limit)
         };
-        let start = NumberStart::at(Some(number)).unwrap();
         let read = LiveRead::at_a_number(hub.clone(), start, 10, ANSWER_TIME, access);
         Self {
             hub,
@@ -62,7 +71,7 @@ impl Stage {
     }
 
     /// What comes while the program waits for so long: the number of each event, each gap item with its two events, and the words of the error.
-    async fn waits(&mut self, time: Duration) -> String {
+    pub(super) async fn waits(&mut self, time: Duration) -> String {
         let end = Instant::now() + time;
         let mut words = String::new();
         loop {
@@ -77,15 +86,15 @@ impl Stage {
         }
     }
 
-    async fn now(&mut self) -> String {
+    pub(super) async fn now(&mut self) -> String {
         self.waits(Duration::ZERO).await
     }
 
-    fn says(&self, answers: impl IntoIterator<Item = Answer>) {
+    pub(super) fn says(&self, answers: impl IntoIterator<Item = Answer>) {
         self.hub.is_told_to_say(answers);
     }
 
-    fn breaks(&self) {
+    pub(super) fn breaks(&self) {
         self.hub.ends(EndingKind::ConnectionFailed, None);
     }
 
@@ -98,7 +107,7 @@ impl Stage {
     }
 
     /// The numbers at which the hub was opened.
-    fn places(&self) -> Vec<i64> {
+    pub(super) fn places(&self) -> Vec<i64> {
         let places = self.hub.places().into_iter();
         places
             .map(|place| match place {
@@ -137,11 +146,11 @@ fn written(next: &Result<Item, LiveReadError>, words: &mut String) {
 }
 
 /// The hub's newest event is this one of the tests' own.
-fn names(oldest: i64, newest: i64) -> Answer {
+pub(super) fn names(oldest: i64, newest: i64) -> Answer {
     range_at(oldest, newest, time_of(newest))
 }
 
-const NEVER: Answer = Ok(PartitionRange::NeverHadAnEvent);
+pub(super) const NEVER: Answer = Ok(PartitionRange::NeverHadAnEvent);
 
 /// The words for a first question without a useful answer.
 fn no_start(number: i64, why: &str) -> String {
@@ -969,14 +978,18 @@ async fn an_event_that_is_passed_over_ends_a_look() {
 
 /// The hub's name for the number is another one, so the reader finds none.
 fn without_a_number() -> Vec<u8> {
-    let mut message = message(4);
-    let mut names = message.array_windows::<21>();
-    let at = names.position(|name| name == b"x-opt-sequence-number");
+    without(b"x-opt-sequence-number", 4)
+}
+
+/// The event with this number, without the value that has this name.
+pub(super) fn without<const LENGTH: usize>(name: &[u8; LENGTH], number: i64) -> Vec<u8> {
+    let mut message = message(number);
+    let at = message.array_windows().position(|it| it == name);
     message[at.unwrap()] = b'y';
     message
 }
 
-fn position(number: i64) -> EventPosition {
+pub(super) fn position(number: i64) -> EventPosition {
     crate::live::reader::event_of(&message(number))
         .unwrap()
         .position

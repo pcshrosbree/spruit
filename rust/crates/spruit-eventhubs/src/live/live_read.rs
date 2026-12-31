@@ -10,7 +10,7 @@
 //! It also asks if a receiver brings nothing: after the silence time, and after a break once the answer time is over (decision 0166). If the hub names an
 //! event that the read hasn't got, a new receiver shows whether the link has stalled or the event has gone. `silence.rs` has the rules.
 //!
-//! What is different at a start at a sequence number stands in `live_read/at_a_number.rs`.
+//! What is different at a start at a sequence number, or at the newest event, stands in `live_read/at_a_number.rs`.
 
 mod at_a_number;
 
@@ -26,7 +26,7 @@ use super::hub::{Ending, EndingKind, HubPartition, HubReceiver, Message, Place};
 use super::hub_question::{HubQuestion, NoRange};
 use super::hub_tries::{HubAccess, HubTries, NextTry, words_of};
 use super::jump_check::{JumpCheck, NotUseful, RepeatedQuestion, Useful};
-use super::number_start::NumberStart;
+use super::number_start::{NumberStart, SoughtStart, Wanted};
 use super::reader::{
     LiveError, LiveEventReader, LiveFault, LiveReading, UnreadableEvent, copied, event_of,
     number_of, position_of,
@@ -79,17 +79,17 @@ pub(crate) enum LiveReadError {
         /// Of the last event that came out.
         last_sequence_number: Option<i64>,
     },
-    /// At a jump in the numbers. The event behind it has not come out.
+    /// A question how far the partition goes has failed in a way that ends the read. If an event waited for the answer, it has not come out.
     #[error("the read ended{}, since the hub could not be asked whether events are missing there: {why}", behind(*.last_sequence_number))]
     NotAsked {
         why: NoRange,
         /// Of the last event that came out.
         last_sequence_number: Option<i64>,
     },
-    /// At a sequence number. Nothing has come out.
-    #[error("the read could not start at the sequence number {requested}{}: {why}", unasked(*.first_found))]
+    /// At a sequence number, or at the newest event. Nothing has come out.
+    #[error("the read could not start at {requested}{}: {why}", unasked(*.first_found))]
     NotStarted {
-        requested: i64,
+        requested: Wanted,
         /// Of the first event from there on, if one had come. The hub had to be asked whether events are missing before it.
         first_found: Option<i64>,
         why: NotUseful,
@@ -274,7 +274,9 @@ pub(crate) struct LiveRead<P: HubPartition> {
     messages: VecDeque<Message>,
     /// No other message is worked off before this has come out.
     held: Option<Held>,
-    /// What there is only at a start at a number, until its first event has come out.
+    /// A start at a number, or at the newest event, until the hub has said how far the partition goes. The hub isn't opened before that.
+    sought_start: Option<SoughtStart>,
+    /// What there is only at such a start, from then on until its first event has come out.
     number: Option<NumberStart>,
     /// What follows from that event. It waits like the one behind a jump.
     first_event: Option<FirstEvent>,
@@ -282,7 +284,7 @@ pub(crate) struct LiveRead<P: HubPartition> {
     silence: Silence,
     /// It counts once the program takes items. Whoever only looks whether the hub has a place has a time of their own for that (decision 0067, point 2).
     silence_counts: bool,
-    /// Why the hub is silent, or where a start at a number is. It is never under way together with the one at a jump.
+    /// Why the hub is silent, or where the start is. It is never under way together with the one at a jump.
     question: Option<RepeatedQuestion>,
     /// It failed in a way that ends the read, but something came from the receiver at the same moment. That comes out first.
     failed_question: Option<NoRange>,
@@ -352,6 +354,7 @@ where
             answer_time,
             messages: VecDeque::new(),
             held: None,
+            sought_start: None,
             number: None,
             first_event: None,
             jumps: JumpCheck::new(answer_time),
@@ -432,11 +435,11 @@ where
             return;
         }
         if let Some(why) = self.failed_question.take() {
-            self.is_not_told(why);
+            self.is_not_told(why, self.state.last_sequence_number());
             return;
         }
-        if (self.number.as_ref()).is_some_and(|number| !number.is_found()) {
-            self.looks_for_the_start().await;
+        if let Some(start) = self.sought_start {
+            self.looks_for_the_start(start).await;
             return;
         }
         match &mut self.link {
@@ -534,7 +537,7 @@ where
                 self.failed_question = self.lets_go_of_the_question();
             }
             Came::Messages(Err(ending)) => match self.lets_go_of_the_question() {
-                Some(why) => self.is_not_told(why),
+                Some(why) => self.is_not_told(why, self.state.last_sequence_number()),
                 None => self.has_ended(ending),
             },
             Came::Nothing if looks => match self.sought.take().or_else(|| self.doubted()) {
@@ -550,7 +553,7 @@ where
                 self.question = None;
                 match answer {
                     Ok(answer) => self.has_been_told(answer.ok(), looks),
-                    Err(why) => self.is_not_told(why),
+                    Err(why) => self.is_not_told(why, self.state.last_sequence_number()),
                 }
             }
             Came::TimeIsUp => {
@@ -569,9 +572,8 @@ where
             .err()
     }
 
-    /// The question has failed in a way that ends the read.
-    fn is_not_told(&mut self, why: NoRange) {
-        let last_sequence_number = self.state.last_sequence_number();
+    /// The question has failed in a way that ends the read. The number is that of the last event that came out.
+    fn is_not_told(&mut self, why: NoRange, last_sequence_number: Option<i64>) {
         self.fails(if let NoRange::StrategyPanicked(panic) = why {
             LiveReadError::StrategyPanicked(panic)
         } else {
@@ -836,13 +838,7 @@ where
                 self.ready.push_back(Ok(held.item));
             }
             // Neither the item nor the event comes out before it.
-            Err(NoRange::StrategyPanicked(panic)) => {
-                self.fails(LiveReadError::StrategyPanicked(panic));
-            }
-            Err(why) => self.fails(LiveReadError::NotAsked {
-                why,
-                last_sequence_number: held.last_sequence_number,
-            }),
+            Err(why) => self.is_not_told(why, held.last_sequence_number),
         }
     }
 

@@ -4,7 +4,7 @@ use proptest::collection::btree_set;
 use proptest::prelude::*;
 
 use super::super::hub::Place;
-use super::super::number_start::{Comes, NumberStart, Unusable};
+use super::super::number_start::{Comes, NumberStart, SoughtStart, Unusable, Wanted};
 use crate::Timestamp;
 use crate::event::position::EventPosition;
 use crate::partition::resume::Reference;
@@ -15,7 +15,7 @@ use crate::question::PartitionRange;
 fn event(sequence_number: i64) -> EventPosition {
     EventPosition {
         sequence_number,
-        enqueued_time: Timestamp::new(sequence_number * 10),
+        enqueued_time: Timestamp::new(sequence_number.saturating_mul(10)),
     }
 }
 
@@ -30,9 +30,7 @@ fn holds(oldest: i64, newest: i64) -> PartitionRange {
 
 /// A start at this number, at a hub that has said this.
 fn start(number: i64, range: PartitionRange) -> NumberStart {
-    let mut start = NumberStart::at(Some(number)).unwrap();
-    start.finds(range);
-    start
+    SoughtStart::at(Some(number)).unwrap().found(range).unwrap()
 }
 
 fn unavailable(requested: i64, next_found: Option<EventPosition>) -> Gap {
@@ -45,11 +43,46 @@ fn unavailable(requested: i64, next_found: Option<EventPosition>) -> Gap {
 
 #[test]
 fn a_number_that_no_event_can_have_is_no_start() {
-    assert!(NumberStart::at(i64::MAX.checked_add(1)).is_none());
-    assert!(NumberStart::at(Some(-1)).is_none());
+    assert!(SoughtStart::at(i64::MAX.checked_add(1)).is_none());
+    assert!(SoughtStart::at(Some(-1)).is_none());
     for number in [0, i64::MAX] {
-        assert!(NumberStart::at(Some(number)).is_some());
+        assert!(SoughtStart::at(Some(number)).is_some());
     }
+}
+
+/// A start at the newest event is one at the number behind it, and differs from that in nothing but its words.
+#[test]
+fn the_newest_event_gives_the_number_behind_it() {
+    for (range, number) in [
+        (holds(40, 44), 45),
+        (holds(44, 44), 45),
+        (holds(0, 0), 1),
+        (holds(0, i64::MAX - 1), i64::MAX),
+        (PartitionRange::NeverHadAnEvent, 0),
+    ] {
+        let newest = SoughtStart::newest().found(range.clone()).unwrap();
+        assert_eq!(newest.wanted(), Wanted::Newest);
+        let words =
+            format!("{newest:?}").replace("wanted: Newest", &format!("wanted: Number({number})"));
+        assert_eq!(words, format!("{:?}", start(number, range)));
+    }
+}
+
+#[test]
+fn behind_the_highest_number_there_is_no_start() {
+    let range = PartitionRange::HadEvents {
+        oldest: 0,
+        newest: i64::MAX,
+        offset: "o".to_owned(),
+        enqueued_time: Timestamp::new(0),
+    };
+    assert!(SoughtStart::newest().found(range.clone()).is_none());
+    assert!(
+        SoughtStart::at(Some(i64::MAX))
+            .unwrap()
+            .found(range)
+            .is_some()
+    );
 }
 
 /// Also if the hub has removed the event. For one that lies ahead, it is opened at its newest.

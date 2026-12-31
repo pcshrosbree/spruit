@@ -336,3 +336,5 @@
   href: ../../../decisions/0177-a-resume-in-the-files-and-the-hub.md
 - name: "0180. What settles a look at the newest event"
   href: ../../../decisions/0180-what-settles-a-look-at-the-newest-event.md
+- name: "0185. The receiver of a look is kept where the read begins"
+  href: ../../../decisions/0185-the-receiver-of-a-look-is-kept-where-the-read-begins.md
