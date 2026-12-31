@@ -19,6 +19,9 @@ internal sealed class LastingQuestion(IHubQuestion hub, RangeQuestion question, 
     private LimitedTime? _time;
 #pragma warning restore IDISP006
 
+    /// <summary>A question has begun, and nobody has taken its reply yet. The reply can be there.</summary>
+    public bool IsUnderWay => _asking is not null;
+
     /// <summary>Asks, or goes on to wait for the question that is under way. After its answer, the next call asks anew.</summary>
     /// <param name="stop">Fires when the caller waits no longer.</param>
     /// <returns>
@@ -47,6 +50,20 @@ internal sealed class LastingQuestion(IHubQuestion hub, RangeQuestion question, 
         return hub.AskAsync(question, _time.Token);
     }
 
+    /// <summary>Ends the question that is under way, if there is one. Whoever let it go hears what came of it all the same.</summary>
+    /// <param name="hears">
+    /// Is told so on any thread. It may throw nothing and make no object: nobody would catch a lack of memory there, and that would end the program.
+    /// </param>
+    /// <exception cref="OutOfMemoryException">There was not enough memory to have it told.</exception>
+    public void LetGo(Action<RangeReply> hears)
+    {
+        if (_asking is { } left)
+        {
+            TellOnceThere(left, hears);
+        }
+        Close();
+    }
+
     /// <summary>Ends the question that is under way, if there is one. Nobody hears of it any more. To do it twice does no harm.</summary>
     public void Close()
     {
@@ -56,4 +73,17 @@ internal sealed class LastingQuestion(IHubQuestion hub, RangeQuestion question, 
         _time = null;
 #pragma warning restore IDISP003
     }
+
+    private static void TellOnceThere(Task<RangeReply> left, Action<RangeReply> hears) =>
+        left.ConfigureAwait(false)
+            .GetAwaiter()
+            .UnsafeOnCompleted(() =>
+            {
+                if (left.IsCompletedSuccessfully)
+                {
+#pragma warning disable VSTHRD002, Ex0100 // It is there already, so nobody waits, and this throws nothing.
+                    hears(left.Result);
+#pragma warning restore VSTHRD002, Ex0100
+                }
+            });
 }

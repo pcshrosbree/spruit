@@ -119,6 +119,12 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
     private (NewestMeans Why, PartitionRange? Named)? _sought;
 
     /// <summary>
+    /// The hub was opened again at a resume, and the read has no event yet. So something has to come within the answer time, or the hub is asked (decision 0166, point 7). What comes, the caller
+    /// compares with the checkpoint's event. False once something has come, or the hub's answer has settled it.
+    /// </summary>
+    private bool _awaitsStart;
+
+    /// <summary>
     /// Only looks at the messages of the proof, to see which events they are. It remembers the last number, and after a break the numbers begin again at an old one. So
     /// each opening has a new one.
     /// </summary>
@@ -167,8 +173,11 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
         : _hasOpened ? null
         : LiveFailure.Of(new HubEnding(HubEndingKind.GivenUp, HubStep.Name)); // Nothing is known of how far it had got.
 
-    /// <summary>The receiver is open, and something has to come from it within the answer time.</summary>
-    private bool IsLooking => _sought is not null || _proof is { NeedNotComeBack: false };
+    /// <summary>
+    /// The receiver is open, and something has to come from it within the answer time. Whoever only looks whether the hub has the start has a time of their own for that.
+    /// </summary>
+    private bool IsLooking =>
+        _sought is not null || _proof is { NeedNotComeBack: false } || (_awaitsStart && silence.Counts);
 
     /// <summary>What the hub's newest event is held against.</summary>
     private SilentPlace Reached =>
@@ -184,7 +193,8 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
     {
         while (!_isClosed)
         {
-            LastingDelivery? end =
+            LastingDelivery? end = EndByQuestion();
+            end ??=
                 _receiver is null ? await ConnectAsync(stop).ConfigureAwait(false)
                 : IsLooking ? await FindAsync(_receiver, stop).ConfigureAwait(false)
                 : null;
@@ -199,7 +209,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
             }
             if (_receiver is not null && !IsLooking)
             {
-                return null;
+                return EndByQuestion();
             }
         }
         return default(LastingDelivery);
@@ -253,6 +263,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
                 silence.Steps.BeginAnew();
                 if (_proof is null)
                 {
+                    _awaitsStart = false; // It can be set still if somebody has only looked so far.
                     return new LastingDelivery(messages);
                 }
                 over = Compare(_proof, _look!, messages); // It comes with the proof.
@@ -305,7 +316,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
             {
                 return (delivery, reply);
             }
-            silence.GiveUp();
+            await silence.GiveUpAsync().ConfigureAwait(false);
             return (delivery, null);
         }
         catch (OutOfMemoryException)
@@ -320,10 +331,6 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
     private LastingDelivery? HearNewest(RangeReply reply)
     {
         silence.Steps.BeginAnew();
-        if (SilentLink.EndOf(reply) is { } end)
-        {
-            return EndByAnswer(end);
-        }
         if (reply.Answer is not { } answer)
         {
             return null;
@@ -338,7 +345,15 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
                 return EndByAnswer(AnotherHistory(answer.Range));
             default:
                 _silentConnection = _receiver?.Connection;
-                LetGoOfTheReceiver();
+                if (_owesRepair && !silence.Steps.Covers)
+                {
+                    // It fell silent before the repair, so the try has failed (ITEM-25), but for an open gap item. There is another try, or the next opening says that there is none.
+                    HearEnd(new HubEnding(HubEndingKind.GivenUp, HubStep.Receiving, Connection: _silentConnection));
+                }
+                else
+                {
+                    LetGoOfTheReceiver();
+                }
                 _sought = (means, answer.Range);
                 break;
         }
@@ -412,6 +427,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
         access.Worked.NameWasFound();
         _receiver = receiver;
         _lastEnding = null;
+        bool isAgain = _hasOpened;
         _hasOpened = true;
         Openings++;
         _openedAt = access.Clock.GetTimestamp();
@@ -422,6 +438,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
         if (_proof.NeedsNothing)
         {
             _proof = null;
+            _awaitsStart = isAgain && silence.Start.Last is not null && !silence.Steps.Covers;
         }
         if (!IsLooking)
         {
@@ -460,7 +477,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
         if (!delivery.IsGivenUp)
         {
             // An earlier call can have left its question under way. The answer to that is as old as this look, and the next silence must not take it for its own.
-            silence.GiveUp();
+            await silence.GiveUpAsync().ConfigureAwait(false);
         }
         if (delivery.Messages is { } messages)
         {
@@ -524,10 +541,6 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
     /// <param name="reply">What the hub said after a break. Null in a look after a silence: there it has been asked before.</param>
     private LastingDelivery? HearNothing(IHubReceiver receiver, RangeReply? reply)
     {
-        if (reply is not null && SilentLink.EndOf(reply) is { } end)
-        {
-            return EndByAnswer(end);
-        }
         SilentPlace place = Reached;
         PartitionRange? named = reply is null ? _sought?.Named : reply.Answer?.Range;
         NewestMeans? means =
@@ -542,6 +555,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
         silence.IsConfirmed = means is NewestMeans.Quiet && place.Last is not null;
         silence.Steps.BeginAnew();
         _sought = null;
+        _awaitsStart = false;
         if (_proof is not null)
         {
             _proof.NeedNotComeBack = true;
@@ -620,6 +634,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
     private void IsProven()
     {
         _sought = null;
+        _awaitsStart = false;
         _proof = null;
         _look = null;
         _tries.StandStill();
@@ -679,12 +694,21 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
             return null;
         }
         // Where the hub refuses the place of an event that it had given, the place is lost.
-        return EndByAnswer(
+        LastingDelivery end = EndByAnswer(
             ending.Kind is HubEndingKind.PlaceRefused && AsReference(OpensAt) is { } known
                 ? LiveFailure.Of(new PlaceLost(known, Found: null))
                 : LiveFailure.Of(ending)
         );
+        return EndByQuestion() ?? end;
     }
+
+    /// <summary>
+    /// The question in a silence has failed so that the read ends (decision 0166, point 6). New messages that came beside it go out first. It says nothing of the receiver. So the strategy hears of that
+    /// request only once the caller closes this: it was given up.
+    /// </summary>
+    /// <returns>Null if there was no such failure, and as long as there are such messages.</returns>
+    private LastingDelivery? EndByQuestion() =>
+        _rest is null && silence.End is { } end ? new LastingDelivery(end) : null;
 
     /// <summary>The hub's answer ends the read. What the strategy throws as it hears of that goes first.</summary>
     private LastingDelivery EndByAnswer(LiveFailure failure)
@@ -803,7 +827,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
         }
         _isClosed = true;
         LetGoOfTheReceiver();
-        silence.GiveUp();
+        silence.Close();
         HubSignIn.StopAndLetGo(_closing);
         if (_opening is { } opening)
         {
