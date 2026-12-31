@@ -367,6 +367,28 @@ public sealed class JoinedStartTests
         question.Asked.ShouldBe(2);
     }
 
+    /// <summary>
+    /// Before the first event, the hub has named 8. That one has gone by the time its events come, and its oldest number still lags. So only what it said before the switch shows that 8
+    /// was there.
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_OnlyAnAnswerBeforeTheSwitchHasNamedALostEvent_SaysSo()
+    {
+        HubStandIn hub = HubWith(Held(4), Held(7), Held(9));
+        ScriptedQuestion question = Answers((4, 8), (4, 8), (4, 9));
+        Stage stage = new(["3 7"], hub, question);
+
+        await stage.PlayAsync(new Start.AtNumber(Wanted), static async reader =>
+        {
+            await ShouldGiveAsync(reader, ReadOrigin.Files, 7);
+            await ShouldSwitchAsync(reader, 7);
+            await ShouldGiveGapAsync(reader, new Gap(GapReason.LivePositionMissing, Position(7), Position(9)));
+            await ShouldGiveAsync(reader, ReadOrigin.Live, 9);
+        });
+
+        question.Asked.ShouldBe(3);
+    }
+
     /// <summary>The first answer doesn't count, and the hub is asked again.</summary>
     private static async Task<PartitionItem> AfterOneMoreQuestionAsync(
         Stage stage,

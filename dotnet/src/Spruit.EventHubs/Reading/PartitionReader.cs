@@ -1,6 +1,7 @@
 using System.Runtime.ExceptionServices;
 using Spruit.EventHubs.Events;
 using Spruit.EventHubs.Live;
+using Spruit.EventHubs.Questions;
 using Spruit.EventHubs.Storage;
 
 namespace Spruit.EventHubs.Reading;
@@ -38,6 +39,9 @@ internal sealed class PartitionReader
 
     /// <summary>Null as long as the read is in the files, but for the looks before their first event and at their end.</summary>
     private HubReader? _hub;
+
+    /// <summary>What the hub has said to those of its readers that this read has closed.</summary>
+    private ShownNumbers _named;
 
     /// <summary>The whole last listing. Null once the read is live or over.</summary>
     private PartitionListing? _list;
@@ -442,8 +446,7 @@ internal sealed class PartitionReader
             return PartitionItem.ModeChange;
         }
         // A wait in the files can take hours. Nothing stays open for it.
-        hub.Close();
-        _hub = null;
+        CloseHub();
         _stop.ThrowIfCancellationRequested();
         return AfterCheck(check, isStalled, hub.LastTrouble);
     }
@@ -607,8 +610,7 @@ internal sealed class PartitionReader
     /// <param name="missing">Comes out in front of it, if events can be missing there (decision 0164).</param>
     private PartitionItem BeginInFiles(StorageFilesReader files, Gap? missing)
     {
-        _hub?.Close();
-        _hub = null;
+        CloseHub();
         _hasBegun = true;
         if (missing is { } gap)
         {
@@ -848,8 +850,9 @@ internal sealed class PartitionReader
     /// The live read, from behind the last event of the files. If none has come out, from where the read starts: that is no switch (ITEM-13).
     /// </summary>
     /// <exception cref="NotSupportedException">Never: it can start at each of these places.</exception>
-    private HubReader OpenHub() =>
-        new(
+    private HubReader OpenHub()
+    {
+        HubReader hub = new(
             new HubAccess(
                 _sources.Hub,
                 _sources.HubStrategy,
@@ -865,4 +868,22 @@ internal sealed class PartitionReader
             _sources.MostMapEntries,
             _sources.AnswerTime
         );
+        hub.Remember(_named);
+        return hub;
+    }
+
+    /// <summary>
+    /// The read goes on in the files. What the hub has said still counts once it goes live (decision 0163). No jump has been asked about by then: before
+    /// the first event, this hub's reader is asked for one item at most, and at the files' end only for the place.
+    /// </summary>
+    private void CloseHub()
+    {
+        if (_hub is not { } hub)
+        {
+            return;
+        }
+        hub.Close();
+        _named = hub.Named;
+        _hub = null;
+    }
 }
