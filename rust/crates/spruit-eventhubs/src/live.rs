@@ -40,6 +40,8 @@ mod progress;
 pub(crate) mod question_over_https;
 pub(crate) mod reader;
 mod sections;
+#[cfg(feature = "storage")]
+pub(crate) mod silence;
 pub(crate) mod steps;
 #[cfg(feature = "storage")]
 mod talk;

@@ -38,29 +38,44 @@ pub(super) fn beginning(files: EventPosition, hub: EventPosition) -> Beginning {
 /// The first event of the source in which the read did not begin. The stream may not go past it without it, whichever source it is in by
 /// then: a source can have lost it since (ITEM-18, "The remembered event").
 #[derive(Debug, Default)]
-pub(super) struct Remembered(Option<EventPosition>);
+pub(super) struct Remembered {
+    event: Option<EventPosition>,
+    /// A gap item has said that all has gone up to the next event, whichever that is.
+    is_covered: bool,
+}
 
 impl Remembered {
     pub(super) fn new(event: EventPosition) -> Self {
-        Self(Some(event))
+        Self {
+            event: Some(event),
+            is_covered: false,
+        }
     }
 
     /// `None` if the stream has had it, or if there never was one.
     pub(super) fn event(&self) -> Option<EventPosition> {
-        self.0
+        self.event
+    }
+
+    /// A gap item without a next event has come out. The stream may go past this event with the next one (ITEM-18, "What a gap item covers").
+    pub(super) fn is_covered(&mut self) {
+        self.is_covered = true;
     }
 
     /// The next event of the stream, also if it can't be read. An error has the remembered one, if the stream would go past it. Another event
     /// under its number is not that event.
     pub(super) fn meets(&mut self, event: EventPosition) -> Result<(), EventPosition> {
+        let is_covered = std::mem::take(&mut self.is_covered);
         let Some(remembered) = self
-            .0
+            .event
             .filter(|remembered| remembered.sequence_number <= event.sequence_number)
         else {
             return Ok(());
         };
-        self.0 = None;
-        if event == remembered {
+        self.event = None;
+        // Another event under this number has not gone. It is a different one.
+        let has_gone = is_covered && remembered.sequence_number < event.sequence_number;
+        if event == remembered || has_gone {
             Ok(())
         } else {
             Err(remembered)

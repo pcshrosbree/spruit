@@ -61,6 +61,14 @@ impl Awaited {
     fn is_up_to_the_unreadable(&self, number: i64) -> bool {
         (self.unreadable.as_ref()).is_some_and(|newest| number <= newest.position.sequence_number)
     }
+
+    /// Whether this number is greater than each that is awaited.
+    fn is_past(&self, number: i64) -> bool {
+        let awaited = [&self.reference, &self.unreadable].into_iter().flatten();
+        awaited
+            .map(|event| event.position.sequence_number)
+            .all(|awaited| awaited < number)
+    }
 }
 
 /// A step of more than one from the number of the last event to this one. Either there is a hole in the numbers, or the hub has removed
@@ -146,6 +154,21 @@ pub(crate) struct LiveSteps {
     remembered: Option<EventPosition>,
     /// After a break, until it is known where the read stands.
     awaited: Option<Awaited>,
+    /// Nothing had come before the break, and the start is made again. The event of the checkpoint has to come back then as well.
+    starts_again: bool,
+    absence: Absence,
+}
+
+/// What it means if an event that is compared with the next one doesn't come (decision 0166). If it does come, it is compared all the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Absence {
+    /// The place is lost.
+    Loses,
+    /// Nothing: the hub has named that event as its newest one. If the next event has not the number right behind it, that is a jump. This holds for the
+    /// receiver that is open.
+    IsNoMatter,
+    /// Nothing either: a gap item has said that all has gone up to the next event, whichever that is. This lasts until that one comes.
+    IsCovered,
 }
 
 /// What has to come back after the hub was opened again, before anything new counts (invariant 4).
@@ -185,6 +208,8 @@ impl LiveSteps {
             last_number: None,
             remembered: None,
             awaited: None,
+            starts_again: false,
+            absence: Absence::Loses,
         }
     }
 
@@ -205,11 +230,52 @@ impl LiveSteps {
             unreadable,
             before: None,
         });
+        self.compares_anew();
+    }
+
+    /// The hub is opened again at the start, since nothing had come.
+    pub(crate) fn starts_again(&mut self) {
+        self.starts_again = true;
+        self.compares_anew();
+    }
+
+    fn compares_anew(&mut self) {
+        if self.absence == Absence::IsNoMatter {
+            self.absence = Absence::Loses;
+        }
+    }
+
+    /// The hub has named the last event as its newest one. So nothing is missing behind that, also if the hub no longer holds it.
+    pub(crate) fn is_confirmed(&mut self) {
+        if self.absence == Absence::Loses {
+            self.absence = Absence::IsNoMatter;
+        }
+    }
+
+    /// All that the hub has named has gone. This is the gap item for it. It covers everything up to the next event.
+    pub(crate) fn everything_has_gone(&mut self) -> Gap {
+        self.absence = Absence::IsCovered;
+        Gap {
+            reason: GapReason::LivePositionMissing,
+            last_known: self.last_known(),
+            next_found: None,
+        }
     }
 
     /// Whether something has to come back after a break.
     pub(crate) fn looks_for_its_place(&self) -> bool {
+        let awaits = self.awaited.is_some() || (self.starts_again && self.expected.is_some());
+        awaits && self.absence == Absence::Loses
+    }
+
+    /// Whether the next event is compared with one from before a break.
+    pub(crate) fn has_been_opened_again(&self) -> bool {
         self.awaited.is_some()
+    }
+
+    /// The event of the checkpoint, if it still has to come out.
+    pub(crate) fn is_due(&self) -> bool {
+        matches!(self.expected, Some((_, Side::At)))
     }
 
     /// Whether the next event is compared with one that the read knows. It may not come out then.
@@ -239,12 +305,21 @@ impl LiveSteps {
         } else if self.last_number.is_some_and(|last| number <= last) {
             return Outcome::only(Then::NotRising);
         }
+        let is_behind = (self.expected.as_ref())
+            .map(|(expected, _)| expected.position.sequence_number)
+            .filter(|&expected| expected < number && self.absence == Absence::IsNoMatter);
         // What was before the event is lost further down.
-        let jump = self.jump_to(event.position);
+        let jump = (self.last_number.or(is_behind))
+            .and_then(|last_number| self.jump_to(last_number, event.position));
         self.last_number = Some(number);
         if let Some((expected, side)) = self.expected.take() {
             // Nothing had come before a break, so nothing is awaited here.
-            let (before, then) = compared(expected, side, event);
+            let (before, then) =
+                if self.absence != Absence::Loses && number > expected.position.sequence_number {
+                    (None, None)
+                } else {
+                    compared(expected, side, event)
+                };
             if let Some(then) = then {
                 return Outcome {
                     gap: before,
@@ -254,6 +329,7 @@ impl LiveSteps {
             }
             gap = before;
         }
+        self.absence = Absence::Loses;
         let then = if event.is_readable {
             self.last_had = Some(event.position);
             Then::Give
@@ -270,12 +346,11 @@ impl LiveSteps {
         Outcome { gap, jump, then }
     }
 
-    /// The jump that ends with this event. There is none before the first event that comes: where a checkpoint names one, the comparison with
-    /// that has its own gap item.
-    fn jump_to(&self, event: EventPosition) -> Option<Jump> {
-        let last_number = self.last_number?;
+    /// The jump from this number to this event. Before the first event that comes, there is one only behind a checkpoint's event that the hub has confirmed.
+    /// Otherwise the comparison with that event has its own gap item.
+    fn jump_to(&self, last_number: i64, event: EventPosition) -> Option<Jump> {
         let number = event.sequence_number;
-        if last_number.checked_add(1) == Some(number) {
+        if last_number.checked_add(1) == Some(number) || self.absence == Absence::IsCovered {
             return None;
         }
         (!self.goes_past_the_remembered(last_number, event)).then_some(Jump {
@@ -305,6 +380,9 @@ impl LiveSteps {
             return (None, Some(Then::NotRising));
         }
         awaited.before = Some(number);
+        if self.absence != Absence::Loses && awaited.is_past(number) {
+            return (None, None);
+        }
         let Some(reference) = awaited.reference.take() else {
             let alone = (awaited.unreadable.as_ref()).filter(|_| awaited.is_alone);
             return match alone.map(|newest| number.cmp(&newest.position.sequence_number)) {
@@ -399,7 +477,7 @@ impl LiveSteps {
         number: Option<i64>,
         enqueued_time: Option<Timestamp>,
     ) -> Option<Gap> {
-        let number = number?;
+        let number = number.filter(|_| self.absence == Absence::Loses)?;
         let last_known = if let Some((expected, side)) = self.expected.take() {
             (number > expected.position.sequence_number).then(|| last_known(&expected, side))
         } else {

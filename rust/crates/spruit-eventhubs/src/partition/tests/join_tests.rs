@@ -19,13 +19,15 @@ use crate::canonical_form::{cases, json_of, written, written_gap};
 use crate::capture::limits::Limits;
 use crate::live::hub::{Condition, Ending, EndingKind, HubPartition, Place, Step};
 use crate::live::hub_question::{HubQuestion, NoRange};
+use crate::live::hub_tries::HubAccess;
 use crate::live::live_read::LiveReadError;
 use crate::live::tests::hub_question_tests::a_panic;
 use crate::live::tests::live_case_tests::Hub;
 use crate::live::tests::messages::{message, message_with, time_of, unreadable, without_an_offset};
-use crate::live::tests::stand_in::questions::Answer;
+use crate::live::tests::stand_in::questions::{Answer, range_at};
 use crate::live::tests::stand_in::{HandsOver, StandIn, StandInReceiver};
-use crate::live::tests::strategies::{Call, Noting, asking, at_once, usual};
+use crate::live::tests::strategies::{Call, Noting, asking, at_once, silence, usual};
+use crate::partition::GapReason;
 use crate::partition::join::{Beginning, Remembered, beginning};
 use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError, Origin};
 use crate::partition::memory_read::MemoryRead;
@@ -72,6 +74,80 @@ fn the_stream_does_not_go_past_the_remembered_event_without_it() {
         assert_eq!(outcome, expected, "{events:?}");
     }
     assert_eq!(Remembered::default().meets(remembered), Ok(()));
+}
+
+/// An item has said that all has gone up to the next event, whichever that is. It says nothing about what lies behind that one.
+#[test]
+fn a_covered_remembered_event_may_be_passed_once() {
+    let remembered = at(5, 50);
+    for (events, expected) in [
+        (vec![at(6, 60)], Ok(())),
+        (vec![at(6, 60), at(7, 70)], Ok(())),
+        (vec![remembered], Ok(())),
+        (vec![at(5, 51)], Err(remembered)),
+        (vec![at(4, 40), at(6, 60)], Err(remembered)),
+    ] {
+        let mut rules = Remembered::new(remembered);
+        rules.is_covered();
+        let outcome = events.iter().try_for_each(|event| rules.meets(*event));
+        assert_eq!(outcome, expected, "{events:?}");
+    }
+}
+
+/// The look at the hub has the answer time, and a silence that is over before that asks nothing (decision 0067, point 2).
+#[tokio::test(start_paused = true)]
+async fn no_silence_counts_while_the_read_only_looks_at_the_hub() {
+    let hub = hub_with(HandsOver::All, []);
+    let files = files_with(&[&[1]]);
+    let listed = files.listed();
+    let files = MemoryRead::from_the_earliest(&listed, Limits::default());
+    let access = HubAccess {
+        silence: silence(ANSWER_TIME / 5),
+        ..at_once()
+    };
+    let mut read = JoinedRead::new(files, hub.clone(), 10, ANSWER_TIME, access);
+    let first = time::timeout(ANSWER_TIME * 2, read.next()).await;
+    assert!(matches!(
+        first,
+        Ok(Some(Err(JoinedReadError::NoAnswer { .. })))
+    ));
+    assert_eq!((hub.openings(), hub.questions()), (1, 0));
+}
+
+/// The hub begins with 1 and the files with 3, so the read remembers 3. Then the hub removes all up to 5, and nothing follows for a while.
+#[tokio::test(start_paused = true)]
+async fn the_item_behind_a_silence_covers_the_remembered_event() {
+    for (next, expected) in [(6, "6l "), (3, "")] {
+        let hub = hub_with(HandsOver::All, [1]);
+        let files = files_with(&[&[3]]);
+        let listed = files.listed();
+        let files = MemoryRead::from_the_earliest(&listed, Limits::default());
+        let access = HubAccess {
+            silence: silence(Duration::from_secs(60)),
+            ..at_once()
+        };
+        let mut read = JoinedRead::new(files, hub.clone(), 10, ANSWER_TIME, access);
+        assert_eq!(all(&mut read).0, "1l ");
+        hub.removes_up_to(1);
+        hub.has_given(2);
+        hub.is_told_to_say([range_at(5, 5, time_of(5))]);
+        let item = time::timeout(Duration::from_secs(80), read.next()).await;
+        let Ok(Some(Ok(JoinedItem::Gap(gap)))) = item else {
+            panic!("{item:?}");
+        };
+        assert_eq!(
+            (gap.reason, gap.last_known, gap.next_found),
+            (
+                GapReason::LivePositionMissing,
+                Some(at(1, time_of(1))),
+                None
+            )
+        );
+        // Another event under the remembered one's number has not gone. It is a different one.
+        hub.gets(next, message_with(next, time_of(next) + 1, "another"));
+        let (words, error) = all(&mut read);
+        assert_eq!((&*words, error.is_some()), (expected, next == 3));
+    }
 }
 
 /// The cases with files that no run plays yet, each with what the read lacks for it.

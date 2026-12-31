@@ -39,6 +39,10 @@ mod sections_tests;
 mod sha256;
 mod shared_cases;
 #[cfg(feature = "storage")]
+mod silence_random_tests;
+#[cfg(feature = "storage")]
+mod silence_tests;
+#[cfg(feature = "storage")]
 pub(crate) mod speaking_hub;
 pub(crate) mod stand_in;
 mod steps_tests;

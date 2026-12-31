@@ -410,3 +410,96 @@ fn an_event_inside_the_jump_that_an_earlier_answer_has_named_is_lost() {
         assert_eq!(jump.gap(known).is_some(), is_lost, "{named}");
     }
 }
+
+/// The event 5 may be missing: the hub has confirmed it, or a gap item covers what is behind it. Whether nothing had come yet or a break is behind the read,
+/// what comes is compared all the same.
+#[test]
+fn an_event_that_may_be_missing_is_still_compared() {
+    for (is_gone, is_broken) in [(false, false), (false, true), (true, false), (true, true)] {
+        let made = || {
+            let mut steps = from_checkpoint(AFTER);
+            if is_broken {
+                steps.comes(event(position(5, 50), "o"));
+                steps.is_opened_again(Some(checkpoint()), None);
+            } else {
+                steps.starts_again();
+            }
+            assert_eq!(steps.has_been_opened_again(), is_broken);
+            assert!(steps.looks_for_its_place());
+            if is_gone {
+                let item = gap(GapReason::LivePositionMissing, Some(position(5, 50)), None);
+                assert_eq!(steps.everything_has_gone(), item);
+            } else {
+                steps.is_confirmed();
+            }
+            assert!(!steps.looks_for_its_place());
+            steps
+        };
+        let name = format!("gone: {is_gone}, broken: {is_broken}");
+        let late = made().comes(event(position(5, 50), "o"));
+        assert_eq!(
+            (late.gap, late.jump, late.then),
+            (None, None, Then::PassOver),
+            "{name}"
+        );
+        let other = made().comes(event(position(5, 51), "o"));
+        let mismatch = gap(GapReason::PositionMismatch, Some(position(5, 50)), None);
+        assert_eq!(other.gap, Some(mismatch), "{name}");
+        assert!(matches!(other.then, Then::Mismatch(_)), "{name}");
+        let lower = made().comes(event(position(4, 40), "n"));
+        assert_eq!((lower.gap, lower.then), (None, Then::NotRising), "{name}");
+        let next = made().comes(event(position(6, 60), "p"));
+        assert_eq!(
+            (next.gap, next.jump, next.then),
+            (None, None, Then::Give),
+            "{name}"
+        );
+        let mut steps = made();
+        let later = steps.comes(event(position(9, 90), "r"));
+        assert_eq!((later.gap, later.then), (None, Then::Give), "{name}");
+        // The item covers the jump to the next event, and none behind that.
+        assert_eq!(later.jump.is_some(), !is_gone, "{name}");
+        assert!(jump_at(&mut steps, 12).is_some(), "{name}");
+        assert_eq!(made().cannot_be_placed(Some(9), None), None, "{name}");
+    }
+}
+
+/// A confirmed place holds for the receiver that is open. An item holds until the next event.
+#[test]
+fn only_an_item_outlasts_the_next_opening() {
+    let lost = gap(
+        GapReason::LivePositionMissing,
+        Some(position(5, 50)),
+        Some(position(9, 90)),
+    );
+    for (is_gone, expected) in [(false, Some(lost)), (true, None)] {
+        let mut steps = from_checkpoint(AFTER);
+        if is_gone {
+            steps.everything_has_gone();
+        }
+        // It changes nothing under an open item.
+        steps.is_confirmed();
+        steps.starts_again();
+        assert_eq!(steps.looks_for_its_place(), !is_gone);
+        let next = steps.comes(event(position(9, 90), "r"));
+        assert_eq!(
+            (next.gap, next.jump, next.then),
+            (expected, None, Then::Give)
+        );
+    }
+}
+
+#[test]
+fn an_event_is_due_only_at_a_resume_at_it_and_until_it_comes() {
+    assert!(!LiveSteps::new(LiveStart::Earliest).is_due());
+    assert!(!from_checkpoint(AFTER).is_due());
+    let mut steps = from_checkpoint(Side::At);
+    assert!(steps.is_due());
+    // The program hasn't had it, so the item doesn't name it as known.
+    assert_eq!(
+        steps.everything_has_gone(),
+        gap(GapReason::LivePositionMissing, None, None)
+    );
+    assert_eq!(steps.comes(event(position(5, 50), "o")).then, Then::Give);
+    assert!(!steps.is_due());
+}

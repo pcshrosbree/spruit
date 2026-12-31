@@ -27,6 +27,7 @@ use super::live_read::{LiveRead, LiveReadError, Trouble};
 use super::progress::Progress;
 use super::question_over_https::{QuestionClient, QuestionOverHttps, Way};
 use super::reader::LiveError;
+use super::silence::SilenceTime;
 use super::steps::LiveStart;
 use crate::Timestamp;
 use crate::capture::limits::Limits;
@@ -535,6 +536,7 @@ pub(super) async fn reads<D: Dial, Q: HubQuestion + Clone>(
         strategy: Shared::of(Arc::<Backoff>::default()),
         limit: Some(USUAL_LIMIT),
         memory: Arc::default(),
+        silence: SilenceTime::default(),
     };
     let mut read = match files {
         None => Read::OfTheHub(Box::new(LiveRead::new(

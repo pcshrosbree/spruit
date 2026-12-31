@@ -8,8 +8,11 @@ pub(crate) mod questions;
 use std::collections::{BTreeMap, VecDeque};
 use std::future::poll_fn;
 use std::num::NonZeroUsize;
+use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Poll, Waker};
+
+use tokio::task::consume_budget;
 
 use crate::live::hub::{
     Condition, ConnectionNumber, Ending, EndingKind, HubPartition, HubReceiver, Message, Place,
@@ -93,11 +96,26 @@ impl StandIn {
         self.world().held.insert(number, message).unwrap();
     }
 
+    /// The hub gives this message after all, also to receivers that are past its number. That is a late answer, or another history.
+    pub(crate) fn finds_again(&self, number: i64, message: Vec<u8>) {
+        let mut world = self.world();
+        world.held.insert(number, message);
+        for link in world.links.values_mut() {
+            link.next = link.next.min(number);
+        }
+        world.sends();
+    }
+
     /// It was made again under its name, and never had an event.
     pub(crate) fn begins_anew(&self) {
         let mut world = self.world();
         world.held.clear();
         world.last_given = -1;
+    }
+
+    /// The hub has had this event, and holds it no longer.
+    pub(crate) fn has_had(&self, number: i64, message: &[u8]) {
+        self.world().has_given(number, message);
     }
 
     /// Where each receiver was to begin.
@@ -135,7 +153,7 @@ impl StandIn {
     pub(crate) fn gets(&self, number: i64, message: Vec<u8>) {
         let mut world = self.world();
         assert!(number > world.last_given, "the hub gives rising numbers");
-        world.last_given = number;
+        world.has_given(number, &message);
         world.held.insert(number, message);
         world.sends();
     }
@@ -219,6 +237,14 @@ impl StandIn {
 }
 
 impl World {
+    fn has_given(&mut self, number: i64, message: &[u8]) {
+        self.last_given = number;
+        #[cfg(feature = "storage")]
+        self.questions.newest_is(message);
+        #[cfg(not(feature = "storage"))]
+        let _ = message;
+    }
+
     /// Sends all that may go out.
     fn sends(&mut self) {
         for (&connection, link) in &mut self.links {
@@ -346,6 +372,8 @@ impl HubReceiver for StandInReceiver {
             if count > 0 {
                 into.extend(link.waiting.drain(..count));
                 world.deliveries += 1;
+                // Whatever is polled can use up a step of the task's turn. This is the worst moment for it.
+                let _has_a_step_left = pin!(consume_budget()).poll(context).is_ready();
                 return Poll::Ready(Ok(()));
             }
             if let Some(ending) = link.ending {

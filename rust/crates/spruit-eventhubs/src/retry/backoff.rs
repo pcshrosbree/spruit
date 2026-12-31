@@ -134,7 +134,7 @@ fn share(whole: Duration, parts: u32) -> Duration {
 }
 
 /// From nothing to `whole`, which is half of the longest time at most.
-fn part_of(whole: Duration, draw: u32) -> Duration {
+pub(crate) fn part_of(whole: Duration, draw: u32) -> Duration {
     // The product has 126 bits at most. What is left of it is no more than `whole`.
     let product = whole
         .as_nanos()
@@ -145,7 +145,7 @@ fn part_of(whole: Duration, draw: u32) -> Duration {
 
 /// A number that differs from call to call, since each `RandomState` hashes in another way. That is enough to keep requests from coming
 /// at the same moment. Nothing secret depends on it.
-fn draw() -> u32 {
+pub(crate) fn draw() -> u32 {
     let bits = RandomState::new().build_hasher().finish() >> u32::BITS;
     u32::try_from(bits).unwrap_or(u32::MAX)
 }

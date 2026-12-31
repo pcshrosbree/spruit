@@ -1,12 +1,15 @@
 //! How the stand-in answers the question how far its partition goes: by what it holds, or by what the test has told it to say.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::pin::Pin;
+use std::pin::{Pin, pin};
 use std::task::{Context, Poll, Waker};
+
+use tokio::task::consume_budget;
 
 use super::{StandIn, World};
 use crate::Timestamp;
 use crate::live::hub_question::{HubQuestion, NoRange};
+use crate::live::reader::event_of;
 use crate::question::PartitionRange;
 
 pub(crate) type Answer = Result<PartitionRange, NoRange>;
@@ -14,6 +17,8 @@ pub(crate) type Answer = Result<PartitionRange, NoRange>;
 #[derive(Debug, Default)]
 pub(super) struct Questions {
     asked: usize,
+    /// When the newest event was enqueued.
+    newest_time: i64,
     is_silent: bool,
     /// What the next questions get, in place of the truth.
     told: VecDeque<Answer>,
@@ -35,12 +40,26 @@ pub(crate) struct StandInQuestion {
 
 /// An answer with these numbers.
 pub(crate) fn range(oldest: i64, newest: i64) -> Answer {
+    range_at(oldest, newest, 0)
+}
+
+/// The same with the time of the newest event.
+pub(crate) fn range_at(oldest: i64, newest: i64, time: i64) -> Answer {
     Ok(PartitionRange::HadEvents {
         oldest,
         newest,
         offset: "secret".to_owned(),
-        enqueued_time: Timestamp::new(0),
+        enqueued_time: Timestamp::new(time),
     })
+}
+
+impl Questions {
+    /// A message without a usable time leaves the one before.
+    pub(super) fn newest_is(&mut self, message: &[u8]) {
+        if let Ok(event) = event_of(message) {
+            self.newest_time = event.position.enqueued_time.unix_milliseconds();
+        }
+    }
 }
 
 impl StandIn {
@@ -99,7 +118,11 @@ impl World {
             return Ok(PartitionRange::NeverHadAnEvent);
         }
         let oldest = self.held.keys().next().copied();
-        range(oldest.unwrap_or(self.last_given), self.last_given)
+        let (oldest, time) = (
+            oldest.unwrap_or(self.last_given),
+            self.questions.newest_time,
+        );
+        range_at(oldest, self.last_given, time)
     }
 }
 
@@ -123,6 +146,10 @@ impl Future for StandInQuestion {
     type Output = Answer;
 
     fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Answer> {
+        // The real one waits for a task, and tokio lets no such wait end once the turn is used up.
+        if pin!(consume_budget()).poll(context).is_pending() {
+            return Poll::Pending;
+        }
         let mut world = self.hub.world();
         let question = world.questions.under_way.get_mut(&self.number).unwrap();
         if let Some(answer) = question.answer.take() {

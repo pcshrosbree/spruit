@@ -390,6 +390,17 @@ pub(crate) fn number_of(message: &[u8]) -> Option<i64> {
     fields_before_a_fault(message).sequence_number()
 }
 
+/// Where the event of a message is. The rest of the message is not looked at.
+#[cfg(feature = "storage")]
+pub(super) fn position_of(message: &[u8]) -> Result<EventPosition, LiveError> {
+    let hub = fields_before_a_fault(message);
+    let at = hub.all().map_err(|fault| without_a_place(fault, &hub))?;
+    Ok(EventPosition {
+        sequence_number: at.sequence_number,
+        enqueued_time: Timestamp::new(at.enqueued_time),
+    })
+}
+
 /// Which event a message is. The rest of the message is not looked at.
 pub(super) fn event_of(message: &[u8]) -> Result<Reference, LiveError> {
     let hub = fields_before_a_fault(message);
