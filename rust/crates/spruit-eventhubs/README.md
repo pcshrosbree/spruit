@@ -89,7 +89,8 @@ damaged files, errors, asynchronous programs and tests.
 - **A start where you want it:** the oldest event, only new events, a time, a sequence number, an offset or a checkpoint.
 - **An identifier and a counter in each event,** for a program that has to know whether an event is missing or came twice. We plan that
   Spruit writes both when it sends, and checks them when it reads. The first release requires a .NET writer. When a Rust writer will
-  ship is open. Today, [spruit-envelopes](https://github.com/pcshrosbree/spruit/tree/main/rust/crates/spruit-envelopes) reads them.
+  ship is open. Today, [spruit-envelopes](https://github.com/pcshrosbree/spruit/tree/main/rust/crates/spruit-envelopes)
+  reads them, and numbers the events that a program sends with a client of its own.
 
 **Built, not yet exposed:** some parts of the reader are in this crate already, with tests, and no program can call them yet. There is code that
 
