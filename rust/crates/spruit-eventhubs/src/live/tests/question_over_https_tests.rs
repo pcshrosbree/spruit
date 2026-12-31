@@ -14,7 +14,7 @@ use tokio::time;
 use super::speaking_hub::{Credential, Way as Gives, date};
 use crate::http_client::tests::{keeps_the_log, the_log};
 use crate::live::connect::lookup::Lookup;
-use crate::live::connect::tests::{Root, Seen, serves, was_refused};
+use crate::live::connect::tests::{Root, Seen, serves, serves_behind, soon, was_refused};
 use crate::live::hub_names::HubNames;
 use crate::live::hub_question::{HubQuestion, NoRange};
 use crate::live::hub_tokens::HubTokens;
@@ -326,7 +326,7 @@ async fn a_question_that_is_dropped_closes_its_connection() {
     tokio::select! {
         biased;
         () = gates[0].is_reached() => {}
-        heard = &mut question => panic!("{heard:?}"),
+        _ = &mut question => panic!("the question ended by itself"),
     }
     drop(question);
     gates[0].opens();
@@ -542,9 +542,10 @@ fn the_end_of_the_runtime_ends_a_question() {
 /// Asks a server with a certificate for `name` that a root of the test has signed.
 async fn asks_with_a_certificate_for(name: &str, gateway: Option<&str>) -> (Heard, Seen) {
     let root = Root::new();
-    let (address, seen) = serves(root.server(name, -1, 48)).await;
-    let heard = asks_over_tls(address, gateway, Some(&root)).await;
-    (heard, seen.await.unwrap())
+    // A client that hears something before it has asked sends no request any more.
+    let (address, seen) = serves_behind(root.server(name, -1, 48), b"\r\n\r\n").await;
+    let heard = soon("an answer", asks_over_tls(address, gateway, Some(&root))).await;
+    (heard, soon("the server", seen).await.unwrap())
 }
 
 async fn asks_over_tls(address: SocketAddr, gateway: Option<&str>, root: Option<&Root>) -> Heard {
@@ -568,10 +569,11 @@ async fn the_request_goes_to_whoever_has_the_namespaces_certificate() {
         // The server says something that is no HTTP.
         assert_eq!(heard, no(NoRange::BrokenOff));
         let Seen::Secured { asked_for, bytes } = seen else {
-            panic!("{seen:?}");
+            panic!("the handshake failed, or there was none");
         };
         assert_eq!(asked_for, NAMESPACE);
         assert!(bytes.starts_with(b"GET /h/consumergroups/g/partitions/0?"));
+        assert!(bytes.ends_with(b"\r\n\r\n"), "the request came in part");
     }
 }
 
