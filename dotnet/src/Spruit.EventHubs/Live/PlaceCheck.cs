@@ -54,6 +54,7 @@ internal static class LivePlace
             Start.AfterOffset(var offset, _) => HubPlace.At(offset),
             // The hub's answer says it: see below, and TimeStart.
             Start.Newest or Start.AtNumber or Start.AtTime => HubPlace.Beginning,
+            // Each kind of start has its line above, so nothing gets here. The compiler can't see that, and a new kind would get here first.
             _ => throw new NotSupportedException("A live read can't start there yet."),
         };
 

@@ -2,7 +2,7 @@
 
 > *A read starts at a sequence number or at the newest event, and the first event that comes from the hub isn't the next one. Then the reader asks the hub for its oldest number before it gives anything out. If the hub has removed events that the read should have had, a gap item says so first. At the newest event, the reader also looks whether that event is still the same. Until now, such a loss could look like a hole in the numbers.*
 
-- **Status:** Superseded in part by [0164](0164-a-start-at-a-number-in-the-files-and-the-hub.md)
+- **Status:** Superseded in part by [0164](0164-a-start-at-a-number-in-the-files-and-the-hub.md) and [0176](0176-the-hub-is-asked-again-at-a-start.md)
 - **Date:** 2026-12-30
 - **Deciders:** Peter Shrosbree, by delegation
 - **Supersedes in part:**

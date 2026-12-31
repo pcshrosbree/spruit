@@ -29,6 +29,9 @@ internal sealed record LiveFailure
     /// </summary>
     public QuestionFailure? Question { get; private init; }
 
+    /// <summary>With <see cref="QuestionFailure.GivenUp"/>: what had come of the last try before the time was over. Null if there was none, and for the other reasons.</summary>
+    public QuestionFailure? LastQuestionFailure { get; private init; }
+
     /// <summary>
     /// How long and how often Spruit had tried, and why it stopped. <see cref="Ending"/> says what had failed last. With <see cref="Question"/>, it is about the token
     /// alone. Null for the other reasons.
@@ -66,7 +69,11 @@ internal sealed record LiveFailure
     public static LiveFailure Of(QuestionFailure why, RequestEnd? token) => new() { Question = why, Tries = token };
 
     /// <summary>The same, from a reply without an answer.</summary>
-    public static LiveFailure Of(RangeReply reply) => Of(reply.Failure ?? QuestionFailure.Other, reply.Token);
+    public static LiveFailure Of(RangeReply reply) =>
+        Of(reply.Failure ?? QuestionFailure.Other, reply.Token) with
+        {
+            LastQuestionFailure = reply.LastFailure,
+        };
 
     public static LiveFailure Of(PlaceLost place) => new() { PlaceLost = place };
 
