@@ -8,8 +8,10 @@ namespace Spruit.EventHubs.Questions;
 /// </summary>
 /// <param name="Newest">The greatest number that one has named as the newest. Null if none has named an event.</param>
 /// <param name="Oldest">The greatest number that one has named as the oldest.</param>
+/// <param name="Start">The number at which the read starts. Null if it starts at none.</param>
+/// <param name="FromStart">The least number from there on that one has named, as the oldest or as the newest. Null if there is none (decision 0164).</param>
 [StructLayout(LayoutKind.Auto)]
-internal readonly record struct ShownNumbers(long? Newest, long Oldest)
+internal readonly record struct ShownNumbers(long? Newest, long Oldest, long? Start = null, long? FromStart = null)
 {
     /// <summary>The same with one more answer. One without an event changes nothing.</summary>
     public ShownNumbers With(PartitionRange? range) =>
@@ -17,6 +19,24 @@ internal readonly record struct ShownNumbers(long? Newest, long Oldest)
             ? this
             : new ShownNumbers(
                 Math.Max(Newest ?? range.NewestNumber, range.NewestNumber),
-                Math.Max(Oldest, range.OldestNumber)
+                Math.Max(Oldest, range.OldestNumber),
+                Start,
+                Lower(
+                    FromStart,
+                    range.OldestNumber >= Start ? range.OldestNumber
+                        : range.NewestNumber >= Start ? range.NewestNumber
+                        : null
+                )
             );
+
+    /// <summary>What these answers and those have shown together. Both are of the same read.</summary>
+    public ShownNumbers With(ShownNumbers others) =>
+        new(
+            others.Newest is { } newest ? Math.Max(Newest ?? newest, newest) : Newest,
+            Math.Max(Oldest, others.Oldest),
+            Start,
+            Lower(FromStart, others.FromStart)
+        );
+
+    private static long? Lower(long? one, long? other) => one is { } known ? Math.Min(known, other ?? known) : other;
 }

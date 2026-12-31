@@ -1,3 +1,4 @@
+using System.Globalization;
 using Spruit.EventHubs.Events;
 using Spruit.EventHubs.Live;
 using Spruit.EventHubs.Storage;
@@ -14,6 +15,27 @@ internal sealed record BeginningsDiffer(Reference FirstOfFiles, EventPosition Fi
     public override string ToString() => $"{FirstOfFiles}, {FirstOfHub}";
 }
 
+/// <summary>
+/// By the hub's own answers, it hasn't come as far as an event of the files, or its newest event has that one's number and another time. Within one history that can't be, since
+/// Capture writes only what the hub has had. Nobody can tell why it is so: the hub can have been made again, or have lost its newest events, or each answer was old (decision 0164).
+/// </summary>
+/// <param name="InFiles">The event of the files that was compared. Its time is null if it can't be used.</param>
+/// <param name="NewestOfHub">The hub's newest event, by its own answer. Null if the partition never had one.</param>
+internal sealed record HubIsBehind(EventFields InFiles, Reference? NewestOfHub)
+{
+    /// <summary>Without the offsets: each can be any text. The times are whole, since the two can differ by a millisecond.</summary>
+    public override string ToString()
+    {
+        string inFiles = InFiles.Position is { } own
+            ? TextOf(own)
+            : InFiles.Number.ToString(CultureInfo.InvariantCulture);
+        return $"{inFiles} in the files, {(NewestOfHub is { } newest ? TextOf(newest.Position) : "no event ever")} in the hub";
+    }
+
+    private static string TextOf(EventPosition one) =>
+        string.Create(CultureInfo.InvariantCulture, $"{one.SequenceNumber} of {one.EnqueuedTime:O}");
+}
+
 /// <summary>Why a read of a partition from files and hub has ended. It has one of the reasons, and nothing of an event's contents.</summary>
 internal sealed record PartitionFailure
 {
@@ -28,6 +50,9 @@ internal sealed record PartitionFailure
 
     /// <summary>The read could not begin, since files and hub don't fit together. Null for the other reasons.</summary>
     public BeginningsDiffer? Beginnings { get; init; }
+
+    /// <summary>The read could not begin, since what the hub says of its newest event doesn't fit an event of the files. Null for the other reasons.</summary>
+    public HubIsBehind? Behind { get; init; }
 
     /// <summary>
     /// The hub has given no event in the time for that. Without a last event, the read could not begin: the hub can hold older events than the files, or none at all, and

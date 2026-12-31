@@ -72,7 +72,7 @@ public sealed class LiveCaseTests
         return document.RootElement.Clone();
     }
 
-    private static Start StartOf(JsonElement question)
+    internal static Start StartOf(JsonElement question)
     {
         JsonElement start = question.GetProperty("start");
         JsonElement value = start.ValueKind is JsonValueKind.String ? default : OnlyOneOf(start).Value;

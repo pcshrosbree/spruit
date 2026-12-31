@@ -237,6 +237,7 @@ class Model:
         self.case, self.start = case, case["start"]
         self.hub = {**events, **others}
         self.blobs = {name: [events[seq] for block in blocks for seq in block] for name, blocks in files.items()}
+        self.ends = {seq: block[-1] for blocks in files.values() for block in blocks for seq in block}
         # Those that are there at the beginning. A step can bring another one.
         self.files = [event for name in case.get("files", []) for event in self.blobs[name]]
         ends = [[event["seq"] for event in self.blobs[name]] for name in case.get("files", [])]
@@ -267,6 +268,7 @@ class Model:
         self.awaits = False
         # The number of the message before, from the same receiver.
         self.passed = None
+        self.asks = False  # No answer of the hub has come as far as the files.
 
     def named(self, event):
         return {key: event[key] for key in ("seq", "offset", "enqueued")}
@@ -513,12 +515,15 @@ class Model:
         """A start at a number, if there are files: what each origin holds decides, and not the hub alone (ITEM-19)."""
         need(self.files, "the model has a rule for a number only if the files hold an event")
         ahead = [event for event in self.files if event["seq"] >= self.least]
+        # The reader has the whole block of its first event in hand, so the hub has to reach the end of that (decision 0164).
+        compared = self.hub[self.ends[ahead[0]["seq"]]] if ahead else self.files[-1]
+        if not ahead or ahead[0]["seq"] > self.least:
+            if self.last < compared["seq"]:
+                # The hub has not come as far as the files. The reader asks again until the answer time is over (decision 0164).
+                self.gap, self.asks = None, True
+                return
         if not ahead:
-            # The hub brings it, now or later.
-            need(
-                not self.gap,
-                "the model has no rule for a number between the end of the files and the hub's first event",
-            )
+            # The hub brings it, now or later. If it has removed what lies behind the files, the gap item is due (decision 0161).
             return
         behind = [seq for seq in self.held if seq >= self.least]
         need(behind, "the model has no rule for a number that only the files have reached")
@@ -719,6 +724,14 @@ class Model:
                 self.held = [seq for seq in self.held if seq > step.get("ages_out", -1)]
             elif step and "file_comes" in step:
                 self.file_comes(step["file_comes"])
+            elif step and self.asks:
+                need(
+                    step == {"time_runs_out": "answer-time"},
+                    "the model has no rule for this step while the reader asks again",
+                )
+                self.gap_item("position-mismatch", None, None)
+                self.first, self.other = self.start, self.named(self.hub[self.last]) if self.last >= 0 else None
+                self.end("position-mismatch")
             elif step and step.get("time_runs_out") == "silence-of-the-files":
                 self.files_fall_silent()
             elif step and "time_runs_out" in step:
@@ -728,7 +741,7 @@ class Model:
                 self.link_breaks(step["link_breaks"])
             elif step:
                 self.held = [seq for seq in self.held if seq > step["ages_out"]]
-            if not self.over and not self.stays:
+            if not (self.over or self.stays or self.asks):
                 self.read_live()
             if not self.over:
                 self.rests.append(len(self.lines))

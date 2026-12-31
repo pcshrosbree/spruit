@@ -1,0 +1,17 @@
+{
+  "about": "The read starts at the number 10, and the files hold 41 and 42. The hub says that the partition never had an event, so it is not the one from which the files come, or its answer is old. The reader asks again, and then the read ends without an event.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Begins with event 41, the first one of the files",
+    "Ends the read after the first answer",
+    "Waits at the hub for its first event"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_sequence_number": 10},
+  "first_checkpoint": {"at_sequence_number": 10},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": null, "last_given": -1},
+  "steps": [{"time_runs_out": "answer-time"}],
+  "lines_at_rest": [0]
+}

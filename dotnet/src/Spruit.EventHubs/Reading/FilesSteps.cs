@@ -334,6 +334,10 @@ internal sealed class FilesSteps<TError>
         {
             StartAt(stop, events, block);
         }
+        else if (_number is not null && events.Count > 0)
+        {
+            LastPassed = events[events.Count - 1];
+        }
     }
 
     /// <summary>The search ends at this event, unless a later file has to be asked for again first.</summary>
@@ -563,6 +567,11 @@ internal sealed class FilesSteps<TError>
     /// <summary>Nothing is known of the numbers between the start and the event that was found.</summary>
     private static Gap MissingStart(long number, EventPosition? found) =>
         new(GapReason.StartUnavailable, LastKnown: null, found, number);
+
+    /// <summary>
+    /// The event before the start that the search for a number has met last. If no event of the files has the number or a greater one, it is their last event. Null if it has met none.
+    /// </summary>
+    public EventFields? LastPassed { get; private set; }
 
     private void EndSearch()
     {

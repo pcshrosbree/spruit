@@ -135,6 +135,44 @@ public sealed class StartByQuestionTests
     public static TheoryData<string> Failures() =>
         [.. Enum.GetNames<QuestionFailure>().Where(static name => name is not nameof(QuestionFailure.GivenUp))];
 
+    /// <summary>The caller gives up the question that has to reach 9. The look for the place goes on with the same one, and takes no answer that ends with 8.</summary>
+    [Fact]
+    public async Task Check_AfterAQuestionThatWasGivenUp_StillNeedsTheNumber()
+    {
+        HubReader reader = Reader(new Start.AtNumber(7));
+        using CancellationTokenSource stop = new();
+        Task<PlaceCheck> asking = reader.AskAsync(own: 9, reach: 9, stop.Token).AsTask();
+        await UntilAsync(() => _question.Asked == 1);
+        await stop.CancelAsync();
+        (await SoonAsync(asking)).Outcome.ShouldBe(PlaceOutcome.NoAnswer);
+
+        Task<PlaceCheck> checking = reader.CheckAsync(Cancel).AsTask();
+        _question.Asked.ShouldBe(1);
+        int waiting = _clock.Waiting;
+        HubSays(1, 8);
+        await UntilAsync(() => _clock.Waiting > waiting);
+        _clock.Advance(RepeatedQuestion.Between);
+        await UntilAsync(() => _question.Asked == 2);
+        HubSays(1, 9);
+        (await SoonAsync(checking)).Outcome.ShouldBe(PlaceOutcome.Passed);
+        reader.Range.ShouldNotBeNull().NewestNumber.ShouldBe(9);
+        reader.Close();
+    }
+
+    [Fact]
+    public async Task Ask_AfterAFailure_SaysTheSameWithoutAsking()
+    {
+        HubReader reader = Reader(new Start.AtNumber(7));
+        HubFails(QuestionFailure.NoToken);
+        PlaceCheck first = await SoonAsync(reader.AskAsync(own: 9, reach: 9, Cancel).AsTask());
+        first.Outcome.ShouldBe(PlaceOutcome.Failed);
+
+        (await SoonAsync(reader.AskAsync(own: 9, reach: 9, Cancel).AsTask())).ShouldBe(first);
+
+        _question.Asked.ShouldBe(1);
+        reader.Close();
+    }
+
     [Fact]
     public async Task Read_AtTheNewest_AsksAboutItsOwnPartitionOnce()
     {

@@ -308,6 +308,8 @@
   href: ../../../decisions/0161-a-second-question-to-the-hub-at-a-start-at-a-number.md
 - name: "0163. Events that the hub removes under a live read"
   href: ../../../decisions/0163-events-that-the-hub-removes-under-a-live-read.md
+- name: "0164. A start at a number in the files and the hub"
+  href: ../../../decisions/0164-a-start-at-a-number-in-the-files-and-the-hub.md
 - name: "0166. When a live read hears nothing"
   href: ../../../decisions/0166-when-a-live-read-hears-nothing.md
 - name: "0167. Where Rust takes the name of a run from, and who gets the dependency"

@@ -73,7 +73,7 @@ fn the_stream_does_not_go_past_the_remembered_event_without_it() {
 }
 
 /// The cases with files that no run plays yet, each with what the read lacks for it.
-const LEFT_OUT: [(&str, &str); 23] = [
+const LEFT_OUT: [(&str, &str); 28] = [
     ("a-file-comes-behind-the-remembered-event", NEW_FILES),
     ("a-file-comes-with-the-remembered-event", NEW_FILES),
     ("after-an-offset-that-the-hub-gives-to-another-event", START),
@@ -81,9 +81,20 @@ const LEFT_OUT: [(&str, &str); 23] = [
     ("at-a-number-before-files-and-hub", START),
     ("at-a-number-before-hub-and-files", START),
     ("at-a-number-behind-the-files", START),
+    ("at-a-number-beside-a-hub-that-never-had-an-event", START),
+    ("at-a-number-between-the-files-and-the-hub", START),
     ("at-a-number-in-a-hole-of-the-files", START),
+    (
+        "at-a-number-in-front-of-the-files-of-another-history",
+        START,
+    ),
     ("at-a-number-in-the-files", START),
     ("at-a-number-that-only-the-hub-holds", START),
+    ("at-a-number-when-the-hub-ends-before-the-files", START),
+    (
+        "at-a-number-when-the-hub-ends-inside-the-files-block",
+        START,
+    ),
     (
         "at-an-offset-and-the-file-lacks-the-hubs-other-event",
         START,

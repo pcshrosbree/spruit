@@ -53,7 +53,7 @@ public sealed class PartitionReaderTests
     internal static HeldEvent Held(long number, long later = 0)
     {
         byte[] message = [.. AnnotationsOf(number, later), .. Section(0x75, Binary(1, 2, 3))];
-        return new HeldEvent(number, FileSketch.OffsetOf($"{number}"), message);
+        return new HeldEvent(number, FileSketch.OffsetOf($"{number}"), message, Position(number, later).EnqueuedTime);
     }
 
     private static byte[] AnnotationsOf(long number, long later) =>

@@ -1,5 +1,6 @@
 using System.Runtime.ExceptionServices;
 using Spruit.EventHubs.Capture;
+using Spruit.EventHubs.Events;
 using Spruit.EventHubs.Reading;
 using Spruit.EventHubs.Retries;
 
@@ -75,6 +76,11 @@ internal sealed class StorageFilesReader(
     /// After <see cref="PartitionItem.End"/>: which file the last event came from. A later listing is compared with it. Null if none of these files had an event.
     /// </summary>
     public FileMark? LastFile { get; private set; }
+
+    /// <summary>
+    /// After <see cref="PartitionItem.End"/>, if the read was to start at a number and has given no event: the last event of the files. Null if they have none.
+    /// </summary>
+    public EventFields? LastBefore => _steps.LastPassed;
 
     /// <summary>Why the read ended, after <see cref="PartitionItem.Failed"/>.</summary>
     public StorageFilesFailure? Failure { get; private set; }
