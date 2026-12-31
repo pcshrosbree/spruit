@@ -1,0 +1,19 @@
+{
+  "about": "The file holds events 7 and 8, and both are behind the time. The hub has only come to 5, and all that it holds is before the time. So by the times alone, nothing speaks against event 7. But the files' events come from the hub, and this one never had them. The reader asks again, and when no answer gets as far as 8, the read ends without an event.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Begins with event 7 from the file, since the hub holds nothing at that time or later",
+    "Waits in the hub for an event at that time or later",
+    "Ends the read after the first answer",
+    "Gives the gap item start-unavailable"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_time": "2026-12-17T09:00:06.000Z"},
+  "first_checkpoint": {"at_time": "2026-12-17T09:00:06.000Z"},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [3, 5], "last_given": 5},
+  "steps": [{"time_runs_out": "answer-time"}],
+  "lines_at_rest": [0],
+  "other_event": {"seq": 5, "offset": "4656", "enqueued": "2026-12-17T09:00:05.035Z"}
+}

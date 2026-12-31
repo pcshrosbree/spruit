@@ -7,7 +7,7 @@ using Spruit.EventHubs.Storage;
 namespace Spruit.EventHubs.Reading;
 
 /// <summary>
-/// Reads one partition from its earliest event, from a number, from an offset or from its newest event on: first Capture's files, new ones included, and from their end on the
+/// Reads one partition from its earliest event, from a number, a time or an offset, or from its newest event on: first Capture's files, new ones included, and from their end on the
 /// hub. For one caller at a time. No program can call it yet.
 /// </summary>
 /// <remarks>
@@ -19,7 +19,8 @@ namespace Spruit.EventHubs.Reading;
 /// </para>
 /// <para>
 /// A start at a number begins in the files if they have that number. Otherwise the reader asks the hub how far the partition goes, and looks into the hub only if that
-/// leaves it open which origin has the first event (decision 0164). A start at the newest event begins in the hub, and the files aren't even listed. At an offset, the
+/// leaves it open which origin has the first event (decision 0164). A start at a time goes the same way. It begins with the files' first event of that time or later, without asking
+/// the hub, if their last event before that time has the number right before it (decision 0165). A start at the newest event begins in the hub, and the files aren't even listed. At an offset, the
 /// hub is asked first, and the files are searched only if it doesn't have the event (ITEM-19).
 /// </para>
 /// <para>
@@ -92,7 +93,7 @@ internal sealed class PartitionReader
     /// <summary>Its number, if it has the offset of the start.</summary>
     private long? _otherNumber;
 
-    /// <summary>At a start at a number that no event of the files reaches: their last event.</summary>
+    /// <summary>At a start at a number or a time that no event of the files reaches: their last event.</summary>
     private EventFields? _before;
 
     /// <summary>One more gap item, and the end that comes behind the gap items.</summary>
@@ -165,7 +166,7 @@ internal sealed class PartitionReader
     /// <summary>Lists the partition's files, unless the start needs none of them.</summary>
     /// <param name="partition">The partition.</param>
     /// <param name="sources">Where its events come from.</param>
-    /// <param name="start">Where the read starts: at the earliest event, at a number, at or after an offset, or at the newest event.</param>
+    /// <param name="start">Where the read starts: at the earliest event, at a number, at a time, at or after an offset, or at the newest event.</param>
     /// <param name="stop">The program's, for the whole read. When it fires, the read ends.</param>
     /// <returns>The reader, or why there is no list. One of the two is null.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The start is at a negative number.</exception>
@@ -187,7 +188,7 @@ internal sealed class PartitionReader
             case Start.AtNumber(var number):
                 ArgumentOutOfRangeException.ThrowIfNegative(number, nameof(start));
                 break;
-            case Start.Earliest or Start.AtOffset or Start.AfterOffset:
+            case Start.Earliest or Start.AtTime or Start.AtOffset or Start.AfterOffset:
                 break;
             default:
                 throw new NotSupportedException("A read of files and hub can't start there yet.");
@@ -307,6 +308,7 @@ internal sealed class PartitionReader
 #pragma warning disable Ex0100 // It can start there.
                 _hub = OpenHub();
 #pragma warning restore Ex0100
+                _hub.Join(_before, first: null);
                 if (
                     _before is { } before
                     && await CompareAsync(_hub, before.Number, before).ConfigureAwait(false) is { } end
@@ -620,9 +622,10 @@ internal sealed class PartitionReader
     {
         EventPosition own = PositionOf(files.Events[0]);
         long? wanted = (_start as Start.AtNumber)?.Number;
-        if (own.SequenceNumber == wanted)
+        bool isAtTime = _start is Start.AtTime;
+        if (own.SequenceNumber == wanted || (isAtTime && files.LastBefore?.Number == own.SequenceNumber - 1))
         {
-            // Nothing can lie in front of it, so nothing can be missing there.
+            // Nothing can lie in front of it that belongs to the read, so nothing can be missing there.
             return BeginInFiles(files, missing: null);
         }
 #pragma warning disable Ex0100 // It can start there.
@@ -630,7 +633,8 @@ internal sealed class PartitionReader
 #pragma warning restore Ex0100
         // From now on, the reader's own end closes it.
         _hub = hub;
-        if (wanted is not null)
+        hub.Join(files.LastBefore, own.SequenceNumber);
+        if (wanted is not null || isAtTime)
         {
             // The last one in hand. An answer that reaches only the first one doesn't show that the hub has had them all.
             EventHubsEvent last = files.Events[^1];
@@ -643,6 +647,14 @@ internal sealed class PartitionReader
         // If the answer is a little old, this number is too low, and never too high.
         long? oldest = hub.Oldest;
         Gap start = new(GapReason.StartUnavailable, LastKnown: null, own, wanted);
+        if (isAtTime && oldest >= own.SequenceNumber)
+        {
+            // The hub holds nothing in front of the files' first event any more.
+            return BeginInFiles(
+                files,
+                hub.MissingFrom(own.SequenceNumber) is { } place ? start with { Requested = place } : null
+            );
+        }
         // If no answer has named an event in front of the files' first one, they alone say whether something can be missing there.
         Gap? missingAtFirst = _isMissingInFiles || hub.HasNamedOneBefore(own.SequenceNumber) ? start : null;
         if (oldest > own.SequenceNumber)
@@ -687,7 +699,7 @@ internal sealed class PartitionReader
         // If the hub had something in front of that event and has removed it since, that counts whatever the files hold.
         Gap? missing =
             hub.Oldest == own.SequenceNumber ? missingAtFirst
-            : hasRemovedStart ? start
+            : hasRemovedStart ? start with { Requested = hub.Gap.Requested }
             : null;
         EventPosition? found = item switch
         {

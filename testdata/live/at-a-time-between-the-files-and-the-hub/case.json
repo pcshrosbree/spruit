@@ -1,0 +1,18 @@
+{
+  "about": "The files end with event 3, before the time. The hub no longer holds any event before 7, and 7 is behind the time. One of 4 to 6 can have been the first event at that time or later, and a gap item says so. It names 4, the number behind the last event before the time.",
+  "rules": ["ITEM-13", "ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Begins with 7 without a gap item",
+    "Names 7, the hub's oldest number, as the number asked for",
+    "Names event 3 as the last event known",
+    "Gives a mode change before the first event"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_time": "2026-12-17T09:00:05.000Z"},
+  "first_checkpoint": {"at_time": "2026-12-17T09:00:05.000Z"},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [7, 8], "last_given": 8},
+  "steps": [],
+  "lines_at_rest": [3]
+}

@@ -1,0 +1,17 @@
+{
+  "about": "The files end with event 3, before the time, and the partition never had an event at the hub. Then the two hold different histories. An answer like that can also be old, so the reader asks again. When it stays the same, the read ends without an event.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Waits in the hub for an event at that time or later",
+    "Ends the read after the first answer",
+    "Names an event of the hub in the error"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_time": "2026-12-17T09:00:05.000Z"},
+  "first_checkpoint": {"at_time": "2026-12-17T09:00:05.000Z"},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": null, "last_given": -1},
+  "steps": [{"time_runs_out": "answer-time"}],
+  "lines_at_rest": [0]
+}

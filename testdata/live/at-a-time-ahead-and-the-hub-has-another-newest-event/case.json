@@ -1,0 +1,17 @@
+{
+  "about": "The time lies ahead of everything. The files end with event 3, and the hub's newest event has the number 3 too, but another time. No later answer can put that right, so the read ends at once.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Asks again before it ends the read",
+    "Waits in the hub for an event at that time or later"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_time": "2026-12-17T09:00:05.000Z"},
+  "first_checkpoint": {"at_time": "2026-12-17T09:00:05.000Z"},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [2, 3], "last_given": 3},
+  "steps": [],
+  "lines_at_rest": [],
+  "other_event": {"seq": 3, "offset": "4432", "enqueued": "2026-12-17T09:00:03.500Z"}
+}

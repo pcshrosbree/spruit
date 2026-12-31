@@ -75,7 +75,7 @@ fn the_stream_does_not_go_past_the_remembered_event_without_it() {
 }
 
 /// The cases with files that no run plays yet, each with what the read lacks for it.
-const LEFT_OUT: [(&str, &str); 28] = [
+const LEFT_OUT: [(&str, &str); 45] = [
     ("a-file-comes-behind-the-remembered-event", NEW_FILES),
     ("a-file-comes-with-the-remembered-event", NEW_FILES),
     ("after-an-offset-that-the-hub-gives-to-another-event", START),
@@ -97,6 +97,32 @@ const LEFT_OUT: [(&str, &str); 28] = [
         "at-a-number-when-the-hub-ends-inside-the-files-block",
         START,
     ),
+    (
+        "at-a-time-ahead-and-the-hub-has-another-newest-event",
+        START,
+    ),
+    ("at-a-time-ahead-when-the-hub-ends-before-the-files", START),
+    ("at-a-time-and-both-hold-the-first-event", START),
+    ("at-a-time-and-the-hub-begins-lower-and-later", START),
+    (
+        "at-a-time-and-the-hub-has-another-event-under-the-last-number",
+        START,
+    ),
+    ("at-a-time-and-the-hubs-clock-went-back", START),
+    ("at-a-time-before-files-and-hub", START),
+    ("at-a-time-behind-files-and-hub", START),
+    ("at-a-time-behind-files-and-hub-and-events-go", START),
+    ("at-a-time-beside-a-hub-that-never-had-an-event", START),
+    ("at-a-time-between-the-files-and-the-hub", START),
+    ("at-a-time-in-a-hole-of-the-files", START),
+    ("at-a-time-in-the-files", START),
+    (
+        "at-a-time-in-the-files-when-the-hub-has-not-come-so-far",
+        START,
+    ),
+    ("at-a-time-that-only-the-hub-reaches", START),
+    ("at-a-time-that-only-the-hub-still-holds", START),
+    ("at-a-time-when-the-hub-ends-inside-the-files-block", START),
     ("at-an-offset-and-a-check-finds-another-event", START),
     (
         "at-an-offset-and-the-file-lacks-the-hubs-other-event",

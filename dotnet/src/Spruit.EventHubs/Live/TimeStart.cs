@@ -14,8 +14,14 @@ internal sealed class TimeStart(DateTimeOffset time)
     /// <summary>The event with the highest number among those before the time.</summary>
     private Reference? _before;
 
-    /// <summary>The place as long as there is no such event.</summary>
-    private long _first;
+    /// <summary>The place as long as there is no such event: the oldest number of the hub's first answer, or 0 if that said that the partition never had an event. Null before that.</summary>
+    private long? _first;
+
+    /// <summary>The least number that an answer has named as the oldest. Null if none has named one.</summary>
+    private long? _least;
+
+    /// <summary>The number of the files' first event at the time or later. Null if there is none, or if the read has no files.</summary>
+    private long? _inFiles;
 
     /// <summary>The greatest number that the hub had named as its oldest before the open receiver was opened. Within one history, it had removed everything in front of that by then.</summary>
     private long _removed;
@@ -28,37 +34,52 @@ internal sealed class TimeStart(DateTimeOffset time)
     /// follow, and that number stands here.
     /// </summary>
     public long Place =>
-        _before is not { Position.SequenceNumber: var number } ? _first
+        _before is not { Position.SequenceNumber: var number } ? _first.GetValueOrDefault()
         : number < long.MaxValue ? number + 1
         : number;
 
     /// <summary>Whether an event of this time belongs to the read.</summary>
     public bool Has(DateTimeOffset enqueued) => enqueued >= time;
 
+    /// <summary>The read has files too. To be called before the hub is asked.</summary>
+    /// <param name="before">Their last event before the time. Null if they have none. If their numbers go back, it can have a higher number than their first one. Then it says nothing of what is missing in
+    /// front of that.</param>
+    /// <param name="first">The number of their first event at the time or later. Null if they have none.</param>
+    public void Join(Reference? before, long? first) =>
+        (_before, _inFiles) = (before?.Position.SequenceNumber >= first ? null : before, first);
+
     /// <summary>
-    /// Takes the hub's first answer, and says where to open the hub. If its newest event is before the time, the hub is opened at that one: if it comes, it shows whether the history is still the same. If the
-    /// partition never had an event, or if the time isn't after 1970, the hub gives all that it holds. Otherwise it begins behind the millisecond before the time, since it can
-    /// leave out an event of exactly the time that it is asked for.
+    /// Whether the hub has removed something in front of this event since it was first asked: an answer has named a lower number as the oldest. The hub no longer holds anything there now, as the caller
+    /// has seen.
+    /// </summary>
+    /// <param name="first">The number of the files' first event at the time or later.</param>
+    public bool HasRemovedBefore(long first) => first > Place && _least < first;
+
+    /// <summary>
+    /// Takes the hub's first answer that counts, and says where to open the hub. If its newest event is before the time, the hub is opened at that one: if it comes, it shows whether the history is still
+    /// the same. Not so if the files have an event at the time or later: then the hub's clock may have gone back, and it can hold such events in front of its newest one. If the partition never had an event,
+    /// or if the time isn't after 1970, the hub gives all that it holds. Otherwise it begins behind the millisecond before the time, since it can leave out an event of exactly the time that it is asked for.
     /// </summary>
     /// <param name="range">The answer. Null if the partition never had an event.</param>
     public HubPlace Begin(PartitionRange? range)
     {
-        _first = range?.OldestNumber ?? 0;
         Hear(range);
-        return range is null || (Has(range.NewestTime) && time <= DateTimeOffset.UnixEpoch) ? HubPlace.Beginning
-            : !Has(range.NewestTime) ? HubPlace.At(range.NewestNumber)
+        return range is not null && _inFiles is null && !Has(range.NewestTime) ? HubPlace.At(range.NewestNumber)
+            : range is null || time <= DateTimeOffset.UnixEpoch ? HubPlace.Beginning
             // The hub counts whole milliseconds, so one tick less is the millisecond before this one, or this one itself if the time lies within it.
             : HubPlace.After(
                 DateTimeOffset.FromUnixTimeMilliseconds((time - TimeSpan.FromTicks(1)).ToUnixTimeMilliseconds())
             );
     }
 
-    /// <summary>The hub has named its newest event.</summary>
-    /// <param name="range">Its answer. Null if it says that the partition never had one, which tells nothing new.</param>
+    /// <summary>The hub has said how far the partition goes, also with an answer that is too old for its question.</summary>
+    /// <param name="range">Its answer. Null if it says that the partition never had an event. Behind the first answer, that tells nothing new.</param>
     public void Hear(PartitionRange? range)
     {
+        _first ??= range?.OldestNumber ?? 0;
         if (range is not null)
         {
+            _least = Math.Min(_least ?? range.OldestNumber, range.OldestNumber);
             Meet(new Reference(new EventPosition(range.NewestNumber, range.NewestTime), range.NewestOffset));
         }
     }
@@ -97,7 +118,12 @@ internal sealed class TimeStart(DateTimeOffset time)
         {
             Known = one;
         }
-        if (!Has(one.Position.EnqueuedTime) && !(one.Position.SequenceNumber <= _before?.Position.SequenceNumber))
+        if (
+            !Has(one.Position.EnqueuedTime)
+            && !(one.Position.SequenceNumber <= _before?.Position.SequenceNumber)
+            // One behind the files' first event says nothing about what is missing in front of that.
+            && !(one.Position.SequenceNumber >= _inFiles)
+        )
         {
             _before = one;
         }

@@ -264,8 +264,8 @@ class Model:
         self.reported, self.had = None, None
         # A gap item without a next event covers everything up to the next one. And a place to confirm.
         self.covers, self.unproven = False, False
-        # At a start at a time: that time, as long as no event has come that is not before it.
-        self.time = None
+        # At a start at a time: that time, as long as no event has come that is not before it. And the newest event before it.
+        self.time, self.before = None, None
         # Whether the event at which a resume goes on still has to come out.
         self.awaits = False
         # The number of the message before, from the same receiver.
@@ -419,7 +419,9 @@ class Model:
             if self.held and self.held[0] > self.least:
                 self.gap = ("start-unavailable", None, self.least)
         elif kind == "at_time":
-            self.begin_at(value)
+            self.time = value
+            if "files" not in self.case:
+                self.begin_at_the_time()
         elif kind in ("at_offset", "after_offset"):
             offset, number = (value["offset"], value["seq"]) if isinstance(value, dict) else (value, None)
             what, event = self.found(self.first_from(offset))
@@ -451,11 +453,9 @@ class Model:
         elif "files" in self.case:
             self.try_the_hub_first(kind)
 
-    def begin_at(self, time):
+    def begin_at_the_time(self):
         """The place of a start at a time, by the hub's first answer (decision 0165)."""
-        need("files" not in self.case, "the model has a rule for a time only without files")
         # A finer time is rounded up to a whole millisecond. As text, the finer one stands behind the millisecond that it lies in.
-        self.time = time
         if self.last < 0:
             self.least = 0
         elif self.is_before(self.last):
@@ -466,9 +466,64 @@ class Model:
             # The hub begins with the first event of that time or later, so the reader never meets those before it.
             self.after = next(seq for seq in self.held if not self.is_before(seq)) - 1
 
-    def is_before(self, seq):
-        """Whether this event of the hub is before the time of the start."""
-        return self.hub[seq]["enqueued"].removesuffix("Z") < self.time.removesuffix("Z")
+    def is_before(self, seq, origin=None):
+        """Whether this event, of the hub if nothing else is said, is before the time of the start."""
+        return (origin or self.hub)[seq]["enqueued"].removesuffix("Z") < self.time.removesuffix("Z")
+
+    def shows_another_history(self, first):
+        """Whether the hub's first event at the time or later cannot follow the newest one before it (decision 0165)."""
+        if not self.before or first["seq"] > self.before["seq"]:
+            return False
+        later = moment(first["enqueued"]) - moment(self.before["enqueued"])
+        return first["seq"] == self.before["seq"] or later > datetime.timedelta(seconds=10)
+
+    def another_history(self, other):
+        """The end of a read whose origins hold different histories."""
+        self.gap_item("position-mismatch", None, None)
+        self.first, self.other = self.start, self.named(other)
+        self.end("position-mismatch")
+
+    def files_from_a_time(self):
+        """A start at a time, if there are files (decision 0165)."""
+        need(self.files, "the model has a rule for a time only if the files hold an event")
+        files = {event["seq"]: event for event in self.files}
+        ahead = [event for event in self.files if not self.is_before(event["seq"], files)]
+        ahead = self.files[self.files.index(ahead[0]) :] if ahead else []
+        passed = self.files[: len(self.files) - len(ahead)]
+        if ahead and passed and passed[-1]["seq"] == ahead[0]["seq"] - 1:
+            # Nothing can lie between the two, so the hub is not asked.
+            self.give_files(ahead)
+            return
+        late = self.last >= 0 and not self.is_before(self.last)
+        # The reader has the whole block of its first event in hand, as at a number. The hub has to reach its end, whatever the times are.
+        compared = files[self.ends[ahead[0]["seq"]]] if ahead else self.files[-1]
+        if self.last < compared["seq"]:
+            self.asks = True
+            return
+        newest = self.hub[self.last]
+        if self.last == compared["seq"] and newest["enqueued"] != compared["enqueued"]:
+            self.another_history(newest)
+            return
+        need(self.held, "the model has no rule for a time when the hub holds nothing")
+        before = [*passed, *([] if ahead or late else [newest])]
+        self.before = max(before, key=lambda event: event["seq"]) if before else None
+        self.least = self.before["seq"] + 1 if before else self.held[0]
+        if ahead and self.held[0] >= ahead[0]["seq"]:
+            self.give_files(ahead)
+            return
+        # Where the hub opens: at the first event of that time or later. Or behind the newest one, if no source has such an event yet.
+        at_the_time = [seq for seq in self.held if not self.is_before(seq)]
+        need(at_the_time or not ahead, "the model has no rule for a hub that brings nothing at the time")
+        first = at_the_time[0] if late or ahead else self.last + 1
+        if not ahead or first < ahead[0]["seq"]:
+            # With two events in the files, a reader that is far enough behind could go back to them (ITEM-12, fell-behind).
+            need(not ahead or len(self.files) == 1, "the model has no rule for the way back to the files")
+            self.after = first - 1
+            return
+        same = first > ahead[0]["seq"] or self.named(self.hub[first]) == self.named(ahead[0])
+        need(same, "the model has no rule for two events under the number of the start")
+        # The hub still holds an event in front of this one, and has not given it: it is before the time. So nothing is missing.
+        self.give_files(ahead)
 
     def try_the_hub_first(self, kind):
         """The start of a read that is live first and has files (ITEM-18, "A start with live first")."""
@@ -518,6 +573,9 @@ class Model:
         if kind == "newest":
             # The end is the hub's, so nothing of the files comes out (ITEM-19).
             need(self.files and self.files[-1]["seq"] <= self.last, "the files end no later than the hub")
+            return
+        if kind == "at_time":
+            self.files_from_a_time()
             return
         if self.least is not None:
             self.files_from_a_number()
@@ -696,7 +754,7 @@ class Model:
 
     def ask_for_the_oldest(self, seq):
         """At a start at a number, or at the newest event, the question before a later event comes out (decision 0161)."""
-        if self.least is None or self.lines or self.gap or seq == self.least:
+        if self.least is None or self.lines or self.gap or seq <= self.least:
             return
         # At a time, the reader cannot name the event that it wants: only a hub that holds nothing in front of this one shows a loss.
         if self.held[0] >= (self.least if self.time is None else seq):
@@ -752,7 +810,10 @@ class Model:
             if self.time and not self.lines and self.is_before(seq):
                 self.least = max(self.least, seq + 1)
                 continue
-            if not self.over and (self.least is None or seq >= self.least):
+            if self.time and not self.lines and self.shows_another_history(self.hub[seq]):
+                self.another_history(self.hub[seq])
+            # At a time, an event with a lower number than the place can come: the hub's clock can have gone back.
+            if not self.over and (self.least is None or self.time or seq >= self.least):
                 self.ask_for_the_oldest(seq)
                 self.look_behind(seq)
                 self.take(seq)

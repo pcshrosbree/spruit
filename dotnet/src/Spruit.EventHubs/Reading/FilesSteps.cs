@@ -334,7 +334,7 @@ internal sealed class FilesSteps<TError>
         {
             StartAt(stop, events, block);
         }
-        else if (_number is not null && events.Count > 0)
+        else if ((_number is not null || _time is not null) && events.Count > 0)
         {
             LastPassed = events[events.Count - 1];
         }
@@ -361,6 +361,10 @@ internal sealed class FilesSteps<TError>
             return;
         }
         Found = _offset is null ? null : found;
+        if (_time is not null && stop.Place > 0)
+        {
+            LastPassed = events[stop.Place - 1];
+        }
         EndSearch();
         // What the search has passed over is compared with nothing.
         _isFirst = false;
@@ -570,7 +574,8 @@ internal sealed class FilesSteps<TError>
         new(GapReason.StartUnavailable, LastKnown: null, found, number);
 
     /// <summary>
-    /// The event before the start that the search for a number has met last. If no event of the files has the number or a greater one, it is their last event. Null if it has met none.
+    /// The event before the start that the search for a number or a time has met last. If the start lies behind all events of the files, it is their last one. Null if it has met none. At a
+    /// number, events right in front of the first one, in its block, aren't looked at.
     /// </summary>
     public EventFields? LastPassed { get; private set; }
 

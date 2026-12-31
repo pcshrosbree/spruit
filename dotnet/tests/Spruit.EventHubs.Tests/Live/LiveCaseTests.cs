@@ -30,7 +30,7 @@ public sealed class LiveCaseTests
     internal const string Breaks = "link_breaks";
 
     /// <summary>Beside events that come, or a break: the hub has removed its oldest ones up to this number before the open receiver, or the next one, gives anything.</summary>
-    private const string AgesOut = "ages_out";
+    internal const string AgesOut = "ages_out";
 
     /// <summary>The step in which nothing happens until one of the reader's set times is over.</summary>
     private const string TimeRunsOut = "time_runs_out";

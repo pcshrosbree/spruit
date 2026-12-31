@@ -1,0 +1,18 @@
+{
+  "about": "The first block of the files has 7, 8 and 9, and the hub has only come to 7, as after a failover that has lost 8 and 9. The time lies between 6 and 7. The hub reaches the first event of the block, but not the last one. So its answers count as none. The reader asks again, and when no answer gets as far as 9, the read ends without an event.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Compares the hub only with event 7, and begins with it",
+    "Ends the read after the first answer",
+    "Gives the gap item start-unavailable"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_time": "2026-12-17T09:00:07.000Z"},
+  "first_checkpoint": {"at_time": "2026-12-17T09:00:07.000Z"},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [6, 7], "last_given": 7},
+  "steps": [{"time_runs_out": "answer-time"}],
+  "lines_at_rest": [0],
+  "other_event": {"seq": 7, "offset": "4880", "enqueued": "2026-12-17T09:00:07.049Z"}
+}
