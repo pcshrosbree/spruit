@@ -43,6 +43,12 @@ internal sealed class HubReader
     private readonly RangeQuestion _range;
     private readonly JumpCheck _jumps;
 
+    /// <summary>
+    /// What has been shown, as it counts before the first event: by the answers, unless a look has refuted one, and at a start at a time, by the events of a look too (decision 0188). At a jump behind the first event, only
+    /// answers count, and all of them. <see cref="_jumps"/> keeps those.
+    /// </summary>
+    private ShownNumbers _shown;
+
     /// <summary>The hub has said where the read begins.</summary>
     private bool _knowsPlace;
 
@@ -53,7 +59,12 @@ internal sealed class HubReader
     private long? _from;
 
     /// <summary>What a start at a time goes by. Null for any other start.</summary>
-    private readonly TimeStart? _time;
+    private TimeStart? _time;
+
+    /// <summary>
+    /// What was known before the hub's last answer after a silence, if that named the number of the newest known event. If it named another event there and a look follows, that look can refute it (decision 0188). Null otherwise.
+    /// </summary>
+    private (TimeStart Time, ShownNumbers Shown)? _beforeDoubt;
 
     /// <summary>The newest event as the hub has named it at the start. If the read begins behind it and the hub gives it, it has to be the same one. Null if there never was one.</summary>
     private Reference? _newest;
@@ -121,9 +132,9 @@ internal sealed class HubReader
         _jumps = new JumpCheck(access, _range, answerTime);
         _silence = new SilentLink(access, _range, answerTime, Hear)
         {
-            Opens = () => _time?.Open(_jumps.Shown.Oldest),
-            // At the other starts, the newest known event stays the one that the hub named first (ITEM-18). The silent link hears of this one with the hub's next answer, before that is judged.
-            Shows = found => _time?.Show(found),
+            Opens = () => _time?.Open(_shown.Oldest),
+            Shows = Show,
+            BringsNewest = TakeBackAnswer,
             Start = start is Start.Resume { Event.Position: var place, IsDue: var isDue }
                 ? new SilentPlace(place, isDue, From: null, Newest: null)
                 : default,
@@ -135,19 +146,19 @@ internal sealed class HubReader
             ArgumentOutOfRangeException.ThrowIfNegative(_from.GetValueOrDefault(), nameof(start));
             if (_from is { } number)
             {
-                _jumps.StartAt(number);
+                _shown = _shown with { Start = number };
             }
         }
         if (start is Start.AtTime(var time))
         {
             _time = new TimeStart(time);
-            _jumps.StartAt(time);
+            _shown = _shown with { Since = time };
         }
         if (start is Start.Newest or Start.AtNumber or Start.AtTime)
         {
             _repeated = new RepeatedQuestion(access.Question, access.Clock)
             {
-                Shown = _jumps.Shown,
+                Shown = _shown,
                 Hears = _time is { } atTime ? atTime.Hear : null,
             };
             _question = new LastingQuestion(_repeated, _range, answerTime, access.Clock);
@@ -196,9 +207,9 @@ internal sealed class HubReader
 
     /// <summary>
     /// Whether an answer has named an event of this read in front of this one, as the oldest or as the newest, also an answer that was too old for its question. So the hub had it
-    /// (decision 0164).
+    /// (decision 0164). At a start at a time, one that a look has brought counts too (decision 0188).
     /// </summary>
-    public bool HasNamedOneBefore(long number) => _jumps.Shown.FromStart < number;
+    public bool HasNamedOneBefore(long number) => _shown.FromStart < number;
 
     /// <summary>
     /// At a start at a time: the number that a gap item names as asked for (decision 0165, point 1), if the hub has removed something in front of the files' first event since it was first asked, or has
@@ -218,7 +229,7 @@ internal sealed class HubReader
     /// The greatest numbers that the hub's answers have named, also those from <see cref="Remember"/>. For the next reader of the same read (decision 0163). Not to be used while the hub
     /// is asked about a jump. The answer that settles the jump is in it from the next delivery on.
     /// </summary>
-    public ShownNumbers Named => _jumps.Shown with { Start = null, FromStart = null };
+    public ShownNumbers Named => _jumps.Shown;
 
     /// <summary>
     /// The caller has asked the hub itself, since it can't wait for a silence, and the hub has named the event of the checkpoint as its newest one. That counts like the answer after a silence: for as
@@ -228,7 +239,11 @@ internal sealed class HubReader
     public void Confirm() => _silence.IsConfirmed = true;
 
     /// <summary>Takes over what the hub has said to an earlier reader of the same read, from its <see cref="Named"/>. To be called before anything else.</summary>
-    public void Remember(ShownNumbers named) => _jumps.Hear(named);
+    public void Remember(ShownNumbers named)
+    {
+        _jumps.Hear(named);
+        _shown = _shown.With(named);
+    }
 
     /// <summary>
     /// The first event of a start by a question has come. As long as nothing has been given out, the hub is then asked about the time before it. So the hub is not silent, and the
@@ -402,7 +417,7 @@ internal sealed class HubReader
         {
             _from = from;
             _receiver.Place = LivePlace.Of(from, answer.Range);
-            _jumps.StartAt(from);
+            _shown = _shown with { Start = from };
         }
         else
         {
@@ -413,40 +428,79 @@ internal sealed class HubReader
             ? new Reference(new EventPosition(range.NewestNumber, range.NewestTime), range.NewestOffset)
             : null;
         NoteStart(_newest);
-        _jumps.Hear(answer.Range);
+        HearAnswer(answer.Range);
         if (_repeated is not null)
         {
             // Also the answers that were too old for this question: what they have named was there.
-            _jumps.Hear(_repeated.Shown);
+            Remember(_repeated.Shown);
         }
-        Oldest = Range is null ? null : _jumps.Shown.Oldest;
+        Oldest = Range is null ? null : _shown.Oldest;
         _knowsPlace = true;
         return new PlaceCheck(PlaceOutcome.Passed);
+    }
+
+    /// <summary>An answer has come. It counts for the start of the read and for each later jump.</summary>
+    private void HearAnswer(PartitionRange? range)
+    {
+        _jumps.Hear(range);
+        _shown = _shown.With(range);
     }
 
     /// <summary>Tells the silent link where the read begins, as long as its first event isn't there.</summary>
     /// <param name="newest">The newest event that the hub has named, or at a start at a time, that the reader knows from it.</param>
     private void NoteStart(Reference? newest)
     {
-        _silence.Start = new SilentPlace(
-            Last: null,
-            IsDue: false,
-            _from,
-            newest?.Position,
-            IsAtTime: _time is not null
-        );
+        _silence.Start = new SilentPlace(Last: null, IsDue: false, _from, newest?.Position, _time?.Time);
         _silence.NewestOffset = newest?.Offset ?? "";
     }
 
     /// <summary>The hub has said at a silent link how far the partition goes. At a start at a time, that can move the place (decision 0165, point 5).</summary>
     private void Hear(PartitionRange? range)
     {
-        _jumps.Hear(range);
+        _beforeDoubt =
+            _time?.Known is { } known && range?.NewestNumber == known.Position.SequenceNumber
+                ? (_time.Copy(), _shown)
+                : null;
+        HearAnswer(range);
         if (_time is not null && _from is not null)
         {
             _time.Hear(range);
             _from = _time.Place;
             NoteStart(_time.Known);
+        }
+    }
+
+    /// <summary>
+    /// A look at the newest known event has brought this, and its receiver is let go. If it is an event of the read, the hub had it, and the program can miss it (decision 0188). If its time can't be used, nobody can
+    /// tell, and it counts if it is a later one. Only for a start at a time: at the others, the newest known event stays the one that the hub named first (ITEM-18), and the place never moves.
+    /// </summary>
+    private void Show(LiveReading reading)
+    {
+        if (_time is null)
+        {
+            return;
+        }
+        Reference? found = reading.Error is null ? LastingReceiver.Which(reading).Event : null;
+        long? number = found?.Position.SequenceNumber ?? reading.Error?.SequenceNumber;
+        DateTimeOffset? time = found?.Position.EnqueuedTime ?? reading.Error?.EnqueuedTime;
+        bool isOfTheRead = time is { } at ? _time.Has(at) : number > _time.Known?.Position.SequenceNumber;
+        if (isOfTheRead && number is { } returned)
+        {
+            _shown = _shown.WithReturned(returned);
+        }
+        if (found is not null)
+        {
+            // The silent link hears of it with the hub's next answer, before that is judged.
+            _time.Show(found);
+        }
+    }
+
+    /// <summary>The look has brought the newest known event as it was. If the last answer had named another one under its number, that was wrong, and nothing of it counts for the start. The silent link still has the old place then. It hears of this one with the hub's next answer, before that is judged.</summary>
+    private void TakeBackAnswer()
+    {
+        if (_beforeDoubt is var (time, shown))
+        {
+            (_time, _shown, _from) = (time, shown, time.Place);
         }
     }
 
@@ -496,7 +550,7 @@ internal sealed class HubReader
         long first = _own is { } own && own >= from ? Math.Min(number, own) : number;
         // A gap item that has come out covers all up to this event.
         bool canMissSome = first > from && !_silence.Steps.Covers;
-        if (!canMissSome && _time is not null && !_silence.Steps.Covers && _jumps.Shown.FromStart < first)
+        if (!canMissSome && _time is not null && !_silence.Steps.Covers && _shown.FromStart < first)
         {
             // The place needs no question, but the hub has named an event of this read in front of it.
             _gaps.Enqueue(new Gap(GapReason.StartUnavailable, LastKnown: null, position, Requested: from));
@@ -537,9 +591,9 @@ internal sealed class HubReader
         if (_repeated is not null)
         {
             // As at the first question.
-            _jumps.Hear(_repeated.Shown);
+            Remember(_repeated.Shown);
         }
-        ShownNumbers earlier = _jumps.Shown;
+        ShownNumbers earlier = _shown;
         _jumps.Hear(range);
         // At the start's own number too: the receiver has just gone past that one, so the hub doesn't have it any more. At a start at a time, an event that the hub still holds in front of the first one is
         // from before that time, and so are all in front of it (decision 0165).
@@ -601,7 +655,7 @@ internal sealed class HubReader
             if (_repeated is not null)
             {
                 // The question about the time before it has not begun yet. Its answer also has to reach all that the hub has named before.
-                (_repeated.Reach, _repeated.Shown) = (number, _jumps.Shown);
+                (_repeated.Reach, _repeated.Shown) = (number, _shown);
             }
         }
         else

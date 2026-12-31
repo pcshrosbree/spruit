@@ -195,6 +195,7 @@ decisions/0180-what-settles-a-look-at-the-newest-event.html
 decisions/0183-which-failure-ends-a-live-read-after-a-silence.html
 decisions/0184-an-offset-that-the-hub-cannot-be-asked-for.html
 decisions/0185-the-receiver-of-a-look-is-kept-where-the-read-begins.html
+decisions/0188-what-a-look-at-the-hub-has-shown-at-a-start-at-a-time.html
 decisions/README.html
 guide/delivery.html
 guide/evaluate.html

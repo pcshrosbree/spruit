@@ -20,6 +20,7 @@ use super::frames::{
     answer, boolean, command, described, error, frame, int, open, outcome, uint, ushort, ways,
 };
 use super::stand_in::{StandIn, StandInReceiver};
+use crate::Timestamp;
 use crate::live::amqp::frame::{AMQP_HEADER, FrameKind, SASL_HEADER, first_frame};
 use crate::live::amqp::read::{Attach, Command, Flow, Role, Transfer};
 use crate::live::hub::HubOffset;
@@ -587,6 +588,10 @@ impl<B: AsyncRead + AsyncWrite + Unpin + Send> Conversation<B> {
             }
             ("amqp.annotation.x-opt-offset >=", offset) => {
                 Place::AtOffset(HubOffset::of(offset.trim_matches('\'')).unwrap())
+            }
+            ("amqp.annotation.x-opt-enqueued-time >", time) => {
+                let milliseconds = time.trim_matches('\'').parse().unwrap();
+                Place::BehindTime(Timestamp::new(milliseconds))
             }
             other => panic!("{other:?}"),
         };

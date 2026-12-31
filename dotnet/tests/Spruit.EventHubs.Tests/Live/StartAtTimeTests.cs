@@ -36,9 +36,9 @@ public sealed class StartAtTimeTests
     private readonly ScriptedConnector _hub = new();
     private readonly ScriptedQuestion _question = new();
 
-    private HubReader Reader() =>
+    private HubReader Reader(IHubQuestion? question = null) =>
         new(
-            new HubAccess(_hub, new CountedTries(2), Limit: null, new StorageMemory(), _clock, _question)
+            new HubAccess(_hub, new CountedTries(2), Limit: null, new StorageMemory(), _clock, question ?? _question)
             {
                 Silence = new SilenceTime(s_silence, static () => 0),
             },
@@ -877,6 +877,406 @@ public sealed class StartAtTimeTests
         await ShouldEndByMismatchAsync(reader, reading, Event(52, 14), Event(52, 21));
 
         _hub.Places.ShouldBe([s_atTheTime, HubPlace.At(48), s_atTheTime, HubPlace.At(52)]);
+    }
+
+    /// <summary>
+    /// The look at 46 has brought 47 too, from the time on, and its receiver is let go. The hub then removes both, and its clock has gone back: it gives 48 from before the time, and 49. So 49 has the number of the
+    /// place, and nobody asks. But the hub has returned 47, and the program never gets it. So the item comes, also if 47 can't be read or has no offset that can be used. If 47 is from before the time, nothing has gone. The look
+    /// brings 50 too, which can still come behind 49.
+    /// </summary>
+    [Theory]
+    [InlineData("usable", 11, true)]
+    [InlineData("no offset", 11, true)]
+    [InlineData("no time", 11, true)]
+    [InlineData("unreadable", 11, true)]
+    [InlineData("usable", 9.2, false)]
+    [InlineData("no offset", 9.2, false)]
+    public async Task Read_AnEventOfTheReadWasReturnedByALookAndHasGone_IsReported(
+        string how,
+        double second,
+        bool isGone
+    )
+    {
+        HubReader reader = Reader();
+        HubNames(1, 45, second: 8);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(1, 46, second: 9);
+        await FallSilentAsync();
+        HubNames(1, 40, second: 2);
+        await UntilAsync(() => _hub.Openings == 2);
+        Action<byte[][]>? change = how switch
+        {
+            "no offset" => WithoutOffset,
+            "no time" => WithoutTime,
+            _ => null,
+        };
+        _hub.Give(
+            Message(46, 9),
+            how is "unreadable" ? Unreadable(47, second) : Message(47, second, change),
+            Message(50, 13)
+        );
+        await UntilAsync(() => _hub.Openings == 3);
+        _hub.Give(Message(48, 9.5), Message(49, 12));
+
+        if (isGone)
+        {
+            await ShouldReportAsync(reader, reading, Gone(49, 49, 12));
+            reading = ReadAsync(reader);
+        }
+        await ShouldGiveAsync(reader, reading, 49);
+
+        _question.Asked.ShouldBe(3);
+        _hub.Places.ShouldBe([HubPlace.At(45), HubPlace.At(46), HubPlace.At(45)]);
+        reader.Close();
+    }
+
+    /// <summary>
+    /// The hub names 7 with another time, from before the start's. The look at 7 brings it as it was, so that answer was wrong, and nothing of it counts: neither its event, which would have moved the place behind 7,
+    /// nor its oldest number. Then 1 is passed over, and the place is behind that one. So the hub is asked what has gone before 3, and 3 can come.
+    /// </summary>
+    [Fact]
+    public async Task Read_TheLookRefutesTheAnswer_NothingOfItCounts()
+    {
+        HubReader reader = Reader();
+        HubNames(1, 7, second: 12);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(5, 7, second: 9);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(Message(7, 12));
+        await UntilAsync(() => _hub.Openings == 3);
+        _hub.Give(Message(1, 8.5), Message(3, 11));
+        await UntilAsync(() => _question.Asked == 3 || reading.IsCompleted);
+        HubNames(1, 7, second: 12);
+
+        await ShouldGiveAsync(reader, reading, 3);
+
+        _question.Asked.ShouldBe(3);
+        _hub.Places.ShouldBe([s_atTheTime, HubPlace.At(7), s_atTheTime]);
+        reader.Close();
+    }
+
+    /// <summary>
+    /// The look brings 46, then 48 from before the time, and then 47, whose time can't be used. Nobody can tell whether 47 belongs to the read. It is no later event than 48, so it doesn't count, and 49 comes without
+    /// an item.
+    /// </summary>
+    [Fact]
+    public async Task Read_ALookBroughtAnEarlierEventWithoutATime_ItDoesNotCount()
+    {
+        HubReader reader = Reader();
+        HubNames(1, 45, second: 8);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(1, 46, second: 9);
+        await FallSilentAsync();
+        HubNames(1, 40, second: 2);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(Message(46, 9), Message(48, 9.5), Message(47, 11, WithoutTime));
+        await UntilAsync(() => _hub.Openings == 3);
+        _hub.Give(Message(48, 9.5), Message(49, 12));
+
+        await ShouldGiveAsync(reader, reading, 49);
+
+        _question.Asked.ShouldBe(3);
+        reader.Close();
+    }
+
+    /// <summary>
+    /// The hub names less than before, and the look brings the known event 46. So that answer was old, not wrong. It counts as ever: 44 is from before the time and moves the place to 45, and 45 needs no question.
+    /// </summary>
+    [Fact]
+    public async Task Read_AnOldAnswerBeforeALook_StillMovesThePlace()
+    {
+        HubReader reader = Reader();
+        HubNames(40, 46, second: 11);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(39, 44, second: 2);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(Message(46, 11));
+        await UntilAsync(() => _hub.Openings == 3);
+        _hub.Give(Message(45, 10.5));
+
+        await ShouldGiveAsync(reader, reading, 45);
+
+        _question.Asked.ShouldBe(2);
+        reader.Close();
+    }
+
+    /// <summary>
+    /// The hub names 6, a look brings nothing, and the item says that all has gone. Then it names 8, from before the time, since its clock has gone back. So 8 is the newest known event, and 6 is less than that.
+    /// When the hub names 6 once more, it is looked at 8, and that shows another history.
+    /// </summary>
+    [Fact]
+    public async Task Read_AnEventThatWasLookedForIsNamedBehindAGreaterOne_IsLessThanWhatIsKnown()
+    {
+        HubReader reader = Reader();
+        HubNames(1, 4, second: 8);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(1, 6, second: 11);
+        await LookInVainAsync(openings: 2);
+        await ShouldReportAsync(
+            reader,
+            reading,
+            new Gap(GapReason.StartUnavailable, LastKnown: null, NextFound: null, Requested: 5)
+        );
+        reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(1, 8, second: 9);
+        await FallSilentAsync();
+        HubNames(1, 6, second: 11);
+        await UntilAsync(() => _hub.Openings == 3);
+        _hub.Give(Message(8, 9.5));
+
+        await ShouldEndByMismatchAsync(reader, reading, Event(8, 9), Event(8, 9.5));
+
+        _hub.Places.ShouldBe([HubPlace.At(4), HubPlace.At(4), HubPlace.At(8)]);
+    }
+
+    /// <summary>
+    /// The look brings 46 and 47, and both are let go. The place is 45, and 46 comes, so the hub is asked. Its answer has to know of 46. That it doesn't know of 47 is no reason to
+    /// ask once more (decision 0188).
+    /// </summary>
+    [Fact]
+    public async Task Read_AnEventOfALook_IsNoNumberThatTheAnswerHasToReach()
+    {
+        HubReader reader = Reader();
+        HubNames(40, 46, second: 11);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(39, 44, second: 2);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(Message(46, 11), Message(47, 12));
+        await UntilAsync(() => _hub.Openings == 3);
+        HubNames(40, 46, second: 11);
+        _hub.Give(Message(46, 11));
+
+        await ShouldGiveAsync(reader, reading, 46);
+
+        _question.Asked.ShouldBe(3);
+        reader.Close();
+    }
+
+    /// <summary>
+    /// The first look brings 6 and 7. A later answer names 7 with another time, and the second look brings 7 as it was. So neither that answer nor the first look raises the number that the answer about the first
+    /// event has to reach: it names 6 as the newest, as the hub had done before, and that is enough.
+    /// </summary>
+    [Fact]
+    public async Task Read_ARefutedAnswer_NamesNoNumberThatTheNextOneHasToReach()
+    {
+        HubReader reader = Reader();
+        HubNames(0, 6, second: 12);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(0, 5, second: 11);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(Message(6, 12), Message(7, 13));
+        await UntilAsync(() => _hub.Openings == 3);
+        await FallSilentAsync();
+        HubNames(0, 7, second: 14);
+        await UntilAsync(() => _hub.Openings == 4);
+        _hub.Give(Message(7, 13));
+        await UntilAsync(() => _hub.Openings == 5);
+        HubNames(0, 6, second: 12);
+        _hub.Give(Message(5, 11), Message(6, 12), Message(7, 13));
+
+        await ShouldGiveAsync(reader, reading, 5, 6, 7);
+
+        _question.Asked.ShouldBe(4);
+        _hub.Places.ShouldBe([s_atTheTime, HubPlace.At(6), s_atTheTime, HubPlace.At(7), s_atTheTime]);
+        reader.Close();
+    }
+
+    /// <summary>
+    /// That is so for the start alone. The hub gives 6 behind 3, and each earlier answer counts at such a jump (decision 0163), the refuted one too. It had named 5 as the oldest number. So an item comes, though
+    /// nothing has gone.
+    /// </summary>
+    [Fact]
+    public async Task Read_AJumpBehindTheStart_TheRefutedAnswerCounts()
+    {
+        HubReader reader = Reader();
+        HubNames(1, 7, second: 12);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(5, 7, second: 9);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(Message(7, 12));
+        await UntilAsync(() => _hub.Openings == 3);
+        HubNames(1, 7, second: 12);
+        _hub.Give(Message(3, 11));
+        await ShouldGiveAsync(reader, reading, 3);
+
+        HubNames(1, 7, second: 12);
+        _hub.Give(Message(6, 11.5));
+
+        await ShouldReportAsync(reader, new Gap(GapReason.LivePositionMissing, At(3, 11), At(6, 11.5)));
+        await ShouldGiveAsync(reader, 6);
+        _question.Asked.ShouldBe(4);
+        reader.Named.Oldest.ShouldBe(5, "it counts for the next reader of the same read too");
+        reader.Named.FromStart.ShouldBeNull("what counts for the start alone goes no further");
+        reader.Close();
+    }
+
+    /// <summary>
+    /// The other way round: only the look has brought 47, and no answer has named it. The read begins with 45, and 49 comes behind 46. By then an event that a look has brought doesn't count, and the hub's
+    /// oldest number says that nothing has gone. So no item comes, though 47 was there (decision 0188).
+    /// </summary>
+    [Fact]
+    public async Task Read_AJumpBehindTheStart_AnEventOfALookDoesNotCount()
+    {
+        HubReader reader = Reader();
+        HubNames(45, 46, second: 11);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(40, 44, second: 2);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(Message(46, 11), Message(47, 12));
+        await UntilAsync(() => _hub.Openings == 3);
+        _hub.Give(Message(45, 10.5), Message(46, 11));
+        await ShouldGiveAsync(reader, reading, 45, 46);
+
+        HubNames(45, 49, second: 13);
+        _hub.Give(Message(49, 13));
+
+        await ShouldGiveAsync(reader, 49);
+        _question.Asked.ShouldBe(3);
+        reader.Close();
+    }
+
+    /// <summary>The same where the read begins at the look, so its receiver is kept. An event 5 from the time on was never there, and 6 comes without an item.</summary>
+    [Fact]
+    public async Task Read_TheKeptLookRefutesTheAnswer_NothingOfItCounts()
+    {
+        HubReader reader = Reader();
+        HubNames(1, 5, second: 8);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(1, 5, second: 11);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(Message(5, 8), Message(6, 12));
+
+        await ShouldGiveAsync(reader, reading, 6);
+
+        _question.Asked.ShouldBe(2);
+        _hub.Places.ShouldBe([HubPlace.At(5), HubPlace.At(5)]);
+        reader.Close();
+    }
+
+    /// <summary>
+    /// The hub names 4 with another time, from the start's on, and event 6 comes to the receiver just then. The event goes first, so nobody looks whether that answer is wrong. It counts, and says that an event in
+    /// front of 6 was there. The hub's last answer alone wouldn't show that: its oldest event is still 1.
+    /// </summary>
+    [Fact]
+    public async Task Read_AnAnswerThatNoLookHasFollowed_Counts()
+    {
+        HubReader reader = Reader(new Beside(_question, () => _hub.Give(Message(6, 12))));
+        HubNames(1, 4, second: 8);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        HubNames(1, 4, second: 11);
+        await FallSilentAsync();
+        await AskedAsync(3);
+        HubNames(1, 6, second: 12);
+
+        await ShouldReportAsync(reader, reading, Gone(5, 6, 12));
+        await ShouldGiveAsync(reader, 6);
+
+        _hub.Places.ShouldBe([HubPlace.At(4)]);
+        reader.Close();
+    }
+
+    /// <summary>
+    /// The same answer, but event 7 comes beside it, from before the start's time. After the next silence, the hub is looked at, and brings 7 as it was. That can refute only the answer before the look: another
+    /// one about 7, or none if that one is just old. The first answer was about 4, so it goes on counting. In the last row, the refuted one names 6 as the oldest. If that still counted, 5 couldn't come.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 7, 11, 8)]
+    [InlineData(1, 3, 2, 8)]
+    [InlineData(6, 7, 11, 5)]
+    public async Task Read_TheLookIsAtAnotherEvent_TheEarlierAnswerCounts(
+        long oldest,
+        long newest,
+        double second,
+        long first
+    )
+    {
+        HubReader reader = Reader(new Beside(_question, () => _hub.Give(Message(7, 9))));
+        HubNames(1, 4, second: 8);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        HubNames(1, 4, second: 11);
+        await FallSilentAsync();
+        await FallSilentAsync();
+        HubNames(oldest, newest, second);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(Message(7, 9));
+        await UntilAsync(() => _hub.Openings == 3);
+        _hub.Give(Message(first, 12));
+
+        await ShouldReportAsync(reader, reading, Gone(8, first, 12));
+        await ShouldGiveAsync(reader, first);
+
+        _question.Asked.ShouldBe(3);
+        _hub.Places.ShouldBe([HubPlace.At(4), HubPlace.At(7), HubPlace.At(4)]);
+        reader.Close();
+    }
+
+    /// <summary>
+    /// The hub's newest event has the greatest number that there is, and is from before the time. So the place can't lie behind it. Named again after a silence, it is still no event of the read, and nobody looks
+    /// for it. Event 50 comes later, since the hub's clock and numbers have gone back.
+    /// </summary>
+    [Fact]
+    public async Task Read_TheGreatestNumberIsFromBeforeTheTime_IsNotLookedFor()
+    {
+        HubReader reader = Reader();
+        HubNames(1, long.MaxValue, second: 8);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(1, long.MaxValue, second: 8);
+        await FallSilentAsync();
+        _hub.Give(Message(50, 11));
+
+        await ShouldGiveAsync(reader, reading, 50);
+
+        _hub.Places.ShouldBe([HubPlace.At(long.MaxValue)]);
+        reader.Close();
+    }
+
+    /// <summary>The hub gives something to the receiver as it is asked for the second time, and its answer is there at once.</summary>
+    private sealed class Beside(ScriptedQuestion question, Action gives) : IHubQuestion
+    {
+        public Task<RangeReply> AskAsync(RangeQuestion range, CancellationToken stop)
+        {
+            if (question.Asked == 1)
+            {
+                gives();
+            }
+            return question.AskAsync(range, stop);
+        }
+    }
+
+    /// <summary>
+    /// The first answer names 7 with a time from the start's on, the next one with a time before that. 7 has gone, and the look brings 8. That refutes nothing. So both answers count: by the second one, the place is
+    /// behind 7, and 8 needs no question. By the first one, 7 was an event of the read, and it has gone.
+    /// </summary>
+    [Fact]
+    public async Task Read_TheLookBringsALaterEvent_TheAnswerCounts()
+    {
+        HubReader reader = Reader();
+        HubNames(1, 7, second: 12);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(5, 7, second: 9);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(Message(8, 13));
+        await UntilAsync(() => _hub.Openings == 3);
+        _hub.Give(Message(8, 13));
+
+        await ShouldReportAsync(reader, reading, Gone(8, 8, 13));
+        await ShouldGiveAsync(reader, 8);
+
+        _question.Asked.ShouldBe(2);
+        reader.Close();
     }
 
     /// <summary>The later event has no time that can be used, so no other one can be compared with it. The next look is at the newest event that can be.</summary>

@@ -1,19 +1,21 @@
-//! What a read does until the first event of a start at a sequence number, or at the newest event, has come out (decisions 0161, 0166 and 0176).
+//! What a read does until the first event of a start at a sequence number, at the newest event or at a time has come out (decisions 0161, 0165, 0166 and 0176).
 //!
 //! It asks the hub how far the partition goes before it opens it. If the first event has a higher number than the start, the read asks for the hub's oldest
-//! number before that event comes out, unless a gap item covers the start already. `number_start.rs` has the rules.
+//! number before that event comes out, unless a gap item covers the start already. `number_start.rs` and `time_start.rs` have the rules. At a time, the
+//! number of the start is the place that the read works out.
 
 use std::time::Duration;
 
 use super::{
-    HubHasGoneBack, HubMismatch, Link, LiveRead, LiveReadError, NoRange, NotUseful, NumberStart,
-    RepeatedQuestion, Said, SoughtStart, why_it_ends,
+    HubHasGoneBack, HubMismatch, HubStart, Link, LiveRead, LiveReadError, NoRange, NotUseful,
+    RepeatedQuestion, Said, SoughtHubStart, why_it_ends,
 };
+use crate::Timestamp;
 use crate::event::position::EventPosition;
 use crate::live::hub::HubPartition;
 use crate::live::hub_question::HubQuestion;
 use crate::live::hub_tries::HubAccess;
-use crate::live::number_start::{Comes, Unusable, Wanted};
+use crate::live::number_start::{Comes, NumberStart, SoughtStart, Unusable, Wanted};
 use crate::live::reader::{LiveError, LiveFault};
 use crate::live::silence::{LastEvent, Newest, newest_of};
 use crate::live::steps::{Arrival, LiveStart, Then};
@@ -31,7 +33,7 @@ pub(super) struct FirstEvent {
 }
 
 /// Every answer shows what the hub had, whatever the question was for.
-pub(super) fn hears(number: &mut Option<NumberStart>) -> impl FnMut(&PartitionRange) {
+pub(super) fn hears(number: &mut Option<HubStart>) -> impl FnMut(&PartitionRange) {
     |range| {
         if let Some(number) = number {
             number.hears(range);
@@ -54,7 +56,22 @@ where
     ) -> Self {
         let from = LiveStart::Earliest;
         Self {
-            sought_start: Some(start),
+            sought_start: Some(SoughtHubStart::Number(start)),
+            ..Self::new(partition, from, max_map_entries, answer_time, access)
+        }
+    }
+
+    /// The read starts with the first event of this time or later (ITEM-19). The rest is as at [`Self::at_a_number`].
+    pub(crate) fn at_a_time(
+        partition: P,
+        time: Timestamp,
+        max_map_entries: u64,
+        answer_time: Duration,
+        access: HubAccess,
+    ) -> Self {
+        let from = LiveStart::Earliest;
+        Self {
+            sought_start: Some(SoughtHubStart::Time(time)),
             ..Self::new(partition, from, max_map_entries, answer_time, access)
         }
     }
@@ -69,13 +86,13 @@ where
     ) -> Self {
         let from = LiveStart::Earliest;
         Self {
-            number: Some(number),
+            number: Some(HubStart::Number(number)),
             ..Self::new(partition, from, max_map_entries, answer_time, access)
         }
     }
 
     /// Asks how far the partition goes. The hub is opened only after that.
-    pub(super) async fn looks_for_the_start(&mut self, start: SoughtStart) {
+    pub(super) async fn looks_for_the_start(&mut self, start: SoughtHubStart) {
         let question =
             (self.question).get_or_insert_with(|| RepeatedQuestion::begins(&self.partition, None));
         let heard = self.jumps.heard();
@@ -107,14 +124,15 @@ where
         let first_found = first.number;
         let question = (self.question)
             .get_or_insert_with(|| RepeatedQuestion::begins(&self.partition, Some(first_found)));
-        let heard = self.jumps.heard();
+        // At later jumps every answer counts, but here only those that count at the start. If this future is dropped, the start still has them.
+        let all = self.jumps.heard();
+        let mut counted = (self.number.as_ref()).map_or(*all, |number| number.heard(*all));
+        let each = |range: &PartitionRange| {
+            all.takes(range);
+            hears(&mut self.number)(range);
+        };
         let outcome = question
-            .ends(
-                &self.partition,
-                self.answer_time,
-                heard,
-                hears(&mut self.number),
-            )
+            .ends(&self.partition, self.answer_time, &mut counted, each)
             .await;
         self.question = None;
         let (Some(first), Some(number)) = (self.first_event.take(), self.number.take()) else {
@@ -172,7 +190,7 @@ where
         };
         match (self.number.as_mut()).map(|start| start.comes_unusable(number, enqueued_time)) {
             Some(Unusable::PassOver) => self.passes_over(),
-            Some(Unusable::BackToTheStart) => self.goes_back_to_the_start(),
+            Some(Unusable::BackToTheStart) => self.goes_back_to_the_start()?,
             Some(Unusable::EndsOnceTheHubIsAsked) => {
                 self.has_answered()?;
                 self.first_event = Some(FirstEvent {
@@ -192,7 +210,12 @@ where
                     enqueued_time,
                 }));
             }
-            Some(Unusable::Ends) | None => {
+            Some(Unusable::Ends(gap)) => {
+                self.has_answered()?;
+                self.ready.extend(gap.map(|gap| Ok(Item::Gap(gap))));
+                return Err(error.into());
+            }
+            None => {
                 self.has_answered()?;
                 return Err(error.into());
             }
@@ -208,10 +231,20 @@ where
     }
 
     /// The doubt is settled, and the hub is opened at the place of the start again. The try goes on: it has found out what it was for.
-    fn goes_back_to_the_start(&mut self) {
-        // The receiver began behind the start, so what it has given would come too early.
+    ///
+    /// # Errors
+    ///
+    /// There is no memory for a copy of an offset.
+    fn goes_back_to_the_start(&mut self) -> Result<(), LiveError> {
+        // The receiver began behind the start, so what it has given would come too early. But the hub has returned it.
+        for message in &self.messages {
+            if let Some(number) = &mut self.number {
+                number.lets_go(message.bytes())?;
+            }
+        }
         self.messages.clear();
         self.link = Link::Closed;
+        Ok(())
     }
 
     /// What the hub had named, as long as it is opened to find out whether it is still the same.
@@ -228,30 +261,30 @@ where
         let Some(number) = &mut self.number else {
             return Ok(true);
         };
-        match number.comes(arrival.position) {
+        match number.comes(arrival.position, arrival.offset)? {
             Comes::PassOver => {
                 self.passes_over();
                 Ok(false)
             }
-            Comes::First => {
+            Comes::First(gap) => {
                 self.number = None;
+                if gap.is_some() {
+                    // The strategy hears of the event before anything comes out.
+                    self.has_answered()?;
+                }
+                self.ready.extend(gap.map(|gap| Ok(Item::Gap(gap))));
                 Ok(true)
             }
             // It waits, since the start isn't over yet.
             Comes::FirstOnceTheHubIsAsked => Ok(true),
             Comes::BackToTheStart => {
-                self.goes_back_to_the_start();
+                self.goes_back_to_the_start()?;
                 Ok(false)
             }
             Comes::AnotherHistory(before) => {
                 self.has_answered()?;
                 self.ready.push_back(Ok(Item::Gap(ANOTHER_HISTORY)));
                 Err(why_it_ends(Then::Mismatch(before), arrival))
-            }
-            Comes::NotTheNewest(newest) => {
-                self.has_answered()?;
-                self.ready.push_back(Ok(Item::Gap(ANOTHER_HISTORY)));
-                Err(why_it_ends(Then::NotTheSame(newest.position), arrival))
             }
             Comes::NotRising => {
                 self.has_answered()?;
@@ -264,8 +297,15 @@ where
     pub(super) fn judges(&self, last: Option<LastEvent>, range: &PartitionRange) -> Newest {
         match &self.number {
             None => self.silence.judges(last, range),
-            Some(_) if self.silence.has_looked_for(newest_of(range)) => Newest::Known,
-            Some(number) => number.judges(range),
+            Some(number) => {
+                let judged = number.judges(range);
+                // An event that is less than the known one stays unclear, also if a look has been made for it.
+                if judged == Newest::Later && self.silence.has_looked_for(newest_of(range)) {
+                    Newest::Known
+                } else {
+                    judged
+                }
+            }
         }
     }
 
@@ -301,7 +341,7 @@ where
 
     /// The hub has refused the place. Whether that ends the read, since it had named less than before.
     pub(super) fn has_gone_back(&mut self) -> bool {
-        let Some((before, now)) = (self.number.as_mut()).and_then(NumberStart::is_refused) else {
+        let Some((before, now)) = (self.number.as_mut()).and_then(HubStart::is_refused) else {
             return false;
         };
         self.shows_another_history(Box::new(HubHasGoneBack { before, now }).into());

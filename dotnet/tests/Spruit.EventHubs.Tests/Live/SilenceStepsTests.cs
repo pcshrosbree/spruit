@@ -150,6 +150,35 @@ public sealed class SilenceStepsTests
         steps.Covers.ShouldBeFalse();
     }
 
+    /// <summary>
+    /// At a start at a time, a look for event 6 was in vain. Named once more, 6 says nothing new. But if the reader knows of a greater one by then, or of another event under that number, the hub contradicts itself,
+    /// and that goes first.
+    /// </summary>
+    [Theory]
+    [InlineData(6, 0, "Quiet")]
+    [InlineData(6, 1, "BeforeNewest")]
+    [InlineData(8, 0, "BeforeNewest")]
+    public void Judge_TheEventOfALookInVain_IsQuietOnlyBesideWhatIsKnown(long known, double later, string means)
+    {
+        SilenceSteps steps = Steps();
+        SilentPlace place = From(5, Event(4)) with { Time = Event(5).EnqueuedTime };
+        steps.LookedInVain(place, NewestMeans.Later, Newest(6)).ShouldBe(EmptyLook.Gone);
+
+        steps.Judge(place with { Newest = Event(known, later) }, Newest(6)).ToString().ShouldBe(means);
+    }
+
+    /// <summary>At a start at a time, an event counts as a later one only if it is from then on. An event of exactly that time is.</summary>
+    [Theory]
+    [InlineData(-1, "Quiet")]
+    [InlineData(0, "Later")]
+    public void Judge_AtATime_GoesByTheTimeToo(double milliseconds, string means)
+    {
+        EventPosition named = Event(6, milliseconds);
+        SilentPlace place = From(6, named) with { Time = Event(6).EnqueuedTime };
+
+        Steps().Judge(place, Newest(6, milliseconds)).ToString().ShouldBe(means);
+    }
+
     /// <summary>Event 6 comes late after the item for all up to 8. If the hub then still names 8, 7 and 8 are missing anew.</summary>
     [Fact]
     public void Judge_TheSameNewestEventAfterAnotherHasCome_CountsAgain()

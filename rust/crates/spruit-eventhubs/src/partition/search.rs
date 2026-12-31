@@ -19,6 +19,7 @@ use crate::capture_file::FileEvents;
 use crate::event::batch::EventBatch;
 use crate::event::error::{EventError, EventFault};
 use crate::event::position::{EventPosition, enqueued_time};
+use crate::event::time::rounded_up;
 use crate::{CaptureFile, ReadError};
 
 /// Where a read starts.
@@ -465,45 +466,5 @@ pub(super) fn events_of<'f>(
     match file.content {
         Content::Bytes(bytes) => Ok(CaptureFile::open_with(bytes, limits)?.events()),
         Content::Unavailable(why) => Err(FilesError::unavailable(why)),
-    }
-}
-
-/// In milliseconds since 1970, or the greatest or least number if it is beyond those. No event has such a time.
-fn rounded_up(time: SystemTime) -> i64 {
-    match time.duration_since(SystemTime::UNIX_EPOCH) {
-        Ok(after) => i64::try_from(after.as_nanos().div_ceil(NANOSECONDS_IN_A_MILLISECOND))
-            .unwrap_or(i64::MAX),
-        // Rounded towards 1970, which is up.
-        Err(before) => {
-            i64::try_from(before.duration().as_millis()).map_or(i64::MIN, i64::wrapping_neg)
-        }
-    }
-}
-
-const NANOSECONDS_IN_A_MILLISECOND: u128 = 1_000_000;
-
-#[cfg(test)]
-#[allow(
-    clippy::arithmetic_side_effects,
-    reason = "a test reports failure by panicking"
-)]
-mod tests {
-    use std::time::Duration;
-
-    use super::*;
-
-    #[test]
-    fn a_time_is_rounded_up_to_a_whole_millisecond_on_both_sides_of_1970() {
-        let after = |nanoseconds| SystemTime::UNIX_EPOCH + Duration::from_nanos(nanoseconds);
-        let before = |nanoseconds| SystemTime::UNIX_EPOCH - Duration::from_nanos(nanoseconds);
-
-        assert_eq!(rounded_up(after(0)), 0);
-        // Windows counts in steps of 100 nanoseconds.
-        assert_eq!(rounded_up(after(100)), 1);
-        assert_eq!(rounded_up(after(1_000_000)), 1);
-        assert_eq!(rounded_up(after(1_000_100)), 2);
-        assert_eq!(rounded_up(before(100)), 0);
-        assert_eq!(rounded_up(before(1_000_000)), -1);
-        assert_eq!(rounded_up(before(1_999_900)), -1);
     }
 }

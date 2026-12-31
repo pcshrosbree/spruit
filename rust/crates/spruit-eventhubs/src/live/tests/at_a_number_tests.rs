@@ -13,9 +13,11 @@ use super::messages::{message, message_with, time_of, unreadable, without_an_off
 use super::stand_in::questions::{Answer, range, range_at};
 use super::stand_in::{HandsOver, StandIn};
 use super::strategies::{Noting, asking, silence};
+use crate::Timestamp;
 use crate::event::position::EventPosition;
 use crate::live::hub::{EndingKind, Place, Step};
 use crate::live::hub_question::NoRange;
+use crate::live::hub_start::SoughtHubStart;
 use crate::live::hub_tries::HubAccess;
 use crate::live::live_read::{LiveRead, LiveReadError};
 use crate::live::number_start::SoughtStart;
@@ -45,21 +47,38 @@ impl Stage {
 
     fn with_limit(number: i64, oldest: i64, newest: i64, limit: Option<Duration>) -> Self {
         let start = SoughtStart::at(Some(number)).unwrap();
-        Self::at(start, oldest, newest, limit, SILENCE)
+        Self::from(SoughtHubStart::Number(start), oldest, newest, limit)
+    }
+
+    /// A start at the time of the event with this number.
+    pub(super) fn at_a_time(number: i64, oldest: i64, newest: i64) -> Self {
+        let time = Timestamp::new(time_of(number));
+        Self::from(SoughtHubStart::Time(time), oldest, newest, None)
     }
 
     /// The same with a start at the newest event.
     pub(super) fn newest(oldest: i64, newest: i64) -> Self {
-        Self::at(SoughtStart::newest(), oldest, newest, None, SILENCE)
+        let start = SoughtHubStart::Number(SoughtStart::newest());
+        Self::from(start, oldest, newest, None)
     }
 
     /// The same, and the hub is asked after such a silence.
     pub(super) fn newest_after(silence: Duration, oldest: i64, newest: i64) -> Self {
-        Self::at(SoughtStart::newest(), oldest, newest, None, silence)
+        let start = SoughtHubStart::Number(SoughtStart::newest());
+        Self::with_silence(start, oldest, newest, None, silence)
     }
 
-    fn at(
-        start: SoughtStart,
+    pub(super) fn from(
+        start: SoughtHubStart,
+        oldest: i64,
+        newest: i64,
+        limit: Option<Duration>,
+    ) -> Self {
+        Self::with_silence(start, oldest, newest, limit, SILENCE)
+    }
+
+    fn with_silence(
+        start: SoughtHubStart,
         oldest: i64,
         newest: i64,
         limit: Option<Duration>,
@@ -73,7 +92,13 @@ impl Stage {
             silence: silence(its_silence),
             ..asking(Arc::clone(&strategy), limit)
         };
-        let read = LiveRead::at_a_number(hub.clone(), start, 10, ANSWER_TIME, access);
+        let own = hub.clone();
+        let read = match start {
+            SoughtHubStart::Number(start) => {
+                LiveRead::at_a_number(own, start, 10, ANSWER_TIME, access)
+            }
+            SoughtHubStart::Time(time) => LiveRead::at_a_time(own, time, 10, ANSWER_TIME, access),
+        };
         Self {
             hub,
             read,
@@ -110,14 +135,14 @@ impl Stage {
     }
 
     /// The hub gets events up to this number, and removes them all before a receiver gives them.
-    fn all_go_up_to(&self, number: i64) {
+    pub(super) fn all_go_up_to(&self, number: i64) {
         self.hub.falls_silent();
         gets(&self.hub, [number]);
         self.hub.removes_up_to(number);
         self.hub.goes_on();
     }
 
-    /// The numbers at which the hub was opened.
+    /// The numbers at which the hub was opened, or the time behind which it was.
     pub(super) fn places(&self) -> Vec<i64> {
         let places = self.hub.places().into_iter();
         places
@@ -125,6 +150,7 @@ impl Stage {
                 Place::Beginning => -1,
                 Place::AtNumber(number) => number,
                 Place::AtOffset(_) => panic!("no offset was asked for"),
+                Place::BehindTime(time) => time.unix_milliseconds(),
             })
             .collect()
     }
@@ -971,7 +997,7 @@ async fn during_a_doubt_an_event_before_the_newest_one_ends_the_read() {
     assert_eq!(stage.waits(SILENCE + SECOND).await, "");
     stage.hub.finds_again(3, message(3));
     let words = stage.now().await;
-    let expected = "position-mismatch[-..-] after a break, the hub did not give again the event with the sequence number 4, ";
+    let expected = "position-mismatch[-..-] the hub has another history than before: it had the event with the sequence number 4, ";
     assert!(words.starts_with(expected), "{words}");
 }
 

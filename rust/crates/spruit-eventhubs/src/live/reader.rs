@@ -398,7 +398,7 @@ pub(super) fn number_and_offset_of(message: &[u8]) -> (Option<i64>, Option<&str>
 }
 
 /// Where the event of a message is. The rest of the message is not looked at.
-#[cfg(feature = "storage")]
+#[cfg(any(feature = "storage", test))]
 pub(super) fn position_of(message: &[u8]) -> Result<EventPosition, LiveError> {
     let hub = fields_before_a_fault(message);
     let at = hub.all().map_err(|fault| without_a_place(fault, &hub))?;

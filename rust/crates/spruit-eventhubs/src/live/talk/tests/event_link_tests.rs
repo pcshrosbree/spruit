@@ -1,6 +1,7 @@
 //! The receiver's own rows of frames, from the taken token on.
 
 use super::*;
+use crate::Timestamp;
 use crate::live::amqp::read::SenderSettles;
 use crate::live::hub::{HubOffset, MOST_BYTES_OF_A_MESSAGE};
 
@@ -309,6 +310,10 @@ fn the_place_stands_in_our_attach() {
         (
             at_offset("3:7-a b@\"é"),
             "amqp.annotation.x-opt-offset >= '3:7-a b@\"é'",
+        ),
+        (
+            Place::BehindTime(Timestamp::new(1_797_498_042_293)),
+            "amqp.annotation.x-opt-enqueued-time > '1797498042293'",
         ),
     ] {
         let mut line = Line::with_a_token(place);

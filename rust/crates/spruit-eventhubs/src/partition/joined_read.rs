@@ -693,8 +693,8 @@ where
                 {
                     self.misses(missing, fault);
                 } else {
-                    // An event of the files is still there, and the read doesn't look for it yet (ITEM-18, "A lost place"). So an item that names the next event
-                    // doesn't cover it.
+                    // What the hub has lost, the files can still hold, and the read doesn't look there again yet (ITEM-18, "A lost place"). So an item that names the next
+                    // event doesn't cover one of the files that is known by its number alone. The error for its time would never come out.
                     let is_of_the_files = matches!(self.its_fault, Some(JoinedReadError::Files(_)));
                     if gap.reason == GapReason::LivePositionMissing
                         && (gap.next_found.is_none() || !is_of_the_files)

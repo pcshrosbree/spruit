@@ -1,12 +1,15 @@
 //! Times, as milliseconds since 1970-01-01T00:00:00Z.
 
+use std::time::SystemTime;
+
 /// 0001-01-01T00:00:00.000Z.
-const FIRST: i64 = -62_135_596_800_000;
+pub(crate) const FIRST: i64 = -62_135_596_800_000;
 /// 9999-12-31T23:59:59.999Z.
 const LAST: i64 = 253_402_300_799_999;
 
 const DAYS_BEFORE_1970: i64 = 719_162;
 const MILLISECONDS_IN_A_SECOND: i64 = 1000;
+const NANOSECONDS_IN_A_MILLISECOND: u128 = 1_000_000;
 const SECONDS_IN_A_MINUTE: i64 = 60;
 const MINUTES_IN_AN_HOUR: i64 = 60;
 const HOURS_IN_A_DAY: i64 = 24;
@@ -16,6 +19,18 @@ const FEBRUARY: i64 = 2;
 /// Whether the time lies in the years 1 to 9999.
 pub(crate) fn in_range(milliseconds: i64) -> bool {
     (FIRST..=LAST).contains(&milliseconds)
+}
+
+/// In milliseconds since 1970, or the greatest or least number if it is beyond those. No event has such a time.
+pub(crate) fn rounded_up(time: SystemTime) -> i64 {
+    match time.duration_since(SystemTime::UNIX_EPOCH) {
+        Ok(after) => i64::try_from(after.as_nanos().div_ceil(NANOSECONDS_IN_A_MILLISECOND))
+            .unwrap_or(i64::MAX),
+        // Rounded towards 1970, which is up.
+        Err(before) => {
+            i64::try_from(before.duration().as_millis()).map_or(i64::MIN, i64::wrapping_neg)
+        }
+    }
 }
 
 /// The time that a text such as `2026-12-20T10:00:00.1230000Z` gives. The form is exact: seven digits after the second,
@@ -171,4 +186,30 @@ fn milliseconds(days: i64, [hour, minute, second, fraction]: [i64; 4]) -> i64 {
     let hours = (days - DAYS_BEFORE_1970) * HOURS_IN_A_DAY + hour;
     let seconds = (hours * MINUTES_IN_AN_HOUR + minute) * SECONDS_IN_A_MINUTE + second;
     seconds * MILLISECONDS_IN_A_SECOND + fraction
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::arithmetic_side_effects,
+    reason = "a test reports failure by panicking"
+)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn a_time_is_rounded_up_to_a_whole_millisecond_on_both_sides_of_1970() {
+        let after = |nanoseconds| SystemTime::UNIX_EPOCH + Duration::from_nanos(nanoseconds);
+        let before = |nanoseconds| SystemTime::UNIX_EPOCH - Duration::from_nanos(nanoseconds);
+
+        assert_eq!(rounded_up(after(0)), 0);
+        // Windows counts in steps of 100 nanoseconds.
+        assert_eq!(rounded_up(after(100)), 1);
+        assert_eq!(rounded_up(after(1_000_000)), 1);
+        assert_eq!(rounded_up(after(1_000_100)), 2);
+        assert_eq!(rounded_up(before(100)), 0);
+        assert_eq!(rounded_up(before(1_000_000)), -1);
+        assert_eq!(rounded_up(before(1_999_900)), -1);
+    }
 }

@@ -10,6 +10,8 @@ use std::fmt;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
+use crate::Timestamp;
+
 /// So many bytes a message may have, with all its sections (decision 0123, point 9).
 pub(crate) const MOST_BYTES_OF_A_MESSAGE: usize = 2 << 20;
 
@@ -60,6 +62,15 @@ pub(crate) enum Place {
         expect(dead_code, reason = "a read of the hub alone starts at one")
     )]
     AtOffset(HubOffset),
+    /// With the first event that has a later enqueued time. The hub can leave out one of exactly this time, so none of those is part of the place.
+    #[cfg_attr(
+        all(test, not(feature = "storage")),
+        expect(
+            dead_code,
+            reason = "a start at a time asks the hub a question, and only this feature has one"
+        )
+    )]
+    BehindTime(Timestamp),
 }
 
 /// An offset that may go to the hub. There it stands as text in the expression of a filter, so no other text can be made into one.

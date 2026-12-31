@@ -342,3 +342,5 @@
   href: ../../../decisions/0184-an-offset-that-the-hub-cannot-be-asked-for.md
 - name: "0185. The receiver of a look is kept where the read begins"
   href: ../../../decisions/0185-the-receiver-of-a-look-is-kept-where-the-read-begins.md
+- name: "0188. What a look at the hub has shown at a start at a time"
+  href: ../../../decisions/0188-what-a-look-at-the-hub-has-shown-at-a-start-at-a-time.md

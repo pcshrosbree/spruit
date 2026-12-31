@@ -22,8 +22,8 @@ internal sealed record SilenceTime(TimeSpan Time, Func<double> Share)
 /// <param name="Newest">
 /// Without a last event: the newest event that the hub named when the reader looked for the start. At a start at a time, the newest one that the reader knows from the hub so far.
 /// </param>
-/// <param name="IsAtTime">
-/// It is a start at a time. If the hub then names another event under the number of <paramref name="Newest"/>, a receiver there has to show it (decision 0165, point 5).
+/// <param name="Time">
+/// The time of a start at a time, and null for any other. An event before it is none of the read. If the hub names another event under the number of <paramref name="Newest"/>, a receiver there has to show it (decision 0165, point 5).
 /// </param>
 [StructLayout(LayoutKind.Auto)]
 internal readonly record struct SilentPlace(
@@ -31,7 +31,7 @@ internal readonly record struct SilentPlace(
     bool IsDue,
     long? From,
     EventPosition? Newest,
-    bool IsAtTime = false
+    DateTimeOffset? Time = null
 );
 
 /// <summary>What the hub's newest event says about a silent link.</summary>
@@ -87,7 +87,7 @@ internal sealed class SilenceSteps
     /// <summary>So long this silence may last.</summary>
     private long _length;
 
-    /// <summary>The event that the hub had named when a new receiver brought nothing, if nothing has come since. Named once more, it says nothing new.</summary>
+    /// <summary>The event that the hub had named when a new receiver brought nothing, if nothing has come since. Named once more, it says nothing new, unless it is less than what the reader knows by then.</summary>
     private EventPosition? _accounted;
 
     /// <param name="time">How long a silence may last.</param>
@@ -125,11 +125,18 @@ internal sealed class SilenceSteps
     public NewestMeans Judge(SilentPlace place, PartitionRange? range)
     {
         EventPosition? named = Named(range);
+        long? number = named?.SequenceNumber;
+        // This goes first: also the event of a look that was in vain can be less than what the reader knows by now.
+        if (place.Newest is { } newest && !(number > newest.SequenceNumber) && !IsSame(named, newest))
+        {
+            return number == newest.SequenceNumber && place.Time is null
+                ? NewestMeans.AnotherHistory
+                : NewestMeans.BeforeNewest;
+        }
         if (named is not null && IsSame(named, _accounted))
         {
             return NewestMeans.Quiet;
         }
-        long? number = named?.SequenceNumber;
         if (place.Last is { } last)
         {
             return IsSame(named, last)
@@ -140,14 +147,9 @@ internal sealed class SilenceSteps
                     ? NewestMeans.Later
                     : NewestMeans.Unclear;
         }
-        if (place.Newest is { } newest && !(number > newest.SequenceNumber) && !IsSame(named, newest))
-        {
-            return number == newest.SequenceNumber && !place.IsAtTime
-                ? NewestMeans.AnotherHistory
-                : NewestMeans.BeforeNewest;
-        }
-        // At the earliest event, each one is part of the read.
-        return number >= (place.From ?? 0) ? NewestMeans.Later : NewestMeans.Quiet;
+        // At the earliest event, each one is part of the read. At a time, the place alone doesn't tell: none lies behind the greatest number that there is.
+        bool isOfTheRead = number >= (place.From ?? 0) && !(named?.EnqueuedTime < place.Time);
+        return isOfTheRead ? NewestMeans.Later : NewestMeans.Quiet;
     }
 
     /// <summary>A new receiver has brought nothing either, or the one after a break.</summary>
