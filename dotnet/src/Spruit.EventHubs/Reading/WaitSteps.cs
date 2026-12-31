@@ -142,7 +142,8 @@ internal sealed class WaitSteps(WaitTimes times)
         }
         else
         {
-            Remembered = later;
+            // If one from before is still due, the lower of the two is due first.
+            Remembered = Remembered?.SequenceNumber < later.SequenceNumber ? Remembered : later;
             _sinceCheck = null;
         }
         Decide();
@@ -153,6 +154,15 @@ internal sealed class WaitSteps(WaitTimes times)
     {
         _sinceCheck = 0;
         Decide();
+    }
+
+    /// <summary>
+    /// The read goes on in the hub. If it comes back to the files, a disagreement from before is over, and the time without a new file begins anew. What is remembered stays due.
+    /// </summary>
+    public void WentLive()
+    {
+        Disagrees = false;
+        _silence = 0;
     }
 
     /// <summary>A check has found another event under the number of the last one.</summary>

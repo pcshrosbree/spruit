@@ -711,6 +711,10 @@ class Model:
 
     def file_comes(self, name):
         """Capture has written one more file, and the reader finds it with its next listing (ITEM-18, "From blob to blob")."""
+        if not self.stays:
+            # A read that is live lists nothing now. It finds the file if it loses its place.
+            self.files += self.blobs[name]
+            return
         need(
             self.stays and self.remembered, "the model has a rule only for a read that waits after a check that failed"
         )
@@ -753,6 +757,8 @@ class Model:
                 self.end("sequence-number-not-rising")
             elif self.held[0] > seen and not self.covers:
                 self.gap = ("live-position-missing", self.had, None)
+                if "files" in self.case:
+                    self.look_in_the_files()
             return
         # Decision 0110 leaves open what follows after a break if only the offset differs.
         same = self.named(self.hub[place]) == {key: self.reference[key] for key in ("seq", "offset", "enqueued")}
@@ -760,6 +766,74 @@ class Model:
         need(not self.reported or self.reported["seq"] in self.held, "the hub still has the last unreadable event")
         # An unreadable event that was reported comes again behind the last event, and take() passes over it.
         self.after, self.passed = place, None
+
+    def look_in_the_files(self):
+        """The hub no longer has the last event and goes on with a later one, so the reader looks in the files too (ITEM-18, "A lost place")."""
+        need(not self.reported, "the model has no rule for a look into the files behind an unreadable event")
+        need(not (self.remembered or self.searched), "the model has no rule for this look while an event is remembered")
+        known = self.reference
+        kind, first = self.found(self.held[0])
+        need(kind == "event", "the model has no rule for a hub that goes on with such a message")
+        own = [event for event in self.files if event["seq"] == known["seq"]]
+        ahead = [event for event in self.files if event["seq"] > known["seq"]]
+        need(not own or own[0]["enqueued"] == known["enqueued"], "the model has no rule for another event in the files")
+        need(not own or ahead, "the model has no rule for files that end with the last event")
+        if own:
+            # What stands behind it comes next, whatever its time is. If only the offset differs, an item says so.
+            self.back_to_the_files(known)
+            self.gap = None
+            if own[0]["offset"] != known["offset"]:
+                self.gap_item("position-unproven", known, ahead[0])
+            self.remembered = first
+            self.give_files(ahead)
+            return
+        again = [event for event in self.files if event["seq"] < known["seq"] and self.much_later(event, known)]
+        if again:
+            # The numbers have begun again (decision 0186, point 6). What the hub goes on with doesn't matter then.
+            self.two_histories(known, again[0])
+            return
+        if not ahead or self.much_later(known, ahead[0]):
+            # Files that only trail, or those of an older hub: its event is not behind the last one, and is not remembered.
+            return
+        need(ahead[0]["seq"] != first["seq"], "the model has no rule for a next event that both hold")
+        if first["seq"] < ahead[0]["seq"] and self.much_later(first, ahead[0]):
+            # By the numbers, the hub's event comes first, and by the times much later (decision 0186, point 5).
+            self.two_histories(known, first)
+            return
+        need(
+            moment(first["enqueued"]) > moment(known["enqueued"])
+            and moment(ahead[0]["enqueued"]) > moment(known["enqueued"]),
+            "the model has no rule for a clock that went back",
+        )
+        if ahead[0]["seq"] > first["seq"]:
+            self.remembered = ahead[0]
+            return
+        self.back_to_the_files(known)
+        self.gap, self.remembered = ("files-position-missing", known, None), first
+        self.give_files(ahead)
+
+    def much_later(self, one, other):
+        """More than ten seconds later. No clock is taken to go back so far (decision 0097)."""
+        return (moment(one["enqueued"]) - moment(other["enqueued"])).total_seconds() > 10
+
+    def two_histories(self, known, event):
+        """The files and the hub are from different histories, so the read ends (decision 0186)."""
+        self.gap = None
+        self.gap_item("position-mismatch", known, None)
+        self.other = self.named(event)
+        self.end("position-mismatch")
+
+    def back_to_the_files(self, known):
+        self.lines.append(
+            {
+                "mode_change": {
+                    "from": "live",
+                    "to": "files",
+                    "reason": "live-position-expired",
+                    "reference": known["seq"],
+                }
+            }
+        )
 
     def files_fall_silent(self):
         """No file has come for the silence time of the files, although the hub has held a later event (ITEM-12, files-stalled)."""

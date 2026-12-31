@@ -1,0 +1,19 @@
+{
+  "about": "The read is live, and event 3 is its last one. Capture writes a file that begins with 5. Then the link breaks, 4 to 7 come, and the hub removes everything up to 5. Neither place has 3 any more. The files go on with 5 and the hub with 6, so the read goes on in the files. A gap item says that 4 may be missing. Event 6, which the hub has shown, comes from the files, and behind it the read goes live again.",
+  "rules": ["ITEM-12", "ITEM-16", "ITEM-18", "ITEM-25"],
+  "wrong_reader": [
+    "Goes on with event 6, and event 5 never comes",
+    "Gives the gap item before the mode change",
+    "Gives the reason live-position-missing",
+    "Gives files-continuity-unproven for the step from event 2 to event 5",
+    "Gives known-event-missing before event 6"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [2, 3], "last_given": 3},
+  "steps": [{"file_comes": "blobs/2.avro"}, {"link_breaks": 7, "ages_out": 5}],
+  "lines_at_rest": [4, 4, 10]
+}

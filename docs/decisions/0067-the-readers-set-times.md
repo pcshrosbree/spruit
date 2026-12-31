@@ -2,7 +2,7 @@
 
 > *Many rules of the reader need a time: how long to wait for an answer, or how long a source may be silent. This record groups them. There are four times, and they are settings of a hub, with defaults. The default values are not settled here, since nothing has been measured that they could rest on.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0186](0186-the-look-into-the-files-at-a-lost-place.md)
 - **Date:** 2026-12-24
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#28](https://github.com/pcshrosbree/spruit/issues/28), its question on the quiet live link, and the times that other records left open

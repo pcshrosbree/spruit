@@ -103,6 +103,9 @@ internal sealed class HubReader
     /// <summary>The number of the last message, readable or not. The next one has to be greater.</summary>
     private long? _lastSeen;
 
+    /// <summary>For <see cref="NamedAhead"/>. The read can have gone past it.</summary>
+    private EventPosition? _named;
+
     /// <summary>What comes next, behind the events in hand: gap items, and then the end.</summary>
     private readonly Queue<Gap> _gaps = new();
     private LiveFailure? _due;
@@ -171,15 +174,50 @@ internal sealed class HubReader
 
     /// <summary>
     /// The next event of the read that the caller knows of from elsewhere, and that the program has not had. If the hub goes past it, the caller ends the read, so nobody asks
-    /// about that jump: neither a gap item nor a failure of the question may come before that (ITEM-18). Null if there is none. The caller sets it before each call.
+    /// about that jump: neither a gap item nor a failure of the question may come before that (ITEM-18). Null if there is none. The caller sets it before each call. For a lost place, the gap
+    /// item comes all the same, and the caller looks at it first.
     /// </summary>
     public EventPosition? KnownAhead { get; set; }
+
+    /// <summary>
+    /// With a gap item for a place that was lost while the read was live: the number of the hub's next event, also if its time can't be used and the item can't name it. Null if the hub has shown none, and for the
+    /// items before that. It stands until the next delivery, so also beside another item from the same one: what that item names itself goes first.
+    /// </summary>
+    public long? NumberBehindLoss { get; private set; }
+
+    /// <summary>
+    /// An event that the hub has named as its newest and that the read hasn't come to: of several, the lowest. It counts whatever the hub was asked for: at the start, at a jump or in a silence. Null if there is
+    /// none.
+    /// </summary>
+    public EventPosition? NamedAhead => _named?.SequenceNumber <= _lastSeen ? null : _named;
 
     /// <summary>The events, after <see cref="PartitionItem.Events"/>. The next call of <see cref="ReadAsync"/> changes the list.</summary>
     public List<EventHubsEvent> Events { get; } = [];
 
     /// <summary>The gap, after <see cref="PartitionItem.Gap"/>.</summary>
     public Gap Gap { get; private set; }
+
+    /// <summary>
+    /// The next event that has come and that nobody has been given yet, as after a gap item in front of it. That can be one that has waited behind a jump. Null if there is none, or if its number, its time or
+    /// its offset can't be used.
+    /// </summary>
+    public Reference? NextInHand
+    {
+        get
+        {
+            if (_held is { } held)
+            {
+                return LastingReceiver.Which(held).Event;
+            }
+            if (_at >= _messages.Count)
+            {
+                return null;
+            }
+            // Each look has a reader of its own: one that goes on would hold the event against the one before it.
+            LiveReading reading = new LiveEventReader(new EventResolver(), _maxMapEntries).Read(_messages[_at].Span);
+            return reading.Error is null ? LastingReceiver.Which(reading).Event : null;
+        }
+    }
 
     /// <summary>Why the read ended, after <see cref="PartitionItem.Failed"/>.</summary>
     public LiveFailure? Failure { get; private set; }
@@ -444,6 +482,18 @@ internal sealed class HubReader
     {
         _jumps.Hear(range);
         _shown = _shown.With(range);
+        NoteNamed(range);
+    }
+
+    /// <summary>An answer has come. The event in mind stays as long as it is ahead. So it is the lowest: the newest number never goes back, and only an answer that lags can name a lower one. Nor can an answer take its place that a look refutes.</summary>
+    /// <param name="range">The answer. Null if it named no event.</param>
+    /// <param name="next">The number of the event in hand that comes next, if there is one. What lies in front of it won't come any more.</param>
+    private void NoteNamed(PartitionRange? range, long? next = null)
+    {
+        if (range is not null && (NamedAhead is not { } named || named.SequenceNumber < next))
+        {
+            _named = new EventPosition(range.NewestNumber, range.NewestTime);
+        }
     }
 
     /// <summary>Tells the silent link where the read begins, as long as its first event isn't there.</summary>
@@ -595,6 +645,7 @@ internal sealed class HubReader
         }
         ShownNumbers earlier = _shown;
         _jumps.Hear(range);
+        NoteNamed(range, first);
         // At the start's own number too: the receiver has just gone past that one, so the hub doesn't have it any more. At a start at a time, an event that the hub still holds in front of the first one is
         // from before that time, and so are all in front of it (decision 0165).
         long leastGone = _time is null ? from : first;
@@ -947,6 +998,7 @@ internal sealed class HubReader
             {
                 return false;
             }
+            NoteNamed(_jumps.Said, next.SequenceNumber);
             _due = _jumps.Failure is { } why ? First(why) : null;
             jump = _jumps.Judge(last, next.SequenceNumber);
         }
@@ -1053,6 +1105,7 @@ internal sealed class HubReader
     /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
     private async ValueTask ReceiveAsync(CancellationToken stop)
     {
+        NumberBehindLoss = null;
         // All that had come is read by now. So the receiver knows what has to come again after a break.
         LastingDelivery delivery = _from is null
             ? await _receiver.ReceiveAsync(stop).ConfigureAwait(false)
@@ -1084,8 +1137,7 @@ internal sealed class HubReader
     }
 
     /// <summary>
-    /// The hub no longer has the last event of the read, and begins with a later one. A gap item says so, and the step to that one needs no question. If the caller knows of an event
-    /// that the hub has gone past, it ends the read, and no item may come before that.
+    /// The hub no longer has the last event of the read, and begins with a later one. A gap item says so, and the step to that one needs no question.
     /// </summary>
     private void NoteLost(PlaceGone? lost)
     {
@@ -1094,14 +1146,8 @@ internal sealed class HubReader
             return;
         }
         _isSettled = true;
-        bool isPastKnown =
-            KnownAhead is { } known
-            && known.SequenceNumber <= lost.Number
-            && !(lost.Found is { } found && PartitionReader.IsSame(known, found));
-        if (!isPastKnown)
-        {
-            _gaps.Enqueue(new Gap(GapReason.LivePositionMissing, _lastHad ?? _behind, lost.Found));
-        }
+        NumberBehindLoss = lost.Number;
+        _gaps.Enqueue(new Gap(GapReason.LivePositionMissing, _lastHad ?? _behind, lost.Found));
     }
 
     /// <summary>Closes the receiver, and lets go of what was not given out. To do it twice does no harm.</summary>

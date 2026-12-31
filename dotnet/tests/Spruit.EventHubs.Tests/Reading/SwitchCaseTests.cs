@@ -21,7 +21,7 @@ namespace Spruit.EventHubs.Tests.Reading;
 public sealed class SwitchCaseTests
 {
     /// <summary>So that cases cannot get lost. There can be more.</summary>
-    private const int AtLeast = 165;
+    private const int AtLeast = 170;
 
     private const string NeedsAGapInABlock = "a gap item in the middle of a block";
     private const string NeedsAGapInAFile = "a gap item between two blocks of one file";
@@ -144,6 +144,7 @@ public sealed class SwitchCaseTests
                 {
                     ModeChangeReason.CaughtUp => "caught-up",
                     ModeChangeReason.FilesStalled => "files-stalled",
+                    ModeChangeReason.LivePositionExpired => "live-position-expired",
                     _ => throw new InvalidDataException($"{change.Reason}"),
                 },
                 ["reference"] = change.Reference,
@@ -337,8 +338,43 @@ public sealed class SwitchCaseTests
         || failure.Behind is not null
         || failure.Histories is not null
         || failure.Hub?.Mismatch is not null
+        || failure.Files?.Files?.Mismatch is not null
             ? "position-mismatch"
         : $"{failure}";
+
+    /// <summary>
+    /// A live read has lost its place, and files and hub show two histories. The error names the files' next event and the hub's one, or the last event and the one that shows that the numbers have begun again.
+    /// </summary>
+    private static void CheckLostPlace(PartitionFailure failure, string folder, Reference other)
+    {
+        JsonElement known = LiveCaseTests.JsonOf(folder, "events.json");
+        Reference EventOf(long number) =>
+            LiveCaseTests
+                .ItemsOf(known.GetProperty("events"))
+                .Select(LiveCaseTests.ReferenceOf)
+                .Single(one => one.Position.SequenceNumber == number);
+        // The gap item in front of the end names the last event.
+        string gap = File.ReadAllLines(Path.Combine(folder, "expected.jsonl"))[^2];
+        long last = (JsonNode.Parse(gap)?["gap"]?["last_known"]?["seq"]).ShouldNotBeNull().GetValue<long>();
+        if (other.Position.SequenceNumber < last)
+        {
+            FilesFailure inFiles = (failure.Files?.Files).ShouldNotBeNull();
+            inFiles.Mismatch.ShouldBe(new Mismatch(EventOf(last), other));
+            return;
+        }
+        long next = known
+            .GetProperty("files")
+            .Deserialize<Dictionary<string, long[][]>>()
+            .ShouldNotBeNull()
+            .Values.SelectMany(static file => file.SelectMany(static block => block))
+            .First(number => number > last);
+        failure.ShouldBe(
+            new PartitionFailure
+            {
+                Histories = new HistoriesDiffer(EventOf(next), ReadOrigin.Files, other, ReadOrigin.Live),
+            }
+        );
+    }
 
     /// <summary>The error names both events: the files' own one, and the hub's as the case has it.</summary>
     private static void CheckFailure(PartitionFailure failure, string folder, JsonElement question)
@@ -351,6 +387,11 @@ public sealed class SwitchCaseTests
             offset.Files.UnreadCount.ShouldBe(question.GetProperty("unread").GetArrayLength());
             JsonElement number = question.GetProperty("other_number");
             offset.OtherNumber.ShouldBe(number.ValueKind is JsonValueKind.Number ? number.GetInt64() : null);
+            return;
+        }
+        if (failure is { Histories.FoundIn: ReadOrigin.Live } or { Files.Files.Mismatch: not null })
+        {
+            CheckLostPlace(failure, folder, other.ShouldNotBeNull());
             return;
         }
         if (LiveCaseTests.StartOf(question) is Start.Resume resume)

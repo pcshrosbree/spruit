@@ -2,7 +2,7 @@
 
 > *When a read needs something from storage, Spruit tries for five minutes to get it, unless the program sets another time or chooses to wait without a limit. A quiet hub is no outage, and has no limit. In .NET a program cancels with a token, in Rust by dropping. In what form a program brings a retry strategy of its own is still open.*
 
-- **Status:** Superseded in part by [0090](0090-corrections-to-how-spruit-waits-and-tries-again.md), [0093](0093-more-exact-rules-for-waiting-and-trying-again.md), [0107](0107-when-spruit-fetches-a-new-token-for-storage.md), [0124](0124-when-storage-refuses-a-token-or-a-token-has-run-out.md), [0133](0133-more-rare-moments-of-a-token.md), [0146](0146-which-token-a-request-to-storage-goes-out-with.md) and [0157](0157-a-lack-of-memory-while-spruit-ends-a-request-to-storage.md)
+- **Status:** Superseded in part by [0090](0090-corrections-to-how-spruit-waits-and-tries-again.md), [0093](0093-more-exact-rules-for-waiting-and-trying-again.md), [0107](0107-when-spruit-fetches-a-new-token-for-storage.md), [0124](0124-when-storage-refuses-a-token-or-a-token-has-run-out.md), [0133](0133-more-rare-moments-of-a-token.md), [0146](0146-which-token-a-request-to-storage-goes-out-with.md), [0157](0157-a-lack-of-memory-while-spruit-ends-a-request-to-storage.md) and [0186](0186-the-look-into-the-files-at-a-lost-place.md)
 - **Date:** 2026-12-25
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part:** [0072](0072-the-storage-library.md) (point 3, one budget for all tries of a part) and [0082](0082-more-ways-to-read-one-capture-file.md) (point 12, the sentence that Spruit leaves no open or read behind)

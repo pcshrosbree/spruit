@@ -1,0 +1,19 @@
+{
+  "about": "As in the-link-breaks-and-the-files-hold-the-last-event, but the event 3 in the files has another offset than the one that the program has had from the hub. Its number and its enqueued time are the same, so it counts as that event. The read goes on in the files with 4, and a gap item says that the match is unproven. For event 6, the hub and the files have the same offset, so there is no second item.",
+  "rules": ["ITEM-12", "ITEM-16", "ITEM-18", "ITEM-25"],
+  "wrong_reader": [
+    "Says nothing of the other offset",
+    "Takes the event in the files for another one, and ends with an error",
+    "Goes on with event 6 behind a gap item",
+    "Gives the gap item before the mode change",
+    "Gives a second item before event 7"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [2, 3], "last_given": 3},
+  "steps": [{"file_comes": "blobs/2.avro"}, {"link_breaks": 7, "ages_out": 5}],
+  "lines_at_rest": [4, 4, 11]
+}

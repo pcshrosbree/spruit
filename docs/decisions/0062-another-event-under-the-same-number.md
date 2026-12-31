@@ -2,7 +2,7 @@
 
 > *Capture's files and the hub can hold two different events under one sequence number. Then they tell two different histories, and the numbers of one say nothing about the other. The reader reports this with one gap item. It goes on in the source that holds the event it knows, and delivers nothing from the other one until it finds its place there. If it cannot go on that way, the read ends with an error.*
 
-- **Status:** Superseded in part by [0076](0076-a-resume-when-the-checkpoints-file-cannot-be-read.md), [0097](0097-capture-files-can-hold-two-histories.md), [0098](0098-when-only-the-offset-differs.md), [0141](0141-a-gap-item-at-a-start-comes-before-a-lack-of-memory.md) and [0183](0183-which-failure-ends-a-live-read-after-a-silence.md)
+- **Status:** Superseded in part by [0076](0076-a-resume-when-the-checkpoints-file-cannot-be-read.md), [0097](0097-capture-files-can-hold-two-histories.md), [0098](0098-when-only-the-offset-differs.md), [0141](0141-a-gap-item-at-a-start-comes-before-a-lack-of-memory.md), [0183](0183-which-failure-ends-a-live-read-after-a-silence.md) and [0186](0186-the-look-into-the-files-at-a-lost-place.md)
 - **Date:** 2026-12-24
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#27](https://github.com/pcshrosbree/spruit/issues/27) and [#22](https://github.com/pcshrosbree/spruit/issues/22), one part of each

@@ -1,0 +1,20 @@
+{
+  "about": "The read is live, and event 3 is its last one. Capture writes a file with event 7 alone. Then the link breaks, and the hub is made again meanwhile. It now begins with an event 6, four hours later. Neither place has 3 any more. By its number, the hub's 6 comes before the files' 7, but by its time it comes hours after it. So the two are from different histories, and nothing says which one the program wants. The read ends with an error that names both.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-22", "ITEM-25"],
+  "wrong_reader": [
+    "Goes on with the hub's event 6 behind a gap item",
+    "Goes on in the files with event 7",
+    "Gives a mode change before the end",
+    "Names event 6 or 7 as the next event in the gap item",
+    "Ends without a gap item"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [2, 3], "last_given": 3},
+  "steps": [{"file_comes": "blobs/2.avro"}, {"link_breaks": 6, "ages_out": 5}],
+  "lines_at_rest": [4, 4],
+  "other_event": {"seq": 6, "offset": "4768", "enqueued": "2026-12-17T13:00:06.042Z"}
+}

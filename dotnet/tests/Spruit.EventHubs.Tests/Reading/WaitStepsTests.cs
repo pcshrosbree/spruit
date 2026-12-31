@@ -59,6 +59,20 @@ public sealed class WaitStepsTests
         ShouldWait(steps, 10);
     }
 
+    /// <summary>The read has been live since the first of the two was found, and is back in the files. The lower one is due first (ITEM-18, "A lost place").</summary>
+    [Theory]
+    [InlineData(5, 7)]
+    [InlineData(7, 5)]
+    public void FoundLater_OneIsStillRemembered_KeepsTheLower(long first, long second)
+    {
+        WaitSteps steps = AfterACheckThatFound(first);
+        steps.WentLive();
+
+        steps.FoundLater(At(second));
+
+        steps.Remembered.ShouldBe(At(5));
+    }
+
     /// <summary>The search for an offset didn't ask for the files' last event. So what it met holds back no check, until a check has found a later event itself.</summary>
     [Fact]
     public void Met_InTheSearchForAnOffset_HoldsBackNoCheckUntilOneHasFoundALaterEvent()
