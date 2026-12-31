@@ -14,8 +14,8 @@
 
 **Give the events that your program sends an identifier and a number. Read them from an event, and check that they are undamaged.**
 
-> **Early development, and not on crates.io yet.** This crate sends nothing by itself, and the check that finds missing and
-> repeated events isn't built.
+> **Early development, and not on crates.io yet.** This crate sends nothing by itself. A first step of the
+> check for missing and repeated events is built inside it, but no program can use that yet.
 
 An event hub numbers its events, but those numbers can have holes when nothing is missing, and an event that was sent twice gets two of
 them. Only the sender knows what it sent. So a sender can give each event an identifier and a number of its own, in the

@@ -100,7 +100,7 @@ damaged files, errors, asynchronous programs and tests.
 - reads the hub's answer on how far a partition goes;
 - opens an encrypted connection to a hub, with AMQP on it;
 - gets a token for the hub from your credential, hands it to the hub on that connection, and tries to renew it before it runs out;
-- receives the messages of one partition from a hub;
+- receives the messages of one partition from a hub, and tries to open the hub again after a break;
 - turns the live messages of a partition into events and gap items, by themselves or behind Capture files that are in memory.
 
 None of this has met a real hub or a real storage account yet, only the stand-ins of our own tests.
