@@ -141,26 +141,12 @@ public sealed class LeftBehindTests
 
         bool isTold = await UnseenFailures.IsToldAsync(message, async () =>
         {
-            await IsGoneAsync(FailLate(what, message));
+            await UnseenFailures.IsGoneAsync(FailLate(what, message));
             // The control comes only now. So .NET would have told of the other one before it.
             UnseenFailures.FailAfter(Task.CompletedTask);
         });
 
         isTold.ShouldBeFalse();
-    }
-
-    /// <summary>Collects until the task is gone. .NET has told of its failure by then, if it does so at all.</summary>
-    private static async Task IsGoneAsync(WeakReference task)
-    {
-        long began = TimeProvider.System.GetTimestamp();
-        while (task.IsAlive)
-        {
-            TimeProvider.System.GetElapsedTime(began).ShouldBeLessThan(TimeSpan.FromMinutes(2));
-            await Task.Yield();
-            GC.Collect();
-        }
-        // .NET tells of it from there.
-        GC.WaitForPendingFinalizers();
     }
 
     /// <summary>Fails a task that nobody waits for. This is a method of its own, so that nothing holds the task afterwards.</summary>

@@ -1167,7 +1167,7 @@ public sealed class HubSignInOrdersTests
 
         asked.Fail();
 
-        (await opening).Ending?.Kind.ShouldBe(HubEndingKind.GivenUp);
+        ((await opening).Ending?.Kind).ShouldBe(HubEndingKind.GivenUp);
     }
 
     /// <summary>

@@ -284,7 +284,7 @@ public sealed class HubSignInLinkTests : IAsyncDisposable
         (await CameAsync()).Token.ShouldBe("three");
         await SignInStage.UntilAsync(() => _stage.SignIn.Rules.Held is { Token.Token: "three" });
         receiving.HasToEnd.IsCompleted.ShouldBeFalse();
-        seat.Taken?.Token.Token.ShouldBe("three");
+        (seat.Taken?.Token.Token).ShouldBe("three");
     }
 
     /// <summary>

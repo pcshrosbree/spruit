@@ -31,6 +31,9 @@ internal sealed class ScriptedConnector : IHubConnector, IHubReceiver
 
     public Stack<Exception> CallFails { get; } = new();
 
+    /// <summary>The next call that has waited in vain fails with this as its wait ends. Null once it has happened, so a test can check that.</summary>
+    public Exception? EndOfWaitFails { get; set; }
+
     /// <summary>The token of the last opening.</summary>
     public CancellationToken Stop { get; private set; }
 
@@ -44,6 +47,9 @@ internal sealed class ScriptedConnector : IHubConnector, IHubReceiver
 
     /// <summary>How many calls for messages have waited or brought something. A look that finds nothing and waits for nothing is none.</summary>
     public int Calls { get; private set; }
+
+    /// <summary>The last call that could wait, as long as something else holds it.</summary>
+    public WeakReference? LastWait { get; private set; }
 
     /// <summary>How many receivers are open.</summary>
     public int Open { get; private set; }
@@ -127,9 +133,16 @@ internal sealed class ScriptedConnector : IHubConnector, IHubReceiver
         return new HubOpening(this);
     }
 
-    public async ValueTask<HubDelivery> ReceiveAsync(CancellationToken stop)
+    public ValueTask<HubDelivery> ReceiveAsync(CancellationToken stop)
     {
         bool isLook = stop.IsCancellationRequested;
+        Task<HubDelivery> call = TakeAsync(isLook, stop);
+        LastWait = isLook ? LastWait : new WeakReference(call);
+        return new ValueTask<HubDelivery>(call);
+    }
+
+    private async Task<HubDelivery> TakeAsync(bool isLook, CancellationToken stop)
+    {
         if (!isLook)
         {
             Calls++;
@@ -152,6 +165,11 @@ internal sealed class ScriptedConnector : IHubConnector, IHubReceiver
             }
             if (stop.IsCancellationRequested)
             {
+                if (!isLook && EndOfWaitFails is { } late)
+                {
+                    EndOfWaitFails = null;
+                    throw late;
+                }
                 return default;
             }
             // What comes together with the end of the wait is taken, as the hub's own receiver does it.

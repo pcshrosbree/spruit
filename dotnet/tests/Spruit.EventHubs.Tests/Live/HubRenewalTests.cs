@@ -57,7 +57,7 @@ public sealed class HubRenewalTests
         (first.Token, second.Token, _stage.SignIn.Rules.Held?.Token.Token).ShouldBe(("two", "two", "one"));
         first.Take();
         await _stage.IsOverAsync(all[0].Seat);
-        _stage.SignIn.Rules.Held?.Token.Token.ShouldBe("two");
+        (_stage.SignIn.Rules.Held?.Token.Token).ShouldBe("two");
         second.Take();
         await _stage.IsOverAsync(all[1].Seat);
         await _stage.SleepsUntilAsync(3360);
@@ -119,14 +119,14 @@ public sealed class HubRenewalTests
         _stage.At(3580);
         await GivesAsync("two", at: 3580, until: 7200);
         await HearsAsync(all[0], "two", at: 3580, HubEndingKind.TokenRefused);
-        _stage.SignIn.Rules.Held?.Token.Token.ShouldBe("one");
+        (_stage.SignIn.Rules.Held?.Token.Token).ShouldBe("one");
         await _stage.SleepsUntilAsync(3610);
 
         _stage.At(3610);
 
         await GivesAsync("three", at: 3610, until: 7300);
         await HearsAsync(all[0], "three", at: 3610, kind: null);
-        _stage.SignIn.Rules.Held?.Token.Token.ShouldBe("three");
+        (_stage.SignIn.Rules.Held?.Token.Token).ShouldBe("three");
         all[0].Receiving.HasToEnd.IsCompleted.ShouldBeFalse();
     }
 
@@ -533,7 +533,7 @@ public sealed class HubRenewalTests
         other.Take();
 
         await _stage.SleepsUntilAsync(3360);
-        _stage.SignIn.Rules.Held?.Token.Token.ShouldBe("two");
+        (_stage.SignIn.Rules.Held?.Token.Token).ShouldBe("two");
         deaf.GiveUp();
         await _stage.IsOverAsync(all[0].Seat);
     }
@@ -986,7 +986,7 @@ public sealed class HubRenewalTests
         }
 
         step.HasFailed.ShouldBeTrue();
-        (await _stage.WithTheHeldOneAsync()).Token?.Token.Token.ShouldBe("one");
+        ((await _stage.WithTheHeldOneAsync()).Token?.Token.Token).ShouldBe("one");
 
         _stage.SignIn.Rules.IsStopped.ShouldBe(isTheLoops);
         (_stage.SignIn.Rules.Receivers, all[0].Receiving.HasToEnd.IsCompleted).ShouldBe((1, false));
@@ -1205,7 +1205,7 @@ public sealed class HubRenewalTests
 
         await _stage.RenewsNoMoreAsync();
         await _stage.IsOverAsync(all[1].Seat);
-        (await _stage.WithTheHeldOneAsync()).Token?.Token.Token.ShouldBe("two");
+        ((await _stage.WithTheHeldOneAsync()).Token?.Token.Token).ShouldBe("two");
         (all[0].Seat.Taken?.Token.Token, all[1].Seat.Taken?.Token.Token).ShouldBe(("two", "one"));
         _stage.Clock.LookFailsIn.ShouldBeNull();
     }
@@ -1375,7 +1375,7 @@ public sealed class HubRenewalTests
         next.Token.ShouldBe("two");
         next.Take();
         (await opening).IsTaken.ShouldBeTrue();
-        (await _stage.WithTheHeldOneAsync()).Token?.Token.Token.ShouldBe("two");
+        ((await _stage.WithTheHeldOneAsync()).Token?.Token.Token).ShouldBe("two");
     }
 
     /// <summary>
@@ -1684,7 +1684,7 @@ public sealed class HubRenewalTests
 
         await SignInStage.UntilAsync(() => sent.Stop.IsCancellationRequested);
         await _stage.IsOverAsync(all[0].Seat);
-        _stage.SignIn.Rules.Held?.Token.Token.ShouldBe("one");
+        (_stage.SignIn.Rules.Held?.Token.Token).ShouldBe("one");
     }
 
     /// <summary>
@@ -1808,7 +1808,7 @@ public sealed class HubRenewalTests
 
         _stage.SignIn.Rules.Held.ShouldNotBeNull().Token.Token.ShouldBe("one");
         all[0].Receiving.HasToEnd.IsCompleted.ShouldBeFalse();
-        (await _stage.WithTheHeldOneAsync()).Token?.Token.Token.ShouldBe("one");
+        ((await _stage.WithTheHeldOneAsync()).Token?.Token.Token).ShouldBe("one");
     }
 
     /// <summary>One of two connections ends. The renewal goes on with the other one, and doesn't wait for the one that is gone.</summary>

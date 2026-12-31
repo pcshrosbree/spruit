@@ -100,7 +100,7 @@ public sealed class HubSignInTests
         second.Give("two", 60);
 
         (await SignInStage.SoonAsync(fetching)).IsThere.ShouldBeTrue();
-        first.Token?.Token.Token.ShouldBe("two");
+        (first.Token?.Token.Token).ShouldBe("two");
         (await _stage.AskedAsync()).Give("three", 70);
         (await SignInStage.SoonAsync(joining)).IsThere.ShouldBeTrue();
         (late.Token?.Token.Token, _stage.Asked).ShouldBe(("three", 3));
@@ -120,7 +120,7 @@ public sealed class HubSignInTests
         WentOut renewed = await all[0].Line.NextAsync();
         _stage.At(3600);
         HubTokenUse use = await _stage.WithTheHeldOneAsync();
-        use.Token?.Token.Token.ShouldBe("two");
+        (use.Token?.Token.Token).ShouldBe("two");
         renewed.Refuse();
         await _stage.IsOverAsync(all[0].Seat);
 
@@ -128,7 +128,7 @@ public sealed class HubSignInTests
 
         (await _stage.AskedAsync()).Give("three", 7300);
         (await SignInStage.SoonAsync(fetching)).IsThere.ShouldBeTrue();
-        use.Token?.Token.Token.ShouldBe("three");
+        (use.Token?.Token.Token).ShouldBe("three");
     }
 
     /// <summary>
@@ -206,7 +206,7 @@ public sealed class HubSignInTests
         HubTokenUse use = new();
         use.TakeFetched(RunOut("old", -50), hadRunOut: true);
         await SignInStage.SoonAsync(_stage.SignIn.EnsureAsync(use, null, Cancel));
-        use.Token?.Token.Token.ShouldBe("good");
+        (use.Token?.Token.Token).ShouldBe("good");
         _stage.At(100);
         Task<TokenFetch> fetching = _stage.SignIn.EnsureAsync(use, null, Cancel);
         (await _stage.AskedAsync()).Give("two", 90);
@@ -305,7 +305,7 @@ public sealed class HubSignInTests
         (await _stage.AskedAsync()).Give("four", 195);
 
         (await SignInStage.SoonAsync(again)).IsThere.ShouldBeTrue();
-        use.Token?.Token.Token.ShouldBe("four");
+        (use.Token?.Token.Token).ShouldBe("four");
     }
 
     /// <summary>
@@ -476,7 +476,7 @@ public sealed class HubSignInTests
 
         _stage.At(20);
 
-        (await SignInStage.SoonAsync(fetching)).End?.Reason.ShouldBe(RequestEndReason.TimeIsUp);
+        ((await SignInStage.SoonAsync(fetching)).End?.Reason).ShouldBe(RequestEndReason.TimeIsUp);
     }
 
     /// <summary>The first token has run out when it comes, so one more is fetched. That one has only the rest of the try's time.</summary>
@@ -494,7 +494,7 @@ public sealed class HubSignInTests
 
         _stage.At(120);
 
-        (await SignInStage.SoonAsync(fetching)).End?.Reason.ShouldBe(RequestEndReason.TimeIsUp);
+        ((await SignInStage.SoonAsync(fetching)).End?.Reason).ShouldBe(RequestEndReason.TimeIsUp);
     }
 
     /// <summary>
@@ -537,14 +537,14 @@ public sealed class HubSignInTests
         await SignInStage.SoonAsync(fetching);
         await _stage.WithAFetchedOneAsync("three", 200);
         await SignInStage.SoonAsync(_stage.SignIn.EnsureAsync(use, null, Cancel));
-        use.Token?.Token.Token.ShouldBe("three");
+        (use.Token?.Token.Token).ShouldBe("three");
         _stage.At(200);
 
         Task<TokenFetch> again = _stage.SignIn.EnsureAsync(use, null, Cancel);
 
         (await _stage.AskedAsync()).Give("four", 3600);
         (await SignInStage.SoonAsync(again)).IsThere.ShouldBeTrue();
-        use.Token?.Token.Token.ShouldBe("four");
+        (use.Token?.Token.Token).ShouldBe("four");
     }
 
     /// <summary>Two tries fetch together, and both have fetched their token then.</summary>
@@ -1051,7 +1051,7 @@ public sealed class HubSignInTests
         second.Token.ShouldBe("shorter");
         second.Take();
         (await opening).IsTaken.ShouldBeTrue();
-        _stage.SignIn.Rules.Held?.Token.Token.ShouldBe("longer");
+        (_stage.SignIn.Rules.Held?.Token.Token).ShouldBe("longer");
 
         using HubReceiving receiving = seat.Receives();
 

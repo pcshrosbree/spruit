@@ -172,7 +172,7 @@ public sealed class SharedSignInTests : IDisposable
         Task<TokenResult> fetch = signIn.EnsureAsync(null, stop.Token);
         await isAsked.Task.WaitAsync(s_longEnough, Cancel);
         await stop.CancelAsync();
-        (await fetch.WaitAsync(s_longEnough, Cancel)).End?.Reason.ShouldBe(RequestEndReason.Cancelled);
+        ((await fetch.WaitAsync(s_longEnough, Cancel)).End?.Reason).ShouldBe(RequestEndReason.Cancelled);
 
         comes.SetResult(ScriptedCredential.Numbered(1));
 
@@ -252,7 +252,7 @@ public sealed class SharedSignInTests : IDisposable
         TokenResult next = await EnsureAsync(signIn);
 
         (next.IsThere, next.End).ShouldBe((true, null));
-        (await first).End?.Reason.ShouldBe(RequestEndReason.NotNeeded);
+        ((await first).End?.Reason).ShouldBe(RequestEndReason.NotNeeded);
         credential.Asked.Count.ShouldBeLessThanOrEqualTo(2);
     }
 
@@ -270,7 +270,7 @@ public sealed class SharedSignInTests : IDisposable
 
         // No fetch was needed for it, so none has ended for it either.
         (next.IsThere, next.End).ShouldBe((true, null));
-        (await first).End?.Reason.ShouldBe(RequestEndReason.NotNeeded);
+        ((await first).End?.Reason).ShouldBe(RequestEndReason.NotNeeded);
     }
 
     /// <summary>The old token is good for three and a half minutes, and an attempt to renew it is under way that never ends.</summary>

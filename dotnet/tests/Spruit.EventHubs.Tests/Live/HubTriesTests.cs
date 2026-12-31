@@ -135,8 +135,7 @@ public sealed class HubTriesTests
         tries.Next().ShouldBe(HubTryStep.Open);
         tries.Failed(why);
         tries.Next().ShouldBe(hasWorked ? HubTryStep.Open : HubTryStep.Over);
-        tries.End?.Reason.ShouldBe(RequestEndReason.Failed);
-        (tries.End is null).ShouldBe(hasWorked);
+        (tries.End?.Reason).ShouldBe(hasWorked ? null : RequestEndReason.Failed);
     }
 
     [Fact]

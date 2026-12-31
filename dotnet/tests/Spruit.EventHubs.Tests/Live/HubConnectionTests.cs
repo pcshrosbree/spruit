@@ -712,7 +712,7 @@ public sealed class HubConnectionTests : IAsyncDisposable
         }
         said.ShouldBeOfType<Close>();
         // The hub has not answered yet, and the reason is there.
-        connection.HowItEnded?.Kind.ShouldBe(Enum.Parse<HubEndingKind>(expected));
+        (connection.HowItEnded?.Kind).ShouldBe(Enum.Parse<HubEndingKind>(expected));
         connection.Ended.IsCompleted.ShouldBeTrue();
         await hub.CloseAsync(null);
         await SoonAsync(hub.Closed);

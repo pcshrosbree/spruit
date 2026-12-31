@@ -2183,7 +2183,7 @@ public sealed class LateCredentialTests
         clock.Fire().ShouldBeTrue();
         TokenResult result = await fetch;
 
-        result.End?.Reason.ShouldBe(RequestEndReason.TimeIsUp);
+        (result.End?.Reason).ShouldBe(RequestEndReason.TimeIsUp);
         await isTold.Task.WaitAsync(TimeSpan.FromMinutes(2), TestContext.Current.CancellationToken);
         UnseenFailures.FailAfter(isTold.Task);
     }
