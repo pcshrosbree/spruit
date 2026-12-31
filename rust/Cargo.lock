@@ -1753,6 +1753,7 @@ dependencies = [
  "azure_core",
  "azure_storage_blob",
  "futures-core",
+ "log",
  "miniz_oxide",
  "native-tls",
  "proptest",

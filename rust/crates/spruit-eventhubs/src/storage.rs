@@ -30,9 +30,9 @@ mod shared_desk;
     reason = "a test reports failure by panicking"
 )]
 pub(crate) mod tests;
-mod token;
+pub(crate) mod token;
 mod token_desk;
-mod token_keeper;
+pub(crate) mod token_keeper;
 mod token_run;
 mod token_sender;
 mod wire;

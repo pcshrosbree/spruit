@@ -29,7 +29,7 @@ use crate::live::first_hub_read::{
 };
 use crate::live::hub::{Condition, Ending, EndingKind, Step};
 use crate::live::hub_names::HubNames;
-use crate::live::hub_question::NoRange;
+use crate::live::hub_question::{HubQuestion, NoRange};
 use crate::live::hub_receiver::Dial;
 use crate::live::live_read::{HubMismatch, LiveReadError, Trouble};
 use crate::live::progress::Progress;
@@ -42,6 +42,7 @@ use crate::partition::listed_file::{Content, ListedFile};
 use crate::partition::memory_read::MemoryRead;
 use crate::partition::resume::Reference;
 use crate::partition::tests::numbered;
+use crate::question::PartitionRange;
 use crate::retry::run::{SharedPanic, caught};
 use crate::retry::steps::{EndReason, RequestEnd};
 use crate::storage::first_read::FirstReadSource;
@@ -51,10 +52,27 @@ const MINUTE: Duration = Duration::from_secs(60);
 /// What came from the hub, with the number of the connection.
 type Heard = Arc<Mutex<Vec<(u64, Vec<u8>)>>>;
 
+/// Without a hub that knows the truth, no question gets an answer that helps.
+#[derive(Clone)]
+struct Answers(Option<StandIn>);
+
+impl HubQuestion for Answers {
+    fn asks(&self) -> impl Future<Output = Result<PartitionRange, NoRange>> + Send + 'static {
+        let truth = self.0.as_ref().map(HubQuestion::asks);
+        async move {
+            match truth {
+                Some(truth) => truth.await,
+                None => Err(NoRange::Other),
+            }
+        }
+    }
+}
+
 struct Trial {
     hub: SpeakingHub,
     heard: Heard,
     items: Vec<String>,
+    answers: Answers,
 }
 
 impl Trial {
@@ -69,20 +87,22 @@ impl Trial {
             hub: SpeakingHub::new(stand_in),
             heard: Heard::default(),
             items: Vec::new(),
+            answers: Answers(None),
         }
     }
 
-    fn partition(&self) -> TrialPartition<SpeakingHub> {
+    fn partition(&self) -> TrialPartition<SpeakingHub, Answers> {
         self.partition_over(self.hub.clone())
     }
 
-    fn partition_over<D: Dial>(&self, dial: D) -> TrialPartition<D> {
+    fn partition_over<D: Dial>(&self, dial: D) -> TrialPartition<D, Answers> {
         let names = HubNames::of(NAMESPACE, None, "readings", "$Default", "3").unwrap();
         let heard = Arc::clone(&self.heard);
         let heard = move |connection, bytes: &[u8]| {
             heard.lock().unwrap().push((connection, bytes.to_vec()));
         };
-        TrialPartition::new(dial, names, good_tokens(), Arc::new(heard))
+        let answers = self.answers.clone();
+        TrialPartition::new(dial, names, good_tokens(), answers, Arc::new(heard))
     }
 
     /// Reads until so many items have come. Without a number, until the read ends by itself.
@@ -156,6 +176,16 @@ async fn the_hub_alone_gives_its_events_until_the_program_stops() {
     settles().await;
     assert_eq!(trial.hub.stand_in.still_open(), 0);
     assert_eq!(trial.hub.seen().closes, 1);
+}
+
+/// The hub still holds the event before the jump. So the number was never there, and nothing is missing.
+#[tokio::test(start_paused = true)]
+async fn a_jump_that_the_hub_explains_gives_no_item() {
+    let mut trial = Trial::with(numbers([1, 2, 4, 5]));
+    trial.answers = Answers(Some(trial.hub.stand_in.clone()));
+    let outcome = trial.goes(None, FirstHubStart::Earliest, Some(3)).await;
+    assert_eq!(trial.items, ["1 at 1, hub", "2 at 2, hub", "4 at 4, hub"]);
+    assert_eq!((outcome.gaps, outcome.end), (0, None));
 }
 
 #[tokio::test(start_paused = true)]
@@ -467,7 +497,7 @@ fn endings_of_the_hub() -> Vec<(LiveReadError, &'static str)> {
         trouble,
         last_sequence_number,
     };
-    let refused = NoRange::StrategyFailed;
+    let refused = NoRange::OutOfMemory;
     let fault = LiveError::Event {
         fault: LiveFault::OffsetUnusable,
         sequence_number: Some(7),
@@ -507,7 +537,7 @@ fn endings_of_the_hub() -> Vec<(LiveReadError, &'static str)> {
                 why: refused,
                 last_sequence_number,
             },
-            "not-asked: StrategyFailed",
+            "not-asked: OutOfMemory",
         ),
         (fault.into(), "message: OffsetUnusable"),
         (

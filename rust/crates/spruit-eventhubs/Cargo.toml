@@ -55,6 +55,8 @@ rustls-platform-verifier = { workspace = true, optional = true }
 tokio-rustls = { workspace = true, optional = true }
 
 [dev-dependencies]
+# The HTTP client writes its log there. A test looks for the token in it.
+log.workspace = true
 miniz_oxide.workspace = true
 proptest.workspace = true
 # With its other encodings, as if another dependency of the program had turned them on.

@@ -75,6 +75,12 @@ mod credential_call;
 #[cfg(feature = "storage")]
 mod date_clock;
 mod event;
+#[cfg(feature = "storage")]
+#[cfg_attr(
+    not(any(test, spruit_first_read)),
+    expect(dead_code, reason = "nothing sends a request over HTTP yet")
+)]
+mod http_client;
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "nothing receives messages from a hub yet")

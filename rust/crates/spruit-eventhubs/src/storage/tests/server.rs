@@ -12,11 +12,11 @@ use tokio::time::timeout;
 use super::asking::REAL_MINUTE;
 
 /// Stands in every text that the server can write. Nothing that comes out of a request may hold it.
-pub(super) const SECRET: &str = "sesame-4711";
+pub(crate) const SECRET: &str = "sesame-4711";
 
 /// What the server does next with a request.
 #[derive(Debug, Clone)]
-pub(super) enum Step {
+pub(crate) enum Step {
     Send(Vec<u8>),
     /// Says that it has come here, and waits until the test lets it go on.
     StopAt(Arc<Gate>),
@@ -33,26 +33,26 @@ pub(super) enum Step {
 
 /// A place where the server waits for the test. Who waits for it to be reached or opened gives up after a minute.
 #[derive(Debug, Default)]
-pub(super) struct Gate {
+pub(crate) struct Gate {
     reached: Notify,
     open: Notify,
 }
 
 impl Gate {
-    pub(super) async fn is_reached(&self) {
+    pub(crate) async fn is_reached(&self) {
         timeout(REAL_MINUTE, self.reached.notified()).await.unwrap();
     }
 
-    pub(super) async fn is_open(&self) {
+    pub(crate) async fn is_open(&self) {
         timeout(REAL_MINUTE, self.open.notified()).await.unwrap();
     }
 
-    pub(super) fn opens(&self) {
+    pub(crate) fn opens(&self) {
         self.open.notify_one();
     }
 
     /// Something has come to the gate, and waits there.
-    pub(super) async fn holds(&self) {
+    pub(crate) async fn holds(&self) {
         self.reached.notify_one();
         self.open.notified().await;
     }
@@ -68,7 +68,7 @@ struct Seen {
 
 /// Ends when it is dropped.
 #[derive(Debug)]
-pub(super) struct Server {
+pub(crate) struct Server {
     port: u16,
     requests: Arc<Mutex<Vec<Seen>>>,
     accepting: AbortHandle,
@@ -76,7 +76,7 @@ pub(super) struct Server {
 
 impl Server {
     /// The script gets the number of the request, from zero on, over all connections.
-    pub(super) async fn with(
+    pub(crate) async fn with(
         script: impl Fn(usize) -> Vec<Step> + Clone + Send + Sync + 'static,
     ) -> Self {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
@@ -101,26 +101,26 @@ impl Server {
     }
 
     /// Gives this answer to every request.
-    pub(super) async fn always(answer: Vec<u8>) -> Self {
+    pub(crate) async fn always(answer: Vec<u8>) -> Self {
         Self::with(move |_| vec![Step::Send(answer.clone())]).await
     }
 
-    pub(super) fn port(&self) -> u16 {
+    pub(crate) fn port(&self) -> u16 {
         self.port
     }
 
-    pub(super) fn container(&self) -> Url {
+    pub(crate) fn container(&self) -> Url {
         container_at(self.port)
     }
 
     /// The head of each request, in the order in which they came.
-    pub(super) fn requests(&self) -> Vec<String> {
+    pub(crate) fn requests(&self) -> Vec<String> {
         let requests = self.requests.lock().unwrap();
         requests.iter().map(|seen| seen.head.clone()).collect()
     }
 
     /// On which connection each request came.
-    pub(super) fn connections(&self) -> Vec<usize> {
+    pub(crate) fn connections(&self) -> Vec<usize> {
         let requests = self.requests.lock().unwrap();
         requests.iter().map(|seen| seen.connection).collect()
     }
@@ -132,7 +132,7 @@ impl Drop for Server {
     }
 }
 
-pub(super) fn container_at(port: u16) -> Url {
+pub(crate) fn container_at(port: u16) -> Url {
     format!("http://127.0.0.1:{port}/files").parse().unwrap()
 }
 
@@ -209,12 +209,12 @@ impl RefusingPort {
 }
 
 /// An answer with this status and body, and a secret in its headers.
-pub(super) fn answer(status: &str, body: &[u8]) -> Vec<u8> {
+pub(crate) fn answer(status: &str, body: &[u8]) -> Vec<u8> {
     answer_with("", status, body)
 }
 
 /// The same with further headers, each with its end of line.
-pub(super) fn answer_with(headers: &str, status: &str, body: &[u8]) -> Vec<u8> {
+pub(crate) fn answer_with(headers: &str, status: &str, body: &[u8]) -> Vec<u8> {
     let mut answer = format!(
         "HTTP/1.1 {status}\r\nContent-Length: {}\r\nx-ms-error-code: {SECRET}\r\nSet-Cookie: id={SECRET}\r\n{headers}\r\n",
         body.len()
@@ -225,7 +225,7 @@ pub(super) fn answer_with(headers: &str, status: &str, body: &[u8]) -> Vec<u8> {
 }
 
 /// A page of a listing as storage writes it, with these entries and the marker of the next page.
-pub(super) fn page(entries: &str, next: &str) -> Vec<u8> {
+pub(crate) fn page(entries: &str, next: &str) -> Vec<u8> {
     format!(
         "\u{feff}<?xml version=\"1.0\" encoding=\"utf-8\"?>\
          <EnumerationResults ServiceEndpoint=\"http://{SECRET}/\" ContainerName=\"files\">\
@@ -236,14 +236,14 @@ pub(super) fn page(entries: &str, next: &str) -> Vec<u8> {
 }
 
 /// An entry with this name and these properties.
-pub(super) fn entry(name: &str, properties: &str) -> String {
+pub(crate) fn entry(name: &str, properties: &str) -> String {
     format!(
         "<Blob><Name>{name}</Name><Properties>{properties}<BlobType>BlockBlob</BlobType></Properties></Blob>"
     )
 }
 
 /// A page with one file, `a/0.avro`, and no next page.
-pub(super) fn one_file() -> Vec<u8> {
+pub(crate) fn one_file() -> Vec<u8> {
     page(
         &entry(
             "a/0.avro",

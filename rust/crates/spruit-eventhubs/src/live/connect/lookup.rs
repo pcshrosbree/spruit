@@ -11,7 +11,7 @@ type Ask = dyn Fn(&str, u16) -> io::Result<Vec<SocketAddr>> + Send + Sync;
 
 /// Why a lookup has brought no address. The system's own error goes no further: it can hold any text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum NoAddress {
+pub(in crate::live) enum NoAddress {
     /// The system doesn't say whether there is no such name or no name server has answered.
     NotFound,
     /// The lookup has panicked, or the runtime has ended before it began. That says nothing about the name.
@@ -19,24 +19,24 @@ pub(super) enum NoAddress {
 }
 
 #[derive(Clone)]
-pub(super) struct Lookup {
+pub(in crate::live) struct Lookup {
     ask: Arc<Ask>,
 }
 
 impl Lookup {
-    pub(super) fn of_the_system() -> Self {
+    pub(in crate::live) fn of_the_system() -> Self {
         Self::asking(|name, port| Ok((name, port).to_socket_addrs()?.collect()))
     }
 
     /// The tests answer in the place of the system: no test can make a real name server fail or hang.
-    pub(super) fn asking(
+    pub(in crate::live) fn asking(
         ask: impl Fn(&str, u16) -> io::Result<Vec<SocketAddr>> + Send + Sync + 'static,
     ) -> Self {
         Self { ask: Arc::new(ask) }
     }
 
     /// At least one address.
-    pub(super) async fn addresses(
+    pub(in crate::live) async fn addresses(
         &self,
         threads: &Threads,
         name: &str,

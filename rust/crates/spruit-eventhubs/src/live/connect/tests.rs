@@ -35,15 +35,15 @@ const GATEWAY: &str = "gateway.example";
 const SECRET: &str = "made-up-secret";
 
 /// What a test waits for comes at once, or a fault keeps it from coming. Then the test fails here, and doesn't hang.
-async fn soon<T>(what: &str, waits: impl Future<Output = T>) -> T {
+pub(in crate::live) async fn soon<T>(what: &str, waits: impl Future<Output = T>) -> T {
     tokio::time::timeout(Duration::from_secs(60), waits)
         .await
         .unwrap_or_else(|_| panic!("still waiting for {what}"))
 }
 
 /// Whoever signs certificates in a test.
-struct Root {
-    certificate: Certificate,
+pub(in crate::live) struct Root {
+    pub(in crate::live) certificate: Certificate,
     issuer: Issuer<'static, KeyPair>,
 }
 
@@ -67,7 +67,7 @@ fn valid(params: &mut CertificateParams, from: i64, to: i64) {
 }
 
 impl Root {
-    fn new() -> Self {
+    pub(in crate::live) fn new() -> Self {
         Self::named("A root of Spruit's tests")
     }
 
@@ -86,7 +86,7 @@ impl Root {
     }
 
     /// A server with a certificate for `name`, valid between these hours.
-    fn server(&self, name: &str, from: i64, to: i64) -> TlsAcceptor {
+    pub(in crate::live) fn server(&self, name: &str, from: i64, to: i64) -> TlsAcceptor {
         let mut params = CertificateParams::new(vec![name.to_owned()]).unwrap();
         params.distinguished_name.push(DnType::CommonName, name);
         params
@@ -114,7 +114,7 @@ impl Root {
 
 /// What a server has seen of one connection.
 #[derive(Debug, PartialEq, Eq)]
-enum Seen {
+pub(in crate::live) enum Seen {
     /// The end, before any byte.
     Nothing,
     /// The handshake began and failed.
@@ -131,8 +131,16 @@ enum Seen {
     },
 }
 
-/// A port of this machine, and what a server with TLS sees there of its first connection.
-async fn serves(acceptor: TlsAcceptor) -> (SocketAddr, JoinHandle<Seen>) {
+/// A port of this machine, and what a server with TLS sees there of its first connection. The server speaks at once.
+pub(in crate::live) async fn serves(acceptor: TlsAcceptor) -> (SocketAddr, JoinHandle<Seen>) {
+    serves_behind(acceptor, b"").await
+}
+
+/// The same, but the server speaks only if it has heard something that ends so.
+pub(in crate::live) async fn serves_behind(
+    acceptor: TlsAcceptor,
+    end: &'static [u8],
+) -> (SocketAddr, JoinHandle<Seen>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let seen = tokio::spawn(async move {
@@ -150,9 +158,17 @@ async fn serves(acceptor: TlsAcceptor) -> (SocketAddr, JoinHandle<Seen>) {
         };
         let asked_for = stream.get_ref().1.server_name().unwrap_or_default();
         let (asked_for, mut bytes) = (asked_for.to_owned(), Vec::new());
-        // The end of the connection can be an error here. What has come before it stays.
-        drop(stream.write_all(SECRET.as_bytes()).await);
-        drop(stream.read_to_end(&mut bytes).await);
+        while !bytes.ends_with(end)
+            && stream
+                .read_buf(&mut bytes)
+                .await
+                .is_ok_and(|count| count > 0)
+        {}
+        if bytes.ends_with(end) {
+            // The end of the connection can be an error here. What has come before it stays.
+            drop(stream.write_all(SECRET.as_bytes()).await);
+            drop(stream.read_to_end(&mut bytes).await);
+        }
         Seen::Secured { asked_for, bytes }
     });
     (address, seen)
@@ -327,7 +343,7 @@ async fn a_false_certificate_gets_nothing_of_ours() {
 }
 
 /// The client had looked at the server's certificate, and sent nothing.
-async fn was_refused(seen: JoinHandle<Seen>, case: &str) {
+pub(in crate::live) async fn was_refused(seen: JoinHandle<Seen>, case: &str) {
     match soon("the server", seen).await.unwrap() {
         #[cfg(windows)]
         Seen::BrokenOff { .. } => {}
@@ -337,7 +353,7 @@ async fn was_refused(seen: JoinHandle<Seen>, case: &str) {
         Seen::BrokenOff {
             with_an_alert: true,
         } => {}
-        other => panic!("{case}: {other:?}"),
+        _ => panic!("{case}: the client didn't refuse it as it should"),
     }
 }
 
@@ -426,7 +442,7 @@ async fn the_addresses_are_tried_in_their_order_until_one_connects() {
             .await
             .unwrap();
         let seen = soon("the server", seen).await.unwrap();
-        assert!(matches!(seen, Seen::Secured { .. }), "{seen:?}");
+        assert!(matches!(seen, Seen::Secured { .. }), "the handshake failed");
     }
 }
 

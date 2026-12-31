@@ -21,6 +21,8 @@ mod tests;
 
 use crate::Timestamp;
 
+pub(crate) use answer::{MOST_BYTES, read};
+
 /// The partition that the reader asks about, by its names in the hub.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PartitionQuestion<'q> {

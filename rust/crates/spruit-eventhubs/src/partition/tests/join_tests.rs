@@ -20,6 +20,7 @@ use crate::capture::limits::Limits;
 use crate::live::hub::{Condition, Ending, EndingKind, HubPartition, Place, Step};
 use crate::live::hub_question::{HubQuestion, NoRange};
 use crate::live::live_read::LiveReadError;
+use crate::live::tests::hub_question_tests::a_panic;
 use crate::live::tests::live_case_tests::Hub;
 use crate::live::tests::messages::{message, message_with, time_of, unreadable, without_an_offset};
 use crate::live::tests::stand_in::questions::Answer;
@@ -824,7 +825,7 @@ async fn no_question_goes_out_at_a_jump_over_the_remembered_event() {
         for bytes in [message(6), unreadable(6)] {
             let hub = hub_with(hands_over, [3, 4]);
             hub.gets(6, bytes);
-            hub.is_told_to_say([Err(NoRange::StrategyFailed)]);
+            hub.is_told_to_say([Err(NoRange::OutOfMemory)]);
             let (words, error) = with(&files_with(&[&[5, 6]]), &hub, all);
             assert_eq!(words, "3l 4l ");
             assert!(misses(error.as_ref(), 5, Some(4)));
@@ -994,6 +995,29 @@ async fn tries_that_end_right_behind_the_files_name_their_last_event() {
     assert_eq!(last_sequence_number, Some(2));
 }
 
+/// At the look at where the hub begins, with the files still to come, and behind the switch.
+#[tokio::test(start_paused = true)]
+async fn a_panic_of_the_strategy_at_a_question_gets_through_the_joined_read() {
+    let is_it = |error, panic| matches!(error, Some(JoinedReadError::Hub(LiveReadError::StrategyPanicked(found))) if found == panic);
+    let hub = hub_with(HandsOver::All, [3, 5, 6]);
+    let (panicked, panic) = a_panic();
+    hub.is_told_to_say([Err(panicked)]);
+    let (words, error) = with(&files_with(&[&[5, 6]]), &hub, all);
+    assert_eq!(words, "3l ");
+    assert!(is_it(error, panic));
+
+    let hub = hub_with(HandsOver::All, [1, 2]);
+    with(&files_with(&[&[1, 2]]), &hub, |read| {
+        assert_eq!(all(read).0, "1f 2f caught-up-at-2 ");
+        let (panicked, panic) = a_panic();
+        hub.is_told_to_say([Err(panicked)]);
+        gets(&hub, [5]);
+        let (words, error) = all(read);
+        assert_eq!(words, "");
+        assert!(is_it(error, panic));
+    });
+}
+
 /// The hub has given no event of its own yet, but the program has had those of the files.
 #[tokio::test(start_paused = true)]
 async fn an_error_right_behind_the_files_names_their_last_event() {
@@ -1002,7 +1026,7 @@ async fn an_error_right_behind_the_files_names_their_last_event() {
         with(&files_with(&[&[1, 2]]), &hub, |read| {
             assert_eq!(all(read).0, "1f 2f caught-up-at-2 ");
             if is_asked {
-                hub.is_told_to_say([Err(NoRange::StrategyFailed)]);
+                hub.is_told_to_say([Err(NoRange::OutOfMemory)]);
                 gets(&hub, [5]);
             } else {
                 hub.ends(EndingKind::TakenOver, None);

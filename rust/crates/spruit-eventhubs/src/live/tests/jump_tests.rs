@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use tokio::time;
 
-use super::hub_question_tests::FAILURES;
+use super::hub_question_tests::{FAILURES, a_panic};
 use super::live_read_tests::{
     AFTER, BOTH_WAYS, all, call, first_gap, from, gets, position, read_of,
 };
@@ -330,7 +330,7 @@ async fn a_silent_hub_has_the_answer_time() {
 async fn a_failed_question_is_asked_again_only_if_that_can_help() {
     for (why, then) in FAILURES {
         let hub = hub_with(HandsOver::All, [0, 2]);
-        hub.is_told_to_say([Err(why)]);
+        hub.is_told_to_say([Err(why.clone())]);
         let mut read = read_of(&hub, LiveStart::Earliest);
         let (words, error) = all(&mut read);
         match then {
@@ -356,6 +356,18 @@ async fn a_failed_question_is_asked_again_only_if_that_can_help() {
     }
 }
 
+/// The panic takes the place of the gap item and of the event behind it.
+#[tokio::test(start_paused = true)]
+async fn a_panic_of_the_strategy_at_a_question_comes_before_the_jump() {
+    let hub = hub_with(HandsOver::All, [0, 2]);
+    let (panicked, panic) = a_panic();
+    hub.is_told_to_say([Err(panicked)]);
+    let (words, error) = all(&mut read_of(&hub, LiveStart::Earliest));
+    assert_eq!(words, "0 ");
+    assert!(matches!(error, Some(LiveReadError::StrategyPanicked(found)) if found == panic));
+    assert_eq!((hub.questions(), hub.still_open()), (1, 0));
+}
+
 /// The event behind the jump has been read, but the program never gets it. A program that notes the wrong number would pass that event over.
 #[tokio::test(start_paused = true)]
 async fn the_error_of_a_question_names_the_last_event_that_came_out() {
@@ -364,7 +376,7 @@ async fn the_error_of_a_question_names_the_last_event_that_came_out() {
         (from(0, "0", AFTER), "", None),
     ] {
         let hub = hub_with(HandsOver::All, [0, 2]);
-        hub.is_told_to_say([Err(NoRange::StrategyFailed)]);
+        hub.is_told_to_say([Err(NoRange::OutOfMemory)]);
         let (words, error) = all(&mut read_of(&hub, start));
         assert_eq!(words, first);
         let error = error.unwrap();
@@ -379,8 +391,7 @@ async fn the_error_of_a_question_names_the_last_event_that_came_out() {
         assert_eq!(
             error.to_string(),
             format!(
-                "the read ended{behind}, since the hub could not be asked whether events are missing there: the program's own retry strategy \
-                 failed"
+                "the read ended{behind}, since the hub could not be asked whether events are missing there: memory ran out"
             )
         );
     }

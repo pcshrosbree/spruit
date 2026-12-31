@@ -9,9 +9,10 @@ use super::stand_in::questions::{Answer, range};
 use super::stand_in::{HandsOver, StandIn};
 use crate::live::hub_question::{AfterNoRange, HubQuestion, NoRange};
 use crate::question::PartitionRange;
+use crate::retry::run::{SharedPanic, caught};
 
-/// Each failure with what follows from it.
-pub(super) const FAILURES: [(NoRange, AfterNoRange); 12] = [
+/// Each failure with what follows from it, but for a panic of the strategy.
+pub(super) const FAILURES: [(NoRange, AfterNoRange); 11] = [
     (NoRange::NoToken, AfterNoRange::GiveUp),
     (NoRange::NoConnection, AfterNoRange::AskAgain),
     (NoRange::BrokenOff, AfterNoRange::AskAgain),
@@ -22,7 +23,6 @@ pub(super) const FAILURES: [(NoRange, AfterNoRange); 12] = [
     (NoRange::FaultOfTheHub, AfterNoRange::AskAgain),
     (NoRange::NotValid, AfterNoRange::AskAgain),
     (NoRange::OutOfMemory, AfterNoRange::EndTheRead),
-    (NoRange::StrategyFailed, AfterNoRange::EndTheRead),
     (NoRange::Other, AfterNoRange::GiveUp),
 ];
 
@@ -33,6 +33,18 @@ fn each_failure_has_its_consequence_and_its_own_words() {
         assert_eq!(why.then(), then, "{why:?}");
         assert!(words.insert(why.to_string()), "{why}");
     }
+    let (panicked, _) = a_panic();
+    assert_eq!(panicked.then(), AfterNoRange::EndTheRead);
+    assert!(words.insert(panicked.to_string()));
+    assert_eq!(panicked, panicked.clone());
+    assert_ne!(panicked, a_panic().0);
+}
+
+/// A question whose token never came, since the program's strategy panicked with these words. The panic is there for whoever takes it.
+pub(crate) fn a_panic() -> (NoRange, SharedPanic) {
+    let panic = caught(|| -> () { std::panic::resume_unwind(Box::new("made-up words")) });
+    let panic = SharedPanic::of(panic.unwrap_err());
+    (NoRange::StrategyPanicked(panic.clone()), panic)
 }
 
 fn now<F: Future>(future: F) -> Poll<F::Output> {

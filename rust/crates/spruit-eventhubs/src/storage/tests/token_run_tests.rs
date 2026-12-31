@@ -39,7 +39,7 @@ use crate::storage::token_desk::{
 };
 use crate::storage::token_keeper::TokenKeeper;
 use crate::storage::token_run::{RunPromise, SharedRun, TokenRun};
-use crate::storage::token_sender::AskedCredential;
+use crate::storage::token_sender::{AskedCredential, FOR_STORAGE};
 
 const SECOND: Duration = Duration::from_secs(1);
 const MILLISECOND: Duration = Duration::from_millis(1);
@@ -526,6 +526,7 @@ async fn no_answer_goes_out_under_the_desks_lock() {
             Arc::default(),
             Shared::of(Arc::<HoldsRequestsBack>::default()),
             Shared::of(Scripted::doing(&[Way::Fails])),
+            FOR_STORAGE,
         ));
         let (limit, place) = (TimeLimit::starting_now(None), HeldPlace::default());
         let asked = place.asks(&desk, Need::Fresh, None, limit, &run).unwrap();
@@ -577,6 +578,7 @@ async fn nobody_is_woken_under_a_lock_as_a_request_leaves() {
             Arc::default(),
             Shared::of(Arc::<HoldsRequestsBack>::default()),
             Shared::of(Scripted::doing(&[Way::Fails])),
+            FOR_STORAGE,
         ));
         let (limit, place) = (TimeLimit::starting_now(None), HeldPlace::default());
         let asked = place.asks(&desk, Need::Fresh, None, limit, &run).unwrap();
@@ -641,6 +643,7 @@ fn run_at(desk: &Arc<SharedDesk>) -> Arc<SharedRun> {
         Arc::default(),
         Shared::of(Arc::<HoldsRequestsBack>::default()),
         Shared::of(Scripted::doing(&[Way::Fails])),
+        FOR_STORAGE,
     ))
 }
 
@@ -1015,6 +1018,7 @@ async fn a_panic_of_the_strategy_goes_before_a_mistake_that_follows_it() {
         Arc::default(),
         Shared::of(Arc::<HoldsRequestsBack>::default()),
         Shared::of(Scripted::doing(&[Way::Fails])),
+        FOR_STORAGE,
     ));
     let (limit, place) = (TimeLimit::starting_now(None), HeldPlace::default());
     let asked = place.asks(&desk, Need::Fresh, None, limit, &run).unwrap();
@@ -1072,6 +1076,7 @@ async fn the_strategy_hears_of_an_answer_that_nobody_has_read_if_the_runtime_end
             Arc::default(),
             Shared::of(Arc::clone(&strategy) as _),
             Shared::of(Scripted::doing(&[way])),
+            FOR_STORAGE,
         ));
         let (limit, place) = (TimeLimit::starting_now(None), HeldPlace::default());
         let asked = place.asks(&desk, Need::Fresh, None, limit, &run).unwrap();

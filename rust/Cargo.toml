@@ -53,6 +53,8 @@ rustls-platform-verifier = { version = "0.7.1", default-features = false }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
 # Overwrites the bytes of a token once they have gone out. `rustls` brings it too. Apache-2.0 OR MIT.
 zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
+# Tests only: catches what the HTTP client writes to its log. MIT OR Apache-2.0.
+log = "0.4.35"
 # Tests only: compresses. With it, `just rust-deny` still checks this release for advisories, which could concern our copy
 # of its decompressor too. MIT OR Zlib OR Apache-2.0.
 miniz_oxide = "0.9.1"

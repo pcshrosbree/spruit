@@ -4,7 +4,9 @@ use std::fmt::Debug;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
+use azure_core::credentials::TokenCredential;
 use azure_core::http::Url;
+use tokio::runtime::Handle;
 use tokio::task::{self, JoinHandle};
 
 use super::token_keeper_tests::keeper_with_the_secret;
@@ -19,6 +21,8 @@ use crate::storage::answer_error::AnswerError;
 use crate::storage::container::{Container, PageSender};
 use crate::storage::list_page::{Entry, ListPage, WhichPage};
 use crate::storage::lookup::Lookup;
+use crate::storage::token_desk::Came;
+use crate::storage::token_sender::{AskedCredential, FOR_STORAGE};
 
 /// No test needs that long.
 pub(super) const REAL_MINUTE: Duration = Duration::from_secs(60);
@@ -187,5 +191,16 @@ impl StillClock {
 
     pub(super) fn is_still(&self) -> bool {
         !self.holds.is_finished()
+    }
+}
+
+impl AskedCredential {
+    /// Asks for a token for storage, in this runtime. `is_received` hears of the credential's answer at once, before anybody can take it.
+    pub(super) fn asking(
+        runtime: &Handle,
+        credential: Shared<dyn TokenCredential>,
+        is_received: impl FnMut(&Came) + Send + Unpin + 'static,
+    ) -> Self {
+        Self::asking_for(FOR_STORAGE, runtime, credential, is_received)
     }
 }
