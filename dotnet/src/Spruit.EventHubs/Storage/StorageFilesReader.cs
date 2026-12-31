@@ -73,7 +73,8 @@ internal sealed class StorageFilesReader(
     public Gap Gap { get; private set; }
 
     /// <summary>
-    /// After <see cref="PartitionItem.End"/>: which file the last event came from. A later listing is compared with it. Null if none of these files had an event.
+    /// After <see cref="PartitionItem.End"/>: which file the last event came from. A later listing is compared with it. If the read was to go on behind a checkpoint's event, and that is the last one, it is
+    /// that one's file. Null if none of these files had an event.
     /// </summary>
     public FileMark? LastFile { get; private set; }
 
@@ -82,6 +83,9 @@ internal sealed class StorageFilesReader(
     /// it is also there with the first events: the last one before that time.
     /// </summary>
     public EventFields? LastBefore => _steps.LastPassed;
+
+    /// <summary>How the search for a checkpoint's event has ended, from the first item on, also if that is an error. Null for the other starts.</summary>
+    public CheckpointEnd? CheckpointEnd => _steps.CheckpointEnd;
 
     /// <summary>The event at whose offset the read starts, or behind it. Null until it is found, and for the other starts.</summary>
     public EventFields? Found => _steps.Found;
@@ -181,7 +185,9 @@ internal sealed class StorageFilesReader(
                     _lastFile = _steps.File;
                     return PartitionItem.Events;
                 case FilesStep.End:
-                    LastFile = _lastFile is int last ? list.MarkOf(last) : null;
+                    int? lastFile = _lastFile
+                        ?? (_steps.CheckpointEnd is { Step: CheckpointStep.AtCheckpoint, File: var its } ? its : null);
+                    LastFile = lastFile is int last ? list.MarkOf(last) : null;
                     return PartitionItem.End;
                 default:
                     return Fail(list);

@@ -1,0 +1,17 @@
+{
+  "about": "The checkpoint names the last event of the files. They hold nothing behind it, and the hub still holds it. So the read goes on live. There is no mode change, since no event has come before.",
+  "rules": ["ITEM-13", "ITEM-19"],
+  "wrong_reader": [
+    "Gives a mode change before the first event",
+    "Waits for the next file, and gives nothing",
+    "Gives event 3 once more"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"after_event": {"seq": 3, "offset": "4432", "enqueued": "2026-12-17T09:00:03.021Z", "merge_time": "2026-12-17T09:00:03.021Z"}},
+  "first_checkpoint": {"after_event": {"seq": 3, "offset": "4432", "enqueued": "2026-12-17T09:00:03.021Z", "merge_time": "2026-12-17T09:00:03.021Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [2, 5], "last_given": 5},
+  "steps": [],
+  "lines_at_rest": [2]
+}

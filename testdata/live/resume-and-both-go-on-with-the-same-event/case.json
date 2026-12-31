@@ -1,0 +1,17 @@
+{
+  "about": "Neither the files nor the hub hold event 4, the checkpoint's. Both go on with event 6. A read that is files first takes it from the files, and a gap item says that 5 may be missing.",
+  "rules": ["ITEM-12", "ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Goes on live with event 6",
+    "Gives the gap item the reason live-position-missing",
+    "Gives a mode change before the first event"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"after_event": {"seq": 4, "offset": "4544", "enqueued": "2026-12-17T09:00:04.028Z", "merge_time": "2026-12-17T09:00:04.028Z"}},
+  "first_checkpoint": {"after_event": {"seq": 4, "offset": "4544", "enqueued": "2026-12-17T09:00:04.028Z", "merge_time": "2026-12-17T09:00:04.028Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [6, 8], "last_given": 8},
+  "steps": [],
+  "lines_at_rest": [5]
+}

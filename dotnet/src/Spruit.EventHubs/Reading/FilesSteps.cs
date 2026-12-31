@@ -263,6 +263,9 @@ internal sealed class FilesSteps<TError>
     /// <summary>The event of the checkpoint, and the one in the files that doesn't fit it. That ends the read too, behind its gap item.</summary>
     public Mismatch? Mismatch { get; private set; }
 
+    /// <summary>How the search for a checkpoint's event has ended. Null before that, for the other starts, and if a lack of memory or of time has ended it.</summary>
+    public CheckpointEnd? CheckpointEnd { get; private set; }
+
     /// <summary>The file is open: its header has been read.</summary>
     public void Opened()
     {
@@ -425,6 +428,7 @@ internal sealed class FilesSteps<TError>
     private void GoOnFrom<TEvents>(Start.Resume checkpoint, in CheckpointDecision<TError> at, TEvents events)
         where TEvents : struct, IBlockEvents
     {
+        NoteEnd(at);
         EndSearch();
         EventFields found = events[at.Place];
         // What the search has passed over is compared with nothing.
@@ -449,9 +453,22 @@ internal sealed class FilesSteps<TError>
         Step = WhatWaits();
     }
 
+    /// <summary>Keeps how the search has ended. Once its event is known, the way back to that changes nothing.</summary>
+    private void NoteEnd(in CheckpointDecision<TError> end) =>
+        CheckpointEnd ??= new CheckpointEnd(
+            end.Step,
+            end.File,
+            end.Step is CheckpointStep.AtCheckpoint ? null : end.Next,
+            end.IsPastUnreadable
+        );
+
     /// <summary>Does what the search for the checkpoint's event says, without a block at hand that it could use.</summary>
     private void Follow(CheckpointSearch<TError> search, in CheckpointDecision<TError> next)
     {
+        if (next.Step is not CheckpointStep.AskForFile)
+        {
+            NoteEnd(next);
+        }
         switch (next.Step)
         {
             case CheckpointStep.AskForFile:

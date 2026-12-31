@@ -1,0 +1,17 @@
+{
+  "about": "The files hold an event with the number and the time of the checkpoint's, but another offset. Most likely it is the same event, and a gap item says that this isn't proven. The read goes on behind it in the files, and then live.",
+  "rules": ["ITEM-12", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Asks the hub for the checkpoint's event, and goes on live",
+    "Goes on without a gap item",
+    "Ends, as at another event under that number"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"after_event": {"seq": 2, "offset": "9999", "enqueued": "2026-12-17T09:00:02.014Z", "merge_time": "2026-12-17T09:00:02.014Z"}},
+  "first_checkpoint": {"after_event": {"seq": 2, "offset": "9999", "enqueued": "2026-12-17T09:00:02.014Z", "merge_time": "2026-12-17T09:00:02.014Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [1, 5], "last_given": 5},
+  "steps": [],
+  "lines_at_rest": [5]
+}

@@ -80,6 +80,32 @@ internal readonly record struct CheckpointDecision<TError>(
 
     /// <summary>Where the event that was found stands in the partition. Null if its number or time can't be used.</summary>
     public EventPosition? FoundAt { get; init; }
+
+    /// <summary>A file that can hold the checkpoint's event can't be read: it is damaged, or in the archive tier.</summary>
+    public bool IsPastUnreadable { get; init; }
+
+    /// <summary>The event with a greater number than the checkpoint's to which the way forward has come. Null if there is none.</summary>
+    public EventFields? Next { get; init; }
+}
+
+/// <summary>How the search for a checkpoint's event has ended, for a read that also asks the hub (decision 0177).</summary>
+/// <param name="Step">The end.</param>
+/// <param name="File">The file with the checkpoint's event, if the search has found that.</param>
+/// <param name="Next">The first event with a greater number, whether it can be used or not. Null if there is none.</param>
+/// <param name="IsPastUnreadable">A file that can hold the checkpoint's event can't be read, and nothing else is wrong.</param>
+[StructLayout(LayoutKind.Auto)]
+internal readonly record struct CheckpointEnd(CheckpointStep Step, int File, EventFields? Next, bool IsPastUnreadable)
+{
+    /// <summary>The files don't have the checkpoint's event, and nothing in them ends the read for that alone. So the hub decides.</summary>
+    public bool IsForTheHub =>
+        Step is CheckpointStep.AtEnd or CheckpointStep.AtLaterEvent
+        || (Step is CheckpointStep.Failed && (Next is not null || IsPastUnreadable));
+
+    /// <summary>That event, if all three fields can be used. Otherwise it is never held against another one (ITEM-18, "A mismatch").</summary>
+    public Reference? SoundNext =>
+        Next is { Position: { } position } next && next.FaultBehind(last: null) is null
+            ? new Reference(position, next.Offset)
+            : null;
 }
 
 /// <summary>
@@ -194,6 +220,9 @@ internal sealed class CheckpointSearch<TError>(int files, Start.Resume resume)
 
         /// <summary>Where the event of the stop stands in the partition. Null if its number or time can't be used.</summary>
         public EventPosition? Position { get; set; }
+
+        /// <summary>That event, as it is stored.</summary>
+        public EventFields Fields { get; set; }
 
         /// <summary>The other event, if the stop is one.</summary>
         public Reference? Other { get; set; }
@@ -604,7 +633,7 @@ internal sealed class CheckpointSearch<TError>(int files, Start.Resume resume)
         }
         return resume.PastUnreadable
             ? new(CheckpointStep.AtEnd, Gap: GapReason.FileUnreadable)
-            : new(CheckpointStep.Failed, Fault: _soFar.Fault);
+            : new(CheckpointStep.Failed, Fault: _soFar.Fault) { IsPastUnreadable = true };
     }
 
     /// <summary>The way forward has come to an event with the checkpoint's number or a greater one. The first line that applies counts.</summary>
@@ -613,6 +642,9 @@ internal sealed class CheckpointSearch<TError>(int files, Start.Resume resume)
         CheckpointDecision<TError> at = new(CheckpointStep.AtLaterEvent, file, found.Block, found.Place)
         {
             FoundAt = found.Position,
+            Next = found.Fields,
+            // Every other fault ends the search below.
+            IsPastUnreadable = _soFar.Fault is not null,
         };
         if (found.Stop is Stop.Exact or Stop.Probable && !_soFar.HasFallen)
         {
@@ -629,7 +661,7 @@ internal sealed class CheckpointSearch<TError>(int files, Start.Resume resume)
         if (found.Stop is Stop.Next)
         {
             // No number fits between the two events, whatever the files hold that cannot be read. But the read can't begin with an event that can't be used.
-            return found.Unusable is { } unusable ? new(CheckpointStep.Failed, Fault: unusable) : at;
+            return found.Unusable is { } unusable ? at with { Step = CheckpointStep.Failed, Fault = unusable } : at;
         }
         if (_soFar.Fault is null)
         {
@@ -640,7 +672,11 @@ internal sealed class CheckpointSearch<TError>(int files, Start.Resume resume)
             {
                 Gap = GapReason.FileUnreadable,
             }
-            : new(CheckpointStep.Failed, Fault: _soFar.Fault);
+            : at with
+            {
+                Step = CheckpointStep.Failed,
+                Fault = _soFar.Fault,
+            };
     }
 
     /// <summary>Whether something was met that ends every resume without the checkpoint's event.</summary>
@@ -704,6 +740,7 @@ internal sealed class CheckpointSearch<TError>(int files, Start.Resume resume)
         details.Block = block;
         details.Place = place;
         details.Position = found.Position;
+        details.Fields = found;
         details.Stop = StopOf(found);
         if (details.Stop is Stop.OtherEvent && found.Position is EventPosition position)
         {

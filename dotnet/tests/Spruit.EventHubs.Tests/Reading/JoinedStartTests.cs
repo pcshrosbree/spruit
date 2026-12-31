@@ -916,6 +916,7 @@ public sealed class JoinedStartTests
         (stage.Listings, stage.Hub.Openings.Count).ShouldBe((0, 0));
     }
 
+    /// <summary>Which files such a read leaves out is open for a read that also uses the hub (ITEM-19). It says so before it lists any.</summary>
     [Fact]
     public async Task OpenAsync_AStartThatIsNotBuilt_SaysSo()
     {
@@ -927,7 +928,7 @@ public sealed class JoinedStartTests
                     new Reference(Position(7), Held(7).Offset),
                     IsDue: false,
                     MergeTime: null,
-                    PastUnreadable: false
+                    PastUnreadable: true
                 ),
                 static _ => Task.CompletedTask
             )
